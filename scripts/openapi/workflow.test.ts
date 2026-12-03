@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { after, before as beforeAll, test } from 'node:test';
 import { load } from 'js-yaml';
 import { oasdiffVersion } from './compare.js';
@@ -173,6 +173,32 @@ test('feature branches use PR verification without a duplicate push run', () => 
   assert(workflow.on.push.paths.includes('apps/workspace-executor/src/isolated/workload/browser/**'));
   assert(workflow.on.workflow_dispatch.inputs.base_sha);
   assert.deepEqual(workflow.permissions, { contents: 'read' });
+});
+
+test('Dependabot routing keeps contract and release checks on their inputs', () => {
+  const source = readFileSync(new URL('../../.github/workflows/dependency-pr-scope.yml', import.meta.url), 'utf8');
+  const selector = load(source) as { jobs: { paths: { steps: { with: { filters: string } }[] } } };
+  const filters = load(selector.jobs.paths.steps[0].with.filters) as Record<'packages' | 'openapi', string[]>;
+  const matches = (paths: string[], patterns: string[]) =>
+    paths.some(path => patterns.some(pattern => posix.matchesGlob(path, pattern)));
+  for (const input of workflow.on.push.paths) {
+    const example = input.replace('**', 'file.ts');
+    assert(matches([example], filters.openapi), `Missing OpenAPI input: ${input}`);
+  }
+  const cases = [
+    { paths: ['runtimes/jupyter/locks/full.txt'], packages: false, openapi: false },
+    { paths: ['docs/package.json', 'docs/yarn.lock'], packages: false, openapi: false },
+    { paths: ['apps/frontend/package.json', 'yarn.lock'], packages: false, openapi: true },
+    { paths: ['packages/local-agent/package.json'], packages: true, openapi: true },
+    { paths: ['runtimes/python/requirements.txt', 'packages/backend-core/package.json'], packages: true, openapi: true },
+    { paths: ['firmware/gaia-embedded-device-kit/src/Device.cpp'], packages: true, openapi: false },
+    { paths: ['apps/mcp-gateway/server.openapi.ts'], packages: false, openapi: true },
+  ];
+  for (const example of cases) {
+    for (const check of ['packages', 'openapi'] as const) {
+      assert.equal(matches(example.paths, filters[check]), example[check], `${check} for ${example.paths.join(', ')}`);
+    }
+  }
 });
 
 test('workflow passes the selected SHA unchanged to the independent comparison command', () => {

@@ -256,15 +256,30 @@ Argo CD, commit the selected semantic version to the deployment repository.
 Release and hotfix builds retain their GitVersion beta labels. Changed npm candidates receive package-scoped Git tags. Stable
 merges continue to use the `vX.Y.Z` convention. Branches must follow the
 repository's GitFlow naming so GitVersion and the release workflows calculate
-the same base version. Once the stable GitHub Release and its package assets are ready, the repository
-creates an `automation/sync-main-to-develop-<sha>` PR using the merged main
-revision and enables normal merge-commit auto-merge. This keeps the stable tag
-ancestry in `develop`. Conflicts leave the PR open for manual resolution; the
-automation never force-pushes or bypasses branch rules. The sync PR intentionally
-does not use a skip-CI marker because any required pull-request checks must run.
-Enable GitHub Actions to create pull requests and enable repository auto-merge for automatic
-synchronization. The sync job uses the repository token by default and can use the existing
-`PERSONAL_ACCESS_TOKEN` for repositories whose rules require a separate automation identity.
-If the sync needs manual approval, review and merge the PR before cutting the next release.
+the same base version.
+
+### Synchronize a released revision into develop
+
+After a release or hotfix merges into `main` and its GitHub Release is ready, Actions opens
+`automation/sync-main-to-develop-<sha>` at the exact merged revision. The workflow uses
+the built-in `GITHUB_TOKEN`. Enable **Allow GitHub Actions to create and approve pull
+requests** in the repository's Actions settings. The sync job never approves a review.
+
+1. If GitHub prompts for **Approve workflows to run**, a contributor with write access
+   approves the run on the sync PR. This starts the PR checks, including `validate` and
+   `plan`. Code review is a separate approval. Keep CI-skip markers out of release and
+   promotion merge commits because the sync PR uses that commit as its head.
+2. Obtain the required code review, resolve conversations and let the checks pass. When
+   repository auto-merge is enabled, the workflow requests a merge commit after those
+   requirements are met. Otherwise choose **Create a merge commit** manually. A merge
+   commit preserves the stable tag's ancestry on `develop`.
+3. To retry a missed sync or bring a reviewed `main` promotion back into `develop`, run
+   **Actions → Sync Main To Develop → Run workflow** on `main`. It selects the main
+   revision at dispatch, reuses its existing sync PR when present, and exits successfully
+   if `develop` already contains that revision. This dispatch only synchronizes branches.
+
+Complete the sync before cutting the next release.
 CI compares the exact branch version with GitVersion and fails before publishing
 if the histories are not synchronized.
+
+[GitHub's workflow approval behavior for the built-in token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)

@@ -61,6 +61,15 @@ fixes into `develop` before the next release.
 
 ## Reviewing an update
 
+On a same-repository Dependabot PR, GitHub checks which files changed before
+starting OpenAPI verification or npm release planning. For example, a Python
+runtime update runs the runtime image checks. A shared Yarn lockfile change
+still runs OpenAPI and builds the Docs site. The standalone Docs image is also
+built when its build context or workflow changes. React manifest updates build
+and test the affected app. Compose, Helm, devcontainer and workflow updates each
+have a focused check. A public package edit still needs a Changeset or a
+release-neutral explanation. Fork PRs follow the normal contributor checks.
+
 Check release notes and the actual manifest/lockfile diff, including transitive
 changes. Run the affected package's tests and builds. Queue, provider, storage,
 runtime image and deployment updates need their relevant integration or opt-in

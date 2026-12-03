@@ -1,0 +1,131 @@
+name: Dependency checks
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'apps/frontend/package.json'
+      - 'apps/admin-frontend/package.json'
+      - 'docker-compose.yml'
+      - 'infra/compose/distributed/*.yml'
+      - 'infra/compose/voice-media/*.yaml'
+      - 'scripts/realtime-media/docker-compose*.yml'
+      - '.devcontainer/Dockerfile'
+      - 'charts/**'
+      - '.github/workflows/*.yml'
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: dependency-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check-dependencies:
+    name: Test affected dependencies
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id &&
+      startsWith(github.head_ref, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Select checks for the files in this PR
+        id: files
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            frontend: ['apps/frontend/package.json']
+            admin: ['apps/admin-frontend/package.json']
+            compose:
+              - 'docker-compose.yml'
+              - 'infra/compose/distributed/*.yml'
+              - 'infra/compose/voice-media/*.yaml'
+              - 'scripts/realtime-media/docker-compose*.yml'
+            devcontainer:
+              - '.devcontainer/Dockerfile'
+            helm:
+              - 'charts/**'
+            workflows:
+              - '.github/workflows/*.yml'
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js for web or Compose checks
+        if: steps.files.outputs.compose == 'true' || steps.files.outputs.frontend == 'true' || steps.files.outputs.admin == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+
+      - name: Install locked dependencies
+        if: &web_changed steps.files.outputs.frontend == 'true' || steps.files.outputs.admin == 'true'
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: |
+          corepack enable
+          yarn install --immutable
+
+      - name: Build the shared browser SDK and its dependencies
+        if: *web_changed
+        run: yarn workspaces foreach -Rpt --from @gaia-framework/browser-sdk run build
+
+      - name: Build and test the chat frontend
+        if: steps.files.outputs.frontend == 'true'
+        run: |
+          yarn workspace @gaia-framework/frontend build
+          yarn workspace @gaia-framework/frontend test --run --maxWorkers=2
+
+      - name: Build and test the admin frontend
+        if: steps.files.outputs.admin == 'true'
+        run: |
+          yarn workspace @gaia-framework/admin-frontend build
+          yarn workspace @gaia-framework/admin-frontend test --run --maxWorkers=2
+
+      - name: Validate Compose configurations without starting services
+        if: steps.files.outputs.compose == 'true'
+        env:
+          GAIA_COMPOSE_POSTGRES_PASSWORD: local-compose-check
+        run: |
+          docker compose --profile '*' config --no-env-resolution --quiet
+          docker compose -f infra/compose/distributed/docker-compose.yml config --no-env-resolution --quiet
+          docker compose -f infra/compose/voice-media/compose.yaml config --no-env-resolution --quiet
+          docker compose -f infra/compose/voice-media/compose.livekit.yaml config --no-env-resolution --quiet
+          touch "$RUNNER_TEMP/empty-compose.env"
+          GAIA_REALTIME_MEDIA_ENV_FILE="$RUNNER_TEMP/empty-compose.env" node scripts/realtime-media/validate-compose.ts
+
+      - name: Build the development image and run Deno
+        if: steps.files.outputs.devcontainer == 'true'
+        run: |
+          docker build --tag gaia-devcontainer:check .devcontainer
+          docker run --rm --network none gaia-devcontainer:check deno --version
+
+      - name: Set up Helm
+        if: steps.files.outputs.helm == 'true'
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.22.1
+
+      - name: Restore the locked chart dependencies and render bundled PostgreSQL
+        if: steps.files.outputs.helm == 'true'
+        run: |
+          helm dependency build charts/gaia-backend
+          helm lint charts/gaia-backend
+          helm template gaia charts/gaia-backend --set postgresql.enabled=true > "$RUNNER_TEMP/gaia-with-postgresql.yaml"
+          grep -q '^kind: StatefulSet$' "$RUNNER_TEMP/gaia-with-postgresql.yaml"
+
+      - name: Lint the workflow definitions
+        if: steps.files.outputs.workflows == 'true'
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$archive"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          # actionlint 1.7.12 predates concurrency.queue, which our release workflows use.
+          "$RUNNER_TEMP/actionlint" -shellcheck '' -pyflakes '' -ignore 'unexpected key "queue" for "concurrency" section'
