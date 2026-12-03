@@ -1,0 +1,49 @@
+name: Select dependency PR checks
+
+on:
+  workflow_call:
+    outputs:
+      packages:
+        value: ${{ jobs.paths.outputs.packages }}
+      openapi:
+        value: ${{ jobs.paths.outputs.openapi }}
+
+permissions:
+  pull-requests: read
+
+jobs:
+  paths:
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.filter.outputs.packages }}
+      openapi: ${{ steps.filter.outputs.openapi }}
+    steps:
+      # Read changed filenames from GitHub without checking out or running PR code.
+      - id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            packages:
+              - 'packages/**'
+              - 'firmware/gaia-embedded-device-kit/src/**'
+              - '.changeset/**'
+              - 'scripts/release/**'
+              - '.github/workflows/package-versions.yml'
+              - '.github/workflows/dependency-pr-scope.yml'
+              - 'package.json'
+              - 'GitVersion.yml'
+              - '.yarn/**'
+              - '.yarnrc.yml'
+            openapi:
+              - 'packages/**'
+              - 'apps/backend/**'
+              - 'apps/workspace-executor/**'
+              - 'apps/mcp-gateway/**'
+              - 'scripts/openapi/**'
+              - '.github/workflows/openapi.yml'
+              - '.github/workflows/dependency-pr-scope.yml'
+              - 'package.json'
+              - 'tsconfig*.json'
+              - 'yarn.lock'
+              - '.yarn/**'
+              - '.yarnrc.yml'

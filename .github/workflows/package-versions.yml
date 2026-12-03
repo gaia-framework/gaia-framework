@@ -13,8 +13,19 @@ permissions:
   contents: read
 
 jobs:
+  dependency-scope:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id && startsWith(github.head_ref, 'dependabot/')
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/dependency-pr-scope.yml
+
   plan:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' && github.event_name == 'push'
+    needs: dependency-scope
+    if: >-
+      !cancelled() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' && github.event_name == 'push') &&
+      (needs.dependency-scope.result != 'success' || needs.dependency-scope.outputs.packages != 'false')
     runs-on: ubuntu-24.04
 
     steps:
