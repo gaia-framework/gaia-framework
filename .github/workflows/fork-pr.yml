@@ -1,0 +1,24 @@
+name: Fork PR checks
+
+on:
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Same-repository branches keep their existing push checks.
+  build-and-test:
+    name: Fork build and tests
+    if: &from_fork github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id
+    uses: ./.github/workflows/main.yml
+
+  lint:
+    name: Fork lint
+    if: *from_fork
+    uses: ./.github/workflows/linter.yml

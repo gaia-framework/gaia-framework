@@ -1,0 +1,24 @@
+{
+  "import": "tsx",
+  "extension": [
+    "ts"
+  ],
+  "spec": [
+    "src/**/*.test.ts",
+    "test/unit/**/*.test.ts"
+  ],
+  "ignore": [
+    "src/modules/workspaces/infrastructure/recovery/operator/hyperv/HyperVRecoveryPhysicalCapture.test.ts",
+    "src/modules/workspaces/infrastructure/recovery/operator/bundle/RecoveryBundle.test.ts",
+    "src/modules/workspaces/infrastructure/recovery/operator/bundle/RecoveryBundlePublication.test.ts",
+    "src/modules/workspaces/infrastructure/recovery/operator/bundle/RecoveryBundleShortRead.test.ts",
+    "src/modules/workspaces/infrastructure/recovery/operator/bundle/RecoveryBundleStaging.test.ts",
+    "src/modules/workspaces/infrastructure/recovery/operator/catalog/RecoveryCoordinator.test.ts",
+    "src/modules/workspaces/infrastructure/recovery/operator/catalog/RecoveryNativeAuthority.test.ts",
+    "src/modules/workspaces/infrastructure/recovery/operator/bundle/RecoveryPhysicalBundle.test.ts",
+    "src/modules/workspaces/infrastructure/recovery/operator/RunRecoveryDeployment.test.ts",
+    "test/unit/workspaces/machines/installation/MachineRunPreparedCompatibility.test.ts",
+    "test/unit/workspaces/machines/installation/MachineRunPreparedWindowsInspection.test.ts"
+  ],
+  "exit": true
+}

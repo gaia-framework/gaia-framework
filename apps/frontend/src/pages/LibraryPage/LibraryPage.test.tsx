@@ -1,0 +1,59 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import LibraryPage, { createMediaDownloadUrl } from './LibraryPage';
+
+describe('Library media downloads', () => {
+  it('requests attachment delivery without replacing existing signed query parameters', () => {
+    const result = new URL(createMediaDownloadUrl('/api/v1/media/content/capability-token?signature=value'));
+
+    expect(result.pathname).toBe('/api/v1/media/content/capability-token');
+    expect(result.searchParams.get('signature')).toBe('value');
+    expect(result.searchParams.get('download')).toBe('1');
+  });
+});
+
+const { mediaService } = vi.hoisted(() => ({ mediaService: { listMedia: vi.fn() } }));
+vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService }) }));
+vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
+
+it('keeps file actions keyboard accessible and identifies each download', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: [{
+    id: 'file', type: 'file', fileName: 'Run notes.txt', mimeType: 'text/plain', origin: 'uploaded', fileSize: 120,
+    signedUrl: '/media/file', signedUrlExpiresAt: '2099-01-01', createdAt: '2026-11-27T10:00:00Z',
+  }], nextCursor: null });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  const card = within(await screen.findByRole('article', { name: 'Run notes.txt' }));
+  expect(card.getByRole('link', { name: 'Download Run notes.txt' })).toBeVisible();
+  const trigger = card.getByRole('button', { name: 'More actions for Run notes.txt' });
+  trigger.focus();
+  await user.keyboard('{Enter}');
+  const menu = within(await screen.findByRole('menu'));
+  expect(menu.getByRole('menuitem', { name: /Remove from Library/ })).toHaveFocus();
+  expect(menu.queryByRole('menuitem', { name: 'Use for edit' })).toBeNull();
+  await user.keyboard('{ArrowDown}');
+  expect(menu.getByRole('menuitem', { name: 'Delete permanently' })).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(trigger).toHaveFocus();
+});
+
+it('advances the image with Enter and returns focus to the original thumbnail', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: ['First', 'Second'].map(name => ({
+    id: name, type: 'image', fileName: name + '.png', mimeType: 'image/png', origin: 'uploaded',
+    signedUrl: '/images/' + name, signedUrlExpiresAt: '2099-01-01', createdAt: '2026-11-27T10:00:00Z',
+  })), nextCursor: null });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  const opener = await screen.findByRole('button', { name: 'Open image viewer for First.png' });
+  opener.focus();
+  await user.keyboard('{Enter}');
+  const viewer = within(screen.getByRole('dialog', { name: 'Image viewer' }));
+  await user.tab();
+  expect(viewer.getByRole('button', { name: 'Next' })).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(viewer.getByRole('img', { name: 'Second.png' })).toBeVisible();
+  await user.keyboard('{Escape}');
+  expect(opener).toHaveFocus();
+});

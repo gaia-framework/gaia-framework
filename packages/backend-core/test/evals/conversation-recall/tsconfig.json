@@ -1,0 +1,12 @@
+{
+  "extends": "../../../tsconfig.test.json",
+  "compilerOptions": {
+    "rootDir": "../../..",
+    "noEmit": true
+  },
+  "include": [
+    "./**/*.ts",
+    "../../../src/core/domain/models/conversation/Conversation.ts",
+    "../../../src/core/domain/models/messages/Message.ts"
+  ]
+}

@@ -1,0 +1,115 @@
+.notifications-settings {
+  --notifications-surface: #f8fafc;
+  --notifications-header: #eef2f7;
+  --notifications-border: rgba(15, 23, 42, 0.14);
+  --notifications-text: #0f172a;
+  --notifications-muted: #475569;
+  --notifications-accent: #0b6fae;
+  --notifications-accent-soft: rgba(11, 111, 174, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.notifications-settings--dark {
+  --notifications-surface: #303030;
+  --notifications-header: #242424;
+  --notifications-border: rgba(255, 255, 255, 0.12);
+  --notifications-text: #f4f4f4;
+  --notifications-muted: #b7b7b7;
+  --notifications-accent: #71c7ff;
+  --notifications-accent-soft: rgba(113, 199, 255, 0.09);
+}
+
+.notifications-settings__intro p {
+  margin: 0.35rem 0 0;
+  color: var(--notifications-muted);
+  line-height: 1.55;
+}
+
+.notifications-settings__grid {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--notifications-border);
+  border-radius: 0.85rem;
+  background: var(--notifications-surface);
+  color: var(--notifications-text);
+  overflow: hidden;
+}
+
+.notifications-settings__grid-header,
+.notifications-settings__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(120px, 0.6fr) minmax(120px, 0.6fr);
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem 1.1rem;
+}
+
+.notifications-settings__grid-header {
+  background: var(--notifications-header);
+  color: var(--notifications-muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.notifications-settings__row {
+  border-top: 1px solid var(--notifications-border);
+}
+
+.notifications-settings__category p {
+  margin: 0.35rem 0 0;
+  font-size: 0.93rem;
+  line-height: 1.45;
+  color: var(--notifications-muted);
+}
+
+.notifications-settings__toggle {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.notifications-settings__toggle .form-check {
+  margin: 0;
+}
+
+.notifications-settings__loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.notifications-settings .alert {
+  border-radius: 0.75rem;
+  line-height: 1.5;
+}
+
+.notifications-settings--dark .alert-info,
+.notifications-settings--dark .alert-secondary {
+  border-color: color-mix(in srgb, var(--notifications-accent) 28%, transparent);
+  background: var(--notifications-accent-soft);
+  color: #dbeafe;
+}
+
+.notifications-settings--light .alert-info,
+.notifications-settings--light .alert-secondary {
+  border-color: color-mix(in srgb, var(--notifications-accent) 24%, transparent);
+  background: var(--notifications-accent-soft);
+  color: #164e73;
+}
+
+@media (max-width: 767px) {
+  .notifications-settings__grid-header {
+    display: none;
+  }
+
+  .notifications-settings__row {
+    grid-template-columns: 1fr;
+  }
+
+  .notifications-settings__toggle {
+    justify-content: space-between;
+  }
+}

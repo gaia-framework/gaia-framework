@@ -1,0 +1,49 @@
+.run-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  width: min(100%, 780px);
+  box-sizing: border-box;
+  margin: 0.15rem 0 0;
+  padding: 0.1rem 1rem 0;
+  color: var(--text-muted, #6b7280);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.run-status-row + .message-container.assistant > .message {
+  padding-top: 0.25rem;
+}
+
+.App.dark .run-status-row {
+  color: #aeb7c5;
+}
+
+.run-status-row__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.run-status-row__dot--running {
+  color: #6c7ee8;
+}
+
+.run-status-row__dot--completed {
+  color: #27845a;
+}
+
+.run-status-row__dot--failed {
+  color: #c44355;
+}
+
+.run-status-row__separator {
+  opacity: 0.6;
+}
+
+.run-status-row__time {
+  font-variant-numeric: tabular-nums;
+}

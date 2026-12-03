@@ -1,0 +1,20 @@
+workflow: GitFlow/v1
+tag-prefix: '[vV]'
+update-build-number: true
+branches:
+  main:
+    mode: ContinuousDeployment
+  feature:
+    # Apply the GitFlow feature defaults to codex validation branches.
+    regex: '^(?:features?[/-]|codex/)(?<BranchName>.+)'
+  develop:
+    label: alpha
+  release:
+    label: beta
+    source-branches:
+      - develop
+      - main
+  hotfix:
+    label: beta
+    source-branches:
+      - main

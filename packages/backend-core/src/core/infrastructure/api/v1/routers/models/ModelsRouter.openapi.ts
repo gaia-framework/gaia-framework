@@ -1,0 +1,109 @@
+import { z } from 'zod';
+import type { HttpApiContract } from '../../../../../../shared/http/openapi/HttpApiContract.js';
+import {
+  errorResponses,
+  jsonResponse,
+  queryParameter,
+  readSecurity,
+} from '../../../../../../shared/http/openapi/contractHelpers.js';
+import { LLMSettingsSchema } from '../../requests/chat/LLMSettingsSchema.js';
+import { imageOutputCapabilitiesSchema } from '../../requests/images/ImageOutputOptionsSchema.js';
+
+const baseModel = { id: z.string(), providerModel: z.string(), displayName: z.string(), provider: z.string() };
+export const ModelInfoSchema = z
+  .discriminatedUnion('type', [
+    z.object({
+      ...baseModel,
+      type: z.literal('llm'),
+      supportsTools: z.boolean().optional(),
+      supportsConversationalImageEditing: z.boolean().optional(),
+      supportsInstructions: z.boolean().optional(),
+      supportsReasoning: z.boolean().optional(),
+      supportedReasoningEfforts: z
+        .array(z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']))
+        .optional(),
+      maxContextLength: z.number().optional(),
+      maxOutputTokens: z.number().optional(),
+      inputModalities: z.array(z.enum(['text', 'image', 'audio'])).optional(),
+      outputModalities: z.array(z.enum(['text', 'image', 'audio'])).optional(),
+      defaultSettings: LLMSettingsSchema.optional(),
+      disabled: z.boolean().optional(),
+      deprecated: z.boolean().optional(),
+    }),
+    z.object({
+      ...baseModel,
+      type: z.literal('embedding'),
+      defaultDimension: z.number().optional(),
+      supportedDimensions: z.array(z.number()).optional(),
+      modalities: z.array(z.enum(['text', 'image', 'multimodal'])).optional(),
+      supportedPurposes: z.array(z.enum(['document', 'query'])).optional(),
+      dimension: z.number().optional(),
+    }),
+    z.object({
+      ...baseModel,
+      type: z.literal('image'),
+      capabilities: imageOutputCapabilitiesSchema
+        .extend({
+          sizes: z.array(z.string()).optional(),
+          maxOutputImages: z.number().optional(),
+        })
+        .optional(),
+    }),
+    z.object({
+      ...baseModel,
+      type: z.literal('video'),
+      capabilities: z
+        .object({
+          textToVideo: z.boolean(),
+          imageToVideo: z.boolean(),
+          referenceImages: z.boolean(),
+          firstLastFrames: z.boolean(),
+          aspectRatios: z.array(z.string()),
+          resolutions: z.array(z.string()),
+          maxReferences: z.number(),
+          videoEditing: z.boolean(),
+          videoExtension: z.boolean(),
+          durationControl: z.boolean(),
+        })
+        .optional(),
+    }),
+    z.object({ ...baseModel, type: z.literal('speech_to_text') }),
+    z.object({ ...baseModel, type: z.literal('text_to_speech'), supportsInstructions: z.boolean().optional() }),
+  ])
+  .meta({ id: 'CoreModelInfo' });
+export const ModelsResponseSchema = z.object({ models: z.array(ModelInfoSchema), defaultModel: z.string() });
+
+export const modelsContract: HttpApiContract = {
+  router: 'ModelsRouter',
+  tags: [{ name: 'Models', description: 'Configured provider models and capability metadata.' }],
+  components: { schemas: { CoreModelInfo: ModelInfoSchema } },
+  paths: {
+    '/': {
+      get: {
+        operationId: 'listModels',
+        summary: 'List configured models',
+        tags: ['Models'],
+        security: readSecurity,
+        parameters: [
+          queryParameter('type', z.enum(['llm', 'embedding', 'image', 'video', 'speech_to_text', 'text_to_speech'])),
+        ],
+        responses: {
+          200: jsonResponse(ModelsResponseSchema, 'Models and default model identifier', {
+            models: [
+              {
+                id: 'configured-model',
+                providerModel: 'provider-model',
+                displayName: 'Configured model',
+                provider: 'openai',
+                type: 'llm',
+                supportsTools: true,
+              },
+            ],
+            defaultModel: 'configured-model',
+          }),
+          ...errorResponses(400, 401, 403, 429, 500),
+        },
+      },
+    },
+  },
+};

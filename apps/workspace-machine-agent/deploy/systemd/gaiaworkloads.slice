@@ -1,0 +1,8 @@
+[Unit]
+Description=GAIA explicitly admitted native workload domain
+Before=slices.target
+
+[Slice]
+CPUAccounting=yes
+MemoryAccounting=yes
+TasksAccounting=yes

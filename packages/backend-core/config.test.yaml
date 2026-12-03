@@ -1,0 +1,738 @@
+service:
+  name: backend
+
+# Package-local test/dev config for backend-core only.
+appName: ${APP_NAME:-GAIA Framework}
+nodeEnv: ${NODE_ENV:-test}
+port: ${PORT:-3001}
+
+apiBaseUrl: ${API_BASE_URL:-http://localhost:3001}
+apiBasePath: ${API_BASE_PATH:-/api/v1}
+useHttps: ${USE_HTTPS:-false}
+allowedOrigins: ${ALLOWED_ORIGINS:-http://localhost:3000}
+
+frontendBaseUrl: ${FRONTEND_BASE_URL:-http://localhost:3000}
+frontendAllowedUrls: ${FRONTEND_ALLOWED_URLS:-http://localhost:3000}
+frontendSuccessUrl: ${FRONTEND_SUCCESS_URL:-/}
+
+defaultModel: ${DEFAULT_MODEL:-openai/gpt-5.6-terra}
+
+gaiaAccessMode: ${GAIA_ACCESS_MODE:-open}
+gaiaAuthEmailEnabled: ${GAIA_AUTH_EMAIL_ENABLED:-false}
+gaiaAuthAzureEnabled: ${GAIA_AUTH_AZURE_ENABLED:-false}
+gaiaAuthAppleEnabled: ${GAIA_AUTH_APPLE_ENABLED:-false}
+
+initialOwnerEmail: ${INITIAL_OWNER_EMAIL:-""}
+initialOwnerPassword: ${INITIAL_OWNER_PASSWORD:-""}
+
+runtimeExecutorMode: ${RUNTIME_EXECUTOR_MODE:-docker}
+runtimeExecutorEnabled: ${RUNTIME_EXECUTOR_ENABLED:-false}
+
+gaiaFrameworkServiceApiKey: ${GAIA_FRAMEWORK_SERVICE_API_KEY:-""}
+gaiaFrameworkMetricsApiKey: ${GAIA_FRAMEWORK_METRICS_API_KEY:-""}
+
+logging:
+  level: ${LOG_LEVEL:-info}
+  providers:
+    otel:
+      enabled: ${OTEL_ENABLED:-false}
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-http://localhost:4318/v1/traces}
+      serviceName: ${OTEL_SERVICE_NAME:-gaia-framework-backend}
+      metricEndpoint: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-http://localhost:4318/v1/metrics}
+      logEndpoint: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-http://localhost:4318/v1/logs}
+
+auth:
+  jwtIssuer: ${JWT_ISSUER:-""}
+  accessTokens:
+    audience: ${AUTH_ACCESS_TOKEN_AUDIENCE:-gaia-api}
+    activeKid: ${AUTH_ACCESS_TOKEN_ACTIVE_KID:-""}
+    privateKeyPemBase64: ${AUTH_ACCESS_TOKEN_PRIVATE_KEY_PEM_BASE64:-""}
+    publicKeysJson: ${AUTH_ACCESS_TOKEN_PUBLIC_KEYS_JSON:-""}
+    lifetimeSeconds: ${AUTH_ACCESS_TOKEN_LIFETIME_SECONDS:-900}
+    clockToleranceSeconds: ${AUTH_ACCESS_TOKEN_CLOCK_TOLERANCE_SECONDS:-30}
+  refreshTokens:
+    hmacKey: ${AUTH_REFRESH_TOKEN_HMAC_KEY:-""}
+    idleLifetimeDays: ${AUTH_REFRESH_TOKEN_IDLE_LIFETIME_DAYS:-30}
+    absoluteLifetimeDays: ${AUTH_REFRESH_TOKEN_ABSOLUTE_LIFETIME_DAYS:-90}
+  csrfHmacKey: ${AUTH_CSRF_HMAC_KEY:-""}
+  passwordResetTokenHmacKey: ${PASSWORD_RESET_TOKEN_HMAC_KEY:-""}
+  emailConfirmationTokenHmacKey: ${EMAIL_CONFIRMATION_TOKEN_HMAC_KEY:-""}
+  identityLinkTokenHmacKey: ${IDENTITY_LINK_TOKEN_HMAC_KEY:-""}
+  emailChanges:
+    confirmationTtlMinutes: ${ACCOUNT_EMAIL_CHANGE_CONFIRMATION_TTL_MINUTES:-30}
+    resendCooldownSeconds: ${ACCOUNT_EMAIL_CHANGE_RESEND_COOLDOWN_SECONDS:-60}
+    maxResends: ${ACCOUNT_EMAIL_CHANGE_MAX_RESENDS:-5}
+    requestRateLimitWindowMinutes: ${ACCOUNT_EMAIL_CHANGE_RATE_LIMIT_WINDOW_MINUTES:-60}
+    requestRateLimitMaxRequests: ${ACCOUNT_EMAIL_CHANGE_RATE_LIMIT_MAX_REQUESTS:-5}
+  assurance:
+    enabled: ${AUTH_ASSURANCE_ENABLED:-true}
+    recentAuthMaxAgeMinutes: ${AUTH_ASSURANCE_RECENT_AUTH_MAX_AGE_MINUTES:-15}
+    actions:
+      accountDeletion:
+        requiredLevel: ${AUTH_ASSURANCE_ACCOUNT_DELETION_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_ACCOUNT_DELETION_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_ACCOUNT_DELETION_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_ACCOUNT_DELETION_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_ACCOUNT_DELETION_ALLOW_TOTP:-false}
+      duplicateResolution:
+        requiredLevel: ${AUTH_ASSURANCE_DUPLICATE_RESOLUTION_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_DUPLICATE_RESOLUTION_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_DUPLICATE_RESOLUTION_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_DUPLICATE_RESOLUTION_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_DUPLICATE_RESOLUTION_ALLOW_TOTP:-false}
+      apiKeyCreation:
+        requiredLevel: ${AUTH_ASSURANCE_API_KEY_CREATION_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_API_KEY_CREATION_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_API_KEY_CREATION_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_API_KEY_CREATION_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_API_KEY_CREATION_ALLOW_TOTP:-true}
+      identityLinking:
+        requiredLevel: ${AUTH_ASSURANCE_IDENTITY_LINKING_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_IDENTITY_LINKING_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_IDENTITY_LINKING_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_IDENTITY_LINKING_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_IDENTITY_LINKING_ALLOW_TOTP:-true}
+      totpDisable:
+        requiredLevel: ${AUTH_ASSURANCE_TOTP_DISABLE_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_TOTP_DISABLE_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_TOTP_DISABLE_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_TOTP_DISABLE_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_TOTP_DISABLE_ALLOW_TOTP:-false}
+      totpRecoveryCodesRegeneration:
+        requiredLevel: ${AUTH_ASSURANCE_TOTP_RECOVERY_CODES_REGENERATION_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_TOTP_RECOVERY_CODES_REGENERATION_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_TOTP_RECOVERY_CODES_REGENERATION_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_TOTP_RECOVERY_CODES_REGENERATION_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_TOTP_RECOVERY_CODES_REGENERATION_ALLOW_TOTP:-false}
+      adminAccountAccessRecoveryApproval:
+        requiredLevel: ${AUTH_ASSURANCE_ADMIN_ACCOUNT_ACCESS_RECOVERY_APPROVAL_REQUIRED_LEVEL:-phishing_resistant}
+        allowApiKey: ${AUTH_ASSURANCE_ADMIN_ACCOUNT_ACCESS_RECOVERY_APPROVAL_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_ADMIN_ACCOUNT_ACCESS_RECOVERY_APPROVAL_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_ADMIN_ACCOUNT_ACCESS_RECOVERY_APPROVAL_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_ADMIN_ACCOUNT_ACCESS_RECOVERY_APPROVAL_ALLOW_TOTP:-false}
+      adminRoleChange:
+        requiredLevel: ${AUTH_ASSURANCE_ADMIN_ROLE_CHANGE_REQUIRED_LEVEL:-phishing_resistant}
+        allowApiKey: ${AUTH_ASSURANCE_ADMIN_ROLE_CHANGE_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_ADMIN_ROLE_CHANGE_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_ADMIN_ROLE_CHANGE_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_ADMIN_ROLE_CHANGE_ALLOW_TOTP:-false}
+      adminCredentialManagement:
+        requiredLevel: ${AUTH_ASSURANCE_ADMIN_CREDENTIAL_MANAGEMENT_REQUIRED_LEVEL:-phishing_resistant}
+        allowTotp: ${AUTH_ASSURANCE_ADMIN_CREDENTIAL_MANAGEMENT_ALLOW_TOTP:-false}
+      adminUserDeletion:
+        requiredLevel: ${AUTH_ASSURANCE_ADMIN_USER_DELETION_REQUIRED_LEVEL:-phishing_resistant}
+        allowApiKey: ${AUTH_ASSURANCE_ADMIN_USER_DELETION_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_ADMIN_USER_DELETION_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_ADMIN_USER_DELETION_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_ADMIN_USER_DELETION_ALLOW_TOTP:-false}
+      adminAllowlistWrite:
+        requiredLevel: ${AUTH_ASSURANCE_ADMIN_ALLOWLIST_WRITE_REQUIRED_LEVEL:-phishing_resistant}
+        allowApiKey: ${AUTH_ASSURANCE_ADMIN_ALLOWLIST_WRITE_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_ADMIN_ALLOWLIST_WRITE_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_ADMIN_ALLOWLIST_WRITE_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_ADMIN_ALLOWLIST_WRITE_ALLOW_TOTP:-false}
+  totp:
+    enabled: ${AUTH_TOTP_ENABLED:-false}
+    issuer: ${AUTH_TOTP_ISSUER:-GAIA}
+    algorithm: ${AUTH_TOTP_ALGORITHM:-SHA1}
+    digits: ${AUTH_TOTP_DIGITS:-6}
+    periodSeconds: ${AUTH_TOTP_PERIOD_SECONDS:-30}
+    secretEncryptionKey: ${AUTH_TOTP_SECRET_ENCRYPTION_KEY:-""}
+    enrollmentChallengeTtlMinutes: ${AUTH_TOTP_ENROLLMENT_CHALLENGE_TTL_MINUTES:-10}
+    verificationTokenTtlMinutes: ${AUTH_TOTP_VERIFICATION_TOKEN_TTL_MINUTES:-10}
+    loginChallengeTtlMinutes: ${AUTH_TOTP_LOGIN_CHALLENGE_TTL_MINUTES:-10}
+    allowForLogin: ${AUTH_TOTP_ALLOW_FOR_LOGIN:-true}
+    allowForStepUp: ${AUTH_TOTP_ALLOW_FOR_STEP_UP:-true}
+    requireForLocalLoginWhenEnrolled: ${AUTH_TOTP_REQUIRE_FOR_LOCAL_LOGIN_WHEN_ENROLLED:-false}
+    requireForFederatedLoginWhenEnrolled: ${AUTH_TOTP_REQUIRE_FOR_FEDERATED_LOGIN_WHEN_ENROLLED:-true}
+    backupCodesEnabled: ${AUTH_TOTP_BACKUP_CODES_ENABLED:-true}
+    backupCodeCount: ${AUTH_TOTP_BACKUP_CODE_COUNT:-8}
+    maxFailedAttempts: ${AUTH_TOTP_MAX_FAILED_ATTEMPTS:-5}
+    lockoutWindowMinutes: ${AUTH_TOTP_LOCKOUT_WINDOW_MINUTES:-10}
+  accountDeletion:
+    recoveryWindowHours: ${ACCOUNT_DELETION_RECOVERY_WINDOW_HOURS:-168}
+    purgeBatchSize: ${ACCOUNT_DELETION_PURGE_BATCH_SIZE:-100}
+  selfServiceVerification:
+    challengeTtlMinutes: ${SELF_SERVICE_VERIFICATION_CHALLENGE_TTL_MINUTES:-10}
+    tokenTtlMinutes: ${SELF_SERVICE_VERIFICATION_TOKEN_TTL_MINUTES:-10}
+  accountRecovery:
+    recoverRateLimitWindowMinutes: ${ACCOUNT_RECOVERY_RATE_LIMIT_WINDOW_MINUTES:-15}
+    recoverRateLimitMaxRequests: ${ACCOUNT_RECOVERY_RATE_LIMIT_MAX_REQUESTS:-10}
+    issueRateLimitWindowMinutes: ${ACCOUNT_RECOVERY_ISSUE_RATE_LIMIT_WINDOW_MINUTES:-60}
+    issueRateLimitMaxRequests: ${ACCOUNT_RECOVERY_ISSUE_RATE_LIMIT_MAX_REQUESTS:-5}
+    resendCooldownMinutes: ${ACCOUNT_RECOVERY_RESEND_COOLDOWN_MINUTES:-15}
+    suspiciousFailuresWindowMinutes: ${ACCOUNT_RECOVERY_SUSPICIOUS_FAILURES_WINDOW_MINUTES:-30}
+    suspiciousFailuresThreshold: ${ACCOUNT_RECOVERY_SUSPICIOUS_FAILURES_THRESHOLD:-3}
+    suspiciousAlertCooldownMinutes: ${ACCOUNT_RECOVERY_SUSPICIOUS_ALERT_COOLDOWN_MINUTES:-240}
+  accountAccessRecovery:
+    requestRateLimitWindowMinutes: ${ACCOUNT_ACCESS_RECOVERY_REQUEST_RATE_LIMIT_WINDOW_MINUTES:-60}
+    requestRateLimitMaxRequests: ${ACCOUNT_ACCESS_RECOVERY_REQUEST_RATE_LIMIT_MAX_REQUESTS:-5}
+    completeRateLimitWindowMinutes: ${ACCOUNT_ACCESS_RECOVERY_COMPLETE_RATE_LIMIT_WINDOW_MINUTES:-15}
+    completeRateLimitMaxRequests: ${ACCOUNT_ACCESS_RECOVERY_COMPLETE_RATE_LIMIT_MAX_REQUESTS:-10}
+    resendCooldownMinutes: ${ACCOUNT_ACCESS_RECOVERY_RESEND_COOLDOWN_MINUTES:-15}
+    userRecoveryDelayMinutes: ${ACCOUNT_ACCESS_RECOVERY_USER_DELAY_MINUTES:-60}
+    privilegedRecoveryDelayMinutes: ${ACCOUNT_ACCESS_RECOVERY_PRIVILEGED_DELAY_MINUTES:-240}
+    tokenTtlHours: ${ACCOUNT_ACCESS_RECOVERY_TOKEN_TTL_HOURS:-72}
+    approvalListLimit: ${ACCOUNT_ACCESS_RECOVERY_APPROVAL_LIST_LIMIT:-100}
+    requirePrivilegedApprovalForAdminRoles: ${ACCOUNT_ACCESS_RECOVERY_REQUIRE_PRIVILEGED_APPROVAL_FOR_ADMIN_ROLES:-true}
+    temporaryLockThreshold: ${ACCOUNT_ACCESS_RECOVERY_TEMPORARY_LOCK_THRESHOLD:-3}
+    temporaryLockWindowMinutes: ${ACCOUNT_ACCESS_RECOVERY_TEMPORARY_LOCK_WINDOW_MINUTES:-30}
+    temporaryLockDurationMinutes: ${ACCOUNT_ACCESS_RECOVERY_TEMPORARY_LOCK_DURATION_MINUTES:-60}
+    suspiciousFailuresWindowMinutes: ${ACCOUNT_ACCESS_RECOVERY_SUSPICIOUS_FAILURES_WINDOW_MINUTES:-30}
+    suspiciousFailuresThreshold: ${ACCOUNT_ACCESS_RECOVERY_SUSPICIOUS_FAILURES_THRESHOLD:-3}
+    suspiciousAlertCooldownMinutes: ${ACCOUNT_ACCESS_RECOVERY_SUSPICIOUS_ALERT_COOLDOWN_MINUTES:-240}
+  turnstile:
+    enabled: ${TURNSTILE_ENABLED:-false}
+    siteKey: ${TURNSTILE_SITE_KEY:-""}
+    secretKey: ${TURNSTILE_SECRET_KEY:-""}
+    expectedHostname: ${TURNSTILE_EXPECTED_HOSTNAME:-""}
+    verifyRemoteIp: ${TURNSTILE_VERIFY_REMOTE_IP:-true}
+    timeoutMs: ${TURNSTILE_TIMEOUT_MS:-5000}
+    abuseWindowMinutes: ${TURNSTILE_ABUSE_WINDOW_MINUTES:-30}
+    forgotPasswordMaxRequestsBeforeChallenge: ${TURNSTILE_FORGOT_PASSWORD_MAX_REQUESTS_BEFORE_CHALLENGE:-3}
+    recoveryResendMaxRequestsBeforeChallenge: ${TURNSTILE_RECOVERY_RESEND_MAX_REQUESTS_BEFORE_CHALLENGE:-3}
+  webauthn:
+    enabled: ${WEBAUTHN_ENABLED:-true}
+    rpId: ${WEBAUTHN_RP_ID:-localhost}
+    rpName: ${WEBAUTHN_RP_NAME:-GAIA Framework}
+    origins:
+      - ${WEBAUTHN_ORIGIN_PRIMARY:-http://localhost:3000}
+    challengeTtlMinutes: ${WEBAUTHN_CHALLENGE_TTL_MINUTES:-5}
+    timeoutMs: ${WEBAUTHN_TIMEOUT_MS:-60000}
+    userVerification: ${WEBAUTHN_USER_VERIFICATION:-preferred}
+    attestation: ${WEBAUTHN_ATTESTATION:-none}
+    allowDiscoverableCredentials: ${WEBAUTHN_ALLOW_DISCOVERABLE_CREDENTIALS:-true}
+    metadata:
+      enabled: ${WEBAUTHN_METADATA_ENABLED:-true}
+      locale: ${WEBAUTHN_METADATA_LOCALE:-en-US}
+      mdsUrl: ${WEBAUTHN_METADATA_MDS_URL:-https://mds3.fidoalliance.org/}
+      convenienceUrl: ${WEBAUTHN_METADATA_CONVENIENCE_URL:-https://c-mds.fidoalliance.org/}
+  clients:
+    enabledNativeApps: ${AUTH_CLIENT_ENABLED_NATIVE_APPS:-}
+    web:
+      enabled: ${AUTH_CLIENT_WEB_ENABLED:-true}
+      allowedOrigins:
+        - ${AUTH_CLIENT_WEB_ALLOWED_ORIGIN_PRIMARY:-http://localhost:3000}
+      passkeyLoginEnabled: ${AUTH_CLIENT_WEB_PASSKEY_LOGIN_ENABLED:-true}
+      passkeyStepUpEnabled: ${AUTH_CLIENT_WEB_PASSKEY_STEP_UP_ENABLED:-true}
+      totpEnabled: ${AUTH_CLIENT_WEB_TOTP_ENABLED:-true}
+    mobile:
+      enabled: ${AUTH_CLIENT_MOBILE_ENABLED:-false}
+      ios:
+        bundleIds: ${AUTH_CLIENT_MOBILE_IOS_BUNDLE_IDS:-}
+        redirectUris: ${AUTH_CLIENT_MOBILE_IOS_REDIRECT_URIS:-https://chat.gaiaframework.com/oauth/native/ios/callback}
+      android:
+        packageNames: ${AUTH_CLIENT_MOBILE_ANDROID_PACKAGE_NAMES:-}
+        redirectUris: ${AUTH_CLIENT_MOBILE_ANDROID_REDIRECT_URIS:-https://app.example.test/oauth/native/android/callback}
+        certificateSha256Fingerprints: ${AUTH_CLIENT_MOBILE_ANDROID_CERTIFICATE_SHA256_FINGERPRINTS:-}
+      authenticatorPolicy:
+        mode: ${WEBAUTHN_AUTHENTICATOR_POLICY_MODE:-all}
+        allowedAaguids: ${WEBAUTHN_AUTHENTICATOR_POLICY_ALLOWED_AAGUIDS:-[]}
+      passkeyLoginEnabled: ${AUTH_CLIENT_MOBILE_PASSKEY_LOGIN_ENABLED:-false}
+      passkeyStepUpEnabled: ${AUTH_CLIENT_MOBILE_PASSKEY_STEP_UP_ENABLED:-false}
+      totpEnabled: ${AUTH_CLIENT_MOBILE_TOTP_ENABLED:-false}
+      requireBrokeredBrowserAuth: ${AUTH_CLIENT_MOBILE_REQUIRE_BROKERED_BROWSER_AUTH:-false}
+    desktop:
+      enabled: ${AUTH_CLIENT_DESKTOP_ENABLED:-false}
+      appIds: ${AUTH_CLIENT_DESKTOP_APP_IDS:-}
+      passkeyLoginEnabled: ${AUTH_CLIENT_DESKTOP_PASSKEY_LOGIN_ENABLED:-false}
+      passkeyStepUpEnabled: ${AUTH_CLIENT_DESKTOP_PASSKEY_STEP_UP_ENABLED:-false}
+      totpEnabled: ${AUTH_CLIENT_DESKTOP_TOTP_ENABLED:-false}
+      systemBrowserOnly: ${AUTH_CLIENT_DESKTOP_SYSTEM_BROWSER_ONLY:-true}
+  providers:
+    msentra:
+      appClientId: ${MS_ENTRA_ID_APP_CLIENT_ID:-""}
+      appIdentityMetadataUrl: ${MS_ENTRA_ID_APP_IDENTITY_METADATA_URL:-""}
+      appIssuerUrl: ${MS_ENTRA_ID_APP_ISSUER_URL:-""}
+      appAudience: ${MS_ENTRA_ID_APP_AUDIENCE:-""}
+      appRegistrationTenantId: ${MS_ENTRA_APP_REGISTRATION_TENANT_ID:-""}
+      msaTenantId: ${MS_ENTRA_ID_MSA_TENANT_ID:-9188040d-6c67-4c5b-b112-36a304b66dad}
+      enablePersonalAccounts: ${MS_ENTRA_ENABLE_PERSONAL_ACCOUNTS:-false}
+      personalAccountIssuer: ${MS_ENTRA_ID_PERSONAL_ACCOUNT_ISSUER:-""}
+      enforceScopes: ${MS_ENTRA_ID_ENFORCE_SCOPES:-true}
+      organizationTenantPolicy:
+        mode: ${MS_ENTRA_ORGANIZATION_TENANT_MODE:-single}
+        allowedTenantIds: ${MS_ENTRA_ALLOWED_TENANT_IDS:-[]}
+      requiredDelegatedScopes: ${MS_ENTRA_REQUIRED_DELEGATED_SCOPES:-api.access}
+    apple:
+      clientId: ${APPLE_CLIENT_ID:-""}
+      teamId: ${APPLE_TEAM_ID:-""}
+      keyId: ${APPLE_KEY_ID:-""}
+      privateKey: ${APPLE_PRIVATE_KEY:-""}
+      callbackUrl: ${APPLE_CALLBACK_URL:-""}
+      bundleId: ${APPLE_BUNDLE_ID:-""}
+      allowedAudiences: ${APPLE_ALLOWED_AUDIENCES:-[]}
+    google:
+      enabled: ${GAIA_AUTH_GOOGLE_ENABLED:-false}
+      clientId: ${GOOGLE_AUTH_CLIENT_ID:-""}
+      redirectUri: ${GOOGLE_AUTH_REDIRECT_URI:-""}
+      redirectCompletionUri: ${GOOGLE_AUTH_REDIRECT_COMPLETION_URI:-""}
+      stateCookieDomain: ${GOOGLE_AUTH_STATE_COOKIE_DOMAIN:-""}
+      allowedHostedDomains: ${GOOGLE_AUTH_ALLOWED_HOSTED_DOMAINS:-[]}
+      challengeTtlMinutes: ${GOOGLE_AUTH_CHALLENGE_TTL_MINUTES:-5}
+    discord:
+      clientId: ${DISCORD_CLIENT_ID:-""}
+      clientSecret: ${DISCORD_CLIENT_SECRET:-""}
+      callbackUrl: ${DISCORD_CALLBACK_URL:-""}
+      scopes: ${DISCORD_SCOPES:-identify}
+
+database:
+  type: ${DATABASE_TYPE:-sqlite}
+  postgres:
+    host: ${POSTGRES_DATABASE_URL:-localhost}
+    user: ${POSTGRES_USER:-postgres}
+    password: ${POSTGRES_PASSWORD:-postgres}
+    port: ${POSTGRES_PORT:-5432}
+    database: ${POSTGRES_DATABASE_NAME:-gaia}
+    ssl:
+      enabled: ${POSTGRES_DATABASE_SSL_ENABLED:-false}
+      caCertPath: ${POSTGRES_DATABASE_SSL_CA_CERT_PATH:-""}
+      rejectUnauthorized: ${POSTGRES_DATABASE_SSL_REJECT_UNAUTHORIZED:-true}
+  sqlite:
+    filename: ${SQLITE_FILENAME:-:memory:}
+
+cache:
+  redis:
+    enabled: ${REDIS_ENABLED:-false}
+    url: ${REDIS_URL:-redis://localhost:6379}
+    password: ${REDIS_PASSWORD:-""}
+    mode: ${REDIS_MODE:-standalone}
+    servername: ${REDIS_TLS_SERVER_NAME:-""}
+
+maintenance:
+  enabled: ${MAINTENANCE_ENABLED:-true}
+  hostMode: ${MAINTENANCE_HOST_MODE:-inline}
+  runOnStartup: ${MAINTENANCE_RUN_ON_STARTUP:-true}
+  intervalMs: ${MAINTENANCE_INTERVAL_MS:-3600000}
+  lock:
+    enabled: ${MAINTENANCE_LOCK_ENABLED:-true}
+    ttlMs: ${MAINTENANCE_LOCK_TTL_MS:-1800000}
+    keyPrefix: ${MAINTENANCE_LOCK_KEY_PREFIX:-gaia:maintenance:lock}
+  tasks:
+    runs:
+      retention:
+        enabled: ${MAINTENANCE_RUN_RETENTION_ENABLED:-true}
+        toolInvocationProviderRefsMaxAgeMs: ${MAINTENANCE_RUN_RETENTION_TOOL_INVOCATION_PROVIDER_REFS_MAX_AGE_MS:-604800000}
+    auth:
+      passkeyMetadataSync:
+        enabled: ${MAINTENANCE_PASSKEY_METADATA_SYNC_ENABLED:-true}
+
+queues:
+  defaultProvider: ${QUEUE_PROVIDER:-memory}
+  providers:
+    bullmq:
+      removeOnComplete: 1000
+      removeOnFail: 1000
+    memory: {}
+
+  registry:
+    runs:
+      enabled: ${RUNS_QUEUE_ENABLED:-true}
+      queueName: ${RUNS_QUEUE_NAME:-run-jobs}
+      concurrency: ${RUNS_WORKER_CONCURRENCY:-1}
+      bullmq:
+        prefix: ${RUNS_QUEUE_PREFIX:-bull:{run-jobs}}
+      scheduling:
+        interactive:
+          queueName: ${RUNS_INTERACTIVE_QUEUE_NAME:-run-jobs}
+          concurrency: ${RUNS_INTERACTIVE_WORKER_CONCURRENCY:-1}
+          priority: ${RUNS_INTERACTIVE_PRIORITY:-1}
+          bullmq:
+            prefix: ${RUNS_INTERACTIVE_QUEUE_PREFIX:-bull:{run-jobs}}
+        recovery:
+          enabled: ${RUNS_RECOVERY_QUEUE_ENABLED:-true}
+          queueName: ${RUNS_RECOVERY_QUEUE_NAME:-run-jobs-recovery}
+          concurrency: ${RUNS_RECOVERY_WORKER_CONCURRENCY:-1}
+          priority: ${RUNS_RECOVERY_PRIORITY:-100}
+          bullmq:
+            prefix: ${RUNS_RECOVERY_QUEUE_PREFIX:-bull:{run-jobs-recovery}}
+          aging:
+            enabled: ${RUNS_RECOVERY_AGING_ENABLED:-true}
+            intervalMs: ${RUNS_RECOVERY_AGING_INTERVAL_MS:-30000}
+            maxBoost: ${RUNS_RECOVERY_AGING_MAX_BOOST:-25}
+    webhooks:
+      enabled: ${WEBHOOKS_QUEUE_ENABLED:-true}
+      queueName: ${WEBHOOKS_QUEUE_NAME:-webhook-jobs}
+      bullmq:
+        prefix: ${WEBHOOKS_QUEUE_PREFIX:-bull:{webhook-jobs}}
+
+objectStorage:
+  enabled: ${BLOB_STORAGE_ENABLED:-false}
+  provider: ${BLOB_STORAGE_PROVIDER:-filesystem}
+  azure:
+    mode: ${AZURE_STORAGE_MODE:-cloud}
+    accountName: ${AZURE_STORAGE_ACCOUNT_NAME:-""}
+    accountKey: ${AZURE_STORAGE_ACCOUNT_KEY:-""}
+    connectionString: ${AZURE_STORAGE_CONNECTION_STRING:-""}
+    container: ${BLOB_STORAGE_BUCKET_NAME:-private}
+    azurite:
+      blobEndpoint: ${AZURITE_BLOB_ENDPOINT:-http://127.0.0.1:10000/devstoreaccount1}
+      publicBlobEndpoint: ${AZURITE_PUBLIC_BLOB_ENDPOINT:-http://127.0.0.1:10000/devstoreaccount1}
+email:
+  enabled: ${EMAIL_ENABLED:-false}
+  user: ${EMAIL_USER:-""}
+  password: ${EMAIL_PASSWORD:-""}
+  host: ${EMAIL_HOST:-""}
+  port: ${EMAIL_PORT:-587}
+  secure: ${EMAIL_SECURE:-false}
+  secret: ${EMAIL_SECRET:-""}
+  features:
+    welcome:
+      enabled: ${EMAIL_WELCOME_ENABLED:-false}
+
+knowledgeGraph:
+  enabled: ${ENABLE_KNOWLEDGE_GRAPH:-false}
+  neo4j:
+    uri: ${NEO4J_URI:-neo4j://localhost}
+    username: ${NEO4J_USERNAME:-neo4j}
+    password: ${NEO4J_PASSWORD:-test1234}
+
+mcp:
+  enabled: ${MCP_ENABLED:-false}
+  configPath: ${GAIA_MCP_CONFIG_PATH:-""}
+  transports:
+    stdio:
+      enabled: ${MCP_ENABLE_STDIO:-false}
+    remote:
+      enabled: ${MCP_ENABLE_REMOTE:-false}
+  env:
+    githubPat: ${MCP_GITHUB_PERSONAL_ACCESS_TOKEN:-""}
+
+integrations:
+  oauthTokenEncryptionKey: ${INTEGRATION_OAUTH_TOKEN_ENCRYPTION_KEY:-""}
+
+  x:
+    enabled: ${X_INTEGRATION_ENABLED:-false}
+    oauth:
+      clientId: ${X_OAUTH_CLIENT_ID:-""}
+      clientSecret: ${X_OAUTH_CLIENT_SECRET:-""}
+      redirectUri: ${X_OAUTH_REDIRECT_URI:-""}
+      scopes:
+        - tweet.read
+        - users.read
+        - offline.access
+        - bookmark.read
+
+  github:
+    enabled: ${GITHUB_INTEGRATION_ENABLED:-false}
+    oauth:
+      clientId: ${GITHUB_OAUTH_CLIENT_ID:-""}
+      clientSecret: ${GITHUB_OAUTH_CLIENT_SECRET:-""}
+      redirectUri: ${GITHUB_OAUTH_REDIRECT_URI:-""}
+      scopes:
+        - repo
+        - read:user
+
+  spotify:
+    enabled: ${SPOTIFY_INTEGRATION_ENABLED:-false}
+    oauth:
+      clientId: ${SPOTIFY_OAUTH_CLIENT_ID:-""}
+      clientSecret: ${SPOTIFY_OAUTH_CLIENT_SECRET:-""}
+      redirectUri: ${SPOTIFY_OAUTH_REDIRECT_URI:-""}
+      scopes:
+        - user-read-private
+        - user-read-email
+        - playlist-read-private
+        - playlist-read-collaborative
+        - playlist-modify-public
+        - playlist-modify-private
+        - user-read-playback-state
+        - user-read-currently-playing
+
+  news:
+    bingNews:
+      apiKey: ${BINGNEWS_API_KEY:-""}
+
+  tavily:
+    apiKey: ${TAVILY_AI_API_KEY:-""}
+    requestTimeoutMs: ${TAVILY_REQUEST_TIMEOUT_MS:-30000}
+
+  firecrawl:
+    apiKey: ${FIRECRAWL_API_KEY:-""}
+
+  weather:
+    openWeather:
+      apiKey: ${OPENWEATHER_API_KEY:-""}
+
+memory:
+  context:
+    enabled: true
+    fullSetMaxRecords: 20
+    fullSetMaxCharacters: 8192
+    baselineMaxRecords: 8
+    baselineMaxCharacters: 4096
+  search:
+    defaultResults: 8
+    maxResults: 20
+    maxQueryCharacters: 512
+    lexicalCandidates: 24
+    semanticCandidates: 24
+    minSemanticSimilarity: 0.35
+    semantic:
+      mode: disabled
+      model: openai/text-embedding-3-small
+  indexing:
+    enabled: false
+    hostMode: inline
+    pollIntervalMs: 5000
+    batchSize: 50
+    leaseDurationMs: 60000
+    maxAttempts: 8
+
+tools:
+  defaults:
+    enabled: ${TOOLS_DEFAULTS_ENABLED:-false}
+  capabilities:
+    integrations:
+      enabled: ${INTEGRATIONS_TOOL_ENABLED:-false}
+    x:
+      enabled: ${X_INTEGRATION_ENABLED:-false}
+    github:
+      enabled: ${GITHUB_INTEGRATION_ENABLED:-false}
+    spotify:
+      enabled: ${SPOTIFY_INTEGRATION_ENABLED:-false}
+    gmail:
+      enabled: ${GOOGLE_INTEGRATION_ENABLED:-false}
+    google_drive:
+      enabled: ${GOOGLE_INTEGRATION_ENABLED:-false}
+    google_calendar:
+      enabled: ${GOOGLE_INTEGRATION_ENABLED:-false}
+    outlook:
+      enabled: ${MICROSOFT_INTEGRATION_ENABLED:-false}
+    onedrive:
+      enabled: ${MICROSOFT_INTEGRATION_ENABLED:-false}
+    microsoft_calendar:
+      enabled: ${MICROSOFT_INTEGRATION_ENABLED:-false}
+
+    weather:
+      enabled: ${OPENWEATHER_TOOL_ENABLED:-false}
+    news:
+      enabled: ${BINGNEWS_TOOL_ENABLED:-false}
+    firecrawl:
+      enabled: ${FIRECRAWL_TOOL_ENABLED:-false}
+    tavily:
+      enabled: ${TAVILY_TOOL_ENABLED:-false}
+
+    puppeteer:
+      enabled: ${PUPPETEER_TOOL_ENABLED:-false}
+    imageGeneration:
+      enabled: ${IMAGE_GENERATION_TOOL_ENABLED:-false}
+    videoGeneration:
+      enabled: ${VIDEO_GENERATION_TOOL_ENABLED:-false}
+    knowledgeBase:
+      enabled: ${KNOWLEDGE_BASE_TOOL_ENABLED:-false}
+    mcp:
+      enabled: ${MCP_TOOL_ENABLED:-false}
+    memory:
+      enabled: ${MEMORY_TOOL_ENABLED:-false}
+    youtube:
+      enabled: ${YOUTUBE_TOOL_ENABLED:-false}
+    localAgent:
+      enabled: ${LOCAL_AGENT_TOOL_ENABLED:-false}
+
+compute:
+  azure:
+    aci:
+      subscriptionId: ${AZURE_SUBSCRIPTION_ID:-""}
+      resourceGroup: ${AZURE_RESOURCE_GROUP:-""}
+      registry:
+        acrLoginServer: ${AZURE_ACR_LOGIN_SERVER:-""}
+        acrUsername: ${AZURE_ACR_USERNAME:-""}
+        acrPassword: ${AZURE_ACR_PASSWORD:-""}
+      fileShare:
+        accountName: ${AZURE_STORAGE_ACCOUNT_NAME:-""}
+        accountKey: ${AZURE_STORAGE_ACCOUNT_KEY:-""}
+        connectionString: ${AZURE_STORAGE_CONNECTION_STRING:-""}
+        shareName: ${AZURE_FILE_SHARE_NAME:-""}
+        url: ${AZURE_FILE_SHARE_URL:-""}
+
+toolApprovals:
+  enabled: ${TOOL_APPROVALS_ENABLED:-true}
+  providerContinuationEncryptionKey: ${TOOL_APPROVALS_PROVIDER_CONTINUATION_ENCRYPTION_KEY:-""}
+  parallelToolCalls:
+    enabled: ${TOOL_APPROVALS_PARALLEL_TOOL_CALLS_ENABLED:-true}
+
+ai:
+  llm:
+    options:
+      maxToolCallIterations: ${GAIA_MAX_TOOL_CALL_ITERATIONS:-100}
+    providers:
+      openai:
+        enabled: ${OPENAI_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${OPENAI_API_KEY:-""}
+      anthropic:
+        enabled: ${ANTHROPIC_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${ANTHROPIC_API_KEY:-""}
+      azure:
+        enabled: ${AZURE_LLM_PROVIDER_ENABLED:-false}
+        endpoints:
+          mistralLarge:
+            endpoint: ${AZURE_MISTRAL_LARGE_ENDPOINT:-""}
+            endpointKey: ${AZURE_MISTRAL_LARGE_ENDPOINT_KEY:-""}
+          mistralLarge2407:
+            endpoint: ${AZURE_MISTRAL_LARGE_2407_ENDPOINT:-""}
+            endpointKey: ${AZURE_MISTRAL_LARGE_2407_ENDPOINT_KEY:-""}
+          mistralNemo:
+            endpoint: ${AZURE_MISTRAL_NEMO_ENDPOINT:-""}
+            endpointKey: ${AZURE_MISTRAL_NEMO_ENDPOINT_KEY:-""}
+          cohereCommandRPlus:
+            endpoint: ${AZURE_COHERE_COMMAND_R_PLUS_ENDPOINT:-""}
+            endpointKey: ${AZURE_COHERE_COMMAND_R_PLUS_ENDPOINT_KEY:-""}
+          cohereCommandR:
+            endpoint: ${AZURE_COHERE_COMMAND_R_ENDPOINT:-""}
+            endpointKey: ${AZURE_COHERE_COMMAND_R_ENDPOINT_KEY:-""}
+          llama2_70b:
+            endpoint: ${AZURE_LLAMA2_70B_ENDPOINT:-""}
+            endpointKey: ${AZURE_LLAMA2_70B_ENDPOINT_KEY:-""}
+          llama2_7b:
+            endpoint: ${AZURE_LLAMA2_7B_ENDPOINT:-""}
+            endpointKey: ${AZURE_LLAMA2_7B_ENDPOINT_KEY:-""}
+          llama3_70b:
+            endpoint: ${AZURE_LLAMA3_70B_ENDPOINT:-""}
+            endpointKey: ${AZURE_LLAMA3_70B_ENDPOINT_KEY:-""}
+          llama3_8b:
+            endpoint: ${AZURE_LLAMA3_8B_ENDPOINT:-""}
+            endpointKey: ${AZURE_LLAMA3_8B_ENDPOINT_KEY:-""}
+          phi3_128k:
+            endpoint: ${AZURE_PHI3_128K_ENDPOINT:-""}
+            endpointKey: ${AZURE_PHI3_128K_ENDPOINT_KEY:-""}
+          llama3_1_405b_instruct:
+            endpoint: ${AZURE_LLAMA3_1_405B_INSTRUCT_ENDPOINT:-""}
+            endpointKey: ${AZURE_LLAMA3_1_405B_INSTRUCT_ENDPOINT_KEY:-""}
+          llama3_1_70b_instruct:
+            endpoint: ${AZURE_LLAMA3_1_70B_INSTRUCT_ENDPOINT:-""}
+            endpointKey: ${AZURE_LLAMA3_1_70B_INSTRUCT_ENDPOINT_KEY:-""}
+          llama3_1_8b_instruct:
+            endpoint: ${AZURE_LLAMA3_1_8B_INSTRUCT_ENDPOINT:-""}
+            endpointKey: ${AZURE_LLAMA3_1_8B_INSTRUCT_ENDPOINT_KEY:-""}
+          realtimeWss:
+            endpoint: ${AZURE_REALTIME_WSS_ENDPOINT:-""}
+            endpointKey: ${AZURE_REALTIME_WSS_ENDPOINT_KEY:-""}
+
+      cerebras:
+        enabled: ${CEREBRAS_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${CEREBRAS_API_KEY:-""}
+      cloudflare:
+        enabled: ${CLOUDFLARE_LLM_PROVIDER_ENABLED:-false}
+        accountId: ${CLOUDFLARE_ACCOUNT_ID:-""}
+        aiToken: ${CLOUDFLARE_WORKERS_AI_TOKEN:-""}
+      cohere:
+        enabled: ${COHERE_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${COHERE_API_KEY:-""}
+      deepseek:
+        enabled: ${DEEPSEEK_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${DEEPSEEK_API_KEY:-""}
+      foundry-local:
+        enabled: ${FOUNDRY_LOCAL_LLM_PROVIDER_ENABLED:-false}
+        endpoint: ${FOUNDRY_LOCAL_ENDPOINT:-http://127.0.0.1:58343}
+      google:
+        enabled: ${GOOGLE_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${GOOGLE_AI_API_KEY:-""}
+      groq:
+        enabled: ${GROQ_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${GROQ_API_KEY:-""}
+      lmstudio:
+        enabled: ${LMSTUDIO_LLM_PROVIDER_ENABLED:-false}
+        baseUrl: ${LMSTUDIO_BASE_URL:-http://localhost:1234}
+        apiToken: ${LMSTUDIO_API_TOKEN:-""}
+        defaultContextLength: ${LMSTUDIO_DEFAULT_CONTEXT_LENGTH:-8192}
+        requestTimeoutMs: ${LMSTUDIO_REQUEST_TIMEOUT_MS:-120000}
+        maximumRetries: ${LMSTUDIO_MAXIMUM_RETRIES:-1}
+      mistral:
+        enabled: ${MISTRAL_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${MISTRALAI_API_KEY:-""}
+      nvidia:
+        enabled: ${NVIDIA_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${NVIDIA_API_KEY:-""}
+      ollama:
+        enabled: ${OLLAMA_LLM_PROVIDER_ENABLED:-false}
+        baseUrl: ${OLLAMA_BASE_URL:-http://localhost:11434}
+        authToken: ${OLLAMA_AUTH_TOKEN:-""}
+        defaultContextLength: ${OLLAMA_DEFAULT_CONTEXT_LENGTH:-4096}
+        requestTimeoutMs: ${OLLAMA_REQUEST_TIMEOUT_MS:-120000}
+        maximumRetries: ${OLLAMA_MAXIMUM_RETRIES:-1}
+      openrouter:
+        enabled: ${OPENROUTER_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${OPENROUTER_API_KEY:-""}
+      xai:
+        enabled: ${XAI_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${XAI_API_KEY:-""}
+
+  embeddings:
+    defaultProfile: defaultTextRetrieval
+    requestTimeoutMs: 30000
+    generationRetentionDays: 7
+    activationSoakMs: 0
+    profiles:
+      defaultTextRetrieval:
+        model: openai/text-embedding-3-small
+        dimension: 1536
+        modality: text
+        metric: cosine
+        normalization: provider
+        documentProfile: retrieval_document
+        queryProfile: retrieval_query
+        profileVersion: 1
+    features:
+      knowledge: defaultTextRetrieval
+      memory: defaultTextRetrieval
+      conversationRecall: defaultTextRetrieval
+    indexing:
+      enabled: true
+      hostMode: inline
+      leaseMs: 120000
+      batchSize: 50
+      pollIntervalMs: 5000
+      maxAttempts: 8
+    providers:
+      openai:
+        enabled: ${OPENAI_EMBEDDINGS_PROVIDER_ENABLED:-false}
+        apiKey: ${OPENAI_API_KEY:-""}
+      google:
+        enabled: ${GOOGLE_EMBEDDINGS_PROVIDER_ENABLED:-false}
+        apiKey: ${GOOGLE_AI_API_KEY:-""}
+      cohere:
+        enabled: ${COHERE_EMBEDDINGS_PROVIDER_ENABLED:-false}
+        apiKey: ${COHERE_API_KEY:-""}
+
+  images:
+    providers:
+      google:
+        enabled: ${GOOGLE_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${GOOGLE_AI_API_KEY:-""}
+      blackforestlabs:
+        enabled: ${BLACKFORESTLABS_PROVIDER_ENABLED:-false}
+        apiKey: ${BLACKFORESTLABS_API_KEY:-""}
+
+  videos:
+    providers:
+      google:
+        enabled: ${GOOGLE_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${GOOGLE_AI_API_KEY:-""}
+      azure:
+        enabled: ${AZURE_VIDEOS_PROVIDER_ENABLED:-false}
+        endpoint: ${AZURE_FOUNDRY_PROJECT_ENDPOINT:-""}
+        apiKey: ${AZURE_FOUNDRY_PROJECT_API_KEY:-""}
+
+  speech:
+    enableVoiceCloning: ${ENABLE_VOICE_CLONING:-false}
+    transcription:
+      maxUploadBytes: ${SPEECH_TO_TEXT_MAX_UPLOAD_BYTES:-26214400}
+    providers:
+      deepgram:
+        enabled: ${DEEPGRAM_PROVIDER_ENABLED:-false}
+        apiKey: ${DEEPGRAM_API_KEY:-""}
+      elevenlabs:
+        enabled: ${ELEVENLABS_PROVIDER_ENABLED:-false}
+        apiKey: ${ELEVENLABS_API_KEY:-""}
+      polly:
+        accessKeyId: ${AWS_ACCESS_KEY_ID:-""}
+        secretAccessKey: ${AWS_SECRET_ACCESS_KEY:-""}
+        region: ${AWS_DEFAULT_REGION:-""}
+      azure:
+        enabled: ${AZURE_SPEECH_PROVIDER_ENABLED:-false}
+        region: ${AZURE_SPEECH_REGION:-""}
+        apiKey: ${AZURE_SPEECH_KEY:-""}
+        speechToText:
+          enabled: ${AZURE_SPEECH_TO_TEXT_ENABLED:-false}
+          requestTimeoutMs: ${AZURE_SPEECH_TO_TEXT_REQUEST_TIMEOUT_MS:-120000}

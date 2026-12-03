@@ -1,0 +1,223 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gaia-postgres-data
+  labels:
+    app.kubernetes.io/part-of: gaia-acceptance
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 4Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gaia-postgres
+  labels:
+    app.kubernetes.io/name: gaia-postgres
+    app.kubernetes.io/part-of: gaia-acceptance
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gaia-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gaia-postgres
+        app.kubernetes.io/part-of: gaia-acceptance
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:9d9c930220cb9bf2f956d10a8f909cf9973d9672ca0278aef2c1e6facccad2e0
+          envFrom:
+            - secretRef:
+                name: gaia-dependency-env
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+              ephemeral-storage: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+              ephemeral-storage: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: gaia-postgres-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gaia-postgres
+  labels:
+    app.kubernetes.io/name: gaia-postgres
+    app.kubernetes.io/part-of: gaia-acceptance
+spec:
+  selector:
+    app.kubernetes.io/name: gaia-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gaia-redis-data
+  labels:
+    app.kubernetes.io/part-of: gaia-acceptance
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gaia-redis
+  labels:
+    app.kubernetes.io/name: gaia-redis
+    app.kubernetes.io/part-of: gaia-acceptance
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gaia-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gaia-redis
+        app.kubernetes.io/part-of: gaia-acceptance
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: redis
+          image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          command: ["redis-server", "--appendonly", "yes"]
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+              ephemeral-storage: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: gaia-redis-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gaia-redis
+  labels:
+    app.kubernetes.io/name: gaia-redis
+    app.kubernetes.io/part-of: gaia-acceptance
+spec:
+  selector:
+    app.kubernetes.io/name: gaia-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gaia-azurite-data
+  labels:
+    app.kubernetes.io/part-of: gaia-acceptance
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 4Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gaia-azurite
+  labels:
+    app.kubernetes.io/name: gaia-azurite
+    app.kubernetes.io/part-of: gaia-acceptance
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gaia-azurite
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gaia-azurite
+        app.kubernetes.io/part-of: gaia-acceptance
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: azurite
+          image: mcr.microsoft.com/azure-storage/azurite:3.36.0@sha256:76b8127d608fab8287a14a4bfeb9a5502cdcffb4bf1e86f09f324ebb0e70edba
+          args: ["azurite-blob", "--blobHost", "0.0.0.0", "--location", "/data", "--skipApiVersionCheck", "--silent"]
+          ports:
+            - name: blob
+              containerPort: 10000
+          readinessProbe:
+            tcpSocket:
+              port: blob
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+              ephemeral-storage: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: gaia-azurite-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gaia-azurite
+  labels:
+    app.kubernetes.io/name: gaia-azurite
+    app.kubernetes.io/part-of: gaia-acceptance
+spec:
+  selector:
+    app.kubernetes.io/name: gaia-azurite
+  ports:
+    - name: blob
+      port: 10000
+      targetPort: blob

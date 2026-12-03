@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Desktop input timing</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 18px system-ui; color: #162238; background: #edf3f8; min-height: 2400px; }
+  header { position: fixed; inset: 0 0 auto; height: 180px; background: white; }
+  header > * { position: absolute; }
+  #anchor { left: 16px; top: 16px; width: 24px; height: 24px; background: #ff00ff; }
+  button { left: 64px; top: 16px; width: 180px; height: 48px; color: white; background: #164ac2; border: 0; }
+  button:hover { background: #14c350; }
+  output { top: 20px; width: 36px; height: 36px; background: #164ac2; }
+  output.on { background: #14c350; }
+  #click { left: 280px; } #wheel { left: 340px; } #key { left: 400px; } #pair { left: 460px; }
+  input { left: 64px; top: 90px; padding: 10px; width: 360px; }
+  #stamps { left: 520px; top: 12px; }
+  main { padding: 210px 64px; }
+  .track { width: 460px; height: 70px; background: #192e48; padding: 17px; border-radius: 12px; }
+  .ball { border-radius: 50%; background: #ffce18; width: 36px; height: 36px; animation: travel 1.8s ease-in-out infinite alternate; }
+  @keyframes travel { to { transform: translateX(380px); } }
+</style>
+<header>
+  <span id="anchor"></span><button id="target">Hover or click</button>
+  <output id="click" aria-label="Click indicator"></output>
+  <output id="wheel" aria-label="Scroll indicator"></output>
+  <output id="key" aria-label="Typing indicator"></output>
+  <output id="pair" aria-label="Double-click indicator"></output>
+  <canvas id="stamps" width="272" height="50" aria-label="Guest event timing marks"></canvas>
+  <input aria-label="Review notes" placeholder="Type here to test the keyboard">
+</header>
+<main><h1>Desktop input timing</h1><p>Hover, click, scroll the page or type in the field. Each action changes a color in the header.</p>
+<div class="track"><div class="ball"></div></div></main>
+<script>
+  // Repeat a clock sample in the same video frame as the visible event. A black/white
+  // sentinel at either end lets the driver reject an absent or obsolete fixture.
+  const stamps = document.getElementById('stamps').getContext('2d');
+  function stamp(row) {
+    const time = Date.now() >>> 0;
+    for (let cell = 0; cell < 34; cell++) {
+      const white = cell === 33 || (cell > 0 && ((time >>> (32 - cell)) & 1));
+      stamps.fillStyle = white ? '#fff' : '#000';
+      stamps.fillRect(cell * 8, row * 10, 8, 10);
+    }
+  }
+  const toggle = id => document.getElementById(id).classList.toggle('on');
+  document.querySelector('button').addEventListener('pointerenter', () => stamp(0));
+  document.querySelector('button').addEventListener('dblclick', () => { stamp(4); toggle('pair'); });
+  document.querySelector('button').addEventListener('click', () => { stamp(1); toggle('click'); });
+  document.querySelector('input').addEventListener('input', () => { stamp(2); toggle('key'); });
+  let previousY = scrollY;
+  addEventListener('scroll', () => {
+    const indicator = document.getElementById('wheel');
+    const down = scrollY > previousY;
+    if (scrollY === previousY) return;
+    previousY = scrollY;
+    // Mark the first actual movement in each direction, including animated scrolling.
+    if (indicator.classList.contains('on') === down) return;
+    stamp(3); indicator.classList.toggle('on', down);
+  });
+</script>
+</html>

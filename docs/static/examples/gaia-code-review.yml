@@ -1,0 +1,38 @@
+name: GAIA Review Dispatch
+
+on:
+  pull_request_target:
+    branches: [develop, main]
+    types: [opened, reopened, ready_for_review, converted_to_draft, closed, edited]
+  workflow_dispatch:
+    inputs:
+      pull_request_number:
+        description: Open pull-request number to review again.
+        required: true
+        type: string
+
+permissions:
+  contents: none
+  id-token: write
+
+jobs:
+  dispatch-review:
+    name: Dispatch review to GAIA
+    if: >-
+      vars.GAIA_CODE_REVIEW_ENABLED == 'true' &&
+      vars.GAIA_CODE_REVIEW_URL != '' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        github.event.action == 'closed' ||
+        github.event.action == 'converted_to_draft' ||
+        (
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.user.login != 'dependabot[bot]'
+        )
+      )
+    uses: gaia-framework/gaia-code-review-action/.github/workflows/review.yml@0b13ae6de6974e4d7a301c3ce2902f39feb3d718
+    with:
+      # Include the public API path, for example https://api.example.com/v1.
+      gaia_url: ${{ vars.GAIA_CODE_REVIEW_URL }}
+      pull_request_number: ${{ github.event_name == 'workflow_dispatch' && inputs.pull_request_number || '' }}
+      event_action: ${{ github.event_name == 'workflow_dispatch' && 'manual_rerun' || '' }}

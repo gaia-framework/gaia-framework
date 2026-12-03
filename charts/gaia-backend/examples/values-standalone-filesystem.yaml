@@ -1,0 +1,24 @@
+# Apply after values-standalone.yaml. The PVC is created separately so Helm
+# uninstall cannot accidentally delete durable SQLite or media data.
+extraEnv:
+  - name: DATABASE_TYPE
+    value: sqlite
+  - name: SQLITE_FILENAME
+    value: /app/data/gaia.sqlite
+  - name: BLOB_STORAGE_ENABLED
+    value: "true"
+  - name: BLOB_STORAGE_PROVIDER
+    value: filesystem
+  - name: BLOB_STORAGE_FILESYSTEM_ROOT
+    value: /app/data/blobs
+  - name: BLOB_STORAGE_BUCKET_NAME
+    value: private
+
+volumes:
+  - name: gaia-data
+    persistentVolumeClaim:
+      claimName: gaia-standalone-data
+
+volumeMounts:
+  - name: gaia-data
+    mountPath: /app/data

@@ -1,0 +1,393 @@
+service:
+  name: backend-app-starter
+
+appName: GAIA Backend App Starter
+nodeEnv: development
+port: ${PORT:-3001}
+
+apiBaseUrl: ${API_BASE_URL:-http://localhost:3001}
+apiBasePath: ${API_BASE_PATH:-/api/v1}
+useHttps: false
+allowedOrigins: ${ALLOWED_ORIGINS:-http://localhost:3000}
+
+frontendBaseUrl: ${FRONTEND_BASE_URL:-http://localhost:3000}
+frontendAllowedUrls:
+  - ${FRONTEND_BASE_URL:-http://localhost:3000}
+frontendSuccessUrl: /
+frontendRedirectUrl: ${FRONTEND_BASE_URL:-http://localhost:3000}
+
+defaultModel: ${DEFAULT_MODEL:-openai/gpt-6.2-sol}
+
+gaiaAccessMode: open
+gaiaAuthEmailEnabled: ${GAIA_AUTH_EMAIL_ENABLED:-true}
+gaiaAuthAzureEnabled: false
+gaiaAuthAppleEnabled: false
+
+initialOwnerEmail: owner@example.test
+initialOwnerPassword: dev-only-owner-password
+
+runtimeExecutor:
+  enabled: false
+  mode: docker
+
+toolApprovals:
+  enabled: true
+  providerContinuationEncryptionKey: ${TOOL_APPROVALS_PROVIDER_CONTINUATION_ENCRYPTION_KEY:-""}
+
+logging:
+  level: ${LOG_LEVEL:-info}
+  providers:
+    otel:
+      enabled: false
+
+auth:
+  jwtIssuer: ${JWT_ISSUER:-gaia-backend-app-starter}
+  accessTokens:
+    audience: ${AUTH_ACCESS_TOKEN_AUDIENCE:-gaia-api}
+    activeKid: ${AUTH_ACCESS_TOKEN_ACTIVE_KID:-""}
+    privateKeyPemBase64: ${AUTH_ACCESS_TOKEN_PRIVATE_KEY_PEM_BASE64:-""}
+    publicKeysJson: ${AUTH_ACCESS_TOKEN_PUBLIC_KEYS_JSON:-""}
+    lifetimeSeconds: ${AUTH_ACCESS_TOKEN_LIFETIME_SECONDS:-900}
+    clockToleranceSeconds: ${AUTH_ACCESS_TOKEN_CLOCK_TOLERANCE_SECONDS:-30}
+  refreshTokens:
+    hmacKey: ${AUTH_REFRESH_TOKEN_HMAC_KEY:-""}
+    idleLifetimeDays: ${AUTH_REFRESH_TOKEN_IDLE_LIFETIME_DAYS:-30}
+    absoluteLifetimeDays: ${AUTH_REFRESH_TOKEN_ABSOLUTE_LIFETIME_DAYS:-90}
+  csrfHmacKey: ${AUTH_CSRF_HMAC_KEY:-""}
+  passwordResetTokenHmacKey: ${PASSWORD_RESET_TOKEN_HMAC_KEY:-dev-only-password-reset-change-me}
+  emailConfirmationTokenHmacKey: ${EMAIL_CONFIRMATION_TOKEN_HMAC_KEY:-dev-only-email-confirm-change-me}
+  identityLinkTokenHmacKey: ${IDENTITY_LINK_TOKEN_HMAC_KEY:-dev-only-identity-link-change-me}
+  pendingEmailReservationTtlMinutes: 30
+  providers:
+    google:
+      enabled: false
+    msentra:
+      appClientId: dev-only-msentra-client-id
+      appRegistrationTenantId: 00000000-0000-4000-8000-000000000001
+      organizationTenantPolicy:
+        mode: single
+        allowedTenantIds: []
+      enablePersonalAccounts: false
+      requiredDelegatedScopes:
+        - api.access
+    apple:
+      clientId: ""
+      teamId: ""
+      keyId: ""
+      privateKey: ""
+      callbackUrl: ""
+      bundleId: ""
+      allowedAudiences: []
+    discord:
+      clientId: ""
+      clientSecret: ""
+      callbackUrl: ""
+      scopes:
+        - identify
+
+database:
+  type: sqlite
+  sqlite:
+    filename: ${SQLITE_FILENAME:-:memory:}
+
+cache:
+  redis:
+    enabled: false
+    url: redis://localhost:6379
+    mode: standalone
+
+objectStorage:
+  enabled: false
+  provider: filesystem
+  filesystem:
+    rootDirectory: ./data/blobs
+    bucketName: private
+  azure:
+    mode: cloud
+    accountName: ""
+    accountKey: ""
+    connectionString: ""
+    container: private
+    azurite:
+      blobEndpoint: http://127.0.0.1:10000/devstoreaccount1
+      publicBlobEndpoint: http://127.0.0.1:10000/devstoreaccount1
+
+email:
+  enabled: false
+  user: ""
+  password: ""
+  host: ""
+  port: 587
+  secure: false
+  secret: ""
+
+knowledgeGraph:
+  enabled: false
+  neo4j:
+    uri: neo4j://localhost
+    username: neo4j
+    password: dev-only-neo4j-placeholder
+
+mcp:
+  enabled: false
+
+integrations:
+  oauthTokenEncryptionKey: dev-only-integration-encryption-placeholder
+  x:
+    enabled: false
+    oauth:
+      clientId: ""
+      clientSecret: ""
+      redirectUri: ""
+      scopes:
+        - tweet.read
+        - users.read
+  github:
+    enabled: false
+    oauth:
+      clientId: ""
+      clientSecret: ""
+      redirectUri: ""
+      scopes:
+        - repo
+        - read:user
+  spotify:
+    enabled: false
+    oauth:
+      clientId: ""
+      clientSecret: ""
+      redirectUri: ""
+      scopes:
+        - user-read-private
+        - user-read-email
+  news:
+    bingNews:
+      apiKey: dev-only-bing-news-placeholder
+  tavily:
+    apiKey: dev-only-tavily-placeholder
+  firecrawl:
+    apiKey: dev-only-firecrawl-placeholder
+  weather:
+    openWeather:
+      apiKey: dev-only-openweather-placeholder
+
+queues:
+  defaultProvider: memory
+  providers:
+    bullmq: {}
+    memory: {}
+
+runs:
+  inMemory:
+    failInterruptedRunsOnStartup:
+      enabled: true
+      staleAfterMs: 60000
+      batchSize: 100
+
+memory:
+  context:
+    enabled: true
+    fullSetMaxRecords: 20
+    fullSetMaxCharacters: 8192
+    baselineMaxRecords: 8
+    baselineMaxCharacters: 4096
+  search:
+    semantic:
+      mode: disabled
+      model: openai/text-embedding-3-small
+  indexing:
+    enabled: false
+    hostMode: inline
+
+# Conversation Recall is disabled in the no-provider starter to avoid indexing cost.
+conversationRecall:
+  # Deployment-wide availability; false makes the user preference unavailable.
+  enabled: false
+  # Initial preference if a deployment later enables recall.
+  userDefaultEnabled: true
+  chunking:
+    version: 2
+    projectionSchemaVersion: 2
+  search:
+    minSemanticSimilarity: 0.40
+    maxSerializedResultTokens: 6000
+    semantic:
+      # Keep the starter lexical-only; valid modes are disabled, auto, and required.
+      mode: disabled
+      # Model used if semantic mode is later enabled.
+      model: openai/text-embedding-3-small
+  indexing:
+    # No projection work runs while the starter feature is disabled.
+    enabled: false
+    # Valid hosts are inline, dedicated-worker, and disabled.
+    hostMode: disabled
+    # Number of existing conversations marked dirty per explicit backfill batch.
+    backfillBatchSize: 250
+  # Optional source-cited recap remains off in the minimal starter.
+  recap:
+    enabled: false
+
+connectedDevices:
+  liveness:
+    heartbeatIntervalMs: 25000
+    sweepIntervalMs: 60000
+    offlineGraceMs: 90000
+  media:
+    enabled: false
+
+maintenance:
+  enabled: false
+  runOnStartup: false
+
+scheduledTasks:
+  enabled: false
+
+notifications:
+  enabled: false
+
+tools:
+  defaults:
+    enabled: false
+  capabilities:
+    package_demo:
+      enabled: true
+    web:
+      enabled: false
+  web:
+    provider: tavily
+    firecrawlFallbackEnabled: false
+    retentionDays: 30
+    # Optional per-Run paid-attempt cap. Existing Run limits still apply.
+    # maxProviderCalls: 20
+    # Optional existing-audit verifier; unset uses the Run model without routing changes.
+    # auditVerifier:
+    #   model: openai/gpt-6.1-sol
+    #   maxTokens: 8192
+    #   reasoningEffort: high
+
+compute:
+  azure:
+    aci:
+      subscriptionId: ""
+      resourceGroup: ""
+      registry:
+        acrLoginServer: ""
+        acrUsername: ""
+        acrPassword: ""
+      fileShare:
+        accountName: ""
+        accountKey: ""
+        connectionString: ""
+        shareName: ""
+        url: ""
+
+ai:
+  llm:
+    options:
+      maxToolCallIterations: 10
+    providers:
+      meta:
+        enabled: ${META_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${META_API_KEY:-""}
+      openai:
+        enabled: false
+        apiKey: dev-only-openai-placeholder
+      anthropic:
+        enabled: false
+        apiKey: dev-only-anthropic-placeholder
+      azure:
+        enabled: false
+        project:
+          endpoint: https://example.invalid
+          apiKey: dev-only-azure-placeholder
+        endpoints:
+          realtimeWss:
+            endpoint: wss://example.invalid
+            endpointKey: dev-only-azure-realtime-placeholder
+      cerebras:
+        enabled: false
+        apiKey: dev-only-cerebras-placeholder
+      cloudflare:
+        enabled: false
+        accountId: dev-only-cloudflare-account
+        aiToken: dev-only-cloudflare-token
+      cohere:
+        enabled: false
+        apiKey: dev-only-cohere-placeholder
+      deepseek:
+        enabled: false
+        apiKey: dev-only-deepseek-placeholder
+      foundry-local:
+        enabled: false
+        endpoint: http://localhost:5272
+      github:
+        enabled: false
+        pat: dev-only-github-placeholder
+      google:
+        enabled: false
+        apiKey: dev-only-google-placeholder
+      groq:
+        enabled: false
+        apiKey: dev-only-groq-placeholder
+      lmstudio:
+        enabled: false
+        baseUrl: http://localhost:1234
+      mistral:
+        enabled: false
+        apiKey: dev-only-mistral-placeholder
+      nvidia:
+        enabled: false
+        apiKey: dev-only-nvidia-placeholder
+      ollama:
+        enabled: false
+      openrouter:
+        enabled: false
+        apiKey: dev-only-openrouter-placeholder
+      xai:
+        enabled: false
+        apiKey: dev-only-xai-placeholder
+  embeddings:
+    providers:
+      google:
+        enabled: false
+        apiKey: dev-only-google-placeholder
+  images:
+    providers:
+      meta:
+        enabled: ${META_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${META_API_KEY:-""}
+      google:
+        enabled: false
+        apiKey: dev-only-google-placeholder
+      blackforestlabs:
+        enabled: false
+        apiKey: dev-only-blackforestlabs-placeholder
+  videos:
+    providers:
+      google:
+        enabled: false
+        apiKey: dev-only-google-placeholder
+      azure:
+        enabled: false
+        endpoint: https://example.invalid
+        apiKey: dev-only-azure-placeholder
+  speech:
+    enableVoiceCloning: false
+    providers:
+      meta:
+        enabled: ${META_SPEECH_PROVIDER_ENABLED:-false}
+        apiKey: ${META_API_KEY:-""}
+      deepgram:
+        enabled: false
+        apiKey: dev-only-deepgram-placeholder
+      elevenlabs:
+        enabled: false
+        apiKey: dev-only-elevenlabs-placeholder
+      azure:
+        enabled: false
+        region: eastus
+        apiKey: dev-only-azure-speech-placeholder
+      polly:
+        accessKeyId: dev-only-polly-access-key
+        secretAccessKey: dev-only-polly-secret-key
+        region: us-east-1

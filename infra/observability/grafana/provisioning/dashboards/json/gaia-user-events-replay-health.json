@@ -1,0 +1,272 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "gridPos": { "h": 3, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "description": "Overview of subscribe and replay health. Cursor lag panels measure how far behind the client cursor is from durable truth at subscribe time, while replay-size panels measure how many durable events had to be replayed before the stream was caught up.",
+      "options": {
+        "content": "Replay should be quiet most of the time. Rising replay size, cursor lag, or legacy subscribe usage usually indicates reconnect churn, stale clients, or hydration regressions.",
+        "mode": "markdown"
+      },
+      "title": "How To Read This Dashboard",
+      "type": "text"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Count of subscribe attempts in the last 15 minutes that still used the legacy shared `afterSequence` cursor instead of family-specific cursors. Formula: sum(increase(user_events_subscribe_total{mode=\"legacy_after_sequence\"}[15m])). Returns 0 when quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 10 },
+              { "color": "red", "value": 50 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 3 },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum(increase(user_events_subscribe_total{mode=\"legacy_after_sequence\"}[15m])) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Legacy Subscribe Usage (15m)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "95th percentile number of replayed durable events required to catch a subscription up over the last 15 minutes. This is replay size, not a literal sequence-gap metric. Formula: histogram_quantile(0.95, sum by (le) (rate(user_events_replay_size_bucket[15m]))). Returns 0 when quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 5 },
+              { "color": "red", "value": 25 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 3 },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(user_events_replay_size_bucket[15m]))) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Replay Event Count P95",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "95th percentile durable cursor lag observed at subscribe time over the last 15 minutes. Formula: histogram_quantile(0.95, sum by (le) (rate(user_events_cursor_lag_bucket[15m]))). Larger values mean clients are reconnecting farther behind durable truth. Returns 0 when quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 20 },
+              { "color": "red", "value": 100 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 3 },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(user_events_cursor_lag_bucket[15m]))) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Cursor Lag P95",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Rolling 15 minute count of replayed durable user events, broken out by client class and event family. This shows which client and family combinations are generating replay load.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 7 },
+      "id": 5,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (client, family) (increase(user_events_replay_events_total[15m]))",
+          "legendFormat": "{{client}} / {{family}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Replay Events by Client and Family",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Compares replay batch count with subscribe volume over the last 15 minutes. When replay batches rise faster than subscribes, individual subscribes are spilling into multiple 250-event reads.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 7 },
+      "id": 6,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (client) (increase(user_events_replay_batches_total[15m]))",
+          "legendFormat": "batches / {{client}}",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "sum by (client, mode) (increase(user_events_subscribe_total[15m]))",
+          "legendFormat": "subscribes / {{client}} / {{mode}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Replay Batches and Subscribe Volume",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Tail view of durable cursor lag and replay size by client class. Cursor lag series are grouped by client and event family; replay-size series are grouped by client and subscribe mode.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 15 },
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, client, family) (rate(user_events_cursor_lag_bucket[15m])))",
+          "legendFormat": "cursor lag p95 / {{client}} / {{family}}",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, client, mode) (rate(user_events_replay_size_bucket[15m])))",
+          "legendFormat": "replay size p95 / {{client}} / {{mode}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Cursor Lag and Replay Size Tails",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["gaia", "user-events", "replay"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "",
+  "title": "Gaia User Events Replay Health",
+  "version": 1,
+  "weekStart": ""
+}

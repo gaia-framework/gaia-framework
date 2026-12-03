@@ -1,0 +1,8 @@
+{
+  "label": "Azure",
+  "position": 4,
+  "link": {
+    "type": "generated-index",
+    "description": "Run GAIA on Azure, connect Microsoft Entra ID and provision persistent Computers."
+  }
+}

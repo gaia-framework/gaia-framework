@@ -1,0 +1,72 @@
+{
+  "name": "@gaia-framework/local-agent",
+  "license": "MIT",
+  "version": "1.5.6",
+  "description": "Reusable GAIA local agent device runtime",
+  "author": "GAIA Framework",
+  "keywords": [
+    "gaia",
+    "gaia-framework",
+    "ai",
+    "agents",
+    "automation"
+  ],
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "yarn workspace @gaia-framework/connected-device-protocol build && tsc",
+    "start": "node dist/index.js",
+    "smoke": "yarn build && node dist/smoke/smokeLocalAgent.js",
+    "smoke:windows-gui": "yarn build && node dist/smoke/smokeWindowsGuiLocalAgent.js",
+    "test": "yarn build && node --test \"dist/actions/**/*.test.js\" \"dist/device-runtime-cli/**/*.test.js\" \"dist/linux-runtime/**/*.test.js\" \"dist/runtime/**/*.test.js\" \"dist/service/**/*.test.js\" \"dist/transport/**/*.test.js\""
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.spec.*",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    },
+    "./device-runtime-cli": {
+      "types": "./dist/device-runtime-cli/index.d.ts",
+      "import": "./dist/device-runtime-cli/index.js",
+      "require": "./dist/device-runtime-cli/index.js"
+    },
+    "./linux-runtime": {
+      "types": "./dist/linux-runtime/index.d.ts",
+      "import": "./dist/linux-runtime/index.js",
+      "require": "./dist/linux-runtime/index.js"
+    }
+  },
+  "type": "module",
+  "dependencies": {
+    "@gaia-framework/action-executor-core": "workspace:^",
+    "@gaia-framework/connected-device-protocol": "workspace:^",
+    "@peculiar/x509": "2.1.0",
+    "mqtt": "5.16.0",
+    "reflect-metadata": "^0.2.2",
+    "ws": "8.22.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/ws": "^8.18.2",
+    "typescript": "5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gaia-framework/gaia-framework.git",
+    "directory": "packages/local-agent"
+  },
+  "homepage": "https://github.com/gaia-framework/gaia-framework/tree/develop/packages/local-agent#readme",
+  "bugs": {
+    "url": "https://github.com/gaia-framework/gaia-framework/issues"
+  }
+}

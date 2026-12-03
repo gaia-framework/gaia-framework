@@ -1,0 +1,24 @@
+# @gaia-framework/cli-core
+
+## 1.0.1
+
+### Patch Changes
+
+- Publish the standalone package for installation from the public npm registry.
+- Preserve optional filters and headers in the generated HTTP contract and omit empty JSON payloads for account recovery approval and TOTP enrollment start.
+
+  Align email sign-in and OAuth request fields with backend validation, and recognize the supported admin CLI account email change during operation authorization.
+
+  Return the Assistant object from single-resource reads, expose resolved instructions, and support clearing tools with an explicit null in updates. Nullable stored tools and external IDs are omitted on the public Assistant model. Assistant calls now forward request headers and encode identifiers on mutations.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @gaia-framework/core-sdk@2.10.0

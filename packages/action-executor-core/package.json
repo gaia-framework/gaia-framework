@@ -1,0 +1,58 @@
+{
+  "name": "@gaia-framework/action-executor-core",
+  "version": "1.2.1",
+  "description": "Action dispatch and execution helpers for GAIA workspaces and local agents",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "yarn build && node --test \"dist/**/*.test.js\""
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.spec.*",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    }
+  },
+  "type": "module",
+  "keywords": [
+    "gaia",
+    "gaia-framework",
+    "ai",
+    "agents",
+    "automation"
+  ],
+  "author": "GAIA Framework",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "24.19.2",
+    "@types/ws": "^8.18.2",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "tsx": "4.23.15",
+    "ws": "8.22.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gaia-framework/gaia-framework.git",
+    "directory": "packages/action-executor-core"
+  },
+  "homepage": "https://github.com/gaia-framework/gaia-framework/tree/develop/packages/action-executor-core#readme",
+  "bugs": {
+    "url": "https://github.com/gaia-framework/gaia-framework/issues"
+  }
+}

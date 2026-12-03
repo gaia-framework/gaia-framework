@@ -1,0 +1,170 @@
+import 'reflect-metadata';
+import { VoiceMessageClipRecovery } from '../../../core/application/services/voice/recordings/VoiceMessageClipRecovery.js';
+import { GaiaVoiceRecordingService } from '../../../core/infrastructure/services/voice/recordings/GaiaVoiceRecordingService.js';
+import { startVoiceMediaRecoveryHost } from './startVoiceMediaRecoveryHost.js';
+import { randomUUID } from 'node:crypto';
+import type { Knex } from 'knex';
+import OpenAI from 'openai';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { VoiceMediaPeerFactory } from '../../../core/domain/ports/speech/VoiceMediaPeer.js';
+import type { VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart } from '../../../core/domain/ports/speech/VoiceProvider.js';
+import type { VoiceSessionRepository } from '../../../core/domain/ports/repositories/voice/VoiceSessionRepository.js';
+import type { LoggerService } from '../../../core/domain/ports/services/LoggerService.js';
+import { OpenAILiveRtcConnection } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveRtcConnection.js';
+import { OPENAI_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveConfig.js';
+import CoreTypes from '../../../core/infrastructure/di/types.js';
+import { SharedTypes } from '../../../shared/di/types.js';
+import { startVoiceMediaHost } from './VoiceMediaHost.js';
+import type { VoiceRoomEngineFactory } from '../../../core/domain/ports/speech/VoiceRoomEngine.js';
+import type { MediaRepository } from '../../../core/domain/ports/repositories/media/MediaRepository.js';
+import type { ContentMediaService } from '../../../core/domain/ports/services/media/ContentMediaService.js';
+import type { ObjectStorageService } from '../../../core/domain/ports/services/storage/ObjectStorageService.js';
+import type { MediaReferenceRecorder } from '../../../core/infrastructure/persistence/repositories/media/KnexMediaReferenceRecorder.js';
+import { KnexVoiceClipRepository } from '../../../core/infrastructure/persistence/repositories/voice/KnexVoiceClipRepository.js';
+import { VoiceSpoolBudget } from '../../../core/infrastructure/services/voice/recordings/VoiceSpoolBudget.js';
+import { DEFAULT_VOICE_SPOOL } from '../../../core/infrastructure/services/voice/recordings/VoiceRecordingFinalizer.js';
+import { VoiceRecordingWriter } from '../../../core/infrastructure/services/voice/recordings/VoiceRecordingWriter.js';
+import { VoiceRecordingState } from '../../../core/domain/services/voice/VoiceRecordingState.js';
+import { TimedVoiceArchive } from '../../../core/infrastructure/services/voice/recordings/TimedVoiceArchive.js';
+import { VoiceMessageClipExtractor } from '../../../core/infrastructure/services/voice/recordings/VoiceMessageClipExtractor.js';
+import { VoiceMessageClipCoordinator } from '../../../core/application/services/voice/recordings/VoiceMessageClipCoordinator.js';
+import { WorkerVoiceMediaConnection } from '../../../core/infrastructure/services/voice/media/WorkerVoiceMediaConnection.js';
+import { LiveKitVoiceGrants } from '../../../core/infrastructure/services/voice/media/LiveKitVoiceGrants.js';
+import { KnexVoiceMediaLease } from '../../../core/infrastructure/persistence/repositories/voice/KnexVoiceMediaLease.js';
+
+import type { Container } from 'inversify';
+import type { ConfigService } from '@gaia-framework/config';
+
+/** Trusted process composition hook for additional providers and native media qualification. */
+export type VoiceWorkerProviderFactory = (
+  input: VoiceProviderStart,
+  peer: VoiceMediaPeerFactory,
+  receive: (event: VoiceProviderEvent) => void
+) => VoiceProviderConnection;
+
+/** Borrows application services; only media sessions and recovery belong to this handle. */
+export async function startVoiceMediaHostFromContainer(
+  container: Container,
+  config: ConfigService,
+  secret: string,
+  factory: VoiceMediaPeerFactory,
+  roomFactory?: VoiceRoomEngineFactory,
+  providerFactory?: VoiceWorkerProviderFactory,
+  listener: { host?: string; port?: number; signal?: AbortSignal } = {}
+): Promise<{ endpoint: string; stop(): Promise<void> }> {
+  const db = container.get<Knex>(SharedTypes.KnexClient);
+  const logger = container.get<LoggerService>(CoreTypes.LoggerService);
+  const sessions = container.get<VoiceSessionRepository>(CoreTypes.VoiceSessionRepository);
+
+  // Schema changes belong to the migration owner. A media-only process must never migrate.
+  const deadline = Date.now() + 30000;
+
+  while (!await db.schema.hasColumn('voice_message_clips', 'retryAt')) {
+    listener.signal?.throwIfAborted();
+
+    if (Date.now() >= deadline)
+      throw new Error('Voice media worker is waiting for the voice schema');
+
+    await delay(250, undefined, { signal: listener.signal });
+  }
+
+  listener.signal?.throwIfAborted();
+
+  const client = new OpenAI({ apiKey: config.getString('ai.llm.providers.openai.apiKey'), maxRetries: 0, timeout: 15000 });
+  const standbyTimeoutSeconds = config.getOptionalNumber('voiceMedia.standbyTimeoutSeconds');
+  const media = container.get<ContentMediaService>(CoreTypes.ContentMediaService);
+  const clips = new KnexVoiceClipRepository(db, container.get<MediaReferenceRecorder>(CoreTypes.MediaReferenceRecorder));
+  const spool = new VoiceSpoolBudget(
+    config.getOptionalString('ai.speech.live.recordingSpoolDirectory') ?? DEFAULT_VOICE_SPOOL,
+    config.getOptionalNumber('ai.speech.live.recordingTotalSpoolBytes') ?? 268435456
+  );
+  const extractor = new VoiceMessageClipExtractor(
+    sessions,
+    container.get<MediaRepository>(CoreTypes.MediaRepository),
+    container.get<ObjectStorageService>(CoreTypes.ObjectStorageService),
+    media,
+    spool
+  );
+  const storageEnabled = config.getOptionalBoolean('objectStorage.enabled') ?? false;
+  const ownership = new KnexVoiceMediaLease(db, randomUUID());
+  const recordingOptions = {
+    logger,
+    assistantEnabled: false,
+    fullCallAllowed: storageEnabled
+      && config.getBoolean('ai.speech.live.fullCallRecordingEnabled'),
+    segmentMs: config.getNumber('ai.speech.live.recordingSegmentMs'),
+    maxPendingBytes: config.getNumber('ai.speech.live.recordingSpoolBytes'),
+    spoolDirectory: spool.root,
+    spoolBudget: spool,
+    failed: (error: unknown) => logger.error('Voice media archival operation failed', {
+      code: error && typeof error === 'object' && 'code' in error ? String(error.code) : undefined,
+      name: error instanceof Error ? error.name : 'UnknownError',
+      frames: error instanceof Error ? error.stack?.split('\n').filter(line => line.trimStart().startsWith('at ')) : undefined,
+    })
+  };
+  const host = await startVoiceMediaHost({
+    sharedSecret: secret,
+    maxSessions: config.getNumber('voiceMedia.worker.maxSessions'),
+    port: listener.port ?? 0,
+    host: listener.host ?? '127.0.0.1',
+    failed: code => logger.warn('Voice media cleanup deferred to recovery', { code }),
+    authorize: async identity => OPENAI_LIVE_VOICES.some(voice => voice === identity.voice)
+      && await ownership.admitOrRenew(identity),
+    retired: identity => ownership.retire(identity),
+    provider: async (input, receive, admission) => {
+      const record = await sessions.find(admission.sessionId, admission.userId);
+
+      if (!record || record.generation !== admission.generation || record.epoch !== admission.epoch)
+        throw new Error('Voice ownership changed');
+
+      record.clientTransport = admission.transport;
+      record.mediaGeneration = admission.mediaGeneration;
+      const recordingState = new VoiceRecordingState();
+      const fullCall = new VoiceRecordingWriter(record, recordingOptions, media, sessions,
+        update => receive({ type: 'recording', update: recordingState.update('full_call', update) }));
+      const archive: TimedVoiceArchive | undefined = storageEnabled ? new TimedVoiceArchive(record, clips, media, sessions, recordingOptions,
+        update => receive({ type: 'recording', update: recordingState.update('assistant', update) }),
+        (start, end) => coordinator.reconsiderCoverage(start, end)) : undefined;
+      const coordinator: VoiceMessageClipCoordinator = new VoiceMessageClipCoordinator(record, clips, sessions, extractor, () => archive?.seal() ?? Promise.resolve(),
+        (entry, clip) => receive({ type: 'clip', entry, clip }), { logger, enabled: storageEnabled, groupingMs: config.getNumber('ai.speech.live.transcriptGroupingMs') });
+
+      const recoverCaptions = async () => {
+        for (const entry of await sessions.entries(record.sessionId, record.userId))
+          if (entry.epoch === record.epoch)
+            coordinator.projected(entry);
+      };
+
+      return new WorkerVoiceMediaConnection(record, { ...input, session: record }, {
+        fullCall,
+        archive,
+        clips: coordinator,
+        recoverCaptions,
+        beginFinalization: () => ownership.finalizing(admission)
+      },
+        (start, sink) => providerFactory
+          ? providerFactory(start, factory, sink)
+          : new OpenAILiveRtcConnection(client, start, factory, sink, { standbyTimeoutSeconds }), receive,
+        admission.transport === 'webrtc' && roomFactory ? { grants: LiveKitVoiceGrants.fromConfig(config), room: roomFactory } : undefined, logger);
+    }
+  });
+  const recovery = startVoiceMediaRecoveryHost(
+    new GaiaVoiceRecordingService(config, media, sessions, spool),
+    new VoiceMessageClipRecovery(clips, sessions, extractor, storageEnabled),
+    logger
+  );
+
+  let stopping: Promise<void> | undefined;
+
+  return {
+    endpoint: host.endpoint,
+    stop: () => stopping ??= (async () => {
+      host.drain();
+
+      try {
+        await recovery.stop();
+      } finally {
+        await host.stop();
+      }
+    })()
+  };
+}

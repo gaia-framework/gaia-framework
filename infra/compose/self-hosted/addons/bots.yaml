@@ -1,0 +1,10 @@
+services:
+  bots:
+    image: ${GAIA_BOTS_IMAGE:?Set GAIA_BOTS_IMAGE to a versioned or locally built bot image}
+    restart: unless-stopped
+    env_file:
+      - ${GAIA_HOST_DIR}/bots.env
+    environment:
+      GAIA_FRAMEWORK_API_BASE_URL: http://backend:3001
+      GAIA_FRAMEWORK_API_BASE_PATH: /api/v1
+      GAIA_WEB_BASE_URL: ${GAIA_WEB_ORIGIN:-http://localhost:3000}

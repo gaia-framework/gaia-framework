@@ -1,0 +1,219 @@
+html[data-admin-theme] {
+  background: var(--admin-canvas);
+  --bs-body-color: var(--admin-text);
+  --bs-body-bg: var(--admin-surface);
+  --bs-border-color: var(--admin-border);
+  --bs-secondary-color: var(--admin-muted);
+  --bs-link-color: var(--admin-accent);
+  --toastify-color-light: var(--admin-surface);
+  --toastify-color-dark: var(--admin-surface);
+  --toastify-text-color-light: var(--admin-text);
+  --toastify-text-color-dark: var(--admin-text);
+  --toastify-toast-bd-radius: 10px;
+}
+
+html[data-admin-theme] body {
+  margin: 0;
+  background: var(--admin-canvas);
+  color: var(--admin-text);
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root { min-height: 100dvh; }
+html[data-admin-theme] :focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 3px; }
+/* MUI's focused notched border already indicates focus without crossing its label. */
+html[data-admin-theme] .MuiOutlinedInput-input:focus-visible { outline: none; }
+html[data-admin-theme] code { color: var(--admin-text); }
+.admin-page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 28px; }
+.admin-page-header__intro { min-width: 0; }
+.admin-page-header__title { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.admin-page-header h1 { margin: 0; font-size: 1.75rem; font-weight: 650; line-height: 1.3; letter-spacing: -0.035em; }
+.admin-page-header p { margin: 8px 0 0; color: var(--admin-muted); font-size: 0.875rem; line-height: 1.6; }
+.admin-page-header__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
+.admin-count { border: 1px solid var(--admin-border); color: var(--admin-muted); background: var(--admin-surface); padding: 3px 9px; border-radius: 6px; font-size: 0.75rem; white-space: nowrap; }
+.admin-table-card, .admin-section-card { min-width: 0; width: 100%; border: 1px solid var(--admin-border); border-radius: 12px; background: var(--admin-surface); box-shadow: var(--admin-shadow); }
+.admin-table-card { overflow: hidden; }
+.admin-table-toolbar { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; padding: 16px; border-bottom: 1px solid var(--admin-border); }
+.admin-table-toolbar .MuiTextField-root { width: 100%; max-width: 480px; }
+.admin-table-toolbar__count { margin-left: auto; color: var(--admin-muted); font-size: 0.75rem; }
+.admin-section-card { margin-top: 24px; }
+.admin-section-card__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 24px; border-bottom: 1px solid var(--admin-border); }
+.admin-section-card__header h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+.admin-section-card__header p { margin: 6px 0 0; color: var(--admin-muted); font-size: 0.8125rem; line-height: 1.5; }
+.admin-section-card__actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.admin-section-card__body { padding: 24px; min-width: 0; }
+.admin-cell-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+.admin-cell-value--mono { font-family: 'Cascadia Code', Consolas, monospace; font-size: 0.75rem; color: var(--admin-muted); }
+.admin-cell-identity { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; }
+.admin-cell-identity .MuiIconButton-root { flex: 0 0 auto; }
+.admin-status { display: inline-flex; align-items: center; width: fit-content; max-width: 100%; gap: 6px; border-radius: 5px; padding: 3px 8px; line-height: 1.5; font-size: 0.75rem; font-weight: 600; white-space: nowrap; background: var(--admin-raised); color: var(--admin-muted); }
+.admin-status--success { background: var(--admin-success-soft); color: var(--admin-success); }
+.admin-status--danger { background: var(--admin-danger-soft); color: var(--admin-danger); }
+.admin-empty-state { min-height: 152px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; }
+.admin-empty-state strong { color: var(--admin-text); font-size: 0.875rem; font-weight: 600; }
+.admin-empty-state span { color: var(--admin-muted); font-size: 0.8125rem; }
+.admin-review-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.admin-review-form > * { min-width: 0; }
+.admin-review-form__wide { grid-column: 1 / -1; }
+.admin-review-form__actions { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-top: 4px; }
+.admin-repository-list { display: grid; }
+.admin-repository-row { display: flex; gap: 12px; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--admin-border); }
+.admin-repository-row:last-child { border-bottom: 0; }
+.admin-repository-row__name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; font-weight: 600; }
+.admin-review-table { overflow: hidden; border-radius: 0 0 12px 12px; }
+.admin-review-table table { min-width: 820px; }
+.admin-route-loading { min-height: 100dvh; display: grid; place-items: center; background: var(--admin-canvas); color: var(--admin-muted); font-size: 0.875rem; }
+.admin-data-loading { min-height: 240px; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--admin-muted); }
+.admin-table-hint { display: none; }
+html[data-admin-theme] .MuiDialogActions-root > :not(style) ~ :not(style) { margin-left: 0; }
+html[data-admin-theme] .MuiDialogActions-root .MuiButton-root { min-height: 40px; white-space: normal; }
+html[data-admin-theme] .MuiAutocomplete-option > div { min-width: 0; overflow-wrap: anywhere; }
+html[data-admin-theme] .MuiAlert-message { min-width: 0; overflow-wrap: anywhere; }
+html[data-admin-theme] .modal .modal-body { overflow-wrap: anywhere; }
+html[data-admin-theme] .modal .modal-footer .btn { white-space: normal; }
+html[data-admin-theme] .modal .form-control:focus-visible,
+html[data-admin-theme] .modal .form-select:focus-visible { outline: none; }
+
+@media (max-width: 899px) {
+  .admin-table-hint { display: block; margin: -12px 0 16px; font-size: 0.75rem; color: var(--admin-muted); }
+  .admin-review-table .admin-table-hint { margin: 12px 16px; }
+}
+
+/* Bootstrap dialogs are portaled to body, so their theme scope lives on html. */
+html[data-admin-theme] .modal .modal-content {
+  background: var(--admin-surface);
+  color: var(--admin-text);
+  border: 1px solid var(--admin-border);
+  border-radius: 14px;
+  box-shadow: var(--admin-shadow);
+}
+html[data-admin-theme] .modal .modal-header,
+html[data-admin-theme] .modal .modal-body,
+html[data-admin-theme] .modal .modal-footer {
+  background: var(--admin-surface);
+  color: var(--admin-text);
+  border-color: var(--admin-border);
+  padding: 20px 24px;
+}
+html[data-admin-theme] .modal .modal-title { font-size: 1.2rem; font-weight: 650; }
+html[data-admin-theme] .modal .modal-header { border-radius: 14px 14px 0 0; }
+html[data-admin-theme] .modal .modal-header .btn-close { filter: var(--bs-btn-close-filter, none); }
+html[data-admin-theme] .modal .modal-body:last-child { border-radius: 0 0 14px 14px; }
+html[data-admin-theme] .modal .modal-footer { gap: 8px; border-radius: 0 0 14px 14px; }
+html[data-admin-theme] .modal .form-control,
+html[data-admin-theme] .modal .form-select {
+  background-color: var(--admin-raised);
+  color: var(--admin-text);
+  border-color: var(--admin-border);
+  border-radius: 8px;
+  min-height: 42px;
+}
+html[data-admin-theme] .modal .form-control::placeholder { color: var(--admin-muted); }
+html[data-admin-theme] .modal .form-control:focus,
+html[data-admin-theme] .modal .form-select:focus { border-color: var(--admin-accent); box-shadow: 0 0 0 3px var(--admin-accent-soft); }
+html[data-admin-theme] .modal .text-muted,
+html[data-admin-theme] .modal .form-text { color: var(--admin-muted) !important; }
+html[data-admin-theme] .btn { border-radius: 8px; min-height: 38px; font-size: 0.875rem; font-weight: 600; }
+html[data-admin-theme] .btn-primary {
+  --bs-btn-bg: var(--admin-accent);
+  --bs-btn-border-color: var(--admin-accent);
+  --bs-btn-color: var(--admin-accent-text);
+  --bs-btn-hover-bg: var(--admin-accent-hover);
+  --bs-btn-hover-border-color: var(--admin-accent-hover);
+  --bs-btn-hover-color: var(--admin-accent-text);
+  --bs-btn-active-bg: var(--admin-accent-hover);
+  --bs-btn-active-border-color: var(--admin-accent-hover);
+  --bs-btn-active-color: var(--admin-accent-text);
+  --bs-btn-disabled-bg: var(--admin-accent);
+  --bs-btn-disabled-border-color: var(--admin-accent);
+  --bs-btn-disabled-color: var(--admin-accent-text);
+}
+html[data-admin-theme] .btn-outline-primary { --bs-btn-color: var(--admin-accent); --bs-btn-border-color: var(--admin-border); --bs-btn-hover-bg: var(--admin-accent-soft); --bs-btn-hover-color: var(--admin-accent); --bs-btn-hover-border-color: var(--admin-accent); }
+html[data-admin-theme] .btn-outline-danger { --bs-btn-color: var(--admin-danger); --bs-btn-border-color: var(--admin-border); --bs-btn-hover-bg: var(--admin-danger-soft); --bs-btn-hover-color: var(--admin-danger); --bs-btn-hover-border-color: var(--admin-danger); }
+html[data-admin-theme] .modal .alert-danger { color: var(--admin-danger); background: var(--admin-danger-soft); border-color: var(--admin-border); }
+html[data-admin-theme] .modal .alert-secondary { color: var(--admin-text); background: var(--admin-raised); border-color: var(--admin-border); }
+html[data-admin-theme] .Toastify__toast { border: 1px solid var(--admin-border); box-shadow: var(--admin-shadow); font-family: inherit; }
+html[data-admin-theme] .Toastify__close-button { color: var(--admin-muted); }
+
+html[data-admin-theme] .gaia-account-email-card,
+html[data-admin-theme] .admin-security-current-account {
+  --gaia-account-surface: var(--admin-surface);
+  --gaia-account-border: var(--admin-border);
+  --gaia-account-text: var(--admin-text);
+  --gaia-account-muted: var(--admin-muted);
+  --gaia-account-avatar-text: var(--admin-accent);
+  border-radius: 12px;
+  padding: 20px 24px;
+}
+html[data-admin-theme] .admin-security-layout { min-width: 0; gap: 20px; }
+html[data-admin-theme] .admin-security-layout > * { min-width: 0; }
+html[data-admin-theme] .credential-security-panel__header { gap: 20px; }
+html[data-admin-theme] .admin-security-layout .credential-security-card,
+html[data-admin-theme] .admin-security-identities-card,
+html[data-admin-theme] .admin-security-sessions-card { padding: 20px 24px; }
+html[data-admin-theme] .credential-security-panel__eyebrow,
+html[data-admin-theme] .admin-security-identities-card__eyebrow { letter-spacing: 0.08em; font-weight: 600; font-size: 0.65rem; }
+html[data-admin-theme] .admin-login-card,
+html[data-admin-theme] .admin-recover-account-card,
+html[data-admin-theme] .admin-reset-password-form { box-shadow: var(--admin-shadow); }
+.admin-auth-brand { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
+.admin-auth-brand__identity { display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 0.875rem; color: var(--admin-text); }
+.admin-auth-brand img { border-radius: 10px; }
+
+/* The shared CLI screen keeps its behavior; this wrapper owns Admin appearance. */
+html[data-admin-theme] .admin-cli-authorization > .MuiBox-root { background: var(--admin-canvas); }
+html[data-admin-theme] .admin-cli-authorization .MuiPaper-root { background: var(--admin-surface); color: var(--admin-text); border-color: var(--admin-border); border-radius: 12px; box-shadow: var(--admin-shadow); color-scheme: inherit; }
+html[data-admin-theme] .admin-cli-authorization .MuiTypography-root { color: var(--admin-text); }
+html[data-admin-theme] .admin-cli-authorization .MuiTypography-overline { color: var(--admin-accent); }
+html[data-admin-theme] .admin-cli-authorization .MuiButton-contained { background: var(--admin-accent); color: var(--admin-accent-text); }
+html[data-admin-theme] .admin-cli-authorization .MuiButton-contained:hover { background: var(--admin-accent-hover); }
+html[data-admin-theme] .admin-cli-authorization .MuiButton-contained.Mui-disabled { background: var(--admin-raised); color: var(--admin-muted); }
+html[data-admin-theme] .admin-cli-authorization .MuiPaper-root .MuiAlert-root { background: var(--admin-danger-soft); color: var(--admin-danger); border-color: var(--admin-border); }
+
+@media (max-width: 1199px) {
+  .admin-page-header { flex-wrap: wrap; }
+  .admin-page-header__actions { padding-top: 0; }
+}
+@media (max-width: 599px) {
+  .admin-page-header { gap: 16px; margin-bottom: 20px; }
+  .admin-page-header h1 { font-size: 1.5rem; }
+  .admin-page-header__actions { width: 100%; }
+  .admin-page-header__actions > .MuiButton-root { flex: 1 1 10rem; min-height: 44px; white-space: normal; }
+  .admin-section-card__header { padding: 16px; flex-wrap: wrap; }
+  .admin-section-card__body { padding: 16px; }
+  .admin-review-form { grid-template-columns: minmax(0, 1fr); }
+  .admin-repository-row { flex-wrap: wrap; padding: 16px; }
+  .admin-repository-row__name { flex-basis: 100%; }
+  .admin-table-toolbar__count { margin-left: 0; }
+  html[data-admin-theme] .MuiTablePagination-toolbar { padding-left: 8px; padding-right: 8px; gap: 4px; }
+  html[data-admin-theme] .MuiTablePagination-actions { margin-left: 0; }
+  html[data-admin-theme] .MuiTablePagination-selectLabel,
+  html[data-admin-theme] .MuiTablePagination-displayedRows { font-size: 0.6875rem; }
+  html[data-admin-theme] .MuiTablePagination-input { margin-right: 4px; margin-left: 4px; }
+  html[data-admin-theme] .MuiAlert-root { flex-wrap: wrap; }
+  html[data-admin-theme] .MuiAlert-action { margin-left: 0; padding-left: 34px; }
+  html[data-admin-theme] .modal .modal-header,
+  html[data-admin-theme] .modal .modal-body,
+  html[data-admin-theme] .modal .modal-footer { padding: 16px; }
+  html[data-admin-theme] .modal .modal-dialog { width: calc(100% - 32px); margin: 16px auto; }
+  html[data-admin-theme] .modal .modal-footer .btn,
+  html[data-admin-theme] .MuiDialogActions-root .MuiButton-root { min-height: 44px; }
+  html[data-admin-theme] .gaia-account-email-modal .modal-footer { display: grid; grid-template-columns: minmax(0, 1fr); }
+  html[data-admin-theme] .admin-security-layout .credential-security-card,
+  html[data-admin-theme] .admin-security-identities-card,
+  html[data-admin-theme] .admin-security-sessions-card,
+  html[data-admin-theme] .gaia-account-email-card,
+  html[data-admin-theme] .admin-security-current-account { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-admin-theme] *, html[data-admin-theme] *::before, html[data-admin-theme] *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: 0s !important; }
+}
+
+html[data-admin-theme] .admin-cli-authorization > .MuiBox-root { min-height: 0; padding: 0; }
+.admin-cli-authorization { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; gap: 24px; padding: 32px 20px; }
+.admin-cli-authorization > .admin-auth-brand { width: 100%; max-width: 520px; margin: 0 auto; padding: 0; }
+.admin-cli-authorization .MuiPaper-root { overflow-wrap: anywhere; }
+
+html[data-admin-theme] .MuiTablePagination-selectLabel { display: block; }
+html[data-admin-theme] .MuiTablePagination-input { display: inline-flex; }

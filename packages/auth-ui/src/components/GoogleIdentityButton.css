@@ -1,0 +1,35 @@
+.gaia-google-identity-button {
+  --gaia-google-button-height: 44px;
+  --gaia-google-button-radius: 6px;
+  --gaia-google-button-focus: #1677ff;
+  width: 100%;
+  min-height: var(--gaia-google-button-height);
+  display: block;
+  border-radius: var(--gaia-google-button-radius);
+}
+
+.gaia-google-identity-button--admin {
+  --gaia-google-button-radius: 14px;
+  --gaia-google-button-focus: #5aa6ff;
+}
+
+.gaia-google-identity-button__host {
+  width: 100%;
+  min-height: var(--gaia-google-button-height);
+  display: block;
+}
+
+/* GIS controls its own theme. Inheriting a dark host scheme paints an opaque
+   canvas around Google's otherwise transparent personalized-button iframe. */
+.gaia-google-identity-button__host iframe {
+  color-scheme: light;
+}
+
+.gaia-google-identity-button:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--gaia-google-button-focus) 45%, transparent);
+  outline-offset: 2px;
+}
+
+.gaia-google-identity-button[aria-busy='true'] {
+  cursor: progress;
+}

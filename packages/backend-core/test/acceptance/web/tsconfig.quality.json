@@ -1,0 +1,31 @@
+{
+  "extends": "../../../tsconfig.test.json",
+  "files": [
+    "./WebQualityLive.acceptance.ts",
+    "../../integration/web/WebQualityEvidence.test.ts",
+    "../../integration/web/RelatedPageQualityEvidence.test.ts",
+    "../../integration/web/WebAcceptanceSupport.test.ts",
+    "../../integration/web/WebAcceptanceFetchDeadline.test.ts",
+    "../../integration/web/WebAcceptanceFetchTrace.test.ts",
+    "../../integration/web/WebAuditVerifierAcceptance.test.ts",
+    "../../integration/web/WebAcceptanceAdmission.test.ts",
+    "./FirecrawlLive.acceptance.ts",
+    "../../integration/web/FirecrawlAcceptanceFetch.test.ts",
+    "./support/transport/FirecrawlAcceptanceFetch.fixture.ts",
+    "../../unit/web/WebQualityControlPolicy.test.ts",
+    "../../integration/web/WebFixtureSession.test.ts",
+    "../../unit/web/AnthropicSseTraceObserver.test.ts",
+    "../../integration/web/WebAcceptanceModelTrace.test.ts",
+    "../../unit/web/WebModelResponseTraceObserver.test.ts",
+    "../../unit/web/WebAcceptanceTraceClient.test.ts",
+    "../../integration/web/WebAcceptanceSseTrace.test.ts",
+    "./support/transport/WebAcceptanceFetchStream.fixture.ts",
+    "./support/transport/WebAcceptanceFetchJson.fixture.ts",
+    "./support/budget/WebAcceptanceAdmission.fixture.ts",
+    "./support/runtime/WebBackendWorker.ts"
+  ],
+  "include": [
+    "../../../src/shared/persistence/knex/knex-better-sqlite3.d.ts"
+  ],
+  "exclude": []
+}

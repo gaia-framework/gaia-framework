@@ -1,0 +1,61 @@
+{{- $maintenance := .Values.workers.maintenance | default dict }}
+{{- if $maintenance.enabled }}
+{{- $labels := include "gaia-backend.selectorLabels" . | fromYaml }}
+{{- $_ := set $labels "app.kubernetes.io/component" "maintenance" }}
+{{- $pod := merge (dict "workspaceController" true "dedicatedServiceAccountName" $maintenance.serviceAccountName "dedicatedVolumes" $maintenance.volumes "dedicatedVolumeMounts" $maintenance.volumeMounts) . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "gaia-backend.fullname" . }}-maintenance
+  labels:
+    {{- include "gaia-backend.labels" . | nindent 4 }}
+    app.kubernetes.io/component: maintenance
+spec:
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- toYaml $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml (merge (deepCopy $labels) $maintenance.podLabels) | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- include "gaia-backend.podSpec" $pod | nindent 6 }}
+      {{- include "gaia-backend.scheduling" (dict "root" . "component" "maintenance") | nindent 6 }}
+      containers:
+        - name: maintenance
+          {{- include "gaia-backend.containerBase" . | nindent 10 }}
+          {{- include "gaia-backend.componentEnvFrom" (dict "root" . "component" "maintenance") | nindent 10 }}
+          workingDir: /app/apps/backend
+          command: ["node", "build/workers/maintenance.js"]
+          env:
+            - name: NODE_ENV
+              value: {{ .Values.nodeEnv | quote }}
+            - name: GAIA_DEPLOYMENT_MODE
+              value: "distributed"
+            - name: GAIA_PROCESS_ROLE
+              value: "worker"
+            - name: MAINTENANCE_ENABLED
+              value: "true"
+            - name: MAINTENANCE_HOST_MODE
+              value: "dedicated-worker"
+            - name: GAIA_INSTANCE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: DATABASE_MIGRATIONS_MODE
+              value: {{ ternary "validate" "auto" .Values.migrations.job.enabled | quote }}
+            {{- range .Values.extraEnv }}
+            {{- if ne .name "MAINTENANCE_HOST_MODE" }}
+            {{- toYaml (list .) | nindent 12 }}
+            {{- end }}
+            {{- end }}
+          resources:
+            {{- toYaml (default .Values.workers.combined.resources $maintenance.resources) | nindent 12 }}
+          {{- include "gaia-backend.volumeMounts" $pod | nindent 10 }}
+      {{- include "gaia-backend.volumes" $pod | nindent 6 }}
+{{- end }}

@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState } from 'react';
+import DownloadIcon from '@mui/icons-material/Download';
+import UseImageForEditButton from '../Messages/UseImageForEditButton';
+
+import { useServices } from '../../../hooks/useServices';
+import { readOriginalImage, saveOriginalImage } from '../../../utils/downloadOriginalImage';
+
+import { collectToolResultMedia, type ToolResultMediaItem } from '../../../utils/toolResultMedia';
+
+const isExpiringSoon = (expiresAt?: string) => {
+  if (!expiresAt) return false;
+  const expiration = Date.parse(expiresAt);
+  return Number.isFinite(expiration) && expiration <= Date.now() + 30_000;
+};
+
+const formatFileSize = (size?: number) => {
+  if (!Number.isFinite(size)) return undefined;
+  if ((size as number) < 1024) return `${size} B`;
+  if ((size as number) < 1024 * 1024) return `${((size as number) / 1024).toFixed(1)} KB`;
+  return `${((size as number) / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+/** Keep a mounted preview on its current bytes when a later event refreshes delivery metadata. */
+function ToolImagePreview({ url, label, recover }: { url: string; label: string; recover: () => Promise<string | null> }) {
+  const [previewUrl, setPreviewUrl] = useState(url);
+  const recoveryAttempted = useRef(false);
+  const onError = () => {
+    if (recoveryAttempted.current) return;
+    recoveryAttempted.current = true;
+    void recover().then(replacement => { if (replacement) setPreviewUrl(replacement); });
+  };
+  return <img src={previewUrl} alt={label} onError={onError} onLoad={() => { recoveryAttempted.current = false; }} />;
+}
+
+export type ImageResultKind = 'generated' | 'edited';
+
+function getResultTitle(count: number, imageResult?: ImageResultKind, videoResult = false) {
+  if (imageResult) {
+    return `${imageResult === 'generated' ? 'Generated' : 'Edited'} ${count === 1 ? 'image' : 'images'}`;
+  }
+
+  if (videoResult) {
+    return `Generated ${count === 1 ? 'video' : 'videos'}`;
+  }
+
+  return 'Outputs';
+}
+
+/** Keep playback position and buffered bytes when only delivery metadata changes. */
+function ToolVideoPreview({
+  url,
+  recover,
+}: Readonly<{ url: string; recover: () => Promise<string | null> }>) {
+  const [previewUrl, setPreviewUrl] = useState(url);
+  const recovered = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const onError = () => {
+    if (recovered.current) {
+      return;
+    }
+    recovered.current = true;
+    void recover().then(replacement => {
+      if (replacement && mounted.current) {
+        setPreviewUrl(replacement);
+      }
+    });
+  };
+
+  return (
+    <video // NOSONAR -- tool media has no caption-track contract yet.
+      controls
+      aria-label="Generated video"
+      preload="metadata"
+      src={previewUrl}
+      onError={onError}
+    />
+  );
+}
+
+const ToolResultMedia: React.FC<{
+  value: unknown;
+  imageResult?: ImageResultKind;
+  videoResult?: boolean;
+}> = ({ value, imageResult, videoResult }) => {
+  const { mediaService } = useServices();
+  const items = Array.from(new Map(
+    collectToolResultMedia(value)
+      .filter(item => !videoResult || item.type === 'video')
+      .map(item => [item.mediaId, item]),
+  ).values());
+  const [refreshedUrls, setRefreshedUrls] = useState<Record<string, string>>({});
+  const refreshes = useRef(new Map<string, Promise<string | null>>());
+  const downloads = useRef(new Map<string, AbortController>());
+  const [downloading, setDownloading] = useState<Record<string, boolean>>({});
+  const [downloadErrors, setDownloadErrors] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    const active = downloads.current;
+    return () => { active.forEach(controller => controller.abort()); active.clear(); };
+  }, []);
+
+  if (items.length === 0) return null;
+
+  const refresh = (mediaId: string) => {
+    const existing = refreshes.current.get(mediaId);
+    if (existing) return existing;
+    const request = mediaService.getMedia(mediaId)
+      .then(media => {
+        setRefreshedUrls(current => ({ ...current, [mediaId]: media.signedUrl }));
+        return media.signedUrl;
+      })
+      .catch(() => null)
+      .finally(() => refreshes.current.delete(mediaId));
+    refreshes.current.set(mediaId, request);
+    return request;
+  };
+
+  const download = (event: React.MouseEvent<HTMLAnchorElement>, item: ToolResultMediaItem) => {
+    if (item.type === 'image' && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(item.mimeType ?? '')) {
+      event.preventDefault();
+      if (downloads.current.has(item.mediaId)) return;
+      const controller = new AbortController();
+      downloads.current.set(item.mediaId, controller);
+      setDownloading(current => ({ ...current, [item.mediaId]: true }));
+      setDownloadErrors(current => ({ ...current, [item.mediaId]: false }));
+      const timeout = window.setTimeout(() => controller.abort(), 30_000);
+      void (async () => {
+        const response = await mediaService.downloadImage(item.mediaId, controller.signal);
+        controller.signal.throwIfAborted();
+        const original = await readOriginalImage(response, item.fileName ?? 'gaia-image', controller.signal);
+        saveOriginalImage(original.blob, original.fileName);
+      })().catch(() => {
+        if (downloads.current.has(item.mediaId)) setDownloadErrors(current => ({ ...current, [item.mediaId]: true }));
+      }).finally(() => {
+        window.clearTimeout(timeout);
+        if (downloads.current.delete(item.mediaId)) setDownloading(current => ({ ...current, [item.mediaId]: false }));
+      });
+      return;
+    }
+    if (!isExpiringSoon(item.urlExpiresAt)) return;
+    event.preventDefault();
+    const pendingWindow = window.open('about:blank', '_blank');
+    if (pendingWindow) pendingWindow.opener = null;
+    void refresh(item.mediaId).then(url => {
+      if (url && pendingWindow) pendingWindow.location.replace(url);
+      else pendingWindow?.close();
+    });
+  };
+
+  return (
+    <section className="tool-result-media" aria-label="Tool output files">
+      <div className="tool-result-media__title">{getResultTitle(items.length, imageResult, videoResult)}</div>
+      {items.map(item => {
+        const url = refreshedUrls[item.mediaId] ?? item.url;
+        const label = item.fileName ?? `${item.type} output`;
+        const canUseForEdit = item.type === 'image' && ['image/png', 'image/jpeg', 'image/webp'].includes(item.mimeType ?? '');
+        const retry = () => void refresh(item.mediaId);
+        const downloadLink = <a href={url} target="_blank" rel="noopener noreferrer" download
+          title={label} aria-label={`Download ${label}`} aria-disabled={downloading[item.mediaId] || undefined} onClick={event => download(event, item)}>
+          <DownloadIcon fontSize="small" aria-hidden="true" />
+          <span>{item.type === 'image' ? (downloading[item.mediaId] ? 'Downloading…' : 'Download') : label}</span>
+        </a>;
+        return (
+          <div className={`tool-result-media__item${item.type === 'image' ? ' tool-result-media__item--image' : ''}`} key={item.mediaId}>
+            {item.type === 'image' && <ToolImagePreview url={url} label={label} recover={() => refresh(item.mediaId)} />}
+            {item.type === 'image' && <div className="tool-result-media__image-actions">
+              {canUseForEdit && <UseImageForEditButton mediaId={item.mediaId} />}{downloadLink}
+            </div>}
+            {item.type === 'audio' && <audio controls preload="metadata" src={url} onError={retry} />} {/* NOSONAR -- tool media has no caption-track contract yet. */}
+            {item.type === 'video' && <ToolVideoPreview url={url} recover={() => refresh(item.mediaId)} />}
+            {item.type !== 'image' && downloadLink}
+            {downloadErrors[item.mediaId] && <span role="alert">Could not download this image. Try again.</span>}
+            <span className="tool-result-media__metadata">
+              {[item.mimeType, formatFileSize(item.fileSize)].filter(Boolean).join(' · ')}
+            </span>
+          </div>
+        );
+      })}
+    </section>
+  );
+};
+
+export default ToolResultMedia;

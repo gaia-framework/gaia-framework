@@ -1,0 +1,26 @@
+.admin-account-page { max-width: 1120px; }
+.admin-account-overview { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; padding: 24px; border: 1px solid var(--admin-border); border-radius: 12px; background: var(--admin-surface); }
+.admin-account-summary.gaia-signed-in-account { flex: 1 1 240px; padding: 0; border: 0; background: transparent; --gaia-account-muted: var(--admin-muted); --gaia-account-avatar-text: var(--admin-accent); --gaia-account-avatar-background: var(--admin-accent-soft); --gaia-account-avatar-border: var(--admin-border); }
+.admin-account-summary .gaia-signed-in-account__avatar { height: 56px; flex-basis: 56px; font-size: 1.1rem; }
+.admin-account-summary .gaia-signed-in-account__name { font-size: 1.25rem; font-weight: 600; }
+.admin-account-overview__badges { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.admin-account-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.admin-account-details { margin: 0; padding: 0 24px; }
+.admin-account-details > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: baseline; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--admin-border); }
+.admin-account-details > div:last-child { border-bottom: 0; }
+.admin-account-details dt { color: var(--admin-muted); font-size: 0.8125rem; font-weight: 500; }
+.admin-account-details dd { margin: 0; min-width: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+.admin-account-details__id { display: flex; align-items: center; gap: 8px; }
+.admin-account-details__id code { min-width: 0; font-size: 0.8125rem; }
+.admin-account-details__id .MuiIconButton-root { flex-shrink: 0; }
+.admin-account-security { padding: 24px; }
+.admin-account-security p { color: var(--admin-muted); font-size: 0.875rem; line-height: 1.7; margin: 0 0 20px; }
+@media (max-width: 1199px) { .admin-account-grid { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+@media (max-width: 599px) {
+  .admin-account-overview { padding: 20px 16px; gap: 16px; }
+  .admin-account-details { padding: 0 16px; }
+  .admin-account-details > div { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 16px 0; }
+  .admin-account-security { padding: 16px; }
+  .admin-account-security .MuiButton-root { min-height: 44px; white-space: normal; }
+  .admin-account-details__id .MuiIconButton-root { min-width: 44px; min-height: 44px; }
+}

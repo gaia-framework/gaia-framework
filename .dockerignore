@@ -1,0 +1,51 @@
+node_modules
+build
+dist
+**/node_modules
+**/build
+**/dist
+**/logs
+**/*.log
+artifacts
+out
+.data
+
+# Ensure that the following certs are not committed, if they are present
+# For Production, inject the certs into the container at runtime
+# For Local, src/backend/certs/local is copied into the container at build time
+apps/backend/certs/prod
+
+.git
+.gitignore
+Dockerfile
+docker-compose*
+.env*
+**/config.local.yaml
+**/config.*.local.yaml
+tests
+coverage
+examples/**/node_modules
+examples/**/dist
+examples/**/logs
+examples/**/.env
+examples/**/.env.*
+examples/**/firmware/*
+!examples/**/firmware/.gitkeep
+examples/**/gaia_config.h
+
+# Local observability / infrastructure
+infra/observability/
+otel-collector.local.yaml
+prometheus.local.yaml
+
+# Private local worker state and credentials are never build inputs.
+**/.secrets
+**/.codex-runtime
+**/certs
+
+**/.env*
+!packages/backend-core/.env.test
+
+# Keep local registry credentials and package manager overrides outside the build context.
+**/.npmrc
+**/.yarnrc.yml

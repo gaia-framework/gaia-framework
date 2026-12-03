@@ -1,0 +1,48 @@
+import type { ImageOutputOptions } from "../../../domain/models/images/ImageOutputOptions.js";
+import { inject, injectable } from "inversify";
+import type { ResolvedImageContentItem } from "../../../domain/models/messages/Message.js";
+import type { MediaRepository } from "../../../domain/ports/repositories/media/MediaRepository.js";
+import type { ContentMediaService } from "../../../domain/ports/services/media/ContentMediaService.js";
+import type { LoggerService } from "../../../domain/ports/services/LoggerService.js";
+import type { ImageService } from "../../../domain/services/media/ImageService.js";
+import CoreTypes from "../../../infrastructure/di/types.js";
+import { MediaMapper } from "../../mappers/media/MediaMapper.js";
+import type { ImageAppService, ImageGenerationResult } from "./ImageAppService.js";
+import type { MediaDeliveryService } from "./MediaDeliveryService.js";
+
+@injectable()
+export class ImageAppServiceImpl implements ImageAppService {
+  constructor(
+    @inject(CoreTypes.ImageService) private readonly imageService: ImageService,
+    @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
+    @inject(CoreTypes.ContentMediaService) private readonly contentMediaService: ContentMediaService,
+    @inject(CoreTypes.MediaRepository) private readonly mediaRepository: MediaRepository,
+    @inject(CoreTypes.MediaDeliveryService) private readonly mediaDeliveryService: MediaDeliveryService,
+  ) {}
+
+  async generateImages(
+    userId: string,
+    prompt: string,
+    model?: string,
+    numberOfImages?: number,
+    options?: ImageOutputOptions & { size?: string; abortSignal?: AbortSignal },
+  ): Promise<ImageGenerationResult> {
+    this.loggerService.info("Generating images", { requestedCount: numberOfImages ?? 1 });
+    const generated = await this.imageService.generateImages(prompt, model, numberOfImages, options);
+    options?.abortSignal?.throwIfAborted();
+    const stored = await this.contentMediaService.storeContentMedia(
+      generated.map(url => ({ type: "image", url }) satisfies ResolvedImageContentItem),
+      { userId, scope: "generated-images", origin: "generated", listed: true },
+    );
+    const modelUsed = model || this.imageService.getDefaultModel();
+    const media = await Promise.all(stored.map(async item => {
+      if (item.type !== "image") throw new Error("Generated image was not stored as image media");
+      const updated = await this.mediaRepository.updateGenerationDetails(item.mediaId, {
+        prompt,
+        generationModel: modelUsed,
+      });
+      return MediaMapper.toDto(updated, await this.mediaDeliveryService.createDeliveryUrl(updated));
+    }));
+    return { urls: media.map(item => item.signedUrl), media };
+  }
+}

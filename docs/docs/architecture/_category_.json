@@ -1,0 +1,8 @@
+{
+  "label": "Architecture",
+  "position": 2,
+  "link": {
+    "type": "generated-index",
+    "description": "Learn how the backend, workers and isolated execution environments fit together."
+  }
+}

@@ -1,0 +1,92 @@
+.profile-settings-root {
+  --profile-accent: #0b6fae;
+  --profile-surface: #f8fafc;
+  --profile-border: rgba(15, 23, 42, 0.14);
+  --profile-text: #0f172a;
+  --profile-muted: #475569;
+  display: grid;
+  gap: 1rem;
+}
+
+.profile-settings-root.dark {
+  --profile-accent: #71c7ff;
+  --profile-surface: #303030;
+  --profile-border: rgba(255, 255, 255, 0.12);
+  --profile-text: #f4f4f4;
+  --profile-muted: #b7b7b7;
+}
+
+.profile-settings-account {
+  --gaia-account-surface: var(--profile-surface);
+  --gaia-account-border: var(--profile-border);
+  --gaia-account-text: var(--profile-text);
+  --gaia-account-muted: var(--profile-muted);
+  --gaia-account-avatar-text: var(--profile-accent);
+}
+
+.profile-settings-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.profile-settings-copy {
+  margin: 0.4rem 0 0;
+  max-width: 42rem;
+  color: var(--profile-muted);
+  line-height: 1.55;
+}
+
+.profile-settings-card {
+  border: 1px solid var(--profile-border);
+  border-radius: 0.85rem;
+  padding: 1rem;
+  background: var(--profile-surface);
+}
+
+.profile-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+.profile-settings-card .form-text {
+  color: var(--profile-muted) !important;
+}
+
+.profile-settings-root.dark .profile-settings-card {
+  background: var(--profile-surface);
+  border-color: var(--profile-border);
+}
+
+.profile-settings-root.dark .profile-settings-account {
+  --gaia-account-muted: #cbd5e1;
+  --gaia-account-avatar-text: #93c5fd;
+}
+
+.profile-settings-root.dark .profile-settings-copy {
+  color: var(--profile-muted);
+}
+
+.profile-settings-root.dark .profile-settings-card .form-text {
+  color: #cbd5e1 !important;
+}
+
+.profile-settings-root.light .profile-settings-card {
+  background: var(--profile-surface);
+  border-color: var(--profile-border);
+}
+
+.profile-settings-root.light .profile-settings-account {
+  --gaia-account-surface: #f8fafc;
+  --gaia-account-text: #111827;
+  --gaia-account-muted: #475569;
+}
+
+.profile-settings-root.light .profile-settings-copy {
+  color: var(--profile-muted);
+}
+
+.profile-settings-root.light .profile-settings-card .form-text {
+  color: var(--profile-muted) !important;
+}

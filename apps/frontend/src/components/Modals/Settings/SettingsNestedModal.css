@@ -1,0 +1,107 @@
+.settings-nested-modal.dark {
+  --settings-nested-surface: var(--shell-elevated, #282828);
+  --settings-nested-border: var(--shell-border, rgba(255, 255, 255, 0.12));
+  --settings-nested-text: var(--shell-text-primary, rgba(248, 250, 252, 0.96));
+  --settings-nested-muted: rgba(203, 213, 225, 0.76);
+  --settings-nested-input-bg: #181818;
+  --settings-nested-input-border: rgba(255, 255, 255, 0.14);
+  --settings-nested-input-focus: rgba(96, 165, 250, 0.55);
+}
+
+.settings-nested-modal.light {
+  --settings-nested-surface: var(--shell-elevated, #ffffff);
+  --settings-nested-border: var(--shell-border, rgba(15, 23, 42, 0.12));
+  --settings-nested-text: var(--shell-text-primary, #0f172a);
+  --settings-nested-muted: rgba(71, 85, 105, 0.9);
+  --settings-nested-input-bg: #ffffff;
+  --settings-nested-input-border: rgba(148, 163, 184, 0.45);
+  --settings-nested-input-focus: rgba(37, 99, 235, 0.4);
+}
+
+.settings-nested-modal .modal-content {
+  background: var(--settings-nested-surface);
+  border: 1px solid var(--settings-nested-border);
+  border-radius: var(--shell-radius-lg, 1rem);
+  box-shadow: var(--shell-shadow-lg, 0 24px 64px rgba(15, 23, 42, 0.2));
+  color: var(--settings-nested-text);
+}
+
+.settings-nested-modal .modal-header,
+.settings-nested-modal .modal-footer {
+  background: transparent;
+  border-color: var(--settings-nested-border);
+}
+
+.settings-nested-modal .modal-title,
+.settings-nested-modal .form-label,
+.settings-nested-modal strong,
+.settings-nested-modal b {
+  color: var(--settings-nested-text);
+}
+
+.settings-nested-modal .modal-body,
+.settings-nested-modal .modal-footer,
+.settings-nested-modal .modal-header,
+.settings-nested-modal .form-control,
+.settings-nested-modal .form-text,
+.settings-nested-modal .text-muted,
+.settings-nested-modal p,
+.settings-nested-modal li,
+.settings-nested-modal span {
+  color: var(--settings-nested-text);
+}
+
+.settings-nested-modal .form-text,
+.settings-nested-modal .text-muted,
+.settings-nested-modal p.text-muted,
+.settings-nested-modal .modal-body p:not(.alert *) {
+  color: var(--settings-nested-muted) !important;
+}
+
+.settings-nested-modal .form-control {
+  background-color: var(--settings-nested-input-bg);
+  border-color: var(--settings-nested-input-border);
+  color: var(--settings-nested-text);
+}
+
+.settings-nested-modal .form-control::placeholder {
+  color: var(--settings-nested-muted);
+}
+
+.settings-nested-modal .form-control:focus {
+  background-color: var(--settings-nested-input-bg);
+  border-color: var(--settings-nested-input-focus);
+  box-shadow: 0 0 0 0.2rem var(--settings-nested-input-focus);
+  color: var(--settings-nested-text);
+}
+
+.settings-nested-modal .btn-close {
+  filter: invert(1);
+}
+
+.settings-nested-modal.light .btn-close {
+  filter: invert(0);
+}
+
+.settings-nested-modal.dark .btn-outline-primary {
+  border-color: rgba(96, 165, 250, 0.7);
+  color: #bfdbfe;
+}
+
+.settings-nested-modal.dark .btn-outline-primary:hover,
+.settings-nested-modal.dark .btn-outline-primary:focus,
+.settings-nested-modal.dark .btn-outline-primary:active {
+  background-color: rgba(59, 130, 246, 0.18);
+  border-color: rgba(96, 165, 250, 0.9);
+  color: #eff6ff;
+}
+
+.settings-nested-modal.dark .btn-success {
+  background-color: #0f766e;
+  border-color: #0f766e;
+}
+
+.settings-nested-modal.dark .btn-danger {
+  background-color: #b91c1c;
+  border-color: #b91c1c;
+}

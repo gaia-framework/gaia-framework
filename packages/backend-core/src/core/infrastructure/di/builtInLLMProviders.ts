@@ -1,0 +1,51 @@
+import type { Container } from 'inversify';
+import type { ConfigService } from '@gaia-framework/config';
+import type { LLMProvider } from '../../domain/ports/ai/llm/LLMProvider.js';
+import CoreTypes from './types.js';
+import { AnthropicLLMProvider } from '../ai/llm/providers/anthropic/AnthropicLLMProvider.js';
+import { AzureLLMProvider } from '../ai/llm/providers/azure/AzureLLMProvider.js';
+import { CerebrasLLMProvider } from '../ai/llm/providers/cerebras/CerebrasLLMProvider.js';
+import { CloudflareLLMProvider } from '../ai/llm/providers/cloudflare/CloudflareLLMProvider.js';
+import { CohereLLMProvider } from '../ai/llm/providers/cohere/CohereLLMProvider.js';
+import { DeepSeekLLMProvider } from '../ai/llm/providers/deepseek/DeepSeekLLMProvider.js';
+import { FoundryLocalLLMProvider } from '../ai/llm/providers/foundry-local/FoundryLocalLLMProvider.js';
+import { GoogleLLMProvider } from '../ai/llm/providers/google/GoogleLLMProvider.js';
+import { GroqLLMProvider } from '../ai/llm/providers/groq/GroqLLMProvider.js';
+import { LMStudioLLMProvider } from '../ai/llm/providers/lmstudio/LMStudioLLMProvider.js';
+import { MetaLLMProvider } from '../ai/llm/providers/meta/MetaLLMProvider.js';
+import { MistralLLMProvider } from '../ai/llm/providers/mistral/MistralLLMProvider.js';
+import { NvidiaLLMProvider } from '../ai/llm/providers/nvidia/NvidiaLLMProvider.js';
+import { OllamaLLMProvider } from '../ai/llm/providers/ollama/OllamaLLMProvider.js';
+import { OpenAILLMProvider } from '../ai/llm/providers/openai/OpenAILLMProvider.js';
+import { OpenRouterLLMProvider } from '../ai/llm/providers/openrouter/OpenRouterLLMProvider.js';
+import { XAILLMProvider } from '../ai/llm/providers/xai/XAILLMProvider.js';
+
+const builtInProviders = {
+  openai: OpenAILLMProvider,
+  meta: MetaLLMProvider,
+  anthropic: AnthropicLLMProvider,
+  google: GoogleLLMProvider,
+  azure: AzureLLMProvider,
+  lmstudio: LMStudioLLMProvider,
+  ollama: OllamaLLMProvider,
+  groq: GroqLLMProvider,
+  nvidia: NvidiaLLMProvider,
+  cloudflare: CloudflareLLMProvider,
+  deepseek: DeepSeekLLMProvider,
+  cohere: CohereLLMProvider,
+  mistral: MistralLLMProvider,
+  cerebras: CerebrasLLMProvider,
+  openrouter: OpenRouterLLMProvider,
+  xai: XAILLMProvider,
+  'foundry-local': FoundryLocalLLMProvider,
+} as const;
+
+export const builtInLLMProviderIds = Object.keys(builtInProviders);
+
+export function registerBuiltInLLMProviders(container: Container, config: ConfigService): void {
+  for (const [id, Provider] of Object.entries(builtInProviders)) {
+    if (config.getOptionalBoolean(`ai.llm.providers.${id}.enabled`)) {
+      container.bind<LLMProvider>(CoreTypes.LLMProvider).to(Provider).inSingletonScope();
+    }
+  }
+}

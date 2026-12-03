@@ -1,0 +1,156 @@
+name: OpenAPI Verification
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+    paths:
+      - 'packages/backend-core/**'
+      - 'packages/core-sdk/**'
+      - 'packages/browser-sdk/**'
+      - 'packages/node-sdk/**'
+      - 'packages/cli-core/**'
+      - 'packages/connected-device-protocol/**'
+      - 'packages/workspace-machine-protocol/**'
+      - 'packages/voice-media-runtime/**'
+      - 'apps/backend/**'
+      - 'apps/workspace-executor/src/isolated/workload/browser/**'
+      - 'apps/mcp-gateway/**'
+      - 'packages/mcp-runtime/**'
+      - 'scripts/openapi/**'
+      - '.github/workflows/openapi.yml'
+      - 'package.json'
+      - 'yarn.lock'
+      - '.yarn/**'
+      - '.yarnrc.yml'
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Exact 40-character baseline commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: http-contracts-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      OASDIFF_VERSION: '1.34.1'
+    steps:
+      - name: Check out the exact candidate with target history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+
+      - name: Enable pinned Yarn and prepare evidence directory
+        run: |
+          corepack enable
+          mkdir -p artifacts/openapi
+          echo "OASDIFF_BINARY=$RUNNER_TEMP/oasdiff/oasdiff" >> "$GITHUB_ENV"
+
+      - name: Install candidate dependencies from its immutable lockfile
+        # Native backend test dependencies require their locked lifecycle scripts.
+        run: yarn install --immutable 2>&1 | tee artifacts/openapi/candidate-install.log
+
+      - name: Install the pinned compatibility checker
+        shell: bash
+        run: |
+          mkdir -p "$(dirname "$OASDIFF_BINARY")"
+          cd "$(dirname "$OASDIFF_BINARY")"
+          archive="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 --output "$archive" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/$archive"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 --output checksums.txt \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/checksums.txt"
+          sha256sum --check --ignore-missing checksums.txt
+          tar -xzf "$archive" oasdiff
+          "$OASDIFF_BINARY" --version
+
+      - name: Build the backend and its package dependencies
+        run: yarn build:backend 2>&1 | tee artifacts/openapi/backend-build.log
+
+      - name: Generate, validate schemas/examples and check complete route coverage
+        run: yarn openapi:check 2>&1 | tee artifacts/openapi/contract-validation.log
+
+      - name: Verify hosted reference and release downloads
+        run: yarn openapi:distribution-check
+
+      - name: Check packed HTTP documentation and public builder declarations
+        run: yarn openapi:package-check 2>&1 | tee artifacts/openapi/package-validation.log
+
+      - name: Test compatibility and workflow baseline selection
+        run: node --import tsx --test scripts/openapi/compare.test.ts scripts/openapi/workflow.test.ts 2>&1 | tee artifacts/openapi/comparison-tests.log
+
+      - name: Choose commit for compatibility check
+        id: comparison-base
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_CREATED: ${{ github.event.created }}
+          MANUAL_BASE_SHA: ${{ inputs.base_sha }}
+        shell: bash
+        run: |
+          case "$EVENT_NAME" in
+            pull_request) baseline="$PR_BASE_SHA" ;;
+            workflow_dispatch) baseline="$MANUAL_BASE_SHA" ;;
+            push)
+              if [[ "$PUSH_CREATED" == true ]]; then
+                baseline="$(git rev-parse origin/develop)"
+              else
+                baseline="$PUSH_BEFORE_SHA"
+              fi
+              ;;
+            *) echo "Unsupported comparison event: $EVENT_NAME" >&2; exit 1 ;;
+          esac
+          if [[ ! "$baseline" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "Comparison baseline must be an exact 40-character commit SHA." >&2
+            exit 1
+          fi
+          printf 'sha=%s\n' "$baseline" >> "$GITHUB_OUTPUT"
+
+      - name: Compare with the exact target commit using its own locked dependencies
+        env:
+          BASE_SHA: ${{ steps.comparison-base.outputs.sha }}
+        run: |
+          node --import tsx scripts/openapi/compare.ts --base "$BASE_SHA" --output artifacts/openapi \
+            2>&1 | tee artifacts/openapi/comparison.log
+
+      - name: Upload all service JSON/YAML contracts and validation evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: http-api-contracts-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            packages/backend-core/build/openapi/*.json
+            packages/backend-core/build/openapi/*.yaml
+            apps/backend/build/openapi/*.json
+            apps/backend/build/openapi/*.yaml
+            apps/workspace-executor/build/openapi/*.json
+            apps/workspace-executor/build/openapi/*.yaml
+            apps/mcp-gateway/build/openapi/*.json
+            apps/mcp-gateway/build/openapi/*.yaml
+            packages/cli-core/build/openapi/*.json
+            packages/cli-core/build/openapi/*.yaml
+            artifacts/openapi/**

@@ -1,0 +1,124 @@
+---
+title: Code Review GitHub App Setup
+---
+
+# Code Review GitHub App setup
+
+Register a dedicated GitHub App under your own account or organization and install it on the repositories you want reviewed. GitHub publishes Checks and reviews under that App’s bot identity. An organization-owned App is appropriate for a shared service. Do not reuse the interactive GAIA App because user-linked installation selection and conversational GitHub tools have a different authority model.
+
+A private App can be installed only on the account that owns it. If an organization-owned App must review repositories owned by another account, its registration must allow public installation. This does not make the selected repositories public or publish the App in GitHub Marketplace. See [GitHub App visibility](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private).
+
+Required repository permissions:
+
+~~~text
+Metadata: read
+Contents: read
+Pull requests: write
+Checks: write
+~~~
+
+Actions: read and Commit statuses: read are optional only when CI-summary ingestion is enabled. Never grant content writes, Workflows, Administration, Secrets, or deployment writes.
+
+Append `/code-reviews/webhooks/github` to the public HTTPS base URL of your GAIA API. For example, an API exposed at `https://api.example.com/v1` uses this webhook URL.
+
+~~~text
+https://api.example.com/v1/code-reviews/webhooks/github
+~~~
+
+The webhook must be marked Active and use the same secret as `webhookSecret`. Select JSON content type, retain TLS verification, and subscribe to **Check run**. GitHub sends installation and installation-repository lifecycle events to every GitHub App automatically; they are not selectable events in the App form.
+
+After saving the App, reload the settings page and verify the webhook URL and **Active** selection. Use GitHub's [webhook configuration and recent deliveries](https://docs.github.com/en/rest/apps/webhooks) to confirm a signed ping reaches the GAIA backend. If the settings do not persist, check that your account can administer the App and contact GitHub Support before replacing an existing registration.
+
+If delivery was unavailable during setup, use **Admin > Code Review > Sync installations**; reconciliation reloads the App's current installations and marks every missing non-deleted local installation deleted, including an installation that was previously suspended. Lifecycle updates are ordered by GitHub occurrence time so delayed deliveries cannot reverse newer state. Webhooks improve lifecycle freshness, while intake and publication still revalidate live App authority.
+
+The backend and public webhook route must remain reachable. When a reverse proxy normally sends `/health` to a frontend, add an exact backend route so deployment checks do not report frontend availability as backend health:
+
+~~~nginx
+location = /health {
+  proxy_pass http://127.0.0.1:3001/health;
+}
+~~~
+
+Require `200` from the backend directly, through the reverse proxy, and through the public hostname before relying on Check actions. A browser `GET` to the webhook path returning `404` is expected because the endpoint accepts only signed `POST` requests.
+
+Keep the PEM outside the repository and configure exactly one key source:
+
+~~~yaml
+integrations:
+  github:
+    appProfiles:
+      codeReview:
+        appId: "123456"
+        appSlug: gaia-code-review
+        webhookSecret: secret-manager-value
+        privateKeyPath: C:/gaia-secrets/code-review.pem
+~~~
+
+`appSlug` is required when code review is enabled. GAIA uses the exact `<appSlug>[bot]` author together with its hidden review marker when recovering a GitHub review whose successful create response was lost.
+
+Docker and Kubernetes should mount a read-only secret and use privateKeyPath.
+
+## OIDC pin
+
+Call every reusable workflow by a full 40-character commit SHA and configure exact accepted pairs:
+
+~~~yaml
+codeReview:
+  oidc:
+    audience: gaia-code-review
+    approvedWorkflows:
+      - ref: gaia-framework/gaia-code-review-action/.github/workflows/review.yml@0b13ae6de6974e4d7a301c3ce2902f39feb3d718
+        sha: 0b13ae6de6974e4d7a301c3ce2902f39feb3d718
+~~~
+
+Each ref must end in the same SHA carried by its pair. Branches, tags, pair mixing, and wildcards are rejected. The legacy singular ref/SHA keys remain accepted for one-workflow deployments.
+
+The [downloadable caller](/examples/gaia-code-review.yml) uses the organization workflow pinned above. If you update the pin or use your own distribution, copy the caller's complete `uses` value into `ref` and the commit after `@` into `sha`. GitHub treats each repository as a separate workflow identity even when the source is identical.
+
+While the action repository is private, the calling repository needs access through the organization's Actions sharing settings. Public repositories can use this caller once the action repository is public. Your GitHub App credentials and model credentials stay on your GAIA backend.
+
+The reusable workflow pins a separate immutable action commit. The action is authored in TypeScript but ships a committed Rollup-generated `dist/index.js` artifact for the Node 24 runner. When releasing action changes, publish the implementation/bundle commit first, then publish the reusable-workflow commit that pins it, and finally rotate this OIDC allowlist to the reusable-workflow commit.
+
+Subscribe the dedicated App webhook to **Check run**. Installation and installation-repository lifecycle events arrive automatically. Completed GAIA Checks publish a `gaia_rereview` requested action; GitHub also emits `rerequested` for its standard Check rerun control. Both events use the same signed, idempotent application path. The event authenticates the persisted source Check, after which GAIA independently loads the current pull-request revision. Verify the public webhook URL reaches the healthy backend before relying on these controls; `workflow_dispatch` remains the fallback during webhook outages.
+
+## Repository binding
+
+1. Install the dedicated App on selected repositories.
+2. Select **Sync installations** in Admin > Code Review and confirm the active installation.
+3. Select an accessible repository.
+4. Select an active GAIA service user for usage attribution.
+5. Set **Model** to a provider-qualified model available to that service user (for example, `azure/my-review-deployment` if your Azure deployment is configured under that key). Save the enabled binding in advisory mode. Each review uses the model saved for its repository.
+6. Add the pinned caller workflow to the repository.
+
+The service user receives no personal memory/prompt context and grants no GitHub authority.
+
+Installation records belong to the App profile and provider installation, not a GAIA user. `configuredByUserId` records the administrator who enabled a repository and is audit metadata only.
+
+## Caller workflow
+
+GAIA ships the caller as an optional download. A fresh clone or fork runs no reviewer. To review your own repository, enable `codeReview.enabled` on your backend, configure the dedicated App and OIDC pin above, and save the repository binding with your chosen model. Keep the provider credentials on that backend. Its operator pays for model usage. See [worker operations](./code-review-operations).
+
+1. [Download the caller workflow](/examples/gaia-code-review.yml) or copy `docs/static/examples/gaia-code-review.yml` from the framework checkout. Save it as `.github/workflows/gaia-code-review.yml` in the repository you want reviewed. The caller must have [access to the pinned reusable workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#access-to-reusable-workflows) and its bundled action. GitHub can reject an inaccessible private workflow even when its job would be skipped.
+2. Commit the caller to your repository’s default branch. Its `branches` filter selects which PR target branches to review. For manual dispatch, the caller must also be present on the ref you select. Enable Actions for the repository and enable the workflow if it was previously disabled.
+3. In **Settings → Secrets and variables → Actions → Variables**, set these repository variables. Set the enable flag last.
+
+| Repository variable | Example value | Purpose |
+| --- | --- | --- |
+| `GAIA_CODE_REVIEW_URL` | `https://api.example.com/v1` | Public HTTPS API base, including its path. The action appends `/code-reviews/triggers/github-actions`. |
+| `GAIA_CODE_REVIEW_ENABLED` | `true` | Allows automatic and manual dispatch when the backend URL is also set. |
+
+Stock GAIA serves the API at `/api/v1`. If your public endpoint uses that layout, set the variable to a value such as `https://example.com/api/v1`. When upgrading an existing caller to this pin, update the repository variable to include the public API path before enabling the new workflow.
+
+The caller authenticates with GitHub OIDC. Keep the App private key and webhook secret on your backend. A pull request from a fork into an opted-in repository uses the target repository’s settings. Contributors need no provider account or workflow variables. A fork owner who wants reviews in their own repository can install the caller and configure their own backend and model.
+
+Set `GAIA_CODE_REVIEW_ENABLED` to `false` to stop workflow dispatches, including cancellation events. To retire reviews for that repository, also disable its binding in **GAIA Admin → Code Review**. The binding controls the GitHub App’s separate **Re-review** webhook path.
+
+This example starts reviews when a non-draft, non-Dependabot PR opens, reopens or becomes ready. Closing a PR or converting it to draft sends cancellation. The reusable workflow ignores ordinary title/body edits and handles `edited` only when the base changes. Later commits require **Re-review** or manual dispatch; add `synchronize` to `types` if you want automatic review after each head update. Keep checkout, builds, dependency installation and PR-controlled scripts out of this privileged workflow.
+
+After the workflow is installed, request a review from a trusted branch:
+
+~~~shell
+gh workflow run gaia-code-review.yml --repo OWNER/REPOSITORY --ref develop -f pull_request_number=123
+~~~
+
+Replace the repository, branch and PR number with your own values. Verify both the dispatch response and a completed **GAIA Code Review** Check with a published grouped review on the current PR head, then exercise **Re-review** separately. Follow [Validate dispatch and completed review](./code-review-operations#validate-dispatch-and-completed-review) for the acceptance steps.

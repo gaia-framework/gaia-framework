@@ -1,0 +1,7 @@
+FROM node:24.22.1-bookworm
+WORKDIR /qualification
+COPY .yarn/releases/yarn-4.12.0.cjs /tools/yarn.cjs
+COPY packages/voice-media-runtime/package.json ./package.json
+RUN printf 'nodeLinker: node-modules\n' > .yarnrc.yml && node /tools/yarn.cjs install
+COPY packages/voice-media-runtime/scripts/qualify-native.ts ./qualify-native.ts
+CMD ["node", "--expose-gc", "qualify-native.ts"]

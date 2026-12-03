@@ -1,0 +1,40 @@
+.visualizer-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: 200px; /* Adjusted height to accommodate controls */
+  overflow: hidden;
+}
+
+.visualizer-canvas {
+  width: 100%;
+  height: 100px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  margin-top: 20px; /* Added margin to separate controls from visualizer */
+  width: 100%;
+  justify-content: space-between;
+}
+
+.controls button {
+  margin-right: 10px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.controls .time {
+  margin-right: 10px;
+}
+
+.controls input[type="range"] {
+  flex: 1;
+}

@@ -1,0 +1,20 @@
+[Unit]
+Description=Bind the dedicated GAIA Azure guest to its retained DATA disk
+Wants=network-online.target
+# Ubuntu orders cloud-final after multi-user.target. Missing instance data is retried by the preparer.
+After=network-online.target docker.service
+Requires=docker.service
+Before=gaia-workspace-machine-agent-verified.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=6min
+UMask=0077
+ExecStart=/usr/local/lib/gaia/hosted-guest.py
+ExecStartPost=/usr/bin/systemctl --no-block start gaia-workspace-machine-agent-verified.service
+Restart=on-failure
+RestartSec=15s
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

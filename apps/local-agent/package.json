@@ -1,0 +1,27 @@
+{
+  "name": "@gaia-framework/local-agent-app",
+  "private": true,
+  "license": "MIT",
+  "version": "1.0.0",
+  "description": "Standalone GAIA local agent host",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "sea:build": "node scripts/build-sea.ts",
+    "start": "node dist/index.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "dependencies": {
+    "@gaia-framework/local-agent": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,9 @@
+# Copy to livekit.local.yaml. Supply a unique key/secret and an IP reachable from clients.
+port: 7880
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+  node_ip: 127.0.0.1
+keys:
+  replace-with-key: replace-with-at-least-32-random-characters

@@ -1,0 +1,47 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gaia-runtime-config
+  namespace: gaia
+data:
+  config.production.local.yaml: |
+    # Keep credentials out of this file. Environment-specific Secrets provide
+    # provider keys, database passwords, signing keys, and integration tokens.
+    apiBaseUrl: https://gaia.example.com
+    apiBasePath: /api/v1
+    publicApiBaseUrl: https://gaia.example.com/api/v1
+    allowedOrigins: https://gaia.example.com
+    frontendBaseUrl: https://gaia.example.com
+    frontendAllowedUrls:
+      - https://gaia.example.com
+    # A deployment with VM Computers and private ingress PKI can deliver
+    # its public CA to the protected workspace runner at launch. Paste the
+    # full public PEM in the deployment's existing workspace-machines block.
+    # workspace-machines:
+    #   callbackCaPem: |
+    #     -----BEGIN CERTIFICATE-----
+    #     <operator public CA certificate>
+    #     -----END CERTIFICATE-----
+    auth:
+      webauthn:
+        rpId: gaia.example.com
+        origins:
+          - https://gaia.example.com
+      clients:
+        web:
+          allowedOrigins:
+            - https://gaia.example.com
+      providers:
+        google:
+          enabled: false
+          # Public Web OAuth client ID; no Google client secret is used.
+          clientId: ""
+          # Exact backend GIS return and frontend one-time result completion URLs.
+          redirectUri: "https://gaia.example.com/api/v1/auth/google/redirect"
+          redirectCompletionUri: "https://gaia.example.com/auth/google/redirect-complete"
+          # Shared registrable deployment domain used only for GIS state/CSRF cookies.
+          stateCookieDomain: "gaia.example.com"
+          allowedHostedDomains: []
+          challengeTtlMinutes: 5
+    logging:
+      level: info

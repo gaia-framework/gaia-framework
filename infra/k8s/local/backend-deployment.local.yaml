@@ -1,0 +1,137 @@
+# This manifest is a minimal single-instance compatibility example.
+# Create gaia-backend-env from an ignored env file before applying it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gaia-standalone-data
+  labels:
+    app.kubernetes.io/name: gaia-backend
+    app.kubernetes.io/part-of: gaia-standalone
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gaia-backend
+  labels:
+    app.kubernetes.io/name: gaia-backend
+    app.kubernetes.io/part-of: gaia-standalone
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gaia-backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gaia-backend
+        app.kubernetes.io/part-of: gaia-standalone
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 10001
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: backend
+          image: gaiaframework-backend:acceptance
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 3001
+          env:
+            - name: GAIA_DEPLOYMENT_MODE
+              value: standalone
+            - name: GAIA_PROCESS_ROLE
+              value: combined
+            - name: DATABASE_TYPE
+              value: sqlite
+            - name: SQLITE_FILENAME
+              value: /var/lib/gaia/gaia.sqlite
+            - name: DATABASE_MIGRATIONS_MODE
+              value: auto
+            - name: REDIS_ENABLED
+              value: "false"
+            - name: QUEUE_PROVIDER
+              value: memory
+            - name: BLOB_STORAGE_ENABLED
+              value: "true"
+            - name: BLOB_STORAGE_PROVIDER
+              value: filesystem
+            - name: BLOB_STORAGE_FILESYSTEM_ROOT
+              value: /var/lib/gaia/blobs
+            - name: BLOB_STORAGE_BUCKET_NAME
+              value: private
+            - name: BLOB_STORAGE_DELIVERY_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: gaia-backend-env
+                  key: BLOB_STORAGE_DELIVERY_SIGNING_KEY
+            - name: CODE_REVIEW_ENABLED
+              value: "false"
+            - name: LMSTUDIO_LLM_PROVIDER_ENABLED
+              value: "true"
+            - name: LMSTUDIO_BASE_URL
+              # Namespace-local deterministic fixture; it is never exposed publicly.
+              value: http://gaia-acceptance-model:1234 # NOSONAR
+          envFrom:
+            - secretRef:
+                name: gaia-backend-env
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "touch .gaia-draining && sleep 5"]
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            failureThreshold: 30
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/gaia
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "100m"
+              ephemeral-storage: "256Mi"
+            limits:
+              memory: "2Gi"
+              cpu: "1000m"
+              ephemeral-storage: "1Gi"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: gaia-standalone-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gaia-backend
+  labels:
+    app.kubernetes.io/name: gaia-backend
+    app.kubernetes.io/part-of: gaia-standalone
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 3001
+      targetPort: http
+  selector:
+    app.kubernetes.io/name: gaia-backend

@@ -1,0 +1,94 @@
+{{- include "gaia-backend.validateDeploymentProfile" . -}}
+{{- include "gaia-backend.validateRuntimeConfig" . -}}
+{{- $mcpCaller := .Values.mcpGateway.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "gaia-backend.fullname" . }}
+  labels:
+    {{- include "gaia-backend.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "gaia-backend.apiSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- if $mcpCaller }}
+        gaia-mcp-client: "true"
+        {{- end }}
+        {{- include "gaia-backend.apiSelectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      {{- include "gaia-backend.podSpec" . | nindent 6 }}
+      {{- include "gaia-backend.scheduling" (dict "root" . "component" "api") | nindent 6 }}
+      containers:
+        - name: api
+          {{- include "gaia-backend.containerBase" . | nindent 10 }}
+          {{- include "gaia-backend.componentEnvFrom" (dict "root" . "component" "api") | nindent 10 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.containerPort }}
+              protocol: TCP
+          env:
+            - name: NODE_ENV
+              value: {{ .Values.nodeEnv | quote }}
+            - name: GAIA_DEPLOYMENT_MODE
+              value: {{ ternary "distributed" "standalone" .Values.distributed.enabled | quote }}
+            - name: GAIA_PROCESS_ROLE
+              value: {{ ternary "api" "combined" .Values.distributed.enabled | quote }}
+            {{- if (default dict .Values.workers.maintenance).enabled }}
+            - name: MAINTENANCE_ENABLED
+              value: "false"
+            {{- end }}
+            - name: GAIA_INSTANCE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: GAIA_DRAIN_FILE_PATH
+              value: {{ .Values.drain.filePath | quote }}
+            - name: DATABASE_MIGRATIONS_MODE
+              value: {{ ternary "validate" "auto" .Values.migrations.job.enabled | quote }}
+            {{- include "gaia-backend.voiceEnvironment" . | nindent 12 }}
+            {{- if $mcpCaller }}
+            {{- include "gaia-backend.mcpClientEnv" . | nindent 12 }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if .Values.drain.enabled }}
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - 'touch -- "$GAIA_DRAIN_FILE_PATH" && sleep "$1"'
+                  - gaia-drain
+                  - {{ int .Values.drain.preStopDelaySeconds | quote }}
+          {{- end }}
+          startupProbe:
+            {{- toYaml .Values.startupProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.readinessProbe | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.livenessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          {{- include "gaia-backend.volumeMounts" (merge (dict "workspaceController" true "mcpCaller" $mcpCaller) .) | nindent 10 }}
+      {{- include "gaia-backend.volumes" (merge (dict "workspaceController" true "mcpCaller" $mcpCaller) .) | nindent 6 }}

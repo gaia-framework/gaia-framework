@@ -1,0 +1,196 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "gridPos": { "h": 3, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "description": "Overview of notification-shell metrics added in this pass. Hydration uses p95 histogram math, while mark-all-read panels track mutation attempt counts over rolling 15 minute windows.",
+      "options": {
+        "content": "This dashboard focuses on server-side notification lifecycle instrumentation added in this pass. Client-side unread drift telemetry is intentionally out of scope for this backend-only rollout.",
+        "mode": "markdown"
+      },
+      "title": "How To Read This Dashboard",
+      "type": "text"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Successful mark-all-read mutations during the last 15 minutes across all clients and instances. Formula: sum(increase(notifications_mark_all_read_total{result=\"success\"}[15m])). Returns 0 when quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 5 },
+              { "color": "red", "value": 15 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 3 },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum(increase(notifications_mark_all_read_total{result=\"success\"}[15m])) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Mark-All-Read Successes (15m)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Failed mark-all-read mutations during the last 15 minutes across all clients and instances. Formula: sum(increase(notifications_mark_all_read_total{result=\"error\"}[15m])). Returns 0 when quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 3 },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum(increase(notifications_mark_all_read_total{result=\"error\"}[15m])) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Mark-All-Read Errors (15m)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "95th percentile notification shell hydration latency over the last 15 minutes. Formula: histogram_quantile(0.95, sum by (le) (rate(shell_hydration_duration_ms_milliseconds_bucket{domain=\"notification\",result=\"success\"}[15m]))). Returns 0 when quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 500 },
+              { "color": "red", "value": 1500 }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 3 },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(shell_hydration_duration_ms_milliseconds_bucket{domain=\"notification\",result=\"success\"}[15m]))) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Notification Hydration P95",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Rolling 15 minute mark-all-read attempt volume, split by client class and result. This is the best panel for spotting client-specific failure spikes.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 7 },
+      "id": 5,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (client, result) (increase(notifications_mark_all_read_total[15m]))",
+          "legendFormat": "{{client}} / {{result}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Mark-All-Read Volume by Client and Result",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["gaia", "notifications"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "",
+  "title": "Gaia Notifications Health",
+  "version": 1,
+  "weekStart": ""
+}

@@ -1,0 +1,12 @@
+{
+  "extends": "../../../tsconfig.test.json",
+  "files": [
+    "./WebDistributed.acceptance.ts",
+    "./support/distributed/WebDistributedProcess.ts",
+    "./support/distributed/LegacyAllocatorProducer.ts",
+    "../../unit/web/LegacyAllocatorCutover.test.ts",
+    "./support/runtime/WebBackendFixture.ts"
+  ],
+  "include": [],
+  "exclude": []
+}

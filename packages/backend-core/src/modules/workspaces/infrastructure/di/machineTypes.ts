@@ -1,0 +1,16 @@
+export const MachineTypes = {
+  IdentityRepository: Symbol.for('WorkspaceMachineIdentityRepository'),
+  ProofVerifier: Symbol.for('WorkspaceMachineProofVerifier'),
+  EnrollmentAuthorizer: Symbol.for('WorkspaceMachineEnrollmentAuthorizer'),
+  SecurityPolicy: Symbol.for('WorkspaceMachineSecurityPolicy'),
+  AuthenticationService: Symbol.for('WorkspaceMachineAuthenticationService'),
+  ConnectionService: Symbol.for('WorkspaceMachineConnectionService'),
+  OperationService: Symbol.for('WorkspaceMachineOperationService'),
+  CapacityRegistrationService: Symbol.for('WorkspaceMachineCapacityRegistrationService'),
+  AuthorityProtector: Symbol.for('WorkspaceMachineAuthorityProtector'),
+  GatewayRuntime: Symbol.for('WorkspaceMachineGatewayRuntime'),
+  ComputerConnectionResolver: Symbol.for('WorkspaceMachineComputerConnectionResolver'),
+  ComputerComputeProvider: Symbol.for('WorkspaceMachineComputerComputeProvider'),
+  ControlService: Symbol.for('WorkspaceMachineControlService'),
+  RunnerProviderFactory: Symbol.for('WorkspaceMachineRunnerProviderFactory'),
+};

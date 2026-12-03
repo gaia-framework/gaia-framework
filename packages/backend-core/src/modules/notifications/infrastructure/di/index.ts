@@ -1,0 +1,48 @@
+import { Container } from "inversify";
+import type { NotificationRepository } from "../../domain/ports/repositories/NotificationRepository.js";
+import type { NotificationAppService } from "../../application/services/notifications/NotificationAppService.js";
+import type { NotificationPreferenceAppService } from "../../application/services/preferences/NotificationPreferenceAppService.js";
+import type { NotificationPushEndpointAppService } from '../../application/services/push/NotificationPushEndpointAppService.js';
+import type { PushDeliveryService } from '../../application/services/push/PushDeliveryService.js';
+import type { NotificationDao } from "../persistence/dao/NotificationDao.js";
+import type { NotificationPushEndpointDao } from '../persistence/dao/NotificationPushEndpointDao.js';
+import NotificationTypes from "./types.js";
+import { NotificationRepositoryImpl } from "../persistence/repositories/NotificationRepositoryImpl.js";
+import { NotificationPushEndpointRepositoryImpl } from '../persistence/repositories/NotificationPushEndpointRepositoryImpl.js';
+import { NotificationAppServiceImpl } from "../../application/services/notifications/NotificationAppServiceImpl.js";
+import { NotificationPreferenceAppServiceImpl } from "../../application/services/preferences/NotificationPreferenceAppServiceImpl.js";
+import { NotificationPushEndpointAppServiceImpl } from '../../application/services/push/NotificationPushEndpointAppServiceImpl.js';
+import { PushDeliveryServiceImpl } from '../../application/services/push/PushDeliveryServiceImpl.js';
+import type { ConversationResponseNotificationService } from '../../application/services/notifications/ConversationResponseNotificationService.js';
+import { ConversationResponseNotificationServiceImpl } from '../../application/services/notifications/ConversationResponseNotificationServiceImpl.js';
+import type { ToolApprovalNotificationService } from '../../application/services/notifications/ToolApprovalNotificationService.js';
+import { ToolApprovalNotificationServiceImpl } from '../../application/services/notifications/ToolApprovalNotificationServiceImpl.js';
+import { KnexNotificationDao } from "../persistence/dao/knex/KnexNotificationDao.js";
+import { KnexNotificationPushEndpointDao } from '../persistence/dao/knex/KnexNotificationPushEndpointDao.js';
+import type { NotificationPushEndpointRepository } from '../../domain/ports/repositories/NotificationPushEndpointRepository.js';
+import { NotificationsController } from "../api/v1/controllers/NotificationsController.js";
+import { NotificationsRouter } from "../api/v1/routers/NotificationsRouter.js";
+import type { PushDeliveryProvider } from '../../domain/ports/services/PushDeliveryProvider.js';
+import { WebPushDeliveryProvider } from '../services/push/WebPushDeliveryProvider.js';
+import { ApnsPushDeliveryProvider } from '../services/push/ApnsPushDeliveryProvider.js';
+import { WindowsPushDeliveryProvider } from '../services/push/WindowsPushDeliveryProvider.js';
+import { FcmPushDeliveryProvider } from '../services/push/FcmPushDeliveryProvider.js';
+
+export function registerNotificationsModule(container: Container) {
+  container.bind<NotificationDao>(NotificationTypes.NotificationDao).to(KnexNotificationDao).inSingletonScope();
+  container.bind<NotificationPushEndpointDao>(NotificationTypes.NotificationPushEndpointDao).to(KnexNotificationPushEndpointDao).inSingletonScope();
+  container.bind<NotificationRepository>(NotificationTypes.NotificationRepository).to(NotificationRepositoryImpl).inSingletonScope();
+  container.bind<NotificationPushEndpointRepository>(NotificationTypes.NotificationPushEndpointRepository).to(NotificationPushEndpointRepositoryImpl).inSingletonScope();
+  container.bind<NotificationAppService>(NotificationTypes.NotificationAppService).to(NotificationAppServiceImpl).inSingletonScope();
+  container.bind<NotificationPreferenceAppService>(NotificationTypes.NotificationPreferenceAppService).to(NotificationPreferenceAppServiceImpl).inSingletonScope();
+  container.bind<NotificationPushEndpointAppService>(NotificationTypes.NotificationPushEndpointAppService).to(NotificationPushEndpointAppServiceImpl).inSingletonScope();
+  container.bind<ConversationResponseNotificationService>(NotificationTypes.ConversationResponseNotificationService).to(ConversationResponseNotificationServiceImpl).inSingletonScope();
+  container.bind<ToolApprovalNotificationService>(NotificationTypes.ToolApprovalNotificationService).to(ToolApprovalNotificationServiceImpl).inSingletonScope();
+  container.bind<PushDeliveryService>(NotificationTypes.PushDeliveryService).to(PushDeliveryServiceImpl).inSingletonScope();
+  container.bind<PushDeliveryProvider>(NotificationTypes.PushDeliveryProvider).to(WebPushDeliveryProvider).inSingletonScope();
+  container.bind<PushDeliveryProvider>(NotificationTypes.PushDeliveryProvider).to(ApnsPushDeliveryProvider).inSingletonScope();
+  container.bind<PushDeliveryProvider>(NotificationTypes.PushDeliveryProvider).to(WindowsPushDeliveryProvider).inSingletonScope();
+  container.bind<PushDeliveryProvider>(NotificationTypes.PushDeliveryProvider).to(FcmPushDeliveryProvider).inSingletonScope();
+  container.bind<NotificationsController>(NotificationTypes.NotificationsController).to(NotificationsController).inTransientScope();
+  container.bind<NotificationsRouter>(NotificationTypes.NotificationsRouter).to(NotificationsRouter).inTransientScope();
+}

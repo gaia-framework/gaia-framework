@@ -1,0 +1,84 @@
+import sharp, { type Metadata, type Sharp } from 'sharp';
+import type { ImageEditBytes } from '../../../domain/ports/ai/images/ImageEditingProvider.js';
+
+export const imageMimeTypes = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' } as const;
+
+/** Decode every pixel to reject corrupt/truncated images, but preserve the provider's encoded bytes and metadata. */
+export async function decodeImageOutput(encoded: string | undefined, format: keyof typeof imageMimeTypes, invalid: () => Error): Promise<ImageEditBytes> {
+  if (!encoded || encoded.length > 28_000_000 || encoded.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    throw invalid();
+  }
+
+  const data = Buffer.from(encoded, 'base64');
+
+  if (!data.length || data.length > 20_000_000 || data.toString('base64') !== encoded) {
+    throw invalid();
+  }
+
+  try {
+    const animated = format === 'gif';
+    const decoder = sharp(data, {
+      animated,
+      limitInputPixels: animated ? 64_000_000 : 16_000_000,
+      failOn: 'warning',
+    });
+    const metadata = await decoder.metadata();
+
+    if (metadata.format !== format || !metadata.width || !metadata.height) {
+      throw invalid();
+    }
+
+    if (animated) {
+      await validateAnimation(decoder, metadata, invalid);
+    } else {
+      if ((metadata.pages ?? 1) !== 1) {
+        throw invalid();
+      }
+
+      await decoder.stats();
+    }
+
+    return { data, mimeType: imageMimeTypes[format] };
+  } catch {
+    throw invalid();
+  }
+}
+
+async function validateAnimation(decoder: Sharp, metadata: Metadata, invalid: () => Error): Promise<void> {
+  const pages = metadata.pages ?? 1;
+  const pageHeight = metadata.pageHeight;
+  const width = metadata.width;
+
+  if (!width || !pageHeight || pages < 2 || pages > 16 || metadata.height !== pageHeight * pages) {
+    throw invalid();
+  }
+
+  const framePixels = width * pageHeight;
+
+  if (framePixels > 16_000_000 || framePixels * pages > 64_000_000) {
+    throw invalid();
+  }
+
+  const decoded = await decoder.raw().toBuffer({ resolveWithObject: true });
+  const expectedLength = decoded.info.width * decoded.info.height * decoded.info.channels;
+
+  if (decoded.info.width !== width || decoded.info.height !== metadata.height || decoded.data.length !== expectedLength) {
+    throw invalid();
+  }
+}
+
+export function boundedImageFetch(invalid: () => Error, upstream: typeof fetch = fetch): typeof fetch {
+  return async (input, init) => {
+    const response = await upstream(input, init);
+    if (!response.body) return response;
+    let bytes = 0;
+    const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        bytes += chunk.length;
+        if (bytes > 64_000_000) throw invalid();
+        controller.enqueue(chunk);
+      },
+    }), { signal: init?.signal ?? undefined });
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+  };
+}

@@ -1,0 +1,8 @@
+{
+  "label": "Deployment",
+  "position": 4,
+  "link": {
+    "type": "generated-index",
+    "description": "Choose how to run GAIA, then follow the guide for your platform."
+  }
+}

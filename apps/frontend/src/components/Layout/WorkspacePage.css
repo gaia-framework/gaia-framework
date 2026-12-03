@@ -1,0 +1,35 @@
+.workspace-page-scroll {
+  scrollbar-gutter: stable;
+  padding: 1.25rem clamp(1rem, 2.2vw, 2rem) 2rem;
+}
+
+.workspace-page-body,
+.workspace-page-header {
+  width: 100%;
+  max-width: 1400px;
+  margin-inline: auto;
+}
+
+.workspace-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.workspace-page-header h1 {
+  margin: 0;
+  font-size: clamp(1.45rem, 2vw, 1.75rem);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+
+.workspace-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}

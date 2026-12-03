@@ -1,0 +1,3 @@
+nbconvert==7.17.2
+ipykernel==7.4.0
+pypdf[crypto]==6.21.4

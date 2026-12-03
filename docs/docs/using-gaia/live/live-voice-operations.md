@@ -1,0 +1,298 @@
+---
+sidebar_position: 4
+---
+
+# Live operations and troubleshooting
+
+Use the [Live guide](../../core-concepts/live.md) for configuration, behavior and client contracts,
+[consumer setup](live-consumers.md) for application code, and [hosting](live-hosting.md) for process,
+storage, container and Helm choices. Live is disabled by default. Current intake, request context
+and task coordination apply together when it is enabled; there are no rollout-policy switches.
+
+## Build and configuration
+
+Use Node 24 and the normal monorepo commands:
+
+```sh
+yarn build:backend
+yarn workspace @gaia-framework/backend start:proxy
+```
+
+The build includes backend-core and the native runtime in dependency order. Installed-package
+consumers compile only their own application. The standard backend image is Debian Bookworm;
+the separate media image is for independently managed workers, not a prerequisite for every user.
+
+Choose app WebSocket, self-hosted LiveKit or LiveKit Cloud through normal YAML and environment
+overrides. Hosting mode is independent of app transport. App WebSocket requires no LiveKit server;
+the native host still connects to GPT-Live over WebRTC. GAIA does not start a LiveKit server for you.
+For HTTPS clients, use a reachable secure signaling base URL; LiveKit appends `/rtc`. Verify
+RTC/TURN media networking separately from HTTPS signaling.
+
+| YAML setting | Environment mapping | Purpose |
+| --- | --- | --- |
+| `ai.speech.live.clientTransport` | `GPT_LIVE_CLIENT_TRANSPORT` | `websocket` or `webrtc` |
+| `ai.speech.live.websocketFallbackEnabled` | `GPT_LIVE_WEBSOCKET_FALLBACK_ENABLED` | Explicit app-RTC fallback permission; disable while qualifying RTC |
+| `voiceMedia.singleDecisionTools` | `VOICE_MEDIA_SINGLE_DECISION_TOOLS` | Select the first registered function during intent review for eligible calls. Defaults to `true`. Set to `false` to use ordinary review and tool selection for every call. |
+| `voiceMedia.worker.mode` | `VOICE_MEDIA_WORKER_MODE` | `inline`, `supervised` (default) or `external` |
+| `voiceMedia.worker.endpoints` | `VOICE_MEDIA_WORKER_ENDPOINTS` | Individual external worker URLs, CSV or JSON array |
+| `voiceMedia.worker.sharedSecret` | `VOICE_MEDIA_WORKER_SHARED_SECRET` | Server-only secret of at least 32 characters for external mode |
+| `voiceMedia.worker.maxSessions` | `VOICE_MEDIA_WORKER_MAX_SESSIONS` | Worker capacity; default ten sessions |
+| `voiceMedia.livekit.connectionSource` | `VOICE_MEDIA_LIVEKIT_CONNECTION_SOURCE` | `realtimeMedia` or `explicit` |
+| `voiceMedia.livekit.connection` | `GAIA_CONFIG_voiceMedia_livekit_connection` | Explicit connection object |
+| `voiceMedia.primaryWebSocketRollback` | `VOICE_MEDIA_PRIMARY_WEBSOCKET_ROLLBACK` | Explicit development rollback with limited recording capabilities; default off |
+
+The realtime model hands off the spoken request. The backend intent model reviews the transcript, Run instructions, conversation history and available function schemas. It can propose one function and its arguments, leave planning to the Run, or defer to ordinary intent review.
+
+Single-decision selection requires the same OpenAI or Azure Responses model for intent and Run execution, a text-only request, and a catalog of registered functions. The model sees every authorized function in that catalog. Selections that include provider-native tools use ordinary planning. The Run checks tool availability and records approvals and results as usual. Pending approvals, corrections to earlier work, and recovered sessions use ordinary review. If the caption changes before the Run starts, GAIA withdraws the proposal and reviews the updated caption while the call is active. If the proposal times out, ordinary review can use the remaining review time.
+
+If a caller corrects a result during readback and the voice model misses the handoff, GAIA can review the first new spoken turn against that completed Run. An explicit change starts a follow-up with its own tool and approval checks. A late handoff for the same accepted correction cannot repeat it. Concurrent work, ambiguous results, and a reconnected call use ordinary handoff and review.
+
+For one pending approval, the intent model can cite the complete saved utterance and the exact offer in its response. The backend rechecks the offer, caption and call state before submitting the decision. A price condition or changed quantity still requires review.
+
+The normal `GAIA_CONFIG_` path mapping also applies. Full-call permission and per-call recording
+opt-in are separate from transport selection. Do not change active calls' configuration in place;
+drain and start a new call with the intended settings.
+
+For independent Compose workers, see `infra/compose/voice-media/compose.yaml` and its private
+environment-file example. Its optional LiveKit overlay is separate from existing device/camera
+media infrastructure. The standard Kubernetes installation uses the backend chart's optional media
+dependency; see [one Helm installation](live-hosting.md#one-helm-installation). LiveKit remains
+separately managed. Neither Helm rendering nor local Docker success qualifies Azure hosting.
+
+## Startup and health
+
+| Symptom | Check |
+| --- | --- |
+| Local media runtime unavailable | Optional package installation, platform/native dependencies and actionable startup error; local voice cannot proceed without its runtime |
+| Inline startup rejects configuration | Standalone combined role and `--expose-gc`; SQLite memory must use the shared inline connection |
+| Supervised child fails | Inherited config/environment, shared database paths, spool permissions and child startup error |
+| External media unavailable | Matching secret, individual endpoints, TLS trust/certificate names, readiness and database schema |
+| LiveKit connects but audio fails | Advertised media addresses, ICE/TURN ports, track readiness and microphone permission; signaling success alone is insufficient |
+| Provider quota/authentication error | Account access, credentials and quota; resolve before explicitly reconnecting |
+| Temporary network/provider failure | Bounded recovery state and current generation; do not introduce silent transport fallback |
+
+`Voice provider error` records the public failure code, recoverability, session/epoch, startup stage
+and available HTTP status without provider bodies or credentials. Quota, access and invalid
+configuration failures do not trigger automatic retries; transient failures use bounded recovery.
+
+Worker `/health/live` remains successful when full or draining. `/health/ready` returns 503 when
+full or draining. `/metrics` reports capacity, sessions, event-loop delay, memory and cleanup failures.
+Authenticated `POST /control/drain` stops new admissions while existing sessions finalize.
+Supervised child restart is bounded; repeated failure requires intervention, not an infinite restart loop.
+
+External calls remain pinned to an individual worker and generation. Readiness selection affects
+new calls; it does not move an active session to another worker. Renewal loss retires stale ownership.
+End Call stops media while accepted work and pending approvals remain recoverable.
+
+## Latency diagnostics
+
+Measure a single request using its session, epoch, delegation, Run and operation identities.
+Do not compare unrelated captions or sum nested/overlapping spans.
+
+Enable existing optional backend observations on participating API and media processes:
+
+```dotenv
+GAIA_LATENCY_DIAGNOSTICS=true
+```
+
+Allow info-level `Latency observation` logs. For browser timing, set local storage
+`gaia.voiceTiming` to `true` before reloading; remove the key and reload to disable it.
+For a local Vite launch, `VITE_DEBUG_VOICE_TIMING=true yarn workspace @gaia-framework/frontend start:proxy`
+also enables content-free `[VoiceTiming]` console records. In PowerShell, set
+`$env:VITE_DEBUG_VOICE_TIMING='true'` before running the command. Restart without that environment
+variable to disable console capture. This is a frontend launch/build setting, not a server capability
+or permission. Caption events include entry/revision identity for correlation with saved history.
+Use an idle/drained deployment when restarting processes with diagnostic settings.
+After a restart, verify that the new process emits `Latency observation` records before starting
+a measured trial. A successful health check does not establish that timing capture is enabled.
+
+| Boundary | What to measure |
+| --- | --- |
+| Input and delegation | Saved transcript, provider handoff and durable delegation; these are not microphone onset |
+| Interpretation | Scheduling/lease wait, preparation, provider request and validation |
+| Run/tool | Admission, model request/continuation, authority checks, tool invocation and durable result |
+| Completion and delivery | Saved answer, terminal Run publication, delivery claim, result append and acknowledgment |
+| Client output | Caption, received audio and playback progress; none alone proves physical hearing |
+
+The Responses observer emits `model.request` spans and marks stream availability, first event,
+completed tool arguments and provider completion. Streamed requests also report:
+
+- `streamSetupMs`: request creation until the SDK returns a stream.
+- `consumerStartDelayMs`: the returned stream waiting for its consumer to begin.
+- `upstreamWaitMs`: waiting for upstream events, including final iterator cleanup.
+- `downstreamHoldMs`: time the consumer holds each yielded event before resuming the stream.
+- `observerMs`: bookkeeping and unassigned time inside iteration.
+
+Use `observedAt` and owning-process monotonic fields for timing; the logger timestamp can lag
+because diagnostic flushing is deferred.
+
+These intervals partition one streamed request; nested tool/storage spans must not be added to them.
+Setup and upstream waiting include SDK, network and scheduling time, not just provider inference.
+Consumer hold includes application work and scheduling, not just CPU time. A provider may generate
+buffered events while GAIA processes a previous event, so these measurements cannot recover its
+hidden computation time. Non-streamed requests retain their whole-request duration.
+
+For a repeatable comparison, keep the provider/deployment, prompt, tools, transport and hosting
+mode fixed. Record speech onset/end separately from transcript receipt. Identify the first useful
+result caption from the retained synthetic evidence; an acknowledgment or first audio packet is
+not necessarily the answer. Compare repeated samples using their median and range, retain failed
+attempts, and leave unobserved intervals unknown. The weather harness uses the selected voice Run
+model for its text control, while the voice path still includes its own intake and conversation.
+
+For approval latency, time several `SELECT 1` queries on an open PostgreSQL connection from
+the API and from the Run worker. Place both close to the primary database. GAIA records consent,
+claims the approved execution, and saves the result in sequence, so network latency can add seconds
+even for a fast tool.
+Compare the time from the consent model’s response to Run dispatch, tool completion, and submission
+to voice. Measure the caller’s wait separately, from the end of the approval utterance to the start
+of the reply that gives the result.
+
+With latency diagnostics enabled, follow the replacement Run ID through
+`voice.corrected_result.review`, `voice.corrected_result.admission` and `voice.corrected_result.resume`.
+Review records whether the revised arguments were available for a single pending call.
+Admission reports a mismatch with the saved request, earlier work or registered tool schema.
+On resume, `approved_arguments_mismatch` means the executed arguments differed from those
+reviewed. `used_saved_answer` means the approved tool’s saved result supplied the answer.
+The reason codes contain no spoken text, tool arguments or result bodies.
+
+The always-on `Voice intent model` event separates provider-call elapsed time from input preparation.
+`Voice intake review` separates queue, preparation and model-operation timing. Run creation and
+post-message completion logs expose application work. Absent optional spans mean unavailable
+measurements, not zero model time. Enabling diagnostics cannot reconstruct earlier missing timings.
+
+To investigate a pause before the first Run model request, follow the Run ID from
+`voice.run.admission` through worker startup. `run.worker.tools` measures tool preparation and
+`run.worker.reserveModelRequest` measures budget reservation. Within `run.worker.context.*`,
+`load` reads the continuation and approval checkpoint, `saveInitial` persists the first input,
+and `countAndCompact` prepares it for the model. `confirmUnchanged` advances the saved
+revision when the input and metadata still match. `savePrepared` persists changed context.
+Use the first provider request event as the end of this interval. Some spans nest, so adding
+every reported duration will double-count part of the wait.
+
+Approval preparation reads the owned pending approval directly instead of rebuilding a full
+Run recovery response. Exact consent is still revalidated before execution. Status-only
+invocation updates retain unchanged media references; changes to arguments or results still
+update references in the same transaction. Active result delivery commits terminal task
+status and its delivery claim together, before submitting any result context to Live.
+Run events without media references use one atomic insert; events containing media retain their
+transaction and readiness checks. Event publication still waits for successful persistence.
+Result delivery overlaps the result-message and session reads, then revalidates authority in
+the durable delivery claim before submitting speech.
+
+The 400-ms review settling period includes transcript persistence time only when the
+completed write represents the current user-input revision. Older writes, retry delays and
+ownership checks do not get bypassed. Compare database query counts and scheduling spans
+separately from model/SDK waits when evaluating these optimizations.
+
+Lease contention is identified by `Voice review lease waiting` and `Voice review lease wait completed`.
+Renewal failure/loss aborts obsolete interpretation rather than permitting stale commits.
+An interpretation timeout or rejected evidence is distinct from a tool failure; confirm whether a
+Run was admitted before diagnosing execution.
+
+Maintainer verification is documented in the repository guide at `packages/backend-core/test/README.md`.
+Use the maintained typed suites and their explicit setup rather than standalone diagnostic campaigns.
+Operational diagnostic records must exclude transcripts, audio, credentials and tool payloads.
+
+## Spoken tool results
+
+For a lookup or calculation, a registered function can provide `voiceAnswer(value)`. It receives the stored display value of a successful invocation. Return a short, complete answer, or `undefined` when the value is missing or needs interpretation. GAIA uses it when one function answers the entire spoken request. Requests for comparisons, explanations or additional steps continue through the Run. A gated action must complete its normal approval and execution before GAIA can speak the result.
+
+### Changes to shared resources
+
+Set `voiceReceipt: true` on a registered tool function when its successful result can answer a single spoken request. Return a public confirmation and the revision assigned by your application when it saved the change. For example, a cart edit might return:
+
+```ts
+{ resourceId: 'pickup-cart', revision: 12, confirmation: 'Two tacos, one without cheese.' }
+```
+
+Use a stable resource ID within the conversation. Increment its revision atomically with each edit. Use `resultDisplay` if the handler returns a larger internal result. GAIA reads the receipt from the stored display result and skips direct readback for redacted, collapsed or malformed results.
+
+For an ordinary voice Run using OpenAI Responses, describe the facts that every successful confirmation contains. For example, a cart tool can declare `voiceReceipt: { coverage: 'The saved cart’s total number of tacos and the number without cheese.' }`. When choosing its first tool call, the model can request that the Run finish with this receipt. GAIA uses the actual saved confirmation after one successful invocation. A request that also needs a price, an explanation or another operation continues through the Run. Existing tools can keep `voiceReceipt: true` for committed updates and the existing first-tool proposal path.
+
+For a lookup, `voiceAnswer` formats the visible result of the completed call. Set `voiceAnswerCoverage` to the facts the formatter includes, and use a closed argument schema to opt into ordinary Run readback. For example, the weather tool covers the location, current temperature, unit and conditions. A request to compare cities or explain the forecast still needs the Run to continue.
+
+GAIA sends the saved confirmation to GPT-Live as speakable text. For orders, amounts and other values that must be heard correctly, verify the browser or device audio against the committed receipt. The provider can produce a correct caption while speaking a different value.
+
+An application can supply menu rules in conversation instructions, select its ordering tools and implement `voiceResource({ userId, conversationId, signal })` on the tool to read the current cart. The reader returns the same three public fields. An empty cart can start at revision zero. Check the expected revision in the handler before changing a cart or placing an order.
+
+Live sends `voice.tool.committed` with `runId`, `resourceId`, `revision` and `confirmation`. An order board can apply a newer revision immediately. A reconnecting order board should load its current state from the application. A single eligible request can finish with the saved confirmation after the Run's approval and final-answer checks. Requests with further work continue through the Run.
+
+## Conversational progress
+
+Live receives the same task-state updates throughout execution. Its conversation prompt asks
+follow-up progress remarks to describe the confirmed stage, what is still pending or the next
+step, instead of repeating a generic acknowledgment. Accepted work is not described as already
+running. Updates must not invent tool activity, results or completion estimates, and should leave
+room for the user to speak. Prompt instructions guide this behavior; they cannot guarantee exact
+wording or acknowledgment frequency.
+
+## Recording and replay
+
+Interactive primary audio, timestamped assistant archival and full-call stereo recording have
+different sources/clocks. A clear live call can still have a partial saved assistant clip.
+
+- Compare the same session, provider epoch and sample range through received frames, immutable
+  archive, extracted clip and primary playback. Received-but-unsaved loss is an application defect;
+  absent source frames require separate transport/provider investigation.
+- Preserve `partial` or `unavailable` when required samples are missing or conflicting. Matching
+  clip/archive bytes proves extraction fidelity, not complete source coverage or word-perfect audio.
+- A preparing clip needs current caption-revision, extraction-claim and source-coverage checks.
+  An obsolete revision must not block a newer finalization. Do not substitute synthesized speech
+  or the whole call when a message's original audio is unavailable.
+- Keep each media worker's spool writable and persistent while finalization/recovery remains.
+  Do not delete active manifests or share a writable spool among independent workers.
+- Export/replay must use GAIA Media ownership and refreshed access. HTTP 200 alone does not prove
+  successful playback or headset audibility.
+
+After End Call, a clip may become replayable before other clips finish. Early replay requires a
+saved extraction made after the media producer and archive drained, matching the current caption
+revision, neighboring caption boundaries and session/media generation. Failed drains and missing
+proof retain the conservative finalization gate. Late source evidence invalidates affected clips.
+Finalized means extraction has settled; it does not turn partial source coverage into complete audio.
+Clip extraction batches owner-scoped archive metadata reads while downloading and writing one
+audio segment at a time. Replay lookup reads captions and finalization ownership concurrently,
+but waits for both before reading the clip association.
+
+The browser stops microphone and playback immediately on End Call, but keeps the control channel
+open for up to 30 seconds to receive clip-ready notifications, closing earlier when the server
+confirms closure. Replay also retains polling as a fallback.
+
+Message replay settles provisional captions and uses bounded acoustic padding. See
+[recording semantics](../../core-concepts/live.md#gaia-recordings-and-private-replay) for the
+coverage states, boundary policy, opt-in recording and export contract.
+Client replay during an active call follows exclusive audio ownership and presents the call-state
+notification instead of playing competing audio.
+
+## Known limits
+
+- Spoken results are generated from authoritative backend context. Captions and speech can
+  misstate an identifier even when the saved task result is correct. Exact readback is not guaranteed;
+  inspect Task details for the authoritative value.
+- Provider startup and interpretation may fail or time out. Retain the original failure when a retry
+  succeeds; success does not explain the original cause.
+- Missing reflected source audio remains partial. Neither a complete archive write nor a successful
+  transcription establishes full acoustic coverage.
+- A tested hosting/transport combination does not qualify every client or deployment.
+  Microphone/headset audibility, native audio routes and Azure hosting need their own evidence.
+
+## Qualification checklist
+
+Use disposable data and simulated actions for failure tests. Preserve active user calls, unrelated
+services, pending approvals and recording recovery work.
+
+1. Record source/package/image identities, effective configuration and actual transport.
+2. Verify disabled voice and normal text tools/approvals; then start the chosen voice host with its
+   required native package, Node flags, storage and authentication.
+3. Test weather/calculator, direct and discovery-dependent actions, exact approval/rejection,
+   stale consent, simultaneous UI/voice decisions, corrections, concurrent work, cancellation and two independent images.
+4. Exercise reconnect, lease loss, child/worker failure and drain without duplicated actions.
+   In Kubernetes, separately test rolling replacement during an active call and durable spool retention.
+5. Verify first replay, original audio, partial coverage labels, active-call notification,
+   finalization, export and history after reload.
+6. Run sustained-call renewal and repeated-call cleanup on the same final artifacts.
+7. Perform a real microphone/headset check: first words after Ready, natural interruption,
+   complete audible reply and prompt return to Play after the final replayed word.
+
+Exercise the relevant WebSocket, self-hosted LiveKit and Cloud combinations. A synthetic peer,
+rendered chart or source-only test is not a real-provider call. Record each failed attempt,
+distinguishing application defects, harness failures and inaccessible checks.

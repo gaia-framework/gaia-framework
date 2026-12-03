@@ -1,0 +1,567 @@
+# Integrations
+
+## Account connections
+
+The integrations module connects third-party accounts independently of GAIA sign-in. Supported
+providers include GitHub, X, Spotify, Google and Microsoft. The backend handles authorization
+callbacks, encrypted credentials and authenticated provider requests; clients receive account state.
+
+### Managing connections
+
+Choose the **Integrations** link in Settings to open the full-page catalog at `/integrations`. Search for
+a provider or one of its services, then open its page to connect or manage accounts. GitHub's
+**Connect account** starts personal OAuth, **Install App** installs the GitHub App, and
+**Authorize GitHub** lets you list and link existing installations.
+
+Each provider has its own address, such as `/integrations/github`. Browser Back restores the
+catalog. When you enter from Settings, **Back to Settings** returns to the section you came from. Google and Microsoft permission selections survive navigation between the catalog and
+provider pages while browsing Integrations. Only an explicit save or consent action changes
+access. Existing Settings bookmarks and OAuth return addresses still open the appropriate page.
+If the catalog fails to load, choose **Retry**. A failed refresh preserves the last available list.
+
+In WinUI and Android, GitHub, X and Spotify controls are on the overview. Google and Microsoft
+open separate account, permission and service-default controls.
+
+### Available services and tools
+
+| Service | Tool group (`tools.capabilities`) | User capabilities | Operations |
+| --- | --- | --- | --- |
+| Gmail | `gmail` | `gmail.read`, `gmail.send` | Search, read messages/threads, retrieve attachments, send |
+| Google Drive | `google_drive` | `drive.read` | Search, metadata, supported text, download/export |
+| Google Calendar | `google_calendar` | `calendar.read`, `calendar.write` | List calendars, search/read events, availability, create/update/cancel, respond to invitations |
+| Outlook email | `outlook` | `outlook.read`, `outlook.send` | Search, read messages/conversations, retrieve attachments, send/reply |
+| OneDrive | `onedrive` | `onedrive.read` | Browse, search, metadata, supported text, download |
+| Outlook Calendar | `microsoft_calendar` | `calendar.read`, `calendar.write` | List calendars, search/read events, availability, create/update/cancel, respond to invitations |
+
+Enable the provider and required tool groups in backend configuration, connect an account in
+Settings → Integrations, and enable the desired capabilities for that account. Select the tool group
+or individual functions for the agent/conversation. All four conditions apply: deployment enabled,
+tool selected, user capability enabled and an owned account with the required granted permission.
+Execution checks these conditions again; displaying a tool or approving it does not grant access.
+
+The optional `integrations` group provides account-management tools such as `list_integrations`.
+Service defaults resolve ordinary requests; an explicit `providerAccountId` must come from that
+provider's connected-account list. Gmail, Drive, Outlook, OneDrive and each provider's Calendar have
+independent defaults. Calendar accounts can also have a preferred calendar. Pending operations retain
+their resolved account/resource even if a default changes.
+
+For example, select `gmail` to ask for recent messages, `google_drive` to find a document, or
+`microsoft_calendar` to check a bounded date range and prepare a meeting. Email sends and calendar
+writes require approval of their complete frozen preview, including when ordinary tool approvals
+are disabled. GPT Live writes require durable approval support; execution paths without it cannot
+perform those writes. Read tools do not imply permission to send or edit.
+
+These integrations do not synchronize entire accounts in the background, manage mailboxes, edit/share
+Drive or OneDrive files, or administer calendars. They do not support recurring-event edits to
+"this and all following" occurrences. See the [Google setup guide](../deployment/google-workspace.md)
+and [Microsoft setup guide](../deployment/microsoft-workspace.md) for configuration and service limits.
+
+The shared connected-account list keeps `provider`, `providerAccountId` and `authType` for every
+entry. `createdAt` is a legacy credential timestamp and is absent for Microsoft MSAL accounts.
+Treat that timestamp as optional when adding Microsoft support; do not substitute the current date.
+Existing GAIA SDK/native models already accept its absence. Consumers generated from the earlier
+HTTP contract must update that field before enabling Microsoft. Use each provider's account endpoint
+for its complete permission, reconnect and default-account state.
+
+### Gmail, Google Drive and Calendar
+
+Google Workspace uses a separate account connection from Google sign-in. In Settings → Integrations,
+choose Gmail reading, Gmail sending, Drive reading and Calendar read/write independently. Multiple Google accounts can be
+connected; Gmail, Drive and Calendar have separate default accounts. A capability must be both granted by Google
+and enabled in GAIA before a tool becomes available. Partial consent leaves granted capabilities usable.
+
+Gmail supports search, message/thread reads, attachment retrieval, and sending. Drive supports search,
+metadata, bounded text reads, and file download or supported Google Workspace export. Searches return
+ten items by default and at most fifty per page. Downloads are private, checked against their original
+content hash, and expire after one hour. They do not automatically enter the Media Library.
+
+`gmail_read_thread` pages messages with `messageOffset` (default zero) and `maxMessages`
+(default and maximum twenty). Continue with the returned `nextMessageOffset`; `totalMessages`
+describes the thread. Each thread preview contains at most 1,000 characters. Use
+`gmail_read_message` with its message ID and `nextOffset` to continue a longer body using the
+separate character `offset`/`limit` controls. A `bodySourceTruncated=true` result marks the hard
+128,000-character or MIME traversal bound; reaching the end of an excerpt does not mean the
+entire source was read. Unsupported binary Drive reads return `status=download_required` and
+`contentRead=false` alongside a private download reference.
+
+Download references are API-relative and require the owning user's GAIA authentication; they are not
+public share links. SDK consumers can call `integrations.downloadGoogleFile(download.id)` through
+their configured client transport and read the returned `Response` as bytes or a blob. Native clients
+use the authenticated download endpoint below. Expired references and changed source bytes require
+a new download operation; do not publish these downloads to the Media Library automatically.
+
+Sending always requires approval of the exact sender account, To/Cc/Bcc, subject, body, reply context,
+and attachments. Global automatic approval settings do not remove this requirement. An uncertain delivery
+is retained as uncertain and cannot be automatically retried; inspect Gmail Sent before initiating another
+send. Retrieved email and document contents are untrusted sources, not authorization to act.
+
+Disconnect suspends tools, defaults, and downloads before provider revocation. If revocation fails, the
+disabled account stays visible so it can be retried. Account purge also attempts provider revocation before
+deleting the user. Existing conversation content is subject to normal conversation retention; disconnect
+does not erase previous conversations or saved memories. Requested Workspace content can remain in
+model context and can be saved or recalled under the user's existing memory and conversation recall
+settings. Memory tools use their normal authorization and approval rules. The connection disclosure
+explains this behavior and that requested content may be sent to the selected AI provider. Connecting
+an account does not automatically archive its mailbox or Drive.
+
+For example, a user can ask GAIA to remember a confirmed project detail from an email. The
+[memory policy](./memory.md) still distinguishes durable facts from temporary requests, speculation
+and secrets. [Conversation recall](../using-gaia/conversation-recall.mdx) searches eligible saved
+conversation text when enabled; it does not crawl the connected Google account.
+
+If the operator disables Google, owned account listings, transaction status, and disconnect remain
+available. Starting consent, changing capabilities/defaults, downloads, and tool execution remain disabled.
+
+See [Google Workspace setup](../deployment/google-workspace.md) for the agent OAuth client, scopes,
+disclosures, and deployment configuration. Google uses the dedicated endpoints below rather than the
+generic OAuth start routes described later in this guide.
+
+| Operation | Endpoint under `/api/v1/integrations` |
+| --- | --- |
+| Begin consent | `POST /google/oauth/start` with `capabilities`, `redirectUri`, optional `providerAccountId` |
+| Reconcile callback | `GET /google/oauth/transactions/:txnId` |
+| Inspect accounts/defaults | `GET /google/accounts` |
+| Enable/disable capabilities | `PATCH /google/accounts/:id` with `enabledCapabilities` |
+| Choose a service default | `PUT /google/defaults/gmail`, `/google/defaults/drive` or `/google/defaults/calendar` with `providerAccountId` |
+| Disconnect | `DELETE /google/accounts/:id` |
+| Retrieve a private reference | `GET /google/downloads/:id` |
+| Discover calendars | `GET /google/accounts/:id/calendars` with optional `pageToken` |
+| Choose a preferred calendar | `PUT /google/accounts/:id/default-calendar` with `calendarId` |
+
+All account routes use the authenticated GAIA owner. The public provider callback accepts a one-time,
+ten-minute PKCE state and returns only `integrationTxnId`, `integrationProvider=google`, and
+`integrationStatus=connected` or `failed`. A client must poll its authenticated transaction to reconcile;
+the redirect hint alone does not prove a connection. Tokens and credentials remain on the backend.
+
+### Microsoft Outlook, OneDrive and Calendar
+
+Microsoft connections are separate from Microsoft sign-in. Personal and organizational accounts can
+provide Outlook reading/sending, OneDrive reading and Calendar reading/event management. Services have
+independent defaults; each calendar account can also have a preferred calendar. A matching email address
+does not make Google and Microsoft account identifiers interchangeable.
+
+Outlook tools search/read messages and conversations, retrieve attachments and send/reply with mandatory
+approval. OneDrive tools browse/search files, inspect metadata, read supported text and retrieve private
+one-hour downloads. Calendar tools for both providers list calendars, search/read events, check availability,
+create/update/cancel events and respond to invitations. Every calendar write requires approval.
+
+Microsoft exposes corresponding account lifecycle routes under `/microsoft`: `oauth/start`,
+`oauth/transactions/:txnId`, `accounts`, `accounts/:id`, `defaults/:service`, `accounts/:id/calendars`,
+`accounts/:id/default-calendar` and `downloads/:id`. Microsoft default service names are `outlook`,
+`onedrive` and `calendar`. The SDK adds typed Microsoft lifecycle methods,
+`listIntegrationCalendars(provider, accountId, pageToken?)`,
+`setPreferredIntegrationCalendar(provider, accountId, calendarId)` and `downloadMicrosoftFile(id)`.
+
+Calendar previews include exact account/calendar identity, before/after fields, time zones, attendees,
+notification effects and whether the change applies to one occurrence or an entire recurring series.
+Future-only series splitting, calendar administration, OneDrive writes and mailbox management are outside
+this delivery. Changing defaults cannot redirect an already approved action. Stale events require a new approval.
+
+Microsoft mail acceptance is not proof of delivery. Unknown send/write outcomes cannot be automatically
+repeated. Personal-account availability is derived from accessible events; organizational scheduling can
+use Graph's mailbox schedule API. Results explain their coverage. Unsupported files are reported as
+requiring download rather than claiming their content was read.
+
+Disconnecting Microsoft removes GAIA's local access and temporary references. Microsoft consent can be
+managed separately in the account or organization. Requested content follows normal history, memory and
+recall settings; connecting does not automatically archive accounts. See
+[Microsoft setup](../deployment/microsoft-workspace.md) for permissions and deployment configuration.
+
+### Backend implementation layout
+
+The integrations module owns provider credentials and API access. Under its
+`application/services/` directory, `google/` and `microsoft/` contain account lifecycle and
+shared provider operations. Each provider's `calendar/` directory contains scheduling logic;
+`google/gmail/` and `microsoft/outlook/` contain approved mail sending. Unit tests stay beside
+the implementation they cover.
+
+Common calendar validation, operation digests and durable mutation admission are shared within
+the module. Provider gateways and persistence adapters remain in `infrastructure/`, with ports
+in the application and domain layers. Core tools depend on the contracts in `shared/integrations/`.
+Keep provider-specific authentication, recurrence and notification rules in their provider adapters.
+Process recovery fixtures belong in `test/integration/integrations/`; opt-in live-provider checks
+belong in `test/acceptance/integrations/`.
+
+### Adding a provider to Settings
+
+For an OAuth provider with ordinary connected accounts, follow Spotify through the backend before
+adding UI. The React catalog reads the enabled providers from the API and supplies a generic icon,
+search, connect, account management and disconnect controls.
+
+1. Choose a stable lowercase provider ID such as `paper-trail`. Add the deployment configuration
+   under `integrations.<id>`, including its enable flag and the credentials the backend needs.
+   Update the configuration schema, examples and generated reference using the repository's
+   configuration documentation checks.
+2. Add the provider to `listAvailableIntegrations` in
+   `packages/backend-core/src/modules/integrations/application/services/oauth/OAuthFlowAppService.ts`.
+   Supply its ID, display name and a short service description. For example, a provider named
+   **Paper Trail** with the description **Search workshop documents** can be found by typing
+   either **Paper** or **documents**. The service filters this catalog by deployment configuration.
+3. Implement the browser and supported native authorization starts, register the callback in
+   `IntegrationsRouter.ts`, and wire its handler in `IntegrationsController.ts` under
+   `packages/backend-core/src/modules/integrations/infrastructure/api/`. Follow the existing
+   transaction, account ownership, encrypted credential and disconnect handling. Verify any tools
+   this integration exposes independently of account connection.
+4. An ordinary provider needs no React card registration. Add branding in the settings
+   `integrations/providerDisplay.ts` if desired. Add specialized controls only for a distinct flow,
+   such as a workspace permission picker. The GitHub App installation and discovery flows are
+   GitHub-specific. If the HTTP contract changes, update OpenAPI and review SDK and native clients.
+5. Test disabled and enabled configurations, a successful and a cancelled authorization, account
+   listing, primary selection and disconnect. In Settings, verify search by display name, an empty
+   catalog, a failed load and Retry. For providers that support reconnect, verify which account
+   requires it and that reconnect returns to that account.
+
+## GitHub, X and Spotify OAuth
+
+The following generic OAuth routes apply to GitHub, X and Spotify. Google and Microsoft use their
+dedicated provider start and authenticated transaction routes described above, on both web and native
+clients. Do not use the generic routes for Google or Microsoft connections.
+
+In the generic flow descriptions, `postConnectRedirectUri` means the destination after authorization;
+the HTTP parameter is named `redirectUri`.
+
+### Web and browser flow
+
+1. **User Initiates Connection:**  
+   The user starts the OAuth flow from the frontend (e.g., "Connect your GitHub account").
+
+2. **Redirect to Provider:**  
+   The frontend calls `GET /api/v1/integrations/{provider}/oauth/authorize?redirectUri=...` (authenticated via session cookie), which redirects the user to the provider’s OAuth page.
+
+   > **Note:**  
+   > The `postConnectRedirectUri` parameter is allowlisted for security.
+   >
+   > This `/oauth/authorize` endpoint is used **only for web/browser flows**.  
+   > **Desktop and mobile apps use a different flow** (see below).
+
+3. **Provider Redirects Back:**  
+   After the user authorizes, the provider redirects back to your backend's OAuth callback endpoint.
+
+4. **Callback Handling:**  
+   The backend receives the callback at a route managed by the integrations module, such as:
+   - `/api/v1/integrations/x/oauth/callback` (for Twitter/X)
+   - `/api/v1/integrations/github/oauth/callback` (for GitHub)
+
+   After the backend callback completes, the client refreshes its integrations list. No client-side token redemption is required.
+
+   If the provider returns an error (e.g., `access_denied`), the backend redirects to the postConnectRedirectUri with a non-sensitive status indicator.
+
+5. **Token Exchange and Storage:**  
+   The backend exchanges the authorization code for access and refresh tokens, then **encrypts and stores** them securely in the database using the process described below.
+
+6. **API Access:**  
+   When the application needs to access the third-party API on behalf of the user, it retrieves and decrypts the tokens as needed.
+
+7. **Temp State Cleanup:**  
+   The backend deletes the temporary OAuth state record after the flow completes. Temp states have a TTL (time-to-live) and are always deleted after use to prevent stale or orphaned records.
+
+---
+
+### Mobile and desktop flow
+
+> **Note:**  
+> Desktop and mobile apps do **not** use the `/oauth/authorize` endpoint.  
+> Instead, they use the `/api/v1/integrations/oauth/start` and `/api/v1/integrations/{provider}/oauth/url` endpoints, authenticating with Bearer tokens.
+
+#### Overview
+
+Mobile and desktop clients authenticate to GAIA with first-party credentials and open provider authorization in the system browser. GAIA binds the integration transaction to the authenticated account, exchanges the provider code on the backend and stores the provider tokens server-side. Redirects to the client contain no provider tokens or secrets.
+
+#### Step-by-Step Flow
+
+1. **User Initiates Integration:**
+   - The app calls `POST /api/v1/integrations/oauth/start` (authenticated), passing the `postConnectRedirectUri` (as `redirectUri` in the request body).
+   - Backend creates a transaction (`txnId`) tied to the user account and stores a transaction record keyed by `txnId`, including the provider, userId, expiration, and postConnectRedirectUri.
+
+2. **App Requests Provider OAuth URL:**
+   - The app calls `GET /api/v1/integrations/{provider}/oauth/url?txnId=...`.
+   - Backend verifies the transaction, generates a random OAuth state, and stores a temp state keyed by the OAuth state, including the `txnId` as metadata.
+   - Backend generates the provider OAuth URL (with correct postConnectRedirectUri and state) and returns it to the app.
+
+3. **User Authorizes in Browser:**
+   - The app opens the provider OAuth URL in the system browser.
+   - User completes OAuth with the provider.
+   - Provider redirects to the backend’s OAuth callback endpoint.
+
+4. **Backend Finalizes Integration:**
+   - Backend validates the OAuth state, exchanges the code for tokens, and securely stores provider access and refresh tokens under the authenticated user account.
+   - Backend deletes both the OAuth state temp state and the app flow temp state (using the `txnId` stored as metadata on the OAuth state).
+   - Backend redirects to the postConnectRedirectUri (typically a custom URI scheme for the app), **never including tokens or secrets in the redirect**.
+
+   After the backend callback completes, the client refreshes its integrations list. No client-side token redemption is required.
+
+   If the provider returns an error (e.g., `access_denied`), the backend redirects to the postConnectRedirectUri with a non-sensitive status indicator.
+
+5. **Deep Link (UX Return to App):**
+   - The app is brought to the foreground via the custom URI scheme.
+   - No secrets or tokens are included in the deep link.
+   - The app refreshes its integrations list to reflect the new connection.
+
+6. **Temp State Cleanup:**  
+   - Both the OAuth state temp state and the app flow temp state (txnId) are deleted after the flow completes.  
+   - Temp states have a TTL (time-to-live) and are always deleted after use to prevent stale or orphaned records.
+
+> **Concurrency:**  
+> Multiple concurrent integration attempts are isolated per transaction (`txnId`).
+
+---
+
+### Security Considerations
+
+- **Provider access and refresh tokens are stored server-side and never returned to the app; no secrets are included in redirects or deep links.**
+- **Authorization codes, access tokens, and refresh tokens are never written to logs or error messages.**
+- **OAuth state is validated and atomically consumed before provider code exchange to prevent CSRF and concurrent replay.**
+- **postConnectRedirectUri is validated against an allowlist to prevent open redirects.**
+- **Rate limiting** is applied to all OAuth callback routes.
+- **Refresh tokens are used to obtain new access tokens when needed.**
+- **Refresh token rotation is handled if the provider rotates tokens.**
+- **Provider refresh is coordinated by a renewable database lease and credential version. One process refreshes while concurrent callers briefly wait and reload the winning credential. Lease acquisition and transient failure do not advance the version; only persisted credentials or a durable reconnect decision do.**
+- **All temp state records (for both OAuth state and txnId) are deleted after the flow completes, and expire through a TTL when a flow is abandoned.**
+- **No polling or status endpoints are required; the flow is finalized by the backend and signaled to the app via redirect/deep link.**
+
+#### Redirect URI Allowlisting
+
+To prevent open redirect vulnerabilities, GAIA Framework validates all redirect URIs against an allowlist defined by the environment variable:
+
+- **Env var name:** `FRONTEND_ALLOWED_URLS`
+- **Config name:** `frontendAllowedUrls`
+- **Type:** Array of base URLs (e.g., `["https://app.example.com", "myapp://"]`)
+- **Usage:** Only redirect URIs that exactly match the protocol, hostname, and (if specified) port of one of these base URLs are accepted during OAuth flows. Subdomains or similar-looking URLs are not allowed. Custom schemes (e.g., `myapp://`) are also supported with strict matching.
+
+> **Note:**  
+> Update `frontendAllowedUrls` in your deployment environment to match all valid frontend and app deep link schemes.
+
+#### Note on txnId
+
+The `txnId` is used as a correlation or UX tracking ID between the client and backend during the integration flow.  
+
+Security is enforced by the random OAuth `state` (for CSRF protection), authenticated user session, and redirect URI allowlisting.  
+The `txnId` is never used as the OAuth state and is only referenced as metadata for cleanup and flow tracking.
+
+---
+
+### Secure Storage of Integration OAuth Tokens
+
+#### Overview
+
+GAIA encrypts third-party OAuth access and refresh tokens with AES-256-GCM before storing them in the database. Decryption requires the application encryption key; database access alone does not provide that key. Protect the key separately from the database and its backups.
+
+#### Why Encrypt at the Application Layer?
+
+- **Database encryption at rest** only protects against physical theft, not logical access (e.g., SQL injection, insider threats, misconfigured backups).
+- **Application-layer encryption** stores ciphertext in the database. The application needs the separate encryption key to decrypt it.
+
+#### How Encryption Works
+
+- Tokens are encrypted using AES-256-GCM with a **random initialization vector (IV) per encryption**.
+- The encrypted value is stored as a JSON string in the database, containing the IV, ciphertext, and authentication tag.
+- The encryption key is never stored in the database or source code.
+
+#### Key Management
+
+The encryption key is managed via an environment variable:
+
+- **Env var name:** `INTEGRATION_OAUTH_TOKEN_ENCRYPTION_KEY`
+- **Key format:** 32-byte (256-bit) hex string (64 hex characters)
+
+> **In production, store `INTEGRATION_OAUTH_TOKEN_ENCRYPTION_KEY` in a secrets manager (Azure Key Vault, AWS KMS/Secrets Manager, etc.), not in a plain environment variable file.**
+
+##### How to Generate a Secure Key
+
+On Linux/macOS/WSL, run:
+```sh
+openssl rand -hex 32
+```
+
+On Windows (PowerShell), run:
+```powershell
+[byte[]]$key = New-Object byte[] 32; (New-Object Security.Cryptography.RNGCryptoServiceProvider).GetBytes($key); [BitConverter]::ToString($key) -replace '-', ''
+```
+
+Copy the output and set it as an environment variable in your deployment environment.
+
+**Never commit this key to source control. Rotate the key if you suspect compromise.**
+
+#### Key rotation
+
+GAIA does not provide an in-place integration-key rotation command. Replacing the environment value
+alone makes existing credentials unreadable. A rotation needs a coordinated credential migration:
+
+1. Retain protected backups of the database and the existing key.
+2. Generate a new key and migrate every encrypted integration credential, including Microsoft MSAL
+   authentication caches, using the old key to decrypt and the new key to encrypt.
+3. Deploy the migrated records and matching key to all API and worker instances together. Verify
+   connected-account reads and refresh before retiring the old key according to the backup policy.
+
+#### Usage in the Codebase
+
+- The key is read from `integrations.oauthTokenEncryptionKey`; the shipped YAML maps it from
+  `INTEGRATION_OAUTH_TOKEN_ENCRYPTION_KEY`.
+- Tokens are encrypted before saving to the database and decrypted only in memory when needed for API calls.
+
+#### Example Encrypted Token in the Database
+
+```json
+{
+  "iv": "c0afef05d9874703585b85f8",
+  "content": "aed74c541531797a7c1c5bde538c2a736008ea1e...",
+  "tag": "..."
+}
+```
+
+## GitHub App Installation Flow
+
+### Overview
+
+The GAIA Framework supports **GitHub App installation** for both web and native (mobile/desktop) clients. Installation and user authorization are separate:
+
+- **Install App** creates or configures the deployer-defined App installation on a personal account or organization.
+- **Authorize GitHub** proves which installations and repositories the current GitHub user may use.
+- **Link** creates a private GAIA credential that binds that user authorization to one installation.
+
+An organization has one physical GitHub App installation, while multiple GAIA users may each hold a private link to it. One user's link is never returned to or removed by another user.
+
+---
+
+### Web (Browser) App Installation Flow
+
+1. **User Initiates Installation:**  
+   The frontend (web) calls  
+   `GET /api/v1/integrations/github/app/install?redirectUri=...`  
+   (authenticated), which redirects the user to GitHub’s App installation page.
+
+2. **User Completes Installation on GitHub:**  
+   The user installs the app on their account or organization.  
+   GitHub redirects back to `/api/v1/integrations/github/app/setup` with the installation ID and state.
+
+3. **Backend Proves User Authority:**
+   The backend validates and consumes the state, records GitHub's global installation lifecycle metadata, and verifies the installation through the current user's GitHub App user token. If user authorization is missing, GAIA redirects through GitHub OAuth using a one-time server-side continuation and completes the link after authorization.
+
+---
+
+### Mobile/Desktop App Installation Flow
+
+1. **App Initiates Install Flow:**  
+   The app calls  
+   `POST /api/v1/integrations/github/app/start`  
+   (authenticated), passing a `challenge` and `redirectUri`.  
+   The backend creates a temporary state (`txnId`) for the install flow.
+
+2. **App Requests Installation URL:**  
+   The app calls  
+   `GET /api/v1/integrations/github/app/url?txnId=...`  
+   The backend verifies the transaction and returns the GitHub App installation URL.
+
+3. **User Completes Installation in Browser:**  
+   The app opens the installation URL in the system browser.  
+   The user installs the app, and GitHub redirects to `/api/v1/integrations/github/app/setup`.
+
+4. **Backend Finalizes Installation:**  
+   The backend applies the same user-authority verification, stores only that GAIA user's private link, and redirects to the validated `redirectUri` (typically a custom URI scheme for the app).
+
+---
+
+### Security Considerations
+
+- **State and redirect URI are validated** to prevent CSRF and open redirect attacks.
+- **Temp states are deleted after use** and have a TTL.
+- **No sensitive tokens are returned to the client;** only installation metadata is stored and used by the backend.
+- **Rate limiting** is applied to all app install endpoints.
+- Client-provided account labels are ignored; GitHub's authoritative installation metadata is used.
+- Same-user callbacks are idempotent. A GitHub user must be able to list the installation before GAIA links it.
+- Suspension blocks every private link without deleting it. GitHub deletion removes links for that installation globally. A user unlink removes only that user's private link.
+
+### Human Execution Authority
+
+For a primary `app_installation`, GAIA uses the bound GitHub App **user access token**, not an installation token. Effective repository authority is the intersection of repositories granted to the App and repositories available to that GitHub user. Read and write operations are checked independently. If authorization expires or is revoked, the Run fails with a reconnect requirement and never falls back to broader installation authority.
+
+Traditional primary `oauth` credentials remain supported and use that linked user's OAuth authority.
+
+The human principal comes from the immutable Run owner. Interactive Runs, Assistant Runs, delegated bot Runs, approval continuations, recovered Runs, and user-created scheduled Runs all retain that same user authority. Prompts and tool arguments cannot request installation authority.
+
+Installation tokens remain limited to explicit service-owned GitHub workflows such as Code Review, webhook processing, and installation reconciliation.
+
+### Workspace Git Credentials
+
+Workspace Runs support both primary GitHub integration strategies:
+
+- `app_installation` resolves the private link's bound GitHub App user token and validates the requested repository against that installation's user-visible repository intersection;
+- `oauth` uses the primary linked account's stored access token and expiration.
+
+Cross-repository human workflows continue for repositories visible to both the selected installation and the initiating GitHub user. Missing user authorization never escalates to an installation token or silently selects another account.
+
+The credential endpoint trusts a verified Workspace Run token, loads the active persisted Run from
+the token subject, and treats the request's `runId` only as a compatibility assertion. It validates
+an HTTPS `github.com/<owner>/<repository>` URL before accessing integration credentials. Temporary
+credentials are sent only to the isolated Workspace Executor for clone or push and must never be
+persisted or included in logs and action errors.
+
+Workspace commits use a separate identity policy from repository authorization. The configured
+GitHub App account (`<app-slug>[bot]`) is the Git author and committer, while the initiating GitHub
+user is recorded with an authoritative `Co-authored-by` trailer. `GAIA-Run-Id` and, when available,
+`GAIA-Run-URL` bind the commit to its owning durable Run and Conversation. GAIA resolves the App bot
+and human IDs from GitHub; it never guesses a name or noreply address.
+
+The direct `upload_file_to_repo` GitHub tool follows the same identity and provenance policy when
+GitHub's Contents API creates its commit. It requires an owning Run, rejects caller-supplied
+`Co-authored-by` and `GAIA-Run-*` trailers, and derives all identities from the selected human GitHub
+authorization. The request still uses the human-scoped credential, never installation-wide
+authority.
+
+The Workspace must use `workspace_git_commit` for staged changes. Before `workspace_git_push`
+requests a user credential, the executor verifies that the repository matches a configured remote
+and that every outgoing commit has the exact App identity, human co-author, and current Run
+provenance. Manual or stale commits are rejected and are never rewritten automatically.
+
+This attribution does not claim cryptographic commit verification. The push remains authenticated
+as the constrained human user. GitHub-native **Verified** App commits require a distinct
+installation-authenticated API publication/signing design and are intentionally not implied by the
+current Workspace Git flow.
+
+GitHub renders `<app-slug>[bot]` with the badge configured under the GitHub App's display
+information. Commit views may also show the initiating user's avatar because that user is an
+explicit co-author. Those two identities are intentional: the App authored and committed the
+agent-created change, while the human supplied the constrained repository authority and
+co-authorship. Changing the App badge affects presentation only and does not change token or
+repository authority.
+
+---
+
+### Example Endpoints
+
+- **Web:**  
+  - `GET /api/v1/integrations/github/app/install`  
+  - `GET /api/v1/integrations/github/app/setup`
+- **Mobile/Desktop:**  
+  - `POST /api/v1/integrations/github/app/start`  
+  - `GET /api/v1/integrations/github/app/url?txnId=...`  
+  - `GET /api/v1/integrations/github/app/setup`
+
+---
+
+### When to Use Each Flow
+
+- **Web:** Use the `/install` endpoint to start the GitHub App installation.
+- **Mobile/Desktop:** Use the `/start` and `/url` endpoints to initiate and complete the installation flow.
+- **Existing installation:** Authorize GitHub, list available installations, then link the intended one.
+
+### GitHub App Troubleshooting
+
+- **Authorization required:** Select **Authorize GitHub**, complete GitHub OAuth, then retry linking. Existing legacy links bind lazily only when one current user authorization proves access unambiguously.
+- **Repository denied:** Confirm both that the App installation includes the repository and that the linked GitHub user has the required read or write access. Organization membership alone is insufficient.
+- **Installation unavailable:** Check whether the installation is suspended or deleted in GitHub. Unsuspension restores existing private links; deletion requires installation and linking again.
+- **SAML or organization policy:** Complete any required GitHub organization authorization for the user token, then reconnect GitHub in GAIA.
+- **Traditional OAuth selected:** Its granted scopes remain authoritative; GAIA does not silently switch to an App installation.
+- **Commit identity unavailable:** Configure the interactive GitHub App `appSlug` and confirm that
+  GitHub exposes the corresponding `<app-slug>[bot]` account. Read-only clone remains independent,
+  but GAIA-authored commits fail closed without an authoritative App identity.
+- **Commit policy violation:** Stage the intended changes and create the commit through
+  `workspace_git_commit`. Do not set `user.name` or `user.email` manually. A rejected push has not
+  sent the noncompliant history to GitHub.
+- **Unexpected commit avatar:** Configure a custom badge in the GitHub App's display information.
+  GitHub may render both the App badge and the human co-author avatar; verify the linked names and
+  commit metadata rather than treating avatar count as an authority signal.
+
+> **Note:**  
+> All sensitive operations and tokens are handled server-side.  
+> The app installation flow is secure and compatible with both web and native clients.

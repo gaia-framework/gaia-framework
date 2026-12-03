@@ -1,0 +1,129 @@
+/* Root + theme tokens */
+.integrations-settings-root {
+  color: var(--text);
+  padding-right: 0.5rem;
+
+  /* Fallback brand used when provider doesn't have one */
+  --brand: #64748b;
+
+  /* Brand accent suitable for chips/icons on dark surfaces */
+  --brand-chip: var(--brand);
+
+  /* Focus ring */
+  --focus-ring: 0 0 0 4px rgba(59, 130, 246, 0.35);
+}
+
+/* Light theme */
+.integrations-settings-root.light,
+.github-installations-modal.light {
+  --text: #0f172a;
+  --muted: rgba(15, 23, 42, 0.66);
+
+  --card: #ffffff;
+  --card-border: rgba(15, 23, 42, 0.10);
+  --card-shadow: 0 14px 40px rgba(2, 6, 23, 0.08);
+
+  --surface: #f8fafc;
+  --surface-border: rgba(15, 23, 42, 0.10);
+  --surface-border-hover: rgba(15, 23, 42, 0.18);
+  --surface-shadow: 0 10px 24px rgba(2, 6, 23, 0.10);
+
+  --chip-bg: rgba(15, 23, 42, 0.06);
+  --chip-border: rgba(15, 23, 42, 0.10);
+  --chip-text: rgba(15, 23, 42, 0.78);
+
+  --avatar-bg: rgba(15, 23, 42, 0.06);
+  --avatar-border: rgba(15, 23, 42, 0.10);
+  --avatar-text: rgba(15, 23, 42, 0.82);
+
+  --success-bg: rgba(22, 163, 74, 0.10);
+  --success-border: rgba(22, 163, 74, 0.28);
+  --success-text: #15803d;
+
+  --warning-bg: rgba(245, 158, 11, 0.10);
+  --warning-border: rgba(217, 119, 6, 0.30);
+  --warning-text: #92400e;
+
+  --danger-bg: rgba(220, 38, 38, 0.10);
+  --danger-border: rgba(220, 38, 38, 0.30);
+  --danger-text: #b91c1c;
+}
+
+/* Dark theme */
+.integrations-settings-root.dark,
+.github-installations-modal.dark {
+  --text: rgba(248, 250, 252, 0.95);
+  --muted: rgba(226, 232, 240, 0.70);
+
+  --card: rgba(255, 255, 255, 0.04);
+  --card-border: rgba(148, 163, 184, 0.22);
+  --card-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
+
+  --surface: rgba(255, 255, 255, 0.03);
+  --surface-border: rgba(148, 163, 184, 0.20);
+  --surface-border-hover: rgba(226, 232, 240, 0.30);
+  --surface-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+
+  --chip-bg: rgba(226, 232, 240, 0.08);
+  --chip-border: rgba(148, 163, 184, 0.22);
+  --chip-text: rgba(226, 232, 240, 0.82);
+
+  --avatar-bg: rgba(226, 232, 240, 0.10);
+  --avatar-border: rgba(148, 163, 184, 0.22);
+  --avatar-text: rgba(226, 232, 240, 0.92);
+
+  --success-bg: rgba(34, 197, 94, 0.12);
+  --success-border: rgba(34, 197, 94, 0.30);
+  --success-text: rgba(134, 239, 172, 0.95);
+
+  --warning-bg: rgba(245, 158, 11, 0.14);
+  --warning-border: rgba(251, 191, 36, 0.32);
+  --warning-text: rgba(253, 230, 138, 0.98);
+
+  --danger-bg: rgba(248, 113, 113, 0.12);
+  --danger-border: rgba(248, 113, 113, 0.32);
+  --danger-text: rgba(254, 202, 202, 0.98);
+}
+
+/* Header */
+.integrations-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.integrations-header__text {
+  min-width: 0;
+}
+
+.integrations-title {
+  margin: 0;
+  color: var(--text);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  font-size: 1.15rem;
+}
+
+.integrations-subtitle {
+  margin: 0.35rem 0 0 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.25rem;
+}
+
+/* Loading */
+.integrations-loading {
+  min-height: 140px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+/* Provider cards grid */
+.integrations-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 1rem;
+}

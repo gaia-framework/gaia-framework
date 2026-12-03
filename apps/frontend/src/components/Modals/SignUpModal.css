@@ -1,0 +1,56 @@
+/* SignUpModal.css */
+.sign-up-modal.dark .modal-header {
+  background-color: #282828;
+  color: white;
+  border-color: #444;
+}
+
+.sign-up-modal.dark .modal-footer {
+  border-color: #444;
+}
+
+.sign-up-modal.light .modal-header {
+  background-color: #ffffff;
+  color: black;
+  border-color: #444;
+}
+
+.sign-up-modal.light .modal-footer {
+  border-color: #444;
+}
+
+.sign-up-modal.dark .modal-body {
+  background-color: #282828;
+  color: white;
+}
+
+.sign-up-modal.light .modal-body {
+  background-color: #ffffff;
+  color: black;
+}
+
+.sign-up-modal.dark .modal-content {
+  background-color: #282828;
+  color: white;
+}
+
+.sign-up-modal.light .modal-content {
+  background-color: #ffffff;
+  color: black;
+}
+
+.sign-up-modal.dark .modal-header .btn-close {
+  filter: var(--bs-btn-close-white-filter);
+}
+
+.sign-up-modal .btn-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  width: 100px;
+}
+
+.sign-up-modal .btn-primary .spinner {
+  color: black; /* Ensures the spinner color is black */
+}

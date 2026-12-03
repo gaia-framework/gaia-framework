@@ -1,0 +1,46 @@
+.use-image-for-edit {
+  /* Reused in chat and Library galleries with independent theme-aware action colors. */
+  --image-edit-action-text: #374151;
+  --image-edit-action-background: #f3f4f6;
+  --image-edit-action-border: #d1d5db;
+  --image-edit-action-hover: #e5e7eb;
+  --image-edit-action-focus: #2563eb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  flex: none;
+  width: max-content;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--image-edit-action-border);
+  border-radius: 7px;
+  color: var(--image-edit-action-text);
+  background: var(--image-edit-action-background);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.App.dark .use-image-for-edit {
+  --image-edit-action-text: #f3f4f6;
+  --image-edit-action-background: #252525;
+  --image-edit-action-border: #505050;
+  --image-edit-action-hover: #353535;
+  --image-edit-action-focus: #93c5fd;
+}
+
+.use-image-for-edit:hover {
+  background: var(--image-edit-action-hover);
+}
+
+.use-image-for-edit:focus-visible {
+  outline: 2px solid var(--image-edit-action-focus);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .use-image-for-edit { min-height: 44px; }
+}

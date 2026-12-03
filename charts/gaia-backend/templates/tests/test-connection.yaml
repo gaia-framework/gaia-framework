@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ include "gaia-backend.fullname" . }}-test-connection"
+  labels:
+    {{- include "gaia-backend.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: wget
+      image: busybox@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e
+      command: ['wget']
+      args: ['{{ include "gaia-backend.fullname" . }}:{{ include "gaia-backend.primaryServicePort" . }}']
+  restartPolicy: Never

@@ -1,0 +1,1854 @@
+import { getBundledSubagentPromptTemplates } from '../../../prompts/GaiaPromptTemplateLoader.js';
+import { SubagentTool } from '../../../ai/tools/implementations/subagents/SubagentTool.js';
+import { up as usageUp } from '../../db/knex/migrations/subagents/20261025000100_add_subagent_usage_ledger.js';
+import { up as namesUp, down as namesDown } from '../../db/knex/migrations/subagents/20261023000100_add_subagent_names.js';
+import { up as progressUp } from '../../db/knex/migrations/subagents/20261022000200_add_subagent_progress.js';
+import 'reflect-metadata';
+import { expect } from 'chai';
+import createKnex, { type Knex } from 'knex';
+import { KnexSubagentRepository } from './KnexSubagentRepository.js';
+import { up as retainedUp, down as retainedDown } from '../../db/knex/migrations/subagents/20261021000200_add_retained_subagents.js';
+import { up, down } from '../../db/knex/migrations/subagents/20261020000100_create_subagents.js';
+import { up as schedulingUp, down as schedulingDown } from '../../db/knex/migrations/subagents/20261021000100_add_subagent_scheduling.js';
+import { SubagentStateError, type Subagent } from '../../../../domain/models/subagents/Subagent.js';
+import type { AdmitSubagentInput } from '../../../../domain/ports/repositories/subagents/SubagentRepository.js';
+import sinon from 'sinon';
+import { SubagentAppService } from '../../../../application/services/subagents/SubagentAppService.js';
+import { SubagentDispatchService } from '../../../../application/services/subagents/SubagentDispatchService.js';
+import { SubagentPolicyResolver } from '../../../../application/policies/subagents/SubagentPolicyResolver.js';
+import { ConfigService } from '@gaia-framework/config';
+import type { RunExecutionSnapshotRepository } from '../../../../domain/ports/repositories/runs/RunExecutionSnapshotRepository.js';
+import { WinstonLoggerService } from '../../../services/logging/WinstonLoggerService.js';
+import { RunRepositoryImpl } from '../runs/RunRepositoryImpl.js';
+import { SubagentRunCoordinatorImpl } from '../../../../application/services/subagents/SubagentRunCoordinatorImpl.js';
+import type { RunRepository } from '../../../../domain/ports/repositories/runs/RunRepository.js';
+import type { MessageRepository } from '../../../../domain/ports/repositories/conversations/MessageRepository.js';
+import type { StartRunInput } from '../../../../domain/services/runs/RunEngine.js';
+import { OperationCancelledError } from '../../../../domain/errors/OperationCancelledError.js';
+
+describe('Subagent durable FIFO and root reservations (SQLite)', () => {
+  let db: Knex;
+  let repository: KnexSubagentRepository;
+  const now = new Date('2026-10-20T10:00:00Z');
+  const later = new Date(now.getTime() + 1000);
+
+  beforeEach(async () => {
+    db = createKnex({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await db.raw('PRAGMA foreign_keys = ON');
+    await db.schema.createTable('users', table => table.string('id').primary());
+    await db.schema.createTable('conversations', table => {
+      table.string('id').primary();
+      table.string('userId');
+      table.string('title');
+      table.string('purpose');
+      table.string('model');
+      table.json('settings');
+      table.json('tools');
+      table.string('assistantId');
+      table.timestamp('createdAt');
+      table.timestamp('lastActivityAt');
+    });
+    await db.schema.createTable('conversation_participants', table => {
+      table.string('conversationId');
+      table.string('userId');
+      table.string('participantType');
+      table.string('role');
+      table.timestamp('joinedAt');
+    });
+    await db.schema.createTable('conversation_participant_state', table => {
+      table.string('conversationId');
+      table.string('userId');
+    });
+    await db.schema.createTable('runs', table => {
+      table.string('id').primary();
+      table.string('userId');
+      table.string('conversationId');
+      table.string('triggerMessageId');
+      table.string('status');
+      table.string('statusDetail');
+      table.string('engineType');
+      table.string('subagentId');
+      table.string('parentRunId');
+      table.string('rootRunId');
+      table.timestamp('createdAt');
+      table.timestamp('updatedAt');
+      table.timestamp('completedAt');
+      table.timestamp('cancelRequestedAt');
+    });
+    await db.schema.createTable('run_execution_snapshots', table => {
+      table.string('runId').primary();
+    });
+    await up(db);
+    await schedulingUp(db);
+    await retainedUp(db);
+    await progressUp(db);
+    await namesUp(db);
+    await usageUp(db);
+    await db('users').insert([{ id: 'owner' }, { id: 'other' }]);
+    await db('runs').insert(['root', 'another-root'].map(id => ({ id, userId: 'owner', status: 'running', createdAt: now, updatedAt: now })));
+    repository = new KnexSubagentRepository(db);
+  });
+
+  afterEach(async () => db.destroy());
+
+  for (const operation of ['initialize', 'reserve', 'extend', 'read', 'getOrInitialize'] as const) {
+    it(`rejects a malformed stored root ID before ${operation} can resolve another task budget`, async () => {
+      await repository.initializeExecutionBudget('owner', 'another-root', { maxRequests: 1, maxConcurrent: 3, now });
+      const before = await repository.getExecutionBudget('owner', 'another-root');
+
+      await db('runs').where({ id: 'root' }).update({ rootRunId: Buffer.from('another-root') });
+      const requests = {
+        initialize: () => repository.initializeExecutionBudget('owner', 'root', { maxRequests: 2, maxConcurrent: 3, now }),
+        reserve: () => repository.reserveModelRequest('owner', 'root', { outputTokens: 10, now }),
+        extend: () => repository.extendExecutionBudget('owner', 'root', { idempotencyKey: 'malformed-root', expectedRevision: 0, limits: { maxRequests: 2 }, now }),
+        read: () => repository.getExecutionBudget('owner', 'root'),
+        getOrInitialize: () => repository.getOrInitializeExecutionBudget('owner', 'root', { maxConcurrent: 3, now }),
+      };
+
+      await expectCode(requests[operation](), 'not_found');
+      expect(await repository.getExecutionBudget('owner', 'another-root')).to.deep.equal(before);
+      expect(await db('subagent_usage_reservations')).to.have.length(0);
+      expect(await db('subagent_budget_extensions')).to.have.length(0);
+    });
+  }
+
+  it('captures a legacy policy once and reads its current limits without repeating initialization writes', async () => {
+    await db('subagent_roots').insert({ rootRunId: 'root', userId: 'owner', maxConcurrent: 2, usagePolicyCaptured: false });
+    const policy = { maxConcurrent: 3, maxRequests: 0, now };
+    await expectCode(repository.reserveModelRequest('owner', 'root', { ...policy, outputTokens: 10 }), 'budget_exhausted');
+    const captured = await repository.getOrInitializeExecutionBudget('owner', 'root', { ...policy, maxRequests: 99 });
+    expect(captured.limits.maxRequests).to.equal(0);
+    await expectCode(repository.getOrInitializeExecutionBudget('other', 'root', policy), 'not_found');
+    await repository.extendExecutionBudget('owner', 'root', {
+      idempotencyKey: 'increase-requests', expectedRevision: captured.revision, limits: { maxRequests: 1 }, now,
+    });
+    const sql: string[] = [];
+    const observe = (event: { sql: string }) => sql.push(event.sql);
+    db.on('query', observe);
+    try {
+      expect((await repository.getOrInitializeExecutionBudget('owner', 'root', policy)).limits.maxRequests).to.equal(1);
+      expect(sql).to.have.length(1);
+      await repository.reserveModelRequest('owner', 'root', { ...policy, outputTokens: 10 });
+    } finally {
+      db.off('query', observe);
+    }
+    expect(sql.some(query => /insert into .subagent_roots|set .usagePolicyCaptured/i.test(query))).to.equal(false);
+    expect(sql.filter(query => /update .runs. set .updatedAt/i.test(query))).to.have.length(1);
+  });
+
+  it('joins every result across more than 100 assignments without duplicating acknowledged results or dropping canonical references', async () => {
+    await repository.create(child(), input());
+
+    for (let index = 0; index < 111; index++)
+      await repository.admit(input('child', `result-${index}`));
+
+    const ids = (await db('subagent_admissions').orderBy('sequence').select('runId')).map(row => String(row.runId));
+
+    for (const [index, id] of ids.entries())
+      await db('subagent_admissions').where({ runId: id }).update({ createdAt: new Date(now.getTime() + index) });
+
+    await db('runs').whereIn('id', ids).update({ status: 'completed' });
+
+    for (const id of ids)
+      await repository.settleRun('owner', id, later);
+
+    const runs = sinon.createStubInstance(RunRepositoryImpl);
+
+    runs.getById.callsFake(async id => (await db('runs').where({ id }).first()) ?? null);
+    const coordinator = new SubagentRunCoordinatorImpl(repository, runs,
+      { getMessage: sinon.stub().resolves(null) } as unknown as MessageRepository,
+      sinon.createStubInstance(SubagentAppService), sinon.createStubInstance(ConfigService), null!, () => ({ names: () => new Set() }));
+
+    expect(await coordinator.getOutstandingChildRunIds('root', 'owner')).to.have.length(100);
+    const first = await coordinator.getJoinSnapshot('root', 'owner');
+
+    expect(first.completedChildRunIds).to.have.length(100);
+    await coordinator.acknowledgeJoinResults('root', 'owner', first.completedChildRunIds);
+    const second = await coordinator.getJoinSnapshot('root', 'owner');
+
+    expect(second.completedChildRunIds).to.have.length(12);
+    expect(new Set([...first.completedChildRunIds, ...second.completedChildRunIds]).size).to.equal(112);
+
+    for (const id of ids)
+      expect(first.observation + second.observation).to.contain(`/runs/${id}/result`);
+
+    await coordinator.acknowledgeJoinResults('root', 'owner', second.completedChildRunIds);
+    expect(await coordinator.getOutstandingChildRunIds('root', 'owner')).to.deep.equal([]);
+    expect(await repository.beginParentFinalization('owner', 'root', later)).to.deep.equal([]);
+
+    const restored = await coordinator.getJoinObservation('root', 'owner', undefined, { includeObserved: true });
+    const history = JSON.parse(restored.slice(restored.indexOf('\n') + 1)) as Array<{ runId: string; resultRef: string }>;
+    expect(history.map(item => item.runId)).to.deep.equal(ids.slice(-100).reverse());
+    expect(history.every(item => item.resultRef === `/runs/${item.runId}/result`)).to.equal(true);
+    expect(await coordinator.getOutstandingChildRunIds('root', 'owner')).to.deep.equal([]);
+
+    const withoutCurrent = await coordinator.getJoinObservation('root', 'owner', undefined, {
+      includeObserved: true, excludeChildRunIds: [ids.at(-1)!],
+    });
+    expect(withoutCurrent).not.to.contain(`/runs/${ids.at(-1)}/result`);
+    expect(withoutCurrent).to.contain(`/runs/${ids.at(-2)}/result`);
+  });
+
+  it('rebuilds acknowledged child results for recovery while the next join delivers only unobserved results', async () => {
+    await repository.create(child(), input());
+    await repository.admit(input('child', 'later-result'));
+    const admissions = (await repository.listAdmissionPage({ userId: 'owner', parentRunId: 'root', limit: 100 })).items;
+    const earlierId = admissions[0].runId;
+    const laterId = admissions[1].runId;
+    await db('runs').where({ id: earlierId }).update({ status: 'completed' });
+    const runs = sinon.createStubInstance(RunRepositoryImpl);
+    runs.getById.callsFake(async id => {
+      const run = await db('runs').where({ id }).first();
+      return run ? { ...run, resultMessageId: id } : null;
+    });
+    const coordinator = new SubagentRunCoordinatorImpl(repository, runs,
+      { getMessage: sinon.stub().callsFake(async id => ({ content: [{ type: 'text', text: `${id} retained result` }] })) } as unknown as MessageRepository,
+      sinon.createStubInstance(SubagentAppService), sinon.createStubInstance(ConfigService), null!, () => ({ names: () => new Set() }));
+    const first = await coordinator.getJoinSnapshot('root', 'owner');
+    await coordinator.acknowledgeJoinResults('root', 'owner', first.completedChildRunIds);
+    await db('runs').where({ id: laterId }).update({ status: 'completed' });
+
+    const restored = await coordinator.getJoinObservation('root', 'owner', undefined, { includeObserved: true });
+    expect(restored).to.contain(`${earlierId} retained result`).and.not.contain(`${laterId} retained result`);
+    const next = await coordinator.getJoinSnapshot('root', 'owner');
+    expect(next.completedChildRunIds).to.deep.equal([laterId]);
+    expect(next.observation).not.to.contain(`${earlierId} retained result`);
+    expect(await repository.getObservedRunIds('owner', 'root')).to.deep.equal([earlierId]);
+  });
+
+  it('pages acknowledged recovery history newest first across timestamp ties with exact owner and parent receipts', async () => {
+    await repository.create(child(), input('child', 'a'));
+    for (const id of ['b', 'c', 'd']) await repository.admit(input('child', id));
+    await repository.create(child('other-parent-worker', 'another-root'), input('other-parent-worker', 'z'));
+    await db('runs').whereIn('id', ['a', 'b', 'c', 'd', 'z']).update({ status: 'completed' });
+    await repository.markObservedRunIds('owner', 'root', ['b', 'd']);
+    await repository.markObservedRunIds('owner', 'another-root', ['z']);
+    await db('subagent_observations').insert([
+      { userId: 'other', parentRunId: 'root', childRunId: 'a' },
+      { userId: 'owner', parentRunId: 'another-root', childRunId: 'c' },
+    ]);
+    const query = { userId: 'owner', parentRunId: 'root', limit: 1, observedOnly: true, newestFirst: true };
+    const first = await repository.listAdmissionPage(query);
+    const second = await repository.listAdmissionPage({ ...query, cursor: first.nextCursor });
+    expect(first.items.map(item => item.runId)).to.deep.equal(['d']);
+    expect(first.nextCursor).to.equal('d');
+    expect(second.items.map(item => item.runId)).to.deep.equal(['b']);
+    expect(second.nextCursor).to.be.undefined;
+    expect((await repository.listAdmissionPage({ ...query, cursor: 'b' })).items).to.deep.equal([]);
+    expect((await repository.listAdmissionPage({ ...query, userId: 'other' })).items).to.deep.equal([]);
+    expect((await repository.listAdmissionPage({ ...query, parentRunId: 'another-root' })).items.map(item => item.runId)).to.deep.equal(['z']);
+  });
+
+  it('paginates owner history and cancels every queued assignment beyond 100 while preserving retained identity', async () => {
+    await repository.create(child(), input());
+
+    for (let index = 0; index < 111; index++)
+      await repository.admit(input('child', `cancel-${index}`));
+
+    expect((await repository.getAdmissionByParentInvocation('owner', 'root', 'cancel-0'))?.sequence).to.equal(2);
+    expect((await repository.getAdmissionByParentInvocation('owner', 'root', 'cancel-110'))?.sequence).to.equal(112);
+    expect(await repository.getAdmissionByParentInvocation('foreign', 'root', 'cancel-0')).to.be.undefined;
+    expect(await repository.getAdmissionByParentInvocation('owner', 'another-parent', 'cancel-0')).to.be.undefined;
+    const runs = sinon.createStubInstance(RunRepositoryImpl);
+
+    runs.getById.callsFake(async id => (await db('runs').where({ id }).first()) ?? null);
+    const admission = {
+      cancel: sinon.stub().callsFake(async id => {
+        await db('runs').where({ id }).update({ status: 'cancelled' });
+      }),
+      prepare: sinon.stub(),
+      dispatch: sinon.stub(),
+      reject: sinon.stub()
+    };
+    const service = new SubagentAppService(repository, runs, null!, null!, admission, null!, null!, null!, null!, null!, null!);
+
+    sinon.stub(service, 'publishState').resolves();
+    const first = await service.listRuns('owner', 'child', 100);
+    const second = await service.listRuns('owner', 'child', 100, first.nextCursor);
+
+    expect(first.runs).to.have.length(100);
+    expect(second.runs).to.have.length(12);
+    expect(first.runs[0].id).to.equal('run-1');
+    await service.stopCurrent('owner', 'child', 'run-1');
+    expect(admission.cancel.firstCall.args[0]).to.equal('run-1');
+    await service.cancelAssignments('owner', 'root');
+    expect(admission.cancel.callCount).to.equal(112);
+    expect(await db('subagent_admissions').whereNot('state', 'settled')).to.have.length(0);
+    expect((await repository.get('owner', 'child'))?.lifecycle).to.equal('open');
+  });
+
+  it('delivers explicit wait result pages beyond 100 and does not mistake a page for complete assignment delivery', async () => {
+    const workerId = '00000000-0000-4000-8000-000000000001';
+
+    await repository.create(child(workerId), input(workerId));
+
+    for (let index = 0; index < 111; index++)
+      await repository.admit(input(workerId, `wait-result-${index}`));
+
+    const ids = (await db('subagent_admissions').select('runId')).map(row => String(row.runId));
+
+    await db('runs').whereIn('id', ids).update({ status: 'completed' });
+
+    for (const id of ids)
+      await repository.settleRun('owner', id, later);
+
+    const service = sinon.createStubInstance(SubagentAppService);
+
+    service.requireWorker.resolves((await repository.get('owner', workerId))!);
+    service.requireWorkerParent.resolves();
+    const coordinator = sinon.createStubInstance(SubagentRunCoordinatorImpl);
+
+    coordinator.getJoinObservation.callsFake(async (_run, _owner, requested) => JSON.stringify(requested));
+    const wait = new SubagentTool(service, repository, coordinator, getBundledSubagentPromptTemplates()).getFunctions().find(tool => tool.schema.name === 'subagent_wait')!;
+    const context = { userId: 'owner', runId: 'root', subagentCoordination: true as const };
+    const first = await wait.handler({ subagentIds: [workerId] }, 'owner', undefined, context) as { kind: string; childRunIds: string[] };
+
+    expect(first.kind).to.equal('progress');
+    expect(first.childRunIds).to.have.length(100);
+    await repository.markObservedRunIds('owner', 'root', first.childRunIds);
+    const second = await wait.handler({ subagentIds: [workerId] }, 'owner', undefined, context) as { kind: string; childRunIds: string[] };
+
+    expect(second.kind).to.equal('completed');
+    expect(second.childRunIds).to.have.length(12);
+    expect(new Set([...first.childRunIds, ...second.childRunIds]).size).to.equal(112);
+    await repository.markObservedRunIds('owner', 'root', second.childRunIds);
+    const replay = await wait.handler({ subagentIds: [workerId] }, 'owner', undefined, context) as { kind: string; childRunIds: string[] };
+
+    expect(replay.kind).to.equal('completed');
+    expect(replay.childRunIds).to.deep.equal([]);
+  });
+
+  it('rolls back exhausted assignment admission completely and admits the same worker and Run once after extension', async () => {
+    await repository.initializeExecutionBudget('owner', 'root', { maxAdmissions: 0, maxConcurrent: 3, now });
+    await expectCode(repository.create(child(), input()), 'budget_exhausted');
+    expect(await db('subagents')).to.have.length(0);
+    expect(await db('conversations')).to.have.length(0);
+    expect(await db('subagent_admissions')).to.have.length(0);
+    expect(await db('runs').where({ id: 'run-1' }).first()).to.be.undefined;
+    expect((await repository.getExecutionBudget('owner', 'root'))?.admissionCount).to.equal(0);
+    await repository.extendExecutionBudget('owner', 'root', {
+      idempotencyKey: 'assignment-extension',
+      expectedRevision: 0,
+      limits: { maxAdmissions: 1 },
+      now
+    });
+    const accepted = await repository.create(child(), input());
+    const repeated = await repository.create(child(), input());
+
+    expect(accepted.admission.runId).to.equal('run-1');
+    expect(repeated.admission.runId).to.equal('run-1');
+    expect(repeated.replayed).to.equal(true);
+    expect(await db('subagent_admissions')).to.have.length(1);
+  });
+
+  it('persists unknown first-request capacity for audited extension before a physical request exists', async () => {
+    const config = sinon.createStubInstance(ConfigService);
+
+    config.getOptional.withArgs('runs.subagents.maxReservedInputTokens').returns(1000);
+    config.getOptional.withArgs('runs.subagents.maxConcurrent').returns(5);
+    const snapshots = {
+      getByRunId: sinon.stub().resolves({
+        input: {
+          runId: 'root',
+          userId: 'owner',
+          model: 'unknown-model',
+          trimmedMessageHistory: [],
+          execution: { version: 1, durable: true, maxToolCallRounds: null }
+        }
+      }),
+      save: sinon.stub()
+    };
+    const coordinator = new SubagentRunCoordinatorImpl(repository, null!, null!, sinon.createStubInstance(SubagentAppService),
+      config, snapshots as unknown as RunExecutionSnapshotRepository, () => ({ names: () => new Set() }),
+      () => ({ getModels: async () => [] }) as never);
+
+    await expectCode(coordinator.reserveModelRequest('root', 'owner', 10), 'budget_capacity_unknown');
+    expect((await repository.getExecutionBudget('owner', 'root'))?.limits.maxReservedInputTokens).to.equal(1000);
+    expect(await db('subagent_roots').first()).to.include({ maxConcurrent: 5, modelRequestCount: 0 });
+    await repository.extendExecutionBudget('owner', 'root', {
+      idempotencyKey: 'remove-unknown-cap',
+      expectedRevision: 0,
+      limits: { maxReservedInputTokens: null },
+      now
+    });
+    await coordinator.reserveModelRequest('root', 'owner', 10);
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({ modelRequestCount: 1, unknownInputRequests: 1 });
+  });
+
+  it('persists a zero first-request policy for owner extension without charging usage, and captures configured concurrency', async () => {
+    await expectCode(repository.reserveModelRequest('owner', 'root', { maxRequests: 0, maxConcurrent: 5, outputTokens: 10, now }), 'budget_exhausted');
+    const paused = await repository.getExecutionBudget('owner', 'root');
+
+    expect(paused?.limits.maxRequests).to.equal(0);
+    expect(paused?.modelRequestCount).to.equal(0);
+    expect(await db('subagent_roots').first()).to.include({ maxConcurrent: 5 });
+    await repository.extendExecutionBudget('owner', 'root', { idempotencyKey: 'first-budget', expectedRevision: 0, limits: { maxRequests: 1 }, now });
+    await repository.reserveModelRequest('owner', 'root', { maxRequests: 0, outputTokens: 10, now });
+    expect((await repository.getExecutionBudget('owner', 'root'))?.modelRequestCount).to.equal(1);
+  });
+
+  it('captures all delegation policy at assignment admission before the first model attempt', async () => {
+    await repository.create(child(), input(), {
+      maxTotal: null,
+      maxConcurrent: 3,
+      maxDepth: 1,
+      maxRequests: 1,
+      maxReservedOutputTokens: 20,
+      maxReservedInputTokens: 50
+    });
+    await repository.reserveModelRequest('owner', 'run-1', {
+      maxRequests: 100,
+      maxReservedOutputTokens: 1000,
+      maxReservedInputTokens: 5000,
+      inputTokens: 30,
+      outputTokens: 10,
+      now
+    });
+    await expectCode(new KnexSubagentRepository(db).reserveModelRequest('owner', 'run-1',
+      { maxRequests: 100, maxReservedOutputTokens: 1000, inputTokens: 1, outputTokens: 1, now }), 'budget_exhausted');
+    expect((await repository.getExecutionBudget('owner', 'run-1'))?.limits).to.include({
+      maxRequests: 1,
+      maxReservedOutputTokens: 20, maxReservedInputTokens: 50
+    });
+  });
+
+  it('uses explicitly covered frozen token pricing conservatively and replaces its estimate with reported billed cost', async () => {
+    const pricing = {
+      inputMicroUnitsPerMillion: 1_000_000,
+      outputMicroUnitsPerMillion: 2_000_000,
+      tokenPricingCoversAllUsage: true as const
+    };
+    const id = await repository.reserveModelRequest('owner', 'root', {
+      pricing,
+      inputTokens: 500,
+      outputTokens: 100,
+      costMicroUnits: 700,
+      maxReservedCostMicroUnits: 800,
+      now
+    });
+
+    await new KnexSubagentRepository(db).settleModelRequest('owner', 'root', id,
+      { inputTokens: 50, cachedInputTokens: 40, outputTokens: 10, reasoningOutputTokens: 8 });
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({
+      reservedCostMicroUnits: 70,
+      estimatedCostMicroUnits: 70,
+      estimatedCostRequests: 1,
+      unresolvedCostRequests: 1
+    });
+    await repository.settleModelRequest('owner', 'root', id, { inputTokens: 50, outputTokens: 10 });
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({ reservedCostMicroUnits: 70 });
+    await repository.settleModelRequest('owner', 'root', id, { costMicroUnits: 45 });
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({
+      reservedCostMicroUnits: 45,
+      estimatedCostMicroUnits: 0,
+      estimatedCostRequests: 0,
+      unresolvedCostRequests: 0
+    });
+  });
+
+  it('keeps uncertain cost reserved without explicit full pricing coverage, including partial provider usage', async () => {
+    const id = await repository.reserveModelRequest('owner', 'root', { inputTokens: 500, outputTokens: 100, costMicroUnits: 700, now });
+
+    await repository.settleModelRequest('owner', 'root', id, { inputTokens: 50 });
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({
+      reservedCostMicroUnits: 700,
+      reservedOutputTokens: 100,
+      estimatedCostRequests: 0,
+      unresolvedCostRequests: 1
+    });
+    await repository.settleModelRequest('owner', 'root', id, { outputTokens: 10 });
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({
+      reservedCostMicroUnits: 700,
+      reservedOutputTokens: 10, unresolvedCostRequests: 1
+    });
+  });
+
+  it('keeps queued children parked while the current parent awaits an authorized budget extension', async () => {
+    await repository.create(child(), input());
+    await db('runs').where({ id: 'root' }).update({ statusDetail: 'waiting_for_budget' });
+    const scheduling = { maxConcurrent: 10, maxConcurrentPerUser: 10, userLimits: {} };
+
+    expect(await repository.claimNextDispatch('paused', now, 10000, scheduling)).to.be.undefined;
+    await db('runs').where({ id: 'root' }).update({ statusDetail: null });
+    expect((await repository.claimNextDispatch('resumed', later, 10000, scheduling))?.admission.runId).to.equal('run-1');
+  });
+
+  it('settles actual totals once across replacement, retaining missing cost and releasing unused tokens', async () => {
+    const budget = {
+      requestId: 'attempt-1',
+      maxRequests: 4,
+      maxReservedInputTokens: 1000,
+      maxReservedOutputTokens: 1000,
+      maxReservedCostMicroUnits: 1000,
+      inputTokens: 500,
+      outputTokens: 300,
+      costMicroUnits: 200,
+      now
+    };
+    const id = await repository.reserveModelRequest('owner', 'root', budget);
+    const replacement = new KnexSubagentRepository(db);
+
+    expect(await replacement.reserveModelRequest('owner', 'root', budget)).to.equal(id);
+    await replacement.settleModelRequest('owner', 'root', id, { inputTokens: 100, cachedInputTokens: 80, outputTokens: 50, reasoningOutputTokens: 30 });
+    await replacement.settleModelRequest('owner', 'root', id, { inputTokens: 100, outputTokens: 50 });
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({
+      modelRequestCount: 1,
+      reservedInputTokens: 100,
+      reservedOutputTokens: 50,
+      reservedCostMicroUnits: 200
+    });
+    await replacement.settleModelRequest('owner', 'root', id, { costMicroUnits: 40 });
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({ reservedCostMicroUnits: 40 });
+    await expectCode(replacement.settleModelRequest('owner', 'root', id, { outputTokens: 49 }), 'idempotency_conflict');
+    await expectCode(replacement.reserveModelRequest('owner', 'root', { ...budget, inputTokens: 501 }), 'idempotency_conflict');
+    await expectCode(replacement.settleModelRequest('other', 'root', id, { outputTokens: 50 }), 'not_found');
+  });
+
+  it('preserves ambiguous reservations after cancellation and accepts late provider usage without reopening work', async () => {
+    const budget = { requestId: 'uncertain', outputTokens: 100, now };
+    const id = await repository.reserveModelRequest('owner', 'root', budget);
+
+    await db('runs').where({ id: 'root' }).update({ status: 'cancelled', cancelRequestedAt: later });
+    await new KnexSubagentRepository(db).settleModelRequest('owner', 'root', id);
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({
+      reservedOutputTokens: 100,
+      unknownInputRequests: 1, unknownCostRequests: 1
+    });
+    await repository.settleModelRequest('owner', 'root', id, { inputTokens: 8, outputTokens: 4 });
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({
+      reservedInputTokens: 8,
+      reservedOutputTokens: 4,
+      unknownInputRequests: 0,
+      unknownCostRequests: 1
+    });
+    expect(await repository.reserveModelRequest('owner', 'root', budget)).to.equal(id);
+    await expectCode(repository.reserveModelRequest('owner', 'root', { ...budget, requestId: 'new' }), 'parent_closed');
+    expect((await db('runs').where({ id: 'root' }).first()).status).to.equal('cancelled');
+  });
+
+  it('serializes independent child reservations and settlements without double counting', async () => {
+    await repository.create(child(), input());
+    const budget = { maxReservedOutputTokens: 100, outputTokens: 60, now };
+    const root = await repository.reserveModelRequest('owner', 'root', { ...budget, requestId: 'root-call' });
+
+    await repository.settleModelRequest('owner', 'root', root, { outputTokens: 20 });
+    const replacement = new KnexSubagentRepository(db);
+    const calls = await Promise.allSettled([
+      repository.reserveModelRequest('owner', 'run-1', { ...budget, requestId: 'child-call' }),
+      replacement.reserveModelRequest('owner', 'run-1', { ...budget, requestId: 'child-call' }),
+    ]);
+
+    expect(calls.every(call => call.status === 'fulfilled')).to.equal(true);
+    const id = (calls[0] as PromiseFulfilledResult<string>).value;
+
+    await Promise.all([repository.settleModelRequest('owner', 'run-1', id, { outputTokens: 30 }),
+    replacement.settleModelRequest('owner', 'run-1', id, { outputTokens: 30 })]);
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({ modelRequestCount: 2, reservedOutputTokens: 50 });
+    expect(await db('subagent_usage_reservations')).to.have.length(2);
+  });
+
+  for (const status of ['completed', 'failed', 'cancelled', 'cancel_requested']) {
+    it(`rejects new shared policy extensions after root ${status} while retaining exact audit replay`, async () => {
+      await repository.create(child(), input());
+      await repository.initializeExecutionBudget('owner', 'root', { maxRequests: 1, maxConcurrent: 3, now });
+      const extension = { idempotencyKey: 'accepted-before-close', expectedRevision: 0, limits: { maxRequests: 2 }, now };
+      const accepted = await repository.extendExecutionBudget('owner', 'run-1', extension);
+
+      await db('runs').where({ id: 'root' }).update(status === 'cancel_requested'
+        ? { cancelRequestedAt: later } : { status });
+      const before = await repository.getExecutionBudget('owner', 'root');
+
+      await expectCode(repository.extendExecutionBudget('owner', 'run-1', {
+        idempotencyKey: 'new-after-close',
+        expectedRevision: 1,
+        limits: { maxRequests: 3 },
+        now: later,
+      }), 'parent_closed');
+      expect(await repository.getExecutionBudget('owner', 'root')).to.deep.equal(before);
+      expect(await new KnexSubagentRepository(db).extendExecutionBudget('owner', 'run-1', extension)).to.deep.equal(accepted);
+      await expectCode(repository.extendExecutionBudget('other', 'run-1', extension), 'not_found');
+      expect(await db('subagent_budget_extensions')).to.have.length(1);
+    });
+  }
+
+  it('permits owner extension while the root is active and waiting for children', async () => {
+    await repository.initializeExecutionBudget('owner', 'root', { maxRequests: 1, maxConcurrent: 3, now });
+    await db('runs').where({ id: 'root' }).update({ statusDetail: 'waiting_for_subagents' });
+    const updated = await repository.extendExecutionBudget('owner', 'root', {
+      idempotencyKey: 'active-waiting',
+      expectedRevision: 0,
+      limits: { maxRequests: 2 },
+      now,
+    });
+
+    expect(updated.limits.maxRequests).to.equal(2);
+  });
+
+  it('extends a frozen finite budget with owner authorization, revision control and immutable idempotent audit', async () => {
+    await repository.reserveModelRequest('owner', 'root', { maxRequests: 1, maxReservedOutputTokens: 100, outputTokens: 10, now });
+    await expectCode(repository.reserveModelRequest('owner', 'root', { maxRequests: 100, outputTokens: 10, now }), 'budget_exhausted');
+    const extension = { idempotencyKey: 'extend-1', expectedRevision: 0, limits: { maxRequests: 2 }, now };
+    const updated = await repository.extendExecutionBudget('owner', 'root', extension);
+
+    expect(updated.revision).to.equal(1);
+    expect(updated.limits.maxRequests).to.equal(2);
+    expect(await new KnexSubagentRepository(db).extendExecutionBudget('owner', 'root', extension)).to.deep.equal(updated);
+    await expectCode(repository.extendExecutionBudget('owner', 'root', { ...extension, idempotencyKey: 'stale' }), 'budget_revision_conflict');
+    await expectCode(repository.extendExecutionBudget('owner', 'root', { ...extension, limits: { maxRequests: 3 } }), 'idempotency_conflict');
+    await expectCode(repository.extendExecutionBudget('other', 'root', extension), 'not_found');
+    await expectCode(repository.extendExecutionBudget('owner', 'root', { ...extension, expectedRevision: 1, idempotencyKey: 'shrink', limits: { maxRequests: 1 } }), 'budget_exhausted');
+    await repository.reserveModelRequest('owner', 'root', { outputTokens: 10, now });
+    expect(await db('subagent_budget_extensions')).to.have.length(1);
+  });
+
+  it('admits default unlimited calls and assignments beyond former lifetime bounds with bounded complete history pages', async () => {
+    await repository.create(child(), input());
+    const future = new Date(now.getTime() + 31 * 60 * 1000);
+
+    for (let index = 0; index < 110; index++) {
+      await repository.reserveModelRequest('owner', 'root', { outputTokens: 100000, now: future });
+      await repository.admit({ ...input('child', `additional-${String(index).padStart(3, '0')}`), now: future });
+    }
+
+    expect(await repository.getExecutionBudget('owner', 'root')).to.include({ modelRequestCount: 110, admissionCount: 111 });
+    expect((await repository.getExecutionBudget('owner', 'root'))?.limits).to.include({ maxRequests: null, maxAdmissions: null, deadlineAt: null, maxReservedOutputTokens: null });
+    expect(await repository.listAdmissions('owner', 'child')).to.have.length(100);
+    const first = await repository.listAdmissionPage({ userId: 'owner', subagentId: 'child', limit: 100 });
+    const second = await repository.listAdmissionPage({ userId: 'owner', subagentId: 'child', limit: 100, cursor: first.nextCursor });
+
+    expect(first.items).to.have.length(100);
+    expect(second.items).to.have.length(11);
+    expect(new Set([...first.items, ...second.items].map(item => item.runId)).size).to.equal(111);
+    expect(second.nextCursor).to.be.undefined;
+    await expectCode(repository.listAdmissionPage({ userId: 'other', limit: 100, cursor: first.nextCursor }), 'not_found');
+  });
+
+  it('adds usage policy inside a production-style SQLite transaction without cascading retained child data', async () => {
+    const legacy = createKnex({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+
+    try {
+      await legacy.raw('PRAGMA foreign_keys = ON');
+      await legacy.schema.createTable('users', table => table.string('id').primary());
+      await legacy.schema.createTable('conversations', table => table.string('id').primary());
+      await legacy.schema.createTable('runs', table => table.string('id').primary());
+      await up(legacy);
+      await progressUp(legacy);
+      await legacy('users').insert({ id: 'owner' });
+      await legacy('conversations').insert({ id: 'child-conversation' });
+      await legacy('runs').insert([{ id: 'root' }, { id: 'child-run' }]);
+      await legacy('subagent_roots').insert({ rootRunId: 'root', userId: 'owner', maxAdmissions: 17, maxConcurrent: 5 });
+      await legacy('subagents').insert({
+        id: 'retained-worker',
+        userId: 'owner',
+        parentRunId: 'root',
+        rootRunId: 'root',
+        conversationId: 'child-conversation',
+        configuration: JSON.stringify({ marker: 'preserved-private-configuration' }),
+        spawnIdempotencyKey: 'original-spawn',
+        lifecycle: 'open',
+        revision: 7,
+        createdAt: now,
+        updatedAt: now
+      });
+      await legacy('subagent_admissions').insert({
+        runId: 'child-run',
+        subagentId: 'retained-worker',
+        userId: 'owner',
+        sequence: 1,
+        content: JSON.stringify([{ type: 'text', text: 'Retained assignment' }]),
+        idempotencyKey: 'original-assignment',
+        requestHash: 'hash',
+        state: 'settled',
+        createdAt: now,
+        updatedAt: now
+      });
+      await legacy('subagent_reports').insert({
+        id: 'report',
+        userId: 'owner',
+        subagentId: 'retained-worker',
+        childRunId: 'child-run',
+        parentRunId: 'root',
+        invocationId: 'invocation',
+        sequence: 1,
+        message: 'Retained progress',
+        createdAt: now
+      });
+      await legacy('subagent_observations').insert({ userId: 'owner', parentRunId: 'root', childRunId: 'child-run' });
+      const tables = ['subagents', 'subagent_admissions', 'subagent_reports', 'subagent_observations', 'conversations', 'runs'];
+      const before = await Promise.all(tables.map(table => legacy(table).select('*')));
+
+      await legacy.transaction(trx => usageUp(trx));
+      expect(await Promise.all(tables.map(table => legacy(table).select('*')))).to.deep.equal(before);
+      expect(await legacy.raw('PRAGMA foreign_key_check')).to.deep.equal([]);
+      expect(await legacy('subagent_roots').first()).to.include({ maxAdmissions: 17, maxAdmissionsPolicy: 17, maxConcurrent: 5 });
+    } finally {
+      await legacy.destroy();
+    }
+  });
+
+  it('preserves persisted finite legacy caps and requires explicit resolution of previously unstored request/output policy', async () => {
+    const legacy = createKnex({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+
+    try {
+      await legacy.schema.createTable('users', table => table.string('id').primary());
+      await legacy.schema.createTable('runs', table => {
+        table.string('id').primary();
+        table.string('userId');
+        table.string('rootRunId');
+        table.string('parentRunId');
+        table.string('status');
+        table.timestamp('cancelRequestedAt');
+        table.timestamp('updatedAt');
+      });
+      await up(legacy);
+      await legacy('users').insert({ id: 'owner' });
+      await legacy('runs').insert({ id: 'legacy-root', userId: 'owner', status: 'running', updatedAt: now });
+      await legacy('subagent_roots').insert({
+        rootRunId: 'legacy-root',
+        userId: 'owner',
+        maxAdmissions: 7,
+        deadlineAt: later.getTime(),
+        maxReservedInputTokens: 900,
+        maxReservedCostMicroUnits: 250,
+        reservedOutputTokens: 400,
+        reservedInputTokens: 600,
+        reservedCostMicroUnits: 200,
+        modelRequestCount: 3
+      });
+      await usageUp(legacy);
+      const upgraded = new KnexSubagentRepository(legacy);
+      const previous = await upgraded.getExecutionBudget('owner', 'legacy-root');
+
+      expect(previous?.limits).to.include({
+        maxAdmissions: 7,
+        deadlineAt: later.getTime(),
+        maxReservedInputTokens: 900,
+        maxReservedCostMicroUnits: 250
+      });
+      expect(previous).to.include({ legacyUsagePolicyUnknown: true, reservedOutputTokens: 400, modelRequestCount: 3 });
+      await expectCode(upgraded.reserveModelRequest('owner', 'legacy-root', { maxRequests: 1000, outputTokens: 1, inputTokens: 1, costMicroUnits: 1, now }), 'budget_capacity_unknown');
+      await upgraded.extendExecutionBudget('owner', 'legacy-root', {
+        idempotencyKey: 'resolve-policy',
+        expectedRevision: 0,
+        limits: { maxRequests: 5, maxReservedOutputTokens: 500 },
+        now
+      });
+      await upgraded.reserveModelRequest('owner', 'legacy-root', { outputTokens: 20, inputTokens: 10, costMicroUnits: 5, now });
+      expect(await upgraded.getExecutionBudget('owner', 'legacy-root')).to.include({
+        legacyUsagePolicyUnknown: false,
+        modelRequestCount: 4,
+        reservedOutputTokens: 420,
+        reservedInputTokens: 610,
+        reservedCostMicroUnits: 205
+      });
+    } finally {
+      await legacy.destroy();
+    }
+  });
+
+  it('rejects non-string persisted Run IDs rather than coercing objects into authority IDs', async () => {
+    await repository.create(child(), input());
+    await db('subagents').where({ id: 'child' }).update({ currentRunId: Buffer.from('run-1') });
+    let failure: unknown;
+
+    try {
+      await repository.get('owner', 'child');
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).to.be.instanceOf(Error).with.property('message', 'Persisted subagent Run ID must be a string');
+  });
+
+  it('rejects non-string admission lineage without converting it into a parent authority ID', async () => {
+    await repository.create(child(), input());
+    await db('subagent_admissions').where({ subagentId: 'child' }).update({ parentRunId: Buffer.from('root') });
+    let failure: unknown;
+
+    try {
+      await repository.listAdmissions('owner', 'child');
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).to.be.instanceOf(Error).with.property('message', 'Persisted subagent Run ID must be a string');
+  });
+
+  it('rejects non-string parent conversation scope without coercing persisted bytes into an ID', async () => {
+    await repository.create(child(), input());
+    await db('subagents').where({ id: 'child' }).update({ parentConversationId: 'parent-conversation' });
+    expect((await repository.get('owner', 'child'))?.parentConversationId).to.equal('parent-conversation');
+    await db('subagents').where({ id: 'child' }).update({ parentConversationId: Buffer.from('parent-conversation') });
+    let failure: unknown;
+
+    try {
+      await repository.get('owner', 'child');
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).to.be.instanceOf(Error).with.property('message', 'Persisted subagent conversation ID must be a string');
+  });
+
+  it('backfills names through the additive migration without losing retained context or admissions', async () => {
+    await repository.create(child(), input());
+    await db.raw('PRAGMA foreign_keys = ON');
+    await namesDown(db);
+    await namesUp(db);
+
+    const restored = await repository.get('owner', 'child');
+
+    expect(restored?.name).to.equal('Subagent child');
+    expect(restored?.conversationId).to.equal('conversation-child');
+    expect(restored?.configuration.instructions).to.equal('Authorized instructions');
+    expect((await repository.listAdmissions('owner', 'child')).map(item => item.runId)).to.deep.equal(['run-1']);
+  });
+
+  it('preserves linked history when name migration runs inside the production migration transaction', async () => {
+    await repository.create(child(), input());
+    await namesDown(db);
+    await db('subagent_reports').insert({
+      id: 'report',
+      userId: 'owner',
+      subagentId: 'child',
+      childRunId: 'run-1',
+      parentRunId: 'root',
+      invocationId: 'report-call',
+      sequence: 1,
+      message: 'Retained progress',
+      createdAt: now
+    });
+    await db('subagent_observations').insert({ userId: 'owner', parentRunId: 'root', childRunId: 'run-1' });
+    await db('subagent_report_receipts').insert({
+      userId: 'owner',
+      parentRunId: 'root',
+      receiptId: 'wait-call',
+      reportIds: JSON.stringify(['report'])
+    });
+    const tables = ['subagents', 'subagent_admissions', 'subagent_observations', 'subagent_reports', 'subagent_report_receipts', 'runs', 'conversations'];
+    const before = await Promise.all(tables.map(table => db(table).select('*')));
+
+    const migrationSource = {
+      async getMigrations() {
+        return ['required_worker_names'];
+      },
+      getMigrationName(name: string) {
+        return name;
+      },
+      async getMigration() {
+        return {
+          up: async (transaction: Knex) => {
+            expect((await transaction.raw('PRAGMA foreign_keys'))[0].foreign_keys).to.equal(1);
+            await namesUp(transaction);
+          },
+          down: namesDown,
+        };
+      },
+    };
+    const migrationConfig = { migrationSource, tableName: 'worker_name_migration_test' };
+
+    await db.migrate.latest(migrationConfig);
+
+    expect((await repository.get('owner', 'child'))?.name).to.equal('Subagent child');
+    const after = await Promise.all(tables.map(table => db(table).select('*')));
+
+    for (let index = 0; index < tables.length; index++) {
+      const rows = tables[index] === 'subagents' ? after[index].map(({ name: _name, ...row }) => row) : after[index];
+
+      expect(rows, tables[index]).to.deep.equal(before[index]);
+    }
+
+    expect(await db.raw('PRAGMA foreign_key_check')).to.deep.equal([]);
+    await expectCode(db('subagents').where({ id: 'child' }).update({ name: null }), 'SQLITE_CONSTRAINT_NOTNULL');
+
+    await db.migrate.rollback(migrationConfig);
+    expect(await Promise.all(tables.map(table => db(table).select('*')))).to.deep.equal(before);
+    expect((await db.raw('PRAGMA foreign_keys'))[0].foreign_keys).to.equal(1);
+    expect(await db.raw('PRAGMA foreign_key_check')).to.deep.equal([]);
+  });
+
+  function child(id = 'child', rootRunId = 'root'): Subagent {
+    return {
+      id,
+      name: 'Authentication reviewer',
+      userId: 'owner',
+      parentRunId: rootRunId,
+      rootRunId,
+      conversationId: `conversation-${id}`,
+      configuration: { model: 'model', tools: [], instructions: 'Authorized instructions' },
+      lifecycle: 'open',
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  function input(subagentId = 'child', runId = 'run-1', key = runId): AdmitSubagentInput {
+    return {
+      userId: 'owner',
+      subagentId,
+      runId,
+      content: [{ type: 'text', text: runId }],
+      idempotencyKey: key,
+      requestHash: 'hash',
+      now
+    };
+  }
+
+  async function expectCode(action: Promise<unknown>, code: string): Promise<void> {
+    try {
+      await action;
+    } catch (error) {
+      expect(error).to.have.property('code', code);
+
+      return;
+    }
+
+    throw new Error(`Expected ${code}`);
+  }
+
+  it('retains the complete initial assignment in owned detail before dispatch and after closing queued work', async () => {
+    const assignment = ('Original assignment with exact spacing.\n  Keep this line.\n').repeat(24);
+
+    await repository.create(child(), { ...input(), content: [{ type: 'text', text: assignment }] });
+    await repository.admit({
+      ...input('child', 'follow-up'),
+      content: [{ type: 'text', text: 'A queued follow-up must not replace the original assignment.' }]
+    });
+    const runs = sinon.createStubInstance(RunRepositoryImpl);
+
+    runs.getById.callsFake(async id => {
+      const row = await db('runs').where({ id }).first();
+
+      return row ? { ...row, createdAt: now, updatedAt: now } : null;
+    });
+    const service = new SubagentAppService(repository, runs, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+
+    const queued = await service.get('owner', 'child');
+
+    expect(queued.assignment).to.equal(assignment);
+    expect(queued.task).to.equal('A queued follow-up must not replace the original assignment.');
+    expect(queued.name).to.equal('Authentication reviewer');
+    expect((await service.list('owner', 'root')).subagents[0]).not.to.have.property('assignment');
+    await expectCode(service.get('other', 'child'), 'subagent_not_found');
+    expect(await db.schema.hasTable('messages')).to.equal(false);
+    expect(await db('run_execution_snapshots')).to.have.length(0);
+
+    await repository.close('owner', 'child', later);
+
+    const closed = await service.get('owner', 'child');
+
+    expect(closed.state).to.equal('closed');
+    expect(closed.assignment).to.equal(assignment);
+    expect((await repository.listAdmissions('owner', 'child')).every(item => item.state === 'settled')).to.equal(true);
+    expect(await db('run_execution_snapshots')).to.have.length(0);
+    await expectCode(service.get('other', 'child'), 'subagent_not_found');
+  });
+
+  it('atomically creates private Conversation, owner state, queued Run and durable admission', async () => {
+    const result = await repository.create(child(), input());
+
+    expect(result.admission.sequence).to.equal(1);
+    expect(result.subagent.latestRunId).to.equal('run-1');
+    expect(await db('conversations').first()).to.include({ purpose: 'subagent', userId: 'owner' });
+    expect(await db('conversation_participants').first()).to.include({ role: 'owner', userId: 'owner' });
+    expect(await db('conversation_participant_state').first()).to.include({ userId: 'owner' });
+    expect(await db('runs').where({ id: 'run-1' }).first()).to.include({ status: 'queued', statusDetail: 'queued_subagent', rootRunId: 'root' });
+    expect(await repository.get('other', 'child')).to.be.undefined;
+    expect(await repository.getByConversationId('other', 'conversation-child')).to.be.undefined;
+    expect(await repository.getByRunId('other', 'run-1')).to.be.undefined;
+    expect((await repository.getByRunId('owner', 'run-1'))?.id).to.equal('child');
+    const retry = await repository.create(child('retry'), input('retry', 'different-run', 'run-1'));
+
+    expect(retry.replayed).to.equal(true);
+    expect(retry.subagent.id).to.equal('child');
+    expect(retry.admission.runId).to.equal('run-1');
+    expect(await db('subagent_roots').first()).to.include({ totalCount: 1 });
+  });
+
+  async function scheduledChild(id: string, userId: string, rootRunId: string): Promise<void> {
+    await db('runs').insert({ id: rootRunId, userId, status: 'running', createdAt: now, updatedAt: now })
+      .onConflict('id').ignore();
+    await repository.create({ ...child(id, rootRunId), userId }, { ...input(id, `run-${id}`), userId },
+      { maxConcurrent: 10, maxTotal: 100, maxDepth: 1 });
+  }
+
+  it('shares system and per-user capacity across separate roots without rejecting queued assignments', async () => {
+    for (const [id, user, root] of [['a', 'owner', 'root'], ['b', 'owner', 'another-root'],
+    ['c', 'owner', 'root'], ['d', 'other', 'other-root'], ['e', 'other', 'other-root']]) {
+      await scheduledChild(id, user, root);
+    }
+
+    const policy = { maxConcurrent: 3, maxConcurrentPerUser: 2, userLimits: {} };
+    const leases = [];
+
+    for (let index = 0; index < 3; index++) {
+      const lease = await repository.claimNextDispatch(`lease-${index}`, now, 10000, policy);
+
+      expect(lease).not.to.be.undefined;
+      leases.push(lease!);
+      await repository.markRunning(lease!, now);
+    }
+
+    expect(leases.filter(lease => lease.subagent.userId === 'owner')).to.have.length(2);
+    expect(await repository.claimNextDispatch('full', now, 10000, policy)).to.be.undefined;
+    expect(await db('subagent_admissions').where({ state: 'queued' })).to.have.length(2);
+
+    const owner = leases.find(lease => lease.subagent.userId === 'owner')!;
+
+    await repository.settleRun('owner', owner.admission.runId, later);
+    await repository.settleRun('owner', owner.admission.runId, later);
+    expect(await repository.claimNextDispatch('replacement', later, 10000, policy)).not.to.be.undefined;
+    expect(await db('subagent_admissions').whereIn('state', ['dispatching', 'running'])).to.have.length(3);
+  });
+
+  it('persists round-robin turns across repository replacement and excludes capped users before selection', async () => {
+    for (let index = 0; index < 6; index++)
+      await scheduledChild(`owner-${index}`, 'owner', 'root');
+
+    for (let index = 0; index < 3; index++)
+      await scheduledChild(`other-${index}`, 'other', 'other-root');
+
+    const policy = { maxConcurrent: 10, maxConcurrentPerUser: 8, userLimits: { owner: 2 } };
+    const users = [];
+
+    for (let index = 0; index < 5; index++) {
+      const replacement = new KnexSubagentRepository(db);
+      const lease = await replacement.claimNextDispatch(`turn-${index}`, now, 10000, policy);
+
+      expect(lease).not.to.be.undefined;
+      users.push(lease!.subagent.userId);
+      await replacement.markRunning(lease!, now);
+    }
+
+    expect(users[0]).not.to.equal(users[1]);
+    expect(users[2]).to.equal(users[0]);
+    expect(users[3]).to.equal(users[1]);
+    expect(users[4]).to.equal('other');
+    expect(await repository.claimNextDispatch('blocked', now, 10000, policy)).to.be.undefined;
+  });
+
+  it('reclaims a crashed dispatch at full capacity without double charging or changing the current Run', async () => {
+    await scheduledChild('a', 'owner', 'root');
+    await scheduledChild('b', 'other', 'other-root');
+    const policy = { maxConcurrent: 1, maxConcurrentPerUser: 1, userLimits: {} };
+    const original = await repository.claimNextDispatch('original', now, 500, policy);
+
+    expect(await repository.claimNextDispatch('early', now, 500, policy)).to.be.undefined;
+    const recovered = await new KnexSubagentRepository(db).claimNextDispatch('recovered', later, 10000, policy);
+
+    expect(recovered?.admission.runId).to.equal(original?.admission.runId);
+    expect(await repository.markRunning(original!, later)).to.equal(false);
+    expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ activeCount: 1 });
+    await repository.settleRun('owner', recovered!.admission.runId, later);
+    expect((await repository.claimNextDispatch('next', later, 10000, policy))?.subagent.userId).to.equal('other');
+  });
+
+  it('does not allow a delayed FIFO head to be overtaken by later assignments', async () => {
+    await scheduledChild('a', 'owner', 'root');
+    await repository.admit(input('a', 'follow-up'));
+    await db('subagent_admissions').where({ runId: 'run-a' }).update({ nextAttemptAt: later.getTime() });
+    const policy = { maxConcurrent: 10, maxConcurrentPerUser: 10, userLimits: {} };
+
+    expect(await repository.claimNextDispatch('early', now, 10000, policy)).to.be.undefined;
+    expect((await repository.claimNextDispatch('ready', later, 10000, policy))?.admission.runId).to.equal('run-a');
+  });
+
+  it('bounds cumulative follow-up admissions and preserves idempotent replays at the cap', async () => {
+    await repository.create(child(), input(), { maxTotal: 8, maxConcurrent: 2, maxDepth: 1, maxAdmissions: 2 });
+    await repository.admit(input('child', 'run-2'));
+    await expectCode(repository.admit(input('child', 'run-3')), 'budget_exhausted');
+    expect((await repository.admit(input())).replayed).to.equal(true);
+    expect(await db('subagent_roots').first()).to.include({ admissionCount: 2 });
+    expect(await db('runs').where({ id: 'run-3' }).first()).to.be.undefined;
+  });
+
+  it('fences child model admission and prepared dispatch when the parent cancels during preparation', async () => {
+    await repository.create(child(), input());
+    const lease = await repository.claimDispatch('child', 'token', now, 10000);
+
+    await db('run_execution_snapshots').insert({ runId: 'run-1' });
+    await db('runs').where({ id: 'root' }).update({ cancelRequestedAt: later });
+    await expectCode(repository.prepareReadyForDispatch(lease!, later), 'parent_closed');
+    await expectCode(repository.reserveModelRequest('owner', 'run-1', {
+      maxRequests: 64, maxReservedOutputTokens: 10000, outputTokens: 100, now: later,
+    }), 'parent_closed');
+    expect(await db('subagent_roots').first()).to.include({ modelRequestCount: 0, reservedOutputTokens: 0 });
+    expect(await db('subagent_model_requests').first()).to.be.undefined;
+    expect(await db('runs').where({ id: 'run-1' }).first()).to.include({ statusDetail: 'queued_subagent' });
+  });
+
+  it('shares an immutable input reservation cap across parent, child and replacement attempts', async () => {
+    const budget = {
+      maxRequests: 64,
+      maxReservedOutputTokens: 10000,
+      outputTokens: 10,
+      maxReservedInputTokens: 1000,
+      inputTokens: 600,
+      now
+    };
+
+    await repository.reserveModelRequest('owner', 'root', budget);
+    await repository.create(child(), input());
+    await repository.reserveModelRequest('owner', 'run-1', { ...budget, inputTokens: 400 });
+    const replacement = new KnexSubagentRepository(db);
+
+    await expectCode(replacement.reserveModelRequest('owner', 'run-1', {
+      ...budget, inputTokens: 1, maxReservedInputTokens: 999999,
+    }), 'budget_exhausted');
+    expect(await db('subagent_roots').first()).to.include({ maxReservedInputTokens: 1000, reservedInputTokens: 1000, modelRequestCount: 2 });
+  });
+
+  it('reserves optional micro-unit cost atomically and rejects unknown capacity or pricing without charges', async () => {
+    const budget = {
+      maxRequests: 64,
+      maxReservedOutputTokens: 10000,
+      outputTokens: 10,
+      maxReservedInputTokens: 1000,
+      inputTokens: 100,
+      maxReservedCostMicroUnits: 250,
+      costMicroUnits: 100,
+      now
+    };
+
+    await repository.reserveModelRequest('owner', 'root', budget);
+    await repository.create(child(), input());
+    await expectCode(repository.reserveModelRequest('owner', 'run-1', { ...budget, costMicroUnits: 151 }), 'budget_exhausted');
+    await expectCode(repository.reserveModelRequest('owner', 'run-1', { ...budget, inputTokens: undefined }), 'budget_capacity_unknown');
+    await expectCode(repository.reserveModelRequest('owner', 'run-1', { ...budget, costMicroUnits: undefined }), 'budget_pricing_unknown');
+    await repository.reserveModelRequest('owner', 'run-1', { ...budget, costMicroUnits: 150 });
+    expect(await db('subagent_roots').first()).to.include({ reservedCostMicroUnits: 250, reservedInputTokens: 200, modelRequestCount: 2 });
+  });
+
+  it('keeps the original root deadline across replacements, model reservations and follow-up admissions', async () => {
+    await repository.create(child(), input(), { maxTotal: 8, maxConcurrent: 2, maxDepth: 1, maxTaskDurationMs: 1000 });
+    const replacement = new KnexSubagentRepository(db);
+
+    await replacement.assertExecutionBudgetActive('owner', 'run-1', now);
+    await expectCode(replacement.assertExecutionBudgetActive('owner', 'run-1', later), 'budget_exhausted');
+    await expectCode(replacement.reserveModelRequest('owner', 'root', {
+      maxRequests: 64,
+      maxReservedOutputTokens: 10000,
+      outputTokens: 100,
+      maxTaskDurationMs: 9999999,
+      now: later,
+    }), 'budget_exhausted');
+    await expectCode(replacement.admit({ ...input('child', 'run-2'), now: later }), 'budget_exhausted');
+    const lease = await replacement.claimDispatch('child', 'token', now, 10000);
+
+    await expectCode(replacement.prepareReadyForDispatch(lease!, later), 'budget_exhausted');
+    expect(Number((await db('subagent_roots').first()).deadlineAt)).to.equal(later.getTime());
+    expect(await db('subagent_roots').first()).to.include({ modelRequestCount: 0, admissionCount: 1 });
+  });
+
+  it('deduplicates key and hash before lifecycle checks, rejects mismatches, and preserves FIFO sequences', async () => {
+    await repository.create(child(), input());
+    await repository.admit(input('child', 'run-2'));
+    const replay = await repository.admit(input('child', 'ignored', 'run-1'));
+
+    expect(replay.replayed).to.equal(true);
+    expect(replay.admission.runId).to.equal('run-1');
+    await expectCode(repository.admit({ ...input('child', 'ignored', 'run-1'), requestHash: 'different' }), 'idempotency_conflict');
+    await repository.close('owner', 'child', later);
+    expect((await repository.admit(input())).replayed).to.equal(true);
+    await expectCode(repository.admit(input('child', 'new-run')), 'closed');
+    expect((await repository.listAdmissions('owner', 'child')).map(item => item.sequence)).to.deep.equal([1, 2]);
+    expect(await repository.listAdmissions('other', 'child')).to.deep.equal([]);
+  });
+
+  it('holds one active turn per Subagent and two per root, releasing a slot exactly once', async () => {
+    for (const id of ['a', 'b', 'c'])
+      await repository.create(child(id), input(id, `run-${id}`), { maxTotal: null, maxConcurrent: 2, maxDepth: 1 });
+
+    await repository.admit(input('a', 'run-a-2'));
+    const a = await repository.claimDispatch('a', 'lease-a', now, 10000);
+    const b = await repository.claimDispatch('b', 'lease-b', now, 10000);
+
+    expect(a).not.to.be.undefined;
+    expect(b).not.to.be.undefined;
+    expect(await repository.claimDispatch('a', 'other-a', now, 10000)).to.be.undefined;
+    expect(await repository.claimDispatch('c', 'lease-c', now, 10000)).to.be.undefined;
+    await repository.markRunning(a!, now);
+    await repository.settleRun('owner', 'run-a', later);
+    await repository.settleRun('owner', 'run-a', later);
+    expect(await db('subagent_roots').first()).to.include({ activeCount: 1 });
+    const next = await repository.claimDispatch('a', 'lease-a-2', later, 10000);
+
+    expect(next?.admission.runId).to.equal('run-a-2');
+    expect(await repository.claimDispatch('c', 'lease-c', later, 10000)).to.be.undefined;
+  });
+
+  it('keeps busy roots out of bounded recovery scans so independent roots can dispatch', async () => {
+    await repository.create(child('busy'), input('busy', 'busy-run'), { maxTotal: 8, maxConcurrent: 1, maxDepth: 1 });
+    await repository.admit(input('busy', 'busy-next'));
+    await repository.claimDispatch('busy', 'busy-lease', now, 10000);
+    await repository.create(child('blocked'), input('blocked', 'blocked-run'));
+    await repository.create(child('independent', 'another-root'), input('independent', 'independent-run'));
+    expect(await repository.listDispatchCandidates(now, 1)).to.deep.equal(['independent']);
+  });
+
+  it('recovers expired dispatch leases with stable Run IDs and rejects stale workers', async () => {
+    await repository.create(child(), input());
+    const stale = await repository.claimDispatch('child', 'stale', now, 500);
+
+    expect(await repository.listDispatchCandidates(later, 10)).to.deep.equal(['child']);
+    const current = await repository.claimDispatch('child', 'new', later, 10000);
+
+    expect(current?.admission.runId).to.equal('run-1');
+    expect(await repository.markRunning(stale!, later)).to.equal(false);
+    expect(await repository.releaseDispatch(stale!, later, later)).to.equal(false);
+    expect(await repository.renewDispatch(current!, later, 10000)).to.equal(true);
+    expect(await repository.markRunning(current!, later)).to.equal(true);
+    expect(await db('subagent_roots').first()).to.include({ activeCount: 1 });
+  });
+
+  it('closes without waiting, cancels queued Runs and closes after the active Run settles', async () => {
+    await repository.create(child(), input());
+    await repository.admit(input('child', 'run-2'));
+    const lease = await repository.claimDispatch('child', 'lease', now, 10000);
+
+    await repository.markRunning(lease!, now);
+    expect((await repository.close('owner', 'child', later))?.lifecycle).to.equal('closing');
+    expect(await db('runs').where({ id: 'run-2' }).first()).to.include({ status: 'cancelled' });
+    expect((await repository.settleRun('owner', 'run-1', later))?.lifecycle).to.equal('closed');
+    expect(await db('subagent_roots').first()).to.include({ activeCount: 0, totalCount: 1 });
+  });
+
+  for (const status of ['queued', 'running'] as const) {
+    it(`persists close cancellation and recovers an interrupted ${status} child without releasing its slot early`, async () => {
+      await repository.create(child(), input());
+      await repository.admit(input('child', 'queued-follow-up'));
+      const lease = (await repository.claimDispatch('child', 'interrupted-close', now, 1))!;
+
+      if (status === 'running') {
+        await db('runs').where({ id: 'run-1' }).update({ status, statusDetail: null });
+        await repository.markRunning(lease, now);
+      }
+
+      const runs = sinon.createStubInstance(RunRepositoryImpl);
+
+      runs.getById.callsFake(async id => {
+        const row = await db('runs').where({ id }).first();
+
+        return row ? { ...row, createdAt: now, updatedAt: now } : null;
+      });
+      const failure = Object.assign(new Error('Cancellation interrupted before signaling'), { code: 'close_cancel_interrupted' });
+      const admission = {
+        cancel: sinon.stub().onFirstCall().rejects(failure).onSecondCall().resolves(),
+        prepare: sinon.stub(),
+        dispatch: sinon.stub(),
+        reject: sinon.stub()
+      };
+      const service = new SubagentAppService(repository, runs, null!, null!, admission, null!, null!, null!, null!, null!, null!);
+
+      await expectCode(service.close('owner', 'child'), 'close_cancel_interrupted');
+
+      const closing = await repository.get('owner', 'child');
+
+      expect(closing).to.include({ lifecycle: 'closing', currentRunId: 'run-1' });
+      const current = await db('runs').where({ id: 'run-1' }).first();
+
+      expect(current.status).to.equal(status);
+      expect(current.cancelRequestedAt).to.not.be.null;
+      expect(await db('runs').where({ id: 'root' }).first()).to.include({ status: 'running', cancelRequestedAt: null });
+      expect(await db('runs').where({ id: 'queued-follow-up' }).first()).to.include({ status: 'cancelled' });
+      const coordinator = new SubagentRunCoordinatorImpl(repository, runs, null!, null!, null!,
+        { getByRunId: sinon.stub().resolves({ input: { userId: 'owner', subagentBudget: true, tools: [{ name: 'workspace_shell' }] } }) } as unknown as RunExecutionSnapshotRepository,
+        () => ({ names: () => new Set(), resolveFunctions: names => new Set(names) }));
+      let denied: unknown;
+
+      try {
+        await coordinator.assertToolAllowed('run-1', 'owner', 'workspace_shell');
+      } catch (error) {
+        denied = error;
+      }
+
+      expect(denied).to.be.instanceOf(OperationCancelledError);
+      await expectCode(repository.reserveModelRequest('owner', 'run-1', {
+        outputTokens: 1, maxRequests: 10,
+        maxReservedOutputTokens: 100, now: later
+      }), 'parent_closed');
+
+      const replacement = new KnexSubagentRepository(db);
+
+      expect((await replacement.listAdmissionsForClosedParents(50)).map(item => item.runId)).to.deep.equal(['run-1']);
+      const config = sinon.createStubInstance(ConfigService);
+
+      config.getOptionalString.returns('bullmq');
+      const policy = sinon.createStubInstance(SubagentPolicyResolver);
+
+      policy.resolveScheduling.returns({ maxConcurrent: 1, maxConcurrentPerUser: 1, userLimits: {} });
+      const dispatcher = new SubagentDispatchService(replacement, runs, {} as RunExecutionSnapshotRepository,
+        admission, sinon.createStubInstance(WinstonLoggerService), config,
+        sinon.createStubInstance(SubagentAppService), policy);
+
+      await dispatcher.dispatchPending();
+
+      sinon.assert.calledTwice(admission.cancel);
+      sinon.assert.alwaysCalledWithExactly(admission.cancel, 'run-1', 'owner');
+      sinon.assert.notCalled(admission.prepare);
+      sinon.assert.notCalled(admission.dispatch);
+      sinon.assert.notCalled(admission.reject);
+      expect((await replacement.getAdmission('owner', 'run-1'))?.state).to.equal(status === 'queued' ? 'dispatching' : 'running');
+      expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ activeCount: 1 });
+
+      await db('runs').where({ id: 'run-1' }).update({ status: 'cancelled' });
+      expect(await replacement.reconcileTerminalAdmissions(later, 100)).to.equal(1);
+      expect(await replacement.reconcileTerminalAdmissions(later, 100)).to.equal(0);
+      expect(await replacement.get('owner', 'child')).to.include({ lifecycle: 'closed', currentRunId: undefined });
+      expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ activeCount: 0 });
+    });
+  }
+
+  it('rolls back closure and queued settlement if persisting current cancellation fails', async () => {
+    await repository.create(child(), input());
+    await repository.admit(input('child', 'queued-follow-up'));
+    await repository.claimDispatch('child', 'current-lease', now, 10000);
+    await db.raw(`CREATE TRIGGER reject_close_cancellation BEFORE UPDATE OF cancelRequestedAt ON runs
+      WHEN OLD.id = 'run-1' BEGIN SELECT RAISE(ABORT, 'Synthetic cancellation persistence failure'); END`);
+
+    await expectCode(repository.close('owner', 'child', later), 'SQLITE_CONSTRAINT_TRIGGER');
+
+    expect(await repository.get('owner', 'child')).to.include({ lifecycle: 'open', currentRunId: 'run-1' });
+    expect(await db('runs').where({ id: 'run-1' }).first()).to.include({ status: 'queued', cancelRequestedAt: null });
+    expect(await db('runs').where({ id: 'queued-follow-up' }).first()).to.include({ status: 'queued' });
+    expect((await repository.getAdmission('owner', 'queued-follow-up'))?.state).to.equal('queued');
+    expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ activeCount: 1 });
+  });
+
+  it('keeps current cancellation owner-scoped and preserves its first timestamp across repeated closes', async () => {
+    await repository.create(child(), input());
+    await repository.claimDispatch('child', 'current-lease', now, 10000);
+    expect(await repository.close('other', 'child', later)).to.be.undefined;
+    expect(await db('runs').where({ id: 'run-1' }).first()).to.include({ cancelRequestedAt: null });
+    await db('runs').where({ id: 'run-1' }).update({ cancelRequestedAt: now });
+
+    await repository.close('owner', 'child', later);
+    await repository.close('owner', 'child', new Date(later.getTime() + 1000));
+
+    expect(await db('runs').where({ id: 'run-1' }).first()).to.include({ cancelRequestedAt: now.getTime() });
+    expect(await db('runs').where({ id: 'root' }).first()).to.include({ cancelRequestedAt: null });
+    expect(await db('runs').where({ id: 'another-root' }).first()).to.include({ cancelRequestedAt: null });
+  });
+
+  it('recovers legacy closing workers without cancellation markers while preserving terminal outcomes', async () => {
+    await repository.create(child(), input());
+    await repository.claimDispatch('child', 'current-lease', now, 10000);
+    await db('subagents').where({ id: 'child' }).update({ lifecycle: 'closing' });
+    expect((await new KnexSubagentRepository(db).listAdmissionsForClosedParents(50)).map(item => item.runId)).to.deep.equal(['run-1']);
+    await db('runs').where({ id: 'run-1' }).update({ status: 'completed', completedAt: now });
+
+    await repository.close('owner', 'child', later);
+
+    expect(await db('runs').where({ id: 'run-1' }).first()).to.include({ status: 'completed', cancelRequestedAt: null, completedAt: now.getTime() });
+    expect(await repository.reconcileTerminalAdmissions(later, 100)).to.equal(1);
+    expect(await repository.get('owner', 'child')).to.include({ lifecycle: 'closed', currentRunId: undefined });
+  });
+
+  it('drains interrupted worker closures across bounded cancellation batches without cancelling terminal Runs twice', async () => {
+    const ids = Array.from({ length: 55 }, (_, index) => `closing-${index}`);
+
+    for (const id of ids) {
+      await repository.create(child(id), input(id, id), { maxTotal: 64, maxConcurrent: 64, maxDepth: 1 });
+      await repository.claimDispatch(id, id, now, 1);
+      await repository.close('owner', id, later);
+    }
+
+    const runs = sinon.createStubInstance(RunRepositoryImpl);
+
+    runs.getById.callsFake(async id => {
+      const row = await db('runs').where({ id }).first();
+
+      return row ? { ...row, createdAt: now, updatedAt: now } : null;
+    });
+    const admission = {
+      cancel: sinon.stub().callsFake(async id => {
+        expect((await db('runs').where({ id }).first()).status).to.equal('queued');
+        await db('runs').where({ id }).update({ status: 'cancelled' });
+      }),
+      prepare: sinon.stub(),
+      dispatch: sinon.stub(),
+      reject: sinon.stub()
+    };
+    const config = sinon.createStubInstance(ConfigService);
+
+    config.getOptionalString.returns('bullmq');
+    const policy = sinon.createStubInstance(SubagentPolicyResolver);
+
+    policy.resolveScheduling.returns({ maxConcurrent: 1, maxConcurrentPerUser: 1, userLimits: {} });
+    const dispatcher = new SubagentDispatchService(new KnexSubagentRepository(db), runs, {} as RunExecutionSnapshotRepository,
+      admission, sinon.createStubInstance(WinstonLoggerService), config, sinon.createStubInstance(SubagentAppService), policy);
+
+    await dispatcher.dispatchPending();
+    expect(admission.cancel.callCount).to.equal(50);
+    expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ activeCount: 5 });
+    await dispatcher.dispatchPending();
+    expect(admission.cancel.callCount).to.equal(55);
+    expect(new Set(admission.cancel.args.map(([id]) => id)).size).to.equal(55);
+    expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ activeCount: 0 });
+    expect((await db('subagents').select('lifecycle')).every(row => row.lifecycle === 'closed')).to.equal(true);
+    sinon.assert.notCalled(admission.prepare);
+    sinon.assert.notCalled(admission.dispatch);
+  });
+
+  it('enforces active resource and depth limits and permits retirement to release capacity', async () => {
+    const limits = { maxTotal: 1, maxConcurrent: 1, maxDepth: 1 };
+
+    await repository.create(child(), input(), limits);
+    await expectCode(repository.create(child('second'), input('second', 'run-2'), limits), 'total_limit');
+    expect(await db('conversations').where({ id: 'conversation-second' }).first()).to.be.undefined;
+    await expectCode(repository.create({ ...child('nested'), parentRunId: 'run-1' }, input('nested', 'run-3')), 'depth_limit');
+    expect(await db('subagent_roots').first()).to.include({ totalCount: 1 });
+    await repository.close('owner', 'child', later);
+    await repository.create(child('second'), input('second', 'run-2'), limits);
+    expect(await db('subagent_roots').first()).to.include({ totalCount: 2 });
+  });
+
+  it('rolls back every creation write if canonical Run insertion fails', async () => {
+    await repository.create(child(), input());
+    let rejected = false;
+
+    try {
+      await repository.create(child('collision'), input('collision', 'run-1', 'collision-key'));
+    }
+    catch {
+      rejected = true;
+    }
+
+    expect(rejected).to.equal(true);
+    expect(await db('subagent_roots').first()).to.include({ totalCount: 1 });
+    expect(await db('conversations').where({ id: 'conversation-collision' }).first()).to.be.undefined;
+    expect(await repository.get('owner', 'collision')).to.be.undefined;
+  });
+
+  it('serializes concurrent admissions through database authority across repository instances', async () => {
+    const otherRepository = new KnexSubagentRepository(db);
+    const limits = { maxTotal: 2, maxConcurrent: 1, maxDepth: 1 };
+
+    await Promise.all([
+      repository.create(child('a'), input('a', 'run-a'), limits),
+      otherRepository.create(child('b'), input('b', 'run-b'), limits),
+    ]);
+    const claims = await Promise.all([
+      repository.claimDispatch('a', 'lease-a', now, 10000),
+      otherRepository.claimDispatch('b', 'lease-b', now, 10000),
+    ]);
+
+    expect(claims.filter(Boolean)).to.have.length(1);
+    expect(await db('subagent_roots').first()).to.include({ activeCount: 1, totalCount: 2 });
+    const lease = claims.find(Boolean)!;
+
+    expect(await repository.releaseDispatch(lease, later, now)).to.equal(true);
+    expect(await otherRepository.claimDispatch(lease.subagent.id, 'early', now, 10000)).to.be.undefined;
+    expect(await otherRepository.claimDispatch(lease.subagent.id, 'retry', later, 10000)).not.to.be.undefined;
+  });
+
+  it('lists owner-scoped pages and durable waits become ready on canonical settlement or timeout', async () => {
+    await repository.create(child('a'), input('a', 'run-a'));
+    await repository.create(child('b'), input('b', 'run-b'));
+    const page = await repository.list({ userId: 'owner', limit: 1 });
+
+    expect(page.items.map(item => item.id)).to.deep.equal(['a']);
+    expect((await repository.list({ userId: 'owner', limit: 1, cursor: page.nextCursor })).items.map(item => item.id)).to.deep.equal(['b']);
+    expect((await repository.list({ userId: 'other', limit: 10 })).items).to.deep.equal([]);
+    await repository.parkWait({ userId: 'owner', parentRunId: 'parent', childRunIds: ['run-a', 'run-b'], createdAt: now });
+    expect(await repository.getWait('other', 'parent')).to.be.undefined;
+    expect(await repository.listReadyWaits(now, 10)).to.deep.equal([]);
+    await db('runs').whereIn('id', ['run-a', 'run-b']).update({ status: 'completed' });
+    expect((await repository.listReadyWaits(now, 10)).map(wait => wait.parentRunId)).to.deep.equal(['parent']);
+    await repository.clearWait('owner', 'parent');
+    await repository.parkWait({
+      userId: 'owner',
+      parentRunId: 'timeout',
+      childRunIds: ['missing'],
+      createdAt: now,
+      timeoutAt: later
+    });
+    expect((await repository.listReadyWaits(later, 10)).map(wait => wait.parentRunId)).to.deep.equal(['timeout']);
+    await repository.clearWait('owner', 'timeout');
+    expect(await db('subagent_wait_runs')).to.deep.equal([]);
+  });
+
+  it('rolls the additive schema down without affecting canonical Conversations and Runs', async () => {
+    await repository.create(child(), input());
+    await schedulingDown(db);
+    await down(db);
+    expect(await db.schema.hasTable('subagents')).to.equal(false);
+    expect(await db('runs').where({ id: 'run-1' }).first()).to.have.property('id', 'run-1');
+    expect(await db('conversations').first()).to.have.property('id', 'conversation-child');
+  });
+
+  it('durably unions observed results only for owned terminal children of the selected parent', async () => {
+    await repository.create(child('a'), input('a', 'run-a'));
+    await repository.create(child('b'), input('b', 'run-b'));
+    await repository.markObservedRunIds('owner', 'root', ['run-a']);
+    expect(await repository.getObservedRunIds('owner', 'root')).to.deep.equal([]);
+    await db('runs').whereIn('id', ['run-a', 'run-b']).update({ status: 'completed' });
+    await repository.markObservedRunIds('other', 'root', ['run-a']);
+    await repository.markObservedRunIds('owner', 'wrong-parent', ['run-a']);
+    expect(await repository.getObservedRunIds('other', 'root')).to.deep.equal([]);
+    expect(await repository.getObservedRunIds('owner', 'wrong-parent')).to.deep.equal([]);
+    const otherRepository = new KnexSubagentRepository(db);
+
+    await Promise.all([
+      repository.markObservedRunIds('owner', 'root', ['run-a', 'run-a']),
+      otherRepository.markObservedRunIds('owner', 'root', ['run-b']),
+    ]);
+    await repository.markObservedRunIds('owner', 'root', ['run-a']);
+    expect(await otherRepository.getObservedRunIds('owner', 'root')).to.deep.equal(['run-a', 'run-b']);
+    await repository.parkWait({ userId: 'owner', parentRunId: 'root', childRunIds: [], createdAt: now });
+    await repository.clearWait('owner', 'root');
+    expect(await repository.getObservedRunIds('owner', 'root')).to.deep.equal(['run-a', 'run-b']);
+  });
+
+  it('reconciles terminal Runs after a missed terminal callback and rejects admission after parent cancellation', async () => {
+    await repository.create(child(), input());
+    const lease = await repository.claimDispatch('child', 'lease', now, 10000);
+
+    await repository.markRunning(lease!, now);
+    await db('runs').where({ id: 'run-1' }).update({ status: 'completed' });
+    expect(await repository.reconcileTerminalAdmissions(later, 10)).to.equal(1);
+    expect(await repository.reconcileTerminalAdmissions(later, 10)).to.equal(0);
+    expect(await db('subagent_roots').first()).to.include({ activeCount: 0 });
+    await db('runs').where({ id: 'root' }).update({ cancelRequestedAt: later });
+    await expectCode(repository.admit(input('child', 'late')), 'parent_closed');
+    await expectCode(repository.create(child('late'), input('late', 'late-run')), 'parent_closed');
+    expect(await repository.get('owner', 'late')).to.be.undefined;
+    expect((await repository.admit(input())).replayed).to.equal(true);
+    const replay = await repository.create(child('replay'), input('replay', 'new-run', 'run-1'));
+
+    expect(replay.replayed).to.equal(true);
+    expect(replay.subagent.id).to.equal('child');
+    await expectCode(repository.admit({ ...input(), requestHash: 'changed' }), 'idempotency_conflict');
+    expect((await repository.findSpawnReplay('owner', 'root', 'run-1', 'hash'))?.admission.runId).to.equal('run-1');
+    expect((await repository.findAdmissionReplay('owner', 'child', 'run-1', 'hash'))?.admission.runId).to.equal('run-1');
+    expect(await repository.findSpawnReplay('other', 'root', 'run-1', 'hash')).to.be.undefined;
+    await expectCode(repository.findSpawnReplay('owner', 'root', 'run-1', 'changed'), 'idempotency_conflict');
+  });
+
+  it('reserves one shared root budget before spawning and charges child attempts and retries atomically', async () => {
+    const budget = { maxConcurrent: 1, maxRequests: 3, maxReservedOutputTokens: 30, outputTokens: 10, now };
+
+    await repository.reserveModelRequest('owner', 'root', budget);
+    await repository.create(child(), input(), { maxTotal: 8, maxConcurrent: 1, maxDepth: 1 });
+    expect(await db('subagent_roots').first()).to.include({ maxConcurrent: 1, modelRequestCount: 1, reservedOutputTokens: 10 });
+    const otherRepository = new KnexSubagentRepository(db);
+
+    await Promise.all([
+      repository.reserveModelRequest('owner', 'root', budget),
+      otherRepository.reserveModelRequest('owner', 'run-1', budget),
+    ]);
+    await expectCode(repository.reserveModelRequest('owner', 'run-1', budget), 'budget_exhausted');
+    expect(await db('subagent_roots').first()).to.include({ modelRequestCount: 3, reservedOutputTokens: 30 });
+    await expectCode(repository.reserveModelRequest('other', 'run-1', budget), 'not_found');
+  });
+
+  it('clears queued admission only with a current lease and durable snapshot, and restores it after failed dispatch', async () => {
+    await repository.create(child(), input());
+    const lease = await repository.claimDispatch('child', 'lease', now, 60_000);
+
+    expect(await repository.prepareReadyForDispatch(lease!, now)).to.equal(false);
+    expect((await db('runs').where({ id: 'run-1' }).first()).statusDetail).to.equal('queued_subagent');
+    await db('run_execution_snapshots').insert({ runId: 'run-1' });
+    expect(await repository.prepareReadyForDispatch({ ...lease!, token: 'stale' }, now)).to.equal(false);
+    expect(await repository.prepareReadyForDispatch(lease!, now)).to.equal(true);
+    expect((await db('runs').where({ id: 'run-1' }).first()).statusDetail).to.be.null;
+    await repository.releaseDispatch(lease!, later, now);
+    expect((await db('runs').where({ id: 'run-1' }).first()).statusDetail).to.equal('queued_subagent');
+    expect((await db('subagent_roots').where({ rootRunId: 'root' }).first()).activeCount).to.equal(0);
+  });
+
+  it('keeps the root slot when dispatch acknowledgement is uncertain but the canonical Run already started', async () => {
+    await repository.create(child(), input());
+    const lease = await repository.claimDispatch('child', 'lease', now, 60_000);
+
+    await db('runs').where({ id: 'run-1' }).update({ status: 'running', statusDetail: null });
+    expect(await repository.releaseDispatch(lease!, later, now)).to.equal(true);
+    expect((await repository.getAdmission('owner', 'run-1'))?.state).to.equal('running');
+    expect((await db('subagent_roots').where({ rootRunId: 'root' }).first()).activeCount).to.equal(1);
+  });
+
+  it('retains each Run request limit across repository replacement without spending failed root reservations', async () => {
+    const budget = { maxRequests: 64, maxRunRequests: 2, maxReservedOutputTokens: 100, outputTokens: 10, now };
+
+    await repository.reserveModelRequest('owner', 'root', budget);
+    await new KnexSubagentRepository(db).reserveModelRequest('owner', 'root', budget);
+    await expectCode(new KnexSubagentRepository(db).reserveModelRequest('owner', 'root', budget), 'budget_exhausted');
+    expect(await db('subagent_model_requests').where({ runId: 'root' }).first()).to.include({ requestCount: 2 });
+    expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ modelRequestCount: 2, reservedOutputTokens: 20 });
+  });
+
+  it('admits unlimited durable child requests beyond the legacy loop cap while enforcing the shared SQLite budget', async () => {
+    const clock = sinon.useFakeTimers({ now: now.getTime(), toFake: ['Date'] });
+
+    try {
+      await repository.create(child(), input());
+      const config = sinon.createStubInstance(ConfigService);
+
+      config.getOptional.withArgs('ai.llm.options.maxToolCallIterations').returns(1);
+      config.getOptional.withArgs('runs.subagents.maxModelRequests').returns(4);
+      const saved: StartRunInput = {
+        runId: 'run-1',
+        userId: 'owner',
+        conversationId: 'conversation-child',
+        triggerMessageId: 'trigger',
+        model: 'model',
+        instructions: '',
+        trimmedMessageHistory: [],
+        subagentBudget: true,
+        execution: { durable: true, maxToolCallRounds: null },
+        subagentBudgetReservation: { model: 'model', inputTokenCeiling: 10 },
+      };
+      const snapshots = { getByRunId: sinon.stub().resolves({ input: saved }), save: sinon.stub() };
+      const create = () => new SubagentRunCoordinatorImpl(new KnexSubagentRepository(db), {} as RunRepository,
+        {} as MessageRepository, sinon.createStubInstance(SubagentAppService), config,
+        snapshots as unknown as RunExecutionSnapshotRepository, () => ({ names: () => new Set() }));
+
+      for (let request = 0; request < 4; request++)
+        await create().reserveModelRequest('run-1', 'owner', 1);
+
+      await expectCode(create().reserveModelRequest('run-1', 'owner', 1), 'budget_exhausted');
+      expect(await db('subagent_model_requests').where({ runId: 'run-1' }).first()).to.include({ requestCount: 4 });
+      expect(await db('subagent_roots').where({ rootRunId: 'root' }).first())
+        .to.include({ modelRequestCount: 4, reservedInputTokens: 40, reservedOutputTokens: 4 });
+      expect(saved.execution).to.deep.equal({ durable: true, maxToolCallRounds: null });
+      sinon.assert.notCalled(snapshots.save);
+    } finally {
+      clock.restore();
+    }
+  });
+
+  it('seals final admission only after every child result is terminal and observed', async () => {
+    await repository.create(child(), input());
+    expect(await repository.beginParentFinalization('owner', 'root', now)).to.deep.equal(['run-1']);
+    expect((await db('subagent_roots').where({ rootRunId: 'root' }).first()).admissionClosedAt).to.be.null;
+    await repository.admit(input('child', 'run-2', 'follow-up'));
+    await db('runs').whereIn('id', ['run-1', 'run-2']).update({ status: 'completed' });
+    expect(await repository.beginParentFinalization('owner', 'root', now)).to.have.members(['run-1', 'run-2']);
+    await repository.markObservedRunIds('owner', 'root', ['run-1', 'run-2']);
+    expect(await repository.beginParentFinalization('owner', 'root', now)).to.deep.equal([]);
+    await expectCode(repository.admit(input('child', 'run-3', 'late')), 'parent_closed');
+    await expectCode(repository.create(child('late'), input('late', 'late-run')), 'parent_closed');
+    expect((await repository.admit(input('child', 'run-2', 'follow-up'))).replayed).to.equal(true);
+  });
+
+  for (const sealFirst of [false, true])
+    it(`serializes ${sealFirst ? 'final sealing before spawn' : 'spawn before final sealing'} across independent repositories`, async () => {
+      const other = new KnexSubagentRepository(db);
+      const spawn = () => repository.create(child(), input());
+      const seal = () => other.beginParentFinalization('owner', 'root', now);
+      const results = await Promise.allSettled(sealFirst ? [seal(), spawn()] : [spawn(), seal()]);
+      const root = await db('subagent_roots').where({ rootRunId: 'root' }).first();
+      const admissions = await db('subagent_admissions');
+
+      if (root.admissionClosedAt) {
+        expect(admissions).to.have.length(0);
+        expect(results.some(result => result.status === 'rejected')).to.equal(true);
+      } else {
+        expect(admissions).to.have.length(1);
+        expect(results.every(result => result.status === 'fulfilled')).to.equal(true);
+      }
+    });
+
+  it('rejects output reservations that exceed the root token budget without consuming a request', async () => {
+    const budget = { maxRequests: 64, maxReservedOutputTokens: 10, outputTokens: 11, now };
+
+    await expectCode(repository.reserveModelRequest('owner', 'root', budget), 'budget_exhausted');
+    expect(await db('subagent_roots').first()).to.include({ modelRequestCount: 0, maxReservedOutputTokens: 10 });
+    await repository.reserveModelRequest('owner', 'root', { ...budget, outputTokens: 6 });
+    const attempts = await Promise.allSettled([
+      repository.reserveModelRequest('owner', 'root', { ...budget, outputTokens: 4 }),
+      repository.reserveModelRequest('owner', 'root', { ...budget, outputTokens: 4 }),
+    ]);
+
+    expect(attempts.filter(result => result.status === 'fulfilled')).to.have.length(1);
+    expect(await db('subagent_roots').first()).to.include({ modelRequestCount: 2, reservedOutputTokens: 10 });
+  });
+
+  it('finds outstanding assignments whose terminal parent callback was missed, including missing parents', async () => {
+    await repository.create(child(), input());
+    expect(await repository.listAdmissionsForClosedParents(10)).to.deep.equal([]);
+    await db('runs').where({ id: 'root' }).update({ status: 'completed' });
+    expect((await repository.listAdmissionsForClosedParents(10)).map(worker => worker.runId)).to.deep.equal(['run-1']);
+    await db('runs').where({ id: 'root' }).del();
+    expect((await repository.listAdmissionsForClosedParents(10)).map(worker => worker.runId)).to.deep.equal(['run-1']);
+    await repository.close('owner', 'child', later);
+    expect(await repository.listAdmissionsForClosedParents(10)).to.deep.equal([]);
+  });
+
+  it('retains origin identity across completed parents while charging each assignment to its current root and preserving FIFO', async () => {
+    await db('runs').whereIn('id', ['root', 'another-root']).update({ conversationId: 'owned-conversation' });
+    await repository.create({ ...child(), parentConversationId: 'owned-conversation' }, input());
+    const first = (await repository.claimDispatch('child', 'first', now, 10000))!;
+
+    await repository.markRunning(first, now);
+    await db('runs').where({ id: 'run-1' }).update({ status: 'completed' });
+    await repository.settleRun('owner', 'run-1', later);
+    await repository.markObservedRunIds('owner', 'root', ['run-1']);
+    expect(await repository.beginParentFinalization('owner', 'root', later)).to.deep.equal([]);
+    await db('runs').where({ id: 'root' }).update({ status: 'completed' });
+
+    const configuration = { model: 'new-authorized-model', tools: [{ name: 'read' }], instructions: 'Current authorization' };
+    const followUp = {
+      ...input('child', 'run-2'),
+      parentRunId: 'another-root',
+      rootRunId: 'another-root',
+      configuration,
+      limits: { maxTotal: 1, maxConcurrent: 1, maxDepth: 1, maxAdmissions: 2 }
+    };
+    const accepted = await new KnexSubagentRepository(db).admit(followUp);
+
+    expect(accepted.subagent).to.include({
+      parentRunId: 'root',
+      rootRunId: 'root',
+      parentConversationId: 'owned-conversation',
+      lifecycle: 'open'
+    });
+    expect(accepted.admission).to.include({ parentRunId: 'another-root', rootRunId: 'another-root', sequence: 2 });
+    expect(accepted.admission.configuration).to.deep.equal(configuration);
+    expect(await db('runs').where({ id: 'run-2' }).first()).to.include({ parentRunId: 'another-root', rootRunId: 'another-root' });
+    expect((await repository.list({ userId: 'owner', parentConversationId: 'owned-conversation', limit: 50 })).items.map(item => item.id)).to.deep.equal(['child']);
+
+    for (const parentRunId of ['root', 'another-root'])
+      expect((await repository.list({ userId: 'owner', parentRunId, limit: 50 })).items.map(item => item.id)).to.deep.equal(['child']);
+
+    expect((await repository.listAdmissions('owner', 'child', 'another-root')).map(item => item.runId)).to.deep.equal(['run-2']);
+    const second = (await repository.claimNextDispatch('second', later, 10000, { maxConcurrent: 1, maxConcurrentPerUser: 1, userLimits: {} }))!;
+
+    expect(second.admission.runId).to.equal('run-2');
+    await repository.admit({ ...followUp, ...input('child', 'run-3') });
+    expect(await repository.claimDispatch('child', 'blocked', later, 10000)).to.be.undefined;
+    expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ activeCount: 0, admissionCount: 1 });
+    expect(await db('subagent_roots').where({ rootRunId: 'another-root' }).first()).to.include({ activeCount: 1, admissionCount: 2, totalCount: 1 });
+    await repository.settleRun('owner', 'run-2', later);
+    await repository.settleRun('owner', 'run-2', later);
+    expect(await db('subagent_roots').where({ rootRunId: 'another-root' }).first()).to.include({ activeCount: 0 });
+    expect((await repository.claimDispatch('child', 'third', later, 10000))?.admission.runId).to.equal('run-3');
+    await expectCode(repository.admit({ ...followUp, ...input('child', 'run-4') }), 'budget_exhausted');
+    expect((await repository.admit(followUp)).replayed).to.equal(true);
+    expect(await repository.getObservedRunIds('owner', 'another-root')).to.deep.equal([]);
+    expect(await repository.beginParentFinalization('owner', 'another-root', later)).to.have.members(['run-2', 'run-3']);
+  });
+
+  it('rejects retained assignments across conversations, users, closed workers and terminal current parents', async () => {
+    await db('runs').where({ id: 'root' }).update({ conversationId: 'original' });
+    await db('runs').where({ id: 'another-root' }).update({ conversationId: 'other-conversation' });
+    await repository.create({ ...child(), parentConversationId: 'original' }, input());
+    await expectCode(repository.admit({
+      ...input('child', 'different-conversation'),
+      parentRunId: 'another-root',
+      rootRunId: 'another-root'
+    }), 'not_found');
+    await expectCode(repository.admit({ ...input('child', 'different-user'), userId: 'other', parentRunId: 'root' }), 'parent_closed');
+    await db('runs').where({ id: 'another-root' }).update({ conversationId: 'original', status: 'completed' });
+    await expectCode(repository.admit({ ...input('child', 'completed-parent'), parentRunId: 'another-root', rootRunId: 'another-root' }), 'parent_closed');
+    await db('runs').where({ id: 'another-root' }).update({ status: 'running' });
+    await repository.close('owner', 'child', later);
+    await expectCode(repository.admit({ ...input('child', 'closed-worker'), parentRunId: 'another-root', rootRunId: 'another-root' }), 'closed');
+    expect((await repository.get('owner', 'child'))?.lifecycle).to.equal('closed');
+    expect(await db('subagent_roots').where({ rootRunId: 'another-root' }).first()).to.be.undefined;
+  });
+
+  it('backfills legacy worker conversation scope and immutable admission lineage during the additive upgrade', async () => {
+    await db('runs').where({ id: 'root' }).update({ conversationId: 'original' });
+    await repository.create(child(), input());
+    await retainedDown(db);
+    await retainedUp(db);
+    expect((await repository.get('owner', 'child'))?.parentConversationId).to.equal('original');
+    const admission = await repository.getAdmission('owner', 'run-1');
+
+    expect(admission).to.include({ parentRunId: 'root', rootRunId: 'root' });
+    expect(admission?.configuration).to.deep.equal(child().configuration);
+  });
+
+
+  it('cancels only an old parent outstanding assignments while a newer parent queues work on the same retained worker', async () => {
+    await db('runs').whereIn('id', ['root', 'another-root']).update({ conversationId: 'same-conversation' });
+    await repository.create({ ...child(), parentConversationId: 'same-conversation' }, input());
+    const first = (await repository.claimDispatch('child', 'old-lease', now, 10000))!;
+
+    await repository.markRunning(first, now);
+    await repository.admit(input('child', 'old-queued'));
+    await repository.admit({
+      ...input('child', 'new-parent-assignment'),
+      parentRunId: 'another-root',
+      rootRunId: 'another-root'
+    });
+    await db('runs').where({ id: 'root' }).update({ status: 'cancelled' });
+    const abandoned = await repository.listAdmissionsForClosedParents(100);
+
+    expect(abandoned.map(item => item.runId)).to.have.members(['run-1', 'old-queued']);
+
+    for (const item of abandoned) {
+      await db('runs').where({ id: item.runId }).update({ status: 'cancelled' });
+      await repository.settleRun('owner', item.runId, later);
+    }
+
+    const next = (await repository.claimNextDispatch('new-lease', later, 10000, { maxConcurrent: 2, maxConcurrentPerUser: 2, userLimits: {} }))!;
+
+    expect(next.admission.runId).to.equal('new-parent-assignment');
+    expect(next.admission.parentRunId).to.equal('another-root');
+    expect(next.subagent.lifecycle).to.equal('open');
+    expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ activeCount: 0 });
+    expect(await db('subagent_roots').where({ rootRunId: 'another-root' }).first()).to.include({ activeCount: 1 });
+  });
+
+  for (const closure of ['before_dispatch', 'during_preparation']) {
+    it(`retains the recovered active child FIFO and capacity until cancellation settles (${closure})`, async () => {
+      await db('runs').whereIn('id', ['root', 'another-root']).update({ conversationId: 'same-conversation' });
+      await repository.create({ ...child(), parentConversationId: 'same-conversation' }, input());
+      await repository.admit({ ...input('child', 'next-parent-run'), parentRunId: 'another-root', rootRunId: 'another-root' });
+      await repository.claimDispatch('child', 'interrupted-dispatch', now, 1);
+      // Processing began, but the dispatch host died before recording markRunning.
+      await db('runs').where({ id: 'run-1' }).update({ status: 'running' });
+
+      if (closure === 'before_dispatch') await db('runs').where({ id: 'root' }).update({ status: 'cancelled' });
+
+      const runs = sinon.createStubInstance(RunRepositoryImpl);
+
+      runs.getById.callsFake(async id => {
+        const row = await db('runs').where({ id }).first();
+
+        return row ? { ...row, createdAt: now, updatedAt: now } : null;
+      });
+      const admission = {
+        cancel: sinon.stub().callsFake(async runId => {
+          await db('runs').where({ id: runId }).update({ cancelRequestedAt: later, statusDetail: 'cancelling' });
+        }),
+        prepare: sinon.stub().callsFake(async () => {
+          await db('runs').where({ id: 'root' }).update({ status: 'cancelled' });
+
+          throw new SubagentStateError('parent_closed');
+        }),
+        dispatch: sinon.stub().resolves(),
+        reject: sinon.stub().resolves(),
+      };
+      const config = sinon.createStubInstance(ConfigService);
+
+      config.getOptionalString.returns('bullmq');
+      const policy = sinon.createStubInstance(SubagentPolicyResolver);
+
+      policy.resolveScheduling.returns({ maxConcurrent: 1, maxConcurrentPerUser: 1, userLimits: {} });
+      const dispatcher = new SubagentDispatchService(repository, runs, {} as RunExecutionSnapshotRepository,
+        admission, sinon.createStubInstance(WinstonLoggerService), config,
+        sinon.createStubInstance(SubagentAppService), policy);
+
+      await dispatcher.dispatchPending();
+
+      expect(await db('runs').where({ id: 'run-1' }).first()).to.include({ status: 'running', statusDetail: 'cancelling' });
+      expect((await repository.getAdmission('owner', 'run-1'))?.state).to.equal('dispatching');
+      expect((await repository.get('owner', 'child'))?.currentRunId).to.equal('run-1');
+      expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ activeCount: 1 });
+      expect(await repository.claimNextDispatch('blocked', later, 1000, policy.resolveScheduling())).to.be.undefined;
+      sinon.assert.notCalled(admission.dispatch);
+      sinon.assert.notCalled(admission.reject);
+
+      await db('runs').where({ id: 'run-1' }).update({ status: 'cancelled' });
+      await repository.reconcileTerminalAdmissions(later, 100);
+      expect(await db('subagent_roots').where({ rootRunId: 'root' }).first()).to.include({ activeCount: 0 });
+      expect((await repository.claimNextDispatch('next', later, 1000, policy.resolveScheduling()))?.admission.runId)
+        .to.equal('next-parent-run');
+    });
+  }
+
+});

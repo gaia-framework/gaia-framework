@@ -1,0 +1,215 @@
+const time = '2026-10-23T12:00:00.000Z';
+export const connectedDeviceExample = {
+  id: 'device-example',
+  label: 'Workstation',
+  deviceKind: null,
+  ownerGeneration: 0,
+  runtimeKind: 'local_agent',
+  transport: 'local_agent_websocket',
+  status: 'online',
+  trusted: true,
+  defaultPermissions: { read: true, write: false, shell: false, gui: false },
+  firstSeenAt: time,
+  createdAt: time,
+  updatedAt: time,
+};
+const enrollment = {
+  id: 'enrollment-example',
+  status: 'pending',
+  runtimeKind: 'local_agent',
+  requestedTransport: 'local_agent_websocket',
+  expiresAt: '2026-10-23T12:10:00.000Z',
+  createdAt: time,
+  updatedAt: time,
+};
+const credential = {
+  id: 'credential-example',
+  deviceId: 'device-example',
+  method: 'device_key',
+  keyPrefix: 'example',
+  scopes: ['local_agent.session:create'],
+  createdAt: time,
+};
+const rotation = {
+  credential,
+  deviceId: 'device-example',
+  keyPrefix: 'example',
+  deviceKey: 'example-device-key-not-valid',
+};
+const event = {
+  id: 'event-example',
+  deviceId: 'device-example',
+  sessionId: 'session-example',
+  eventType: 'sensor.motion',
+  connectionId: null, sourceEventId: null, streamKey: null, deliveryMode: null,
+  ingressTransport: 'local_agent_websocket',
+  severity: 'info',
+  occurredAt: time,
+  receivedAt: time,
+  payload: { detected: true },
+};
+const rule = {
+  id: 'rule-example',
+  name: 'Notify on motion',
+  enabled: true,
+  eventType: 'sensor.motion',
+  cooldownSeconds: 60,
+  failureBackoffSeconds: 60,
+  hourlyAttemptLimit: 20,
+  effects: [
+    {
+      id: 'effect-example',
+      type: 'notify',
+      enabled: true,
+      required: true,
+      delivery: 'notification_only',
+      message: 'Motion detected.',
+    },
+  ],
+  attemptCount: 0,
+  triggerCount: 0,
+  createdAt: time,
+  updatedAt: time,
+};
+export const connectedDeviceSuccessExamples: Record<string, unknown> = {
+  listConnectedDevices: { devices: [connectedDeviceExample] },
+  listDeviceEnrollments: { enrollments: [enrollment] },
+  createDeviceEnrollment: { enrollment, userCode: 'EXAMPLE-CODE' },
+  revokeDeviceEnrollment: { enrollment: { ...enrollment, status: 'revoked', revokedAt: time } },
+  redeemDeviceEnrollment: { ...rotation, device: connectedDeviceExample },
+  rotateDeviceCredentialWithKey: rotation,
+  rotateOwnedDeviceCredential: rotation,
+  uploadDeviceMedia: {
+    mediaId: 'media-device-example',
+    mimeType: 'image/png',
+    fileSize: 2048,
+    media: {
+      id: 'media-device-example',
+      type: 'image',
+      mimeType: 'image/png',
+      fileName: 'camera.png',
+      signedUrl: 'https://gaia.example.test/api/v1/media/content/device-image-capability',
+      signedUrlExpiresAt: '2026-10-23T13:00:00.000Z',
+      fileSize: 2048,
+      origin: 'connected_device',
+      status: 'ready',
+      createdAt: time,
+      updatedAt: time,
+    },
+  },
+  createEmbeddedDeviceSession: {
+    sessionId: 'session-example',
+    serverTime: time,
+    pollIntervalMs: 1000,
+    maxCommandsPerCheckIn: 10,
+    maxPayloadBytes: 65536,
+  },
+  checkInEmbeddedDevice: {
+    serverTime: time,
+    pollIntervalMs: 1000,
+    commands: [{ id: 'command-example', action: 'sensor.read', expiresAt: '2026-10-23T12:01:00.000Z' }],
+    eventAcknowledgments: [{ sourceEventId: '8e87dcbc-c9d7-4d82-9d82-a58360108ab3', status: 'accepted' }],
+  },
+  listDeviceRuntimes: {
+    runtimes: [
+      {
+        name: 'linux',
+        displayName: 'Linux',
+        runtimeKind: 'local_agent',
+        transport: 'local_agent_websocket',
+        supportedTransports: ['local_agent_websocket'],
+      },
+    ],
+  },
+  listDeviceEventRules: { rules: [rule] },
+  createDeviceEventRule: { rule },
+  updateDeviceEventRule: { rule },
+  listFleetDeviceEvents: { events: [event] },
+  listDeviceEvents: { events: [event] },
+  listFleetDeviceCommands: {
+    commands: [
+      {
+        id: 'command-example',
+        kind: 'device_command',
+        deviceId: 'device-example',
+        action: 'sensor.read',
+        status: 'succeeded',
+        createdAt: time,
+      },
+    ],
+  },
+  listDeviceCommands: {
+    commands: [
+      {
+        id: 'command-example',
+        kind: 'device_command',
+        deviceId: 'device-example',
+        action: 'sensor.read',
+        status: 'succeeded',
+        createdAt: time,
+      },
+    ],
+  },
+  getConnectedDevice: connectedDeviceExample,
+  updateConnectedDevice: connectedDeviceExample,
+  disconnectConnectedDevice: { ...connectedDeviceExample, status: 'offline' },
+  revokeConnectedDevice: { ...connectedDeviceExample, status: 'revoked', revokedAt: time },
+  listDeviceConnections: {
+    connections: [
+      {
+        id: 'connection-example',
+        deviceId: 'device-example',
+        sessionId: 'session-example',
+        runtimeKind: 'local_agent',
+        transport: 'local_agent_websocket',
+        status: 'connected',
+        allowedRoots: ['/workspace'],
+        permissions: connectedDeviceExample.defaultPermissions,
+        createdAt: time,
+        updatedAt: time,
+      },
+    ],
+  },
+  listDeviceAudit: {
+    audit: [
+      {
+        id: 'audit-example',
+        connectionId: null, sessionId: null, targetSummary: null, error: null,
+        deviceId: 'device-example',
+        runtimeKind: 'local_agent',
+        action: 'read_file',
+        permissionCategory: 'read',
+        status: 'success',
+        requestedAt: time,
+        completedAt: time,
+      },
+    ],
+  },
+};
+export const connectedDeviceRequestExamples: Record<string, unknown> = {
+  rotateDeviceCredentialWithKey: {},
+  activateDeviceMqttCredential: { sessionId: '8e87dcbc-c9d7-4d82-9d82-a58360108ab3' },
+  uploadDeviceMedia: {
+    file: '(PNG image file)',
+    source: 'camera',
+    eventType: 'sensor.motion',
+    metadata: '{"camera":"front"}',
+  },
+  createEmbeddedDeviceSession: {
+    firmwareVersion: '1.0.0',
+    bootId: 'boot-example',
+    device: { deviceName: 'Motion sensor' },
+    supportedActions: ['sensor.read'],
+  },
+  checkInEmbeddedDevice: {
+    sessionId: 'session-example',
+    results: [{ commandId: 'command-example', success: true, payload: { temperatureCelsius: 21 } }],
+  },
+  createDeviceEventRule: {
+    name: 'Notify on motion',
+    eventType: 'sensor.motion',
+    effects: [{ type: 'notify', message: 'Motion detected.' }],
+  },
+  updateDeviceEventRule: { enabled: false },
+  updateConnectedDevice: { label: 'Workstation', defaultPermissions: { read: true, write: false } },
+};

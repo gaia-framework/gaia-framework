@@ -1,0 +1,650 @@
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConversationContext } from './ConversationContext';
+import { ConversationProvider } from './ConversationProvider';
+
+const getConversations = vi.fn();
+const markConversationRead = vi.fn();
+const getConversationById = vi.fn();
+const createConversation = vi.fn();
+const deleteConversation = vi.fn();
+const subscribeMock = vi.fn();
+const setHydrationCursorMock = vi.fn();
+
+let userEventHandler: ((event: any) => void | Promise<void>) | null = null;
+
+const conversationServiceMock = {
+  getConversations,
+  getConversationById,
+  markConversationRead,
+  createConversation,
+  deleteConversation,
+};
+
+vi.mock('../hooks/useServices', () => ({
+  useServices: () => ({
+    conversationService: conversationServiceMock,
+  }),
+}));
+
+vi.mock('../hooks', () => ({
+  useAuth: () => ({
+    accessToken: 'token',
+    useCookies: false,
+  }),
+  useUserEvents: () => ({
+    subscribe: (handler: (event: any) => void | Promise<void>) => {
+      userEventHandler = handler;
+      subscribeMock(handler);
+
+      return () => {
+        userEventHandler = null;
+      };
+    },
+    setHydrationCursor: setHydrationCursorMock,
+  }),
+}));
+
+const Probe = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const context = React.useContext(ConversationContext);
+
+  if (!context) {
+    throw new Error('ConversationContext unavailable');
+  }
+
+  const conversation = context.conversations.find((item) => item.id === 'conversation-1');
+
+  return (
+    <>
+      <button
+        onClick={() => context.markConversationActivity('conversation-1', 'assistant_message', new Date('2026-04-13T03:52:19.000Z'), 2)}
+      >
+        complete-background-message
+      </button>
+      <button onClick={() => void context.addConversation('Created locally', 'openai/gpt-5.5')}>
+        add-conversation
+      </button>
+      <button onClick={() => void context.addConversation('Created locally', 'openai/gpt-5.5', undefined, undefined, { activate: false })}>
+        add-without-activation
+      </button>
+      <div data-testid="active-conversation">{context.activeConversationId ?? ''}</div>
+      <div data-testid="loaded-conversation">{context.currentConversation?.id ?? ''}</div>
+      <div data-testid="path">{location.pathname}</div>
+      <div data-testid="location-key">{location.key}</div>
+      <button onClick={context.startNewChat}>new-chat</button>
+      <button onClick={() => navigate(-1)}>back</button>
+      <button onClick={() => void context.markConversationRead('conversation-1', 1)}>
+        mark-read-with-stale-sequence
+      </button>
+      <div data-testid="conversation-count">{context.conversations.length}</div>
+      <div data-testid="has-unread">{conversation?.hasUnread ? 'true' : 'false'}</div>
+      <div data-testid="latest-sequence">{conversation?.latestMessageSequence ?? 'missing'}</div>
+      <div data-testid="last-read-sequence">{conversation?.lastReadMessageSequence ?? 'missing'}</div>
+    </>
+  );
+};
+
+describe('ConversationProvider', () => {
+  it.each([null, undefined])('applies delegation=%s to the selected conversation and saved summary', async delegation => {
+    const snapshots: Array<React.ContextType<typeof ConversationContext>> = [];
+    const SettingsProbe = () => {
+      const context = React.useContext(ConversationContext)!;
+
+      snapshots.push(context);
+
+      return <button onClick={() => context.updateConversation('conversation-1', 'Chat', 'test/model', undefined, delegation)}>Save setting</button>;
+    };
+    const conversation = { id: 'conversation-1', title: 'Chat', model: 'test/model', assistantId: 'assistant', delegation: { enabled: false } };
+
+    getConversationById.mockResolvedValue(conversation);
+    getConversations.mockResolvedValue({ conversations: [conversation] });
+    render(<MemoryRouter initialEntries={['/conversations/conversation-1']}><ConversationProvider><SettingsProbe /></ConversationProvider></MemoryRouter>);
+    await waitFor(() => expect(snapshots.at(-1)?.currentConversation?.delegation).toEqual({ enabled: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save setting' }));
+    const current = snapshots.at(-1)!;
+
+    if (delegation === null) {
+      expect(current.currentConversation).not.toHaveProperty('delegation');
+      expect(current.conversations[0]).not.toHaveProperty('delegation');
+    } else {
+      expect(current.currentConversation?.delegation).toEqual({ enabled: false });
+      expect(current.conversations[0].delegation).toEqual({ enabled: false });
+    }
+  });
+
+  it('applies a delayed settings save without replacing the newly selected conversation', async () => {
+    let completeSave = () => {};
+    const SettingsProbe = () => {
+      const context = React.useContext(ConversationContext)!;
+      const navigate = useNavigate();
+
+      return <>
+        <button onClick={() => {
+          const update = context.updateConversation;
+          completeSave = () => update('conversation-1', 'Updated title', 'test/model', 'Saved instructions', { enabled: true });
+        }}>Begin save</button>
+        <button onClick={() => navigate('/conversations/conversation-2')}>Select another chat</button>
+        <p data-testid="selected">{context.currentConversation?.id}</p>
+        <p data-testid="saved-title">{context.conversations.find(item => item.id === 'conversation-1')?.title}</p>
+      </>;
+    };
+
+    getConversationById.mockImplementation(async (id: string) => ({ id, title: id, model: 'test/model' }));
+    render(<MemoryRouter initialEntries={['/conversations/conversation-1']}>
+      <ConversationProvider><SettingsProbe /></ConversationProvider>
+    </MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('selected')).toHaveTextContent('conversation-1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Begin save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select another chat' }));
+    await waitFor(() => expect(screen.getByTestId('selected')).toHaveTextContent('conversation-2'));
+
+    act(() => completeSave());
+
+    expect(screen.getByTestId('selected')).toHaveTextContent('conversation-2');
+    expect(screen.getByTestId('saved-title')).toHaveTextContent('Updated title');
+  });
+
+  it('applies a delayed inheritance reset only to its saved conversation', async () => {
+    let completeSave = () => {};
+    const snapshots: Array<React.ContextType<typeof ConversationContext>> = [];
+    const SettingsProbe = () => {
+      const context = React.useContext(ConversationContext)!;
+
+      snapshots.push(context);
+      const navigate = useNavigate();
+
+      return <>
+        <button onClick={() => { completeSave = () => context.updateConversation('conversation-1', 'Chat', 'test/model', undefined, null); }}>Begin reset</button>
+        <button onClick={() => navigate('/conversations/conversation-2')}>Select another chat</button>
+      </>;
+    };
+    const conversations = ['conversation-1', 'conversation-2'].map(id => ({ id, title: id, model: 'test/model', delegation: { enabled: true } }));
+
+    getConversationById.mockImplementation(async (id: string) => conversations.find(item => item.id === id));
+    getConversations.mockResolvedValue({ conversations });
+    render(<MemoryRouter initialEntries={['/conversations/conversation-1']}><ConversationProvider><SettingsProbe /></ConversationProvider></MemoryRouter>);
+    await waitFor(() => expect(snapshots.at(-1)?.currentConversation?.id).toBe('conversation-1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Begin reset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select another chat' }));
+    await waitFor(() => expect(snapshots.at(-1)?.currentConversation?.id).toBe('conversation-2'));
+    act(() => completeSave());
+
+    expect(snapshots.at(-1)?.currentConversation).toMatchObject({ id: 'conversation-2', delegation: { enabled: true } });
+    expect(snapshots.at(-1)?.conversations.find(item => item.id === 'conversation-1')).not.toHaveProperty('delegation');
+    expect(snapshots.at(-1)?.conversations.find(item => item.id === 'conversation-2')?.delegation).toEqual({ enabled: true });
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    markConversationRead.mockResolvedValue({ lastReadMessageSequence: 1 });
+    getConversationById.mockResolvedValue(undefined);
+    createConversation.mockResolvedValue({
+      id: 'conversation-2',
+      title: 'Created locally',
+      createdAt: '2026-04-13T03:53:00.000Z',
+      lastActivityAt: '2026-04-13T03:53:00.000Z',
+      lastActivityType: 'user_message',
+      lastReadMessageSequence: 0,
+      latestMessageSequence: 0,
+      hasUnread: false,
+      model: 'openai/gpt-5.5',
+      userId: 'user-1',
+    });
+    userEventHandler = null;
+    getConversations.mockResolvedValue({
+      conversations: [
+        {
+          id: 'conversation-1',
+          title: 'Test conversation',
+          createdAt: '2026-04-13T03:50:00.000Z',
+          lastActivityAt: '2026-04-13T03:51:00.000Z',
+          lastActivityType: 'user_message',
+          lastReadMessageSequence: 1,
+          latestMessageSequence: 1,
+          hasUnread: false,
+          model: 'openai/gpt-5.5',
+          userId: 'user-1',
+        },
+      ],
+      continuation: {
+        userEvents: {
+          cursor: 0,
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([true, false])('creates a conversation with activate=%s', async (activate) => {
+    render(<MemoryRouter><ConversationProvider><Probe /></ConversationProvider></MemoryRouter>);
+
+    await waitFor(() => expect(screen.getByTestId('conversation-count').textContent).toBe('1'));
+
+    fireEvent.click(screen.getByText(activate ? 'add-conversation' : 'add-without-activation'));
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-count').textContent).toBe('2');
+      expect(screen.getByTestId('active-conversation').textContent).toBe(activate ? 'conversation-2' : '');
+      expect(screen.getByTestId('path').textContent).toBe(activate ? '/conversations/conversation-2' : '/');
+    });
+  });
+
+  it('publishes repeated New Chat navigation without adding duplicate root history entries', () => {
+    render(<MemoryRouter initialEntries={['/conversations/previous', '/']} initialIndex={1}>
+      <ConversationProvider><Probe /></ConversationProvider>
+    </MemoryRouter>);
+    const originalKey = screen.getByTestId('location-key').textContent;
+
+    fireEvent.click(screen.getByText('new-chat'));
+
+    expect(screen.getByTestId('location-key').textContent).not.toBe(originalKey);
+    fireEvent.click(screen.getByText('new-chat'));
+    fireEvent.click(screen.getByText('back'));
+
+    expect(screen.getByTestId('path')).toHaveTextContent('/conversations/previous');
+  });
+
+  const buildProjection = (overrides: Record<string, unknown> = {}) => ({
+    id: 'conversation-1',
+    title: 'Test conversation',
+    createdAt: '2026-04-13T03:50:00.000Z',
+    lastActivityAt: '2026-04-13T03:51:00.000Z',
+    lastActivityType: 'user_message',
+    summaryVersion: 1,
+    lastReadMessageSequence: 1,
+    latestMessageSequence: 1,
+    hasUnread: false,
+    model: 'openai/gpt-5.5',
+    userId: 'user-1',
+    ...overrides,
+  });
+
+  it('marks a background conversation unread when a later assistant message completes locally', async () => {
+    render(
+      <MemoryRouter>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('latest-sequence').textContent).toBe('1');
+    });
+
+    fireEvent.click(screen.getByText('complete-background-message'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('has-unread').textContent).toBe('true');
+      expect(screen.getByTestId('latest-sequence').textContent).toBe('2');
+    });
+  });
+
+  it('applies projection updates from user events without refreshing conversations', async () => {
+    render(
+      <MemoryRouter>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(subscribeMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('latest-sequence').textContent).toBe('1');
+    });
+
+    await act(async () => {
+      await userEventHandler?.({
+        id: 'event-1',
+        userId: 'user-1',
+        sequence: 1,
+        type: 'conversation.metadata.updated',
+        payload: {
+          conversationId: 'conversation-1',
+          reason: 'activity',
+          summary: buildProjection({
+            lastActivityAt: '2026-04-13T03:52:19.000Z',
+            lastActivityType: 'assistant_message',
+            summaryVersion: 11,
+            latestMessageSequence: 2,
+            hasUnread: true,
+          }),
+        },
+        createdAt: '2026-04-14T12:00:00.000Z',
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('latest-sequence').textContent).toBe('2');
+      expect(screen.getByTestId('has-unread').textContent).toBe('true');
+    });
+
+    expect(getConversations).toHaveBeenCalledTimes(1);
+  });
+
+  it('upserts a self-originated created conversation event without refetching or duplicating', async () => {
+    render(
+      <MemoryRouter>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-count').textContent).toBe('1');
+    });
+
+    fireEvent.click(screen.getByText('add-conversation'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-count').textContent).toBe('2');
+    });
+
+    const refreshCallsBeforeEvent = getConversations.mock.calls.length;
+
+    await act(async () => {
+      await userEventHandler?.({
+        id: 'event-created-local',
+        userId: 'user-1',
+        sequence: 2,
+        type: 'conversation.metadata.updated',
+        payload: {
+          conversationId: 'conversation-2',
+          reason: 'created',
+          summary: {
+            id: 'conversation-2',
+            title: 'Created locally',
+            createdAt: '2026-04-13T03:53:00.000Z',
+            lastActivityAt: '2026-04-13T03:53:00.000Z',
+            lastActivityType: 'user_message',
+            summaryVersion: 12,
+            lastReadMessageSequence: 0,
+            latestMessageSequence: 0,
+            hasUnread: false,
+            model: 'openai/gpt-5.5',
+            userId: 'user-1',
+          },
+          origin: {
+            originatorUserId: 'user-1',
+            clientMutationId: 'mutation-local',
+          },
+        },
+        createdAt: '2026-04-14T12:01:00.000Z',
+      });
+    });
+
+    expect(getConversations).toHaveBeenCalledTimes(refreshCallsBeforeEvent);
+    expect(screen.getByTestId('conversation-count').textContent).toBe('2');
+  });
+
+  it('upserts an externally created conversation event without refetching', async () => {
+    render(
+      <MemoryRouter>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-count').textContent).toBe('1');
+    });
+
+    await act(async () => {
+      await userEventHandler?.({
+        id: 'event-created-external',
+        userId: 'user-1',
+        sequence: 3,
+        type: 'conversation.metadata.updated',
+        payload: {
+          conversationId: 'conversation-external',
+          reason: 'created',
+          summary: {
+            id: 'conversation-external',
+            title: 'Scheduled task conversation',
+            createdAt: '2026-04-13T03:55:00.000Z',
+            lastActivityAt: '2026-04-13T03:55:00.000Z',
+            lastActivityType: 'scheduled_task_message',
+            summaryVersion: 13,
+            lastReadMessageSequence: 0,
+            latestMessageSequence: 1,
+            hasUnread: true,
+            model: 'openai/gpt-5.5',
+            userId: 'user-1',
+          },
+        },
+        createdAt: '2026-04-14T12:02:00.000Z',
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-count').textContent).toBe('2');
+    });
+
+    expect(getConversations).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears unread state when marking a conversation read with a stale sequence', async () => {
+    markConversationRead.mockResolvedValue({ lastReadMessageSequence: 2 });
+
+    render(
+      <MemoryRouter>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('latest-sequence').textContent).toBe('1');
+    });
+
+    fireEvent.click(screen.getByText('complete-background-message'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('has-unread').textContent).toBe('true');
+      expect(screen.getByTestId('latest-sequence').textContent).toBe('2');
+    });
+
+    fireEvent.click(screen.getByText('mark-read-with-stale-sequence'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('has-unread').textContent).toBe('false');
+      expect(screen.getByTestId('last-read-sequence').textContent).toBe('2');
+    });
+  });
+
+  it('applies active-conversation read_state projections without refreshing', async () => {
+    markConversationRead.mockResolvedValue({ lastReadMessageSequence: 2 });
+
+    render(
+      <MemoryRouter initialEntries={['/conversations/conversation-1']}>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </MemoryRouter>,
+    );
+
+    // List hydration can finish before route activation. Send subsequent activity only
+    // after the active conversation has loaded and its initial read handling has run.
+    await waitFor(() => {
+      expect(screen.getByTestId('loaded-conversation').textContent).toBe('conversation-1');
+      expect(screen.getByTestId('last-read-sequence').textContent).toBe('1');
+    });
+
+    expect(markConversationRead).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('complete-background-message'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('latest-sequence').textContent).toBe('2');
+      expect(screen.getByTestId('has-unread').textContent).toBe('true');
+    });
+
+    expect(markConversationRead).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('mark-read-with-stale-sequence'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('last-read-sequence').textContent).toBe('2');
+      expect(screen.getByTestId('has-unread').textContent).toBe('false');
+    });
+
+    const refreshCallsBeforeEvent = getConversations.mock.calls.length;
+
+    await act(async () => {
+      await userEventHandler?.({
+        id: 'event-read-echo',
+        userId: 'user-1',
+        sequence: 4,
+        type: 'conversation.metadata.updated',
+        payload: {
+          conversationId: 'conversation-1',
+          reason: 'read_state',
+          summary: buildProjection({
+            summaryVersion: 14,
+            lastActivityAt: '2026-04-14T12:03:00.000Z',
+            lastActivityType: 'assistant_message',
+            lastReadMessageSequence: 2,
+            latestMessageSequence: 2,
+            hasUnread: false,
+          }),
+        },
+        createdAt: '2026-04-14T12:03:00.000Z',
+      });
+    });
+
+    expect(getConversations).toHaveBeenCalledTimes(refreshCallsBeforeEvent);
+  });
+
+  it('marks an unread conversation read once when its route becomes active', async () => {
+    markConversationRead.mockResolvedValue({ lastReadMessageSequence: 2 });
+    getConversations.mockResolvedValue({
+      conversations: [buildProjection({
+        lastReadMessageSequence: 1,
+        latestMessageSequence: 2,
+        hasUnread: true,
+      })],
+      continuation: { userEvents: { cursor: 0 } },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/conversations/conversation-1']}>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(markConversationRead).toHaveBeenCalledWith('conversation-1', 2);
+      expect(screen.getByTestId('has-unread').textContent).toBe('false');
+    });
+
+    expect(markConversationRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to refreshing conversations when a metadata event arrives without a summary projection', async () => {
+    render(
+      <MemoryRouter initialEntries={['/conversations/conversation-1']}>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('latest-sequence').textContent).toBe('1');
+    });
+
+    getConversations.mockResolvedValue({
+      conversations: [
+        {
+          id: 'conversation-1',
+          title: 'Test conversation',
+          createdAt: '2026-04-13T03:50:00.000Z',
+          lastActivityAt: '2026-04-13T03:52:00.000Z',
+          lastActivityType: 'user_message',
+          lastReadMessageSequence: 2,
+          latestMessageSequence: 2,
+          hasUnread: false,
+          model: 'openai/gpt-5.5',
+          userId: 'user-1',
+        },
+      ],
+      continuation: {
+        userEvents: {
+          cursor: 0,
+        },
+      },
+    });
+
+    const refreshCallsBeforeEvent = getConversations.mock.calls.length;
+    const setTimeoutSpy = vi
+      .spyOn(window, 'setTimeout')
+      .mockImplementation(((callback: TimerHandler) => {
+        if (typeof callback === 'function') {
+          callback();
+        }
+
+        return 1 as unknown as number;
+      }) as typeof window.setTimeout);
+
+    try {
+      await act(async () => {
+        await userEventHandler?.({
+          id: 'event-legacy-read-state',
+          userId: 'user-1',
+          sequence: 5,
+          type: 'conversation.metadata.updated',
+          payload: {
+            conversationId: 'conversation-1',
+            reason: 'activity',
+          },
+          createdAt: '2026-04-14T12:04:00.000Z',
+        });
+      });
+
+      expect(getConversations).toHaveBeenCalledTimes(refreshCallsBeforeEvent + 1);
+      expect(screen.getByTestId('latest-sequence').textContent).toBe('2');
+      expect(screen.getByTestId('last-read-sequence').textContent).toBe('2');
+      expect(screen.getByTestId('has-unread').textContent).toBe('false');
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
+  it('does not auto-advance read state when activity arrives for the active conversation', async () => {
+    render(
+      <MemoryRouter initialEntries={['/conversations/conversation-1']}>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('loaded-conversation').textContent).toBe('conversation-1');
+      expect(screen.getByTestId('last-read-sequence').textContent).toBe('1');
+    });
+
+    expect(markConversationRead).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('complete-background-message'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('latest-sequence').textContent).toBe('2');
+      expect(screen.getByTestId('last-read-sequence').textContent).toBe('1');
+      expect(screen.getByTestId('has-unread').textContent).toBe('true');
+    });
+
+    expect(markConversationRead).not.toHaveBeenCalled();
+  });
+});

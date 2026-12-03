@@ -1,0 +1,758 @@
+.App.light {
+  --run-failure-background: #fff1f2;
+  --run-failure-border: #c41c33;
+  --run-failure-icon: #c41c33;
+  --run-failure-title: #7f1d1d;
+  --run-failure-text: #5f1b24;
+  --run-failure-action: #8f1729;
+  --run-failure-action-hover: #ffe4e6;
+  --run-failure-focus: #2563eb;
+}
+
+.App.dark {
+  --run-failure-background: #351b20;
+  --run-failure-border: #ff5d73;
+  --run-failure-icon: #ff5d73;
+  --run-failure-title: #ffe4e6;
+  --run-failure-text: #fecdd3;
+  --run-failure-action: #fecdd3;
+  --run-failure-action-hover: #4a2029;
+  --run-failure-focus: #93c5fd;
+}
+
+.message-container {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-bottom: 10px;
+}
+
+.message-activity-placeholder {
+  padding-inline: 1rem;
+}
+
+.message-task-activity .subagent-launcher {
+  margin-block: .35rem;
+}
+
+.run-failure-notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  width: min(100%, 780px);
+  box-sizing: border-box;
+  margin: 0.1rem 0 0.65rem;
+  padding: 0.65rem 0.75rem;
+  border-left: 3px solid var(--run-failure-border, #c41c33);
+  background: var(--run-failure-background, #fff1f2);
+  color: var(--run-failure-text, #5f1b24);
+}
+
+.run-failure-notice__icon {
+  color: var(--run-failure-icon, #c41c33);
+}
+
+.run-failure-notice__content {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.15rem;
+  line-height: 1.35;
+}
+
+.run-failure-notice__content span {
+  overflow-wrap: anywhere;
+  color: var(--run-failure-text, #5f1b24);
+}
+
+.run-failure-notice__content strong {
+  color: var(--run-failure-title, #7f1d1d);
+}
+
+.run-failure-notice__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--run-failure-action, #8f1729);
+  background: transparent;
+  color: var(--run-failure-action, #8f1729);
+  padding: 0.35rem 0.55rem;
+  cursor: pointer;
+}
+
+.run-failure-notice__retry:hover {
+  background: var(--run-failure-action-hover, #ffe4e6);
+}
+
+.run-failure-notice__retry:focus-visible {
+  outline: 2px solid var(--run-failure-focus, #2563eb);
+  outline-offset: 2px;
+}
+
+.run-failure-notice__retry svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+@media (max-width: 600px) {
+  .run-failure-notice {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .run-failure-notice__retry {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+.message-container.user .image-gallery {
+  align-self: flex-end;
+}
+.message-container.assistant .image-gallery {
+  align-self: flex-start;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.message-container.assistant > .image-gallery {
+  padding-inline: 1rem;
+}
+
+.image-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 5px; /* Reduce the space between the image and the message */
+}
+
+.image-wrapper {
+  position: relative;
+  width: 100px;
+  height: 100px;
+}
+
+.voice-task-result-container {
+  --voice-task-text: #374151;
+  --voice-task-border: #7186a3;
+  --voice-task-hover: #edf2f8;
+  --voice-task-focus: #2563eb;
+  color: var(--voice-task-text);
+  border-inline-start: 2px solid var(--voice-task-border);
+  padding-inline-start: .5rem;
+  margin-block: .75rem;
+}
+
+.App.dark .voice-task-result-container {
+  --voice-task-text: #cbd5e1;
+  --voice-task-border: #7897c1;
+  --voice-task-hover: #2b3038;
+  --voice-task-focus: #93c5fd;
+  color-scheme: dark;
+}
+
+.voice-task-result-container:has(.voice-result-details) {
+  padding-inline-start: .375rem;
+  margin-block: .25rem;
+}
+
+.voice-task-result:has(> .voice-result-details) {
+  padding: 0;
+  margin-bottom: 0;
+}
+
+.voice-result-details { width: 100%; min-width: 0; font-size: .9rem; }
+.voice-result-details > summary {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 1.5rem;
+  color: var(--voice-task-text);
+  padding: .125rem .25rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.voice-result-details > summary::marker { color: currentColor; }
+.voice-result-details > summary:hover { background: var(--voice-task-hover); }
+.voice-result-details > summary:focus-visible {
+  outline: 2px solid var(--voice-task-focus);
+  outline-offset: 2px;
+}
+.voice-result-details[open] > summary { margin-bottom: .25rem; }
+@media (pointer: coarse) {
+  .voice-result-details > summary {
+    padding-block: .625rem;
+    min-height: 2.75rem;
+  }
+}
+.message-container.voice-caption-container.assistant { margin-bottom: 2px; }
+
+.image-selection {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.gallery-image-button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.gallery-image-button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.gallery-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 10px;
+  cursor: pointer; /* Change cursor to hand on hover */
+  display: block; /* Ensures image is displayed */
+}
+
+.message.assistant .image-gallery .gallery-image {
+  width: 100%;
+  height: 100%;
+}
+
+.image-only-message-container .image-wrapper {
+  width: min(240px, 60vw);
+  height: auto;
+}
+
+.image-only-message-container .gallery-image {
+  height: auto;
+  max-height: 240px;
+  object-fit: contain;
+}
+
+.spinner-container {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(255, 255, 255, 0.7); /* Optional: add a semi-transparent background to highlight the spinner */
+  border-radius: 5px;
+}
+
+.approval-message {
+  width: 100%;
+  max-width: min(94%, 820px);
+  box-sizing: border-box;
+  border-radius: 8px;
+}
+
+.approval-message-container {
+  margin-top: -0.25rem;
+  margin-bottom: 0.35rem;
+  padding-left: 1rem;
+}
+
+.approval-message-container .approval-message {
+  align-self: flex-start;
+  width: calc(100% - 1rem);
+}
+
+.typing-message-container {
+  margin-bottom: 0.35rem;
+}
+
+.tool-activity-message-container {
+  margin-bottom: 0;
+}
+
+.tool-activity-message-container .message.assistant {
+  padding-bottom: 0;
+}
+
+.tool-activity-message-container + .approval-message-container,
+.tool-activity-message-container + .typing-message-container {
+  margin-top: -0.45rem;
+}
+
+.approval-message__label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-bottom: 0.35rem;
+  opacity: 0.78;
+}
+
+.approval-message__summary {
+  font-size: 0.95rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.approval-message__section-label {
+  margin-top: 0.75rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  opacity: 0.72;
+}
+
+.approval-message__meta {
+  font-family: Consolas, Monaco, monospace;
+  font-size: 0.78rem;
+  opacity: 0.7;
+}
+
+.approval-message__tool-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.approval-message__status {
+  flex: 0 1 auto;
+  min-width: 0;
+  border-radius: 999px;
+  padding: 0.12rem 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.approval-message__tools {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.approval-message__tool {
+  border-radius: 6px;
+  padding: 0.45rem 0.55rem;
+}
+
+.approval-message__tool--completed {
+  opacity: 0.94;
+}
+
+.approval-message__tool--collapsible > summary {
+  position: relative;
+  cursor: pointer;
+  list-style: none;
+}
+
+.approval-message__tool--collapsible > summary::-webkit-details-marker {
+  display: none;
+}
+
+.approval-message__tool-summary-toggle {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  min-width: 0;
+  border-radius: 5px;
+  padding: 0.18rem 0.25rem;
+  margin: -0.18rem -0.25rem;
+}
+
+.approval-message__tool-summary-toggle:hover,
+.approval-message__tool-summary-toggle:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.approval-message__tool-chevron {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  opacity: 0.7;
+  transition: transform 120ms ease;
+}
+
+.approval-message__tool--collapsible[open] .approval-message__tool-chevron {
+  transform: rotate(45deg);
+}
+
+.approval-message__tool-summary-content {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.approval-message__tool-summary-inline {
+  font-size: 0.82rem;
+  line-height: 1.35;
+  opacity: 0.82;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.approval-message__tool-argument-count {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 0.08rem 0.38rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  opacity: 0.72;
+  white-space: nowrap;
+}
+
+.approval-message__tool-summary-badges {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.approval-message__tool--collapsible[open] > .approval-message__arguments {
+  margin-top: 0.65rem;
+}
+
+.approval-message__completed {
+  margin-top: 0.65rem;
+  font-size: 0.82rem;
+}
+
+.approval-message__completed > summary {
+  cursor: pointer;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.approval-message__tool-summary {
+  margin-top: 0.2rem;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
+}
+
+.approval-message__payload {
+  margin-top: 0.45rem;
+  font-size: 0.78rem;
+}
+
+.approval-message__result-preview {
+  margin-top: 0.55rem;
+  font-size: 0.78rem;
+}
+
+.approval-message__result-preview summary {
+  cursor: pointer;
+  font-weight: 700;
+  opacity: 0.84;
+}
+
+.approval-message__result-preview pre {
+  margin: 0.35rem 0 0;
+  max-height: 12rem;
+  overflow: auto;
+  border-radius: 6px;
+  padding: 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.approval-message__arguments {
+  margin-top: 0.55rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 0.5rem;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.approval-message__argument-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.approval-message__argument-title {
+  margin-bottom: 0.28rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  opacity: 0.82;
+}
+
+.approval-message__argument-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.approval-message__argument-badge {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 0.1rem 0.42rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0.82;
+}
+
+.approval-message__copy-button {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  padding: 0.18rem 0.45rem;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.approval-message__argument-list {
+  display: grid;
+  margin: 0;
+}
+
+.approval-message__argument-row {
+  display: grid;
+  grid-template-columns: minmax(7rem, 0.36fr) minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: start;
+  padding: 0.42rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.78rem;
+}
+
+.approval-message__argument-row dt {
+  margin: 0;
+  font-weight: 700;
+  opacity: 0.82;
+  overflow-wrap: anywhere;
+}
+
+.approval-message__argument-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.approval-message__argument-value--redacted {
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-weight: 700;
+}
+
+.approval-message__argument-muted {
+  opacity: 0.72;
+}
+
+.approval-message__argument-disclosure summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.approval-message__argument-overflow {
+  margin-top: 0.25rem;
+  font-size: 0.78rem;
+}
+
+.approval-message__argument-overflow > summary {
+  cursor: pointer;
+  font-weight: 700;
+  opacity: 0.82;
+}
+
+.approval-message__argument-overflow .approval-message__argument-list {
+  margin-top: 0.25rem;
+}
+
+.approval-message__argument-expanded-value {
+  margin-top: 0.35rem;
+  max-height: 8rem;
+  overflow: auto;
+  border-radius: 5px;
+  padding: 0.45rem;
+  background: rgba(0, 0, 0, 0.16);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .approval-message__tool-summary-toggle {
+    grid-template-columns: 1rem minmax(0, 1fr);
+  }
+
+  .approval-message__tool-summary-content {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.16rem;
+  }
+
+  .approval-message__tool-argument-count {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 0.2rem;
+  }
+
+  .approval-message__tool-summary-badges {
+    grid-column: 2;
+    justify-self: start;
+    flex-wrap: wrap;
+    margin-top: 0.2rem;
+  }
+}
+
+.approval-message__payload summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.approval-message__payload pre {
+  margin: 0.35rem 0 0;
+  max-height: 12rem;
+  overflow: auto;
+  border-radius: 6px;
+  padding: 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-message__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.approval-message__actions button {
+  padding: 0.45rem 0.75rem;
+  border-radius: 7px;
+  font-weight: 600;
+}
+
+.approval-message__actions button:disabled {
+  cursor: wait;
+  opacity: 0.68;
+}
+
+.approval-message__actions button:last-child {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.App.light .approval-message {
+  background: #f4f6f8;
+  color: #1f2937;
+  border: 1px solid rgba(17, 24, 39, 0.08);
+}
+
+.App.light .approval-message__tool {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(17, 24, 39, 0.07);
+}
+
+.App.light .approval-message__argument-badge,
+.App.light .approval-message__copy-button {
+  border-color: rgba(17, 24, 39, 0.12);
+}
+
+.App.light .approval-message__arguments {
+  border-color: rgba(17, 24, 39, 0.08);
+  background: rgba(17, 24, 39, 0.025);
+}
+
+.App.light .approval-message__copy-button {
+  background: rgba(17, 24, 39, 0.04);
+}
+
+.App.light .approval-message__argument-row {
+  border-top-color: rgba(17, 24, 39, 0.08);
+}
+
+.App.light .approval-message__argument-expanded-value {
+  background: rgba(17, 24, 39, 0.04);
+}
+
+.App.light .approval-message__result-preview pre {
+  background: rgba(17, 24, 39, 0.04);
+}
+
+.App.light .approval-message__status--succeeded {
+  background: rgba(22, 163, 74, 0.12);
+  color: #166534;
+}
+
+.App.light .approval-message__status--failed,
+.App.light .approval-message__status--skipped {
+  background: rgba(220, 38, 38, 0.1);
+  color: #b91c1c;
+}
+
+.App.light .approval-message__status--skipped {
+  background: rgba(107, 114, 128, 0.12);
+  color: #4b5563;
+}
+
+.App.light .approval-message__payload pre {
+  background: rgba(17, 24, 39, 0.05);
+}
+
+.App.dark .approval-message {
+  background: #252525;
+  color: #f3f4f6;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.App.dark .approval-message__tool {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.App.dark .approval-message__status--succeeded {
+  background: rgba(74, 222, 128, 0.15);
+  color: #bbf7d0;
+}
+
+.App.dark .approval-message__status--failed,
+.App.dark .approval-message__status--skipped {
+  background: rgba(248, 113, 113, 0.16);
+  color: #fecaca;
+}
+
+.App.dark .approval-message__status--skipped {
+  background: rgba(156, 163, 175, 0.16);
+  color: #d1d5db;
+}
+
+.App.dark .approval-message__payload pre {
+  background: rgba(0, 0, 0, 0.24);
+}
+
+@media (max-width: 640px) {
+  .approval-message {
+    border-radius: 6px;
+  }
+
+  .approval-message__tool-header,
+  .approval-message__actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .approval-message__status {
+    align-self: flex-start;
+  }
+
+  .approval-message__actions button {
+    width: 100%;
+  }
+}

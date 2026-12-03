@@ -1,0 +1,414 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+      args:
+        BASE_IMAGE: ${GAIA_BASE_IMAGE:-gaiaframework/base:latest}
+    image: gaiaframework-backend
+    env_file:
+      - apps/backend/.env
+    environment:
+      NODE_ENV: development
+      DATABASE_TYPE: pg
+      # First login: set the GAIA_COMPOSE_INITIAL_OWNER_* pair in the root .env
+      # and enable GAIA_AUTH_EMAIL_ENABLED in apps/backend/.env. See docs/docs/getting-started/quickstart.md.
+      INITIAL_OWNER_EMAIL: ${GAIA_COMPOSE_INITIAL_OWNER_EMAIL:-}
+      INITIAL_OWNER_PASSWORD: ${GAIA_COMPOSE_INITIAL_OWNER_PASSWORD:-}
+      POSTGRES_DATABASE_URL: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${GAIA_COMPOSE_POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DATABASE_NAME: gaia
+      POSTGRES_DATABASE_SSL_ENABLED: "false"
+      POSTGRES_DATABASE_SSL_CA_CERT_PATH: ""
+      REDIS_URL: redis://redis:6379
+      CODE_REVIEW_ENABLED: "false"
+      CODE_REVIEW_GITHUB_PRIVATE_KEY_PATH: ""
+      EMAIL_HOST: mailpit
+      EMAIL_PORT: 1025
+      EMAIL_USER: "test"
+      EMAIL_PASSWORD: "test"
+      EMAIL_SECURE: "false"
+      EMAIL_ENABLED: "true"
+      BLOB_STORAGE_ENABLED: "true"
+      BLOB_STORAGE_PROVIDER: azure
+      AZURE_STORAGE_MODE: azurite
+      AZURE_STORAGE_ACCOUNT_NAME: ""
+      AZURE_STORAGE_ACCOUNT_KEY: ""
+      AZURE_STORAGE_CONNECTION_STRING: ""
+      AZURITE_BLOB_ENDPOINT: http://azurite:10000/devstoreaccount1
+      AZURITE_PUBLIC_BLOB_ENDPOINT: ${GAIA_COMPOSE_AZURITE_PUBLIC_BLOB_ENDPOINT:-http://localhost:10000/devstoreaccount1}
+      BLOB_STORAGE_BUCKET_NAME: private
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-http://otel-collector:4318/v1/traces}
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-http://otel-collector:4318/v1/metrics}
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-http://otel-collector:4318/v1/logs}
+      REALTIME_MEDIA_ENABLED: ${REALTIME_MEDIA_ENABLED:-false}
+      REALTIME_MEDIA_API_URL: ${REALTIME_MEDIA_API_URL:-}
+      REALTIME_MEDIA_WEBSOCKET_URL: ${REALTIME_MEDIA_WEBSOCKET_URL:-}
+      REALTIME_MEDIA_WEBHOOK_PUBLIC_URL: ${REALTIME_MEDIA_WEBHOOK_PUBLIC_URL:-}
+      REALTIME_MEDIA_API_KEY: ${REALTIME_MEDIA_API_KEY:-}
+      REALTIME_MEDIA_API_SECRET: ${REALTIME_MEDIA_API_SECRET:-}
+      # Temporary storage for LiveKit recordings and frames when realtime media is enabled.
+      REALTIME_MEDIA_TEMP_STORAGE_PROVIDER: ${REALTIME_MEDIA_TEMP_STORAGE_PROVIDER:-s3}
+      REALTIME_MEDIA_TEMP_STORAGE_BUCKET: ${REALTIME_MEDIA_TEMP_STORAGE_BUCKET:-}
+      REALTIME_MEDIA_TEMP_STORAGE_ENDPOINT: ${REALTIME_MEDIA_TEMP_STORAGE_ENDPOINT:-}
+      REALTIME_MEDIA_TEMP_STORAGE_REGION: ${REALTIME_MEDIA_TEMP_STORAGE_REGION:-us-east-1}
+      REALTIME_MEDIA_TEMP_STORAGE_ACCESS_KEY: ${REALTIME_MEDIA_TEMP_STORAGE_ACCESS_KEY:-}
+      REALTIME_MEDIA_TEMP_STORAGE_SECRET_KEY: ${REALTIME_MEDIA_TEMP_STORAGE_SECRET_KEY:-}
+      REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_NAME: ${REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_NAME:-}
+      REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY: ${REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY:-}
+      REALTIME_MEDIA_TEMP_STORAGE_FORCE_PATH_STYLE: ${REALTIME_MEDIA_TEMP_STORAGE_FORCE_PATH_STYLE:-true}
+      REALTIME_MEDIA_TEMP_STORAGE_TLS_CA_PATH: ${REALTIME_MEDIA_CA_CONTAINER_PATH:-}
+      REALTIME_MEDIA_VISION_ENABLED: ${REALTIME_MEDIA_VISION_ENABLED:-false}
+      NODE_EXTRA_CA_CERTS: ${REALTIME_MEDIA_CA_CONTAINER_PATH:-}
+    volumes:
+      - ${REALTIME_MEDIA_CERTS_DIR:-./out/realtime-media/certs}:/etc/livekit/certs:ro
+    ports:
+      - "${GAIA_COMPOSE_BACKEND_PORT:-3001}:3001"
+    networks:
+      - gaia-network
+    depends_on:
+      redis:
+        condition: service_started
+      azurite:
+        condition: service_healthy
+      object-storage-init:
+        condition: service_completed_successfully
+      db:
+        condition: service_started
+      neo4j:
+        condition: service_started
+      mailpit:
+        condition: service_started
+  
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+    image: gaiaframework-frontend
+    env_file:
+      - apps/frontend/.env
+    ports:
+      - "${GAIA_COMPOSE_FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+    networks:
+      - gaia-network
+
+  db:
+    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:9d9c930220cb9bf2f956d10a8f909cf9973d9672ca0278aef2c1e6facccad2e0
+    ports:
+      - "${GAIA_COMPOSE_POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${GAIA_COMPOSE_POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: gaia
+    volumes:
+      # Existing PG17 volumes require migration; see docs/docs/deployment/postgresql.md.
+      - pgdata:/var/lib/postgresql
+    networks:
+      - gaia-network
+
+  neo4j:
+    image: neo4j:5
+    ports:
+      - "${GAIA_COMPOSE_NEO4J_HTTP_PORT:-7474}:7474"
+      - "${GAIA_COMPOSE_NEO4J_BOLT_PORT:-7687}:7687"
+    environment:
+      - NEO4J_AUTH=neo4j/test1234
+    restart: unless-stopped
+    networks:
+      - gaia-network
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.36.0@sha256:76b8127d608fab8287a14a4bfeb9a5502cdcffb4bf1e86f09f324ebb0e70edba
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--location", "/data", "--skipApiVersionCheck"]
+    ports:
+      - "${GAIA_COMPOSE_AZURITE_PORT:-10000}:10000"
+    volumes:
+      - azurite-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "const n=require('node:net').connect(10000,'127.0.0.1',()=>{n.end();process.exit(0)});n.on('error',()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - gaia-network
+
+  object-storage-init:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+      args:
+        BASE_IMAGE: ${GAIA_BASE_IMAGE:-gaiaframework/base:latest}
+    image: gaiaframework-backend
+    env_file:
+      - apps/backend/.env
+    working_dir: /app/apps/backend
+    command: ["gaia-backend", "prepare-local-object-storage"]
+    environment:
+      NODE_ENV: development
+      GAIA_DEPLOYMENT_MODE: standalone
+      GAIA_PROCESS_ROLE: combined
+      BLOB_STORAGE_ENABLED: "true"
+      BLOB_STORAGE_PROVIDER: azure
+      BLOB_STORAGE_BUCKET_NAME: private
+      AZURE_STORAGE_MODE: azurite
+      AZURE_STORAGE_ACCOUNT_NAME: ""
+      AZURE_STORAGE_ACCOUNT_KEY: ""
+      AZURE_STORAGE_CONNECTION_STRING: ""
+      AZURITE_BLOB_ENDPOINT: http://azurite:10000/devstoreaccount1
+      AZURITE_PUBLIC_BLOB_ENDPOINT: ${GAIA_COMPOSE_AZURITE_PUBLIC_BLOB_ENDPOINT:-http://localhost:10000/devstoreaccount1}
+    depends_on:
+      azurite:
+        condition: service_healthy
+    networks:
+      - gaia-network
+
+  redis:
+    image: redis:7
+    ports:
+      - "${GAIA_COMPOSE_REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - gaia-network
+
+  mosquitto:
+    profiles: ["mqtt"]
+    image: eclipse-mosquitto:2.0.22-openssl@sha256:212f89e1eaeb2c322d6441b64396e3346026674db8fa9c27beac293405c32b3c
+    entrypoint: ["/usr/local/bin/gaia-mosquitto-entrypoint.sh"]
+    environment:
+      MOSQUITTO_DYNSEC_ADMIN_USERNAME: ${CONNECTED_DEVICE_MQTT_ADMIN_USERNAME:-gaia-dynsec-admin}
+    ports:
+      - "${GAIA_COMPOSE_MQTT_PORT:-1883}:1883"
+    volumes:
+      - ./infra/mqtt/mosquitto/mosquitto.development.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infra/compose/self-hosted/addons/docker-entrypoint-gaia.sh:/usr/local/bin/gaia-mosquitto-entrypoint.sh:ro
+      - mqtt-data:/mosquitto/data
+    secrets:
+      - mqtt_dynsec_admin_password
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h 127.0.0.1 -p 1883 -u \"$${MOSQUITTO_DYNSEC_ADMIN_USERNAME}\" -P \"$$(cat /run/secrets/mqtt_dynsec_admin_password)\" -t '$$SYS/broker/uptime' -C 1 -W 3 >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    networks:
+      - gaia-network
+
+  mosquitto-tls:
+    profiles: ["mqtt-tls"]
+    image: eclipse-mosquitto:2.0.22-openssl@sha256:212f89e1eaeb2c322d6441b64396e3346026674db8fa9c27beac293405c32b3c
+    entrypoint: ["/usr/local/bin/gaia-mosquitto-entrypoint.sh"]
+    environment:
+      MOSQUITTO_DYNSEC_ADMIN_USERNAME: ${CONNECTED_DEVICE_MQTT_ADMIN_USERNAME:-gaia-dynsec-admin}
+    ports:
+      - "${GAIA_COMPOSE_MQTT_TLS_PORT:-8883}:8883"
+    volumes:
+      - ./infra/mqtt/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infra/compose/self-hosted/addons/docker-entrypoint-gaia.sh:/usr/local/bin/gaia-mosquitto-entrypoint.sh:ro
+      - ${GAIA_COMPOSE_MQTT_CERTS_DIR:-./out/mqtt-acceptance/tls}:/mosquitto/certs:ro
+      - mqtt-tls-data:/mosquitto/data
+    secrets:
+      - mqtt_dynsec_admin_password
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h 127.0.0.1 -p 8883 --cafile /mosquitto/certs/ca.crt -u \"$${MOSQUITTO_DYNSEC_ADMIN_USERNAME}\" -P \"$$(cat /run/secrets/mqtt_dynsec_admin_password)\" -t '$$SYS/broker/uptime' -C 1 -W 3 >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    networks:
+      - gaia-network
+
+  realtime-media-redis:
+    profiles: ["realtime-media"]
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server", "--port", "6390", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec"]
+    network_mode: host
+    volumes:
+      - realtime-media-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "6390", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  realtime-media-seaweedfs:
+    profiles: ["realtime-media"]
+    image: chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
+    command:
+      - mini
+      - -dir=/data
+      - -bucket=${REALTIME_MEDIA_TEMP_STORAGE_BUCKET:-}
+      - -master.telemetry=false
+      - -admin.ui=false
+      - -webdav=false
+      - -s3.config=/etc/seaweedfs/seaweed-s3.json
+      - -s3.port=0
+      - -s3.port.https=8333
+      - -s3.cert.file=/certs/public.crt
+      - -s3.key.file=/certs/private.key
+      - -s3.cacert.file=/certs/ca.crt
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+    network_mode: bridge
+    ports:
+      - "8333:8333"
+    volumes:
+      - realtime-media-seaweedfs-data:/data
+      - ${REALTIME_MEDIA_CONFIG_DIR:-./out/realtime-media/config}/seaweed-s3.json:/etc/seaweedfs/seaweed-s3.json:ro
+      - ${REALTIME_MEDIA_CERTS_DIR:-./out/realtime-media/certs}:/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(curl -ksS -o /dev/null -w '%{http_code}' https://127.0.0.1:8333)\" = 403"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  livekit:
+    profiles: ["realtime-media"]
+    image: livekit/livekit-server:v1.13.10@sha256:89ca9ce0791e18d6e03bf6e2c49ceb27e1c754eae8bd50c989386c1a5963791a
+    network_mode: host
+    command: ["--config", "/etc/livekit/livekit.yaml"]
+    volumes:
+      - ${REALTIME_MEDIA_CONFIG_DIR:-./out/realtime-media/config}:/etc/livekit:ro
+    depends_on:
+      realtime-media-redis:
+        condition: service_healthy
+
+  livekit-ingress:
+    profiles: ["realtime-media"]
+    image: livekit/ingress:v1.5.0@sha256:2e1d3fcf10bfaebddaea74dc8b965410cda6377ed154451361b86ab3a9ee9f99
+    network_mode: host
+    environment:
+      INGRESS_CONFIG_FILE: /etc/livekit/ingress.yaml
+    volumes:
+      - ${REALTIME_MEDIA_CONFIG_DIR:-./out/realtime-media/config}:/etc/livekit:ro
+    depends_on:
+      realtime-media-redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+
+  livekit-egress:
+    profiles: ["realtime-media"]
+    image: livekit/egress:v1.15.0@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b
+    network_mode: host
+    cap_add: ["SYS_ADMIN"]
+    environment:
+      EGRESS_CONFIG_FILE: /etc/livekit/egress.yaml
+      SSL_CERT_FILE: ${REALTIME_MEDIA_EGRESS_CA_CONTAINER_PATH:-}
+    volumes:
+      - ${REALTIME_MEDIA_CONFIG_DIR:-./out/realtime-media/config}:/etc/livekit:ro
+      - ${REALTIME_MEDIA_CERTS_DIR:-./out/realtime-media/certs}:/etc/livekit-certs:ro
+    depends_on:
+      realtime-media-redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+
+  jaeger:
+    profiles: ["observability"]
+    image: jaegertracing/all-in-one:latest
+    container_name: jaeger
+    ports:
+      - "16686:16686" # Jaeger UI
+    networks:
+      - gaia-network
+
+  zipkin:
+    profiles: ["observability"]
+    image: openzipkin/zipkin:latest
+    container_name: zipkin
+    ports:
+      - "9411:9411" # Zipkin UI and API
+    networks:
+      - gaia-network
+
+  otel-collector:
+    profiles: ["observability"]
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: otel-collector
+    command: ["--config=/etc/otel-collector.yaml"]
+    volumes:
+      - ./infra/observability/otel/otel-collector.local.yaml:/etc/otel-collector.yaml
+      - ./out:/out
+    ports:
+      - "4318:4318"   # OTLP HTTP receiver (from the app)
+      - "55681:55681" # OTLP gRPC
+      - "4317:4317"   # OTLP gRPC
+    networks:
+      - gaia-network
+    depends_on:
+      - zipkin
+      - jaeger
+      - prometheus
+      - loki
+  
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/observability/prometheus/prometheus.default.yml:/etc/prometheus/prometheus.yml
+      - ./infra/observability/prometheus/rules:/etc/prometheus/rules:ro
+    networks:
+      - gaia-network
+    secrets:
+      - gaia_metrics_token
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "${GAIA_COMPOSE_MAILPIT_HTTP_PORT:-8025}:8025"
+      - "${GAIA_COMPOSE_MAILPIT_SMTP_PORT:-1025}:1025"
+    networks:
+      - gaia-network
+
+  loki:
+    image: grafana/loki:latest
+    profiles: ["observability"]
+    container_name: loki
+    command: -config.file=/etc/loki/loki-config.yaml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./infra/observability/loki/loki-config.yaml:/etc/loki/loki-config.yaml
+    networks:
+      - gaia-network
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ["observability"]
+    container_name: grafana
+    ports:
+      - "3002:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - ./infra/observability/grafana/grafana.ini:/etc/grafana/grafana.ini
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - prometheus
+      - loki
+    networks:
+      - gaia-network
+
+networks:
+  gaia-network:
+    driver: bridge
+
+volumes:
+  pgdata:
+  redis-data:
+  azurite-data:
+  mqtt-data:
+  mqtt-tls-data:
+  realtime-media-redis-data:
+  realtime-media-seaweedfs-data:
+
+secrets:
+  gaia_metrics_token:
+    file: ./infra/observability/prometheus/secrets/gaia_metrics_token.txt
+  mqtt_dynsec_admin_password:
+    environment: GAIA_COMPOSE_MQTT_DYNSEC_ADMIN_PASSWORD

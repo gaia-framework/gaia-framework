@@ -1,0 +1,33 @@
+# Apply this after charts/gaia-backend/values-distributed.yaml. The canonical
+# distributed profile owns runtime safety settings; this file owns deployment
+# identity and references operator-managed configuration.
+image:
+  repository: registry.example.com/gaia-framework/backend
+  # Replace this non-pullable placeholder before deployment.
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullPolicy: IfNotPresent
+
+# Common provider, database, queue, and object-storage settings.
+envSecretName: gaia-backend-common
+
+# Auth authority is split by process role. The API Secret contains the active
+# private signing key and refresh/CSRF HMAC keys. Workers and preparation Jobs
+# receive only JWT_ISSUER and AUTH_ACCESS_TOKEN_PUBLIC_KEYS_JSON.
+componentEnvSecretNames:
+  api: gaia-backend-auth-issuer
+  worker: gaia-backend-auth-verifier
+  maintenance: gaia-backend-auth-verifier
+  migration: gaia-backend-auth-verifier
+
+runtimeConfig:
+  enabled: true
+  existingConfigMap: gaia-runtime-config
+  key: config.production.local.yaml
+
+# Prefer Gateway API for production exposure. Supply parentRefs, hostnames, TLS,
+# and policy objects for the Gateway implementation installed in your cluster.
+httpRoute:
+  enabled: false
+
+ingress:
+  enabled: false

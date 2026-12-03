@@ -1,0 +1,72 @@
+.gaia/mcp.json
+.gaia/mcp.yml
+.gaia/mcp.yaml
+
+artifacts/**
+
+logs
+node_modules
+build
+dist
+.yarn/install-state.gz
+.env*.local
+.env
+apps/backend/yarn-error.log
+apps/backend/logs
+apps/backend/.codex-runtime/
+apps/backend/.secrets/
+/.data/code-review/
+/packages/backend-core/.data/code-review/
+apps/backend/certs
+certs
+yarn-error.log
+.vscode/
+.idea/
+*.cache
+*.crt
+!apps/workspace-executor/docker/isolated-gui/fixtures/public-test-root.crt
+*.local.yml
+
+out/
+
+.npmrc
+
+
+# Operating System
+.DS_Store
+Thumbs.db
+
+*.sqlite
+*.db
+
+# Configuration files
+config.local.yaml
+config.*.local.yaml
+gaia_metrics_token.txt
+gaia_config.h
+
+docker-compose.local.yaml
+prometheus.local.yml
+
+infra/helm/*/charts/*.tgz
+charts/*/charts/*.tgz
+
+# Local CLI release validation output
+/artifacts/npm/
+/artifacts/clis/
+/artifacts/openapi/
+/gaia-cli-core.tgz
+/gaia-cli.tgz
+/gaia-admin-cli.tgz
+
+# Coverage directories
+packages/backend-core/coverage/*
+packages/backend-core/.nyc_output/*
+
+*.tsbuildinfo
+
+# Local Admin visual qualification output
+/apps/admin-frontend/evidence/
+
+# Python verification scripts
+__pycache__/

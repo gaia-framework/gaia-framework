@@ -1,0 +1,457 @@
+import { ConfigService } from '@gaia-framework/config';
+import { MetricAttributes, MetricsService } from '../../../domain/ports/metrics/MetricsService.js';
+import { injectable, inject } from 'inversify';
+import { metrics } from '@opentelemetry/api';
+import {
+  Counter as OtelCounter,
+  Histogram as OtelHistogram,
+  ObservableGauge as OtelObservableGauge,
+  ObservableResult,
+  UpDownCounter as OtelUpDownCounter,
+} from '@opentelemetry/api';
+import CoreTypes from '../../di/types.js';
+
+interface MetricDefinition {
+  description: string;
+  unit?: string;
+}
+
+interface GaugeValueEntry {
+  attributes: MetricAttributes;
+  value: number;
+}
+
+const RUN_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
+  runs_created_total: {
+    description: 'Total number of runs created',
+  },
+  runs_dispatched_total: {
+    description: 'Total number of runs dispatched to an execution queue',
+  },
+  runs_started_total: {
+    description: 'Total number of runs started by a worker for execution',
+  },
+  runs_retried_total: {
+    description: 'Total number of runs retried after a previously failed dispatch or execution attempt',
+  },
+  runs_recovered_total: {
+    description: 'Total number of stale runs successfully re-dispatched by recovery',
+  },
+  runs_deferred_total: {
+    description: 'Total number of runs intentionally deferred at intake because queue pressure exceeded configured thresholds',
+  },
+  runs_cancel_requested_total: {
+    description: 'Total number of explicit run cancellation requests',
+  },
+  runs_completed_total: {
+    description: 'Total number of runs that completed successfully',
+  },
+  runs_cancelled_total: {
+    description: 'Total number of runs that ended in cancellation',
+  },
+  runs_failed_total: {
+    description: 'Total number of runs that ended in failure',
+  },
+  runs_timed_out_total: {
+    description: 'Total number of runs failed because they exceeded the configured execution duration budget',
+  },
+  run_lease_acquire_failed_total: {
+    description: 'Total number of times a run processing lease could not be acquired',
+  },
+  run_lease_lost_total: {
+    description: 'Total number of times a run processing lease was lost while executing',
+  },
+  run_recovery_scans_total: {
+    description: 'Total number of recovery scans executed',
+  },
+  run_recovery_candidates_total: {
+    description: 'Total number of recoverable runs returned by recovery scans',
+  },
+  run_queue_depth: {
+    description: 'Current queued run depth by workload class',
+  },
+  run_active_count: {
+    description: 'Current active run count by workload class',
+  },
+  run_oldest_queued_age_ms: {
+    description: 'Age in milliseconds of the oldest queued run by workload class',
+    unit: 'ms',
+  },
+  run_queue_wait_ms: {
+    description: 'Time in milliseconds from queue enqueue until worker pickup',
+    unit: 'ms',
+  },
+  run_execution_duration_ms: {
+    description: 'Run execution duration in milliseconds',
+    unit: 'ms',
+  },
+  run_recovery_scan_duration_ms: {
+    description: 'Recovery scan duration in milliseconds',
+    unit: 'ms',
+  },
+  run_cancel_to_stop_ms: {
+    description: 'Time in milliseconds from cancel request until run stop',
+    unit: 'ms',
+  },
+  run_recovery_age_ms: {
+    description: 'Age in milliseconds of recovered runs at redispatch time',
+    unit: 'ms',
+  },
+  run_event_live_publish_to_durable_append_ms: {
+    description: 'Time in milliseconds between speculative live publish and durable run event append',
+    unit: 'ms',
+  },
+  run_event_append_to_projection_ms: {
+    description: 'Time in milliseconds between durable run event append and recovery projection catch-up',
+    unit: 'ms',
+  },
+  run_recovery_projection_write_failures_total: {
+    description: 'Total number of recovery projection write failures by stage and event type',
+  },
+  run_recovery_projection_refresh_total: {
+    description: 'Total number of recovery projection refresh attempts by outcome',
+  },
+  run_recovery_projection_gaps_total: {
+    description: 'Total number of recovery projection sequence gaps detected while applying events',
+  },
+  run_recovery_projection_upsert_conflicts_total: {
+    description: 'Total number of recovery projection writes skipped because another writer already created or advanced the projection',
+  },
+  run_recovery_projection_repository_read_ms: {
+    description: 'Time in milliseconds to load the current recovery projection state before applying an update',
+    unit: 'ms',
+  },
+  run_recovery_projection_fold_ms: {
+    description: 'Time in milliseconds to fold an event or snapshot into the next recovery projection state',
+    unit: 'ms',
+  },
+  run_recovery_projection_write_ms: {
+    description: 'Time in milliseconds to persist the next recovery projection state',
+    unit: 'ms',
+  },
+  run_recovery_projection_hits_total: {
+    description: 'Total number of recovery snapshot reads served directly from the projection',
+  },
+  run_recovery_projection_fallbacks_total: {
+    description: 'Total number of recovery snapshot reads that fell back from projection to replay',
+  },
+  run_recovery_replay_failures_total: {
+    description: 'Total number of recovery replay failures while rebuilding snapshots',
+  },
+  run_recovery_snapshot_duration_ms: {
+    description: 'Time in milliseconds to serve a run recovery snapshot',
+    unit: 'ms',
+  },
+  run_recovery_replay_duration_ms: {
+    description: 'Time in milliseconds to rebuild a recovery snapshot from replay',
+    unit: 'ms',
+  },
+  run_worker_processes: {
+    description: 'Current number of active run worker processes by workload class',
+  },
+  run_worker_configured_concurrency: {
+    description: 'Configured concurrency for active run worker processes by workload class',
+  },
+  run_sse_subscribers: {
+    description: 'Current number of active SSE run event subscribers on this backend instance',
+  },
+  run_sse_subscribed_runs: {
+    description: 'Current number of runs with at least one active SSE subscriber on this backend instance',
+  },
+  run_stream_events_observed_total: {
+    description: 'Total number of bounded stream observations aggregated by stage and event category',
+  },
+  run_stream_bytes_observed_total: {
+    description: 'Total number of streamed bytes observed by stage and event category',
+    unit: 'By',
+  },
+  run_stream_stage_duration_ms: {
+    description: 'Bounded stream-stage duration samples emitted outside the provider delta hot path',
+    unit: 'ms',
+  },
+};
+
+const AUTH_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
+  auth_assurance_evaluations_total: {
+    description: 'Total number of assurance policy evaluations by action and result',
+  },
+  auth_assurance_denials_total: {
+    description: 'Total number of assurance policy denials by action and reason',
+  },
+  auth_security_events_total: {
+    description: 'Total number of recorded security events emitted by auth and recovery flows',
+  },
+  auth_factor_events_total: {
+    description: 'Total number of passkey, TOTP, and backup-code factor lifecycle and usage events',
+  },
+  auth_backup_code_usage_total: {
+    description: 'Total number of successful backup-code usages across login and step-up flows',
+  },
+  auth_recovery_events_total: {
+    description: 'Total number of deletion-recovery and access-recovery events by stage and outcome',
+  },
+  auth_admin_actions_total: {
+    description: 'Total number of privileged admin review actions recorded by auth-related recovery flows',
+  },
+};
+
+const SHELL_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
+  shell_hydration_duration_ms: {
+    description: 'Time in milliseconds to complete HTTP shell hydration for a first-party domain',
+    unit: 'ms',
+  },
+  user_events_subscribe_total: {
+    description: 'Total number of user-event subscribe requests by client class and subscribe mode',
+  },
+  user_events_replay_events_total: {
+    description: 'Total number of durable user events replayed to a client by family',
+  },
+  user_events_replay_batches_total: {
+    description: 'Total number of durable replay batches loaded while serving user-event subscriptions',
+  },
+  user_events_replay_size: {
+    description: 'Number of durable events replayed during a subscribe or reconnect flow',
+  },
+  user_events_cursor_lag: {
+    description: 'Distance between the latest durable sequence and the client requested cursor at subscribe time',
+  },
+  session_connections_open: {
+    description: 'Current number of open session websocket connections by client class',
+  },
+  session_disconnects_total: {
+    description: 'Total number of session websocket disconnects by client class and disconnect reason',
+  },
+  notifications_mark_all_read_total: {
+    description: 'Total number of notification mark-all-read mutations by client class and result',
+  },
+  notifications_presence_suppressed_total: {
+    description: 'Total number of notification deliveries suppressed because presence indicated strong same-conversation engagement',
+  },
+  notifications_presence_stale_total: {
+    description: 'Total number of notification decisions where suppression was not allowed because presence was missing or stale',
+  },
+};
+
+@injectable()
+export class TelemetryMetricsService implements MetricsService {
+  private readonly otelRouteRequestCounter: OtelCounter;
+  private readonly otelModelRequestCounter: OtelCounter;
+  private readonly otelRequestDurationHistogram: OtelHistogram;
+  private readonly otelErrorCounter: OtelCounter;
+  private readonly otelActiveRequests: OtelUpDownCounter;
+  private readonly otelRequestSizeHistogram: OtelHistogram;
+  private readonly otelResponseSizeHistogram: OtelHistogram;
+  private readonly counters = new Map<string, OtelCounter>();
+  private readonly histograms = new Map<string, OtelHistogram>();
+  private readonly upDownCounters = new Map<string, OtelUpDownCounter>();
+  private readonly gauges = new Map<string, OtelObservableGauge>();
+  private readonly gaugeValues = new Map<string, Map<string, GaugeValueEntry>>();
+
+  private readonly isOtelEnabled: boolean;
+  private readonly otelMeter = metrics.getMeter('gaia-metrics');
+
+  public constructor(
+    @inject(CoreTypes.ConfigService) private readonly configService: ConfigService
+  ) {
+    this.isOtelEnabled = this.configService.getBoolean('logging.providers.otel.enabled');
+
+    this.otelRouteRequestCounter = this.otelMeter.createCounter('route_requests_total', {
+      description: 'Total number of requests by route and method',
+    });
+    this.otelModelRequestCounter = this.otelMeter.createCounter('model_requests_total', {
+      description: 'Total number of requests per model',
+    });
+    this.otelRequestDurationHistogram = this.otelMeter.createHistogram('http_request_duration_seconds', {
+      description: 'Duration of HTTP requests in seconds',
+      unit: 's',
+    });
+    this.otelErrorCounter = this.otelMeter.createCounter('http_request_errors_total', {
+      description: 'Total number of error responses by route, method, and status code',
+    });
+    this.otelActiveRequests = this.otelMeter.createUpDownCounter('http_active_requests', {
+      description: 'Number of active HTTP requests',
+    });
+    this.otelRequestSizeHistogram = this.otelMeter.createHistogram('http_request_size_bytes', {
+      description: 'Size of HTTP requests in bytes',
+      unit: 'By',
+    });
+    this.otelResponseSizeHistogram = this.otelMeter.createHistogram('http_response_size_bytes', {
+      description: 'Size of HTTP responses in bytes',
+      unit: 'By',
+    });
+  }
+
+  public incrementRouteRequest(route: string, method: string): void {
+    if (!this.isOtelEnabled) return;
+    this.otelRouteRequestCounter.add(1, { route, method });
+  }
+
+  public incrementModelRequest(model: string): void {
+    if (!this.isOtelEnabled) return;
+    this.otelModelRequestCounter.add(1, { model });
+  }
+
+  public recordRequestDuration(durationSeconds: number, route: string, method: string, statusCode: number): void {
+    if (!this.isOtelEnabled) return;
+    this.otelRequestDurationHistogram.record(durationSeconds, {
+      route,
+      method,
+      status_code: statusCode,
+    });
+  }
+
+  public incrementError(route: string, method: string, statusCode: number): void {
+    if (!this.isOtelEnabled) return;
+    this.otelErrorCounter.add(1, { route, method, status_code: statusCode });
+  }
+
+  public incrementActiveRequests(route: string, method: string): void {
+    if (!this.isOtelEnabled) return;
+    this.otelActiveRequests.add(1, { route, method });
+  }
+
+  public decrementActiveRequests(route: string, method: string): void {
+    if (!this.isOtelEnabled) return;
+    this.otelActiveRequests.add(-1, { route, method });
+  }
+
+  public recordRequestSize(route: string, method: string, size: number): void {
+    if (!this.isOtelEnabled) return;
+    this.otelRequestSizeHistogram.record(size, { route, method });
+  }
+
+  public recordResponseSize(route: string, method: string, size: number): void {
+    if (!this.isOtelEnabled) return;
+    this.otelResponseSizeHistogram.record(size, { route, method });
+  }
+
+  public incrementCounter(
+    name: string,
+    value = 1,
+    attributes: MetricAttributes = {},
+  ): void {
+    if (!this.isOtelEnabled) return;
+    this.getOrCreateCounter(name).add(value, attributes);
+  }
+
+  public recordHistogram(
+    name: string,
+    value: number,
+    attributes: MetricAttributes = {},
+  ): void {
+    if (!this.isOtelEnabled) return;
+    this.getOrCreateHistogram(name).record(value, attributes);
+  }
+
+  public addUpDownCounter(
+    name: string,
+    value: number,
+    attributes: MetricAttributes = {},
+  ): void {
+    if (!this.isOtelEnabled) return;
+    this.getOrCreateUpDownCounter(name).add(value, attributes);
+  }
+
+  public setGauge(
+    name: string,
+    value: number,
+    attributes: MetricAttributes = {},
+  ): void {
+    if (!this.isOtelEnabled) return;
+
+    this.ensureGauge(name);
+    const storage = this.gaugeValues.get(name) ?? new Map<string, GaugeValueEntry>();
+    storage.set(this.serializeAttributes(attributes), {
+      attributes,
+      value,
+    });
+    this.gaugeValues.set(name, storage);
+  }
+
+  private getOrCreateCounter(name: string): OtelCounter {
+    const existing = this.counters.get(name);
+    if (existing) {
+      return existing;
+    }
+
+    const definition = this.getMetricDefinition(name);
+    const counter = this.otelMeter.createCounter(name, {
+      description: definition.description,
+      ...(definition.unit ? { unit: definition.unit } : {}),
+    });
+    this.counters.set(name, counter);
+    return counter;
+  }
+
+  private getOrCreateHistogram(name: string): OtelHistogram {
+    const existing = this.histograms.get(name);
+    if (existing) {
+      return existing;
+    }
+
+    const definition = this.getMetricDefinition(name);
+    const histogram = this.otelMeter.createHistogram(name, {
+      description: definition.description,
+      ...(definition.unit ? { unit: definition.unit } : {}),
+    });
+    this.histograms.set(name, histogram);
+    return histogram;
+  }
+
+  private getOrCreateUpDownCounter(name: string): OtelUpDownCounter {
+    const existing = this.upDownCounters.get(name);
+    if (existing) {
+      return existing;
+    }
+
+    const definition = this.getMetricDefinition(name);
+    const counter = this.otelMeter.createUpDownCounter(name, {
+      description: definition.description,
+      ...(definition.unit ? { unit: definition.unit } : {}),
+    });
+    this.upDownCounters.set(name, counter);
+    return counter;
+  }
+
+  private ensureGauge(name: string): void {
+    if (this.gauges.has(name)) {
+      return;
+    }
+
+    const definition = this.getMetricDefinition(name);
+    const gauge = this.otelMeter.createObservableGauge(name, {
+      description: definition.description,
+      ...(definition.unit ? { unit: definition.unit } : {}),
+    });
+
+    gauge.addCallback((observableResult: ObservableResult) => {
+      const storage = this.gaugeValues.get(name);
+      if (!storage) {
+        return;
+      }
+
+      for (const entry of storage.values()) {
+        observableResult.observe(entry.value, entry.attributes);
+      }
+    });
+
+    this.gauges.set(name, gauge);
+  }
+
+  private getMetricDefinition(name: string): MetricDefinition {
+    return RUN_METRIC_DEFINITIONS[name] ?? AUTH_METRIC_DEFINITIONS[name] ?? SHELL_METRIC_DEFINITIONS[name] ?? {
+      description: `Custom metric ${name}`,
+    };
+  }
+
+  private serializeAttributes(attributes: MetricAttributes): string {
+    return JSON.stringify(
+      Object.keys(attributes)
+        .sort()
+        .reduce<Record<string, string | number | boolean>>((acc, key) => {
+          acc[key] = attributes[key];
+          return acc;
+        }, {}),
+    );
+  }
+}

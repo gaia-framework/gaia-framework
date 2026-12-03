@@ -1,0 +1,239 @@
+.admin-recover-account-page {
+  --admin-recovery-page-bg: var(--admin-canvas);
+  --admin-recovery-surface: var(--admin-surface);
+  --admin-recovery-border: var(--admin-border);
+  --admin-recovery-text: var(--admin-text);
+  --admin-recovery-muted: var(--admin-muted);
+  --admin-recovery-kicker: var(--admin-muted);
+  --admin-recovery-input-bg: var(--admin-raised);
+  --admin-recovery-input-border: var(--admin-border);
+  --admin-recovery-button-bg: var(--admin-accent);
+  --admin-recovery-button-bg-hover: var(--admin-accent-hover);
+  --admin-recovery-button-text: var(--admin-accent-text);
+  --admin-recovery-button-border: var(--admin-accent);
+  --admin-recovery-secondary-border: var(--admin-border);
+  --admin-recovery-secondary-bg: var(--admin-surface);
+  --admin-recovery-link: var(--admin-accent);
+  --admin-recovery-warning-bg: var(--admin-warning-soft);
+  --admin-recovery-warning-text: var(--admin-warning);
+  --admin-recovery-error-bg: var(--admin-danger-soft);
+  --admin-recovery-error-text: var(--admin-danger);
+  width: 100%;
+  min-height: 100dvh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+  padding: 32px 20px 56px;
+  transition: background 160ms ease, color 160ms ease;
+  background: var(--admin-recovery-page-bg);
+  color: var(--admin-recovery-text);
+}
+
+.admin-recover-account-card {
+  width: 100%;
+  max-width: 560px;
+  padding: 36px;
+  border-radius: 12px;
+  border: 1px solid var(--admin-recovery-border);
+  background: var(--admin-recovery-surface);
+  box-shadow: var(--admin-shadow);
+}
+
+.admin-recover-account-card--dark {
+  box-shadow: var(--admin-shadow);
+}
+
+.admin-recover-account-card--light {
+  box-shadow: var(--admin-shadow);
+}
+
+.admin-recover-account-card__eyebrow {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--admin-recovery-kicker);
+  margin-bottom: 12px;
+}
+
+.admin-recover-account-card h1,
+.admin-recover-account-card h2 {
+  margin: 0;
+}
+
+.admin-recover-account-card h1 {
+  font-size: 2.2rem;
+  margin-bottom: 14px;
+}
+
+.admin-recover-account-card h2 {
+  font-size: 1.1rem;
+  margin-bottom: 10px;
+}
+
+.admin-recover-account-card__lede,
+.admin-recover-account-card p {
+  line-height: 1.65;
+}
+
+.admin-recover-account-card__lede {
+  margin: 0 0 18px;
+  color: var(--admin-recovery-muted);
+}
+
+.admin-recover-account-card__primary,
+.admin-recover-account-card__secondary {
+  width: 100%;
+  border-radius: 8px;
+  padding: 14px 18px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+.admin-recover-account-card__primary {
+  border: 1px solid var(--admin-recovery-button-border);
+  background: var(--admin-recovery-button-bg);
+  color: var(--admin-recovery-button-text);
+  box-shadow: none;
+}
+
+.admin-recover-account-card__secondary {
+  border: 1px solid var(--admin-recovery-secondary-border);
+  background: var(--admin-recovery-secondary-bg);
+  color: var(--admin-recovery-text);
+}
+
+.admin-recover-account-card__primary:hover:not(:disabled),
+.admin-recover-account-card__secondary:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.admin-recover-account-card__primary:hover:not(:disabled) {
+  background: var(--admin-recovery-button-bg-hover);
+}
+
+.admin-recover-account-card__primary:disabled,
+.admin-recover-account-card__secondary:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.admin-recover-account-card__divider {
+  height: 1px;
+  background: rgba(148, 163, 184, 0.22);
+  margin: 28px 0;
+}
+
+.admin-recover-account-card__resend {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-recover-account-card__input {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid var(--admin-recovery-input-border);
+  padding: 14px 16px;
+  background: var(--admin-recovery-input-bg);
+  color: var(--admin-recovery-text);
+  font: inherit;
+}
+
+select.admin-recover-account-card__input {
+  appearance: auto;
+  -webkit-appearance: auto;
+}
+
+.admin-recover-account-page--dark select.admin-recover-account-card__input {
+  color-scheme: dark;
+  background: #282828;
+  color: rgba(248, 250, 252, 0.96);
+}
+
+.admin-recover-account-page--light select.admin-recover-account-card__input {
+  color-scheme: light;
+  background: rgba(255, 255, 255, 0.98);
+  color: #111827;
+}
+
+select.admin-recover-account-card__input option {
+  background: #ffffff;
+  color: #111827;
+}
+
+.admin-recover-account-page--dark select.admin-recover-account-card__input option {
+  background: #282828;
+  color: rgba(248, 250, 252, 0.96);
+}
+
+.admin-recover-account-card__status {
+  border-radius: 16px;
+  padding: 14px 16px;
+  font-size: 0.95rem;
+}
+
+.admin-recover-account-card__status--error {
+  background: var(--admin-recovery-error-bg);
+  color: var(--admin-recovery-error-text);
+}
+
+.admin-recover-account-card__status--warning {
+  background: var(--admin-recovery-warning-bg);
+  color: var(--admin-recovery-warning-text);
+}
+
+.admin-recover-account-card__turnstile-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.admin-recover-account-card__turnstile-message {
+  line-height: 1.5;
+}
+
+.admin-recover-account-card__details {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  font-size: 0.95rem;
+}
+
+.admin-recover-account-card__footer {
+  margin-top: 22px;
+  text-align: center;
+}
+
+.admin-recover-account-card__footer a {
+  color: var(--admin-recovery-link);
+}
+
+.admin-recover-account-card { display: flex; flex-direction: column; gap: 16px; padding: 32px; min-width: 0; border-radius: 16px; font-size: 0.875rem; }
+.admin-recover-account-card .admin-auth-brand { margin-bottom: 8px; }
+.admin-recover-account-card__eyebrow { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.1em; margin-bottom: 0; }
+.admin-recover-account-card h1 { font-size: 1.875rem; line-height: 1.2; font-weight: 650; letter-spacing: -0.035em; margin-bottom: 0; }
+.admin-recover-account-card h2 { font-size: 1rem; font-weight: 600; margin: 0; }
+.admin-recover-account-card p { margin: 0; line-height: 1.6; color: var(--admin-muted); }
+.admin-recover-account-card__divider { margin: 4px 0; background: var(--admin-border); flex-shrink: 0; }
+.admin-recover-account-card__status { border-radius: 8px; font-size: 0.875rem; line-height: 1.6; }
+.admin-recover-account-card label { font-weight: 600; margin-bottom: -4px; }
+.admin-recover-account-card__primary,
+.admin-recover-account-card__secondary { min-height: 48px; font-size: 0.875rem; font-weight: 600; padding: 12px 16px; }
+.admin-recover-account-card__primary:hover:not(:disabled),
+.admin-recover-account-card__secondary:hover:not(:disabled) { transform: none; }
+.admin-recover-account-card__input { min-width: 0; min-height: 44px; padding: 12px; }
+.admin-recover-account-card__footer { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--admin-border); font-size: 0.8125rem; }
+@media (max-width: 640px) {
+  .admin-recover-account-page { padding: 20px 16px 44px; }
+  .admin-recover-account-card { padding: 28px 22px; }
+  .admin-recover-account-card h1 { font-size: 1.8rem; }
+}
+@media (max-width: 480px) { .admin-recover-account-card { padding: 24px; } }

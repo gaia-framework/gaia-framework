@@ -1,0 +1,205 @@
+import assert from "node:assert/strict";
+import { expect } from "chai";
+import sinon from "sinon";
+import { MessageContextService } from "./MessageContextService.js";
+import { LoggerService } from "../../ports/services/LoggerService.js";
+import { ModelService } from "../models/ModelService.js";
+import { Message } from "../../models/messages/Message.js";
+import { WinstonLoggerService } from "../../../infrastructure/services/logging/WinstonLoggerService.js";
+import ModelServiceImpl from "../models/ModelServiceImpl.js";
+import type { ToolInputTokenCounter } from "../../ports/ai/llm/ToolInputTokenCounter.js";
+import { LLMContextWindowExceededError } from "../../errors/LLMContextWindowExceededError.js";
+
+describe("MessageContextService", () => {
+  let loggerMock: sinon.SinonStubbedInstance<LoggerService>;
+  let modelServiceMock: sinon.SinonStubbedInstance<ModelService>;
+  let toolInputTokenCounter: sinon.SinonStubbedInstance<ToolInputTokenCounter>;
+  let service: MessageContextService;
+
+  beforeEach(() => {
+    loggerMock = sinon.createStubInstance(WinstonLoggerService);
+    modelServiceMock = sinon.createStubInstance(ModelServiceImpl);
+    toolInputTokenCounter = {
+      countInputTokens: sinon.stub().returns(0),
+    } as unknown as sinon.SinonStubbedInstance<ToolInputTokenCounter>;
+    service = new MessageContextService(
+      loggerMock,
+      modelServiceMock,
+      toolInputTokenCounter,
+    );
+  });
+
+  describe("trimToContextLimit", () => {
+    it("should return the original message history if under the token limit", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(10000);
+
+      const messages: Message[] = [
+        {
+          role: "user",
+          content: [{ type: "text", text: "Hello world" }]
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Hi there!" }]
+        }
+      ];
+
+      const result = await service.trimToContextLimit(
+        "user1",
+        [...messages],
+        "Instructions here",
+        "gpt-4o"
+      );
+
+      expect(result).to.deep.equal(messages);
+    });
+
+    it("should trim messages from the start if over the token limit", async () => {
+      // Set a low max token limit to force trimming
+      modelServiceMock.getMaxTokensForModel.resolves(5);
+
+      const messages: Message[] = [
+        {
+          role: "user",
+          content: [{ type: "text", text: "Message one" }]
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Message two" }]
+        },
+        {
+          role: "user",
+          content: [{ type: "text", text: "Message three" }]
+        }
+      ];
+
+      const result = await service.trimToContextLimit(
+        "user1",
+        [...messages],
+        "Instructions here",
+        "gpt-4o"
+      );
+
+      expect(result.length).to.be.lessThan(messages.length);
+    });
+
+    it("reserves tool-schema tokens before retaining conversation history", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(6);
+      toolInputTokenCounter.countInputTokens.returns(4);
+      const tools = [{ name: "lookup_weather" }];
+      const messages: Message[] = [
+        { role: "user", content: [{ type: "text", text: "Old message" }] },
+        { role: "user", content: [{ type: "text", text: "Now" }] },
+      ];
+
+      const result = await service.trimToContextLimit(
+        "user1",
+        messages,
+        "",
+        "lmstudio/model",
+        { tools, maxOutputTokens: 512 },
+      );
+
+      expect(result).to.deep.equal([messages[1]]);
+      sinon.assert.calledWith(toolInputTokenCounter.countInputTokens, tools);
+      sinon.assert.calledWith(
+        modelServiceMock.getMaxTokensForModel,
+        "lmstudio/model",
+        512,
+      );
+    });
+
+    it("fails before inference when fixed input and the newest message cannot fit", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(3);
+      toolInputTokenCounter.countInputTokens.returns(4);
+
+      await assert.rejects(service.trimToContextLimit(
+        "user1",
+        [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
+        "",
+        "lmstudio/model",
+      ), LLMContextWindowExceededError);
+    });
+
+    it("should handle empty message history gracefully", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(100);
+
+      const result = await service.trimToContextLimit(
+        "user1",
+        [],
+        "Instructions here",
+        "gpt-4o"
+      );
+
+      expect(result).to.deep.equal([]);
+    });
+
+    it("should exclude display-only text content from model context", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(10000);
+
+      const messages: Message[] = [
+        {
+          role: "user",
+          content: [{ type: "text", text: "Hello" }],
+        },
+        {
+          role: "assistant",
+          content: [{ type: "reasoning_text", text: "I am thinking through the request." }],
+        },
+        {
+          role: "assistant",
+          content: [{ type: "intermediate_text", text: "I am checking tools." }],
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Done." }],
+        },
+      ];
+
+      const result = await service.trimToContextLimit(
+        "user1",
+        [...messages],
+        "Instructions here",
+        "gpt-4o",
+      );
+
+      expect(result).to.deep.equal([messages[0], messages[3]]);
+    });
+
+    it("should exclude tool invocation content from model context", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(10000);
+
+      const messages: Message[] = [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_invocation",
+              toolInvocationId: "ti-1",
+              toolId: "weather_lookup",
+              functionName: "weather_lookup",
+              status: "completed",
+              displayArguments: { value: { location: "Seattle" } },
+              displayResult: { value: { forecast: "rain" } },
+            },
+            { type: "text", text: "It is raining in Seattle." },
+          ],
+        },
+      ];
+
+      const result = await service.trimToContextLimit(
+        "user1",
+        [...messages],
+        "Instructions here",
+        "gpt-4o",
+      );
+
+      expect(result).to.deep.equal([
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "It is raining in Seattle." }],
+        },
+      ]);
+    });
+  });
+});

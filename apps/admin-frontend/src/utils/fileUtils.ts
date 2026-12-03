@@ -1,0 +1,13 @@
+import { type Base64File } from '../types';
+
+export const convertFileToBase64 = (file: File): Promise<Base64File> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = () => {
+      const base64 = reader.result as string;
+      resolve({ type: "base64", data: base64.split(',')[1] });
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read attachment.'));
+  });
+};

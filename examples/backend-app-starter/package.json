@@ -1,0 +1,25 @@
+{
+  "name": "@gaia-framework/backend-app-starter",
+  "license": "MIT",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal GAIA backend app starter that extends backend-core with custom tools",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "test": "yarn build && tsc -p tsconfig.test.json && node --test test/integration/*.test.ts",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@gaia-framework/backend-core": "workspace:*",
+    "@gaia-framework/example-tools": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

@@ -1,0 +1,157 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import { LLMResponseIncompleteError } from "../../../../../domain/errors/LLMResponseIncompleteError.js";
+
+/** Structural SDK boundary shared by direct Anthropic and Microsoft Foundry. */
+export interface AnthropicMessageStream extends AsyncIterable<Anthropic.Messages.MessageStreamEvent> {
+  readonly currentMessage: Anthropic.Messages.Message | undefined;
+  abort(): void;
+  finalMessage(): Promise<Anthropic.Messages.Message>;
+}
+
+/** Collect buffered replies over streaming transport so large output ceilings remain supported. */
+export async function collectAnthropicMessageStream(
+  stream: AnthropicMessageStream,
+): Promise<Anthropic.Messages.Message> {
+  try {
+    return await stream.finalMessage();
+  } finally {
+    stream.abort();
+  }
+}
+
+export type AnthropicStreamTurnUpdate =
+  | {
+    readonly kind: "text_delta";
+    readonly contentItemId: string;
+    readonly delta: string;
+  }
+  | {
+    readonly kind: "reasoning_delta";
+    readonly contentItemId: string;
+    readonly delta: string;
+  }
+  | {
+    readonly kind: "reasoning_done";
+    readonly contentItemId: string;
+    readonly text: string;
+  }
+  | {
+    readonly kind: "tool_call";
+    readonly toolName: string;
+  }
+  | {
+    readonly kind: "completed";
+    readonly message: Anthropic.Messages.Message;
+  };
+
+interface ThinkingBlockState {
+  readonly contentItemId: string;
+  text: string;
+}
+
+export async function* projectAnthropicMessageStream(
+  stream: AnthropicMessageStream,
+  textContentItemId: string,
+): AsyncGenerator<AnthropicStreamTurnUpdate> {
+  const thinkingBlocks = new Map<number, ThinkingBlockState>();
+  let providerMessageId: string | undefined;
+  let sawMessageStart = false;
+  let sawMessageStop = false;
+
+  for await (const event of stream) {
+    switch (event.type) {
+      case "message_start":
+        if (sawMessageStart) {
+          throw new LLMResponseIncompleteError("anthropic_stream_duplicate_message_start");
+        }
+        sawMessageStart = true;
+        providerMessageId = event.message.id;
+        break;
+      case "content_block_start":
+        if (event.content_block.type === "thinking") {
+          thinkingBlocks.set(event.index, {
+            contentItemId: createReasoningContentItemId(providerMessageId, event.index),
+            text: event.content_block.thinking,
+          });
+        } else if (event.content_block.type === "tool_use") {
+          yield {
+            kind: "tool_call",
+            toolName: event.content_block.name,
+          };
+        }
+        break;
+      case "content_block_delta":
+        if (event.delta.type === "text_delta" && event.delta.text) {
+          yield {
+            kind: "text_delta",
+            contentItemId: textContentItemId,
+            delta: event.delta.text,
+          };
+        } else if (event.delta.type === "thinking_delta" && event.delta.thinking) {
+          const block = getThinkingBlock(thinkingBlocks, providerMessageId, event.index);
+          block.text += event.delta.thinking;
+          yield {
+            kind: "reasoning_delta",
+            contentItemId: block.contentItemId,
+            delta: event.delta.thinking,
+          };
+        }
+        // Tool JSON and thinking signatures are accumulated by the SDK. They are
+        // intentionally not projected into GAIA's public event stream.
+        break;
+      case "content_block_stop": {
+        const thinking = thinkingBlocks.get(event.index);
+        if (thinking?.text.trim()) {
+          yield {
+            kind: "reasoning_done",
+            contentItemId: thinking.contentItemId,
+            text: thinking.text,
+          };
+        }
+        break;
+      }
+      case "message_stop":
+        sawMessageStop = true;
+        break;
+      case "message_delta":
+        break;
+      default:
+        // Anthropic may add stream event types without a major SDK release.
+        break;
+    }
+  }
+
+  if (!sawMessageStart || !sawMessageStop) {
+    throw new LLMResponseIncompleteError("anthropic_stream_missing_terminal_event");
+  }
+
+  yield {
+    kind: "completed",
+    message: await stream.finalMessage(),
+  };
+}
+
+function getThinkingBlock(
+  thinkingBlocks: Map<number, ThinkingBlockState>,
+  providerMessageId: string | undefined,
+  index: number,
+): ThinkingBlockState {
+  const existing = thinkingBlocks.get(index);
+  if (existing) return existing;
+
+  const block = {
+    contentItemId: createReasoningContentItemId(providerMessageId, index),
+    text: "",
+  };
+  thinkingBlocks.set(index, block);
+  return block;
+}
+
+function createReasoningContentItemId(
+  providerMessageId: string | undefined,
+  index: number,
+): string {
+  return providerMessageId
+    ? `anthropic_${providerMessageId}_reasoning_${index}`
+    : `anthropic_reasoning_${index}`;
+}

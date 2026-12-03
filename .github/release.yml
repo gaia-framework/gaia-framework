@@ -1,0 +1,29 @@
+changelog:
+  categories:
+    - title: SDKs
+      labels:
+        - "area:sdk"
+    - title: Web app
+      labels:
+        - "area:web"
+    - title: Admin app
+      labels:
+        - "area:admin"
+    - title: Backend
+      labels:
+        - "area:backend"
+    - title: Local Agent
+      labels:
+        - "area:local-agent"
+    - title: MCP gateway
+      labels:
+        - "area:mcp-gateway"
+    - title: Workspace executor
+      labels:
+        - "area:workspace-executor"
+    - title: Workspace machine agent
+      labels:
+        - "area:workspace-machine-agent"
+    - title: Other changes
+      labels:
+        - "*"

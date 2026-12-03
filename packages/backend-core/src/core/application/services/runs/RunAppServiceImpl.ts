@@ -1,0 +1,1857 @@
+import { projectPendingRunApprovalForDelivery } from '../../../domain/services/runs/RunApprovalDeliveryProjection.js';
+import { projectMessageContentForDelivery } from '../../../domain/services/messages/MessageContentDeliveryProjection.js';
+import { projectRunEventForDelivery, projectRunRecoveryForDelivery } from '../../../domain/services/runs/RunEventDeliveryProjection.js';
+import type { ContextScopeResolver } from '../../../domain/ports/services/ContextScopeResolver.js';
+import type {
+  SubagentDispatchLease,
+  ExtendSubagentBudgetInput,
+  SubagentRepository,
+} from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
+import { SubagentPolicyResolver } from '../../policies/subagents/SubagentPolicyResolver.js';
+import { isSubagentTool, SUBAGENT_TOOL_NAMES } from '../../../domain/models/subagents/DelegationSettings.js';
+import type { ToolSelectionCatalog } from '../../../domain/ports/services/tools/ToolSelectionCatalog.js';
+import { failedClarificationAnswer } from '../voice/session/VoiceClarificationAnswer.js';
+import { storedRunRecoveryExplanation } from '../../../domain/errors/RunRecoveryExplanation.js';
+import type { RunToolCallExecutionResult, RunApprovalCheckpoint, PendingRunApproval } from '../../../domain/models/runs/RunApproval.js';
+import { measureLatency, observeLatency } from '../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
+import { inject, injectable, optional } from "inversify";
+import { decideFirstVoiceTool, voicePlanningContextHash } from '../voice/runs/VoiceFirstToolDecision.js';
+import { voiceProposalHash } from '../../../domain/models/voice/VoiceFirstToolProposal.js';
+import type { ToolAvailabilityService } from '../../../domain/ports/services/tools/ToolAvailabilityService.js';
+import { ConfigService } from '@gaia-framework/config';
+import type { WorkspaceRunAppService } from '../../../../shared/application/services/workspaces/WorkspaceRunAppService.js';
+import type { ComputerAppService } from '../../../../shared/application/services/computers/ComputerAppService.js';
+import type { ResolvedRunExecutionSettings } from '../../../domain/models/runs/RunExecutionSettings.js';
+import type { RunExecutionPolicy } from './ResolveRunExecutionSettings.js';
+import { captureRunExecutionSettings } from './CaptureRunExecutionSettings.js';
+import type { LLMProviderRegistry } from '../../../domain/ports/ai/llm/LLMProviderRegistry.js';
+import type { RunContinuationRepository } from '../../../domain/ports/repositories/runs/RunContinuationRepository.js';
+import type { RunExecutionStatusDto } from '../../dtos/runs/RunExecutionStatusDto.js';
+import { overlayLiveRunRecovery } from '../../../domain/services/runs/OverlayLiveRunRecovery.js';
+import type { RunToolInvocationLifecycle } from '../../../domain/services/runs/RunToolInvocationLifecycle.js';
+import { RunAppService } from "./RunAppService.js";
+import { RunRepository } from "../../../domain/ports/repositories/runs/RunRepository.js";
+import { latestRunEventSequence, type RunEventRepository } from "../../../domain/ports/repositories/runs/RunEventRepository.js";
+import { RunExecutionSnapshotRepository } from "../../../domain/ports/repositories/runs/RunExecutionSnapshotRepository.js";
+import { MessageRepository } from "../../../domain/ports/repositories/conversations/MessageRepository.js";
+import { ConversationRepository } from "../../../domain/ports/repositories/conversations/ConversationRepository.js";
+import { Run } from "../../../domain/models/runs/Run.js";
+import { RunEvent } from "../../../domain/models/runs/RunEvent.js";
+import { v4 as uuidv4 } from "uuid";
+import CoreTypes from "../../../infrastructure/di/types.js";
+import { Message, MessageContentInput } from "../../../domain/models/messages/Message.js";
+import { MessageMapper } from "../../mappers/index.js";
+import { RunEngine } from "../../../domain/services/runs/RunEngine.js";
+import { RunOrchestrator } from "../../../domain/services/runs/RunOrchestrator.js";
+import type { RunProcessingLeaseService } from '../../../domain/services/runs/RunProcessingLeaseService.js';
+import { RunExecutionPolicyConflict, type RunExecutionPolicyExtension, type RunExecutionPolicyRepository } from '../../../domain/ports/repositories/runs/RunExecutionPolicyRepository.js';
+import { SubagentStateError } from '../../../domain/models/subagents/Subagent.js';
+import type { ToolInvocationRepository } from '../../../domain/ports/repositories/tools/ToolInvocationRepository.js';
+import { CreateRunRequestDto } from "../../dtos/runs/CreateRunRequestDto.js";
+import type { CreateVoiceRunRequest } from '../../dtos/runs/CreateVoiceRunRequest.js';
+import { applyVoiceRunScope } from '../voice/runs/VoiceRunInstructionPolicy.js';
+import { bindCorrectedToolAnswer, voiceRunReconciliation } from '../voice/runs/VoiceRunReconciliation.js';
+import type { VoiceToolOperationRepository } from '../../../domain/ports/repositories/voice/VoiceToolOperationRepository.js';
+import type { VoiceRunGuard } from '../../../domain/ports/services/runs/VoiceRunGuard.js';
+import { VoiceContextSuspended } from '../../../domain/errors/VoiceContextSuspended.js';
+import type { VoiceSessionRepository } from '../../../domain/ports/repositories/voice/VoiceSessionRepository.js';
+import { LLMSettingsMapper } from "../../mappers/llms/LLMSettingsMapper.js";
+import { LLMSettings } from "../../../domain/models/llms/LLMSettings.js";
+import { MessageContextService } from "../../../domain/services/chat/MessageContextService.js";
+import { projectConversationHistory } from '../../../domain/services/chat/ConversationHistoryProjection.js';
+import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
+import { ModelService } from "../../../domain/services/models/ModelService.js";
+import { PromptsAppService } from "../prompts/PromptsAppService.js";
+import { ConversationContextService } from "../../../domain/services/index.js";
+import { RunEventSequenceGenerator } from "../../../domain/services/runs/RunEventSequenceGenerator.js";
+import { RunEventBus } from "../../../domain/services/runs/RunEventBus.js";
+import { LoggerService } from "../../../domain/ports/services/LoggerService.js";
+import { MetricsService } from "../../../domain/ports/metrics/MetricsService.js";
+import { RunIntakePolicy } from "../../../domain/services/runs/RunIntakePolicy.js";
+import { AssistantService } from "../../../domain/services/assistants/AssistantService.js";
+import { ConversationActivityService } from "../../../domain/services/conversations/ConversationActivityService.js";
+import { ConversationReadStateService } from "../../../domain/services/conversations/ConversationReadStateService.js";
+import { RunLiveEventBuffer } from "../../../domain/services/runs/RunLiveEventBuffer.js";
+import { Conversation } from "../../../domain/models/conversation/Conversation.js";
+import { Assistant } from "../../../domain/models/assistants/Assistant.js";
+import { ToolReference } from "../../../domain/models/tools/ToolReference.js";
+import { RunRecoverySnapshotService } from "../../../domain/services/runs/RunRecoverySnapshotService.js";
+import type { RunRecoverySnapshot } from "../../../domain/models/runs/RunRecoverySnapshot.js";
+import { RunApprovalDecisionAuditInput, RunApprovalService } from "../../../domain/services/runs/RunApprovalService.js";
+import { RunRecoveryProjectionService } from "../../../domain/services/runs/RunRecoveryProjectionService.js";
+import type { ContentMediaService } from "../../../domain/ports/services/media/ContentMediaService.js";
+import { SharedTypes } from "../../../../shared/di/types.js";
+import type { ToolApprovalNotificationService } from "../../../../shared/application/services/notifications/ToolApprovalNotificationService.js";
+import { MemoryContextAppService } from "../memory/MemoryContextAppService.js";
+import { AppError } from "../../../../shared/types/errorTypes.js";
+import type { InstructionResolver } from '../instructions/InstructionResolver.js';
+import type { WebRetrievalService } from '../../../domain/ports/services/WebRetrievalService.js';
+import {
+  classifyAIExecutionFailure,
+  classifyStoredAIExecutionFailure,
+  createAIExecutionFailure,
+} from "../../../domain/errors/AIExecutionFailure.js";
+
+type VoiceRunAdmission = { admission: CreateVoiceRunRequest; trigger: Message; repair?: boolean };
+
+function matchVoiceProposal(voice: VoiceRunAdmission | undefined, runId: string, trigger: Message,
+  context: Parameters<typeof voicePlanningContextHash>[0]) {
+  if (!voice || voice.repair || typeof voice.admission.acceptedInput !== 'string') return;
+  const proposal = voice.admission.firstToolProposal;
+  if (proposal?.runId !== runId || proposal.messageId !== trigger.id || proposal.contextRevision !== voice.admission.contextRevision) return;
+  if (proposal.sourceHash !== voiceProposalHash(voice.admission.acceptedInput.trim())) return;
+  if (proposal.contextHash === voicePlanningContextHash(context)) return proposal;
+}
+
+@injectable()
+export class RunAppServiceImpl implements RunAppService {
+  constructor(
+    @inject(CoreTypes.RunRepository) private readonly runRepository: RunRepository,
+    @inject(CoreTypes.RunEventRepository) private readonly runEventRepository: RunEventRepository,
+    @inject(CoreTypes.RunExecutionSnapshotRepository) private readonly runExecutionSnapshotRepository: RunExecutionSnapshotRepository,
+    @inject(CoreTypes.MessageRepository) private readonly messageRepository: MessageRepository,
+    @inject(CoreTypes.ConversationRepository) private readonly conversationRepository: ConversationRepository,
+    @inject(CoreTypes.ContentMediaService) private readonly contentMediaService: ContentMediaService,
+    @inject(CoreTypes.ConversationActivityService)
+    private readonly conversationActivityService: ConversationActivityService,
+    @inject(CoreTypes.ConversationReadStateService)
+    private readonly conversationReadStateService: ConversationReadStateService,
+    @inject(CoreTypes.RunEngine) private readonly runEngine: RunEngine,
+    @inject(CoreTypes.RunOrchestrator) private readonly runOrchestrator: RunOrchestrator,
+    @inject(CoreTypes.ModelService) private readonly modelService: ModelService,
+    @inject(CoreTypes.InstructionResolver) private readonly instructionResolver: InstructionResolver,
+    @inject(CoreTypes.PromptsAppService) private readonly promptsAppService: PromptsAppService,
+    @inject(CoreTypes.MessageContextService) private readonly messageContextService: MessageContextService,
+    @inject(CoreTypes.ConversationContextService) private readonly conversationContextService: ConversationContextService,
+    @inject(CoreTypes.MemoryContextAppService) private readonly memoryContextAppService: MemoryContextAppService,
+    @inject(CoreTypes.AssistantService) private readonly assistantService: AssistantService,
+    @inject(CoreTypes.RunEventBus) private readonly runEventBus: RunEventBus,
+    @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
+    @inject(CoreTypes.MetricsService) private readonly metricsService: MetricsService,
+    @inject(CoreTypes.RunEventSequenceGenerator) private readonly runEventSequenceGenerator: RunEventSequenceGenerator,
+    @inject(CoreTypes.RunIntakePolicy) private readonly runIntakePolicy: RunIntakePolicy,
+    @inject(CoreTypes.RunRecoverySnapshotService) private readonly runRecoverySnapshotService: RunRecoverySnapshotService,
+    @inject(CoreTypes.RunRecoveryProjectionService) private readonly runRecoveryProjectionService: RunRecoveryProjectionService,
+    @inject(CoreTypes.RunLiveEventBuffer) private readonly runLiveEventBuffer: RunLiveEventBuffer,
+    @inject(SharedTypes.ToolApprovalNotificationService)
+    private readonly toolApprovalNotificationService: ToolApprovalNotificationService,
+    @inject(CoreTypes.RunApprovalService) private readonly runApprovalService?: RunApprovalService,
+    @inject(CoreTypes.RunToolInvocationLifecycle) @optional()
+    private readonly invocationLifecycle?: RunToolInvocationLifecycle,
+    @inject(CoreTypes.VoiceRunGuard) @optional() private readonly voiceGuard?: VoiceRunGuard,
+    @inject(CoreTypes.VoiceSessionRepository) @optional() private readonly voiceSessions?: VoiceSessionRepository,
+    @inject(CoreTypes.VoiceToolOperationRepository) @optional() private readonly voiceOperations?: VoiceToolOperationRepository,
+    @inject(CoreTypes.ConfigService) @optional() private readonly executionConfig?: ConfigService,
+    @inject(SharedTypes.WorkspaceRunAppService) @optional() private readonly workspaceRuns?: WorkspaceRunAppService,
+    @inject(CoreTypes.LLMProviderRegistry) @optional() private readonly executionProviders?: LLMProviderRegistry,
+    @inject(CoreTypes.RunContinuationRepository) @optional() private readonly continuations?: RunContinuationRepository,
+    @inject(CoreTypes.RunProcessingLeaseService) @optional() private readonly processingLeases?: RunProcessingLeaseService,
+    @inject(CoreTypes.WebRetrievalService) @optional() private readonly webRetrieval?: WebRetrievalService,
+    @inject(CoreTypes.ToolSelectionCatalog) @optional() private readonly toolCatalog?: ToolSelectionCatalog,
+    @inject(CoreTypes.SubagentPolicyResolver) @optional() private readonly subagentPolicy?: SubagentPolicyResolver,
+    @inject(CoreTypes.RunExecutionPolicyRepository) @optional() private readonly executionPolicies?: RunExecutionPolicyRepository,
+    @inject(CoreTypes.SubagentRepository) @optional() private readonly sharedBudgets?: SubagentRepository,
+    @inject(CoreTypes.ToolInvocationRepository) @optional() private readonly recordedInvocations?: ToolInvocationRepository,
+    @inject(CoreTypes.ContextScopeResolver) private readonly scopes?: ContextScopeResolver,
+    @inject(CoreTypes.ToolAvailabilityService) @optional() private readonly voiceToolAvailability?: ToolAvailabilityService,
+    @inject(SharedTypes.ComputerAppService) @optional() private readonly computers?: ComputerAppService,
+  ) {}
+
+
+  async createRun(dto: CreateRunRequestDto) {
+    return this.createRunFromInput(dto);
+  }
+
+  private async savedVoiceInput(
+    conversationId: string, first: Message | null, caption: CreateVoiceRunRequest['caption']
+  ) {
+    const following = await Promise.all((caption?.following ?? []).map(part => this.messageRepository.getMessage(part.messageId)));
+    if (following.some((message, i) => first?.sequence === undefined || message?.sequence !== first.sequence + i + 1)) return undefined;
+
+    const dialogue: { role: 'user' | 'assistant'; text: string }[] = [];
+
+    for (const [index, message] of [first, ...following].entries()) {
+      const assistantHash = caption?.following?.[index - 1]?.assistantTextHash;
+      const role = assistantHash ? 'assistant' : 'user';
+      if (message?.conversationId !== conversationId || message.role !== role || message.content.length !== 1
+        || message.content[0].type !== 'text') return undefined;
+
+      const text = message.content[0].text;
+      if (assistantHash && (message.voice?.kind !== 'spoken' || message.voice.sessionId !== first?.voice?.sessionId
+        || voiceProposalHash(text) !== assistantHash)) return undefined;
+      dialogue.push({ role, text });
+    }
+
+    return {
+      text: dialogue.filter(part => part.role === 'user').map(part => part.text).join('\n'),
+      dialogue: dialogue.some(part => part.role === 'assistant') ? dialogue : undefined
+    };
+  }
+
+  async decideFirstTool(input: CreateVoiceRunRequest, speech: string, evidenceId: string, signal: AbortSignal) {
+    if (this.executionConfig?.get('voiceMedia.singleDecisionTools') !== true || !this.toolCatalog?.schemas || !this.voiceToolAvailability
+      || !this.runRepository.saveWithVoiceProposal || !this.voiceGuard?.assertProposalCurrent)
+      return undefined;
+
+    const [conversation, saved] = await Promise.all([
+      this.conversationRepository.getConversationById(input.conversationId),
+      this.messageRepository.getMessage(input.triggerMessageId)
+    ]);
+    if (conversation?.userId !== input.userId || !saved) return undefined;
+
+    const source = await this.savedVoiceInput(input.conversationId, saved, input.caption);
+    if (!source || source.text !== speech) return undefined;
+
+    const model = input.model ?? conversation.model;
+    if (!model) return undefined;
+
+    const provider = await this.executionProviders?.getLlmProviderForModel(model);
+    if (!provider?.supportsVoiceFirstTool?.(model)) return undefined;
+
+    const trigger: Message = { ...saved, content: [{ type: 'text', text: speech.trim() }] };
+    const dto = { userId: input.userId, conversationId: input.conversationId, model, content: trigger.content,
+      tools: input.tools, supportsSubagents: input.supportsSubagents === true };
+    signal.throwIfAborted();
+    const context = await this.prepareRunExecutionContext(dto, conversation, input.runId, { admission: input, trigger, preview: true },
+      this.resolveExecutionSettings(dto, Date.now()));
+    if (context.subagentCoordination || context.tools?.length === 0) return undefined;
+
+    signal.throwIfAborted();
+    const allowed = await this.voiceToolAvailability.resolveForUser(input.userId, context.tools, undefined, context.contextScope);
+    const names = [...new Set(allowed.map(tool => tool.name))];
+    const schemas = this.toolCatalog.schemas(names);
+    const registered = new Set(schemas.map(schema => schema.name));
+    const remaining = names.filter(name => !registered.has(name));
+    const providerTools = this.toolCatalog.providerTools?.(remaining) ?? [];
+    if (remaining.some(name => !providerTools.some(tool => tool.name === name))) return undefined;
+
+    signal.throwIfAborted();
+    const decision = await measureLatency(this.loggerService, 'voice.first_tool.decision',
+      { runId: input.runId, sessionId: input.sessionId, catalogSize: schemas.length + providerTools.length },
+      () => decideFirstVoiceTool(provider, context, schemas, input, speech, evidenceId, {
+        signal,
+        providerTools,
+        dialogue: source.dialogue,
+        readAnswer: item => this.toolCatalog?.readVoiceAnswer?.(item),
+        receiptFunctions: this.toolCatalog?.voiceAnswerFunctions?.(names),
+        readResources: () => this.toolCatalog?.voiceResources?.(names, { userId: input.userId, conversationId: input.conversationId, signal })
+      }));
+
+    return decision;
+  }
+
+  async createVoiceRun(input: CreateVoiceRunRequest) {
+    return measureLatency(this.loggerService, 'voice.run.admission', {}, async () => {
+      const [conversation, savedTrigger] = await Promise.all([
+        this.conversationRepository.getConversationById(input.conversationId),
+        this.messageRepository.getMessage(input.triggerMessageId)
+      ]);
+      const trigger = savedTrigger && input.acceptedInput !== undefined
+        ? {
+          ...savedTrigger,
+          content: [
+            ...savedTrigger.content.filter(item => item.type !== 'text'
+              && (input.requestMediaIds === undefined || item.type !== 'image')),
+            ...(input.requestMediaIds ?? []).map(mediaId => ({ type: 'image' as const, mediaId })),
+            ...(input.acceptedInput ? [{ type: 'text' as const, text: input.reviewedUtterances?.length
+              ? JSON.stringify({ assignedTask: input.acceptedInput, userUtterances: input.reviewedUtterances })
+              : input.acceptedInput }] : [])
+          ]
+        } : savedTrigger;
+
+      if (!conversation || conversation.userId !== input.userId || !trigger
+        || trigger.conversationId !== input.conversationId || trigger.role !== 'user') {
+        throw new AppError(404, 'Voice input not found.', { code: 'voice_input_not_found' });
+      }
+
+      const existing = await this.runRepository.getById(input.runId);
+
+      if (existing) {
+        if (existing.userId !== input.userId || existing.conversationId !== input.conversationId
+          || existing.triggerMessageId !== input.triggerMessageId)
+          throw new Error('Voice Run identity conflict');
+
+        if (existing.status === 'queued' && !existing.engineExecutionId) {
+          const snapshot = await this.runExecutionSnapshotRepository.getByRunId(existing.id);
+
+          if (!snapshot) {
+            if (input.correctedToolAnswer)
+              observeLatency(this.loggerService, 'voice.corrected_result.admission', { runId: input.runId, reason: 'repair_requires_review' });
+            return this.createRunFromInput({
+              userId: input.userId,
+              conversationId: input.conversationId,
+              content: trigger.content,
+              tools: input.tools,
+              ...(input.model ? { model: input.model } : {})
+            }, { admission: input, trigger, repair: true });
+          }
+
+          await this.runOrchestrator.dispatchRun(snapshot.input, { dispatchClass: 'interactive' });
+        }
+
+        return {
+          runId: existing.id,
+          conversationId: existing.conversationId,
+          triggerMessageId: existing.triggerMessageId,
+          status: existing.status
+        };
+      }
+
+      if (input.firstToolProposal) {
+        const source = await this.savedVoiceInput(input.conversationId, savedTrigger, input.firstToolProposal.caption);
+        if (source === undefined || voiceProposalHash(source.text.trim()) !== input.firstToolProposal.sourceHash)
+          throw new AppError(409, 'The reviewed voice input changed.', { code: 'voice_input_changed' });
+      }
+
+      return this.createRunFromInput({
+        userId: input.userId,
+        conversationId: input.conversationId,
+        content: trigger.content,
+        tools: input.tools,
+        ...(input.model ? { model: input.model } : {})
+      }, { admission: input, trigger });
+
+    });
+  }
+
+  /** Authorize the selected placement without provisioning it. Machine workspaces require durable Runs. */
+  private async requiresDurableComputerExecution(dto: CreateRunRequestDto): Promise<boolean> {
+    if (!dto.computerId) return false;
+    if (!this.computers) throw new AppError(422, 'Computer execution is unavailable.', { code: 'computer_unavailable' });
+    try {
+      const computer = this.computers.resolveForSelection
+        ? await this.computers.resolveForSelection(dto.userId, dto.computerId)
+        : await this.computers.resolveForAdmission(dto.userId, dto.computerId);
+      return !!(computer.hosted || this.computers.requiresDurableExecution?.(computer));
+    } catch {
+      throw new AppError(422, 'Computer is unavailable for execution.', { code: 'computer_unavailable' });
+    }
+  }
+
+  private async createRunFromInput(
+    dto: CreateRunRequestDto,
+    voice?: VoiceRunAdmission,
+  ) {
+    return measureLatency(this.loggerService, 'run.admission', { conversationId: dto.conversationId }, async () => {
+      const startedAt = Date.now();
+      const timings: Record<string, number> = {};
+
+      const timeStep = async <T>(name: string, operation: () => Promise<T>): Promise<T> => {
+        const stepStartedAt = Date.now();
+
+        try {
+          return await measureLatency(this.loggerService, 'run.prepare.' + name, {}, operation);
+        } finally {
+          timings[name] = Date.now() - stepStartedAt;
+        }
+      };
+
+      const conversation = await timeStep(
+        "loadConversation",
+        () => this.conversationRepository.getConversationById(dto.conversationId),
+      );
+
+      if (!conversation || conversation.userId !== dto.userId) {
+        throw new AppError(404, "Conversation not found.", {
+          code: "run_conversation_not_found",
+        });
+      }
+
+      if (conversation.purpose === 'subagent') {
+        throw new AppError(409, 'Create a Run through the Subagent resource.', { code: 'subagent_admission_required' });
+      }
+
+      const runId = voice?.admission.runId ?? uuidv4();
+      const placement = await this.resolveRunPlacement(dto, startedAt, Boolean(voice));
+      dto = placement.request;
+      const execution = placement.execution;
+
+      const providerStreamingEnabled =
+        dto.providerStreamingEnabled ?? dto.stream ?? undefined;
+
+      const {
+        internalMessage,
+        model,
+        settings,
+        tools,
+        instructions,
+        trimmedMessageHistory,
+        subagentCoordination,
+        delegationTools,
+        priorWorkUnexecuted,
+        contextScope,
+      } = await timeStep(
+        "prepareRunExecutionContext",
+        () => this.prepareRunExecutionContext(dto, conversation, runId, voice, execution),
+      );
+
+      this.metricsService.incrementModelRequest(model);
+      const now = new Date();
+
+      const run: Run = {
+        id: runId,
+        conversationId: dto.conversationId,
+        triggerMessageId: internalMessage.id!,
+        projectId: conversation.projectId ?? null,
+        userId: dto.userId,
+        origin: dto.origin ?? "interactive",
+        deviceEventWatcherId: dto.deviceEventWatcherId,
+        deviceEventId: dto.deviceEventId,
+        status: "queued",
+        engineType: "native",
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const savedTriggerMessage = await timeStep('saveRunWithTrigger', () => this.saveAdmissionTrigger(run, internalMessage, voice));
+
+      await timeStep(
+        "invalidateConversationContext",
+        () => this.conversationContextService.invalidate(dto.userId, dto.conversationId),
+      );
+
+      const postMessageSideEffects: Promise<unknown>[] = [];
+
+      if (savedTriggerMessage.role === 'user') {
+        postMessageSideEffects.push(
+          timeStep(
+            "recordImplicitRead",
+            () => this.conversationReadStateService.recordImplicitReadForConversationOwner(savedTriggerMessage, {
+              publishEvent: false,
+              ownerUserId: conversation.userId,
+            }),
+          ),
+        );
+      }
+
+      postMessageSideEffects.push(
+        timeStep(
+          "recordConversationActivity",
+          () => this.conversationActivityService.recordMessageActivity(savedTriggerMessage, undefined, {
+            userId: conversation.userId,
+            conversation,
+            lastReadMessageSequence: savedTriggerMessage.sequence ?? null,
+          }),
+        ),
+      );
+
+      await Promise.all(postMessageSideEffects);
+
+      await timeStep("initializeRunEventSequence", () => this.runEventSequenceGenerator.initialize(runId, 0));
+
+      this.metricsService.incrementCounter("runs_created_total", 1, {
+        engine_type: run.engineType,
+        origin: run.origin ?? "interactive",
+      });
+
+      const firstToolProposal = matchVoiceProposal(voice, runId, savedTriggerMessage, {
+        model, settings, instructions, tools, trimmedMessageHistory, contextScope,
+      });
+      const startRunInput = {
+        ...(firstToolProposal ? { firstToolProposal } : {}),
+        runId,
+        userId: dto.userId,
+        conversationId: dto.conversationId,
+        conversationSnapshot: conversation,
+        contextScope,
+        triggerMessageId: savedTriggerMessage.id!,
+        model,
+        settings,
+        tools,
+        instructions,
+        trimmedMessageHistory,
+        subagentCoordination,
+        delegationTools,
+        providerStreamingEnabled,
+        ...(this.webRetrieval ? { webRetrievalPolicy: this.webRetrieval.snapshotPolicy() } : {}),
+        ...(execution ? { execution } : {}),
+        ...(dto.workspaceIds?.length ? { workspaceIds: dto.workspaceIds } : {}),
+        ...(dto.computerId ? { computerId: dto.computerId } : {}),
+        ...(voice ? {
+          voice: {
+            sessionId: voice.admission.sessionId,
+            taskId: voice.admission.taskId,
+            contextRevision: voice.admission.contextRevision,
+            taskRevision: voice.admission.taskRevision,
+            reconcilesRunIds: voice.admission.reconcilesRunIds,
+            correctedToolAnswer: voice.repair ? undefined : bindCorrectedToolAnswer(voice.admission, priorWorkUnexecuted, this.toolCatalog, this.loggerService)
+          }
+        } : {})
+      };
+
+      this.loggerService.info("[RunAppService] Run created", {
+        runId,
+        userId: dto.userId,
+        conversationId: dto.conversationId,
+        triggerMessageId: savedTriggerMessage.id,
+        model,
+        dispatchClass: "interactive",
+        providerStreamingEnabled: providerStreamingEnabled ?? null
+      });
+
+      try {
+        // Persist attachment intent before dispatch; the engine applies it under its processing lease.
+        await timeStep(
+          "saveRunExecutionSnapshot",
+          () => this.runExecutionSnapshotRepository.save(runId, startRunInput),
+        );
+      } catch (error: any) {
+        await this.failRunDispatch(runId, error);
+
+        throw error;
+      }
+
+      const createdEvent: RunEvent = {
+        id: uuidv4(),
+        runId,
+        sequence: await this.runEventSequenceGenerator.next(runId),
+        type: "run.created",
+        payload: { runId },
+        createdAt: now,
+      };
+
+      await timeStep(
+        "appendAndPublishRunCreated",
+        () => this.appendAndPublish(createdEvent, run),
+      );
+
+      const intakeDecision = await timeStep(
+        "evaluateInteractiveDispatch",
+        () => this.runIntakePolicy.evaluateInteractiveDispatch(),
+      );
+
+      if (intakeDecision.action === "defer") {
+        run.statusDetail = intakeDecision.statusDetail;
+        run.updatedAt = new Date();
+
+        await timeStep("updateDeferredRun", () => this.runRepository.update(run));
+
+        this.metricsService.incrementCounter("runs_deferred_total", 1, {
+          reason: intakeDecision.reason,
+          pressure_level: intakeDecision.pressureLevel,
+          queue_name: intakeDecision.queueName ?? "unknown",
+        });
+
+        this.loggerService.warn("[RunAppService] Deferred run dispatch because queue pressure is elevated", {
+          runId,
+          conversationId: dto.conversationId,
+          statusDetail: intakeDecision.statusDetail,
+          reason: intakeDecision.reason,
+          pressureLevel: intakeDecision.pressureLevel,
+          queueName: intakeDecision.queueName ?? null,
+          observedQueueDepth: intakeDecision.observedQueueDepth ?? null,
+          observedActiveCount: intakeDecision.observedActiveCount ?? null,
+          observedOldestQueuedAgeMs: intakeDecision.observedOldestQueuedAgeMs ?? null,
+          timings,
+          durationMs: Date.now() - startedAt,
+        });
+
+        return {
+          runId,
+          conversationId: dto.conversationId,
+          triggerMessageId: savedTriggerMessage.id!,
+          status: "queued",
+        };
+      }
+
+      try {
+        this.loggerService.debug("[RunAppService] Dispatching run to orchestrator", {
+          runId,
+          conversationId: dto.conversationId,
+          providerStreamingEnabled: providerStreamingEnabled ?? null,
+          dispatchClass: intakeDecision.dispatchClass,
+        });
+
+        const dispatchResult = await timeStep("dispatchRun", () => this.runOrchestrator.dispatchRun(startRunInput, {
+          dispatchClass: intakeDecision.dispatchClass,
+          queuedAt: now,
+        }));
+
+        if (dispatchResult.executionId) {
+          run.engineExecutionId = dispatchResult.executionId;
+          run.updatedAt = new Date();
+
+          await timeStep("updateRunExecutionId", () => this.runRepository.update(run));
+        }
+      } catch (error: any) {
+        await this.failRunDispatch(runId, error);
+
+        throw error;
+      }
+
+      this.loggerService.info('[RunAppService] createRun timing', {
+        runId,
+        userId: dto.userId,
+        conversationId: dto.conversationId,
+        triggerMessageId: savedTriggerMessage.id,
+        model,
+        providerStreamingEnabled: providerStreamingEnabled ?? null,
+        trimmedMessageCount: trimmedMessageHistory.length,
+        timings,
+        durationMs: Date.now() - startedAt,
+      });
+
+      return {
+        runId,
+        conversationId: dto.conversationId,
+        triggerMessageId: savedTriggerMessage.id!,
+        status: "queued",
+      };
+
+    });
+  }
+
+  private async resolveRunPlacement(request: CreateRunRequestDto, startedAt: number, isVoice: boolean) {
+    if (!isVoice && !request.computerId && !request.workspaceIds?.length && this.computers?.preferredComputerId) {
+      const preferred = await this.computers.preferredComputerId(request.userId, request.conversationId);
+      if (preferred) request = { ...request, computerId: preferred };
+    }
+    const requiresDurability = request.computerId ? await this.requiresDurableComputerExecution(request)
+      : !isVoice && this.computers?.requiresDurableDefaultExecution?.() === true;
+    if (requiresDurability && request.execution?.durable === false) {
+      throw new AppError(422, 'This Computer requires durable execution.', { code: 'computer_requires_durable_execution' });
+    }
+    const execution = this.resolveExecutionSettings(request, startedAt);
+    if (request.workspaceIds?.length && (!execution?.durable || !this.workspaceRuns?.attachRunWorkspaces)) {
+      throw new AppError(422, 'Workspace attachment requires enabled durable execution.', { code: 'workspace_attachment_unavailable' });
+    }
+
+    return { request, execution };
+  }
+
+  private async saveAdmissionTrigger(run: Run, message: Message, voice?: VoiceRunAdmission) {
+    if (!voice) return this.runRepository.saveWithTrigger(run, message);
+    if (voice.repair) return voice.trigger;
+    const proposal = voice.admission.firstToolProposal;
+    if (proposal) {
+      if (!this.runRepository.saveWithVoiceProposal) {
+        throw new AppError(409, 'Run storage cannot validate the spoken input.', { code: 'voice_input_changed' });
+      }
+      await this.runRepository.saveWithVoiceProposal(run, voice.admission.sessionId, proposal);
+    } else {
+      await this.runRepository.save(run);
+    }
+
+    return voice.trigger;
+  }
+
+  async prepareSubagentRun(lease: SubagentDispatchLease) {
+    const { subagent, admission } = lease;
+    const run = await this.runRepository.getById(admission.runId);
+
+    if (run?.userId !== subagent.userId || run.subagentId !== subagent.id
+      || run.conversationId !== subagent.conversationId) {
+      throw new AppError(404, 'Subagent Run not found.', { code: 'run_not_found' });
+    }
+
+    const existing = await this.runExecutionSnapshotRepository.getByRunId(run.id);
+
+    if (existing) {
+      return existing.input;
+    }
+
+    const conversation = await this.conversationRepository.getConversationById(run.conversationId);
+
+    if (conversation?.userId !== run.userId) {
+      throw new AppError(404, 'Subagent Run not found.', { code: 'run_not_found' });
+    }
+
+    const configuration = admission.configuration ?? subagent.configuration;
+    const { model, settings, instructions } = configuration;
+    const contextScope = await this.scopes!.resolve(run.userId, run.conversationId, configuration.contextScope);
+    const execution = await this.resolveSubagentExecutionSettings(lease, run, model);
+    const info = (await this.modelService.getModels()).find(candidate => candidate.id === model);
+    const tools = info?.supportsTools === true
+      ? [...configuration.tools, { name: 'subagent_progress' }] : configuration.tools;
+
+    await this.resolveAvailableRunModel(model);
+    await this.modelService.validateSettings?.(model, settings);
+
+    const trigger: Message = await this.messageRepository.getMessage(run.triggerMessageId) ?? {
+      id: run.triggerMessageId,
+      role: 'user',
+      content: await this.contentMediaService.storeContentMedia(admission.content, {
+        userId: run.userId,
+        conversationId: run.conversationId,
+        runId: run.id,
+        messageId: run.triggerMessageId,
+        scope: 'trigger',
+      }),
+      conversationId: run.conversationId,
+      timestamp: admission.createdAt,
+    };
+    const history = execution?.durable && execution.context?.mode === 'auto'
+      ? await this.messageRepository.getMessages(run.conversationId)
+      : await this.conversationContextService.getRecentMessages(run.userId, run.conversationId);
+    const projected = execution?.durable
+      ? await this.projectHistoricalMessages(run.conversationId, history.filter(message => message.id !== trigger.id), tools)
+      : history.filter(message => message.id !== trigger.id);
+    const executionHistory = [...projected, trigger];
+    const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto'
+      ? executionHistory : await this.messageContextService.trimToContextLimit(
+      run.userId,
+      executionHistory,
+      instructions,
+      model,
+      { tools, maxOutputTokens: settings?.maxTokens },
+    );
+
+    if (!await this.messageRepository.getMessage(run.triggerMessageId)) {
+      await this.messageRepository.save(trigger);
+      await this.conversationContextService.invalidate(run.userId, run.conversationId);
+    }
+
+    const input = {
+      runId: run.id,
+      userId: run.userId,
+      conversationId: run.conversationId,
+      conversationSnapshot: conversation,
+      contextScope,
+      subagentBudget: true as const,
+      traceContext: configuration.traceContext,
+      triggerMessageId: run.triggerMessageId,
+      model,
+      settings,
+      tools,
+      instructions,
+      trimmedMessageHistory,
+      ...(execution ? { execution } : {}),
+    };
+
+    await this.runExecutionSnapshotRepository.save(run.id, input);
+    await this.runEventSequenceGenerator.initialize(run.id, 0);
+
+    return input;
+  }
+
+  private async resolveSubagentExecutionSettings(lease: SubagentDispatchLease, run: Run, model: string): Promise<ResolvedRunExecutionSettings | undefined> {
+    const parentId = lease.admission.parentRunId ?? run.parentRunId ?? lease.subagent.parentRunId;
+    const [parent, snapshot] = await Promise.all([
+      this.runRepository.getById(parentId), this.runExecutionSnapshotRepository.getByRunId(parentId),
+    ]);
+
+    if (!parent || parent.userId !== run.userId || (run.parentRunId && run.parentRunId !== parentId)
+      || (lease.subagent.parentConversationId && parent.conversationId !== lease.subagent.parentConversationId)
+      || snapshot?.input.runId !== parentId || snapshot.input.userId !== run.userId
+      || snapshot.input.conversationId !== parent.conversationId) {
+      throw new AppError(404, 'Subagent Run not found.', { code: 'run_not_found' });
+    }
+
+    const inherited = snapshot.input.execution;
+
+    this.assertSupportedExecutionVersion(inherited);
+    const now = Date.now();
+    const deadline = inherited?.durable && inherited.deadlineAt !== undefined
+      ? Date.parse(inherited.deadlineAt) : undefined;
+
+    if (deadline !== undefined && (!Number.isFinite(deadline) || deadline <= now)) {
+      throw new AppError(409, 'The original execution deadline has elapsed.', { code: 'run_execution_deadline_exceeded' });
+    }
+
+    const execution = this.resolveExecutionSettings({
+      userId: run.userId,
+      conversationId: run.conversationId,
+      content: [],
+      model,
+      ...(inherited?.durable ? {
+        execution: {
+          maxToolCallRounds: inherited.maxToolCallRounds,
+          maxDurationMs: deadline === undefined ? inherited.maxDurationMs ?? null : deadline - now,
+          context: inherited.context,
+          budget: inherited.budget,
+        }
+      } : {}),
+    }, now);
+    await this.validateRunModelRoute(model);
+
+    return execution;
+  }
+
+  async getRun(runId: string, userId: string) {
+    const run = await this.runRepository.getById(runId);
+
+    if (!run || run.userId !== userId)
+      return null;
+
+    return this.withSafeStoredFailure(run);
+  }
+
+  async getRunExecutionStatus(runId: string, userId: string): Promise<RunExecutionStatusDto | null> {
+    const run = await this.runRepository.getById(runId);
+
+    if (!run || run.userId !== userId) return null;
+
+    const [snapshot, continuation, checkpoint] = await Promise.all([
+      this.runExecutionSnapshotRepository.getByRunId(runId),
+      this.continuations?.get(runId),
+      this.runApprovalService?.getActiveCheckpointForRun(runId),
+    ]);
+
+    return {
+      runId,
+      settings: snapshot?.input.execution,
+      consumedToolRounds: Math.max(continuation?.rounds ?? 0, checkpoint?.consumedRounds ?? 0),
+      compactions: continuation?.compactions ?? 0,
+      contextCountingSkips: continuation?.contextCountingSkips ?? 0,
+      recoveryRequired: run.statusDetail === 'waiting_for_recovery',
+      budgetRequired: run.statusDetail === 'waiting_for_budget',
+      policyRevision: await this.executionPolicies?.getRevision(runId, userId) ?? 0,
+      sharedBudget: await this.sharedBudgets?.getExecutionBudget(userId, runId),
+      uncertainToolCallIds: checkpoint?.toolCalls.filter(call => call.executionStatus === 'executing')
+        .map(call => call.providerCallId) ?? [],
+    };
+  }
+
+  async resumeInterruptedRun(runId: string, userId: string): Promise<void> {
+    const run = await this.runRepository.getById(runId);
+
+    if (run?.userId !== userId) throw new AppError(404, 'Run not found.', { code: 'run_not_found' });
+
+    if (run.status !== 'running' || !['waiting_for_recovery', 'waiting_for_budget'].includes(run.statusDetail ?? '') || run.cancelRequestedAt) {
+      throw new AppError(409, 'This Run is not waiting for recovery.', { code: 'run_recovery_not_pending' });
+    }
+
+    const [snapshot, continuation, checkpoint] = await Promise.all([
+      this.runExecutionSnapshotRepository.getByRunId(runId),
+      this.continuations?.get(runId),
+      this.runApprovalService?.getActiveCheckpointForRun(runId),
+    ]);
+
+    if (!snapshot?.input.execution?.durable || (!continuation && (run.statusDetail !== 'waiting_for_budget' || checkpoint)) || !this.runRepository.resumeInterruptedRun) {
+      throw new AppError(409, 'A durable continuation is required to resume.', { code: 'run_continuation_unavailable' });
+    }
+
+    this.assertSupportedExecutionVersion(snapshot.input.execution);
+
+    if (!continuation) {
+      const events = await this.runEventRepository.list(runId);
+      const invocations = await this.recordedInvocations?.getByRunId(runId);
+      // A missing continuation is safe only before any model/tool output. Require
+      // the original event chain and tool journal; absence of a repository is not evidence.
+      if (!invocations || invocations.length || !events.some(event => event.type === 'run.created')
+        || events.some(event => !['run.created', 'run.waiting_for_budget'].includes(event.type)))
+        throw new AppError(409, 'Saved execution progress requires a continuation before resuming.', { code: 'run_continuation_unavailable' });
+    }
+
+    if (!(await this.canReconcileCheckpoint(runId, userId, checkpoint))) {
+      throw new AppError(409, 'Resolve uncertain actions and pending approvals before resuming.', { code: 'run_recovery_unresolved' });
+    }
+
+    const deadline = snapshot.input.execution.deadlineAt;
+
+    if (deadline !== undefined && (!Number.isFinite(Date.parse(deadline)) || Date.parse(deadline) <= Date.now())) {
+      throw new AppError(409, 'The original execution deadline has elapsed.', { code: 'run_execution_deadline_exceeded' });
+    }
+
+    const roundLimit = snapshot.input.execution.maxToolCallRounds;
+
+    if (roundLimit != null && Math.max(continuation?.rounds ?? 0, checkpoint?.consumedRounds ?? 0) >= roundLimit)
+      throw new AppError(409, 'Extend the tool round budget before resuming.', { code: 'tool_round_limit_exceeded' });
+
+    if (run.statusDetail === 'waiting_for_budget' && this.sharedBudgets
+      && (snapshot.input.execution?.version === 1 || snapshot.input.subagentCoordination || snapshot.input.subagentBudget)) {
+      try {
+        await this.sharedBudgets.assertExecutionBudgetActive(userId, runId, new Date());
+        const budget = await this.sharedBudgets.getExecutionBudget(userId, runId);
+
+        if (!budget || budget.legacyUsagePolicyUnknown) throw new SubagentStateError('budget_capacity_unknown');
+
+        const limits = budget.limits;
+        // Pending assignment calls were deferred before admission. Existing accepted
+        // invocations can replay at the cap, and model-only completion needs none.
+        if (limits.maxAdmissions != null) {
+          let requiredAdmissions = 0;
+
+          for (const call of checkpoint?.toolCalls ?? []) {
+            if (call.executionStatus !== 'pending'
+              || !['subagent_spawn', 'subagent_message'].includes(call.toolName)) continue;
+
+            const admitted = await this.sharedBudgets.getAdmissionByParentInvocation(userId, runId, `${runId}:${call.providerCallId}`);
+
+            if (!admitted) requiredAdmissions++;
+          }
+
+          if (budget.admissionCount + requiredAdmissions > limits.maxAdmissions)
+            throw new SubagentStateError('budget_exhausted');
+        }
+
+        if ((limits.maxRequests != null && budget.modelRequestCount >= limits.maxRequests)
+          || (limits.maxReservedInputTokens != null && budget.reservedInputTokens >= limits.maxReservedInputTokens)
+          || (limits.maxReservedOutputTokens != null && budget.reservedOutputTokens >= limits.maxReservedOutputTokens)
+          || (limits.maxReservedCostMicroUnits != null && budget.reservedCostMicroUnits > limits.maxReservedCostMicroUnits))
+          throw new SubagentStateError('budget_exhausted');
+        // Exactly consumed monetary policy can still admit a qualified zero-cost
+        // request. The atomic reservation checks the actual next-call ceiling.
+      }
+      catch (error) {
+        if (error instanceof SubagentStateError) throw new AppError(409, 'Extend or qualify the shared budget before resuming.', { code: `subagent_${error.code}` });
+
+        throw error;
+      }
+    }
+
+    const resumed = await this.runRepository.resumeInterruptedRun(runId, userId, run.updatedAt);
+
+    if (!resumed) throw new AppError(409, 'Run state changed; refresh before resuming.', { code: 'run_recovery_conflict' });
+
+    // Once queued, policy extension is no longer permitted. Reload after the CAS
+    // so an extension committed during validation cannot be overwritten by an
+    // older input, even when database timestamps share the same millisecond.
+    const admittedSnapshot = await this.runExecutionSnapshotRepository.getByRunId(runId);
+
+    if (!admittedSnapshot || admittedSnapshot.input.userId !== userId || admittedSnapshot.input.runId !== runId)
+      throw new AppError(409, 'The saved Run input is unavailable.', { code: 'run_continuation_unavailable' });
+    // Keep the queued snapshot intact if dispatch fails; normal recovery may retry dispatch.
+    await this.runOrchestrator.dispatchRun(admittedSnapshot.input, { dispatchClass: 'interactive' });
+  }
+
+  async extendExecutionPolicy(runId: string, userId: string, extension: RunExecutionPolicyExtension) {
+    if (!this.executionPolicies) throw new AppError(503, 'Execution policy changes are unavailable.');
+
+    const run = await this.runRepository.getById(runId);
+
+    if (run?.userId !== userId) throw new AppError(404, 'Run not found.', { code: 'run_not_found' });
+
+    const policy = this.executionConfig?.getOptional<RunExecutionPolicy>('ai.llm.options.execution');
+    const rounds = extension.limits.maxToolCallRounds;
+
+    if (rounds !== undefined && policy?.maximumToolCallRounds != null && (rounds === null || rounds > policy.maximumToolCallRounds))
+      throw new AppError(422, 'The extension exceeds the operator tool round ceiling.', { code: 'run_execution_policy_rejected' });
+
+    const legacyCeiling = this.executionConfig?.getOptionalNumber('queues.registry.runs.execution.maxDurationMs');
+    const ceiling = legacyCeiling && legacyCeiling > 0 ? Math.min(policy?.maximumDurationMs ?? legacyCeiling, legacyCeiling) : policy?.maximumDurationMs;
+    const deadline = extension.limits.deadlineAt;
+
+    if (deadline !== undefined && ceiling != null && (deadline === null || !Number.isFinite(Date.parse(deadline)) || Date.parse(deadline) > run.createdAt.getTime() + ceiling))
+      throw new AppError(422, 'The extension exceeds the operator duration ceiling.', { code: 'run_execution_policy_rejected' });
+
+    try {
+      return await this.executionPolicies.extend(runId, userId, extension);
+    }
+    catch (error) {
+      if (error instanceof RunExecutionPolicyConflict)
+        throw new AppError(error.code === 'not_found' ? 404 : 409, 'Execution policy could not be extended. Refresh the Run and check the requested limits.', { code: `run_policy_${error.code}` });
+
+      throw error;
+    }
+  }
+
+  async extendSharedBudget(runId: string, userId: string, extension: Omit<ExtendSubagentBudgetInput, 'now'>) {
+    if (!this.sharedBudgets) throw new AppError(503, 'Shared budget changes are unavailable.');
+
+    try {
+      return await this.sharedBudgets.extendExecutionBudget(userId, runId, { ...extension, now: new Date() });
+    }
+    catch (error) {
+      if (error instanceof SubagentStateError)
+        throw new AppError(error.code === 'not_found' ? 404 : 409, 'Shared budget could not be extended. Refresh the budget and check the requested limits.', { code: `subagent_${error.code}` });
+
+      throw error;
+    }
+  }
+
+  async getRunToolResult(runId: string, userId: string, checkpointId: string, providerCallId: string): Promise<RunToolCallExecutionResult | null> {
+    const run = await this.runRepository.getById(runId);
+
+    if (!run || run.userId !== userId) return null;
+
+    const delivery = await this.runApprovalService?.getOwnedToolResultForDelivery?.(runId, userId, checkpointId, providerCallId);
+    return delivery?.result ?? null;
+  }
+
+  private async canReconcileCheckpoint(runId: string, userId: string, checkpoint?: RunApprovalCheckpoint | null): Promise<boolean> {
+    if (checkpoint?.toolCalls.some(call => call.approvalStatus === 'pending')) return false;
+
+    for (const call of checkpoint?.toolCalls ?? []) {
+      if (call.executionStatus !== 'executing') continue;
+
+      if (!call.toolName?.startsWith('workspace_') || !this.workspaceRuns?.reconcileToolInvocation) return false;
+
+      const outcome = await this.workspaceRuns.reconcileToolInvocation({
+        userId, parentRunId: runId, providerToolCallId: call.providerCallId,
+        toolName: call.toolName, argumentsJson: JSON.stringify(call.toolArguments),
+      });
+
+      if (outcome.status !== 'completed') return false;
+    }
+
+    return true;
+  }
+
+  async releaseTransientInputMedia(runId: string, userId: string, mediaIds: string[]): Promise<void> {
+    const run = await this.runRepository.getById(runId);
+
+    if (run?.userId !== userId) {
+      throw new AppError(404, "Run not found.", { code: "run_not_found" });
+    }
+
+    if (!["completed", "failed", "cancelled"].includes(run.status)) {
+      throw new AppError(409, "Run input media cannot be released while execution is active.", {
+        code: "run_input_media_active",
+      });
+    }
+
+    const transientIds = new Set(mediaIds);
+
+    await this.runExecutionSnapshotRepository.deleteByRunId(runId);
+
+    const trigger = await this.messageRepository.getMessage(run.triggerMessageId);
+
+    if (!trigger)
+      return;
+
+    const retained = trigger.content.filter(item => !("mediaId" in item && transientIds.has(item.mediaId)));
+
+    if (retained.length === trigger.content.length)
+      return;
+
+    const marker = { type: "text" as const, text: "[Ephemeral realtime analysis frame removed after processing.]" };
+
+    await this.messageRepository.updateContent(trigger.id!, [...retained, marker]);
+  }
+
+  /** Read approval state without rebuilding the Run's recovery projection. */
+  async getPendingRunApproval(runId: string, userId: string): Promise<PendingRunApproval | null> {
+    const run = await this.runRepository.getById(runId);
+
+    if (!run || run.userId !== userId)
+      return null;
+
+    const approval = await this.runApprovalService?.getPendingApprovalForRun(runId) ?? null;
+
+    return approval ? await this.contentMediaService.resolveStructuredMedia(projectPendingRunApprovalForDelivery(approval), "delivery", userId) as PendingRunApproval : null;
+  }
+
+  async getRunRecovery(runId: string, userId: string) {
+    const run = await this.runRepository.getById(runId);
+
+    if (!run || run.userId !== userId)
+      return null;
+
+    const storedSnapshot = await overlayLiveRunRecovery(
+      run,
+      await this.runRecoverySnapshotService.getSnapshot(run),
+      this.runEventRepository,
+      this.runLiveEventBuffer
+    );
+    const snapshot = this.invocationLifecycle ? await this.invocationLifecycle.recover(storedSnapshot) : storedSnapshot;
+    const pendingApproval = await this.runApprovalService?.getPendingApprovalForRun(runId) ?? null;
+    const recovery = this.withSafeRecoveryFailure(snapshot);
+    await this.hydrateSavedRecoveryMessage(run, recovery);
+    const projectedSnapshot = projectRunRecoveryForDelivery(recovery);
+    const voice = (await this.runExecutionSnapshotRepository.getByRunId(runId))?.input.voice;
+
+    if (voice && projectedSnapshot.partialMessage)
+      projectedSnapshot.partialMessage = {
+        ...projectedSnapshot.partialMessage,
+        voice: {
+          kind: 'task_result',
+          sessionId: voice.sessionId,
+          taskId: voice.taskId,
+          contextRevision: voice.contextRevision
+        },
+      };
+
+    if (run.status === 'running'
+      && ['waiting_for_voice_context', 'waiting_for_approval'].includes(run.statusDetail ?? '')) {
+      const task = voice !== undefined ? await this.voiceSessions?.taskControl(voice.sessionId, userId, voice.taskId) : undefined;
+
+      if (task?.hold && task.runId === runId)
+        projectedSnapshot.voiceContext = {
+          sessionId: task.sessionId,
+          taskId: task.taskId,
+          taskRevision: task.taskRevision,
+          holdId: task.hold.id,
+          answerFailure: failedClarificationAnswer(
+            await this.voiceSessions!.delegations(task.sessionId, userId), task.taskId, task.hold.id),
+          question: task.hold.question
+        };
+    }
+
+    return await this.contentMediaService.resolveStructuredMedia(
+      pendingApproval ? { ...projectedSnapshot, pendingApproval: projectPendingRunApprovalForDelivery(pendingApproval) } : projectedSnapshot,
+      "delivery", userId,
+    ) as typeof projectedSnapshot;
+  }
+
+  private async hydrateSavedRecoveryMessage(run: Run, snapshot: RunRecoverySnapshot): Promise<void> {
+    if (!run.resultMessageId) return;
+
+    const message = await this.messageRepository.getMessage(run.resultMessageId);
+
+    if (message?.conversationId !== run.conversationId) return;
+
+    snapshot.partialMessage = {
+      messageId: message.id,
+      contentItems: message.content,
+      ...(message.webSources ? { webSources: message.webSources } : {}),
+      ...(message.voice ? { voice: message.voice } : {}),
+    };
+  }
+
+  async getRunEvents(runId: string, userId: string, after?: number) {
+    const run = await this.runRepository.getById(runId);
+
+    if (!run || run.userId !== userId)
+      return [];
+
+    const durableEvents = await this.runEventRepository.list(runId, after);
+    const durableSequences = new Set(durableEvents.map((event) => event.sequence));
+    const liveEvents = (await this.runLiveEventBuffer.list(runId, after))
+      .filter((event) => !durableSequences.has(event.sequence));
+
+    if (liveEvents.length === 0) {
+      return durableEvents.map((event) => this.withSafeFailureEvent(event));
+    }
+
+    const events = [...durableEvents, ...liveEvents]
+      .sort((left, right) => left.sequence - right.sequence)
+      .map((event) => this.withSafeFailureEvent(event));
+
+    return events;
+  }
+
+  async listRuns(conversationId: string, userId: string, limit = 50, hasSubagents?: boolean, activeOnly = false): Promise<Run[]> {
+    const conversation = await this.conversationRepository.getConversationById(conversationId);
+
+    if (conversation?.userId !== userId)
+      return [];
+
+    const runs = await this.runRepository.listByConversation(conversationId, limit, hasSubagents, activeOnly);
+
+    return runs.filter(run => run.userId === userId).map(run => this.withSafeStoredFailure(run));
+  }
+
+  async resolveRunEventForDelivery(event: RunEvent): Promise<RunEvent> {
+    const projected = projectRunEventForDelivery(event);
+    const userId = (await this.runRepository.getById(event.runId))?.userId;
+    return {
+      ...projected,
+      payload: await this.contentMediaService.resolveStructuredMedia(projected.payload, "delivery", userId),
+    };
+  }
+
+  async approveRunApproval(
+    runId: string,
+    approvalRequestId: string,
+    userId: string,
+    audit?: RunApprovalDecisionAuditInput
+  ): Promise<void> {
+    await this.decideRunApproval(runId, approvalRequestId, userId, "approved", audit);
+  }
+
+  async resumeVoiceTask(runId: string, userId: string): Promise<void> {
+    const run = await this.runRepository.getById(runId);
+
+    if (!run || run.userId !== userId || run.status !== 'running' || run.statusDetail !== 'waiting_for_voice_context')
+      return;
+
+    const snapshot = await this.runExecutionSnapshotRepository.getByRunId(runId);
+
+    if (!snapshot?.input.voice || snapshot.input.userId !== userId)
+      return;
+
+    try {
+      await this.voiceGuard?.assertCurrent(runId, userId);
+    }
+    catch (error) {
+      if (error instanceof VoiceContextSuspended) {
+        return;
+      }
+
+      throw error;
+    }
+
+    if (!await this.runApprovalService?.getActiveCheckpointForRun(runId))
+      throw new Error('Voice continuation is unavailable');
+
+    await this.runOrchestrator.dispatchRun(snapshot.input, { dispatchClass: 'interactive' });
+  }
+
+  async notifyVoiceTaskInput(runId: string, userId: string): Promise<void> {
+    const run = await this.runRepository.getById(runId);
+
+    if (!run || run.userId !== userId || !['queued', 'running'].includes(run.status))
+      return;
+
+    const persisted = await this.runEventRepository.list(runId);
+
+    await this.runEventSequenceGenerator.initialize(runId, persisted.reduce((latest, event) => Math.max(latest, event.sequence), 0));
+    await this.appendAndPublish({
+      id: uuidv4(),
+      runId,
+      sequence: await this.runEventSequenceGenerator.next(runId),
+      type: 'voice.context.input',
+      payload: {},
+      createdAt: new Date()
+    }, run);
+  }
+
+  async rejectRunApproval(
+    runId: string,
+    approvalRequestId: string,
+    userId: string,
+    audit?: RunApprovalDecisionAuditInput
+  ): Promise<void> {
+    await this.decideRunApproval(runId, approvalRequestId, userId, "rejected", audit);
+  }
+
+  async getRunResult(runId: string, userId: string) {
+    const run = await this.runRepository.getById(runId);
+
+    if (!run || run.userId !== userId)
+      return null;
+
+    const safeRun = this.withSafeStoredFailure(run);
+
+    if (!run.resultMessageId) {
+      if (run.status === "failed" || run.status === "cancelled") {
+        return {
+          runId,
+          status: run.status,
+          errorMessage: safeRun.errorMessage,
+          errorCode: safeRun.errorCode,
+          errorRetryable: safeRun.errorRetryable,
+        };
+      }
+
+      return null;
+    }
+
+    // Fetch the assistant message as the result
+    const message = await this.messageRepository.getMessage(run.resultMessageId);
+
+    if (!message)
+      return null;
+
+    return {
+      runId,
+      status: run.status,
+      message: {
+        ...message,
+        content: await this.contentMediaService.resolveContentMedia(projectMessageContentForDelivery(message.content), "delivery", userId),
+      },
+      errorMessage: safeRun.errorMessage,
+      errorCode: safeRun.errorCode,
+      errorRetryable: safeRun.errorRetryable,
+    };
+  }
+
+  private withSafeStoredFailure(run: Run): Run {
+    if (run.status === 'running' && run.statusDetail === 'waiting_for_recovery') {
+      const failure = storedRunRecoveryExplanation(run.errorCode);
+      return { ...run, errorCode: failure.code, errorMessage: failure.message, errorRetryable: false };
+    }
+
+    if (run.status !== "failed" && run.status !== "cancelled")
+      return run;
+
+    const failure = classifyStoredAIExecutionFailure(run.errorCode, run.status);
+
+    return {
+      ...run,
+      errorMessage: failure.message,
+      errorCode: failure.code,
+      errorRetryable: failure.retryable,
+    };
+  }
+
+  private withSafeRecoveryFailure<T extends {
+    status: string;
+    statusDetail?: string | null;
+    errorMessage?: string | null;
+    errorCode?: string | null;
+    errorRetryable?: boolean | null;
+  }>(snapshot: T): T {
+    if (snapshot.status === 'running' && snapshot.statusDetail === 'waiting_for_recovery') {
+      const failure = storedRunRecoveryExplanation(snapshot.errorCode);
+      return { ...snapshot, errorCode: failure.code, errorMessage: failure.message, errorRetryable: false };
+    }
+
+    if (snapshot.status !== "failed" && snapshot.status !== "cancelled")
+      return snapshot;
+
+    const failure = classifyStoredAIExecutionFailure(snapshot.errorCode, snapshot.status);
+
+    return {
+      ...snapshot,
+      errorMessage: failure.message,
+      errorCode: failure.code,
+      errorRetryable: failure.retryable,
+    };
+  }
+
+  private withSafeFailureEvent(event: RunEvent): RunEvent {
+    if (event.type === 'run.recovery_required') {
+      const payload = event.payload && typeof event.payload === 'object' ? event.payload as Record<string, unknown> : {};
+      const failure = storedRunRecoveryExplanation(typeof payload.code === 'string' ? payload.code : undefined);
+
+      return { ...event, payload: { runId: event.runId, code: failure.code, error: failure.message, retryable: false } };
+    }
+
+    if (event.type !== "run.failed" && event.type !== "error")
+      return event;
+
+    const payload = event.payload && typeof event.payload === "object"
+      ? event.payload as Record<string, unknown>
+      : {};
+    const failure = classifyStoredAIExecutionFailure(
+      typeof payload.code === "string" ? payload.code : undefined,
+    );
+    const resultMessageId = typeof payload.resultMessageId === "string"
+      && /^[a-zA-Z0-9_-]{1,128}$/.test(payload.resultMessageId) ? payload.resultMessageId : undefined;
+
+    return {
+      ...event,
+      type: "run.failed",
+      payload: {
+        runId: event.runId,
+        error: failure.message,
+        code: failure.code,
+        retryable: failure.retryable,
+        ...(resultMessageId ? { resultMessageId } : {}),
+      },
+    };
+  }
+
+  async cancelRun(runId: string, userId: string) {
+    const run = await this.runRepository.getById(runId);
+
+    if (!run)
+      throw new Error("Run not found");
+
+    if (run.userId !== userId)
+      throw new Error("Not authorized to cancel this run");
+
+    const voice = (await this.runExecutionSnapshotRepository.getByRunId(runId))?.input.voice;
+
+    if (voice !== undefined) {
+      if (!this.voiceSessions)
+        throw new Error('Voice task authority is unavailable');
+
+      await this.voiceSessions.cancelTaskRun(voice.sessionId, userId, voice.taskId, runId);
+    }
+
+    const pendingApprovalRequestId = run.status === "running" && run.statusDetail === "waiting_for_approval"
+      ? await this.findPendingApprovalRequestId(runId)
+      : null;
+
+    const result = await this.runEngine.cancelRun(runId);
+
+    if (pendingApprovalRequestId) {
+      await this.toolApprovalNotificationService.resolveApprovalNotification({
+        userId,
+        approvalRequestId: pendingApprovalRequestId,
+        decision: "cancelled",
+      });
+    }
+
+    return result;
+  }
+
+  private async findPendingApprovalRequestId(runId: string): Promise<string | null> {
+    const events = await this.runEventRepository.list(runId);
+
+    for (const event of [...events].reverse()) {
+      if (event.type !== "approval.required") {
+        continue;
+      }
+
+      return (event as any).approvalRequestId ?? (event.payload as any)?.approvalRequestId ?? null;
+    }
+
+    return null;
+  }
+
+  private async prepareRunExecutionContext(
+    dto: CreateRunRequestDto,
+    conversation: Conversation,
+    runId: string,
+    voice?: { admission: CreateVoiceRunRequest; trigger: Message; preview?: boolean },
+    execution?: ResolvedRunExecutionSettings,
+  ) {
+    return measureLatency(this.loggerService, 'run.context', { runId, conversationId: dto.conversationId, model: dto.model }, async () => {
+      const existingTrigger = voice?.trigger;
+      const startedAt = Date.now();
+      const timings: Record<string, number> = {};
+
+      const timeStep = async <T>(name: string, operation: () => Promise<T>): Promise<T> => {
+        const stepStartedAt = Date.now();
+
+        try {
+          return await measureLatency(this.loggerService, 'run.prepare.' + name, { runId }, operation);
+        } finally {
+          timings[name] = Date.now() - stepStartedAt;
+        }
+      };
+
+      // 1. Resolve conversation authority before storing request media.
+      const requestMessage = MessageMapper.fromUserContentRequest(dto);
+
+      this.assertSupportedRunMediaInput(requestMessage);
+      const assistant = await timeStep(
+        "resolveAssistantContext",
+        () => this.resolveAssistantContext(dto.userId, conversation),
+      );
+
+      // 2. Model resolution
+      const requestedModel = dto.model || conversation.model || assistant?.model;
+
+      const contextScope = await this.scopes!.resolve(dto.userId, dto.conversationId);
+
+      const instructionsPromise = this.resolveRunInstructions(dto, conversation, assistant, timeStep)
+        .then(instructions => timeStep('composeMemoryInstructions', () =>
+          this.memoryContextAppService.composeInstructions(dto.userId, instructions, contextScope)));
+      const messageHistoryPromise = dto.conversationId
+        ? timeStep(
+          "getRecentConversationMessages",
+          () => execution?.durable && execution.context?.mode === 'auto'
+            ? this.messageRepository.getMessages(dto.conversationId)
+            : this.conversationContextService.getRecentMessages(
+              dto.userId,
+              dto.conversationId,
+              ...(voice?.preview || voice?.admission.firstToolProposal ? [existingTrigger] : []),
+            ),
+        )
+        : Promise.resolve([] as Message[]);
+      const [model, resolvedInstructions, messageHistory] = await Promise.all([
+        timeStep(
+          "resolveModel",
+          () => this.resolveAvailableRunModel(requestedModel),
+        ),
+        instructionsPromise,
+        messageHistoryPromise,
+      ]);
+
+      if (execution?.durable) {
+        await this.validateRunModelRoute(model);
+      }
+
+      // 3. Settings
+      const inheritedSettings: LLMSettings | undefined = dto.settings
+        ? LLMSettingsMapper.toDomain(dto.settings)
+        : conversation.settings;
+      const settings = voice?.admission.reasoningEffort
+        ? { ...inheritedSettings, reasoningEffort: voice.admission.reasoningEffort } : inheritedSettings;
+
+      await measureLatency(this.loggerService, 'dependency.modelService.validateSettings', {}, () => this.modelService.validateSettings?.(model, settings));
+
+      // 4. Resolve immutable instructions for this Run.
+      let instructions = resolvedInstructions;
+
+      const reconciliation = voice?.admission.reconcilesRunIds?.length ? await timeStep("voiceReconciliation", () =>
+        voiceRunReconciliation(
+          voice.admission,
+          this.runRepository,
+          this.voiceSessions,
+          this.voiceOperations,
+          this.messageRepository,
+          this.runRecoverySnapshotService
+        )) : undefined;
+
+      instructions = applyVoiceRunScope(instructions, voice?.admission, reconciliation?.evidence);
+      const delegationEnabled = (!voice || voice.admission.supportsSubagents === true)
+        && (this.subagentPolicy?.isEnabled(conversation, assistant)
+          ?? (conversation.delegation?.enabled ?? assistant?.delegation?.enabled ?? false));
+      const selectedTools = this.resolveTools(dto.tools, conversation.tools, assistant?.tools);
+      const tools = delegationEnabled
+        ? [...(selectedTools ?? [...(this.toolCatalog?.names() ?? [])].map(name => ({ name })))
+          .filter(tool => !isSubagentTool(tool.name)), ...SUBAGENT_TOOL_NAMES.map(name => ({ name }))]
+        : selectedTools?.filter(tool => !isSubagentTool(tool.name));
+
+      const delegationTools = delegationEnabled
+        ? [...(this.toolCatalog?.resolveFunctions?.((tools ?? []).map(tool => tool.name))
+          ?? new Set((tools ?? []).map(tool => tool.name)))].map(name => ({ name }))
+        : undefined;
+
+      // 5. Materialize the trigger only after access and execution inputs are valid.
+      const internalMessage: Message = existingTrigger ?? {
+        ...requestMessage,
+        content: await timeStep(
+          "storeTriggerMedia",
+          () => this.contentMediaService.storeContentMedia(requestMessage.content, {
+            userId: dto.userId,
+            conversationId: dto.conversationId,
+            runId,
+            messageId: requestMessage.id,
+            scope: "trigger",
+          }),
+        ),
+      };
+      // The synthetic trigger already includes the following captions in speech order.
+      const caption = voice?.admission.firstToolProposal?.caption ?? voice?.admission.caption;
+      const following = new Set(caption?.following?.filter(part => !part.assistantTextHash).map(part => part.messageId));
+      const historicalMessages = messageHistory.filter(message => !existingTrigger
+        || message.id !== existingTrigger.id && !(message.id && following.has(message.id)));
+      const projectedHistory = execution?.durable
+        ? await this.projectHistoricalMessages(dto.conversationId, historicalMessages, tools)
+        : historicalMessages;
+      const executionMessageHistory = [
+        ...projectedHistory,
+        internalMessage
+      ];
+
+      // 6. Trim to context limit (instructions must be string, not undefined)
+      const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto'
+        ? executionMessageHistory
+        : await timeStep(
+          "trimToContextLimit",
+          () => this.messageContextService.trimToContextLimit(
+            dto.userId,
+            executionMessageHistory,
+            instructions || "",
+            model,
+            {
+              tools,
+              maxOutputTokens: settings?.maxTokens,
+            },
+          ),
+        );
+
+      this.loggerService.info('[RunAppService] prepareRunExecutionContext timing', {
+        userId: dto.userId,
+        conversationId: dto.conversationId,
+        hasPrompt: !!dto.prompt,
+        hasAssistant: !!conversation.assistantId,
+        model,
+        originalMessageCount: executionMessageHistory.length,
+        trimmedMessageCount: trimmedMessageHistory.length,
+        timings,
+        durationMs: Date.now() - startedAt,
+      });
+
+      return {
+        internalMessage,
+        model,
+        settings,
+        tools,
+        contextScope,
+        instructions: instructions || "",
+        subagentCoordination: delegationEnabled ? true as const : undefined,
+        delegationTools,
+        priorWorkUnexecuted: reconciliation?.priorWorkUnexecuted,
+        trimmedMessageHistory
+      };
+
+    });
+  }
+
+  private assertSupportedExecutionVersion(settings?: ResolvedRunExecutionSettings): void {
+    if (settings?.version !== undefined && settings.version !== 1) {
+      throw new AppError(409, 'This execution snapshot requires a compatible backend version.', { code: 'run_execution_version_unsupported' });
+    }
+  }
+
+  private async validateRunModelRoute(model: string): Promise<void> {
+    if (!this.executionProviders) {
+      throw new AppError(503, 'The Run model registry is unavailable.', { code: 'run_model_registry_unavailable' });
+    }
+    await this.executionProviders.getLlmProviderForModel(model);
+  }
+
+  private resolveExecutionSettings(dto: CreateRunRequestDto, now: number): ResolvedRunExecutionSettings {
+    if (dto.workspaceIds && (dto.workspaceIds.length > 20 || new Set(dto.workspaceIds).size !== dto.workspaceIds.length)) {
+      throw new AppError(422, 'Attach at most 20 distinct workspaces.', { code: 'invalid_workspace_attachment' });
+    }
+
+    return captureRunExecutionSettings(dto.execution, this.executionConfig, now);
+  }
+
+  private async resolveAvailableRunModel(requestedModel?: string): Promise<string> {
+    const model = requestedModel ?? this.modelService.getDefaultModel();
+
+    if (!model
+      || !(await measureLatency(this.loggerService, 'dependency.modelService.isValidModel', {}, () => this.modelService.isValidModel(model)))) {
+      throw new AppError(422, "The selected model is not available. Choose an available model and try again.", {
+        code: "run_model_unavailable",
+      });
+    }
+
+    return model;
+  }
+
+  private assertSupportedRunMediaInput(message: Message<MessageContentInput>): void {
+    const unsupported = message.content.some(item => (
+      item.type === "audio" || item.type === "video" || item.type === "document"
+    ));
+
+    if (unsupported) {
+      throw createAIExecutionFailure("unsupported_media_input");
+    }
+  }
+
+  private async resolveRunInstructions(
+    dto: CreateRunRequestDto,
+    conversation: Conversation,
+    assistant: Assistant | null,
+    timeStep: <T>(name: string, operation: () => Promise<T>) => Promise<T>,
+  ): Promise<string | undefined> {
+    const renderedPrompt = dto.prompt
+      ? await timeStep(
+        "generatePromptText",
+        () => this.promptsAppService.generatePromptText(
+          dto.prompt!.id,
+          dto.userId,
+          dto.prompt!.variables || {},
+        ),
+      )
+      : undefined;
+
+    return timeStep('resolveInstructions', () => this.instructionResolver.resolve({
+      userId: dto.userId,
+      conversationId: dto.conversationId,
+      renderedPrompt,
+      explicitInstructions: dto.instructions,
+      resolvedConversation: conversation,
+      resolvedAssistant: assistant,
+    }));
+  }
+
+  private async resolveAssistantContext(
+    userId: string,
+    conversation: Conversation,
+  ): Promise<Assistant | null> {
+    if (!conversation.assistantId) {
+      return null;
+    }
+
+    const assistant = await this.assistantService.getAssistantForUser(conversation.assistantId, userId);
+
+    if (!assistant) {
+      throw new AppError(409, "The Assistant associated with this Conversation is no longer available.", {
+        code: "run_assistant_unavailable",
+      });
+    }
+
+    return assistant;
+  }
+
+  private async projectHistoricalMessages(conversationId: string, messages: Message[], tools?: ToolReference[]): Promise<Message[]> {
+    const hasInvocations = messages.some(message => message.role === 'assistant'
+      && message.content.some(item => item.type === 'tool_invocation'));
+    const runs = hasInvocations ? await this.runRepository.listByConversation(conversationId, 50) : [];
+
+    return projectConversationHistory(messages, runs, tools?.some(tool => isImageEditingToolName(tool.name)) ?? false);
+  }
+
+  private resolveTools(
+    requestedTools?: ToolReference[] | null,
+    conversationTools?: ToolReference[] | null,
+    assistantTools?: ToolReference[] | null,
+  ): ToolReference[] | undefined {
+    if (requestedTools !== undefined && requestedTools !== null) {
+      return requestedTools;
+    }
+
+    if (conversationTools !== undefined && conversationTools !== null) {
+      return conversationTools;
+    }
+
+    if (assistantTools !== undefined && assistantTools !== null) {
+      return assistantTools;
+    }
+
+    return undefined;
+  }
+
+  private async appendAndPublish(event: RunEvent, run?: Run): Promise<void> {
+    this.loggerService.debug("[RunAppService] Appending and publishing run event", {
+      runId: event.runId,
+      sequence: event.sequence,
+      type: event.type
+    });
+
+    await this.runEventRepository.append(event);
+
+    void this.runLiveEventBuffer.acknowledgePersisted(event.runId, event.sequence).catch((error: any) => {
+      this.loggerService.warn("[RunAppService] Failed to acknowledge persisted live run event buffer entry", {
+        runId: event.runId,
+        sequence: event.sequence,
+        type: event.type,
+        error: error?.message || String(error),
+      });
+
+    });
+
+    await Promise.all([
+      this.runEventBus.publish(event),
+      ...(run ? [this.runRecoveryProjectionService.applyEvent(run, event)] : []),
+    ]);
+  }
+
+  private async decideRunApproval(
+    runId: string,
+    approvalRequestId: string,
+    userId: string,
+    decision: "approved" | "rejected",
+    audit?: RunApprovalDecisionAuditInput,
+  ): Promise<void> {
+    return measureLatency(this.loggerService, 'run.approval.decision', { runId }, async () => {
+      const run = await this.runRepository.getById(runId);
+
+      if (!run || run.userId !== userId) {
+        throw new Error("Run not found");
+      }
+
+      if (run.cancelRequestedAt || ['completed', 'failed', 'cancelled'].includes(run.status)) {
+        throw new Error('Run approval is unavailable after cancellation or completion');
+      }
+
+      if (!this.runApprovalService) {
+        throw new Error("Run approval service is not available");
+      }
+
+      const step = <T>(name: string, operation: () => Promise<T>) =>
+        measureLatency(this.loggerService, 'run.approval.' + name, { runId }, operation);
+
+      const [snapshot, latestPersistedSequence] = await Promise.all([
+        step('snapshot', () => this.runExecutionSnapshotRepository.getByRunId(runId)),
+        step('latestSequence', () => latestRunEventSequence(this.runEventRepository, runId)),
+      ]);
+
+      if (!snapshot) {
+        throw new Error("Run execution snapshot not found");
+      }
+
+      await step('initializeSequence', () => this.runEventSequenceGenerator.initialize(runId, latestPersistedSequence));
+
+      if (decision === 'approved') {
+        if (snapshot.input.voice !== undefined)
+          await step('voiceAuthority', async () => this.voiceGuard?.assertCurrent(runId, userId, { recordingApproval: true }));
+        else
+          await step('voiceAuthority', async () => this.voiceGuard?.assertCurrent(runId, userId));
+      }
+
+      const request = decision === "approved"
+        ? await step('recordDecision', () => this.runApprovalService!.approve(runId, approvalRequestId, userId, audit))
+        : await step('recordDecision', () => this.runApprovalService!.reject(runId, approvalRequestId, userId, audit));
+
+      const voice = snapshot.input.voice;
+
+      const control = voice !== undefined
+        ? await step('taskControl', async () => this.voiceSessions?.taskControl(voice.sessionId, userId, voice.taskId)) : undefined;
+
+      run.status = control?.hold ? 'running' : 'queued';
+      run.statusDetail = control?.hold ? 'waiting_for_voice_context' : undefined;
+      run.updatedAt = new Date();
+
+      const persistedRun = await step('persistRun', () => this.runRepository.update(run));
+
+      if (audit?.voiceChildAuthority && (persistedRun.cancelRequestedAt
+        || !['queued', 'running'].includes(persistedRun.status)))
+        throw new AppError(409, 'The child task is no longer accepting a voice decision.', { code: 'voice_task_superseded' });
+
+      const event: RunEvent = {
+        id: uuidv4(),
+        runId,
+        sequence: await this.runEventSequenceGenerator.next(runId),
+        type: decision === "approved" ? "approval.approved" : "approval.rejected",
+        payload: {
+          approvalRequestId: request.id,
+          checkpointId: request.checkpointId,
+          gatedToolCalls: request.gatedToolCalls,
+        },
+        createdAt: new Date(),
+      };
+
+      await step('publishDecision', () => this.appendAndPublish(event, run));
+      await step(
+        'publishInvocations',
+        async () => this.invocationLifecycle?.publish(runId, request.gatedToolCalls.map(call => call.providerCallId), decision)
+      );
+      await step('resolveNotification', () => this.toolApprovalNotificationService.resolveApprovalNotification({
+        userId,
+        approvalRequestId: request.id,
+        decision,
+      }));
+
+      if (control?.hold) {
+        await this.appendAndPublish({
+          id: uuidv4(),
+          runId,
+          sequence: await this.runEventSequenceGenerator.next(runId),
+          type: 'run.waiting_for_voice_context',
+          payload: {
+            taskId: control.taskId,
+            holdId: control.hold.id,
+            question: control.hold.question,
+            checkpointId: request.checkpointId
+          },
+          createdAt: new Date()
+        }, run);
+
+        return;
+      }
+
+      if (audit?.voiceChildAuthority)
+        await step('childVoiceAuthority', () => this.runApprovalService!.assertVoiceChildApprovalAuthority(
+          runId, approvalRequestId, userId, decision, audit.voiceChildAuthority!));
+
+      await this.runOrchestrator.dispatchRun(snapshot.input, {
+        dispatchClass: "interactive",
+      });
+
+    });
+  }
+
+  private async failRunDispatch(runId: string, error: any): Promise<void> {
+    const failure = classifyAIExecutionFailure(error);
+
+    this.loggerService.error("[RunAppService] Failed to dispatch run", {
+      runId,
+      code: failure.code,
+      category: failure.category,
+    });
+
+    // Absent capability or lost ownership never grants terminal mutation authority.
+    if (!this.processingLeases?.getMutationAuthority) return;
+
+    const ownerId = `api-dispatch-failure:${uuidv4()}`;
+    let acquired = false;
+
+    try {
+      acquired = await this.processingLeases.tryAcquire(runId, ownerId);
+      if (acquired) await this.failQueuedDispatch(runId, ownerId, failure);
+    } catch {
+      // Preserve the original admission exception and leave non-authoritative state untouched.
+      this.loggerService.warn('[RunAppService] Dispatch failure settlement deferred without execution authority', { runId });
+    } finally {
+      if (acquired) {
+        await this.processingLeases.release(runId, ownerId).catch(() => {
+          this.loggerService.warn('[RunAppService] Dispatch failure lease release deferred', { runId });
+        });
+      }
+    }
+  }
+
+  private async failQueuedDispatch(runId: string, ownerId: string, failure: ReturnType<typeof classifyAIExecutionFailure>): Promise<void> {
+    const current = await this.runRepository.getById(runId);
+
+    if (current?.status !== 'queued') return;
+
+    const authority = await this.processingLeases!.getMutationAuthority!(runId, ownerId);
+    const failedRun = await this.runRepository.update({
+      ...current, status: 'failed', statusDetail: undefined, errorMessage: failure.message,
+      errorCode: failure.code, errorRetryable: failure.retryable, updatedAt: new Date(),
+    }, authority);
+
+    if (failedRun.status !== 'failed') return;
+
+    const errorEvent: RunEvent = {
+      id: uuidv4(),
+      runId,
+      sequence: await this.runEventSequenceGenerator.next(runId),
+      type: "run.failed",
+      payload: {
+        runId,
+        error: failure.message,
+        code: failure.code,
+        retryable: failure.retryable,
+      },
+      createdAt: new Date()
+    };
+
+    await this.appendAndPublish(errorEvent, failedRun);
+    await this.runEventSequenceGenerator.clear(runId);
+  }
+}

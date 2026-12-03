@@ -1,0 +1,65 @@
+{
+  "name": "@gaia-framework/cli",
+  "version": "1.1.0",
+  "description": "GAIA Framework CLI",
+  "main": "build/cli.js",
+  "type": "module",
+  "files": [
+    "build",
+    "README.md",
+    "!build/**/*.test.*",
+    "!build/**/*.spec.*",
+    "!build/**/*.tsbuildinfo"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('build',{recursive:true,force:true})\"",
+    "build": "yarn clean && tsc",
+    "start": "node ./build/cli/CliClient.js",
+    "cli": "node ./build/cli.js",
+    "test": "yarn build && yarn typecheck:tests && node --test test/*.test.ts",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "keywords": [
+    "gaia",
+    "gaia-framework",
+    "cli",
+    "ai"
+  ],
+  "author": "GAIA Framework",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@gaia-framework/cli-core": "workspace:^",
+    "@gaia-framework/local-agent": "workspace:*",
+    "@gaia-framework/node-sdk": "workspace:^",
+    "commander": "15.0.0",
+    "dotenv": "18.0.7",
+    "inversify": "^8.2.3",
+    "reflect-metadata": "^0.2.2",
+    "uuid": "^14.0.3",
+    "ws": "8.22.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/node-fetch": "^2.6.13",
+    "@types/ws": "^8.18.2",
+    "typescript": "5.9.3"
+  },
+  "bin": {
+    "gaia": "build/cli.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gaia-framework/gaia-framework.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/gaia-framework/gaia-framework/tree/develop/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/gaia-framework/gaia-framework/issues"
+  }
+}

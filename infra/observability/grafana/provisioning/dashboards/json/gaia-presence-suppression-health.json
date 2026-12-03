@@ -1,0 +1,228 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "gridPos": { "h": 3, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "description": "Overview of notification suppression decisions that depend on session presence. Suppression is intentionally fail-safe: strong fresh same-conversation presence may suppress delivery, but missing or stale presence should bias back toward sending.",
+      "options": {
+        "content": "These panels show when presence was strong enough to suppress same-conversation notification noise and when suppression logic fell back because presence was stale or missing.",
+        "mode": "markdown"
+      },
+      "title": "How To Read This Dashboard",
+      "type": "text"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Total notification or push-delivery suppressions in the last 15 minutes caused by strong same-conversation engagement. Formula: sum(increase(notifications_presence_suppressed_total[15m])). Returns 0 when quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 5 },
+              { "color": "red", "value": 20 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 3 },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum(increase(notifications_presence_suppressed_total[15m])) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Presence-Based Suppressions (15m)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Count of suppression decisions in the last 15 minutes where matching same-conversation presence existed but was too old to trust. Formula: sum(increase(notifications_presence_stale_total{reason=\"stale\"}[15m])). Returns 0 when quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 5 },
+              { "color": "red", "value": 20 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 3 },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum(increase(notifications_presence_stale_total{reason=\"stale\"}[15m])) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Stale Presence Decisions (15m)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Count of suppression decisions in the last 15 minutes where no usable presence snapshot existed. Formula: sum(increase(notifications_presence_stale_total{reason=\"missing\"}[15m])). Returns 0 when quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 5 },
+              { "color": "red", "value": 20 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 3 },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum(increase(notifications_presence_stale_total{reason=\"missing\"}[15m])) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Missing Presence Decisions (15m)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Rolling 15 minute suppression volume, split by flow (`durable_create` versus `push_delivery`) and client class. This reveals whether suppression behavior is balanced between durable notification creation and push fanout.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 7 },
+      "id": 5,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (flow, client) (increase(notifications_presence_suppressed_total[15m]))",
+          "legendFormat": "{{flow}} / {{client}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Presence-Based Suppressions by Flow and Client",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Rolling 15 minute count of fail-safe presence decisions, split by flow, reason, and client class. Rising `missing` or `stale` counts typically indicate stale sessions, reconnect churn, or missing presence updates rather than a delivery failure.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 7 },
+      "id": 6,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (flow, reason, client) (increase(notifications_presence_stale_total[15m]))",
+          "legendFormat": "{{flow}} / {{reason}} / {{client}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Stale or Missing Presence by Flow and Client",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["gaia", "presence", "notifications"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "",
+  "title": "Gaia Presence Suppression Health",
+  "version": 1,
+  "weekStart": ""
+}

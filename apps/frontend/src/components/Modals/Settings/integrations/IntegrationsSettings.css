@@ -1,0 +1,120 @@
+@import '../SettingsNestedModal.css';
+@import './styles/tokens.css';
+@import './styles/provider-card.css';
+@import './styles/discovery.css';
+@import './styles/accounts.css';
+@import './styles/modals.css';
+@import './styles/responsive.css';
+
+.integration-search {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+  font-weight: 600;
+}
+
+.integrations-page.workspace-page-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.25rem clamp(1rem, 2.2vw, 2rem) 2rem;
+}
+
+.integrations-page .integration-catalog {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+}
+
+.integrations-page .integration-detail {
+  display: block;
+  max-width: 60rem;
+}
+
+.integration-catalog .workspace-provider-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.875rem 1rem;
+}
+
+.integration-catalog .catalog-open {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gaia-dialog-muted);
+}
+
+.integration-catalog .catalog-open::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.integration-catalog .provider-card:has(.catalog-open:hover) {
+  background: var(--gaia-dialog-hover);
+}
+
+.integration-catalog .provider-card:has(.catalog-open:focus-visible) {
+  outline: 2px solid var(--gaia-dialog-primary);
+  outline-offset: 2px;
+}
+
+.integrations-page .integration-search {
+  max-width: 34rem;
+}
+
+:is(.integration-search, .mcp-form) :is(.form-control, .form-select) {
+  background-color: var(--gaia-dialog-field);
+  color: var(--gaia-dialog-text);
+  border-color: var(--gaia-dialog-border);
+  border-radius: 0.65rem;
+}
+
+.integration-search .form-control::placeholder {
+  color: var(--gaia-dialog-muted);
+}
+
+:is(.integration-search, .mcp-form) :is(.form-control, .form-select):focus {
+  border-color: var(--gaia-dialog-primary);
+  box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--gaia-dialog-primary) 25%, transparent);
+}
+
+.integrations-page .integrations-title {
+  color: var(--text);
+}
+
+.mcp-section {
+  --brand: var(--gaia-dialog-primary);
+  display: grid;
+  gap: .875rem;
+  max-width: 48rem;
+  margin-bottom: 2rem;
+}
+
+.mcp-section-heading,
+.mcp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem 1rem;
+}
+
+.mcp-section h2,
+.mcp-section h3 {
+  margin: 0;
+  font-weight: 650;
+}
+
+.mcp-section h2 { font-size: 1.125rem; }
+.mcp-section h3 { font-size: 1rem; margin-bottom: .35rem; overflow-wrap: anywhere; }
+.mcp-row > div { min-width: 0; overflow-wrap: anywhere; }
+.mcp-form, .mcp-row { padding: 1rem 1.25rem; }
+.mcp-muted, .mcp-form .form-text { color: var(--gaia-dialog-muted); }
+.mcp-muted { margin: 0; }
+.mcp-form .form-label { font-weight: 600; }
+.mcp-form .form-text { overflow-wrap: anywhere; }

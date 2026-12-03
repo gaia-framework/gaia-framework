@@ -1,0 +1,336 @@
+---
+sidebar_position: 2
+---
+
+# Linux computer agent
+
+The reusable `linux` runtime lets GAIA operate a Linux computer through the connected-device fleet. It
+supports files, bounded shell execution, operating-system inspection, screenshots, pointer input, and
+keyboard input without importing Raspberry Pi GPIO, camera, sensor, serial, or Arduino behavior.
+
+Use the Linux computer agent on Linux desktops, servers, virtual machines, and Raspberry Pi boards when
+the operating system is the thing GAIA should control. Use a Raspberry Pi hardware runtime when GAIA
+should control GPIO, cameras, sensors, lights, or servos. One Pi may run both as separately enrolled
+devices with separate credentials.
+
+| Goal | Runtime |
+| --- | --- |
+| Control Linux files, shell, OS state, screenshots, mouse, or keyboard | Linux computer agent |
+| Control Pi GPIO, camera, sensors, lights, or servos | Raspberry Pi hardware |
+| Control both Linux and Pi hardware on one board | Enroll both runtimes as separate devices |
+| Add another hardware or protocol integration | [Custom device runtime](./custom-device-runtimes.mdx) |
+
+The Linux runtime uses the same one-time enrollment, device-key authentication, WebSocket reconnect,
+heartbeat, approval, audit, targeting, and revocation contracts described in [Local Agent](./local-agent.mdx).
+
+For a Kali installation, start with [Kali Linux setup](#kali-linux-setup).
+
+## Framework registration
+
+The official [standalone host](./device-runtimes.mdx#official-standalone-host) already registers the Linux
+definition. Applications that supply their own `gaia-device` entrypoint register it explicitly:
+
+```ts
+import { createDeviceRuntimeCli } from "@gaia-framework/local-agent/device-runtime-cli";
+import { linuxRuntimeDefinition } from "@gaia-framework/local-agent/linux-runtime";
+
+const runtimes = {
+  linux: linuxRuntimeDefinition,
+};
+
+await createDeviceRuntimeCli({ runtimes });
+```
+
+Register matching enrollment-catalog metadata with the backend:
+
+```ts
+createGaiaBackend()
+  .addDeviceRuntime({
+    name: "linux",
+    displayName: "Linux computer agent",
+    description: "Files, shell, OS inspection, screenshots, mouse, and keyboard on Linux computers.",
+    defaultDeviceKind: "linux_agent",
+    defaultLabel: "Linux computer agent",
+    exampleDeviceName: "linux-host",
+    identityMode: "standalone",
+    transport: "local_agent_websocket",
+    physicalLink: "websocket",
+  });
+```
+
+The catalog entry helps clients render enrollment choices. It does not grant permissions or register AI
+tools. Runtime policy, selected tools, backend approval policy, device ownership, and operating-system
+authority remain separate controls.
+
+## Runtime identity and instances
+
+Keep these concepts separate:
+
+| Concept | Meaning |
+| --- | --- |
+| Runtime `linux` | The reusable implementation. |
+| Device kind `linux_agent` | The durable fleet classification. |
+| Execution identity | The operating-system authority: `desktop_user`, `dedicated_user`, or `privileged`. |
+| Instance | One enrolled installation and credential, such as `office-workstation` or `kali-pi-root`. |
+| Profile | An optional descriptive deployment label. It never grants authority. |
+
+`--instance` defaults to `default`. Use named instances whenever more than one Linux agent runs on the
+same host. A normal and root process must use separate instances and credentials; an existing desktop
+credential cannot be restarted with privileged authority.
+
+## Policy
+
+Every Linux instance requires a strict versioned policy. User policies live at
+`~/.gaia/linux-agent/<instance>.json`; system policies may live at
+`/etc/gaia/linux-agent/<instance>.json`. `--config` or `GAIA_LINUX_AGENT_CONFIG` can select an explicit
+path. Automatic lookup checks the new user location first, then the historical
+`~/.config/gaia/linux-agent/<instance>.json`, then the system policy. To move an explicitly
+configured service, copy its policy with the same permissions, update the service's
+`--config` argument or environment setting and verify the selected path before retiring the old file.
+
+Desktop example:
+
+```json
+{
+  "version": 1,
+  "profile": "office-workstation",
+  "executionIdentity": "desktop_user",
+  "allowedRoots": ["/home/gaia/work"],
+  "workingDirectory": "/home/gaia/work",
+  "permissions": {
+    "read": true,
+    "write": true,
+    "shell": true,
+    "gui": true
+  },
+  "display": { "backend": "auto" }
+}
+```
+
+Dedicated service account example:
+
+```json
+{
+  "version": 1,
+  "profile": "production-node",
+  "executionIdentity": "dedicated_user",
+  "expectedUid": 991,
+  "allowedRoots": ["/srv/gaia-agent"],
+  "workingDirectory": "/srv/gaia-agent",
+  "permissions": {
+    "read": true,
+    "write": true,
+    "shell": true,
+    "gui": false
+  },
+  "display": { "backend": "headless" }
+}
+```
+
+Privileged example:
+
+```json
+{
+  "version": 1,
+  "profile": "privileged-maintenance",
+  "executionIdentity": "privileged",
+  "allowedRoots": ["*"],
+  "workingDirectory": "/root",
+  "permissions": {
+    "read": true,
+    "write": true,
+    "shell": true,
+    "gui": false
+  },
+  "display": { "backend": "headless" }
+}
+```
+
+The runtime fails before connecting when the effective UID does not match the policy. A `desktop_user`
+must be non-root, a `dedicated_user` must be non-root and match `expectedUid`, and a `privileged` instance
+must run with effective UID `0`.
+
+`allowedRoots` constrain framework file APIs and the shell working directory. They are not an
+operating-system sandbox for arbitrary shell commands. Unix accounts, file permissions, capabilities,
+carefully scoped sudoers rules, containers, and the explicit root identity remain the authority boundary.
+Never grant `NOPASSWD: ALL` to the agent or run an ordinary device credential as root.
+
+## Enroll and start
+
+The consuming app supplies the `gaia-device` script. With the policy in place, validate, enroll, and start
+one instance:
+
+```bash
+yarn device:validate --runtime linux --instance office-workstation \
+  --config "$HOME/.gaia/linux-agent/office-workstation.json"
+
+yarn device:enroll --runtime linux --instance office-workstation \
+  --config "$HOME/.gaia/linux-agent/office-workstation.json" \
+  --device-name "Office workstation" \
+  --code "ABCD-2345" \
+  --backend "https://gaia.example.com/api/v1"
+
+export GAIA_BACKEND_WS_URL="wss://gaia.example.com/local-agent"
+yarn device:start --runtime linux --instance office-workstation \
+  --config "$HOME/.gaia/linux-agent/office-workstation.json"
+```
+
+Credentials are stored outside source code under
+`~/.gaia/device-runtimes/linux/<instance>.json`. Directories use mode `0700` and credential files use
+mode `0600` on POSIX systems. Never commit, print, or copy a device key into a policy or service file.
+
+## Kali Linux setup
+
+Use runtime `linux` and device kind `linux_agent` to control Kali files, shell, operating-system state,
+or desktop. This also applies when Kali runs on a Raspberry Pi. GPIO and Pi camera control belong to
+the separate [Pi hardware runtime](./device-runtimes.mdx#choose-a-runtime).
+
+GUI actions depend on the installed tools and the active display session. The setup below uses X11. Check that the runtime advertises each action you need on your particular desktop.
+
+### Choose a launcher
+
+Use Node.js 24 and Yarn 4.12. For a device without an app checkout, follow the
+[runtime host installation guide](https://github.com/gaia-framework/gaia-device-runtimes/blob/main/docs/installation.md)
+and install a stable release of the [device runtime host](https://www.npmjs.com/package/@gaia-framework/device-runtime-host). The package is public. Device enrollment uses a short-lived code from your GAIA backend.
+
+An existing app can keep its registered Linux runtime and thin launcher. Use one launcher per instance:
+
+| Operation | Standalone host | App with `device:*` scripts |
+| --- | --- | --- |
+| Validate policy | `yarn gaia-device validate` | `yarn device:validate` |
+| Enroll once | `yarn gaia-device enroll` | `yarn device:enroll` |
+| Start with the saved credential | `yarn gaia-device start` | `yarn device:start` |
+
+Both forms accept `--runtime linux`, `--instance`, and `--config`. Run the commands from the deployment
+directory containing the installed host, or from the app directory for the app-owned launcher.
+
+### Keep administration and desktop identities separate
+
+Create only the instances your deployment needs. If both are needed, enroll each separately:
+
+| Purpose | Example instance | Execution identity | Policy path | Service |
+| --- | --- | --- | --- | --- |
+| Root administration without GUI | `kali-pi-root` | `privileged` | `/etc/gaia/linux-agent/kali-pi-root.json` | Root system service |
+| Screenshots, pointer and keyboard | `kali-pi-gui` | `desktop_user` | `~/.gaia/linux-agent/kali-pi-gui.json` | Desktop user service |
+
+Use the corresponding [policy example](#policy), adjusting its absolute paths to existing directories.
+Keep the root policy root-owned and the desktop policy owned by the desktop user. Restrict policy
+directories to mode `0700` and files to `0600`. A privileged instance runs as root with its own credential
+and a trusted system installation of the launcher. Start the desktop instance as the logged-in user,
+without `sudo`. Neither identity bypasses [backend approvals](#actions-targeting-and-approvals).
+
+### Enroll and start a desktop instance
+
+Save the desktop policy at `~/.gaia/linux-agent/kali-pi-gui.json`, with `gui` enabled. For the X11
+setup, select an X11 session at login and [install the desktop helpers](#desktop-automation). Open a
+terminal inside that session and validate the policy:
+
+```bash
+yarn gaia-device validate --runtime linux --instance kali-pi-gui \
+  --config "$HOME/.gaia/linux-agent/kali-pi-gui.json"
+```
+
+Create a separate enrollment code in [Connected Devices](./connected-devices.mdx#enroll-a-device).
+Replace the example backend URLs and enrollment code with your deployment values:
+
+```bash
+yarn gaia-device enroll --runtime linux --instance kali-pi-gui \
+  --config "$HOME/.gaia/linux-agent/kali-pi-gui.json" \
+  --device-name "Kali desktop" \
+  --code YOUR_CODE --backend https://gaia.example.com/api/v1
+
+yarn gaia-device start --runtime linux --instance kali-pi-gui \
+  --config "$HOME/.gaia/linux-agent/kali-pi-gui.json" \
+  --backend-ws wss://gaia.example.com/local-agent
+```
+
+Subsequent starts reuse the saved credential; do not enroll again after a process restart. If an
+administration instance is also online, target the desktop device's exact ID for GUI actions. Check
+OS inspection and a screenshot first, then approved pointer or keyboard input in a harmless editor.
+
+For automatic startup, follow the [systemd guidance](#systemd): a root system service for the privileged
+instance and a user service started after graphical login for the desktop instance. Each keeps its own
+policy and credential. A headless service does not acquire a usable desktop session merely by starting
+at boot.
+
+## Actions, targeting, and approvals
+
+The runtime advertises only actions allowed by policy and available on the host:
+
+- `read` enables working-directory, OS, file-read, list, and tree operations;
+- `write` enables write, move, and delete operations;
+- `shell` enables bounded command execution;
+- `gui` enables supported display, screenshot, pointer, click, and keyboard actions.
+
+Safe read, inspection, and screenshot tools do not require approval by default. Shell commands, file
+mutation, pointer input, and keyboard input do. Deployment configuration can override those defaults;
+privileged execution never bypasses approval automatically.
+
+When one owned online device supports an action, GAIA can choose it automatically. When several do, the
+caller must supply the exact `deviceId`. Target identity participates in approval hashing and is removed
+from the payload before dispatch to the device.
+
+## Desktop automation
+
+`display.backend` may be `auto`, `x11`, `wayland`, or `headless`. The runtime detects installed host tools
+and advertises only supported actions.
+
+For an X11 desktop, install the tools used by the detected backend:
+
+```bash
+sudo apt install -y xdotool x11-utils x11-xserver-utils imagemagick
+command -v xdotool xrandr xdpyinfo import
+```
+
+Start a desktop agent inside the logged-in graphical session so `DISPLAY`, `XAUTHORITY`,
+`XDG_RUNTIME_DIR`, and the session bus are available. Wayland support depends on the compositor and host
+tools; do not advertise pointer or keyboard actions that the detected backend cannot perform.
+
+Privileged GUI is disabled by policy in the recommended configuration. Use a separate non-root
+`desktop_user` instance for screenshots and input.
+
+## Shell limits and environment
+
+The default shell is `/bin/sh`, with a 120-second timeout, an 8,192-character command limit, and bounded
+stdout/stderr. Policies may lower those limits or raise them only within framework maximums. Timeout and
+cancellation terminate the POSIX process group. A command that deliberately daemonizes or creates a new
+session can escape that process group, so this behavior is not an operating-system sandbox.
+
+The built-in semantic shell tool currently waits up to 100 seconds for the device response. A longer
+runtime policy remains locally enforceable, but the backend can report a timeout before the device reaches
+its own limit. That backend wait timeout does not send a cancellation message to an already-dispatched
+command; use a runtime timeout below the backend wait when the caller must receive the terminal result.
+
+The runtime passes a sanitized environment. A policy can allow additional environment variable names;
+the runtime copies their current host values after filtering known sensitive names, but it does not inspect
+those values for embedded credentials. Never allowlist a variable that may contain a token, password,
+connection string, or other secret. Shell side effects are never retried automatically.
+
+## systemd
+
+Applications should provide idempotent service installers that call the same app-owned `gaia-device`
+entrypoint:
+
+- a user service for `desktop_user`, started after graphical login;
+- a system service running as a dedicated non-root account for `dedicated_user`;
+- an explicit root-owned system service only for a separately enrolled `privileged` instance.
+
+Use one service name, policy, credential, and process lease per instance. Configure restart backoff and
+keep policy/credential paths outside the application checkout. Do not enable lingering for a GUI user
+service that depends on a graphical session.
+
+For the Kali identity and launcher setup, see [Kali Linux setup](#kali-linux-setup). The same runtime is
+intended for Ubuntu, Debian, Raspberry Pi OS, servers, workstations, and virtual machines, subject to
+the host's permissions, available tools, and display backend.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Policy not found | Confirm `<instance>.json`, `--config`, or `GAIA_LINUX_AGENT_CONFIG`. |
+| Identity mismatch | Run as the UID required by `executionIdentity`; enroll root and desktop separately. |
+| Device is offline | Check the backend URL, `/local-agent` proxy upgrade, device revocation, and runtime logs. |
+| Target required | More than one eligible device is online; provide the intended `deviceId`. |
+| GUI actions missing | Confirm a graphical session, detected backend, required tools, and `permissions.gui`. |
+| Working directory rejected | Use absolute paths and keep `workingDirectory` inside `allowedRoots`. |
+| Shell output is truncated | Reduce output or raise the bounded policy limit within deployment policy. |

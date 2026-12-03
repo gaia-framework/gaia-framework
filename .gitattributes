@@ -1,0 +1,18 @@
+# Docker executes this entry point directly on Linux, including Windows builds.
+runtimes/dotnet/entrypoint.sh text eol=lf
+runtimes/test-image.sh text eol=lf
+scripts/workspaces/vm/qualification/*.sh text eol=lf
+scripts/workspaces/kubernetes/install-mac-qa-control-plane.sh text eol=lf
+infra/azure/computers/*.py text eol=lf
+infra/azure/computers/*.service text eol=lf
+apps/workspace-machine-agent/deploy/maintenance-contract.json text eol=lf
+apps/workspace-machine-agent/deploy/systemd/gaia-workspace-machine-agent-verified@.service text eol=lf
+apps/workspace-machine-agent/deploy/systemd/gaiaworkloads.slice text eol=lf
+scripts/workspaces/machine-agent/qualification/qualify-release-package.sh text eol=lf
+apps/workspace-executor/docker/isolated-gui/sandbox-launch.sh text eol=lf
+apps/frontend/docker/start.sh text eol=lf
+apps/admin-frontend/docker/start.sh text eol=lf
+docker/render-web-config.sh text eol=lf
+docs/docker/10-docs-listeners.sh text eol=lf
+packages/backend-core/bin/gaia-backend.js text eol=lf
+scripts/release/*.sh text eol=lf

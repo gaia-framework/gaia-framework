@@ -1,0 +1,93 @@
+/* GitHub discovery panel (inside GitHub card) */
+.discovery-panel {
+  border: 1px solid var(--surface-border);
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 0.9rem 0.9rem;
+  margin-bottom: 0.85rem;
+}
+
+.discovery-panel__top {
+  margin-bottom: 0.65rem;
+}
+
+.discovery-panel__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text);
+  font-weight: 800;
+  font-size: 0.95rem;
+}
+
+.discovery-panel__title svg {
+  color: var(--brand-chip);
+}
+
+.discovery-panel__subtitle {
+  margin-top: 0.22rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.15rem;
+}
+
+.discovery-panel__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.discovery-panel__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--surface-border);
+}
+
+.discovery-panel__row:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.discovery-panel__account {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.discovery-panel__avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 14px;
+  background: var(--avatar-bg);
+  border: 1px solid var(--avatar-border);
+  color: var(--avatar-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  flex: 0 0 auto;
+}
+
+.discovery-panel__accountText {
+  min-width: 0;
+}
+
+.discovery-panel__username {
+  color: var(--text);
+  font-weight: 800;
+  font-size: 0.92rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+.discovery-panel__meta {
+  margin-top: 0.2rem;
+}

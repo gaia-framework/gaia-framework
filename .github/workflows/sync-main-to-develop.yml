@@ -1,0 +1,126 @@
+name: Sync Main To Develop
+
+on:
+  workflow_call:
+    secrets:
+      PERSONAL_ACCESS_TOKEN:
+        required: false
+
+concurrency:
+  group: sync-main-to-develop
+  cancel-in-progress: false
+
+jobs:
+  synchronize:
+    if: >-
+      !github.event.repository.fork && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.repository == 'gaia-framework/gaia-framework' &&
+      github.event.pull_request.merged == true &&
+      (startsWith(github.event.pull_request.head.ref, 'release/') ||
+      startsWith(github.event.pull_request.head.ref, 'hotfix/'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout complete Git history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN || github.token }}
+
+      - name: Create synchronization pull request
+        id: sync
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN || github.token }}
+          MERGED_MAIN_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          git fetch origin main develop --prune
+          if ! git merge-base --is-ancestor "$MERGED_MAIN_SHA" origin/main; then
+            echo "Merged revision is not present on the current main branch." >&2
+            exit 1
+          fi
+
+          if git merge-base --is-ancestor "$MERGED_MAIN_SHA" origin/develop; then
+            echo "Main revision is already present on develop."
+            echo "needs_merge=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          short_sha="${MERGED_MAIN_SHA:0:12}"
+          sync_branch="automation/sync-main-to-develop-$short_sha"
+          existing_sha="$(git ls-remote --heads origin "$sync_branch" | awk '{print $1}')"
+          if [[ -n "$existing_sha" && "$existing_sha" != "$MERGED_MAIN_SHA" ]]; then
+            echo "Remote synchronization branch exists at an unexpected revision." >&2
+            exit 1
+          fi
+          if [[ -z "$existing_sha" ]]; then
+            git push origin "$MERGED_MAIN_SHA:refs/heads/$sync_branch"
+          fi
+
+          pr_number="$(gh pr list \
+            --repo "$REPOSITORY" \
+            --state all \
+            --base develop \
+            --head "$sync_branch" \
+            --json number \
+            --jq '.[0].number // empty')"
+          if [[ -n "$pr_number" ]]; then
+            pr_state="$(gh pr view "$pr_number" --repo "$REPOSITORY" --json state --jq '.state')"
+            if [[ "$pr_state" == "CLOSED" ]]; then
+              gh pr reopen "$pr_number" --repo "$REPOSITORY"
+            fi
+            pr_url="$(gh pr view "$pr_number" --repo "$REPOSITORY" --json url --jq '.url')"
+          else
+            pr_url="$(gh pr create \
+              --repo "$REPOSITORY" \
+              --base develop \
+              --head "$sync_branch" \
+              --title "chore(release): sync main into develop" \
+              --body "Synchronizes the merged release or hotfix revision from main back into develop so GitVersion retains the stable release ancestry.")"
+          fi
+
+          echo "needs_merge=true" >> "$GITHUB_OUTPUT"
+          echo "pr_url=$pr_url" >> "$GITHUB_OUTPUT"
+          echo "Synchronization PR: $pr_url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enable merge-commit auto-merge
+        if: steps.sync.outputs.needs_merge == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN || github.token }}
+          MERGED_MAIN_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_URL: ${{ steps.sync.outputs.pr_url }}
+        run: |
+          set -euo pipefail
+          mergeable="UNKNOWN"
+          for attempt in {1..6}; do
+            mergeable="$(gh pr view "$PR_URL" --json mergeable --jq '.mergeable')"
+            if [[ "$mergeable" != "UNKNOWN" ]]; then
+              break
+            fi
+            if (( attempt < 6 )); then
+              sleep $((attempt * 2))
+            fi
+          done
+
+          if [[ "$mergeable" == "CONFLICTING" ]]; then
+            echo "Synchronization PR has merge conflicts that require manual resolution." >&2
+            exit 1
+          fi
+          if [[ "$mergeable" == "UNKNOWN" ]]; then
+            echo "GitHub did not finish calculating synchronization PR mergeability." >&2
+            exit 1
+          fi
+
+          gh pr merge "$PR_URL" \
+            --auto \
+            --merge \
+            --delete-branch \
+            --match-head-commit "$MERGED_MAIN_SHA"
+          echo "Auto-merge is enabled for $PR_URL." >> "$GITHUB_STEP_SUMMARY"

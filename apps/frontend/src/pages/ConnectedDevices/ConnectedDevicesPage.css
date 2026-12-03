@@ -1,0 +1,7 @@
+.connected-devices-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  padding-bottom: max(2rem, env(safe-area-inset-bottom));
+}

@@ -1,0 +1,38 @@
+{
+  "name": "@gaia-framework/mcp-runtime",
+  "version": "0.2.0",
+  "description": "Streamable HTTP MCP client and gateway request schemas for GAIA.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "egress.js",
+    "protocol.js"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/core": "2.4.0",
+    "ipaddr.js": "^2.5.0",
+    "undici": "^7.29.0",
+    "zod": "^4.6.6"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gaia-framework/gaia-framework.git",
+    "directory": "packages/mcp-runtime"
+  },
+  "homepage": "https://github.com/gaia-framework/gaia-framework/tree/develop/packages/mcp-runtime#readme",
+  "bugs": {
+    "url": "https://github.com/gaia-framework/gaia-framework/issues"
+  }
+}

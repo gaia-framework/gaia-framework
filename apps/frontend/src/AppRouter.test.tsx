@@ -1,0 +1,91 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter, Outlet, useParams } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import AppRouter from './AppRouter';
+// Load the real page during setup; route assertions should not time module compilation.
+import './pages/Knowledge/KnowledgePage';
+
+const auth = vi.hoisted(() => ({ loggedIn: true, authResolved: true }));
+const embeddingService = vi.hoisted(() => ({
+  listImports: vi.fn().mockResolvedValue({ items: [], hasMore: false }),
+}));
+
+vi.mock('./hooks', () => ({
+  useAuth: () => auth,
+}));
+vi.mock('./hooks/useServices', () => ({ useServices: () => ({ embeddingService }) }));
+vi.mock('./hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
+
+vi.mock('./pages/LoginPage/LoginPage', () => ({
+  default: () => <div>Selected native sign-in</div>,
+}));
+vi.mock('./pages/HomePage/AppShell', () => ({ default: () => <Outlet /> }));
+vi.mock('./pages/Computers/ComputersPage', () => ({ default: () => <h1>Computers</h1> }));
+vi.mock('./pages/Speech/SpeechPage', () => ({
+  default: function MockSpeechPage() {
+    return <div>Speech tool: {useParams().mode}</div>;
+  },
+}));
+
+beforeEach(() => {
+  auth.loggedIn = true;
+  embeddingService.listImports.mockClear();
+});
+
+afterEach(cleanup);
+
+describe('Knowledge route', () => {
+  it('opens the document workspace directly inside the authenticated app', async () => {
+    render(<MemoryRouter initialEntries={['/knowledge']}><AppRouter /></MemoryRouter>);
+
+    expect(await screen.findByRole('heading', { name: 'Knowledge', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByText('No knowledge imported yet.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Document')).toBeInTheDocument();
+    expect(embeddingService.listImports).toHaveBeenCalledWith(0, expect.any(AbortSignal), undefined);
+  });
+
+  it('requires sign-in before loading personal documents', async () => {
+    auth.loggedIn = false;
+
+    render(<MemoryRouter initialEntries={['/knowledge']}><AppRouter /></MemoryRouter>);
+
+    expect(await screen.findByText('Selected native sign-in')).toBeInTheDocument();
+    expect(embeddingService.listImports).not.toHaveBeenCalled();
+  });
+});
+
+it('sets the Computers tab title when its route opens', async () => {
+  render(<MemoryRouter initialEntries={['/computers']}><AppRouter /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Computers' })).toBeInTheDocument();
+  expect(document.title).toBe('Computers · GAIA');
+});
+
+describe('Speech route compatibility', () => {
+  it.each([['/translation', 'translation'], ['/transcription', 'transcription'], ['/speech', 'transcription']])('opens %s in the shared workspace', async (path, mode) => {
+    render(<MemoryRouter initialEntries={[path]}><AppRouter /></MemoryRouter>);
+    expect(await screen.findByText(`Speech tool: ${mode}`)).toBeInTheDocument();
+  });
+});
+
+describe('AppRouter native OAuth login', () => {
+  it('renders the selected login method even when the browser already has a GAIA session', async () => {
+    render(
+      <MemoryRouter initialEntries={['/login?native_oauth=1&login_method=msentra&redirect=example']}>
+        <AppRouter />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Selected native sign-in')).toBeInTheDocument();
+  });
+
+  it('renders the account chooser for a fresh native login even when the browser has a GAIA session', async () => {
+    render(
+      <MemoryRouter initialEntries={['/login?native_oauth=1&prompt=login&redirect=example']}>
+        <AppRouter />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Selected native sign-in')).toBeInTheDocument();
+  });
+});

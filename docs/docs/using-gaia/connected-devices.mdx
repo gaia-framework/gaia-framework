@@ -1,0 +1,111 @@
+# Connected Devices
+
+Open **Connected Devices** in the web app to enroll devices and inspect their health, capabilities,
+events, commands and rules. Device control uses WebSocket or MQTT and does not require live video
+to be enabled. For camera streaming, recording and vision analysis, see [Realtime Media](./realtime-media.mdx).
+
+If you are integrating devices into your own backend-core application, start with
+[Connected devices in your application](./connected-devices-in-your-app.mdx).
+
+## Find the right view
+
+| Tab | Use it to |
+| --- | --- |
+| **Overview** | Check fleet health, recent activity and shortcuts to devices or rules. |
+| **Devices** | Find a device, expand its details and manage its connection or credentials. |
+| **Live** | View available camera sources and manage streams. See [Realtime Media](./realtime-media.mdx). |
+| **Rules** | Inspect and manage automations triggered by device events. |
+| **Events** | Investigate device observations, health signals and captured media. |
+| **Commands** | Inspect action results and command delivery history. |
+
+The summary counters open the corresponding filtered views. **Degraded components** opens devices
+with components needing attention. **Recent failed commands** counts failures among the latest
+50 commands; the filtered command history can include older failures.
+
+## Enroll a device
+
+1. Choose and install the runtime for your device. [Device Runtimes](./device-runtimes.mdx) explains
+   the available runtimes, standalone hosts and application-owned launchers.
+2. Select **Enroll Device** in the web app. Enter a label, device kind and runtime, then select a
+   transport supported by that runtime. The runtime choices depend on the backend application's catalog.
+3. Create the short-lived pairing code. On the device, follow the generated **Enroll on the device**
+   command before the code expires. Generate a new code if it has expired.
+4. Use **Start after enrollment** to start the runtime, then check its status under **Devices**.
+
+**Device Kind** describes the device in GAIA. **Device Runtime** is the runtime name used by the
+device-side command. The label is an optional display name.
+
+For custom hardware, see [Custom Device Runtimes](./custom-device-runtimes.mdx). For broker setup and
+MQTT transport configuration, see [MQTT Connected Devices](./mqtt-connected-devices.mdx).
+
+## Inspect and manage devices
+
+Search by name, type or capability, filter by online/offline status, or enable **Components needing
+attention**. Revoked devices are hidden by default; **Show revoked** includes them in the list.
+
+**Sort devices** offers **Status and activity** (the default), **Name (A–Z)**, **Last seen (newest
+first)** and **Needs attention first**. The last option puts offline devices and devices with degraded
+or offline components first. Sorting changes the order without hiding devices; the other filters
+still determine which devices are shown.
+
+Expand **Device details** to inspect components, recent events, health, event delivery, runtime and
+access settings, working directory, allowed roots and connection timestamps. **Expand all details**
+opens the details for every device in the current filtered list. Capability descriptors show the
+actions and events the runtime advertises; check action availability before relying on hardware support.
+
+The device card also provides connection and credential controls:
+
+- **Disconnect** ends the active connection without revoking enrollment.
+- **Rotate key** replaces a device key. Follow the displayed import instructions on the device.
+  Devices using Azure Event Grid instead offer **Rotate on device** for their credential workflow.
+- **Revoke** disconnects the device, invalidates its credentials and disables associated rules.
+  The device must be enrolled again to reconnect, and its entry remains until it is forgotten.
+- **Forget** removes a revoked device from the list permanently. Security audit records may remain.
+
+## Refresh device state
+
+Select **Refresh** to fetch current fleet state and the active history view. **Auto-refresh** is
+optional and updates every 10 seconds while the browser tab is visible. It pauses while a device
+dialog or action is open, or while you are viewing older history pages.
+
+The **Live** tab separately refreshes stream state so active streams can recover. Closing a viewer
+does not stop the device stream; use **Stop** to end it. See [Realtime Media](./realtime-media.mdx)
+for stream lifecycle and configuration.
+
+## Investigate events and commands
+
+Use **Events** to filter observations by device, event type, severity or attached media. Use
+**Commands** to filter action history by device, status, action or runtime. **Needs attention**
+includes errors, failures, blocked commands, timeouts, expired commands and cancellations.
+
+Both views support local-time ranges. **From** includes the selected time and **Before** excludes
+it. Events filter by occurrence time, including observations delivered after an offline period;
+commands filter by creation time. Filtering happens on the server before pagination. Select
+**Load more** to retrieve older matching records.
+
+Expand a row to inspect its details and follow links to the device or related history. **Back to
+Events**, **Back to Commands** or **Back to Devices** restores the origin of that investigation.
+The return link remains available while you edit filters and skips those intermediate edits when
+returning. Selecting a top-level tab starts a new view instead.
+
+## Manage rules
+
+Select **Create rule** in the **Rules** tab to choose a device event and its effects, such as a
+notification, message, GAIA Run or device action. The rule summary shows its trigger, target and
+effects. Expand **Conditions and safeguards** to inspect cooldown, failure backoff and hourly
+attempt limits. Review those settings when creating or editing a rule; they bound how often
+matching events can cause actions. Use **Edit** to change a rule, **Pause** to disable it temporarily,
+or **Enable** to resume it.
+
+Rules depend on the capabilities available from the selected devices. For camera effects and their
+approval requirements, see [Realtime Media](./realtime-media.mdx#vision).
+
+## Bookmark a view
+
+The selected tab, device search, applied history filters and device sort order are saved in the URL.
+Bookmark a filtered view to reopen it after a refresh, or use the browser's Back and Forward buttons
+to revisit earlier views. Typing in search, event type or action fields replaces the current history
+entry; selecting a tab, filter or sort order adds an entry.
+
+Unapplied date inputs, open dialogs, credentials and the Auto-refresh switch are not saved in the
+URL. A bookmark still requires sign-in and access to the devices it references.

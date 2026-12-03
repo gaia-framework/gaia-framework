@@ -1,0 +1,52 @@
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(5rem, auto);
+  gap: 1rem;
+  margin: 1.5rem 0 .75rem;
+}
+.filters label, .values dt { font-weight: 600; }
+.filters input, .filters select, .pages button {
+  color: var(--ifm-font-color-base);
+  background: var(--ifm-background-color);
+  border: 1px solid var(--ifm-color-emphasis-400);
+  border-radius: var(--ifm-global-radius);
+  padding: .5rem .75rem;
+  font: inherit;
+}
+.filters input, .filters select { display: block; width: 100%; margin-top: .25rem; }
+.filters :focus-visible, .pages :focus-visible { outline: 2px solid var(--ifm-color-primary); outline-offset: 2px; }
+.list { list-style: none; padding: 0; margin-bottom: 1rem; }
+.entry { padding: 1rem 0; border-top: 1px solid var(--ifm-color-emphasis-300); overflow-wrap: anywhere; }
+.entry strong code { font-size: 1em; }
+.entryHeading { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
+.entryHeading strong { min-width: 0; }
+.entryHeading button {
+  flex-shrink: 0;
+  background: transparent;
+  color: var(--ifm-link-color);
+  border: 0;
+  padding: .25rem;
+  font: inherit;
+  font-size: .875rem;
+  cursor: pointer;
+}
+.entryHeading button:hover { text-decoration: underline; }
+.copyNotice { font-size: .875rem; }
+.metadata, .muted { color: var(--ifm-color-emphasis-700); }
+.metadata, .values, .rules { font-size: .9rem; }
+.metadata { margin: .25rem 0 .75rem; }
+.values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: .5rem 0; }
+.values dd { margin: 0; }
+.entry pre { max-height: 16rem; overflow: auto; }
+.entry summary { cursor: pointer; }
+.resultBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; scroll-margin-top: calc(var(--ifm-navbar-height) + 1rem); }
+.resultBar output { margin: 0; }
+.sectionTitle { margin: 1.5rem 0 .25rem; font-size: 1.15rem; }
+.pages { display: flex; align-items: center; gap: .65rem; font-size: .9rem; }
+.pages button { cursor: pointer; }
+.pages button:disabled { opacity: .6; cursor: default; }
+@media (max-width: 640px) {
+  .filters { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem .75rem; }
+  .filters label:first-child { grid-column: 1 / -1; }
+  .values { grid-template-columns: minmax(0, 1fr); }
+}

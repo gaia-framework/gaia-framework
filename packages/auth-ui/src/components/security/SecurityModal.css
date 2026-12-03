@@ -1,0 +1,74 @@
+.gaia-security-modal .modal-content {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 38%);
+  overflow: hidden;
+}
+
+.gaia-security-modal .modal-header,
+.gaia-security-modal .modal-footer {
+  border-color: inherit;
+}
+
+.gaia-security-modal .modal-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.gaia-security-modal .form-control {
+  border-radius: 6px;
+}
+
+.gaia-security-modal.dark .modal-content {
+  background: #171717;
+  border-color: #363636;
+  color: #f5f5f5;
+}
+
+.gaia-security-modal.dark .modal-header,
+.gaia-security-modal.dark .modal-footer {
+  border-color: #303030;
+}
+
+.gaia-security-modal.dark .btn-close {
+  filter: invert(1) grayscale(1);
+  opacity: 0.72;
+}
+
+.gaia-security-modal.dark .btn-close:hover {
+  opacity: 1;
+}
+
+.gaia-security-modal.dark .text-muted,
+.gaia-security-modal.dark .form-text {
+  color: #a9a9a9 !important;
+}
+
+.gaia-security-modal.dark .form-control {
+  background: #222;
+  border-color: #4a4a4a;
+  color: #f5f5f5;
+}
+
+.gaia-security-modal.dark .form-control::placeholder {
+  color: #8d8d8d;
+}
+
+.gaia-security-modal.dark .form-control:focus {
+  background: #242424;
+  border-color: #7eb9e8;
+  box-shadow: 0 0 0 0.2rem rgb(126 185 232 / 20%);
+  color: #fff;
+}
+
+.gaia-security-modal.dark .alert-danger {
+  background: #321b1d;
+  border-color: #73363d;
+  color: #ffd9dc;
+}
+
+.gaia-security-modal.light .modal-content {
+  background: #fff;
+  border-color: #d8dde3;
+  color: #202124;
+}

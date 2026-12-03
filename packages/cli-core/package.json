@@ -1,0 +1,51 @@
+{
+  "name": "@gaia-framework/cli-core",
+  "version": "1.0.1",
+  "description": "Shared command-line infrastructure for GAIA clients",
+  "author": "GAIA Framework",
+  "keywords": [
+    "gaia",
+    "gaia-framework",
+    "cli"
+  ],
+  "type": "module",
+  "main": "build/index.js",
+  "types": "build/index.d.ts",
+  "files": [
+    "build",
+    "!build/**/*.test.*",
+    "!build/**/*.spec.*",
+    "!build/**/*.tsbuildinfo"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('build',{recursive:true,force:true})\"",
+    "build": "yarn clean && tsc && node scripts/generate-openapi.ts",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@gaia-framework/core-sdk": "workspace:^",
+    "@napi-rs/keyring": "2.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "js-yaml": "^5.4.3",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gaia-framework/gaia-framework.git",
+    "directory": "packages/cli-core"
+  },
+  "homepage": "https://github.com/gaia-framework/gaia-framework/tree/develop/packages/cli-core#readme",
+  "bugs": {
+    "url": "https://github.com/gaia-framework/gaia-framework/issues"
+  }
+}

@@ -1,0 +1,1133 @@
+---
+sidebar_position: 1
+---
+
+# Local Agent
+
+The local agent runs on the user's machine. It receives approved actions from the backend, executes them within the host's permissions and returns results. Model reasoning and tool orchestration remain in the backend.
+
+Use it when GAIA needs to work with the user's real machine instead of an isolated workspace executor: local files, local shell commands, desktop screenshots, mouse movement, and GUI actions.
+
+For the reusable policy-driven Linux implementation, see [Linux computer agent](./linux-agent.mdx). For
+GPIO, camera, sensor, and other app-owned hardware implementations, start with
+[Device runtimes](./device-runtimes.mdx#choose-a-runtime).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  LLM["LLM / Tool Caller"] --> Backend["Backend Tool Service"]
+  Backend --> Coordinator["ToolInvocationCoordinator"]
+  Backend --> WS["/local-agent WebSocket"]
+  WS --> Runtime["Local Agent Runtime"]
+  Runtime --> Executor["ActionExecutorCore"]
+  Executor --> Host["Host OS / Files / Shell / GUI"]
+  Host --> Executor --> Runtime --> WS --> Coordinator --> Backend --> LLM
+```
+
+The main pieces are:
+
+| Package | Responsibility |
+|:--|:--|
+| `packages/action-executor-core` | Shared action dispatcher and file, shell, OS, and GUI action handlers. |
+| `packages/local-agent` | Reusable local-agent runtime. It verifies a session, connects to the backend, sends `local_agent_hello`, registers actions, dispatches through `ActionExecutorCore`, and provides the managed reconnect service used by launchers that can create sessions. |
+| [`apps/local-agent`](https://github.com/gaia-framework/gaia-framework/tree/main/apps/local-agent) | Standalone Node host and Windows executable built from the shared library. The [Windows desktop client](https://github.com/gaia-framework/gaia-windows) can supervise it. |
+| `packages/cli` | User-facing `gaia agent start` launcher. |
+| `packages/backend-core` | Session store, WebSocket route, tool schemas, permission checks, and tool invocation coordination. |
+
+## Session Flow
+
+Local-agent sessions are pending device-runtime connections owned by the authenticated user.
+
+GAIA now models local runtimes as connected devices:
+
+| Concept | Meaning |
+|:--|:--|
+| Connected device | Durable, user-owned identity for a machine/runtime. A device can host actuators, sensors, or both. |
+| Device action | Backend-to-device request such as `local_agent_read_file`, `lights_turn_on`, or `servo_set_angle`. |
+| Device event | Device-to-backend observation for sensor/perception streams such as temperature readings, button presses, or health warnings. |
+| Connection | One ephemeral live run of the device runtime, linked to a session. |
+| Session | The pending/active authorization slot used to connect one local-agent WebSocket. |
+
+Each normal `gaia agent start` creates a fresh session and connection. If the local agent has a stored device id, the backend links the new connection to the existing connected device. If there is no stored device id, the backend creates a new connected device and sends the id back to the runtime.
+
+Headless/custom devices, such as a Raspberry Pi, should not store a human user's long-lived bearer token. They enroll once, receive a narrow device key, and use that key only to create and verify local-agent sessions for their own connected device.
+
+The device-key flow is:
+
+```text
+Human user creates enrollment -> GAIA shows a short code
+Device redeems code -> backend creates ConnectedDevice + device credential
+Device stores device key locally -> backend stores only keyHash + keyPrefix
+Device starts -> creates local-agent session with device key
+Backend returns short-lived scoped /local-agent WebSocket token
+Device sends hello with deviceId + supportedActions
+```
+
+V1 device keys use this raw format:
+
+```text
+gdk_<publicPrefix>_<randomSecret>
+```
+
+Only `keyPrefix` is safe to display. The backend stores a hash of the complete raw key and returns the raw key only once during enrollment redemption. Device keys are accepted only by:
+
+On the device, `gaia-device` stores the raw key outside source code in a local credential file. By default this is `~/.gaia/device-runtimes/<runtime>/<instance>.json`; `--instance` defaults to `default`, and `GAIA_DEVICE_RUNTIME_CONFIG_DIR` can override the base directory. The runtime creates credential directories with `0700` permissions and writes credential files with `0600` permissions on platforms that support POSIX modes. Existing single-file Pi and Arduino credentials migrate once to their runtime's `default` instance.
+
+```http
+POST /api/v1/sessions/local-agent
+POST /api/v1/sessions/local-agent/verify
+```
+
+They are not normal GAIA API bearer tokens and cannot list chats, manage accounts, or call general user APIs. Revoking the connected device or credential blocks future session creation and verification.
+
+The browserless pairing shape follows the same idea as OAuth Device Authorization Grant for limited-input devices ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628.html)). WebSocket and Mosquitto enrollments use a one-time `device_key`. Azure Event Grid MQTT enrollments use a per-device ECDSA P-256 X.509 certificate whose private key is generated and retained by the device. The backend validates public-certificate proof of possession and pins the certificate thumbprint in Event Grid; it never receives the private key. See [Azure Event Grid MQTT](./azure-event-grid-mqtt.mdx) for certificate rotation and revocation.
+
+The AI can create a pending session with:
+
+```text
+local_agent_init_session
+```
+
+The backend also exposes REST endpoints for clients:
+
+```http
+POST /api/v1/sessions/local-agent
+GET /api/v1/sessions/local-agent
+GET /api/v1/sessions/local-agent/:sessionId
+```
+
+Connected-device enrollment endpoints:
+
+```http
+POST /api/v1/connected-devices/enrollments
+GET /api/v1/connected-devices/enrollments
+POST /api/v1/connected-devices/enrollments/:enrollmentId/revoke
+POST /api/v1/connected-devices/enrollments/redeem
+POST /api/v1/connected-devices/:deviceId/credentials/rotate
+POST /api/v1/connected-devices/credentials/rotate
+```
+
+`POST /connected-devices/enrollments` requires a normal authenticated user. It returns the raw user code once. `POST /connected-devices/enrollments/redeem` is called by the device with that code and returns the raw device key once.
+
+Create enrollment body:
+
+```json
+{
+  "label": "Workbench Raspberry Pi",
+  "deviceKind": "raspberry_pi",
+  "deviceName": "pi-01",
+  "expiresInMinutes": 10
+}
+```
+
+The create response includes safe enrollment metadata plus the one-time `userCode`. Codes default to 10 minutes and can be created for up to 60 minutes. The redeem endpoint is intentionally unauthenticated because headless devices use it before they have credentials, so it has a dedicated rate limiter and per-code attempt locking. Expired, locked, malformed, wrong, or already-used codes all return the same generic invalid/expired response. Create a new code when that happens.
+
+Enrollment history is available to authenticated users. It shows safe metadata such as status, requested label/kind/name, expiry, and consumed device id. It never returns raw codes, code hashes, lookup hashes, attempt counters, or device keys. Pending enrollments can be revoked before they are redeemed.
+
+Device-key rotation keeps the same durable connected device and history while replacing its secret. Rotation creates a new credential row, returns the raw new key once, and invalidates old active keys for future session creation/verification. It does not forcibly kill an already-open WebSocket; use Disconnect or Revoke when immediate runtime cutoff is needed.
+
+Use these device-side commands:
+
+```bash
+yarn device:rotate --runtime pi
+GAIA_DEVICE_KEY=<paste-key-from-GAIA> yarn device:credentials import --runtime pi --backend https://gaia.example.com/api/v1 --device-id <device-id>
+```
+
+Use rotation for "same trusted device, refresh its secret". Use revoke plus re-enroll for "this device state is no longer trusted" or "the device was wiped/rebuilt".
+
+Starting a runtime requires both the `sessionId` and CLI authentication for the same user. A session ID by itself is not a credential.
+
+## CLI Authentication
+
+The recommended setup is browser login:
+
+```bash
+gaia login
+```
+
+`gaia login` uses OAuth 2.0 Authorization Code with PKCE for native apps. The CLI opens the system browser, listens on a random `127.0.0.1` callback port, exchanges the one-time authorization code through `/api/v1/oauth/token`, and stores CLI credentials under `.gaia/cli`.
+
+Do not open `/api/v1/oauth/authorize` manually in the browser. That endpoint expects a full PKCE request generated by `gaia login`, including `redirect_uri`, `code_challenge`, `code_challenge_method`, and `state`.
+
+API keys remain supported for automation:
+
+```bash
+gaia login --api-key sk-gaia-...
+```
+
+Useful auth commands:
+
+```bash
+gaia auth status
+gaia logout
+```
+
+Device-code login is not part of this version.
+
+## Starting The Agent
+
+The usual user path is the CLI:
+
+```bash
+gaia agent start
+```
+
+When `--session-id` is omitted, the CLI creates a pending session for the authenticated CLI user, prints the session ID, verifies ownership, and connects. This is safe because the local runtime still receives only the scoped WebSocket token.
+
+To connect to an existing AI-created session, pass the ID explicitly:
+
+```bash
+gaia agent start --session-id {sessionId}
+```
+
+You can inspect local-agent sessions with `gaia agent sessions` and `gaia agent status {sessionId}`.
+
+Connected devices can be viewed in the frontend and GAIA Desktop through the **Connected Devices** page. Settings keeps a compact Connected Devices entry for preferences and enrollment shortcuts, but the operational surface for devices, rules, health, recent events, components, actions, events, and command history is the dedicated page. The view is sourced from durable connected-device records, not the in-memory local-agent session list. Local-agent session attempts remain available through the session API and CLI until TTL expiry, but they are not shown in the fleet page so temporary session attempts are not listed as managed devices.
+
+The fleet page is organized as:
+
+| Tab | Purpose |
+| --- | --- |
+| Overview | Fleet health and quick counts for online/offline/revoked devices, components, rules, and recent command failures. |
+| Devices | Device cards with status, metadata, capabilities, components, recent events, available actions, key rotation, revoke/forget, and device-scoped event/command shortcuts. |
+| Rules | Device Event Rules and the rule builder for notifications, messages, GAIA runs, and connected-device actions. |
+| Events | Fleet-wide device observations with filters by device, event type, severity, and attached media. |
+| Commands | Read-only command/action history across the fleet, combining action audits and embedded command jobs. |
+
+React and GAIA Desktop use the same fleet-console model. React renders these views as page tabs, while WinUI renders them as checked tab selectors so the active view is visually distinct from one-off command buttons.
+
+Events and commands answer different questions. Events are observations reported by devices, such as motion, temperature, health, or camera snapshot metadata. Commands are attempted actions or transport jobs, such as a chat/tool invoke, a rule-driven `invoke_device_action`, or an embedded HTTP command leased to firmware.
+
+Use **Enroll Device** from the Connected Devices page or the Settings shortcut to create a one-time code for an external/headless device. If the consuming backend app registered device runtimes, the UI shows those as a dropdown. Otherwise it shows a freeform runtime key. The runtime key is used only to generate the device-side `gaia-device --runtime ...` command.
+
+For example, an app can register a Pi runtime:
+
+```ts
+createGaiaBackend()
+  .addDeviceRuntime({
+    name: "pi",
+    displayName: "Raspberry Pi hardware",
+    description: "GPIO, camera, sensors, and servo actions on physical or virtual Pi environments.",
+    defaultDeviceKind: "raspberry_pi",
+    defaultLabel: "Workbench Raspberry Pi",
+    exampleDeviceName: "workbench-pi",
+  });
+```
+
+Then redeem the code on the device:
+
+```bash
+yarn device:enroll --runtime pi --code ABCD-2345 --backend https://gaia.example.com/api/v1
+yarn device:start --runtime pi
+```
+
+Apps can also register the reusable `linux` runtime exported by
+`@gaia-framework/local-agent/linux-runtime`. Use it for general Linux files, bounded shell execution, OS
+inspection, and host-detected X11/Wayland GUI actions without importing Pi hardware capabilities. See
+[Device runtimes](./device-runtimes.mdx#reusable-linux-runtime) for policy and authority boundaries.
+
+For Raspberry Pi OS, the example app also includes a user-level systemd installer:
+
+```bash
+yarn device:install:systemd
+```
+
+Run it after enrollment and a successful manual `yarn device:start --runtime pi`. It installs
+`~/.config/systemd/user/gaia-pi-runtime.service`, uses the enrolled credential in
+`~/.gaia/device-runtimes/pi/<instance>.json`, and can be inspected with
+`journalctl --user -u gaia-pi-runtime.service -f`. See
+[Custom Device Runtimes](./custom-device-runtimes.mdx#running-on-raspberry-pi-with-systemd) for the
+full service flow.
+
+For real Raspberry Pi 5 GPIO testing, the example app can run the same Pi device runtime against a long-lived `libgpiod` helper. Start with a simple LED on GPIO17 / physical pin 11, then optionally add a PIR motion sensor on GPIO18. Set `GAIA_PI_HARDWARE=real` and configure `GAIA_PI_GPIO_CHIP`, `GAIA_PI_LIGHT_PIN`, and `GAIA_PI_MOTION_PIN` as needed. See [Custom Device Runtimes](./custom-device-runtimes.mdx#real-raspberry-pi-hardware) for wiring, prerequisites, and safety notes.
+
+The browser or desktop app never receives the resulting device key. The key is returned only to the device-side `gaia-device enroll` command.
+
+`gaia-device` should be a thin app-owned entrypoint around the reusable helper from `@gaia-framework/local-agent/device-runtime-cli`. The helper implements generic `enroll`/`start`, credential storage, and common flags/env. The consuming app registers runtime definitions such as `pi`, and those runtime definitions own hardware/action registration.
+
+For reusable Node runtime building blocks outside the WebSocket transport itself, use `@gaia-framework/device-runtime-core`. It contains shared serial clients, component health helpers, action availability helpers, and capability snapshot utilities for gateway-style runtimes. Firmware projects for UNO R4 WiFi and ESP32-class devices are scaffolded by `@gaia-framework/device-runtime-cli` from the framework firmware kit.
+
+Registering a device runtime catalog entry does not create a device and does not expose AI tools. AI tools remain explicit backend tools; the catalog only helps enrollment UIs present valid runtime choices and generate correct commands.
+
+The view shows device label, status, runtime metadata, allowed roots, permissions, working directory, recent connection timestamps, capability state, and action availability. Users can disconnect the active connection, rotate credentials, revoke a durable device, inspect events, and inspect command history.
+
+Command history is read-only in v1. GAIA combines local-agent action audits and embedded HTTP command jobs into a safe display model with capped summaries, status, action, target device, runtime/transport, timestamps, attempt count, and sanitized error/result text. It intentionally does not expose device keys, auth headers, Wi-Fi secrets, large payloads, arbitrary replay, or casual retry controls. If replay/retry becomes useful later, it should be a separate explicit operator workflow with fresh authorization and audit.
+
+Local-agent WebSockets are designed to be long-lived. The runtime sends a protocol heartbeat every 25 seconds after `local_agent_hello`; this keeps idle proxies such as ngrok from closing the connection and lets the backend update `lastHeartbeatAt` and `lastSeenAt`. Embedded HTTP runtimes update the same liveness fields through their check-in loop. The backend marks stale connected-device sessions offline after the configured grace window, which defaults to 90 seconds, and the liveness sweep defaults to running every 60 seconds. This does not change session expiry: local-agent sessions still default to 24 hours, and the scoped connect token still expires after 10 minutes because it is only used to establish the WebSocket.
+
+Normal CLI output logs heartbeat startup once and then stays quiet:
+
+```text
+Local agent heartbeat active every 25s
+```
+
+Use `--verbose-heartbeats` for periodic health summaries or `--trace-heartbeats` when debugging every heartbeat send. The standalone app supports the same flags plus `LOCAL_AGENT_VERBOSE_HEARTBEATS=true` and `LOCAL_AGENT_TRACE_HEARTBEATS=true`.
+
+## Lifecycle Status And Logs
+
+The local agent emits structured lifecycle events so hosts can explain why it is offline or unhealthy. These events are transport/runtime status, not LLM tools.
+
+Lifecycle states:
+
+| State | Meaning |
+|:--|:--|
+| `starting` | Runtime has begun local startup. |
+| `verifying_session` | Runtime is verifying the pending session with the backend. |
+| `connecting` | Runtime is opening the `/local-agent` WebSocket. |
+| `connected` | WebSocket opened and hello was sent. |
+| `registered` | Backend linked the connection to a durable connected device. |
+| `reconnecting` | The managed local-agent service is starting a reconnect attempt. |
+| `retry_waiting` | The managed local-agent service is waiting before the next reconnect attempt. |
+| `disconnecting` | Runtime is stopping or closing the socket. |
+| `disconnected` | WebSocket closed. |
+| `stopped` | Runtime stop completed locally. |
+| `error` | A startup, protocol, heartbeat, permission, or action error occurred. |
+
+Common reason codes:
+
+| Reason | User-facing meaning |
+|:--|:--|
+| `auth_failed` | The CLI or desktop credential was rejected; sign in again or refresh credentials. |
+| `backend_unreachable` | The backend URL could not be reached. Check network, tunnel, or backend URL settings. |
+| `session_verification_failed` | The pending local-agent session could not be verified. Start a fresh session. |
+| `session_expired` | The pending session expired before connection. Start Local Agent again. |
+| `websocket_error` / `websocket_closed` | The runtime WebSocket failed or closed. |
+| `device_revoked` | The durable connected device was revoked and must be re-authorized. |
+| `permission_denied` | An action was blocked by local-agent permissions. |
+| `heartbeat_failed` | A heartbeat send failed. |
+| `malformed_message` | The runtime received an invalid backend protocol message. |
+| `device_event_delivery_failed` | Reliable event delivery could not be established or acknowledged. Confirm protocol compatibility and backend reachability before restarting the runtime. |
+| `action_failed` | A local action failed without exposing the sensitive action payload in logs. |
+
+The standalone app can print machine-readable lifecycle lines for host processes:
+
+```bash
+yarn workspace @gaia-framework/local-agent-app start -- --session-id {sessionId} --lifecycle-events
+```
+
+or:
+
+```bash
+LOCAL_AGENT_LIFECYCLE_EVENTS=true
+```
+
+Each line starts with `LOCAL_AGENT_LIFECYCLE ` followed by JSON:
+
+```text
+LOCAL_AGENT_LIFECYCLE {"state":"connected","reason":"normal","severity":"info","message":"Local agent WebSocket connected.","timestamp":"...","sessionId":"..."}
+```
+
+Hosts should treat these events as safe status metadata. They must not include bearer tokens, API keys, screenshots, shell output, file contents, command output, or full action payloads.
+
+Where to look:
+
+| Surface | Logs/status |
+|:--|:--|
+| CLI | Console output. Warnings and errors are mapped to friendly labels such as backend unreachable, session expired, or device revoked. |
+| Standalone app | Console output. Use `--lifecycle-events` for structured host parsing. |
+| WinUI desktop | Settings and tray show the latest status/reason. Packaged logs live under `%LOCALAPPDATA%\Packages\<GAIA package>\LocalState\logs\log_yyyy-MM-dd.txt`. |
+| Backend | Backend logs include local-agent session verify, WebSocket hello/close, permission blocks, action dispatch/completion/error/timeout, and stale heartbeat sweeps without sensitive payloads. |
+
+## Reconnect And Backoff
+
+Local-agent reconnect keeps durable device identity stable while treating sessions as temporary connection attempts. When a launcher can create sessions for the authenticated user, reconnect creates a fresh session and reconnects with the same `deviceId`.
+
+`gaia agent start` without `--session-id` uses this managed service behavior by default. If the WebSocket drops because of a backend restart, tunnel drop, or network blip, the CLI waits with capped exponential backoff plus jitter, creates a new local-agent session, reconnects, and sends hello with the same device id.
+
+Explicit `--session-id` remains a fixed-session path. It does not silently create unrelated sessions because the user or AI requested a specific pending session.
+
+The standalone app supports the same resident behavior when launched with:
+
+```bash
+yarn workspace @gaia-framework/local-agent-app start -- --auto-session --reconnect
+```
+
+or:
+
+```bash
+LOCAL_AGENT_AUTO_SESSION=true
+LOCAL_AGENT_RECONNECT=true
+```
+
+`--auto-session` requires `LOCAL_AGENT_API_ACCESS_TOKEN` or `API_KEY` so the app can call `POST /api/v1/sessions/local-agent`. Reconnect stops instead of retrying forever when auth fails, the device is revoked, the session is unrecoverable, or the user explicitly stops the agent.
+
+WinUI owns desktop auth refresh and starts the helper as a child process. On unexpected helper exit, WinUI waits with the same capped jittered backoff, refreshes auth, creates a fresh session, and restarts the helper with the same stored `deviceId`. Explicit Stop, Quit, logout, and revoked devices cancel reconnect.
+
+Run the command from the directory you want to expose by default. File and shell actions are CWD-rooted unless additional roots are provided.
+
+During startup, the CLI uses its user credential or API key only to verify ownership of the pending session. The backend then returns a short-lived scoped token for the runtime WebSocket:
+
+```json
+{
+  "aud": "gaia.local_agent",
+  "scope": "local_agent.connect",
+  "token_use": "local_agent",
+  "local_agent_session_id": "{sessionId}"
+}
+```
+
+That scoped token is accepted only by the `/local-agent` WebSocket route for the matching session. It cannot call normal GAIA APIs.
+
+The standalone host app can also be run from the monorepo:
+
+```bash
+yarn workspace @gaia-framework/local-agent-app start -- --session-id {sessionId}
+```
+
+Resident standalone mode:
+
+```bash
+LOCAL_AGENT_API_ACCESS_TOKEN={token} yarn workspace @gaia-framework/local-agent-app start -- --auto-session --reconnect
+```
+
+The standalone host can also be packaged as a Node single executable application for desktop installers:
+
+```bash
+yarn workspace @gaia-framework/local-agent-app sea:build
+```
+
+This writes `apps/local-agent/dist/sea/gaia-local-agent.exe` on Windows, or `apps/local-agent/dist/sea/gaia-local-agent` on macOS/Linux. The script bundles the local-agent app into one JavaScript file, then uses the current Node runtime to create the SEA executable. On Node versions that support the newer `node --build-sea` flag, it uses that path. On Node 24, it uses Node's `--experimental-sea-config` preparation blob plus `postject`, which is the official fallback flow for SEA generation before `--build-sea`. If Windows `signtool` or macOS `codesign` is available, the script removes the copied Node binary signature before injection; otherwise, postject signature warnings during local builds can be ignored.
+
+Release CI should sign the generated executable before bundling it with a desktop installer. For the WinUI desktop app, the installer should place the signed executable under an install-relative path such as `Agents/gaia-local-agent.exe`; mutable local-agent state should stay under the user's app data directory, not beside the packaged executable.
+
+Device identity option:
+
+```bash
+gaia agent start --reset-device
+```
+
+Device identity is tracked locally by the CLI after the backend returns `local_agent_device_registered`. The stored device id is scoped to the authenticated identity: browser login uses the bearer token subject, and API-key mode uses a one-way SHA-256 fingerprint of the API key as the local cache key. The raw API key is not stored in the device cache. This lets two GAIA accounts on the same machine keep separate connected-device identities instead of accidentally reusing another user's device id.
+
+`--reset-device` ignores the locally stored device id for the current authenticated identity and registers the machine as a new connected device. Revoked devices cannot reconnect.
+
+## Roots And Working Directory
+
+By default, the local agent exposes only the directory where it was launched.
+
+```bash
+cd C:\Users\you\code\project
+gaia agent start
+```
+
+Additional roots can be allowed:
+
+```bash
+gaia agent start --session-id {sessionId} --allow-root C:\Users\you\code --allow-root D:\scratch
+```
+
+The initial working directory can be set explicitly:
+
+```bash
+gaia agent start --session-id {sessionId} --working-directory C:\Users\you\code\project
+```
+
+Whole-machine mode is explicit:
+
+```bash
+gaia agent start --session-id {sessionId} --unrestricted
+```
+
+`--unrestricted` sends `allowedRoots: ["*"]` in the hello payload. Filesystem and shell actions may then use any path the operating system account can access.
+
+## Permissions
+
+Permissions default to allowed:
+
+```json
+{
+  "read": true,
+  "write": true,
+  "shell": true,
+  "gui": true
+}
+```
+
+They can be denied at startup:
+
+```bash
+gaia agent start --session-id {sessionId} --deny-shell
+gaia agent start --session-id {sessionId} --deny-write
+gaia agent start --session-id {sessionId} --deny-gui
+```
+
+Permission categories:
+
+| Permission | Applies To |
+|:--|:--|
+| `read` | Read file, list files, directory tree, current working directory, operating system info. |
+| `write` | Write file, delete file, move file. |
+| `shell` | Execute shell command. |
+| `gui` | Display info, screenshots, mouse move/click, and GUI actions. |
+
+The backend checks permissions before sending actions. The local runtime also enforces permissions before execution, so direct runtime use is still protected.
+
+## Hello Handshake
+
+After the WebSocket opens, the local agent sends metadata to the backend:
+
+```json
+{
+  "type": "local_agent_hello",
+  "payload": {
+    "deviceName": "devbox",
+    "platform": "win32",
+    "allowedRoots": ["C:\\Users\\you\\code\\project"],
+    "workingDirectory": "C:\\Users\\you\\code\\project",
+    "permissions": {
+      "read": true,
+      "write": true,
+      "shell": true,
+      "gui": true
+    },
+    "deviceId": "optional-stored-device-id",
+    "deviceKind": "raspberry_pi",
+    "client": {
+      "kind": "local-agent",
+      "version": "1.0.0"
+    },
+    "supportedActions": [
+      "local_agent_read_file",
+      "local_agent_write_file",
+      "lights_turn_on",
+      "sensor_read_temperature",
+      "servo_set_angle"
+    ]
+  }
+}
+```
+
+The backend stores this metadata on the session and durable connection, then acknowledges registration:
+
+```json
+{
+  "type": "local_agent_device_registered",
+  "payload": {
+    "deviceId": "durable-device-id"
+  }
+}
+```
+
+The CLI stores that device id locally and sends it on the next run for the same authenticated identity. Reconnects create a new session and connection under the same device identity; old sessions are not reused.
+
+If a user switches accounts, the CLI does not reuse the first account's stored connected-device id. If a stale or wrong-owner device id is still sent, the backend rejects registration, sends a local-agent protocol error, and closes the WebSocket with a policy-violation close reason.
+
+### Display Backends And Supported Actions
+
+`supportedActions` is a runtime capability list. It is not just a dump of every handler compiled into the runtime. The local agent registers stable action names such as `gui_screenshot`, `local_agent_take_screenshot`, `gui_click`, and `local_agent_read_file`, then advertises only the actions that the current process can likely perform.
+
+GUI actions are selected through a display backend:
+
+| Backend | Typical Environment | Tooling |
+|:--|:--|:--|
+| `windows` | GAIA Desktop or CLI on Windows | PowerShell/System.Windows.Forms for display info; `nircmd` for current screenshot/input behavior. |
+| `x11` | Workspace executor GUI Docker image, Xvfb/XFCE desktops | `xdotool`, `xrandr`/`xdpyinfo`, ImageMagick `import`. |
+| `wayland` | Raspberry Pi OS desktop/labwc or other Wayland sessions | `grim` for screenshots, `wlr-randr` for display info, optional `wtype`/`ydotool` for input. |
+| `headless` | SSH/systemd/headless Linux without display session access | No GUI actions are advertised. |
+
+Selection is automatic by default. Set `GAIA_DISPLAY_BACKEND=windows|x11|wayland|headless|auto` to force a backend. The workspace executor GUI image forces `x11` because it runs Xvfb on `DISPLAY=:99`.
+
+On Raspberry Pi OS with labwc, a desktop-launched runtime often has:
+
+```text
+WAYLAND_DISPLAY=wayland-1
+XDG_SESSION_TYPE=wayland
+DISPLAY=:0
+```
+
+Because `XDG_SESSION_TYPE=wayland`, the local agent prefers the Wayland backend even when `DISPLAY` exists for Xwayland compatibility. If `grim` or `wlr-randr` are missing, the runtime still comes online for filesystem, shell, and hardware actions; it does not advertise unavailable GUI actions.
+
+After hello, the runtime sends protocol heartbeats:
+
+```json
+{
+  "type": "local_agent_heartbeat",
+  "payload": {
+    "deviceId": "durable-device-id",
+    "sessionId": "{sessionId}",
+    "timestamp": "2026-05-26T16:26:42.000Z",
+    "sequence": 1
+  }
+}
+```
+
+The backend trusts the authenticated WebSocket session, not the payload ids, when applying heartbeat updates. Heartbeats are protocol messages and are not exposed as LLM tools.
+
+### Device Events
+
+Device runtimes can also report observations over the same WebSocket with `device_event`. Actions are backend -> device commands. Events are device -> backend observations.
+
+```json
+{
+  "type": "device_event",
+  "event": "sensor.temperature.reading",
+  "occurredAt": "2026-06-08T12:00:00.000Z",
+  "payload": { "celsius": 24.8, "source": "virtual-temperature" },
+  "severity": "info"
+}
+```
+
+The runtime may advertise event support in hello with `supportedEvents` and `eventDescriptors`. The backend stores recent events with trusted `userId`, `deviceId`, `sessionId`, `connectionId`, and `receivedAt`; the runtime cannot provide those identity fields.
+
+Each descriptor may opt into bounded reconnect delivery:
+
+```ts
+{
+  event: "sensor.motion.detected",
+  capability: "motion",
+  capabilityLabel: "Motion",
+  label: "Motion detected",
+  delivery: {
+    mode: "durable_event",
+    maximumAgeMs: 2 * 60 * 1000,
+  },
+}
+```
+
+| Mode | Disconnect behavior | Typical use |
+|:--|:--|:--|
+| `best_effort` | Send only while connected. Omitted `delivery` uses this mode. | Heartbeats, debug observations, noisy low-value samples. |
+| `latest_state` | Keep one in-memory value per event and optional `streamKey`, then reconcile the latest unexpired state after reconnect. | Temperature, voltage, and component status. |
+| `durable_event` | Write the occurrence to the per-instance outbox before sending and retry until the backend accepts or deduplicates it. | Motion edges, button presses, alarms, and media metadata. |
+
+Reliable modes require `maximumAgeMs`, bounded from one second through 24 hours. A runtime assigns a UUID `sourceEventId`; the backend deduplicates by device and source ID after comparing canonical content. Reusing an ID for different content is rejected. The backend computes expiry from the active trusted descriptor and `occurredAt`; devices do not supply their own expiration authority.
+
+The WebSocket handshake negotiates `device_event_ack`. A runtime advertising reliable descriptors fails visibly against an older backend instead of silently losing the requested guarantee. Backend acknowledgments are `accepted`, `duplicate`, `expired`, or `rejected`. An identical duplicate is a successful delivery; expired or rejected records are terminal failures and are not retried forever.
+
+#### Protocol Compatibility And Upgrades
+
+Local-agent protocol version 1 includes acknowledged device events. The backend confirms support explicitly in the registration response:
+
+```json
+{
+  "protocol": {
+    "version": 1,
+    "eventAcknowledgments": true
+  }
+}
+```
+
+The runtime checks the explicit `eventAcknowledgments` capability rather than assuming that a version number implies behavior. A runtime whose descriptors use `latest_state` or `durable_event` stops with `device_event_delivery_failed` when the capability is absent.
+
+Deploy the backend before, or at the same time as, a runtime that enables reliable descriptors. When a consuming application updates its GAIA package declarations, reinstall from its reviewed lockfile and rebuild the backend before restarting device runtimes:
+
+```bash
+yarn install --immutable
+yarn build
+```
+
+Use `yarn why @gaia-framework/backend-core`, `yarn why @gaia-framework/local-agent`, and `yarn why @gaia-framework/device-runtime-core` to confirm that the installed dependency graph matches the application lockfile. The message `Backend does not support acknowledged device events required by this runtime.` commonly means the runtime was upgraded while the running backend still uses an older installed package or build artifact.
+
+After synchronizing packages, restart the backend and then restart the same runtime instance. Do not reenroll or delete its outbox merely because protocol negotiation failed: the existing device credential and unexpired durable records remain valid. Reenrollment is appropriate only when the device credential was revoked, lost, or intentionally replaced.
+
+Durable files live below the runtime instance data directory with owner-only directory and file permissions. Defaults bound the outbox to 1,000 events and 16 MiB. An unexpired event is never silently evicted to make room. Latest-state values are intentionally memory-only: after a process restart, the producer measures and publishes current state instead of replaying a high-write telemetry journal.
+
+Reconnect order is authentication, capability registration, latest-state reconciliation, durable-event flushing, then new command acceptance. Active commands are canceled when the connection is lost and are never restarted automatically. An uncertain side effect remains `outcome_unknown`; event reliability must not weaken action safety.
+
+Use events for small, safe sensor/perception updates such as temperature readings, button presses, motion metadata, or device health. Do not put secrets, screenshots, shell output, file contents, or large blobs in event payloads.
+
+Event payloads are JSON-only and bounded by configuration. The default maximum serialized payload size is `16_384` bytes:
+
+```ts
+connectedDevices.liveness.heartbeatIntervalMs = 25_000
+connectedDevices.liveness.sweepIntervalMs = 60_000
+connectedDevices.liveness.offlineGraceMs = 90_000
+connectedDevices.events.maxPayloadBytes = 16_384
+```
+
+`heartbeatIntervalMs` is the expected connected-device heartbeat cadence. The backend liveness sweep uses it as a guardrail so `offlineGraceMs` cannot be tuned below a safe multiple of the expected heartbeat interval.
+
+Device events are retained by backend maintenance. Defaults are:
+
+```ts
+maintenance.tasks.connectedDevices.eventRetention.enabled = true
+maintenance.tasks.connectedDevices.eventRetention.eventsMaxAgeMs = 30 * 24 * 60 * 60 * 1000
+maintenance.tasks.connectedDevices.eventRetention.maxEventsPerDevice = 10_000
+maintenance.tasks.connectedDevices.eventRetention.batchSize = 1_000
+maintenance.tasks.connectedDevices.eventRetention.maxBatchesPerRun = 10
+```
+
+The cleanup deletes old events and trims per-device overflow while preserving unrelated users/devices. Raise the count or age for telemetry-heavy deployments, but keep payloads small; large data such as images, command output, or binary sensor captures should be stored elsewhere and referenced safely.
+
+Device health in Connected Devices is derived from existing records rather than a separate health table. It includes status, last seen, last heartbeat, latest event time, latest warning/error event as the last issue, active connection count, recent reconnect count, and bounded delivery health (`pendingCount`, `pendingBytes`, oldest pending age, and overflow state). Payloads and outbox paths are never exposed. If this becomes expensive at large scale, it can later be denormalized into a dedicated health summary table.
+
+GAIA supports two connected-device runtime classes:
+
+| Runtime kind | Transport | Use for |
+|:--|:--|:--|
+| `local_agent` | Long-lived WebSocket from a Node/Pi/PC runtime | Rich hosts that can keep a live connection, run local helpers, manage files/processes, or bridge hardware such as GPIO, cameras, and USB serial. |
+| `embedded_http` | HTTPS session/check-in loop with leased command jobs | Tiny Wi-Fi controllers such as Arduino UNO R4 WiFi or ESP32-class boards that should expose explicit firmware actions without running Node or a full local-agent WebSocket. |
+
+`local_agent` remains the right transport for Pi/PC/robot-controller runtimes. `embedded_http` is the constrained-device command plane: the firmware creates an embedded session with a device key, periodically checks in, receives short-lived command jobs, executes known firmware actions, and reports results/events back over HTTPS.
+
+Connected devices also expose identity and transport metadata so fleet UIs can explain how a device is reached:
+
+| Field | Meaning |
+|:--|:--|
+| `identityMode` | How GAIA models the device: `standalone`, `bridged`, or `subdevice`. |
+| `transport` | The command/event transport: `local_agent_websocket`, `usb_serial_bridge`, or `embedded_http`. |
+| `physicalLink` | The real connection path, such as `websocket`, `usb-serial`, or `wifi`. |
+| `gatewayDeviceId` | The GAIA device that acts as a bridge when known. It can be `null` when the bridge process is not enrolled as a separate GAIA device. |
+| `parentDeviceId` | The owning GAIA device for a modeled subdevice if GAIA later promotes subdevices to first-class targetable devices. |
+
+Current runtime examples:
+
+| Runtime shape | identityMode | transport | physicalLink |
+|:--|:--|:--|:--|
+| Raspberry Pi runtime | `standalone` | `local_agent_websocket` | `websocket` |
+| Arduino USB host bridge | `bridged` | `usb_serial_bridge` | `usb-serial` |
+| UNO R4 WiFi standalone | `standalone` | `embedded_http` | `wifi` |
+
+Parent devices can also report non-targetable `components`, such as a Pi-owned Arduino coprocessor:
+
+```json
+{
+  "id": "arduino-uno-usb-0",
+  "type": "arduino",
+  "label": "Arduino UNO USB",
+  "role": "io-coprocessor",
+  "connection": "usb-serial",
+  "status": "online"
+}
+```
+
+Components are health/debug metadata on the parent device in this pass. They are not separately targetable devices. A runtime can emit `device.component.status` events to update a component to `online`, `degraded`, `offline`, or `unknown` while the parent device remains online.
+
+For gateway runtimes, action descriptors and action availability are intentionally separate:
+
+| Concept | Meaning |
+|:--|:--|
+| Action descriptor | Last-known capability metadata: action name, label, parameters, and UI hints. |
+| Action availability | Current execution state: `available`, `unavailable`, or `degraded`, optionally tied to a component. |
+| Component health | Diagnostic state for hardware behind the parent device, such as a USB Arduino coprocessor behind a Pi. |
+
+The local-agent WebSocket supports `local_agent_capability_update` after startup. A runtime uses it when hot-swappable hardware appears or disappears. For example, a Pi-hidden Arduino can be absent at Pi startup, reconnect later over USB serial, then publish a refresh that enables `arduino_*` actions without restarting the Pi runtime. If that Arduino is unplugged again, GAIA keeps the Pi online but marks the component and Arduino-backed actions unavailable.
+
+Capability refresh is a versioned full-state control channel, not an action command. The snapshot replaces the current capability state for the authenticated live connection:
+
+- supported actions and action descriptors;
+- supported events and event descriptors;
+- component health metadata;
+- action availability.
+
+The local-agent service assigns each refresh:
+
+| Field | Meaning |
+|:--|:--|
+| `snapshotVersion` | A monotonically increasing integer scoped to the current local-agent process/connection. It can safely restart from `1` after the runtime reconnects. |
+| `correlationId` | An opaque ID used to match a backend ack to the exact snapshot that was sent. Current local-agent builds format it as `cap.<timestampMs>.<snapshotVersion>.<uuid>`, but callers should not parse it or use it for ordering. |
+
+The backend ordering decision uses the authenticated connection, the `snapshotVersion`, and the current snapshot source connection. It does not trust the request body for `userId`, `deviceId`, connection ownership, runtime kind, or authorization scope.
+
+The backend acknowledges every valid capability update with `local_agent_capability_update_ack`:
+
+| Ack status | Meaning |
+|:--|:--|
+| `accepted` | This snapshot is the newest valid state and was written to the device row. |
+| `duplicate` | This snapshot is already the current state for the connection; the ack is idempotent. |
+| `stale` | This snapshot is older than the accepted state for the same connection and was ignored. |
+| `superseded` | This snapshot came from a connection that should no longer control the device-level capability state. |
+
+The local-agent runtime keeps one latest unacknowledged full snapshot. If a newer snapshot is created while an older one is waiting for an ack, the newer snapshot supersedes the old retry. If an ack is missed, local-agent retries only the newest snapshot with bounded backoff and jitter. Late acks for older snapshots are ignored.
+
+Seeing logs such as `version=10` means the runtime has sent its tenth full capability snapshot for the current process/connection. It does not mean ten actions ran, and it is not a global device revision.
+
+This latest-wins behavior protects the action path. `connected_device_invoke_action`, Device Rule `invoke_device_action` effects, and local-agent action handlers do not wait behind refresh retries and do not replay when a refresh is retried. They consult the latest accepted availability state and dispatch only when the action is `available`.
+
+Availability gates execution. `ConnectedDeviceActionsService.invoke(...)`, Device Rule `invoke_device_action` effects, and the generic `connected_device_invoke_action` chat tool reject unavailable or degraded actions before dispatch. This prevents stale descriptors or stale UI state from sending commands to missing hardware. Descriptors are useful memory; availability is the current "can run now" signal.
+
+Embedded command jobs have an explicit lifecycle:
+
+```text
+pending -> leased -> succeeded | failed | expired | canceled
+```
+
+Leasing is atomic per authenticated device. The backend derives `userId` and `deviceId` from the device key, never from the firmware body, and returns only commands for that one device. Results are idempotent so retrying a check-in cannot double-complete an action audit. Commands expire quickly and are not redelivered after expiry or cancellation.
+
+WebSocket remains the default rich-runtime transport for actions, heartbeats, acknowledged events, and artifacts. Standalone backends dispatch through the process that owns the socket. Distributed deployments register short-lived socket ownership in Redis and route bounded invocations to that owner, so an API or worker may request an action without holding the connection itself. Embedded HTTPS supports the same optional source IDs and acknowledgments for tiny standalone controllers.
+
+MQTT 5 is an optional transport for the same runtime capabilities. It reuses GAIA's command state machine, acknowledged-event ingestion, Device Rules, approvals, audits, artifact transfer, and Media projection. One enrollment is bound to one transport; mixed fleets may contain WebSocket, MQTT, and embedded HTTP devices. See [MQTT connected devices](./mqtt-connected-devices.mdx).
+
+Future fleet work should build on the same transport, descriptor, component, and availability model instead of adding one-off paths:
+
+| Future area | Direction |
+|:--|:--|
+| ESP32 standalone controllers | Reuse the `embedded_http` session/check-in command queue with an ESP32 firmware template and board-specific provisioning docs. |
+| More Pi-owned components | Add gateway components such as relay boards, analog sensor boards, motor controllers, and additional sensor buses behind the Pi using component health plus action availability. |
+| Command history / job viewer | Surface embedded command jobs and action audits in the Connected Devices fleet page so operators can inspect pending, leased, succeeded, failed, expired, and canceled work. |
+| Additional device identity providers | Event Grid MQTT uses per-device X.509 today. Other brokers may add provider-specific public-key or CA-issued fleet certificate adapters without changing protocol v1. |
+| Firmware lifecycle | Add signed firmware or OTA update flows before managing deployed firmware at fleet scale. |
+| Fleet telemetry and routing | MQTT 5 is available for brokered fleets; Redis/socket routing remains the multi-backend WebSocket path. |
+| Component safety policy | Keep firmware-defined actions explicit. Do not expose arbitrary GPIO writes, shell access, or free-form code execution for embedded controllers. |
+
+These are not required for the current Pi, Arduino USB bridge, Pi-hidden Arduino, or UNO R4 WiFi standalone flows. They are the intended next layers for a larger production fleet.
+
+### Device Media
+
+Use DeviceEvents for small observations. Use the transport-neutral artifact channel for camera snapshots, screenshots, and other bounded binary artifacts:
+
+```text
+device captures image once
+  -> artifact start + bounded binary chunk frames
+  -> backend durably acknowledges and may request resume
+  -> backend validates size/hash and creates private Media
+  -> command or event receives mediaId and metadata
+```
+
+The initial maximum artifact size is the existing 5 MiB connected-device media limit. Small artifacts may use one frame; larger artifacts use sequential chunks and resume from the next required sequence after reconnect. GAIA derives owner, device, session, connection, and transport from authenticated ingress. Artifact bytes never enter PostgreSQL.
+
+Example snapshot event payload:
+
+```json
+{
+  "mediaId": "media_123",
+  "mimeType": "image/jpeg",
+  "fileSize": 184322,
+  "width": 1280,
+  "height": 720,
+  "source": "rpicam-still",
+  "reason": "motion"
+}
+```
+
+Device Rules can attach snapshot media to `post_message` and `run_ai` effects with `includeEventMedia`. GAIA resolves `mediaId` or the first `mediaIds[]` from the triggering event, verifies the media belongs to the same user, and attaches it to the conversation/run. Notification-only rules stay text-only by default.
+
+Connected-device captures are independent user Library media and are never removed by automatic orphan cleanup. Users may remove a capture from the Library without deleting it, or permanently delete it once no durable content references it. Interrupted transfers expire and clean their staging bytes; a resume never repeats camera capture or another side effect.
+
+## Device Rules
+
+Device Rules watch stored connected-device events and then perform a user-approved outcome. Product surfaces, clients, and AI tools should say "rule"; backend implementation code uses a more precise split:
+
+| Term | Meaning |
+|:--|:--|
+| Rule | The automation contract/config: target device, event type, condition, success cooldown, failure backoff, hourly attempt cap, and ordered effects. |
+| Watcher | The backend-owned evaluator and state holder for one rule: id, owner, enabled flag, target conversation, last trigger, trigger count, and last error. |
+| Execution | One time a watcher matched an event and attempted to deliver the rule's effects. |
+| Effect | One ordered thing the rule does during an execution, such as notify, post a message, run GAIA, or invoke a connected-device action. |
+
+The database stores watchers in a flat indexed table for efficient lookup, but the domain model treats the rule as nested config owned by the watcher. Public APIs remain `/connected-devices/event-rules` because users are managing rules, not evaluator internals.
+
+The `DeviceEvent` and its evaluation row are stored in one transaction. Standalone mode evaluates
+the durable row inline; distributed worker pods claim rows with database leases. Event ingestion
+does not wait for rule side effects, and a process crash cannot discard the canonical evaluation
+request.
+
+Rules contain one or more ordered effects:
+
+| Effect | Creates a conversation? | Use for |
+|:--|:--|:--|
+| `notify` | No | "Let me know when motion is detected." |
+| `post_message` | Yes, in a dedicated conversation from Settings, or an origin conversation from AI context | "Post a clear alert in my Device Alerts conversation." |
+| `run_ai` | Yes | "When motion happens after hours, have GAIA summarize what happened and notify me." |
+| `invoke_device_action` | No | "When this device reports motion, invoke `lights_turn_on` on that device or another connected device." |
+
+`run_ai` rules use the normal GAIA run pipeline with `origin = "device_rule"`. They do not call the public `/runs` HTTP route or bypass chat/run recovery, queueing, run events, or snapshots. The rule creates or reuses the target conversation, writes a synthetic trigger message, and dispatches the same internal run path used by other automated work.
+
+`invoke_device_action` effects use the same `connectedDeviceActions.invoke(...)` path as explicit backend tools. They require user-owned target devices, reject revoked devices, honor advertised `supportedActions` when present, enforce the requested permission category, and wait for the connected-device response through the normal coordinator. The action name is an exact edge-device command such as `lights_turn_on`; it is not an LLM-facing tool schema.
+
+Device-action effects in consumer Settings UIs are descriptor-driven. When a connected device advertises parameters on its `DeviceActionDescriptor`, GAIA clients render friendly controls such as sliders, toggles, selects, and text inputs, then build the action payload automatically. If an action does not advertise parameter metadata, Settings sends that action without a payload and explains that configurable inputs require descriptors. Backend APIs, SDKs, and AI tools can still send payloads for programmatic integrations.
+
+Parameter descriptors are UI and defensive metadata only. They are not authorization policy, not an LLM-facing backend tool schema, and not a substitute for backend ownership, supported-action, permission, payload-size, and dispatch checks.
+
+Effects run sequentially in configured order. A required effect failure marks the parent execution as `error` and stops remaining effects. An optional effect failure marks the parent execution as `partial` while preserving successful effect records. Each effect execution stores its own sanitized outcome so operators can tell whether notification, conversation, AI, or device-action delivery failed.
+
+Each effect can also have an optional `delaySeconds` value. Omit it, set it to `0`, or leave the UI delay switch off for immediate execution. Positive values wait before that specific effect runs, which is useful for rules such as `sensor.motion.cleared -> wait 4 seconds -> lights_turn_off`. This is a simple backend delay; if a same-device hardware reflex must cancel a pending light-off when motion returns, keep that behavior in the device runtime.
+
+Rules include cooldowns, failure backoff, and hourly attempt caps so noisy sensors do not spam notifications, AI runs, or device actions. `run_ai` rules require explicit instructions, conversation delivery, at least a 30 second success cooldown, and at least a 60 second failure backoff. Rules with device-action effects require at least a 5 second success cooldown and default to that shorter cooldown when no explicit value is provided, because actuator orchestration such as motion-light on/off usually needs to react repeatedly. Notification-only rules default to a slower 300 second cooldown because they are primarily human-facing noise control.
+
+Condition paths are evaluated against the `DeviceEvent.payload` object. Use payload-relative paths such as `motion`, `celsius`, or `sensor.id`; GAIA also accepts a leading `payload.` prefix such as `payload.celsius` for readability. Conditions cannot inspect trusted identity fields like `userId`, `deviceId`, or `connectionId`.
+
+### Rule Safety Controls
+
+GAIA treats Device Rule delivery as durable operational work separate from device-event ingestion.
+Watcher/event and watcher/event/effect claims are unique. Completed effects are skipped on replay,
+and an action whose post-delivery outcome cannot be confirmed is stored as `outcome_unknown`
+instead of being repeated automatically. Failures never delete or reject the original event.
+
+- `cooldownSeconds` suppresses repeat deliveries after a successful rule execution. Notification-only rules default to `300`; device-action rules default to `5` when no explicit cooldown is set.
+- `failureBackoffSeconds` suppresses rapid retries after delivery failures, such as notification, conversation, or AI-run dispatch errors.
+- `hourlyAttemptLimit` caps all delivery attempts in the last hour, including failed attempts. The production cap is high-bounded at `10_000` attempts per hour: roomy for real automation rules, still bounded against typos or noisy sensors.
+- `delaySeconds` is per effect and defaults off. It delays the effect, not the event itself.
+
+Skips caused by cooldown, failure backoff, or the hourly attempt cap do not create execution rows. `attemptCount` counts lifetime delivery attempts. `triggerCount` counts successful deliveries. `lastAttemptedAt`, `lastTriggeredAt`, and `lastErrorAt` make the distinction visible in clients and operations views.
+
+Rules complement, but do not replace, local runtime reflexes. For example, PIR motion turning on a local LED can stay inside the Pi runtime for immediate hardware response. A Device Rule can separately notify the user, post a message, run AI, or orchestrate backend-managed actions such as motion on device A turning on a light on device B.
+
+Revoking a connected device disables rules that target that device so they cannot fire again. Forgetting a revoked device removes the device from user-facing management and removes device-targeted rules with it. Rules that watch any device continue to exist.
+
+## Session Storage
+
+Local-agent session records are still stored in backend memory:
+
+- Session records are keyed by `sessionId` and expire by TTL.
+- Active WebSocket connections are kept separately while connected.
+- On disconnect, the socket reference is removed immediately.
+- The session record is marked `disconnected` and remains until TTL expiry.
+- Session records are not durable across backend process restarts.
+
+Connected devices, connections, and action audit entries are durable backend records. A backend restart loses only the in-memory session/socket mapping; the durable connected device history remains.
+
+The `/api/v1/sessions/local-agent` API intentionally returns pending, connected, and disconnected in-memory sessions for the authenticated user until they expire or are removed. This is useful for diagnostics and for AI tools such as `local_agent_list_sessions`. The frontend **Connected Devices** settings tab does not call this API; it relies on durable connected-device records for historical/offline devices. If session attempts are exposed in the UI later, they should live in a separate advanced diagnostics surface.
+
+## Disconnect, Remove, Revoke, And Forget
+
+There are separate controls for runtime state, credentials, and user-facing cleanup:
+
+| Action | Effect |
+|:--|:--|
+| Disconnect | Closes the active WebSocket and marks the current connection disconnected. The device can reconnect later unless revoked. |
+| Remove session | Deletes an in-memory local-agent session record immediately and closes its socket if connected. |
+| Rotate key | Keeps the durable device identity but issues a new device key and invalidates old active keys for future sessions. |
+| Revoke device | Marks the durable connected device revoked, revokes active credentials, disconnects active sessions, and blocks future reconnects with that device id. |
+| Forget device | Removes an already-revoked device from the Connected Devices fleet page. It is cleanup only and cannot be used on active/non-revoked devices. Detached security/action audit rows can remain for accountability. |
+
+Use disconnect for "stop this running runtime". Use rotate for "same trusted device, refresh the secret". Use revoke for "do not trust this device identity anymore". Use forget only after revoke when the old durable device record should no longer appear in Settings.
+
+In distributed mode, disconnect and delete first update durable session authority, then route the
+close operation to the API pod owning the socket with owner-generation validation. A missing owner
+is already disconnected and therefore succeeds idempotently; a close timeout never restores the
+durable session to connected.
+
+## Action Audit
+
+Local-agent tool actions create connected-device audit rows. Audit records include action name, permission category, status, timestamp, and a safe target summary such as a path, display id, or coordinate. They do not store screenshots, file contents, shell command text, shell output, or other sensitive payload data.
+
+## Tool Calls
+
+Canonical local-agent tools are prefixed with `local_agent_`.
+
+| Tool | Purpose |
+|:--|:--|
+| `local_agent_init_session` | Create a pending local-agent session. |
+| `local_agent_list_sessions` | List the user's local-agent sessions. |
+| `local_agent_get_session_status` | Get one session's status and metadata. |
+| `local_agent_get_current_working_directory` | Get the runtime working directory. |
+| `local_agent_change_directory` | Change working directory within allowed roots. |
+| `local_agent_read_file` | Read a file under allowed roots. |
+| `local_agent_write_file` | Write a file under allowed roots. |
+| `local_agent_list_files` | List files under allowed roots. |
+| `local_agent_get_directory_tree` | Get a directory tree under allowed roots. |
+| `local_agent_delete_file` | Delete a file under allowed roots. |
+| `local_agent_move_file` | Move a file under allowed roots. |
+| `local_agent_execute_shell_command` | Execute a shell command from an allowed working directory. |
+| `local_agent_get_operating_system` | Get host operating system information. |
+| `local_agent_get_display_info` | Get connected display ids, bounds, dimensions, and virtual screen bounds. |
+| `local_agent_take_screenshot` | Capture screenshots and return vision-ready image content. |
+| `local_agent_mouse_move` | Move the mouse, optionally using display-local coordinates. |
+| `local_agent_mouse_click` | Click the mouse, optionally using display-local coordinates. |
+| `local_agent_type_text` | Type text into the currently focused control. |
+| `local_agent_keypress` | Press one key or a key combination. |
+
+## Extending Connected-Device Actions
+
+Framework consumers can add their own AI tools without adding a generic "execute anything" tool to GAIA. The AI still sees explicit tools registered by the backend app, such as `lights_turn_on` or `robot_arm_move`. Those tools can route through the same local-agent device runtime channel by using the public backend-core service:
+
+```ts
+import { services } from "@gaia-framework/backend-core";
+
+await services.connectedDeviceActions.invoke(userId, {
+  action: "lights_turn_on",
+  payload: { zone: "workshop" },
+  requiredPermission: "write",
+  timeoutMs: 10_000,
+});
+```
+
+`invoke(...)` is the send-and-wait boundary. It resolves the target session, verifies the session or device belongs to the user, checks that a connected WebSocket exists, applies the requested permission gate, sends `{ id, action, payload }` to the actuator, and waits for `ToolInvocationCoordinator.waitFor(id, timeoutMs)` before returning. The backend receives the local-agent response envelope and settles that same request id:
+
+```json
+{
+  "id": "request-id",
+  "action": "lights_turn_on",
+  "success": true,
+  "payload": { "ok": true }
+}
+```
+
+`supportedActions` is a routing and safety hint. It does not register AI tools. The AI only sees explicit backend tools, such as built-in `local_agent_*` tools or a consuming app's custom `lights_*` tools. If a connected device advertises `supportedActions`, `ConnectedDeviceActionsService.invoke(...)` can reject a request before dispatch when the selected device does not support the action.
+
+`actionDescriptors` is optional UI metadata for those same actions:
+
+```json
+{
+  "supportedActions": ["lights_turn_on", "sensor_read_temperature"],
+  "actionDescriptors": [
+    {
+      "action": "lights_turn_on",
+      "capability": "lights",
+      "capabilityLabel": "Lights",
+      "label": "Turn on",
+      "kind": "actuator"
+    },
+    {
+      "action": "sensor_read_temperature",
+      "capability": "temperature",
+      "capabilityLabel": "Temperature",
+      "label": "Read temperature",
+      "kind": "sensor"
+    }
+  ]
+}
+```
+
+Descriptors are filtered to the final supported action list before `local_agent_hello` is sent. If a display backend is headless, GUI descriptors are omitted the same way GUI action names are omitted. Descriptors are advisory device capability metadata only; backend tools, authorization, and action routing remain backend-owned.
+
+If the runtime returns an error or the coordinator times out, `invoke(...)` rejects. This means the AI tool handler does not finish early; it completes only after the device action succeeds, fails, or times out. Existing `local_agent_*` tools use this same path, so the built-in tools and custom connected-device tools share the same ownership checks, permission checks, action audit, WebSocket dispatch, and coordinator wait behavior.
+
+GAIA also exposes a generic `connected_device_invoke_action` AI tool for immediate exact-action dispatch. It requires an explicit `deviceId` and action name, accepts an optional JSON-compatible payload, and only exposes `read` or `write` permission categories. It is intended for dynamic advertised device capabilities such as `led_set_state` on an Arduino or ESP32-class controller.
+
+Semantic tools remain preferred when they exist. For example, a user asking to "turn on the workbench light" should normally use a high-level lights tool that knows the domain wording. The generic tool is the fleet command bus for exact connected-device actions:
+
+```json
+{
+  "deviceId": "arduino-device-id",
+  "action": "led_set_state",
+  "payload": { "on": true },
+  "requiredPermission": "write"
+}
+```
+
+The generic tool is not arbitrary code execution. It still requires an owned, non-revoked device; requires the action to be present in `supportedActions` or `actionDescriptors`; and dispatches through the same local-agent WebSocket or embedded HTTP command-job transport as Device Rules.
+
+On the runtime side, the device runtime registers matching action handlers with `ActionExecutorCore`:
+
+```ts
+core.registerAction("lights_turn_on", async (payload) => {
+  // Call Hue, Home Assistant, GPIO, Arduino, a robot arm SDK, or another local runtime.
+  return { ok: true };
+});
+```
+
+For grouped capability metadata, use `registerCapability(...)`:
+
+```ts
+core.registerCapability({
+  capability: "temperature",
+  capabilityLabel: "Temperature",
+  actions: [
+    { action: "sensor_read_temperature", label: "Read temperature", kind: "sensor", handler: readTemperature },
+  ],
+});
+```
+
+Actions that need inputs can advertise parameter metadata. GAIA clients use this to render friendly controls and build payloads automatically:
+
+```ts
+core.registerAction("servo_set_angle", setServoAngle, {
+  capability: "servo",
+  capabilityLabel: "Servo",
+  label: "Set angle",
+  kind: "actuator",
+  parameters: [
+    {
+      name: "angle",
+      label: "Angle",
+      type: "integer",
+      min: 0,
+      max: 180,
+      step: 1,
+      defaultValue: 90,
+      required: true,
+    },
+  ],
+});
+```
+
+The architecture is intentionally explicit:
+
+```mermaid
+sequenceDiagram
+  participant AI as "AI tool call"
+  participant Tool as "Custom backend tool"
+  participant Invoke as "connectedDeviceActions.invoke"
+  participant WS as "/local-agent WebSocket"
+  participant Runtime as "ActionExecutorCore handler"
+  participant Coordinator as "ToolInvocationCoordinator"
+
+  AI->>Tool: "lights_turn_on(args)"
+  Tool->>Invoke: "invoke(userId, action, payload)"
+  Invoke->>WS: "send { id, action, payload }"
+  WS->>Runtime: "dispatch action"
+  Runtime-->>WS: "response { id, success, payload/error }"
+  WS-->>Coordinator: "settle id"
+  Coordinator-->>Invoke: "waitFor(id) resolved/rejected"
+  Invoke-->>Tool: "return result or throw"
+  Tool-->>AI: "tool result"
+```
+
+Targeting is optional. If no target is provided, `invoke(...)` uses the user's active connected local-agent session. `sessionId` targets one specific user-owned connected session. `deviceId` targets the latest connected session for that user-owned durable device. Supplying both `sessionId` and `deviceId` is rejected.
+
+For an end-to-end guide to adding custom backend tools and matching device runtime handlers in a consuming app, see [Custom Device Runtimes](./custom-device-runtimes.mdx).
+
+## Multi-Display GUI Actions
+
+`local_agent_get_display_info` returns all connected displays and the virtual desktop:
+
+```json
+{
+  "width": 1920,
+  "height": 1080,
+  "displays": [
+    {
+      "id": "display-1",
+      "deviceName": "\\\\.\\DISPLAY1",
+      "primary": true,
+      "bounds": { "x": 0, "y": 0, "width": 1920, "height": 1080 }
+    },
+    {
+      "id": "display-2",
+      "deviceName": "\\\\.\\DISPLAY2",
+      "primary": false,
+      "bounds": { "x": 1920, "y": 0, "width": 1920, "height": 1080 }
+    }
+  ],
+  "virtualScreen": { "x": 0, "y": 0, "width": 3840, "height": 1080 }
+}
+```
+
+By default, `local_agent_take_screenshot` returns one labeled image per display. Each image is preceded by text containing the `displayId`, primary flag, global bounds, width, and height. Mouse tools can then use display-local coordinates:
+
+```json
+{
+  "displayId": "display-2",
+  "x": 500,
+  "y": 400
+}
+```
+
+The local agent resolves that to global desktop coordinates using the current display bounds.
+
+Screenshot modes:
+
+| Mode | Behavior |
+|:--|:--|
+| `all_displays` | Default. One screenshot per display with coordinate context. |
+| `primary` | Capture only the primary display. |
+| `display` | Capture a specific `displayId`. |
+| `virtual` | Capture the combined virtual desktop. |
+
+## Environment Variables
+
+The standalone app supports CLI-style settings through environment variables:
+
+| Variable | Purpose |
+|:--|:--|
+| `BACKEND_API_URL` | Backend API URL including version path. |
+| `BACKEND_WS_URL` | Backend local-agent WebSocket URL. |
+| `LOCAL_AGENT_SESSION_ID` | Session id to connect. |
+| `LOCAL_AGENT_AUTO_SESSION` | Create a pending session before connecting. |
+| `LOCAL_AGENT_RECONNECT` | Enable managed reconnect when auto-session is used. |
+| `LOCAL_AGENT_API_ACCESS_TOKEN` | User access token used to create/verify local-agent sessions. |
+| `LOCAL_AGENT_ALLOWED_ROOTS` | Semicolon-separated allowed roots. |
+| `LOCAL_AGENT_WORKING_DIRECTORY` | Initial working directory. |
+| `LOCAL_AGENT_UNRESTRICTED` | Enable unrestricted roots. |
+| `LOCAL_AGENT_DENY_READ` | Disable read actions. |
+| `LOCAL_AGENT_DENY_WRITE` | Disable write actions. |
+| `LOCAL_AGENT_DENY_SHELL` | Disable shell actions. |
+| `LOCAL_AGENT_DENY_GUI` | Disable GUI actions. |
+
+## Docker
+
+The local agent is primarily host-native because its job is to act on the user's actual machine. A Docker image can be useful for CI, headless mounted-directory execution, or Linux GUI lab environments, but it is not the normal desktop automation path.
+
+For real local automation, prefer the CLI, standalone Node host, desktop app integration, tray app, or future OS service packaging.

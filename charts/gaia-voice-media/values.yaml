@@ -1,0 +1,34 @@
+nodeEnv: production
+replicas: 1
+image:
+  repository: gaia-voice-media
+  digest: '' # Required: set the digest of your qualified Linux image.
+proxyImage: nginx:1.28.0-alpine
+existingConfigMap: gaia-runtime-env
+existingSecret: gaia-runtime-secrets
+tlsSecret: gaia-voice-media-tls # tls.crt and tls.key for the individual worker DNS names.
+maxSessions: 10
+spool:
+  size: 5Gi
+  storageClass: ''
+  maxBytes: 268435456
+resources:
+  requests: { cpu: '1', memory: 512Mi }
+  limits: { cpu: '2', memory: 2Gi }
+nodeSelector: { kubernetes.io/arch: amd64 }
+apiPodSelector: { app.kubernetes.io/component: api }
+terminationGracePeriodSeconds: 60
+
+# Keep empty to preserve the historical <release>-voice-media resource names.
+fullnameOverride: ""
+clusterDomain: cluster.local
+auth:
+  # When supplied, only this Secret/key supplies the media-channel credential.
+  existingSecret: ""
+  key: VOICE_MEDIA_WORKER_SHARED_SECRET
+runtimeConfig:
+  enabled: false
+  existingConfigMap: ""
+  key: config.production.local.yaml
+  mountPath: /app/apps/backend/config.production.local.yaml
+imagePullSecrets: []

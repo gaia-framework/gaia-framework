@@ -1,0 +1,127 @@
+---
+title: Speech Models
+---
+
+# Speech models
+
+For Google single-speaker synthesis, provider defaults, voices, output formats and cancellation,
+see [Google text to speech](./google-text-to-speech.md).
+
+GAIA exposes speech model discovery through the same model catalog used for language, embedding, image, and video models. Discovery and execution remain separate:
+
+```text
+GET  /api/v1/models?type=speech_to_text
+POST /api/v1/audio/speech/stt/recognize
+
+GET  /api/v1/models?type=text_to_speech
+POST /api/v1/audio/speech/tts/synthesize
+```
+
+The selectable speech catalogs omit built-in models that lack the credentials their adapter needs. Listing a model checks local configuration without contacting the provider. For file and live transcription diagnostics, `GET /api/v1/audio/speech/stt/capabilities` also lists supported models for unconfigured providers and marks those providers with `configured: false`.
+
+Each catalog item includes the stable GAIA ID, provider model ID, display name, provider, and model type. Text-to-speech entries include `supportsInstructions` only when GAIA currently forwards synthesis instructions for that model.
+
+```json
+{
+  "id": "openai/gpt-4o-transcribe",
+  "providerModel": "gpt-4o-transcribe",
+  "displayName": "GPT-4o Transcribe",
+  "provider": "openai",
+  "type": "speech_to_text"
+}
+```
+
+## Speech to text
+
+The [Transcription page and API](./transcription.md) add provider-owned capability discovery,
+contextual file transcription, streamed file output, and dedicated live transcription. These are
+separate from conversational voice and realtime translation; existing voice/TTS/chat defaults are unchanged.
+
+The recognition endpoint accepts multipart form data. `platform` and `model` are optional; omitting them preserves the backend's default OpenAI transcription behavior.
+
+```bash
+curl -X POST http://localhost:3001/api/v1/audio/speech/stt/recognize \
+  -H "Authorization: Bearer $GAIA_TOKEN" \
+  -F "audio=@sample.wav" \
+  -F "platform=openai" \
+  -F "model=gpt-4o-transcribe"
+```
+
+With the SDK:
+
+```ts
+const result = await client.speech.recognizeSpeech(audioBuffer, undefined, {
+  platform: "openai",
+  model: "gpt-4o-transcribe",
+});
+```
+
+GAIA bounds speech uploads before buffering them. The default maximum is 25 MiB and can be changed
+with `SPEECH_TO_TEXT_MAX_UPLOAD_BYTES` within the validated 1-250 MiB range. SDK callers may pass an
+`AbortSignal`; disconnecting or cancelling aborts providers that support request cancellation.
+
+### Azure Fast Transcription
+
+OpenAI remains the default transcription provider. Azure Speech to Text is an independent, strict
+opt-in adapter for uploaded recordings:
+
+```env
+AZURE_SPEECH_TO_TEXT_ENABLED=true
+AZURE_SPEECH_KEY=<secret>
+AZURE_SPEECH_REGION=eastus
+AZURE_SPEECH_TO_TEXT_REQUEST_TIMEOUT_MS=120000
+```
+
+When validly configured, model discovery includes `azure/speech-to-text` and requests use
+`platform=azure` with an omitted model or `model=default`. The adapter calls Azure Fast
+Transcription API version `2025-10-15`, uses Azure's base model and automatic language behavior,
+and returns only the combined transcript. Custom Speech endpoints, batch jobs, locale selection,
+diarization controls, and continuous recognition are not exposed by this adapter.
+
+Azure transcription and Azure text-to-speech are enabled separately. The existing
+`AZURE_SPEECH_PROVIDER_ENABLED` flag continues to control Azure TTS; it does not enable Azure STT.
+Live voice and translation use GAIA's Realtime providers rather than this uploaded-file endpoint.
+
+Recognition failures use stable `code` and `retryable` fields. GAIA never returns Azure response
+bodies, keys, region URLs, filenames, audio, or transcripts in errors or logs.
+
+## Voice cloning upload limits
+
+Voice cloning remains opt-in with `ENABLE_VOICE_CLONING=true`. Authentication and the enabled
+check run before multipart samples are buffered. The HTTP endpoint supports multiple `files`
+parts. The web dialog submits one audio sample.
+
+The backend application maps these environment variables to configuration:
+
+| Environment variable | Configuration key | Default |
+| --- | --- | --- |
+| `VOICE_CLONE_MAX_FILE_BYTES` | `ai.speech.cloning.maxFileBytes` | 10,485,760 (10 MiB per sample) |
+| `VOICE_CLONE_MAX_FILES` | `ai.speech.cloning.maxFiles` | 3 samples |
+| `VOICE_CLONE_MAX_TOTAL_BYTES` | `ai.speech.cloning.maxTotalBytes` | 31,457,280 (30 MiB combined samples) |
+
+Deployments can lower these budgets. Higher settings still enforce the API maximum of three
+audio samples of up to 10 MiB each. Multipart text fields are limited to 16 KiB each, and the
+API validates field lengths separately. The backend enforces the combined sample budget while
+reading, including requests without a Content-Length header. Exceeding a deployment sample limit
+returns HTTP 413 with `voice_upload_too_large`. Invalid metadata and requests with more than three
+samples return HTTP 400. The SDK and web dialog surface the configured limits on a 413. Size
+concurrent upload capacity and reverse-proxy limits for the memory available to your deployment.
+
+### YouTube decipher execution
+
+`YOUTUBE_DECIPHER_TIMEOUT_MS` maps to `ai.youtube.decipherTimeoutMs` in the backend application.
+It defaults to 1,000 ms and accepts 10–30,000 ms. This bounds individual YouTube.js decipher-script
+execution, including queued microtasks. It does not cap video duration or audio download length.
+Initialization and decipher failures use the existing yt-dlp fallback; a failed initialization
+can be retried by a later request. yt-dlp still needs to be installed on the execution host.
+The VM timeout limits CPU hangs; `node:vm` does not provide a security sandbox.
+
+## Text to speech
+
+Text-to-speech requests select a provider, model, and voice independently. Voices remain available through the voices API because a voice is a provider asset, not a model.
+
+Azure speech currently exposes provider and voice selection without a separate selectable model. Deepgram's current adapter likewise uses its voice identifier during synthesis. Those providers remain fully usable but do not advertise synthetic entries in the text-to-speech model catalog.
+
+The catalog describes only behavior implemented by GAIA. Transcription-specific streaming and context
+capabilities are exposed by `/audio/speech/stt/capabilities`. Word timestamps, subtitle formats,
+diarization controls, and voice cloning are not implied by ordinary text output.

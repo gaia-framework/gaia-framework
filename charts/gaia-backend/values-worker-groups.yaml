@@ -1,0 +1,11 @@
+# Layer after values-distributed.yaml. Tune requests, limits and replicas for your cluster.
+workers:
+  groups:
+    indexing:
+      roles: [embedding-indexing]
+      replicaCount: 1
+      resources:
+        requests: {cpu: 100m, memory: 256Mi}
+        limits: {cpu: "1", memory: 1Gi}
+    general:
+      roles: [remaining]

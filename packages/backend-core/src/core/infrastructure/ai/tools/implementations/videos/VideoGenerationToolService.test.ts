@@ -1,0 +1,295 @@
+import { expect } from 'chai';
+import { ConfigService } from '@gaia-framework/config';
+import { rejects } from 'node:assert/strict';
+import sinon from 'sinon';
+import { VideoGenerationToolService } from './VideoGenerationToolService.js';
+import { GoogleVideoGenerationProvider } from '../../../videos/google/GoogleVideoGenerationProvider.js';
+import { AzureVideoGenerationProvider } from '../../../videos/azure/AzureVideoGenerationProvider.js';
+import { DefaultContentMediaService } from '../../../../../application/services/media/DefaultContentMediaService.js';
+import { AppError } from '../../../../../../shared/types/errorTypes.js';
+import { MediaAppServiceImpl } from '../../../../../application/services/media/MediaAppServiceImpl.js';
+import { VideoGenerationRequestService } from '../../../../../application/services/media/VideoGenerationRequestService.js';
+import { MediaRepositoryImpl } from '../../../../persistence/repositories/media/MediaRepositoryImpl.js';
+import { WinstonLoggerService } from '../../../../services/logging/WinstonLoggerService.js';
+import { OMNI_VIDEO_MODEL } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
+import { VideoGenerationFailure } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
+import { toModelVisibleToolFailure } from '../../executors/ToolExecutionFailure.js';
+import { videoGenerationToolSchemas } from './schemas.js';
+
+describe('Video tool selection and canonical persistence', () => {
+  const sandbox = sinon.createSandbox();
+
+  afterEach(() => sandbox.restore());
+
+  it('rejects explicit empty, whitespace and unknown selections before any paid work', async () => {
+    for (const model of ['', '   ', 'unknown', 'google/unknown', 'openai/sora-2', 'openai/sora-2-pro']) {
+      const fixture = setup();
+
+      await rejects(fixture.service.generateVideo({ prompt: 'A marble', model }, 'owner'), {
+        code: 'video_model_unavailable',
+        retryable: false,
+        outcome: 'not_executed',
+      });
+
+      expect(fixture.prepare.called).to.equal(false);
+      expect(fixture.google.generateVideo.called).to.equal(false);
+      expect(fixture.azure.generateVideo.called).to.equal(false);
+      expect(fixture.media.storeContentMedia.called).to.equal(false);
+    }
+  });
+
+  it('closes the root paid tool contract against unsupported controls', () => {
+    expect(videoGenerationToolSchemas.generate_video.parameters.additionalProperties).to.equal(
+      false,
+    );
+    expect(videoGenerationToolSchemas.generate_video.parameters.properties).not.to.have.property(
+      'duration',
+    );
+  });
+
+  function setup(googleEnabled = true) {
+    const google = sandbox.createStubInstance(GoogleVideoGenerationProvider);
+
+    Object.assign(google, { id: 'google' });
+    const config = sandbox.createStubInstance(ConfigService);
+    config.getOptionalBoolean.withArgs('ai.videos.providers.google.enabled').returns(googleEnabled);
+    config.getString.withArgs('ai.videos.providers.google.apiKey').returns('fixture-google-key');
+    const catalog = new GoogleVideoGenerationProvider(config);
+    google.getModels.callsFake(() => catalog.getModels());
+    google.generateVideo.resolves(new Uint8Array([1, 2]));
+    const azure = sandbox.createStubInstance(AzureVideoGenerationProvider);
+    Object.assign(azure, { id: 'azure' });
+    azure.getModels.returns([
+      {
+        id: 'azure/sora-2',
+        providerModel: 'sora-2',
+        displayName: 'Sora',
+        provider: 'Azure',
+        type: 'video',
+      },
+    ]);
+    azure.generateVideo.resolves(new Uint8Array([1, 2]));
+    const media = sandbox.createStubInstance(DefaultContentMediaService);
+
+    media.storeContentMedia.resolves([{ type: 'video', mediaId: 'saved-video' }]);
+
+    const repository = sandbox.createStubInstance(MediaRepositoryImpl);
+    const logger = sandbox.createStubInstance(WinstonLoggerService);
+    const originals = sandbox.createStubInstance(MediaAppServiceImpl);
+    originals.downloadImage.resolves({ bytes: Buffer.from([1, 2]), mimeType: 'image/png', fileName: 'frame.png' });
+    const requestService = new VideoGenerationRequestService(originals);
+    const prepare = sandbox.spy(requestService, 'prepare');
+
+    return {
+      service: new VideoGenerationToolService(
+        [google, azure],
+        media,
+        repository,
+        logger,
+        requestService,
+      ),
+      google,
+      azure,
+      media,
+      repository,
+      prepare,
+      originals,
+    };
+  }
+
+  it('uses the Google tool default and returns only saved canonical media references', async () => {
+    const test = setup();
+
+    expect(await test.service.generateVideo({ prompt: 'A marble' }, 'owner')).to.deep.equal({
+      videos: [{ type: 'video', mediaId: 'saved-video' }],
+    });
+    expect(test.google.generateVideo.calledOnce).to.equal(true);
+    expect(test.azure.generateVideo.called).to.equal(false);
+    expect(test.prepare.firstCall.args[1]).to.equal(OMNI_VIDEO_MODEL);
+    expect(test.media.storeContentMedia.firstCall.args[1]).to.include({
+      userId: 'owner',
+      required: true,
+    });
+  });
+
+  it('rejects an omitted model before generation when the default is disabled', async () => {
+    const test = setup(false);
+    await rejects(test.service.generateVideo({ prompt: 'A marble' }, 'owner'), {
+      code: 'video_model_unavailable', retryable: false, outcome: 'not_executed',
+    });
+    expect(test.prepare.called).to.equal(false);
+    expect(test.google.generateVideo.called).to.equal(false);
+    expect(test.azure.generateVideo.called).to.equal(false);
+  });
+
+  it('preserves explicit Azure selection when the Google default is disabled', async () => {
+    const test = setup(false);
+    await test.service.generateVideo({ prompt: 'A marble', model: 'azure/sora-2' }, 'owner');
+    expect(test.azure.generateVideo.calledOnce).to.equal(true);
+    expect(test.google.generateVideo.called).to.equal(false);
+    expect(test.prepare.firstCall.args[1]).to.equal('azure/sora-2');
+  });
+
+  for (const model of [undefined, 'gemini-omni-1.1-flash']) {
+    it(`uses saved Omni references with ${model ?? 'the default model'}`, async () => {
+      const test = setup();
+
+      await test.service.generateVideo(
+        {
+          prompt: 'A marble',
+          model,
+          references: [{ mediaId: 'owned', role: 'firstFrame' }],
+          _context: { imageData: 'legacy-url' },
+        },
+        'owner',
+      );
+
+      expect(test.prepare.firstCall.args[1]).to.equal(OMNI_VIDEO_MODEL);
+      expect(test.google.generateVideo.firstCall.args[0]).to.include({
+        model: OMNI_VIDEO_MODEL,
+        input_reference: undefined,
+      });
+      expect(test.repository.updateGenerationDetails.firstCall.args).to.deep.equal([
+        'saved-video',
+        { prompt: 'A marble', generationModel: OMNI_VIDEO_MODEL },
+      ]);
+    });
+  }
+
+  it('downloads the single triggering image as the authenticated owner before dispatching the default video', async () => {
+    const test = setup();
+    await test.service.generateVideo({ prompt: 'Animate this image', _context: { imageData: 'provider-projection' } },
+      'owner', { userId: 'owner', triggerImageIds: ['current-photo'] });
+    sinon.assert.calledOnceWithMatch(test.originals.downloadImage, 'current-photo', 'owner');
+    expect(test.google.generateVideo.firstCall.args[0].references).to.deep.equal([
+      { mediaId: 'current-photo', role: 'firstFrame', bytes: Buffer.from([1, 2]), mimeType: 'image/png' },
+    ]);
+    expect(test.google.generateVideo.firstCall.args[0].input_reference).to.be.undefined;
+  });
+
+  it('stops before paid generation when the triggering image is unavailable to the owner', async () => {
+    const test = setup();
+    test.originals.downloadImage.rejects(new AppError(404, 'Missing image'));
+    await rejects(test.service.generateVideo({ prompt: 'Animate this image' }, 'owner',
+      { userId: 'owner', triggerImageIds: ['deleted-or-unowned'] }),
+    { code: 'video_reference_unavailable', retryable: false, outcome: 'not_executed' });
+    sinon.assert.notCalled(test.google.generateVideo);
+  });
+
+  it('requests a saved selection for ambiguous attachments or a provider-only image without a media ID', async () => {
+    for (const triggerImageIds of [['first', 'second'], undefined]) {
+      const test = setup();
+      await rejects(test.service.generateVideo({ prompt: 'Animate this image', _context: { imageData: 'provider-projection' } },
+        'owner', { userId: 'owner', triggerImageIds }),
+      { code: 'video_reference_unavailable', outcome: 'not_executed', message: /Select one saved image/ });
+      sinon.assert.notCalled(test.originals.downloadImage);
+      sinon.assert.notCalled(test.google.generateVideo);
+    }
+  });
+
+  it('respects explicit references and an explicit text-only request on a turn with images', async () => {
+    const test = setup();
+    const context = { userId: 'owner', triggerImageIds: ['current-a', 'current-b'] };
+    await test.service.generateVideo({ prompt: 'Animate the selected subject', references: [{ mediaId: 'chosen', role: 'reference' }] },
+      'owner', context);
+    await test.service.generateVideo({ prompt: 'An unrelated text-only clip', references: [] }, 'owner', context);
+    sinon.assert.calledOnceWithMatch(test.originals.downloadImage, 'chosen', 'owner');
+    expect(test.google.generateVideo.secondCall.args[0].references).to.deep.equal([]);
+  });
+
+  it('retains the Azure Sora image context fallback and explicit reference precedence', async () => {
+    for (const input_reference of [undefined, 'explicit-reference']) {
+      const test = setup();
+
+      await test.service.generateVideo({ model: 'azure/sora-2', prompt: 'Animate the selected image', input_reference,
+        _context: { imageData: 'legacy-image-reference' } }, 'owner');
+
+      expect(test.azure.generateVideo.firstCall.args[0].input_reference)
+        .to.equal(input_reference ?? 'legacy-image-reference');
+    }
+  });
+
+  it('ignores a projected legacy image when the triggering user message has no attachments', async () => {
+    const test = setup();
+    await test.service.generateVideo({ model: 'azure/sora-2', prompt: 'A text-only clip',
+      _context: { imageData: 'unrelated-projection' } }, 'owner', { userId: 'owner', triggerImageIds: [] });
+    expect(test.azure.generateVideo.firstCall.args[0].input_reference).to.be.undefined;
+  });
+
+  it('rejects missing authorization and cancelled results before storage', async () => {
+    const test = setup();
+
+    await rejects(test.service.generateVideo({ prompt: 'A marble' }), {
+      code: 'video_auth_required',
+    });
+
+    expect(test.prepare.called).to.equal(false);
+
+    const cancellation = new AbortController();
+
+    test.google.generateVideo.callsFake(async () => {
+      cancellation.abort();
+
+      return new Uint8Array([1]);
+    });
+
+    await rejects(
+      test.service.generateVideo({ prompt: 'A marble', model: OMNI_VIDEO_MODEL }, 'owner', {
+        userId: 'owner',
+        abortSignal: cancellation.signal,
+      }),
+      /do not repeat generation automatically/,
+    );
+
+    expect(test.media.storeContentMedia.called).to.equal(false);
+  });
+
+  it('preserves useful sanitized categories without inviting automatic paid retries', async () => {
+    const test = setup();
+
+    test.google.generateVideo.rejects(
+      new VideoGenerationFailure('video_timeout', 504, 'Provider outcome uncertain.', true),
+    );
+
+    let failure: unknown;
+
+    try {
+      await test.service.generateVideo({ prompt: 'A marble', model: OMNI_VIDEO_MODEL }, 'owner');
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(toModelVisibleToolFailure(failure)).to.deep.equal({
+      ok: false,
+      error: {
+        code: 'video_timeout',
+        message: 'Provider outcome uncertain.',
+        retryable: false,
+        outcome: 'unknown',
+      },
+    });
+    expect(test.media.storeContentMedia.called).to.equal(false);
+  });
+
+  it('marks a completed paid result with failed storage as unknown and nonretryable', async () => {
+    const test = setup();
+
+    test.media.storeContentMedia.rejects(new Error('private storage details'));
+
+    let failure: unknown;
+
+    try {
+      await test.service.generateVideo({ prompt: 'A marble', model: OMNI_VIDEO_MODEL }, 'owner');
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(toModelVisibleToolFailure(failure)?.error).to.include({
+      code: 'video_persistence_failed',
+      retryable: false,
+      outcome: 'unknown',
+    });
+    expect((failure as Error).message).not.to.include('private');
+    expect(test.google.generateVideo.calledOnce).to.equal(true);
+  });
+});

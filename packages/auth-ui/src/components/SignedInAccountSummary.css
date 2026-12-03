@@ -1,0 +1,56 @@
+.gaia-signed-in-account {
+  align-items: center;
+  background: var(--gaia-account-surface, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--gaia-account-border, rgba(148, 163, 184, 0.24));
+  border-radius: 8px;
+  color: var(--gaia-account-text, inherit);
+  display: flex;
+  gap: 0.875rem;
+  min-width: 0;
+  padding: 0.9rem 1rem;
+}
+
+.gaia-signed-in-account__avatar {
+  align-items: center;
+  background: var(--gaia-account-avatar-background, rgba(59, 130, 246, 0.12));
+  border: 1px solid var(--gaia-account-avatar-border, rgba(59, 130, 246, 0.28));
+  border-radius: 50%;
+  color: var(--gaia-account-avatar-text, #2563eb);
+  display: inline-flex;
+  flex: 0 0 2.5rem;
+  font-size: 0.82rem;
+  font-weight: 800;
+  height: 2.5rem;
+  justify-content: center;
+  line-height: 1;
+}
+
+.gaia-signed-in-account__content {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.gaia-signed-in-account__label {
+  color: var(--gaia-account-muted, #6b7280);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.gaia-signed-in-account__name,
+.gaia-signed-in-account__email {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.gaia-signed-in-account__name {
+  font-size: 1rem;
+  font-weight: 750;
+}
+
+.gaia-signed-in-account__email {
+  color: var(--gaia-account-muted, #6b7280);
+  font-size: 0.875rem;
+}

@@ -1,0 +1,205 @@
+version: 2
+
+# See DEPENDABOT.md for workspace discovery, version holds and main security updates.
+updates:
+  # One root job discovers apps/*, packages/* and examples/* through Yarn workspaces.
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    cooldown:
+      default-days: 3
+    groups:
+      react-ui:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom", "@mui/*", "@emotion/*"]
+        update-types: [minor, patch]
+      telemetry:
+        patterns: ["@opentelemetry/*"]
+        update-types: [minor, patch]
+      test-tooling:
+        patterns: ["vitest", "@vitest/*", "@testing-library/*", "jsdom", "@types/jsdom", "mocha", "@types/mocha"]
+        update-types: [minor, patch]
+      lint-tooling:
+        patterns: ["eslint", "@eslint/*", "@typescript-eslint/*", "typescript-eslint", "eslint-plugin-*"]
+        update-types: [minor, patch]
+    ignore:
+      # TypeScript stays exactly 5.9.3 until an explicit migration.
+      - dependency-name: typescript
+      # Runtime and Node types stay on the supported 24.x line.
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0"]
+      # Match BullMQ's ioredis dependency when deliberately upgrading the queue stack.
+      - dependency-name: ioredis
+      # Keep the verified Sinon 22.0.0 baseline until its upstream fix is qualified.
+      - dependency-name: sinon
+      - dependency-name: "@types/sinon"
+
+  # Docs is a separate Yarn project with its own lockfile, outside the root workspaces.
+  - package-ecosystem: npm
+    directory: /docs
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 2
+    versioning-strategy: increase
+    cooldown:
+      default-days: 3
+    groups:
+      docusaurus:
+        patterns: ["@docusaurus/*"]
+        update-types: [minor, patch]
+      docs-react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: typescript
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 3
+    groups:
+      actions-compatible:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directories: [/runtimes/python, /runtimes/jupyter]
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 3
+    groups:
+      python-compatible:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /.devcontainer
+      - /docker
+      - /apps/backend
+      - /apps/frontend
+      - /apps/admin-frontend
+      - /apps/workspace-executor/docker
+      - /apps/workspace-executor/docker/gui
+      - /packages/cli
+      - /packages/voice-media-runtime/scripts
+      - /docs
+      - /runtimes/*
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 3
+    groups:
+      node-images:
+        patterns: [node]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: node
+        versions: [">=25.0.0"]
+      # GAIA publishes this image from the same repository.
+      - dependency-name: "gaiaframework/*"
+
+  - package-ecosystem: docker-compose
+    directories: [/, /infra/compose/distributed, /infra/compose/voice-media, /scripts/realtime-media]
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 3
+    groups:
+      livekit-images:
+        patterns: ["livekit/*"]
+        update-types: [minor, patch]
+    ignore:
+      # These are locally built application images, not third-party dependencies.
+      - dependency-name: "gaiaframework-*"
+      - dependency-name: gaia-voice-media
+
+  - package-ecosystem: helm
+    directory: /charts/gaia-backend
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 3
+    ignore:
+      # The bundled file:// chart is versioned and tested with GAIA itself.
+      - dependency-name: gaia-voice-media
+
+  # No target-branch: security updates use the default branch (main).
+  # Zero disables routine version PRs here, not security PRs or alerts.
+  - package-ecosystem: npm
+    directories: [/, /docs]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    versioning-strategy: increase
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      - dependency-name: typescript
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0"]
+      - dependency-name: ioredis
+      - dependency-name: sinon
+      - dependency-name: "@types/sinon"
+
+  - package-ecosystem: pip
+    directories: [/runtimes/python, /runtimes/jupyter]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]

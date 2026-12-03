@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="gaia-app-title">
+  <title id="gaia-app-title">GAIA application icon</title>
+  <rect width="256" height="256" rx="52" fill="#07182F"/>
+  <g transform="translate(35.84 35.84) scale(0.72)">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="10">
+    <g stroke="#20C9DF">
+      <path d="M128 20l5 8v43h-10V28z" fill="#20C9DF" stroke="none"/>
+      <path d="M128 71c0 22-13 41-30 57"/>
+      <path d="M128 71c0 22 13 41 30 57"/>
+      <path d="M91 58v18c0 22-17 36-39 36H34"/>
+      <path d="M165 58v18c0 22 17 36 39 36h18"/>
+    </g>
+    <g stroke="#7967F2">
+      <path d="M128 236l-5-8v-43h10v43z" fill="#7967F2" stroke="none"/>
+      <path d="M128 185c0-22-13-41-30-57"/>
+      <path d="M128 185c0-22 13-41 30-57"/>
+      <path d="M91 198v-18c0-22-17-36-39-36H34"/>
+      <path d="M165 198v-18c0-22 17-36 39-36h18"/>
+    </g>
+  </g>
+  </g>
+</svg>

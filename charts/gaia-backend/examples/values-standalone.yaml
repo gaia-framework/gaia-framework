@@ -1,0 +1,42 @@
+image:
+  repository: registry.example.com/gaia-framework/backend
+  # Replace this non-pullable placeholder before deployment.
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullPolicy: IfNotPresent
+
+envSecretName: gaia-backend-env
+
+runtimeConfig:
+  enabled: true
+  existingConfigMap: gaia-runtime-config
+  key: config.production.local.yaml
+
+distributed:
+  enabled: false
+
+replicaCount: 1
+autoscaling:
+  enabled: false
+workers:
+  combined:
+    enabled: false
+migrations:
+  job:
+    enabled: false
+
+extraEnv:
+  - name: DATABASE_TYPE
+    value: sqlite
+  - name: SQLITE_FILENAME
+    value: /app/data/gaia.sqlite
+  - name: BLOB_STORAGE_ENABLED
+    value: "false"
+
+# This example uses pod-local storage for a simple smoke deployment. Replace
+# emptyDir with a PersistentVolumeClaim before relying on SQLite persistence.
+volumes:
+  - name: gaia-data
+    emptyDir: {}
+volumeMounts:
+  - name: gaia-data
+    mountPath: /app/data

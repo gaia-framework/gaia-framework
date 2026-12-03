@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { expect } from 'chai';
+import sinon from 'sinon';
+import { ConfigService } from '@gaia-framework/config';
+import { SpeechProviderFactory } from '../../../../domain/factories/speech/SpeechProviderFactory.js';
+import { AzureRealtimeProvider } from '../../../../infrastructure/ai/llm/providers/azure/realtime/AzureRealtimeProvider.js';
+import { OpenAILiveProvider } from '../../../../infrastructure/ai/llm/providers/openai/live/OpenAILiveProvider.js';
+import { OpenAIRealtimeProvider } from '../../../../infrastructure/ai/llm/providers/openai/realtime/OpenAIRealtimeProvider.js';
+import { VoiceModelCatalogService } from './VoiceModelCatalogService.js';
+
+describe('VoiceModelCatalogService supported OpenAI models', () => {
+  it('lists GPT-Live-1.1 and resolves its provider model and voice', () => {
+    const sandbox = sinon.createSandbox();
+    try {
+      const config = sandbox.createStubInstance(ConfigService);
+      const openai = Object.create(OpenAIRealtimeProvider.prototype) as OpenAIRealtimeProvider;
+      const azure = Object.create(AzureRealtimeProvider.prototype) as AzureRealtimeProvider;
+      for (const [provider, id] of [[openai, 'openai'], [azure, 'azure']] as const) {
+        Reflect.set(provider, 'id', id);
+        Reflect.set(provider, 'DEFAULT_VOICE', 'marin');
+      }
+      const factory = new SpeechProviderFactory([], [], [], [openai, azure], []);
+      const live = new OpenAILiveProvider(config);
+      const catalog = new VoiceModelCatalogService(factory, live);
+
+      config.getOptional.withArgs('voiceMedia.delegationMode').returns('responses');
+      const models = catalog.list();
+      expect(models.map(model => model.defaultDelegationMode)).to.deep.equal([undefined, undefined, 'responses']);
+      expect(models.map(model => model.id)).to.deep.equal([
+        'azure:gpt-realtime-2.1', 'openai:gpt-realtime-2.1', 'openai:gpt-live-1.1',
+      ]);
+      expect(models.map(model => model.websocketRoute)).to.deep.equal(['/realtime', '/realtime', '/live']);
+      expect(models.map(model => model.capabilities.delegatedWork)).to.deep.equal([false, false, true]);
+      expect(models[2].availability.configured).to.equal(false);
+      expect(() => catalog.resolveLive(models[2].id)).to.throw('unavailable');
+
+      config.getOptionalBoolean.withArgs('ai.speech.live.enabled').returns(true);
+      config.getOptionalString.withArgs('ai.llm.providers.openai.apiKey').returns('test');
+
+      const id = 'openai:gpt-live-1.1';
+      const selected = catalog.resolveLive(id, 'compas');
+
+      expect(selected.model.providerModel).to.equal('gpt-live-1.1');
+      expect(selected.voice).to.equal('compas');
+      expect(selected.model.voices).to.deep.include({ id: 'compas', displayName: 'Compás' });
+      expect(catalog.resolveLive(id).voice).to.equal('marin');
+      expect(() => catalog.resolveLive(id, 'unknown')).to.throw('voice is unavailable');
+
+      assert.throws(() => catalog.resolveLive('openai:gpt-live-1'), { code: 'voice_model_unavailable' });
+      const retired = {
+        model: 'gpt-live-1', voice: 'marin', instructions: '', history: [], signal: new AbortController().signal,
+      };
+      expect(() => live.connect(retired, () => {})).to.throw('model is unavailable');
+      sinon.assert.notCalled(config.getString);
+      expect(() => catalog.resolveLive('openai:gpt-live-unknown')).to.throw('model is unavailable');
+    } finally {
+      sandbox.restore();
+    }
+  });
+});

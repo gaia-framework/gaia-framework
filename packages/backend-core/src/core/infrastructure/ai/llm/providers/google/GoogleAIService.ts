@@ -1,0 +1,397 @@
+import { hasMediaRetrievalTools } from '../../context/MediaRetrievalAvailability.js';
+import {
+  Content,
+  GenerateContentConfig,
+  GenerateContentResponse,
+  GoogleGenAI,
+  ThinkingLevel,
+} from "@google/genai";
+import { inject, injectable } from "inversify";
+import { ConfigService } from "@gaia-framework/config";
+import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
+import { LLMSettings } from "../../../../../domain/models/llms/LLMSettings.js";
+import { ToolReference } from "../../../../../domain/models/tools/ToolReference.js";
+import { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
+import CoreTypes from "../../../../di/types.js";
+import { ToolProcessor } from "../../../tools/processing/ToolProcessor.js";
+import {
+  getGoogleModelProfile,
+  GOOGLE_GEMINI4_DEFAULT_OUTPUT_TOKENS,
+  GOOGLE_GEMINI4_MAX_OUTPUT_TOKENS,
+  googleModelInfo,
+  GoogleModelProfile,
+} from "./GoogleConfig.js";
+import {
+  classifyGoogleErrorForLogging,
+  normalizeGoogleError,
+} from "./GoogleErrorPolicy.js";
+import { createAIExecutionFailure } from "../../../../../domain/errors/AIExecutionFailure.js";
+import { buildGoogleFunctionTools } from "./GoogleToolAdapter.js";
+import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
+import { googleStructuredOutputConfig } from './GoogleStructuredOutputPolicy.js';
+import { buildGoogleTokenCountRequest } from "./GoogleTokenCountRequest.js";
+import { googleRequestRetryOptions } from "./GoogleRequestRetry.js";
+import { markGooglePhysicalUsage, observeGooglePhysicalResponse } from './GooglePhysicalRequestUsage.js';
+import type { ModelRequestUsage } from '../../../../../domain/models/runs/ModelRequestUsage.js';
+import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
+import { delegatedOutputCap, isAccountedModelRequest } from '../../execution/ModelRequestPolicy.js';
+
+const GEMINI4_GENERATION_TIMEOUT_MS = 20 * 60 * 1000;
+
+export interface GoogleGenerationOptions {
+  readonly disableRetries?: boolean;
+  readonly reserveAdditionalModelRequest?: import('../../../../../domain/models/tools/ToolExecutionContext.js').ToolExecutionContext['reserveAdditionalModelRequest'];
+  readonly onPhysicalModelUsage?: (usage: ModelRequestUsage) => Promise<void>;
+  readonly toolExecutionContext?: ToolExecutionContext;
+  readonly tools?: readonly ToolReference[] | null;
+  readonly instructions?: string | null;
+  readonly settings?: LLMSettings | null;
+  readonly abortSignal?: AbortSignal | null;
+  readonly outputFormat?: "json_object";
+  readonly outputSchema?: NonNullable<LLMResponseOptions['outputSchema']>;
+  readonly responseJsonSchema?: GenerateContentConfig["responseJsonSchema"];
+}
+
+@injectable()
+export class GoogleAIService {
+  private readonly client: GoogleGenAI;
+
+  constructor(
+    @inject(CoreTypes.LoggerService)
+    private readonly loggerService: LoggerService,
+    @inject(CoreTypes.ToolProcessor)
+    private readonly toolProcessor: ToolProcessor,
+    @inject(CoreTypes.ConfigService)
+    private readonly configService: ConfigService,
+  ) {
+    this.client = new GoogleGenAI({
+      apiKey: this.configService.getString("ai.llm.providers.google.apiKey"),
+    });
+  }
+
+  async getModelResponse(
+    messages: readonly Content[],
+    model: string,
+    options: GoogleGenerationOptions = {},
+  ): Promise<GenerateContentResponse> {
+    const profile = this.requireProfile(model);
+
+    try {
+      const response = await this.client.models.generateContent({
+        model: profile.info.providerModel,
+        contents: [...messages],
+        config: this.buildGenerationConfig(profile, options),
+      });
+
+      return this.tracksPhysicalUsage(options) ? markGooglePhysicalUsage(response) : response;
+    } catch (error) {
+      this.logFailure("Google generation request failed.", error);
+
+      throw normalizeGoogleError(error);
+    }
+  }
+
+  async getModelResponseStream(
+    messages: readonly Content[],
+    model: string,
+    options: GoogleGenerationOptions = {},
+  ): Promise<AsyncGenerator<GenerateContentResponse>> {
+    const profile = this.requireProfile(model);
+
+    if (!profile.supportsNativeStreaming) {
+      throw new Error(
+        "The selected Google model does not support native streaming.",
+      );
+    }
+
+    try {
+      const stream = await this.client.models.generateContentStream({
+        model: profile.info.providerModel,
+        contents: [...messages],
+        config: this.buildGenerationConfig(profile, options),
+      });
+
+      return this.tracksPhysicalUsage(options) ? this.markPhysicalStream(stream) : stream;
+    } catch (error) {
+      this.logFailure("Google generation stream failed.", error);
+
+      throw normalizeGoogleError(error);
+    }
+  }
+
+  canRetrieveContextMedia(model: string, tools?: readonly ToolReference[] | null): boolean {
+    return this.requireProfile(model).supportsFunctionCalling && hasMediaRetrievalTools(buildGoogleFunctionTools(this.toolProcessor, tools ?? []));
+  }
+
+  async countTokens(
+    messages: readonly Content[],
+    model: string,
+    abortSignal?: AbortSignal | null,
+    options: Pick<GoogleGenerationOptions, 'instructions' | 'tools' | 'responseJsonSchema'> = {},
+  ): Promise<number> {
+    const profile = this.requireProfile(model);
+
+    try {
+      const request = buildGoogleTokenCountRequest(
+        profile.info.providerModel,
+        messages,
+        {
+          instructions: options.instructions,
+          tools: options.tools ? buildGoogleFunctionTools(this.toolProcessor, options.tools) : undefined,
+          responseJsonSchema: options.responseJsonSchema,
+        },
+        abortSignal ?? undefined,
+      );
+
+      request.config = { ...request.config, httpOptions: {
+        ...request.config?.httpOptions, ...googleRequestRetryOptions(),
+      } };
+      const response = await this.client.models.countTokens(request);
+
+      if (typeof response.totalTokens !== "number") {
+        throw new Error("Google token count response was incomplete.");
+      }
+
+      return response.totalTokens;
+    } catch (error) {
+      this.logFailure("Google token count request failed.", error);
+      throw normalizeGoogleError(error);
+    }
+  }
+
+  getModels(filter?: string): LLMInfo[] {
+    if (filter) {
+      return googleModelInfo.filter((model) =>
+        model.id.toLowerCase().startsWith(filter.toLowerCase()),
+      );
+    }
+    return [...googleModelInfo];
+  }
+
+  getProfile(model: string): GoogleModelProfile | undefined {
+    return getGoogleModelProfile(model);
+  }
+
+  async isValidModel(model: string): Promise<boolean> {
+    return getGoogleModelProfile(model) !== undefined;
+  }
+
+  private requireProfile(model: string): GoogleModelProfile {
+    const profile = getGoogleModelProfile(model);
+
+    if (!profile) {
+      throw new Error("Unsupported Google model.");
+    }
+
+    return profile;
+  }
+
+  private buildGenerationConfig(
+    profile: GoogleModelProfile,
+    options: GoogleGenerationOptions,
+  ): GenerateContentConfig {
+    const tools = profile.supportsFunctionCalling
+      ? buildGoogleFunctionTools(this.toolProcessor, options.tools)
+      : undefined;
+
+    if (options.tools?.length && !profile.supportsFunctionCalling) {
+      throw new Error(
+        "The selected Google model does not support GAIA function tools.",
+      );
+    }
+
+    const config: GenerateContentConfig = {
+      automaticContinuation: false,
+      abortSignal: options.abortSignal ?? undefined,
+      systemInstruction: options.instructions || undefined,
+      ...buildSamplingConfig(profile, options.settings),
+      ...buildOutputConfig(profile, options),
+      ...googleStructuredOutputConfig(profile.info.id, options.outputSchema, !!tools?.length),
+      tools,
+    };
+
+    const generation = profile.generationPolicy === "gemini4" ? configureGemini4Generation(config, options)
+      : profile.kind === "text" ? {
+        ...config,
+        httpOptions: options.disableRetries || isAccountedModelRequest(options.toolExecutionContext) ? { retryOptions: { attempts: 1 } } : googleRequestRetryOptions()
+      } : config;
+
+    return this.withPhysicalRequestReservations(generation, options);
+  }
+
+  private withPhysicalRequestReservations(config: GenerateContentConfig, options: GoogleGenerationOptions): GenerateContentConfig {
+    const reserve = options.reserveAdditionalModelRequest;
+
+    if (!reserve) return config;
+
+    let dispatched = false;
+    let settlementFailure: unknown;
+
+    return {
+      ...config,
+      httpOptions: {
+        ...config.httpOptions,
+        retryOptions: { attempts: 1 },
+        fetch: async (input, init) => {
+          if (settlementFailure) throw settlementFailure;
+          // The outer execution service reserved the first call. SDK continuation
+          // hops retain full output semantics but must reserve before every dispatch.
+          const settle = dispatched ? await reserve(config.maxOutputTokens ?? options.settings?.maxTokens ?? 8192) : options.onPhysicalModelUsage;
+
+          dispatched = true;
+          const response = await globalThis.fetch(input, init);
+
+          if (!this.tracksPhysicalUsage(options) || !settle) return response;
+
+          return observeGooglePhysicalResponse(response, async usage => {
+            try {
+              await settle(usage);
+            }
+            catch (error) {
+              settlementFailure = error;
+
+              throw error;
+            }
+          });
+        },
+      }
+    };
+  }
+
+  private tracksPhysicalUsage(options: GoogleGenerationOptions): boolean {
+    return !!options.reserveAdditionalModelRequest && !!options.onPhysicalModelUsage;
+  }
+
+  private async *markPhysicalStream(stream: AsyncGenerator<GenerateContentResponse>): AsyncGenerator<GenerateContentResponse> {
+    for await (const chunk of stream)
+      yield markGooglePhysicalUsage(chunk);
+  }
+
+  private logFailure(message: string, error: unknown): void {
+    this.loggerService.error(message, {
+      category: classifyGoogleErrorForLogging(error),
+    });
+  }
+}
+
+function buildSamplingConfig(
+  profile: GoogleModelProfile,
+  settings?: LLMSettings | null,
+): Pick<
+  GenerateContentConfig,
+  "temperature" | "topP" | "frequencyPenalty" | "presencePenalty"
+> {
+  return {
+    ...(profile.supportsSamplingParameters !== false
+      ? {
+          temperature: settings?.temperature,
+          topP: settings?.topP,
+        }
+      : {}),
+    frequencyPenalty: settings?.frequencyPenalty,
+    presencePenalty: settings?.presencePenalty,
+  };
+}
+
+function buildOutputConfig(
+  profile: GoogleModelProfile,
+  options: GoogleGenerationOptions,
+): Pick<
+  GenerateContentConfig,
+  | "maxOutputTokens"
+  | "responseMimeType"
+  | "responseJsonSchema"
+  | "responseModalities"
+  | "thinkingConfig"
+> {
+  return {
+    maxOutputTokens: delegatedOutputCap(options.settings?.maxTokens, options.toolExecutionContext),
+    responseMimeType:
+      options.outputFormat === "json_object" || options.responseJsonSchema !== undefined
+        ? "application/json" : undefined,
+    ...(options.responseJsonSchema !== undefined
+      ? { responseJsonSchema: options.responseJsonSchema } : {}),
+    responseModalities:
+      profile.kind === "image" ? ["TEXT", "IMAGE"] : undefined,
+    thinkingConfig: profile.info.supportsReasoning
+      ? resolveThinkingConfig(profile, options.settings)
+      : undefined,
+  };
+}
+
+function configureGemini4Generation(
+  config: GenerateContentConfig,
+  options: GoogleGenerationOptions,
+): GenerateContentConfig {
+  const maxOutputTokens =
+    options.settings?.maxTokens ?? GOOGLE_GEMINI4_DEFAULT_OUTPUT_TOKENS;
+
+  if (
+    !Number.isSafeInteger(maxOutputTokens) ||
+    maxOutputTokens < 1 ||
+    maxOutputTokens > GOOGLE_GEMINI4_MAX_OUTPUT_TOKENS
+  ) {
+    throw createAIExecutionFailure("provider_request_rejected");
+  }
+
+  const deadline = AbortSignal.timeout(GEMINI4_GENERATION_TIMEOUT_MS);
+  const abortSignal = options.abortSignal
+    ? AbortSignal.any([options.abortSignal, deadline])
+    : deadline;
+
+  abortSignal.throwIfAborted();
+  delete config.frequencyPenalty;
+  delete config.presencePenalty;
+
+  return {
+    ...config,
+    maxOutputTokens,
+    abortSignal,
+    automaticContinuation: true,
+    httpOptions: {
+      timeout: GEMINI4_GENERATION_TIMEOUT_MS,
+      retryOptions: { attempts: 1 },
+    },
+  };
+}
+
+function resolveThinkingConfig(
+  profile: GoogleModelProfile,
+  settings?: LLMSettings | null,
+): GenerateContentConfig["thinkingConfig"] {
+  const effort = settings?.reasoningEffort;
+
+  if (!effort) return { includeThoughts: true };
+
+  if (effort === "none") {
+    if (profile.generationPolicy === "gemini4") {
+      throw createAIExecutionFailure("provider_request_rejected");
+    }
+
+    return { includeThoughts: false };
+  }
+
+  if (effort === "max") {
+    throw createAIExecutionFailure("provider_request_rejected");
+  }
+
+  const requestedLevel = effort;
+
+  if (!profile.supportedThinkingLevels.includes(requestedLevel)) {
+    throw createAIExecutionFailure("provider_request_rejected");
+  }
+
+  const levels = {
+    minimal: ThinkingLevel.MINIMAL,
+    low: ThinkingLevel.LOW,
+    medium: ThinkingLevel.MEDIUM,
+    high: ThinkingLevel.HIGH,
+    // SDK 2.x serializes XHIGH but has not declared its enum member yet.
+    xhigh: "XHIGH" as ThinkingLevel,
+  } as const;
+
+  return {
+    includeThoughts: true,
+    thinkingLevel: levels[requestedLevel],
+  };
+}

@@ -1,0 +1,138 @@
+import { NoopBroadcastChannel, requestUrl } from './browser-fixtures.js';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { BrowserTransport } from '../dist/index.js';
+
+const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test('renews twice on browser refresh without closing or replacing the socket', async (t) => {
+    const previousFetch = globalThis.fetch, previousChannel = globalThis.BroadcastChannel;
+    globalThis.BroadcastChannel = NoopBroadcastChannel;
+    const transport = new BrowserTransport({ endpoint: 'https://api.gaia.test/api/v1',
+        auth: { session: { mode: 'cookies', clientId: 'gaia-web' } } });
+    const sent: RenewalCommand[] = [], closes: Parameters<WebSocket['close']>[] = [], calls: Array<{
+        path: string;
+        init: RequestInit | undefined;
+    }> = [];
+    const socket = { readyState: 1, send: (data: Parameters<WebSocket['send']>[0]) => sent.push(decodeCommand(String(data))), close: (...args: Parameters<WebSocket['close']>) => closes.push(args) };
+    const connection = transport.createSocketAuthorization(socket);
+    assert(connection, 'Cookie session socket authorization required');
+    t.after(() => {
+        connection.dispose();
+        transport.clearAuth();
+        globalThis.fetch = previousFetch;
+        globalThis.BroadcastChannel = previousChannel;
+    });
+    let refreshes = 0, resources = 0;
+    globalThis.fetch = async (url, init) => {
+        const path = requestUrl(url).pathname;
+        calls.push({ path, init });
+        if (path.endsWith('/resource'))
+            return new Response(null, { status: ++resources % 2 ? 401 : 200 });
+        if (path.endsWith('/auth/session'))
+            return Response.json({ csrfToken: 'initial', expiresIn: 30 });
+        if (path.endsWith('/auth/session/refresh'))
+            return Response.json({ csrfToken: 'csrf-' + ++refreshes, expiresIn: 900 });
+        if (path.endsWith('/auth/websocket/renewal')) {
+            assert.equal(new Headers(init?.headers).get('X-GAIA-CSRF'), 'csrf-' + refreshes);
+            assert.equal(init?.credentials, 'include');
+            assert.equal(new Headers(init?.headers).get('Authorization'), null);
+            return Response.json({ grant: 'grant-' + refreshes, expiresAt: Date.now() + 60000 });
+        }
+        throw new Error('Unexpected request');
+    };
+    const initial = { connectionId: 'connection', revision: 0, expiresAt: Date.now() + 120000, challenge: 'initial' };
+    connection.consume(JSON.stringify({ type: 'connection.auth.challenge', payload: initial }));
+    for (let cycle = 1; cycle <= 2; cycle++) {
+        await transport.request('/resource', { method: 'GET' });
+        await settle();
+        assert.equal(sent.length, cycle);
+        const command = sent.at(-1);
+        assert(command);
+        assert.equal(command.payload.grant, 'grant-' + cycle);
+        connection.consume(JSON.stringify({ type: 'connection.auth.renewed', id: command.id,
+            payload: { ...initial, revision: cycle, expiresAt: initial.expiresAt + 900000 * cycle, challenge: 'next-' + cycle } }));
+    }
+    assert.equal(refreshes, 2);
+    assert.equal(calls.filter(call => call.path.endsWith('/auth/websocket/renewal')).length, 2);
+    assert.deepEqual(closes, []);
+});
+
+test('logout fences an unfinished refresh and never sends a late renewal', async (t) => {
+    const previousFetch = globalThis.fetch, previousChannel = globalThis.BroadcastChannel;
+    globalThis.BroadcastChannel = NoopBroadcastChannel;
+    const transport = new BrowserTransport({ endpoint: 'https://api.gaia.test/api/v1',
+        auth: { session: { mode: 'cookies', clientId: 'gaia-web' } } });
+    const sent: unknown[] = [], closes: Parameters<WebSocket['close']>[] = [];
+    const connection = transport.createSocketAuthorization({ readyState: 1, send: value => sent.push(value), close: (...args: Parameters<WebSocket['close']>) => closes.push(args) });
+    assert(connection, 'Cookie session socket authorization required');
+    t.after(() => {
+        connection.dispose();
+        transport.clearAuth();
+        globalThis.fetch = previousFetch;
+        globalThis.BroadcastChannel = previousChannel;
+    });
+    let finish: (value: Response) => void = () => assert.fail('Deferred fetch not initialized');
+    globalThis.fetch = async (url) => {
+        if (requestUrl(url).pathname.endsWith('/resource'))
+            return new Response(null, { status: 401 });
+        if (requestUrl(url).pathname.endsWith('/auth/session'))
+            return new Promise<Response>(resolve => {
+                finish = resolve;
+            });
+        assert.fail('A cleared session must not refresh or exchange a grant');
+    };
+    connection.consume(JSON.stringify({ type: 'connection.auth.challenge', payload: { connectionId: 'connection', revision: 0, expiresAt: Date.now() + 120000, challenge: 'initial' } }));
+    const response = transport.request('/resource', { method: 'GET' });
+    await settle();
+    transport.clearAuth();
+    finish(Response.json({ csrfToken: 'obsolete', expiresIn: 30 }));
+    await response;
+    await settle();
+    assert.deepEqual(sent, []);
+    assert.deepEqual(closes, [[4001, 'Session ended']]);
+});
+
+test('checking a still-fresh cookie does not announce renewed socket authority', async (t) => {
+    const previousFetch = globalThis.fetch, previousChannel = globalThis.BroadcastChannel;
+    globalThis.BroadcastChannel = NoopBroadcastChannel;
+    const transport = new BrowserTransport({ endpoint: 'https://api.gaia.test/api/v1',
+        auth: { session: { mode: 'cookies', clientId: 'gaia-web' } } });
+    const sent: unknown[] = [], calls: string[] = [];
+    const connection = transport.createSocketAuthorization({ readyState: 1, send: value => sent.push(value), close: () => {
+        } });
+    assert(connection, 'Cookie session socket authorization required');
+    t.after(() => {
+        connection.dispose();
+        transport.clearAuth();
+        globalThis.fetch = previousFetch;
+        globalThis.BroadcastChannel = previousChannel;
+    });
+    globalThis.fetch = async (url) => {
+        const path = requestUrl(url).pathname;
+        calls.push(path);
+        if (path.endsWith('/auth/session'))
+            return Response.json({ csrfToken: 'unchanged', expiresIn: 800 });
+        return new Response(null, { status: 401 });
+    };
+    connection.consume(JSON.stringify({ type: 'connection.auth.challenge', payload: { connectionId: 'connection', revision: 0, expiresAt: Date.now() + 800000, challenge: 'initial' } }));
+    await transport.request('/resource', { method: 'GET' });
+    await settle();
+    assert.equal(calls.some(path => path.endsWith('/auth/websocket/renewal')), false);
+    assert.deepEqual(sent, []);
+});
+
+interface RenewalCommand {
+    id: string;
+    payload: {
+        grant: string;
+    };
+}
+
+function decodeCommand(raw: string): RenewalCommand {
+    const value: unknown = JSON.parse(raw);
+    assert(value !== null && typeof value === 'object' && 'id' in value && typeof value.id === 'string' && 'payload' in value);
+    const payload = value.payload;
+    assert(payload !== null && typeof payload === 'object' && 'grant' in payload && typeof payload.grant === 'string');
+    return { id: value.id, payload: { grant: payload.grant } };
+}

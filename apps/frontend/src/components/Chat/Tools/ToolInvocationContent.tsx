@@ -1,0 +1,132 @@
+import { useRef, useState } from 'react';
+import Collapse from '@mui/material/Collapse';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import BuildCircleOutlinedIcon from '@mui/icons-material/BuildCircleOutlined';
+import type { ToolInvocationContentItem } from '../../../types';
+import ToolApprovalContent from './ToolApprovalContent';
+import ToolInvocationDetails from './ToolInvocationDetails';
+import ToolResultMedia, { type ImageResultKind } from './ToolResultMedia';
+import { hasRenderableToolContent } from '../../../utils/toolPresentation';
+
+type ToolInvocationContentProps = {
+  item: ToolInvocationContentItem;
+  fallbackId: string;
+  parentRunId?: string;
+  showDetails?: boolean;
+  onApprovalDecision?: (approvalRequestId: string, decision: 'approve' | 'reject') => void | Promise<void>;
+};
+
+function getStatusLabel(status?: string) {
+  switch (status) {
+    case 'requires_approval':
+      return 'Needs approval';
+    case 'completed':
+      return 'Completed';
+    case 'cancelled':
+      return 'Cancelled';
+    case 'failed':
+      return 'Failed';
+    case 'rejected':
+      return 'Rejected';
+    case 'approved':
+      return 'Approved';
+    case 'denied':
+      return 'Denied';
+    case 'executing':
+      return 'Running';
+    case 'started':
+    default:
+      return 'Running';
+  }
+}
+
+function hasDetails(item: ToolInvocationContentItem) {
+  return Boolean(item.displayArguments || item.displayResult);
+}
+
+function getImageResultKind(item: ToolInvocationContentItem): ImageResultKind | undefined {
+  if (item.status !== 'completed') return undefined;
+  if (item.functionName === 'generate_image') return 'generated';
+  if (item.functionName === 'edit_image') return 'edited';
+  return undefined;
+}
+
+const ToolInvocationContent: React.FC<ToolInvocationContentProps> = ({ item, fallbackId, showDetails = true, onApprovalDecision }) => {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [decisionInFlight, setDecisionInFlight] = useState<{ approvalRequestId: string; decision: 'approve' | 'reject' } | null>(null);
+  const submittedApprovals = useRef(new Set<string>());
+  const [failedDecisionId, setFailedDecisionId] = useState<string>();
+  const toolInvocationId = item.toolInvocationId ?? fallbackId;
+  const showDetailsToggle = hasDetails(item);
+  const pendingApproval = item.pendingApproval;
+  const hasApprovalControls = Boolean(pendingApproval && item.status === 'requires_approval' && onApprovalDecision);
+  const imageResult = getImageResultKind(item);
+  const videoResult = item.status === 'completed' && item.functionName === 'generate_video';
+
+  const handleApprovalDecision = async (decision: 'approve' | 'reject') => {
+    if (!pendingApproval || !onApprovalDecision || submittedApprovals.current.has(pendingApproval.approvalRequestId)) {
+      return;
+    }
+
+    const { approvalRequestId } = pendingApproval;
+    submittedApprovals.current.add(approvalRequestId);
+    setFailedDecisionId(undefined);
+    setDecisionInFlight({ approvalRequestId, decision });
+    try {
+      await onApprovalDecision(pendingApproval.approvalRequestId, decision);
+    } catch {
+      submittedApprovals.current.delete(approvalRequestId);
+      setFailedDecisionId(approvalRequestId);
+      setDecisionInFlight(current => current?.approvalRequestId === approvalRequestId ? null : current);
+    }
+  };
+
+  if (!hasRenderableToolContent(item, showDetails)) return null;
+
+  return (
+    <div className="tool-invocation-block">
+      {showDetails && <div className={`tool-invocation tool-invocation-${item.status ?? 'started'}`}>
+        <BuildCircleOutlinedIcon fontSize="small" />
+        <span className="tool-invocation-name">{item.functionName ?? item.toolId ?? 'Tool'}</span>
+        <span className="tool-invocation-status">{getStatusLabel(item.status)}</span>
+        {showDetailsToggle && (
+          <button
+            type="button"
+            className="tool-invocation-toggle"
+            onClick={() => setIsExpanded((current) => !current)}
+            aria-label={isExpanded ? 'Hide tool details' : 'Show tool details'}
+            aria-expanded={isExpanded}
+            aria-controls={`${toolInvocationId}-details`}
+          >
+            {isExpanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+          </button>
+        )}
+      </div>}
+      {showDetails && showDetailsToggle && (
+        <Collapse in={isExpanded}>
+          <div id={`${toolInvocationId}-details`}>
+            <ToolInvocationDetails item={item} hideMedia={imageResult !== undefined || videoResult} />
+          </div>
+        </Collapse>
+      )}
+      {(imageResult || videoResult) && (
+        <ToolResultMedia value={item.displayResult} imageResult={imageResult} videoResult={videoResult} />
+      )}
+      {pendingApproval && (
+        <div className="approval-message realtime-approval-message">
+          <ToolApprovalContent
+            pendingApproval={pendingApproval}
+            decisionInFlight={decisionInFlight?.approvalRequestId === pendingApproval.approvalRequestId ? decisionInFlight.decision : null}
+            onApprovalDecision={hasApprovalControls ? handleApprovalDecision : undefined}
+          />
+          {hasApprovalControls && failedDecisionId === pendingApproval.approvalRequestId && (
+            <p role="alert">Could not submit your decision. Try again.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default ToolInvocationContent;

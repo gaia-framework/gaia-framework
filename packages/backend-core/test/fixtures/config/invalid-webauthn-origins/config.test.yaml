@@ -1,0 +1,23 @@
+service:
+  name: backend
+
+nodeEnv: test
+
+database:
+  type: sqlite
+  sqlite:
+    filename: ":memory:"
+
+cache:
+  redis:
+    enabled: false
+
+auth:
+  webauthn:
+    enabled: true
+    rpId: example.test
+    origins: []
+  clients:
+    web:
+      enabled: true
+      allowedOrigins: []

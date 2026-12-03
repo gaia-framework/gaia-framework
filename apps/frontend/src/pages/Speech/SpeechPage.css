@@ -1,0 +1,93 @@
+.speech-page {
+  --tr-bg: #181818;
+  --tr-panel: #232323;
+  --tr-field: #2d2d2d;
+}
+.speech-page.light {
+  --tr-bg: #f9f9f9;
+  --tr-panel: #fff;
+  --tr-field: #fafafa;
+}
+.speech-navigation {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 0 0 26px;
+}
+.speech-navigation a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  color: var(--tr-muted);
+  border: 1px solid var(--tr-border);
+  border-radius: 12px;
+  text-decoration: none;
+  background: transparent;
+}
+.speech-navigation a:hover {
+  background: var(--tr-panel);
+  color: var(--tr-text);
+}
+.speech-navigation a.active {
+  border-color: var(--tr-accent);
+  background: var(--tr-accent-soft);
+  color: var(--tr-text);
+}
+.speech-navigation svg {
+  font-size: 22px;
+  flex-shrink: 0;
+}
+.speech-navigation a.active svg {
+  color: var(--tr-accent);
+}
+.speech-navigation strong,
+.speech-navigation small {
+  display: block;
+}
+.speech-navigation strong {
+  font-size: 0.92rem;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.speech-navigation small {
+  color: var(--tr-muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+.transcription-mode-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+.transcription-mode-heading p {
+  margin: 0;
+}
+.transcription-controls .transcription-helper {
+  display: block;
+  margin: 8px 0 0;
+}
+@container transcription-layout (max-width: 760px) {
+  .speech-navigation {
+    gap: 8px;
+  }
+  .speech-navigation a {
+    padding: 12px;
+    gap: 8px;
+    align-items: flex-start;
+  }
+  .speech-navigation small {
+    font-size: 0.72rem;
+  }
+}
+@container transcription-layout (max-width: 380px) {
+  .speech-navigation svg {
+    display: none;
+  }
+  .speech-navigation strong {
+    font-size: 0.83rem;
+  }
+}

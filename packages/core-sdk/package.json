@@ -1,0 +1,61 @@
+{
+  "name": "@gaia-framework/core-sdk",
+  "description": "Shared API clients, transport contracts and types for GAIA",
+  "author": "GAIA Framework",
+  "keywords": [
+    "gaia",
+    "gaia-framework",
+    "ai",
+    "sdk",
+    "llm"
+  ],
+  "version": "2.10.0",
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.spec.*",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gaia-framework/gaia-framework.git",
+    "directory": "packages/core-sdk"
+  },
+  "scripts": {
+    "clean": "shx rm -rf dist build/types",
+    "build": "yarn clean && tsc -p tsconfig.types.json && rollup -c rollup.config.mjs --forceExit",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@rollup/plugin-typescript": "^12.3.0",
+    "rollup": "^4.64.5",
+    "rollup-plugin-dts": "6.5.1",
+    "shx": "0.4.0",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  },
+  "homepage": "https://github.com/gaia-framework/gaia-framework/tree/develop/packages/core-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/gaia-framework/gaia-framework/issues"
+  }
+}

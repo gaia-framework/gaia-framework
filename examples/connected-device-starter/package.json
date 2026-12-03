@@ -1,0 +1,34 @@
+{
+  "name": "@gaia-framework/connected-device-starter",
+  "license": "MIT",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal GAIA connected-device starter for a USB serial Arduino runtime",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start:serial-arduino": "node dist/index.js start --runtime serial-arduino",
+    "device:enroll": "node dist/index.js enroll --runtime serial-arduino",
+    "device:start": "node dist/index.js start --runtime serial-arduino",
+    "device:rotate": "node dist/index.js rotate --runtime serial-arduino",
+    "device:credentials": "node dist/index.js credentials import --runtime serial-arduino",
+    "device:firmware:targets": "gaia-device-runtime list-targets",
+    "device:firmware:init": "gaia-device-runtime init embedded",
+    "device:provision:embedded-wifi": "gaia-device-runtime provision embedded-wifi"
+  },
+  "dependencies": {
+    "@gaia-framework/action-executor-core": "workspace:*",
+    "@gaia-framework/device-runtime-cli": "workspace:*",
+    "@gaia-framework/device-runtime-core": "workspace:*",
+    "@gaia-framework/local-agent": "workspace:*",
+    "serialport": "^13.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

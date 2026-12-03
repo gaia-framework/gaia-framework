@@ -1,0 +1,79 @@
+.login-totp-modal.dark {
+  --login-totp-surface: #1f1f1f;
+  --login-totp-surface-strong: #282828;
+  --login-totp-border: rgba(255, 255, 255, 0.12);
+  --login-totp-text: rgba(248, 250, 252, 0.96);
+  --login-totp-muted: rgba(203, 213, 225, 0.76);
+  --login-totp-input-bg: #181818;
+  --login-totp-input-border: rgba(255, 255, 255, 0.14);
+  --login-totp-input-focus: rgba(96, 165, 250, 0.55);
+}
+
+.login-totp-modal.light {
+  --login-totp-surface: #ffffff;
+  --login-totp-surface-strong: #f8fafc;
+  --login-totp-border: rgba(15, 23, 42, 0.12);
+  --login-totp-text: #0f172a;
+  --login-totp-muted: rgba(71, 85, 105, 0.9);
+  --login-totp-input-bg: #ffffff;
+  --login-totp-input-border: rgba(148, 163, 184, 0.45);
+  --login-totp-input-focus: rgba(37, 99, 235, 0.4);
+}
+
+.login-totp-modal .modal-content {
+  background: linear-gradient(180deg, var(--login-totp-surface-strong), var(--login-totp-surface));
+  border: 1px solid var(--login-totp-border);
+  border-radius: 18px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.38);
+  color: var(--login-totp-text);
+}
+
+.login-totp-modal .modal-header,
+.login-totp-modal .modal-footer {
+  background: transparent;
+  border-color: var(--login-totp-border);
+}
+
+.login-totp-modal .modal-title,
+.login-totp-modal .form-label,
+.login-totp-modal p,
+.login-totp-modal span,
+.login-totp-modal .alert,
+.login-totp-modal .text-muted {
+  color: var(--login-totp-text);
+}
+
+.login-totp-modal .form-control {
+  background-color: var(--login-totp-input-bg);
+  border-color: var(--login-totp-input-border);
+  color: var(--login-totp-text);
+}
+
+.login-totp-modal .form-control::placeholder {
+  color: var(--login-totp-muted);
+}
+
+.login-totp-modal .form-control:focus {
+  background-color: var(--login-totp-input-bg);
+  border-color: var(--login-totp-input-focus);
+  box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--login-totp-input-focus) 60%, transparent);
+  color: var(--login-totp-text);
+}
+
+.login-totp-modal .alert-secondary {
+  background-color: color-mix(in srgb, var(--login-totp-surface-strong) 82%, transparent);
+  border-color: var(--login-totp-border);
+}
+
+.login-totp-modal .alert-danger {
+  background-color: color-mix(in srgb, #7f1d1d 62%, transparent);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.login-totp-modal .btn-close {
+  filter: var(--login-totp-close-filter, invert(1));
+}
+
+.login-totp-modal.light .btn-close {
+  --login-totp-close-filter: invert(0);
+}

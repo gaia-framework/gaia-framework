@@ -1,0 +1,396 @@
+.custom-modal .modal-content {
+  background-color: #282828;
+  color: #fff;
+  border: 1px solid #333;
+  border-radius: 16px;
+}
+
+.custom-modal.dark .modal-header,
+.custom-modal.dark .modal-footer {
+  border-color: #444;
+}
+
+.custom-modal.light .modal-header,
+.custom-modal.light .modal-footer {
+  border-color: #ddd;
+}
+
+.custom-backdrop {
+  background-color: rgba(0, 0, 0, 0.8);
+}
+
+.modal-header-custom .btn-close {
+  filter: invert(100%);
+}
+
+.voice-call-modal {
+  --voice-call-surface: #ffffff;
+  --voice-call-canvas: #f7f7f8;
+  --voice-call-field: #ffffff;
+  --voice-call-border: rgba(15, 23, 42, 0.12);
+  --voice-call-text: #171717;
+  --voice-call-muted: #62666d;
+  --voice-call-accent: #0b6fae;
+  --voice-call-accent-soft: rgba(11, 111, 174, 0.1);
+  --voice-call-success: #15803d;
+  --voice-call-success-text: #ffffff;
+  max-height: calc(100vh - 32px);
+  color-scheme: light;
+}
+
+.voice-call-modal.dark {
+  --voice-call-surface: #282828;
+  --voice-call-canvas: #202020;
+  --voice-call-field: #202020;
+  --voice-call-border: rgba(255, 255, 255, 0.12);
+  --voice-call-text: #f4f4f4;
+  --voice-call-muted: #b7b7b7;
+  --voice-call-accent: #71c7ff;
+  --voice-call-accent-soft: rgba(113, 199, 255, 0.12);
+  --voice-call-success: #16a34a;
+  --voice-call-success-text: #f8fffb;
+  color-scheme: dark;
+}
+
+.voice-call-modal .modal-content {
+  max-height: calc(100vh - 32px);
+  overflow: hidden;
+  border: 1px solid var(--voice-call-border);
+  border-radius: 1rem;
+  background: var(--voice-call-surface);
+  color: var(--voice-call-text);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.34);
+}
+
+.voice-call-modal .modal-header,
+.voice-call-modal .modal-footer {
+  flex: 0 0 auto;
+  border-color: var(--voice-call-border);
+  background: var(--voice-call-surface);
+  color: var(--voice-call-text);
+}
+
+.voice-call-modal .modal-header {
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+}
+
+.voice-call-header-copy {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 0.7rem;
+}
+
+.voice-call-modal .modal-title {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+}
+
+.voice-call-status-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.55rem;
+  padding: 0 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.voice-call-status-pill.disconnected {
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--voice-call-muted);
+}
+
+.voice-call-status-pill.configuring {
+  background: rgba(245, 158, 11, 0.2);
+  color: inherit;
+}
+
+.voice-call-status-pill.ready {
+  background: rgba(34, 197, 94, 0.2);
+  color: inherit;
+}
+
+.voice-call-modal.dark .btn-close {
+  filter: invert(100%);
+  opacity: 0.85;
+}
+
+.voice-call-modal.light .btn-close {
+  filter: invert(0%);
+}
+
+.voice-call-modal.dark .btn-close:hover {
+  opacity: 1;
+}
+
+.voice-call-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.15rem 1.25rem;
+  background: var(--voice-call-surface);
+  color: var(--voice-call-text);
+}
+
+.voice-call-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid var(--voice-call-border);
+  border-radius: 0.85rem;
+  background: var(--voice-call-canvas);
+}
+
+.voice-call-live h3,
+.voice-call-panel h4 {
+  margin: 0;
+  color: var(--voice-call-text);
+  font-size: 0.92rem;
+  font-weight: 750;
+}
+
+.voice-call-setup {
+  display: grid;
+  gap: 1rem;
+}
+
+.voice-call-optional {
+  margin-left: 0.3rem;
+  color: var(--voice-call-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.voice-call-current-settings {
+  border-bottom: 1px solid var(--voice-call-border);
+  padding-bottom: .65rem;
+}
+
+.voice-call-current-settings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.voice-call-current-settings summary span {
+  margin-inline-start: .5rem;
+  color: var(--voice-call-muted);
+  font-size: .85rem;
+  font-weight: 400;
+}
+
+.voice-call-current-settings dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .35rem .8rem;
+  margin: .75rem 0 0;
+  font-size: .875rem;
+}
+
+.voice-call-current-settings dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.voice-call-modal .voice-call-live {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.voice-call-live .messages-box {
+  height: clamp(10rem, 38dvh, 27rem);
+  min-height: 0;
+  max-height: none;
+  padding: .5rem .75rem;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.voice-call-live .messages-box:empty::before {
+  content: "Waiting for speech…";
+}
+
+.voice-call-live output {
+  border-inline-start: .2rem solid var(--voice-call-accent);
+  padding: .45rem .75rem;
+  background: var(--voice-call-accent-soft);
+  font-weight: 600;
+}
+
+.voice-call-modal .voice-call-media-controls .btn-outline-secondary {
+  --bs-btn-color: var(--voice-call-text);
+  --bs-btn-border-color: var(--voice-call-muted);
+}
+
+.voice-call-alert {
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.7rem;
+  background: rgba(239, 68, 68, 0.12);
+  color: inherit;
+}
+
+.voice-call-status-note {
+  color: var(--voice-call-muted);
+  font-size: 0.85rem;
+}
+
+.voice-call-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.voice-call-modal .form-label {
+  margin-bottom: 0.4rem;
+  color: var(--voice-call-text);
+  font-weight: 700;
+}
+
+.voice-call-modal :is(.form-control, .form-select) {
+  min-height: 2.45rem;
+  border-color: var(--voice-call-border);
+  border-radius: 0.65rem;
+  background: var(--voice-call-field);
+  color: var(--voice-call-text);
+  box-shadow: none;
+}
+
+.voice-call-modal textarea.form-control {
+  min-height: 4.5rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.voice-call-modal :is(.form-control, .form-select)::placeholder {
+  color: var(--voice-call-muted);
+  opacity: 0.85;
+}
+
+.voice-call-modal :is(.form-control, .form-select):focus {
+  border-color: var(--voice-call-accent);
+  background: var(--voice-call-field);
+  color: var(--voice-call-text);
+  box-shadow: 0 0 0 0.2rem var(--voice-call-accent-soft);
+}
+
+.voice-call-modal :is(.form-control, .form-select):disabled {
+  background: color-mix(in srgb, var(--voice-call-field) 82%, var(--voice-call-border));
+  color: var(--voice-call-muted);
+  opacity: 1;
+}
+
+.voice-call-text-row {
+  display: flex;
+  gap: 0.65rem;
+  align-items: stretch;
+}
+
+.voice-call-text-row .form-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.voice-call-text-row .btn {
+  min-width: 5.5rem;
+  border: none;
+  background: var(--voice-call-accent);
+  color: #061018;
+  font-weight: 700;
+}
+
+.voice-call-modal.light .voice-call-text-row .btn {
+  color: #ffffff;
+}
+
+.voice-call-text-row .btn:disabled {
+  background: color-mix(in srgb, var(--voice-call-accent) 35%, var(--voice-call-border));
+  color: var(--voice-call-muted);
+}
+
+.voice-call-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.voice-call-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.messages-box {
+  min-height: 8.5rem;
+  max-height: 13rem;
+  overflow-y: auto;
+  margin-bottom: 0;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--voice-call-border);
+  border-radius: 0.75rem;
+  background: var(--voice-call-field);
+  color: var(--voice-call-text);
+}
+
+.messages-box:empty::before {
+  color: var(--voice-call-muted);
+  content: "None yet";
+  font-size: 0.85rem;
+}
+
+.message-line {
+  margin-bottom: 0.4rem;
+}
+
+.voice-call-modal .modal-footer {
+  justify-content: flex-end;
+  gap: 0.55rem;
+  padding: 0.95rem 1.25rem;
+}
+
+.voice-call-modal .modal-footer .btn {
+  min-height: 2.4rem;
+  min-width: 5.75rem;
+  border-radius: 0.65rem;
+  font-weight: 700;
+}
+
+.voice-call-modal .modal-footer .btn-success {
+  border-color: transparent;
+  background: var(--voice-call-success);
+  color: var(--voice-call-success-text);
+}
+
+.voice-call-modal .modal-footer .btn-secondary {
+  border-color: var(--voice-call-border);
+  background: var(--voice-call-canvas);
+  color: var(--voice-call-text);
+}
+
+.voice-call-modal :is(.btn, .btn-close, .form-control, .form-select):focus-visible {
+  outline: 2px solid var(--voice-call-accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+@media (max-width: 575px) {
+  .voice-call-panels,
+  .voice-call-picker {
+    grid-template-columns: 1fr;
+  }
+
+  .voice-call-text-row {
+    flex-direction: column;
+  }
+}

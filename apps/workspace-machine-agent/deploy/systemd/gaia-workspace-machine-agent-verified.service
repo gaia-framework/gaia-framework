@@ -1,0 +1,42 @@
+[Unit]
+Description=GAIA optional verified-release workspace machine agent
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+Conflicts=gaia-workspace-machine-agent.service
+RequiresMountsFor=/srv/gaia-data
+ConditionPathExists=/etc/gaia/workspace-machine-agent/release.json
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+WorkingDirectory=/opt/gaia/workspace-machine-agent/launcher
+ExecStart=/opt/gaia/node/bin/node /opt/gaia/workspace-machine-agent/launcher/apps/workspace-machine-agent/dist/release/run-selected-release.js
+ExecReload=/bin/kill -USR1 $MAINPID
+Environment=PATH=/usr/bin:/bin
+UnsetEnvironment=DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_CONTEXT DOCKER_PATH_PREFIX DOCKER_CLIENT_TIMEOUT
+RuntimeDirectory=gaia-workspace-machine-agent
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=78
+TimeoutStopSec=120
+KillMode=control-group
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/srv/gaia-data /run/gaia-workspace-machine-agent /etc/gaia/workspace-machine-agent
+
+[Install]
+WantedBy=multi-user.target

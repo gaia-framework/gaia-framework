@@ -1,0 +1,892 @@
+---
+sidebar_position: 2
+---
+
+# Custom Device Runtimes
+
+GAIA can be extended with custom connected-device runtimes without changing the built-in `local_agent_*` tools.
+
+For an installed backend-core consumer, start with
+[Connected devices in your application](./connected-devices-in-your-app.mdx) to connect the backend,
+host installation and firmware workflows.
+
+Before writing a custom implementation, check the official [`gaia-device-runtimes`](https://github.com/gaia-framework/gaia-device-runtimes) packages for Raspberry Pi and Arduino serial support. Those packages consume the same contracts documented here; applications still choose and register their own runtime catalog.
+
+The pattern is:
+
+```text
+Backend app:
+- defines explicit AI tools
+- calls services.connectedDeviceActions.invoke(...)
+
+Device runtime process:
+- connects as a local-agent device runtime
+- registers matching ActionExecutorCore handlers
+- executes hardware or runtime-specific work
+- reports sensor/perception events when useful
+```
+
+The model sees enabled backend tools: built-in connected-device tools, app-defined tools, or both.
+The built-in `connected_device_invoke_action` dispatcher is restricted to authorized targets and
+advertised actions. App-defined semantic tools can provide domain-specific names and payloads. The
+runtime executes registered handlers and may report device events back to the backend. See
+[Semantic Tools Vs Generic Device Invocation](#semantic-tools-vs-generic-device-invocation).
+
+## When To Use This
+
+Use a custom device runtime when a backend app needs domain-specific controls or observations beyond the built-in local machine tools:
+
+| Domain | Example backend tools/events | Example runtime implementation |
+|:--|:--|:--|
+| Lights | `lights_turn_on`, `lights_set_brightness` | Hue, Home Assistant, GPIO, or a virtual test handler |
+| Robotics | `robot_arm_move`, `robot_arm_stop` | Robot SDK, serial device, microcontroller bridge |
+| Lab hardware | `scope_capture`, `power_supply_set_voltage` | Vendor SDK, USB/serial, LAN instrument API |
+| Sensors | `sensor_read_temperature`, `sensor.temperature.reading` event | GPIO/I2C/USB sensor or virtual test reading |
+| Home devices | `garage_open`, `thermostat_set_target`, `motion.detected` event | Home Assistant, Matter bridge, local HTTP API |
+
+The built-in local agent remains the transport/runtime host. The consuming backend app owns the tool names, schemas, policy, and domain meaning.
+
+Use PEAS vocabulary:
+
+```text
+Sensor capability = observes or reports state.
+Actuator capability = controls or changes state.
+Connected Device = durable backend/user-facing device.
+Device Runtime = program running on the device.
+Device Action = backend -> device command.
+Device Event = device -> backend observation.
+Capability = grouped ability, such as Files, GUI, Lights, Temperature, or Servo.
+```
+
+One runtime can host both sensors and actuators. A Raspberry Pi runtime can expose actuator capabilities such as lights and servo control while also exposing sensor capabilities such as temperature readings or screenshot/display-info observations.
+
+Continuous video is a separate optional source capability. A custom runtime advertises
+`realtime_media_v1` descriptors and implements bounded start, lease-renewal, state, and stop messages
+over its existing WebSocket or MQTT connection; encoded media publishes through WHIP/WebRTC rather
+than through command results or device events. See [Realtime media](./realtime-media.mdx#apis-and-custom-sources)
+for the credential, replay, lease, and process-cleanup contract.
+
+## Architecture
+
+```mermaid
+sequenceDiagram
+  participant AI as "AI / LLM"
+  participant Tool as "Custom backend tool"
+  participant Service as "connectedDeviceActions.invoke"
+  participant WS as "/local-agent WebSocket"
+  participant Runtime as "ActionExecutorCore"
+  participant Hardware as "Hardware / runtime"
+
+  AI->>Tool: "lights_turn_on({ zone })"
+  Tool->>Service: "invoke(userId, action, payload)"
+  Service->>WS: "send { id, action, payload }"
+  WS->>Runtime: "dispatch lights_turn_on"
+  Runtime->>Hardware: "execute domain work"
+  Hardware-->>Runtime: "result"
+  Runtime-->>WS: "response { id, success, payload/error }"
+  WS-->>Service: "settle ToolInvocationCoordinator"
+  Service-->>Tool: "return result or throw"
+  Tool-->>AI: "tool output"
+  Hardware-->>Runtime: "temperature sample"
+  Runtime-->>WS: "device_event sensor.temperature.reading"
+```
+
+`connectedDeviceActions.invoke(...)` is the send-and-wait boundary. It resolves the connected local-agent session or device, checks user ownership and permissions, sends the action envelope, waits for the matching response through `ToolInvocationCoordinator.waitFor(...)`, records audit status, and only then returns to the backend tool handler.
+
+## Backend Tool Side
+
+A consuming backend app defines normal GAIA tools. The tool handler calls `services.connectedDeviceActions.invoke(...)` instead of reaching into local-agent internals.
+
+```ts
+import {
+  BaseTool,
+  ToolFunctionSpec,
+  defineFunctionToolSchemas,
+  services,
+  type ToolExecutionContext,
+} from "@gaia-framework/backend-core";
+
+const schemas = defineFunctionToolSchemas({
+  lights_turn_on: {
+    name: "lights_turn_on",
+    description: "Turn on a connected lights zone.",
+    parameters: {
+      type: "object",
+      properties: {
+        zone: { type: "string" },
+        deviceId: { type: "string", format: "uuid", description: "The connected device to target." },
+      },
+      required: ["zone", "deviceId"],
+    },
+  },
+});
+
+export class LightsTool extends BaseTool {
+  id = "lights";
+  description = "Control connected lights devices.";
+
+  getFunctions(): ToolFunctionSpec[] {
+    return [
+      {
+        schema: schemas.lights_turn_on,
+        approval: {
+          mode: "always",
+          approvalCategory: "connected_device_light_control",
+          summary: "Turn on this connected-device light",
+        },
+        handler: (
+          args: { zone: string; deviceId: string },
+          userId: string,
+          _conversationId?: string,
+          context?: ToolExecutionContext,
+        ) =>
+          services.connectedDeviceActions.invoke(userId, {
+            action: "lights_turn_on",
+            payload: { zone: args.zone },
+            deviceId: args.deviceId,
+            requiredPermission: "write",
+            timeoutMs: 10_000,
+            signal: context?.abortSignal,
+          }),
+      },
+    ];
+  }
+
+  isEnabled(): boolean {
+    return true;
+  }
+}
+```
+
+Register the tool with the backend builder:
+
+```ts
+import { createGaiaBackend } from "@gaia-framework/backend-core";
+import { LightsTool } from "./tools/LightsTool.js";
+
+const backend = createGaiaBackend()
+  .addTools([new LightsTool()]);
+
+await backend.start();
+```
+
+Enable the `lights` tool capability in the backend configuration as well:
+
+```yaml
+tools:
+  capabilities:
+    lights:
+      enabled: true
+```
+
+Registration and configuration together make `lights_turn_on` AI-callable. The handler resolves
+`services.connectedDeviceActions` only when invoked, after backend startup. Keep the deployment's
+[tool approval configuration](../core-concepts/tools.md#tool-approvals) enabled for the declared
+approval policy. Registering a runtime action does not create a new semantic tool; enabled built-in
+connected-device tools can discover and invoke supported advertised actions.
+
+## Device Runtime Side
+
+The device runtime process registers action handlers with `ActionExecutorCore` and starts the local-agent service. For headless devices, use a device credential instead of a human user's bearer token.
+
+The intended flow is:
+
+```text
+1. Authenticated user creates a connected-device enrollment from the GAIA Connected Devices fleet page or the compact Settings shortcut.
+2. GAIA shows a short code.
+3. Device runs gaia-device enroll with that code.
+4. Backend returns a device key once.
+5. Device stores the key locally with restricted file permissions.
+6. Device runs gaia-device start.
+```
+
+By default, `gaia-device` stores runtime credentials at
+`~/.gaia/device-runtimes/<runtime>/<instance>.json`. Set `GAIA_DEVICE_RUNTIME_CONFIG_DIR` to use a
+different directory. The credential directory is created with `0700` permissions and the credential
+file is written with `0600` permissions on platforms that support POSIX modes. Do not commit this
+file or bake it into an image.
+
+In the external app example:
+
+```bash
+yarn device:enroll --runtime pi --code ABCD-2345 --backend https://gaia.example.com/api/v1
+yarn device:start --runtime pi
+yarn device:rotate --runtime pi
+GAIA_DEVICE_KEY=<paste-key-from-GAIA> yarn device:credentials import --runtime pi --backend https://gaia.example.com/api/v1 --device-id <device-id>
+```
+
+Enrollment codes are short-lived. The unauthenticated redeem endpoint is rate-limited and each code has a small attempt budget. If a code is expired, locked, wrong, or already consumed, the device receives a generic invalid/expired error; create a new code from the UI and enroll again.
+
+`gaia-device` is a device/runtime command surface. It is intentionally separate from the human `gaia` CLI:
+
+| Command | Purpose |
+|:--|:--|
+| `gaia login` / `gaia agent start` | Human workstation/desktop local agent. Uses user auth. |
+| `gaia-device enroll` / `gaia-device start` | Headless/custom device runtime. Uses a device key after enrollment. |
+| `gaia-device rotate` | Device-side key rotation using the currently stored device key. Stores the new key locally without printing it. |
+| `gaia-device credentials import` | Stores a replacement key that was rotated from React/WinUI Settings. Use an environment variable or prompt so the key is not saved in shell history. |
+
+If a device needs only the official Pi, Arduino, and Linux runtime registry, install
+`@gaia-framework/device-runtime-host` instead of creating an app-owned launcher. When an app needs a
+custom runtime set, it still does not reimplement the generic `gaia-device` shell.
+`@gaia-framework/local-agent/device-runtime-cli` exports `createDeviceRuntimeCli(...)`, credential
+read/write helpers, enrollment redemption, and common argument/env handling. The consuming app
+supplies only its runtime registry:
+
+```ts
+import { createDeviceRuntimeCli } from "@gaia-framework/local-agent/device-runtime-cli";
+import { raspberryPiRuntime } from "@gaia-framework/raspberry-pi-runtime";
+import { garageDoorRuntime } from "./garageDoorRuntime.js";
+
+await createDeviceRuntimeCli({
+  runtimes: {
+    garage: garageDoorRuntime,
+    pi: raspberryPiRuntime,
+  },
+});
+```
+
+Each runtime definition owns its device-specific action registration and hardware startup. The reusable helper owns `enroll`, `start`, `rotate`, `credentials import`, credential storage, unsupported runtime errors, and common flags such as `--runtime`, `--code`, `--backend`, `--backend-ws`, `--device-name`, and `--root-dir`.
+
+See [Device runtimes: Choose a launcher and enrollment composition](./device-runtimes.mdx#choose-a-launcher-and-enrollment-composition)
+for the complete standalone-host, app-owned launcher, and backend-catalog decision model.
+
+## Enrollment Runtime Catalog
+
+Backend apps can optionally publish runtime metadata for enrollment clients:
+
+```ts
+createGaiaBackend()
+  .addDeviceRuntime({
+    name: "pi",
+    displayName: "Raspberry Pi hardware",
+    description: "GPIO, camera, sensors, and servo actions on physical or virtual Pi environments.",
+    defaultDeviceKind: "raspberry_pi",
+    defaultLabel: "Workbench Raspberry Pi",
+    exampleDeviceName: "workbench-pi",
+  });
+```
+
+This catalog is app metadata. It does not create a connected device, it does not register AI tools, and it is not a security boundary. React and desktop Settings use it to render a runtime dropdown and generate the matching `gaia-device --runtime ...` command. If no runtimes are registered, clients fall back to a freeform runtime field.
+
+The backend-core contract is generic:
+
+```text
+GET /api/v1/connected-devices/device-runtimes
+```
+
+The response contains only safe display metadata. Concrete apps decide which runtime keys exist; backend-core ships no built-in runtime names.
+
+The enrolled runtime stores:
+
+```json
+{
+  "backendApiUrl": "https://gaia.example.com/api/v1",
+  "deviceId": "durable-device-id",
+  "keyPrefix": "gdk_abcd1234",
+  "deviceKey": "gdk_abcd1234_random-secret",
+  "runtime": "pi"
+}
+```
+
+The raw `deviceKey` is not a normal user token. It can only create and verify local-agent sessions for its own connected device. The backend stores only a hash of the full key plus the safe `keyPrefix`.
+
+Key management has three flows:
+
+| Flow | Use when |
+|:--|:--|
+| Rotate | The same device is still trusted, but its secret should be refreshed. The device id and history are preserved. |
+| Revoke | The device should no longer be trusted. Active credentials are revoked and future sessions are blocked. |
+| Forget | The device is already revoked and should be removed from user-facing Connected Devices history. Detached security/action audit rows can remain. |
+| Re-enroll | The device was wiped/rebuilt or should become a new durable identity. Create a fresh pairing code and enroll again. |
+
+Rotation from the device side:
+
+```bash
+yarn device:rotate --runtime pi
+```
+
+Rotation from React/WinUI Settings returns a raw key once. Import it on the device:
+
+```bash
+GAIA_DEVICE_KEY=<paste-key-from-GAIA> yarn device:credentials import --runtime pi --backend https://gaia.example.com/api/v1 --device-id <device-id>
+```
+
+The rotate command prints safe metadata such as the new key prefix and config path. It does not print the raw key.
+
+Inside the runtime, device actions still look like ordinary action registration:
+
+```ts
+const core = new ActionExecutorCore();
+
+core.registerAction("lights_turn_on", async (payload, context) => {
+  // Replace this with Hue, GPIO, Arduino, Home Assistant, a robot SDK, etc.
+  context.sendResp({
+    id: context.messageId,
+    action: context.action,
+    success: true,
+    payload: { on: true },
+  });
+});
+```
+
+Actions can also include edge-device capability metadata:
+
+```ts
+core.registerAction("lights_set_brightness", handler, {
+  capability: "lights",
+  capabilityLabel: "Lights",
+  label: "Set brightness",
+  kind: "actuator",
+  parameters: [
+    {
+      name: "brightness",
+      label: "Brightness",
+      type: "integer",
+      min: 0,
+      max: 100,
+      step: 1,
+      unit: "%",
+      defaultValue: 100,
+      required: true,
+    },
+  ],
+});
+```
+
+Parameter descriptors let React, WinUI, and other clients render friendly controls instead of asking normal users to type JSON. Use `type: "number"` or `"integer"` for sliders/number inputs, `"boolean"` for toggles, `"enum"` for selects, and `"string"` for short text. Mark low-level fields such as `zone`, `channel`, or `sensorId` as `advanced: true` when most users should not need them.
+
+For groups of related actions, use `registerCapability(...)`:
+
+```ts
+core.registerCapability({
+  capability: "lights",
+  capabilityLabel: "Lights",
+  actions: [
+    { action: "lights_turn_on", label: "Turn on", kind: "actuator", handler: turnOn },
+    { action: "lights_turn_off", label: "Turn off", kind: "actuator", handler: turnOff },
+    { action: "lights_set_brightness", label: "Set brightness", kind: "actuator", handler: setBrightness },
+  ],
+});
+```
+
+Descriptors are not backend tool schemas and are not security policy. They let connected-device UIs show grouped capabilities such as **Lights**, **Temperature**, and **Servo** without hardcoding every custom action name.
+
+`startLocalAgentService(...)` sends runtime-supported action names in `supportedActions` and matching display metadata in `actionDescriptors`. Custom actions such as `lights_turn_on` come from the app-owned runtime. Built-in local machine actions come from `@gaia-framework/local-agent`. GUI actions are filtered through the local display backend, so a headless Pi can still advertise filesystem, shell, and hardware actions without pretending it can click or screenshot a desktop.
+
+This runtime can be virtual, like an in-memory test device, or real, like a process that talks to GPIO, USB serial, I2C, SPI, Home Assistant, Arduino, ESP32, or vendor SDKs.
+
+## Real Raspberry Pi Hardware
+
+The recommended hardware boundary is:
+
+```text
+GAIA backend tool
+  -> connectedDeviceActions.invoke(...)
+  -> device runtime action handler
+  -> PiHardware interface
+  -> real adapter such as RaspberryPiHardware
+  -> GPIO/I2C/serial/helper process
+```
+
+Keep this boundary app-owned. `backend-core` should not know which GPIO chip, LED pin, sensor bus, servo driver, or SunFounder kit a runtime uses. The framework provides the connected-device protocol, enrollment, credentials, WebSocket transport, action dispatch, events, and UI metadata. The consuming app provides the hardware implementation.
+
+For Raspberry Pi 5 GPIO, prefer the standard Linux `libgpiod` path. Raspberry Pi 5 uses RP1 for user-facing I/O, and Raspberry Pi's GPIO guidance recommends `libgpiod` instead of older direct-register or deprecated sysfs GPIO approaches. A clean runtime should keep GPIO lines open for the lifetime of the device runtime instead of firing one-shot `gpioset` commands and hoping the state remains.
+
+A good first real driver is a long-lived helper:
+
+```text
+Node Pi runtime
+  -> RaspberryPiHardware
+  -> GpiodHelperDriver
+  -> Python libgpiod helper process
+```
+
+The Node runtime sends JSON-lines commands such as:
+
+```json
+{ "id": "1", "command": "set", "line": 17, "value": true }
+```
+
+The helper owns the GPIO line while the runtime is alive. `lights_turn_on` sets the line high and the LED stays on. `lights_turn_off` sets the line low. Runtime shutdown sets the line low and releases it.
+
+End to end, a real LED action flows like this:
+
+```text
+GAIA AI/tool call
+  -> backend tool handler
+  -> connectedDeviceActions.invoke("lights_turn_on", ...)
+  -> local-agent WebSocket message
+  -> Pi device runtime action handler
+  -> RaspberryPiHardware.turnLightOn(...)
+  -> GpiodHelperDriver.setOutput(17, true)
+  -> Python helper JSON line
+  -> libgpiod output line high
+  -> physical LED turns on
+  -> action result returns over the WebSocket
+```
+
+The Python helper is intentionally small. It is not the GAIA runtime and it does not know about users, tools, credentials, or WebSockets. It only owns the GPIO line and accepts safe JSON-lines commands from the Node device runtime. This keeps the hardware layer replaceable: a later I2C sensor, PWM driver, Arduino/ESP32 serial bridge, or vendor SDK adapter can replace the bottom layer without changing backend tools or connected-device dispatch.
+
+For the first LED test on Raspberry Pi 5:
+
+```bash
+sudo apt update
+sudo apt install gpiod python3-libgpiod
+gpiodetect
+gpioinfo
+```
+
+On current Raspberry Pi OS for Pi 5, the user-facing RP1 GPIO chip is usually `gpiochip0 [pinctrl-rp1]`. Older Pi 5 images may expose it as `gpiochip4`, so make the chip configurable.
+
+Example runtime configuration:
+
+```bash
+GAIA_PI_HARDWARE=real
+GAIA_PI_GPIO_CHIP=gpiochip0
+GAIA_PI_LIGHT_PIN=17
+GAIA_PI_MOTION_PIN=18
+```
+
+Wire a simple LED:
+
+```text
+GPIO17 / physical pin 11 -> LED anode
+LED cathode -> resistor
+resistor -> GND, for example physical pin 6
+```
+
+GPIO safety:
+
+- Raspberry Pi GPIO is 3.3V.
+- Use a resistor for LEDs.
+- Do not feed 5V into GPIO.
+- Do not drive motors or servos directly from GPIO. Use a driver, external power, and a common ground.
+
+The same `lights_turn_on`, `lights_turn_off`, and `lights_set_brightness` action names can work against virtual hardware or real GPIO. For a basic digital LED, brightness can initially mean `0 = off` and `>0 = on`; PWM brightness can be added later behind the same `PiHardware` interface.
+
+For a first motion sensor, use a PIR module. SunFounder kits usually call it `PIR Motion Sensor Module`; common module names include `HC-SR501`, while smaller PIR modules may be labeled `AM312`. PIR modules are digital inputs: their output is low when clear and high when motion is detected.
+
+Recommended PIR wiring:
+
+```text
+PIR VCC -> module-required power, preferably 3.3V when supported
+PIR GND -> GND
+PIR OUT / DO / Data -> GPIO18 / physical pin 12
+```
+
+Do not reuse GPIO17 for PIR while the LED test uses GPIO17. PIR modules also have their own behavior: many need about a minute of warm-up, may output a few initial pulses, and can stay high for several seconds depending on their delay and trigger-mode knobs.
+
+Test the PIR directly before involving GAIA:
+
+```bash
+python3 - <<'PY'
+from gpiozero import DigitalInputDevice
+from time import sleep
+
+pir = DigitalInputDevice(18)
+while True:
+    print("motion" if pir.value else "clear")
+    sleep(0.5)
+PY
+```
+
+Once `GAIA_PI_MOTION_PIN` is set, the Pi runtime can answer `sensor_read_motion` and emits `sensor.motion.detected` / `sensor.motion.cleared` events on state changes.
+
+Useful references:
+
+- [Raspberry Pi GPIO usage whitepaper](https://pip.raspberrypi.com/categories/685-whitepapers-app-notes/documents/RP-006553-WP/A-history-of-GPIO-usage-on-Raspberry-Pi-devices-and-current-best-practices.pdf)
+- [libgpiod documentation](https://libgpiod.readthedocs.io/)
+- [SunFounder Raspberry Pi 5 blinking LED lesson](https://docs.sunfounder.com/projects/raphael-kit/en/latest/python_pi5/pi5_1.1.1_blinking_led_python.html)
+- [SunFounder PIR lesson](https://docs.sunfounder.com/projects/raphael-kit/en/latest/python/2.2.7_pir_python.html)
+- [Raspberry Pi PIR wiring tutorial](https://randomnerdtutorials.com/raspberry-pi-detect-motion-pir-python/)
+
+## Device Actions And Device Events
+
+`DeviceAction` is a backend-to-device command such as `lights_turn_on`, `servo_set_angle`, or `local_agent_read_file`. Actions are explicit backend tools routed through `connectedDeviceActions.invoke(...)`.
+
+`DeviceEvent` is a device-to-backend observation such as a temperature sample, motion event, camera metadata summary, button press, or hardware health warning. Events travel over the same `/local-agent` WebSocket as actions:
+
+```json
+{
+  "type": "device_event",
+  "event": "sensor.temperature.reading",
+  "occurredAt": "2026-06-08T12:00:00.000Z",
+  "payload": { "celsius": 24.8, "source": "virtual-temperature" },
+  "severity": "info"
+}
+```
+
+The backend attaches trusted identity fields such as `userId`, `deviceId`, `sessionId`, `connectionId`, and `receivedAt`. The runtime must not send those identity fields itself.
+
+Runtimes can advertise event metadata during hello:
+
+```ts
+await startLocalAgentService({
+  // ...
+  supportedEvents: ["sensor.temperature.reading"],
+  eventDescriptors: [
+    {
+      event: "sensor.temperature.reading",
+      capability: "temperature",
+      capabilityLabel: "Temperature",
+      label: "Temperature reading",
+      delivery: {
+        mode: "latest_state",
+        maximumAgeMs: 2 * 60 * 1000,
+      },
+    },
+  ],
+});
+```
+
+Then emit events from the runtime:
+
+```ts
+service.emitDeviceEvent({
+  event: "sensor.temperature.reading",
+  streamKey: "ambient",
+  payload: { celsius: 22.4, source: "virtual-temperature" },
+});
+```
+
+Omitting `delivery` preserves `best_effort`: the event is sent only while connected. `latest_state` coalesces by event and optional `streamKey`, while `durable_event` writes a bounded local outbox and retries the same `sourceEventId` until the backend accepts or deduplicates it. Both reliable modes require a bounded `maximumAgeMs`; they fail protocol negotiation rather than silently downgrading against an older backend.
+
+Keep payloads small, JSON-only, and safe: do not put secrets, screenshots, shell output, file contents, or large blobs in device events. Backend default payload limit is `16_384` serialized bytes. Delivery applies only to observations. Never model command execution or uncertain action results as replayable device events.
+
+Recent events are visible through the Connected Devices fleet page and the built-in connected-device tools. Backend retention is enabled by default: events older than 30 days are removed and each device is trimmed to 10,000 events. Tune `maintenance.tasks.connectedDevices.eventRetention.*` and `connectedDevices.events.maxPayloadBytes` when a deployment needs different telemetry retention.
+
+Device cards also expose derived health: last heartbeat, last event, latest warning/error event, active connection count, recent reconnect count, pending reliable-event count and bytes, oldest pending age, and overflow state. Payloads and local outbox paths are excluded.
+
+MQTT is not required for this flow. WebSocket remains the default GAIA device runtime transport, while MQTT 5 is an implemented optional transport for brokered fleets. Both carry the same action descriptors, `sourceEventId` values, acknowledgments, expiry, backend deduplication, Device Rules, and artifact protocol rather than creating separate automation behavior.
+
+Rich-runtime WebSocket dispatch uses a local socket adapter in standalone mode. In distributed mode, Redis ownership and request/reply streams route the command to the API instance holding the WebSocket, with generation checks, deadlines, idempotency, and metadata-only durable audit. MQTT dispatch uses the shared MQTT gateway and PostgreSQL command authority. Runtime capabilities and application policy remain transport-neutral. See [MQTT connected devices](./mqtt-connected-devices.mdx) and [Multi-Instance Backend](../deployment/multi-instance.md).
+
+### Embedded HTTP Runtime
+
+Some controllers should not run a Node local-agent process. For boards such as Arduino UNO R4 WiFi or ESP32-class devices, use the `embedded_http` runtime kind:
+
+```text
+GAIA backend
+  -> durable embedded command job
+    -> firmware checks in over HTTPS
+      -> firmware executes an explicit action
+      -> firmware posts the result and events
+```
+
+This is not a generic remote shell. Embedded devices expose only firmware-defined actions and descriptors, for example `led_set_state`, `relay_set_state`, `servo_set_angle`, or `sensor_read_temperature`. Backend ownership checks, credential scopes, supported-action checks, permission checks, payload limits, and action audits still apply.
+
+The embedded API is device-key authenticated:
+
+```text
+POST /api/v1/connected-devices/embedded/sessions
+POST /api/v1/connected-devices/embedded/check-ins
+```
+
+`/embedded/sessions` is the embedded hello. It updates descriptors, firmware metadata, and online status, then returns a session id, server time, polling interval, command batch limit, and payload limits.
+
+`/embedded/check-ins` is the steady-state loop. The firmware sends queued command results and emitted events. GAIA records events through the same `DeviceEvent` path, completes embedded command jobs and action audits, expires stale commands, leases due commands atomically for that authenticated device, and returns those command jobs.
+
+Embedded command state is separate from user-facing action audit:
+
+| Concept | Purpose |
+|:--|:--|
+| Action audit | User-facing history that an action was requested and whether it succeeded. |
+| Embedded command job | Transport delivery state for polling firmware: pending, leased, succeeded, failed, expired, or canceled. |
+
+The firmware must not send trusted identity fields such as `userId`, `deviceId`, `connectionId`, or ownership data. GAIA derives identity from the device key and session. Duplicate command results are idempotent; late results for expired/canceled commands are recorded safely but do not resurrect the command.
+
+Use `local_agent` for Raspberry Pi, desktop or robot-controller processes that need a persistent WebSocket and host capabilities. Use `embedded_http` for standalone Wi-Fi microcontrollers that check in, execute bounded actions and report events.
+
+## Device Media
+
+Device events must stay small. Camera snapshots, screenshots, video clips, audio, and other large artifacts should be stored as private GAIA media, then referenced from the event payload by id. Do not put base64 image data, screenshots, shell output, file contents, secrets, or large blobs in `DeviceEvent.payload`.
+
+For connected-device camera snapshots and screenshots, protocol v1 uses the transport-neutral artifact publisher:
+
+```text
+runtime captures bytes once
+  -> context.artifacts.publish metadata and stream
+  -> WebSocket or MQTT carries bounded binary frames
+  -> backend durably acknowledges chunks and resumes after reconnect
+  -> backend validates size/hash and stores private Media
+  -> action or event receives mediaId and small metadata
+```
+
+The publisher validates purpose, MIME type, size, SHA-256, and command/event parent before transfer. The initial maximum remains 5 MiB. The backend derives owner, device, session, connection, and transport from authenticated ingress; devices must not send those as trusted identity fields. Artifact bytes are staged outside PostgreSQL and become Media only after complete size/hash validation.
+
+Example snapshot event:
+
+```json
+{
+  "type": "device_event",
+  "event": "sensor.camera.snapshot",
+  "payload": {
+    "mediaId": "media_123",
+    "mimeType": "image/jpeg",
+    "fileSize": 184322,
+    "width": 1280,
+    "height": 720,
+    "source": "rpicam-still",
+    "reason": "motion"
+  }
+}
+```
+
+Device Rules can use snapshot media when a `post_message` or `run_ai` effect has `includeEventMedia: true`. GAIA resolves the triggering event's `mediaId` or first `mediaIds[]`, verifies the media belongs to the same user, and attaches it to the conversation/run. Notification-only rules remain text-only by default; use message or AI-run effects when the media should be inspected or shown in context.
+
+Connected-device captures are independent user Library media. Automatic orphan cleanup never deletes them, including after removal from the Library. Permanent deletion remains an explicit user action and is rejected while durable content still references the capture.
+
+Matching repeated chunks are idempotent. Conflicting bytes, hash mismatch, expiry, cancellation, quota failure, or parent termination reject and clean the transfer. Resume starts at the backend's next required sequence and never repeats the capture side effect. Continuous audio/video streaming and optional leased direct-storage optimization remain outside protocol v1.
+
+## Device Rules
+
+Device Rules are the user-facing automation layer for `DeviceEvent`s. UIs, SDKs, and tools should say "rule"; backend code keeps a clear internal distinction:
+
+| Term | Meaning |
+|:--|:--|
+| Rule | The automation config: event type, optional device target, condition, success cooldown, failure backoff, hourly attempt cap, and ordered effects. |
+| Watcher | The backend evaluator/monitor that owns one rule plus runtime state such as enabled, last trigger, trigger count, target conversation, and last error. |
+| Execution | One matched event attempt produced by a watcher. |
+| Effect | One ordered delivery or orchestration step inside that execution. |
+
+The persisted watcher table keeps flat columns for `deviceId`, `eventType`, and condition so lookups remain index-friendly, plus an `effects` JSON column for the ordered things the rule does. The domain object nests those columns under `watcher.rule` so configuration and evaluator state do not blur together.
+
+The flow is:
+
+```text
+device runtime emits DeviceEvent
+  -> GAIA stores the event
+  -> enabled Device Rules are evaluated best-effort
+  -> matching rules execute ordered effects
+  -> each effect records success/error details
+```
+
+Rules do not replace local hardware reflexes. Fast physical behavior such as PIR motion turning on an LED should usually stay inside the Pi runtime so it works immediately and does not depend on a backend or AI round trip. Rules are for backend-visible outcomes and orchestration: alerting the user, writing to a conversation, asking GAIA to reason about what happened, or invoking a device action on the event device or another connected device.
+
+Rule effects are:
+
+| Effect | Behavior |
+|:--|:--|
+| `notify` | Creates a durable notification only. It does not create a conversation. |
+| `post_message` | Creates or reuses a dedicated conversation and posts deterministic text. |
+| `run_ai` | Creates or reuses a dedicated conversation, saves a synthetic trigger message, and dispatches through GAIA's normal run engine with `origin = "device_rule"`. |
+| `invoke_device_action` | Sends an exact connected-device action through `connectedDeviceActions.invoke(...)`, using the same ownership, permission, supported-action, audit, WebSocket, and timeout behavior as backend tools. |
+
+AI-created rules may also target an origin conversation when the tool call has a valid current conversation. Settings UIs use notification-only or dedicated conversation routing because they do not have an origin chat context.
+
+Effects run in order. Required effect failures stop the current rule attempt and mark it `error`; optional effect failures mark it `partial`. This lets one rule do useful combinations such as "notify me, then turn on a light," while still making failures visible.
+
+Effects are immediate by default. Add `delaySeconds` only when a specific effect should wait before it runs, such as `sensor.motion.cleared -> wait 4 seconds -> lights_turn_off`. Backend effect delays are simple waits; if a same-device hardware reflex must cancel a pending light-off when motion returns, keep that debounce behavior in the device runtime.
+
+Device-action effects in consumer Settings UIs prefer descriptor-driven parameters over raw JSON. If an action descriptor includes parameters, GAIA clients build the payload from friendly controls. If an action does not advertise parameter metadata, Settings sends the action without a payload and explains that configurable inputs require descriptors. Backend APIs, SDKs, and AI tools can still send payloads for programmatic integrations. The payload is action input; it is not an LLM-facing tool schema or a security policy.
+
+Rules support small, safe conditions:
+
+- event type match
+- optional device id match
+- payload equality by bounded payload path, such as `zone` or `payload.zone`
+- numeric greater-than or less-than by bounded payload path, such as `celsius` or `payload.celsius`
+- local time window
+- success cooldown, failure backoff, and hourly attempt limits
+
+Condition paths are evaluated against the event payload. GAIA accepts an optional leading `payload.` prefix for readability, but the stored event identity fields are not part of the condition path. Conditions are data checks only. They are not scripts and they cannot execute arbitrary code. Rule execution is best-effort: if notification, conversation, or run dispatch fails, GAIA records a sanitized `lastError` on the rule and still keeps the original device event.
+
+### Rule Safety Controls
+
+Device Rules have separate controls for successful deliveries, failed deliveries, noisy event streams, and backend-managed actions:
+
+- `cooldownSeconds` suppresses repeat deliveries after a successful rule execution. This keeps normal motion or threshold chatter from spamming users.
+- `failureBackoffSeconds` suppresses rapid retries after delivery failures, such as notification, conversation, or AI-run dispatch errors. This prevents a broken delivery backend from being hammered by a noisy sensor.
+- `hourlyAttemptLimit` caps all delivery attempts in the last hour, including successful and failed attempts. The production cap is high-bounded at `10_000` attempts per hour so real rules can be generous without becoming unbounded. Skips caused by cooldown, failure backoff, or the hourly attempt cap do not create execution rows.
+- `delaySeconds` is optional per effect, defaults off, and should stay short. Long durable waits belong in a future scheduled workflow layer.
+- Device-action effects require a minimum success cooldown so backend-managed hardware loops cannot fire at sensor-poll speed. When no explicit cooldown is provided, device-action rules default to `5` seconds; notification-only rules default to `300` seconds.
+
+Watcher state separates attempts from successes. `attemptCount` is a lifetime count of delivery attempts, while `triggerCount` counts successful deliveries. `lastAttemptedAt` records the last delivery attempt, `lastTriggeredAt` records the last successful delivery, and `lastErrorAt` records the last failed attempt.
+
+Revoking a connected device disables rules that target that specific device. Forgetting a revoked device removes that device from the user-facing management list and also removes device-targeted rules through the device cleanup cascade. Rules that watch any device are not affected by forgetting one device.
+
+Use local runtime behavior for fast same-device reflexes that must work even when the backend is unavailable, such as PIR motion immediately turning on a local LED. Use `invoke_device_action` for user-configured backend orchestration, cross-device behavior, AI-created automations, or actions where audit/notification/conversation context matters more than millisecond local response.
+
+## Targeting Devices
+
+`invoke(...)` can target a connected device three ways:
+
+| Target | Behavior |
+|:--|:--|
+| none | Uses the user's active connected local-agent session. |
+| `sessionId` | Sends to one exact user-owned connected session. |
+| `deviceId` | Sends to the latest connected session for that durable user-owned device. |
+
+Use `deviceId` when a user has multiple connected devices and the tool or UI needs to choose a specific runtime/device.
+
+## Permissions
+
+Custom tools can pass `requiredPermission`:
+
+```ts
+requiredPermission: "write"
+```
+
+This maps custom actions onto the existing broad local-agent policy gates:
+
+| Permission | Use for |
+|:--|:--|
+| `read` | Observing local state or sensor-like reads. |
+| `write` | Changing device state, files, lights, motors, or settings. |
+| `shell` | Shell/process execution. |
+| `gui` | Display, screenshot, mouse, keyboard, or desktop UI actions. |
+
+The permission is not the action name. The action name is the explicit thing being requested, such as `lights_turn_on`. The permission is the broad policy category the backend and runtime enforce before execution.
+
+## Semantic Tools Vs Generic Device Invocation
+
+Use semantic backend tools for common user-facing concepts. A `LightsTool`, for example, can translate "turn on the light" into the right connected-device action and payload for the user's configured runtime.
+
+Use the generic `connected_device_invoke_action` AI tool when GAIA needs to command an exact advertised action on a specific connected device, especially for dynamic fleet devices such as a standalone Arduino, ESP32, relay node, or robot subsystem. The generic tool requires `deviceId`, `action`, and explicit advertised action metadata from the device. It supports an optional JSON-compatible payload and intentionally exposes only `read` and `write` permissions.
+
+Example Arduino chat flow:
+
+1. List connected devices with `connected_device_list_devices`.
+2. Choose the standalone Arduino device id and inspect its advertised actions/descriptors.
+3. Invoke the built-in LED:
+
+```json
+{
+  "deviceId": "arduino-device-id",
+  "action": "led_set_state",
+  "payload": { "on": true },
+  "requiredPermission": "write"
+}
+```
+
+4. Invoke the same action with `{ "on": false }` to turn it off.
+
+This is still capability-based dispatch, not arbitrary code execution. The backend checks ownership, revoked state, advertised actions, permission category, payload bounds, action audit, and the transport-specific response path before the tool succeeds.
+
+## Testing Without Hardware
+
+Build a virtual device runtime first. The runtime can keep state in memory and log changes:
+
+```ts
+const lights = new Map<string, { on: boolean; brightness: number }>();
+```
+
+Then register actions such as `lights_turn_on`, `lights_turn_off`, and `lights_set_brightness`. This exercises backend tool invocation, connected-device dispatch and the WebSocket runtime response without physical hardware.
+
+The sibling external app consumes official packages while retaining a thin registry and CLI:
+
+```text
+example-device-app/
+  src/tools/LightsTool.ts
+  src/tools/PiTool.ts
+  src/device-runtimes/bin/gaia-device.ts
+  src/device-runtimes/runtimeRegistry.ts
+  src/device-runtimes/linux/linuxRuntime.ts
+  src/smoke/piDeviceRuntimeSmoke.ts
+```
+
+`src/device-runtimes/bin/gaia-device.ts` is intentionally tiny. It imports `createDeviceRuntimeCli(...)` from `@gaia-framework/local-agent/device-runtime-cli` and registers the app-selected runtime map. The official Pi and Arduino definitions come from versioned packages, while the app keeps deployment metadata and any custom definitions.
+
+This retained composition is intentional for a consumer example with an app-specific Linux wrapper;
+it is not required boilerplate for every consumer. A device accepting the official Pi, Arduino, and
+Linux registry unchanged should use `@gaia-framework/device-runtime-host` directly.
+
+Run it with:
+
+```bash
+yarn build
+yarn device:enroll --runtime pi --code ABCD-2345 --backend http://localhost:3001/api/v1
+yarn device:start --runtime pi
+```
+
+## Running On Raspberry Pi With systemd
+
+For a real Raspberry Pi, first prove the runtime works manually:
+
+```bash
+yarn build
+yarn device:enroll --runtime pi --code ABCD-2345 --backend https://gaia.example.com/api/v1
+yarn device:start --runtime pi
+```
+
+After that, run it as a user-level systemd service so it reconnects after failures and can start at login/boot:
+
+```bash
+yarn device:install:systemd
+```
+
+The external Pi installer writes the user unit under `~/.config/systemd/user/`.
+Check its effective environment file with `systemctl --user cat gaia-pi-runtime.service`.
+Installers that specify `~/.config/gaia/pi-runtime.env` keep using that file. To consolidate
+an older installation, copy the file to `~/.gaia/pi-runtime.env` with permissions `0600`,
+then use `systemctl --user edit gaia-pi-runtime.service` to override the path:
+
+```ini
+[Service]
+EnvironmentFile=
+EnvironmentFile=%h/.gaia/pi-runtime.env
+```
+
+Reload the user manager and restart the service during maintenance. Verify the effective
+unit and device connectivity before retiring the previous file.
+
+The service executes `yarn device:start --runtime pi` from the app checkout. It uses the enrolled
+credential in `~/.gaia/device-runtimes/pi/<instance>.json`; do not put the raw device key in the unit
+file, shell history, or source control.
+
+Common operations:
+
+```bash
+systemctl --user status gaia-pi-runtime.service
+journalctl --user -u gaia-pi-runtime.service -f
+systemctl --user restart gaia-pi-runtime.service
+systemctl --user stop gaia-pi-runtime.service
+```
+
+If the service should start at boot before the user signs in, enable lingering once:
+
+```bash
+sudo loginctl enable-linger "$USER"
+```
+
+Use `~/.gaia/pi-runtime.env` only for safe local runtime overrides, such as:
+
+```bash
+GAIA_BACKEND_WS_URL=wss://example.ngrok-free.dev/local-agent
+LOCAL_AGENT_ROOT_DIR=/home/pi
+LOCAL_AGENT_DEVICE_NAME=Workbench Raspberry Pi
+GAIA_PI_TEMPERATURE_EVENT_INTERVAL_MS=30000
+GAIA_PI_HARDWARE=real
+GAIA_PI_GPIO_CHIP=gpiochip0
+GAIA_PI_LIGHT_PIN=17
+GAIA_PI_MOTION_PIN=18
+GAIA_PI_MOTION_POLL_INTERVAL_MS=500
+```
+
+For quick development before enrollment exists in a UI, `LOCAL_AGENT_API_ACCESS_TOKEN` or `API_KEY` can still start the runtime as a fallback. Do not use a human bearer token as the long-term identity for a deployed Pi.
+
+Once connected, the virtual Pi device runtime appears in Connected Devices and the registered `lights_*`, `sensor_*`, and `servo_*` backend tools can send actions to it.
+
+## Package Dependencies
+
+Use published packages in external applications. Install backend-core in the backend project;
+install local-agent and your selected runtime packages only where you compose a custom device
+launcher. A device using the official standalone host does not need that custom composition.
+
+Install `@gaia-framework/action-executor-core` when writing handlers with `ActionExecutorCore`.
+Install the separate `@gaia-framework/device-runtime-cli` when generating embedded firmware.
+Keep exact package versions and the Yarn lockfile; source-tree `file:` dependencies are only for
+local framework development. The [consumer setup guide](./connected-devices-in-your-app.mdx)
+connects these installations and explains generated firmware ownership.
+
+## Design Rules
+
+- Keep AI tools explicit and domain-specific.
+- Use the guarded built-in dispatcher for advertised actions; do not add a dispatcher that bypasses target authorization, action descriptors or permission checks.
+- Use `connectedDeviceActions.invoke(...)` for backend dispatch instead of importing local-agent internals.
+- Register matching action names in the device runtime.
+- Use device-key enrollment for headless devices instead of storing human bearer tokens.
+- Keep action payloads JSON-safe.
+- Do not log secrets, screenshots, file contents, command output, or sensitive hardware data.
+- Start with a virtual device runtime smoke test before wiring real hardware.

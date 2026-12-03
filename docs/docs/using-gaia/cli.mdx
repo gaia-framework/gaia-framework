@@ -1,0 +1,287 @@
+---
+sidebar_position: 0
+---
+
+# CLI
+
+## Setup
+
+Install the [user CLI](https://www.npmjs.com/package/@gaia-framework/cli) on a machine with Node 24:
+
+```sh
+npm install --global @gaia-framework/cli
+gaia --help
+```
+
+To run the current framework checkout instead, build it from the repository root:
+
+```sh
+yarn build:cli
+node packages/cli/build/cli.js --help
+```
+
+Use `node packages/cli/build/cli.js` in place of `gaia` when running from source.
+
+### Configure the CLI environment
+
+1. Run `gaia auth login` for browser-based OAuth login, or use `gaia login --api-key {yourKeyHere}` for compatible personal-key automation.
+2. Prefer `GAIA_API_URL` as the complete API root, such as `https://api.example.com/v1`.
+
+Named profiles isolate endpoints and credentials:
+
+```bash
+gaia --profile production config set --api-url https://api.example.com/v1 --default
+gaia --profile production auth login
+gaia --profile production auth status
+```
+
+`API_BASE_URL` and `API_BASE_PATH` remain compatibility inputs. `GAIA_API_URL` takes precedence.
+
+## Commands
+
+### Auth
+
+#### `gaia login`
+
+Authenticates the CLI using OAuth 2.0 Authorization Code with PKCE. The CLI opens the system browser and receives the callback on `127.0.0.1`.
+
+```bash
+gaia login
+```
+
+API key fallback:
+
+```bash
+gaia login --api-key sk-gaia-...
+```
+
+Other auth commands:
+
+```bash
+gaia auth status
+gaia logout
+```
+
+Browser login uses Authorization Code with PKCE, a cryptographic state value, and a callback bound
+only to `127.0.0.1`. The regular CLI is registered as the fixed `gaia-cli` public client with the
+fixed `cli` scope.
+
+### Config
+
+Configure the complete API root for the active profile:
+
+```bash
+gaia config set --api-url http://localhost:3001/api/v1
+gaia --profile production config set --api-url https://api.example.com/v1 --default
+gaia config get
+gaia config list
+```
+
+`--api-base-url` remains a compatibility alias for `--api-url`. A personal API key can be supplied
+with `--api-key`, although interactive PKCE login is preferred. Profile metadata is stored under the
+platform configuration directory; bearer access tokens remain in memory and refresh credentials use
+the configured credential store.
+
+### Runs And Resources
+
+The command-oriented resource clients use the same typed Node SDK as other GAIA applications:
+
+```bash
+gaia runs list --conversation-id {conversationId} --limit 50
+gaia runs get {runId}
+gaia runs cancel {runId}
+gaia runs approve {runId} {approvalId}
+gaia runs reject {runId} {approvalId}
+
+gaia conversations list
+gaia conversations get {conversationId}
+gaia conversations create --title "CLI thread" --model openai/gpt-6-astra
+gaia conversations create --title "Reviewer" --model openai/gpt-6-astra --assistant-id {assistantId} --instructions "Focus on concurrency."
+gaia conversations delete {conversationId}
+gaia assistants list
+gaia assistants get {assistantId}
+gaia media list --limit 50
+gaia media get {mediaId}
+gaia media download {mediaId} ./download.bin
+```
+
+Run listings default to 50 records and accept `--limit` from 1 through 200. Media downloads create a
+new protected destination and never overwrite an existing file.
+
+### Chat
+
+The backend's `defaultModel` configuration is the canonical default for clients that load the model catalog. Set `DEFAULT_MODEL` to override it for a deployment. The CLI uses `openai/gpt-6.2-sol` when no model is supplied, while an explicit `--model` always takes precedence.
+
+#### `gaia chat init [--title {title}] [--model {model}]`
+
+Starts a new conversation in the backend and creates a REPL to chat with an LLM in the backend.
+
+- `--title` (optional): Title for the conversation.
+- `--model` (optional): Model to use for the conversation, otherwise uses the CLI default (`openai/gpt-6.2-sol`).
+
+#### `gaia chat send [options]`
+
+Send a one-off message to the chat service (non-interactive).
+
+This command allows you to send a single message to the chat backend without starting an interactive REPL session. You can specify the model, conversation title, use an existing conversation, and choose the output format.
+
+**Options:**
+
+- `-m, --message <message>`  
+  **(required)** The message to send.
+
+- `--model <model>`  
+  The model to use for the conversation.  
+  _Default: `openai/gpt-6.2-sol`_
+
+- `-t, --title <title>`  
+  The title to use when creating a new conversation.  
+  _Default: `Untitled Conversation`_
+
+- `--conversation-id <id>`  
+  Use an existing conversation ID. If not provided, a new conversation will be created.
+
+- `--format <format>`  
+  Output format: `text` or `json`.  
+  _Default: `text`_
+
+### Agent
+
+A local device runtime service which runs on your machine. The backend AI can send approved local-agent tool actions to it over a WebSocket connection, and the local agent executes those actions inside the directory where it was started. It is not itself an AI agent; it is the local execution host.
+
+The Agent command group provides:
+
+```text
+gaia agent start       start or reconnect the local-agent service
+gaia agent sessions    list the current user's pending and active sessions
+gaia agent status      inspect one session
+gaia agent chat        open a chat REPL that can attach to a session with /session
+```
+
+#### `gaia agent start`
+
+Run it from the directory you want to expose as the default local-agent root:
+
+```bash
+gaia agent start
+```
+
+If `--session-id` is omitted, the CLI creates a pending local-agent session for your authenticated CLI user, prints the session ID, verifies ownership, and connects. This requires `gaia login` or `gaia login --api-key`.
+
+You can still connect to an AI-created session explicitly:
+
+Common options:
+
+```bash
+gaia agent start --session-id {sessionId}
+gaia agent start --label "Laptop agent" --expires-in-minutes 120
+gaia agent sessions
+gaia agent status {sessionId}
+gaia agent chat --model openai/gpt-6-astra
+gaia agent start --reset-device
+gaia agent start --session-id {sessionId} --deny-shell
+gaia agent start --session-id {sessionId} --allow-root C:\Users\you\code --allow-root D:\scratch
+gaia agent start --session-id {sessionId} --working-directory C:\Users\you\code\project
+gaia agent start --session-id {sessionId} --unrestricted
+```
+
+After startup and successful device registration, the machine appears on the **Connected Devices** fleet page. The durable device identity is reused across restarts for the same authenticated CLI identity, while each start creates a new session/connection. If you switch GAIA accounts on the same machine, the CLI keeps the local-agent device id separate per account or API-key fingerprint.
+
+The Connected Devices page shows durable devices only. Local-agent session attempts are still available through `gaia agent sessions` until their backend TTL expires, but they are not shown on the fleet page. See [Local Agent](./local-agent.mdx) for the full session lifecycle, connected-device model, roots, permissions, hello payload, tools, audit, and multi-display screenshot behavior.
+
+##### Example Flow
+
+1. Connect to the local agent in a separate terminal in a directory of your choosing
+
+2. Prompt the LLM using a client application to get your current working directory and write a new file to it
+
+3. You should see messages to the local agent from the server like so: 
+
+   ```json
+   Message from server: {
+      "id": "4511919c-3f9d-4647-b286-7077888d3ec0",
+      "action": "local_agent_get_current_working_directory"
+   }
+   Message from server: {
+      "action": "local_agent_write_file",
+      "payload": {
+         "path": "C:\\Users\\yourusername\\code\\gaia-framework\\gaia_greeting.txt",
+         "content": "Hello from GAIA! This is a file created especially for you. Have a productive coding session!"
+      }
+   }
+   ```
+
+4. Local agent executes the backend-dispatched actuator actions and returns the response, which the backend waits for over the websocket connection before sending the results back to the LLM
+
+5. Results sent back over websocket, the LLM receives and reasons over the response
+
+6. LLM returns result and sent back through over the initial REST API call from a client application
+
+### Administrator Commands
+
+Install the [administrator CLI](./admin-cli.mdx) for management commands. It provides the separate `gaia-admin` executable.
+
+```bash
+gaia-admin auth login
+gaia-admin auth logout
+gaia-admin users list
+gaia-admin bot-services create "Production bots"
+gaia-admin operations status
+```
+
+The user CLI retains both `gaia login` and `gaia auth login`; they invoke the same login flow for
+backward compatibility. The administrator CLI uses the explicit `gaia-admin auth login` command and
+does not accept API-key login.
+
+Administrator refresh credentials use the operating-system credential vault. `--no-store` forces
+an interactive, session-only invocation. Commands may authenticate interactively when no stored
+session is available, but protected mutations require explicit confirmation after that login and
+are never replayed silently. Logout confirms server-side refresh-session revocation
+before removing the local vault entry, retaining it only when the API is unavailable so revocation
+can be retried. One-time credentials require a TTY or a new protected `--secret-file`; structured
+`--json` output requires that protected file so stdout remains valid JSON and never contains the raw secret.
+
+See [Administrator CLI](./admin-cli.mdx) for every management command and option. See
+[Admin Dashboard](./clients/admin-dashboard.md) for the management-plane deployment and security
+model.
+
+### Utils
+
+#### `gaia utils generate-uuid`
+
+Generate a new UUID for any purpose.
+
+**Usage:**
+```bash
+gaia utils generate-uuid
+```
+Prints a newly generated UUID to the console.
+
+---
+
+#### `gaia utils generate-jwt-secret`
+
+Generate a new JWT secret for signing tokens.
+
+**Usage:**
+```bash
+gaia utils generate-jwt-secret
+```
+Prints a newly generated 32-byte JWT secret (hex-encoded) to the console.
+
+---
+
+#### `gaia utils get-directory-tree [options]`
+
+Get the directory tree of a given path and save it to `directory-tree.json`.
+
+**Options:**
+- `-d, --dir <dir>`  
+  The directory path to scan.  
+  _Default: current working directory_
+
+**Usage:**
+```bash
+gaia utils get-directory-tree --dir ./src
+```
+The directory structure will be saved as a JSON file named `directory-tree.json` in the current directory.

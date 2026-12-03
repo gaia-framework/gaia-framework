@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gaia-standalone-data
+  namespace: gaia
+  labels:
+    app.kubernetes.io/name: gaia-backend
+    app.kubernetes.io/part-of: gaia-standalone
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi

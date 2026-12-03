@@ -1,0 +1,59 @@
+distributed:
+  enabled: false
+
+nodeEnv: test
+
+image:
+  repository: gaiaframework-backend
+  tag: acceptance
+  pullPolicy: Never
+
+envSecretName: gaia-backend-env
+
+objectStoragePreparation:
+  job:
+    enabled: true
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 2Gi
+
+extraEnv:
+  - name: DATABASE_TYPE
+    value: pg
+  - name: POSTGRES_DATABASE_URL
+    value: gaia-postgres
+  - name: POSTGRES_DATABASE_SSL_ENABLED
+    value: "false"
+  - name: REDIS_ENABLED
+    value: "true"
+  - name: REDIS_URL
+    value: redis://gaia-redis:6379
+  - name: QUEUE_PROVIDER
+    value: memory
+  - name: USER_EVENTS_DELIVERY_MODE
+    value: durable
+  - name: BLOB_STORAGE_ENABLED
+    value: "true"
+  - name: BLOB_STORAGE_PROVIDER
+    value: azure
+  - name: AZURE_STORAGE_MODE
+    value: azurite
+  - name: AZURITE_BLOB_ENDPOINT
+    value: http://gaia-azurite:10000/devstoreaccount1
+  - name: AZURITE_PUBLIC_BLOB_ENDPOINT
+    value: http://127.0.0.1:10000/devstoreaccount1
+  - name: BLOB_STORAGE_BUCKET_NAME
+    value: private
+  - name: LMSTUDIO_LLM_PROVIDER_ENABLED
+    value: "true"
+  - name: LMSTUDIO_BASE_URL
+    value: http://gaia-acceptance-model:1234
+  - name: LOCAL_AGENT_TOOL_ENABLED
+    value: "true"
+  - name: CODE_REVIEW_ENABLED
+    value: "false"

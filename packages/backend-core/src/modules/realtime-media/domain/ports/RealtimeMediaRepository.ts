@@ -1,0 +1,41 @@
+import type { Knex } from "knex";
+import type { RealtimeMediaAnalysis, RealtimeMediaRecording, RealtimeMediaSession, RealtimeMediaSnapshotReceipt } from "../entities/RealtimeMedia.js";
+
+export interface RealtimeMediaRepository {
+  transaction<T>(work: (repository: RealtimeMediaRepository) => Promise<T>): Promise<T>;
+  createSession(session: RealtimeMediaSession): Promise<RealtimeMediaSession>;
+  findSessionForUser(id: string, userId: string, forUpdate?: boolean): Promise<RealtimeMediaSession | null>;
+  findSessionByIdempotency(userId: string, idempotencyKey: string): Promise<RealtimeMediaSession | null>;
+  findSessionByProviderIdentity(providerRoomId?: string, providerIngressId?: string): Promise<RealtimeMediaSession | null>;
+  listSessions(userId: string, limit: number): Promise<RealtimeMediaSession[]>;
+  countActiveSessionsForUser(userId: string): Promise<number>;
+  updateSession(session: RealtimeMediaSession, expectedRevision: number): Promise<boolean>;
+  createRecording(recording: RealtimeMediaRecording): Promise<RealtimeMediaRecording>;
+  findRecordingForUser(id: string, userId: string, forUpdate?: boolean): Promise<RealtimeMediaRecording | null>;
+  findRecordingByIdempotency(userId: string, idempotencyKey: string): Promise<RealtimeMediaRecording | null>;
+  findRecordingByProviderEgressId(providerEgressId: string): Promise<RealtimeMediaRecording | null>;
+  findRecordingById(id: string): Promise<RealtimeMediaRecording | null>;
+  listRecordingsForSession(sessionId: string, limit: number): Promise<RealtimeMediaRecording[]>;
+  listActiveRecordingsForSession(sessionId: string): Promise<RealtimeMediaRecording[]>;
+  listExpiredRecordings(now: Date, limit: number): Promise<RealtimeMediaRecording[]>;
+  listFinalizingRecordings(limit: number): Promise<RealtimeMediaRecording[]>;
+  listRecordingsPendingProviderCleanup(limit: number): Promise<RealtimeMediaRecording[]>;
+  updateRecording(recording: RealtimeMediaRecording, expectedRevision: number): Promise<boolean>;
+  createAnalysis(analysis: RealtimeMediaAnalysis): Promise<RealtimeMediaAnalysis>;
+  findAnalysisById(id: string): Promise<RealtimeMediaAnalysis | null>;
+  findAnalysisForUser(id: string, userId: string): Promise<RealtimeMediaAnalysis | null>;
+  findAnalysisByIdempotency(userId: string, idempotencyKey: string): Promise<RealtimeMediaAnalysis | null>;
+  listAnalysesForSession(sessionId: string, limit: number): Promise<RealtimeMediaAnalysis[]>;
+  listRunnableAnalyses(limit: number, staleSamplingBefore: Date): Promise<RealtimeMediaAnalysis[]>;
+  updateAnalysis(analysis: RealtimeMediaAnalysis, expectedState: RealtimeMediaAnalysis["state"]): Promise<boolean>;
+  createSnapshotReceipt(receipt: RealtimeMediaSnapshotReceipt): Promise<RealtimeMediaSnapshotReceipt>;
+  findSnapshotReceiptByIdempotency(userId: string, idempotencyKey: string): Promise<RealtimeMediaSnapshotReceipt | null>;
+  updateSnapshotReceipt(receipt: RealtimeMediaSnapshotReceipt, expectedState: RealtimeMediaSnapshotReceipt["state"]): Promise<boolean>;
+  recordProviderEvent(provider: string, eventId: string, eventType: string, occurredAt: Date): Promise<boolean>;
+  recordAccessAudit(input: { id: string; userId: string; sessionId: string; action: string; occurredAt: Date }): Promise<void>;
+  deleteAccessAudit(id: string): Promise<void>;
+  countRecentAccessAudits(sessionId: string, action: string, since: Date): Promise<number>;
+  claimExpiredSessions(now: Date, limit: number): Promise<RealtimeMediaSession[]>;
+  listMaintainableSessions(after: Date, before: Date, limit: number): Promise<RealtimeMediaSession[]>;
+  knex(): Knex;
+}

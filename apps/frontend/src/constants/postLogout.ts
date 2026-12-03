@@ -1,0 +1,1 @@
+export const POST_LOGOUT_SUCCESS_MESSAGE_STORAGE_KEY = 'gaia.post_logout_success_message';

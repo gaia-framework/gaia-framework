@@ -1,0 +1,7 @@
+# Use with an exact image.tag or image.digest from the GAIA release manifest.
+image:
+  repository: ghcr.io/gaia-framework/backend
+
+voiceMedia:
+  image:
+    repository: ghcr.io/gaia-framework/voice-media

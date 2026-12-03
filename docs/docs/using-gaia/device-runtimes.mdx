@@ -1,0 +1,537 @@
+# Device runtimes
+
+:::note Replicated backends
+In distributed mode, durable connected-device sessions remain in PostgreSQL while live socket
+ownership is renewed in Redis. Commands route to the owning API instance by session and owner
+generation. Raw sockets remain process-local, and uncertain side-effect outcomes are not
+automatically retried. See [Multi-Instance Backend](../deployment/multi-instance.md).
+:::
+
+GAIA separates connected-device responsibilities into reusable framework layers, official versioned hardware runtimes, and app-selected deployment catalogs.
+
+For enrollment and day-to-day fleet management in the web app, see [Connected Devices](./connected-devices.mdx).
+
+For an application that installs backend-core from npm, start with
+[Connected devices in your application](./connected-devices-in-your-app.mdx) for backend registration,
+device installation, optional tools and generated firmware ownership.
+
+## Choose a runtime
+
+Choose by the authority GAIA needs, not only by the hardware underneath it:
+
+| Goal | Runtime |
+| --- | --- |
+| Files, shell, OS inspection, screenshots, mouse, or keyboard on Linux | [Linux computer agent](./linux-agent.mdx) |
+| GPIO, camera, sensors, lights, or servos on Raspberry Pi | [`@gaia-framework/raspberry-pi-runtime`](https://github.com/gaia-framework/gaia-device-runtimes) selected by the app |
+| Both operating-system and hardware control on one Pi | Enroll both as separate devices and credentials |
+| Another board, robot, gateway, or protocol | [Custom device runtime](./custom-device-runtimes.mdx) |
+
+A Kali Linux Raspberry Pi normally uses the Linux computer agent when GAIA should operate Kali itself.
+The same board uses the Raspberry Pi hardware runtime when GAIA should operate Pi-specific peripherals.
+See [Kali Linux setup](./linux-agent.mdx#kali-linux-setup) for launcher choices, separate administration
+and desktop identities, and the X11 setup.
+
+## Runtime packages
+
+- `@gaia-framework/connected-device-protocol` owns strict transport-neutral protocol v1 envelopes, MQTT topics, and artifact frames.
+- `@gaia-framework/local-agent` owns WebSocket and MQTT 5 transports used by rich devices such as Raspberry Pi, PCs, and robot controllers.
+- `@gaia-framework/local-agent/linux-runtime` provides the reusable, hardware-neutral Linux runtime for workstations, servers, and Linux boards.
+- `@gaia-framework/device-runtime-core` owns reusable runtime primitives: serial JSON-lines clients, action availability helpers, component health helpers, capability snapshots, and safe runtime error handling.
+- `@gaia-framework/device-runtime-cli` owns operator tooling for embedded firmware projects and provisioning.
+- [GAIA Embedded Device Kit](https://github.com/gaia-framework/gaia-framework/tree/main/firmware/gaia-embedded-device-kit) owns Arduino/ESP32 firmware protocol helpers, the `GaiaEmbeddedDevice` check-in loop, descriptor/result helpers, and first-party examples.
+- [`@gaia-framework/raspberry-pi-runtime`](https://github.com/gaia-framework/gaia-device-runtimes) owns the official Pi GPIO, camera, motion, servo, hidden-Arduino, and realtime-media implementation.
+- [`@gaia-framework/arduino-serial-runtime`](https://github.com/gaia-framework/gaia-device-runtimes) owns the official host-bridged Arduino serial implementation.
+- [`@gaia-framework/device-runtime-host`](https://github.com/gaia-framework/gaia-device-runtimes) provides the optional `gaia-device` host executable with the official Pi, Arduino, and framework Linux runtimes registered.
+
+Applications own their backend enrollment catalog, deployment configuration, generated device config
+files, and genuinely custom hardware behavior. An app that supplies a custom launcher also owns that
+launcher's runtime registry; a device using the official standalone host does not need an app-owned
+registry. Installing a runtime package does not automatically expose it for enrollment, so the
+backend app still registers its selected catalog metadata deliberately.
+
+For Pi camera streaming, install the native GStreamer plugin from the
+[public apt repository](./realtime-media.mdx#install-the-native-plugin-through-apt).
+Downloaded or locally built `.deb` files remain an alternative. Apt installs only the native
+plugin; install the Node host/runtime below separately. Native plugin versions are independent
+from npm package versions.
+
+The official package compatibility table, installation instructions, native build recipes,
+checksums and SBOMs are maintained in
+[`gaia-device-runtimes`](https://github.com/gaia-framework/gaia-device-runtimes). Custom runtime authoring
+remains documented in [Custom Device Runtimes](./custom-device-runtimes.mdx).
+
+## Choose a launcher and enrollment composition
+
+Runtime launch and backend enrollment are separate decisions. The following rows are not three
+mutually exclusive architectures: choose either the official host or an app-owned launcher on the
+device, then independently configure the backend catalog when the deployment should offer guided
+enrollment.
+
+| Concern | Use it when | Owner |
+| --- | --- | --- |
+| Official standalone host | A device runs only the official Pi, Arduino, or Linux definitions and does not need an app checkout | `@gaia-framework/device-runtime-host` |
+| App-owned registry and thin launcher | A consumer selects a custom runtime set, wraps a definition, or preserves app-local commands | Consumer app |
+| Backend enrollment catalog | A backend tells React, desktop, or other clients which runtime presets this deployment permits users to enroll | Consumer backend app |
+
+### Decide whether to clone a repository
+
+Running a released official runtime does not require a GAIA source checkout. Create a small
+deployment directory on the device, install an exact `@gaia-framework/device-runtime-host` version,
+and use its `gaia-device` executable. The host brings the compatible official runtime packages with
+it.
+
+Clone a repository only when the checkout itself is part of the work:
+
+| Task | Checkout or installation |
+| --- | --- |
+| Operate a released official Pi, Arduino, or Linux runtime | Install `@gaia-framework/device-runtime-host`; do not clone a source repository |
+| Run the example backend with an app-owned device catalog | Clone [gaia-example-app](https://github.com/gaia-framework/gaia-example-app) and use its `yarn device:*` commands |
+| Contribute Pi or Arduino runtime code, native packages or hardware tests | Clone [gaia-device-runtimes](https://github.com/gaia-framework/gaia-device-runtimes) |
+| Develop generic runtime contracts, transports, enrollment, CLI scaffolding, or authoring APIs | Clone `gaia-framework` |
+
+### Official standalone host
+
+Install the host when the device needs the standard runtime set without cloning a consumer app:
+
+```bash
+mkdir -p "$HOME/gaia-device-host"
+cd "$HOME/gaia-device-host"
+yarn init -2
+yarn config set nodeLinker node-modules
+yarn add --exact @gaia-framework/device-runtime-host
+yarn gaia-device enroll --runtime pi --code ABCD-2345 --backend https://gaia.example/api/v1
+yarn gaia-device start --runtime pi
+```
+
+`--exact` records the stable version in your project. Commit the manifest and lockfile to reproduce the installation.
+
+The host is a startup executable and official registry. It selects a runtime definition and starts
+the normal local-agent service; it is not a backend, media server, extra network hop, or second copy
+of the Pi implementation.
+
+### App-owned registry and thin launcher
+
+Keep a small composition root when the app deliberately chooses or extends the runtime set:
+
+```ts
+import { createDeviceRuntimeCli } from "@gaia-framework/local-agent/device-runtime-cli";
+import { arduinoSerialRuntime } from "@gaia-framework/arduino-serial-runtime";
+import { raspberryPiRuntime } from "@gaia-framework/raspberry-pi-runtime";
+import { garageDoorRuntime } from "./garageDoorRuntime.js";
+
+const runtimes = {
+  arduino: arduinoSerialRuntime,
+  garage: garageDoorRuntime,
+  pi: raspberryPiRuntime,
+};
+
+await createDeviceRuntimeCli({
+  commandName: "my-device",
+  runtimes,
+});
+```
+
+The app can expose a convenience command such as:
+
+```json
+{
+  "scripts": {
+    "device:start": "node build/device-runtimes/bin/my-device.js start"
+  }
+}
+```
+
+The launcher delegates generic enrollment, credential, validation, rotation, and startup behavior to
+the framework factory. The registry contains only deployment composition. Device-specific camera,
+GPIO, serial, action, event, and media behavior remains in versioned runtime packages.
+
+The [example application](https://github.com/gaia-framework/gaia-example-app) uses this model. Its `yarn device:*`
+commands compose the official Pi and Arduino packages with an app-specific Linux wrapper. A new
+consumer that accepts the official registry unchanged should prefer the standalone host instead of
+copying these files.
+
+### Backend enrollment catalog
+
+Register safe display metadata when the backend should present known runtime choices:
+
+```ts
+const backendOptions = {
+  deviceRuntimes: [
+    {
+      name: "pi",
+      displayName: "Raspberry Pi hardware",
+      description: "GPIO, camera, sensors, lights, and servos.",
+      defaultDeviceKind: "raspberry_pi",
+      defaultLabel: "Raspberry Pi hardware",
+      exampleDeviceName: "workbench-pi",
+      identityMode: "standalone",
+      transport: "local_agent_websocket",
+      supportedTransports: ["local_agent_websocket", "mqtt"],
+      physicalLink: "websocket",
+    },
+  ],
+};
+```
+
+This catalog powers enrollment presentation and command hints. It does not install a package, start a
+runtime, register an AI tool, grant device authority, or prove that a device is online. The enrolled
+device still runs through either the official standalone host or an app-owned launcher.
+
+A common deployment therefore combines two rows:
+
+```text
+Backend machine
+  -> app-owned enrollment catalog
+
+Device machine
+  -> official standalone host
+     or app-owned thin launcher
+  -> selected versioned runtime package
+```
+
+## Runtime request flow
+
+The launcher matters at process startup only. It selects a runtime definition, loads the existing
+device credential, registers the runtime's action handlers, and opens the configured WebSocket or
+MQTT control transport. It is not traversed as a separate service for every command.
+
+After startup, an approved device action follows this path:
+
+```text
+User, automation, or AI tool
+  -> GAIA backend application service
+  -> ownership, capability, policy, approval, and idempotency checks
+  -> WebSocket or MQTT control command
+  -> selected runtime package action handler
+  -> GPIO, camera, serial device, OS API, or local hardware helper
+  -> structured result, event, or resumable artifact
+  -> backend audit and optional Media Library projection
+```
+
+Realtime camera video keeps control and media separate:
+
+```text
+Start/Stop/record/analyze control
+  -> backend -> WebSocket or MQTT -> Pi runtime
+
+Live H.264 media
+  -> Pi runtime helper -> WHIP Ingress -> LiveKit SFU -> authorized viewer or Egress
+```
+
+The runtime extraction changed package ownership, not this command or media flow. Before extraction,
+the external example app's launcher selected app-local Pi and Arduino source. After extraction, the
+same launcher selects published `raspberry-pi-runtime` and `arduino-serial-runtime` definitions whose
+helpers ship inside their package archives. Existing runtime keys, credentials, device IDs, instance
+names, transports, actions, events, profiles, and backend records remain unchanged.
+
+## Reconnect-safe events
+
+Device runtimes may leave events as `best_effort`, coalesce current values with `latest_state`, or persist bounded occurrences with `durable_event`. Existing consumer runtimes remain best effort unless their event descriptors opt in. Reliable descriptors negotiate backend acknowledgment support and never silently downgrade.
+
+The official Raspberry Pi hardware runtime uses latest-state delivery for temperature and component status, durable delivery for motion edges, button presses, and camera metadata/errors, and best effort for debug or heartbeat observations. Linux computer-agent actions are unchanged. Reconnect does not replay commands or restart uncertain actions.
+
+See [Local Agent](./local-agent.mdx#device-events) for protocol, delivery, upgrade compatibility, and recovery details.
+
+See [MQTT connected devices](./mqtt-connected-devices.mdx) for broker setup, topics, QoS, credential isolation, resumable artifacts, and distributed gateways.
+
+See [Realtime media](./realtime-media.mdx) for optional continuous camera video, authorized LiveKit
+viewing, MP4 recording, bounded vision, and the separation between GAIA's control and media planes.
+
+## Reusable Linux runtime
+
+`@gaia-framework/local-agent/linux-runtime` provides the hardware-neutral Linux implementation. It uses
+the normal device-key, WebSocket, targeting, approval, and audit path while keeping operating-system
+authority explicit through policies, execution identities, and named instances.
+
+See [Linux computer agent](./linux-agent.mdx) for registration, policy schemas, enrollment, GUI dependencies,
+root isolation, approvals, and systemd deployment.
+
+## Example ladder
+
+Start with the smallest example that matches what you want to build. These examples are private workspaces in the framework monorepo, so CI builds them against the current runtime packages.
+
+`examples/backend-app-starter` is the smallest backend customization example. Use it when you want to learn how an app repo starts `@gaia-framework/backend-core` and registers its own tools without the full production backend app:
+
+```powershell
+yarn workspace @gaia-framework/backend-app-starter build
+yarn workspace @gaia-framework/backend-app-starter start
+```
+
+Before using any example, start or connect to a running GAIA backend and UI. The UI creates connected-device pairing codes, and the backend URL passed to `device:enroll` or `device:provision:embedded-wifi` must be reachable from the runtime or board.
+
+The Device Runtime catalog is a set of app-provided presets for known runtimes. If you are testing a local-agent example that is not listed, choose `Custom local-agent runtime...` in the enrollment dialog and enter the runtime name used by that example, such as `serial-arduino`, `gateway`, or `custom-device`. Embedded Wi-Fi devices remain target/provisioning driven because firmware generation needs a known board target.
+
+### USB serial Arduino as its own device
+
+`examples/connected-device-starter` demonstrates one USB serial Arduino as its own GAIA connected device:
+
+```powershell
+yarn workspace @gaia-framework/connected-device-starter build
+yarn workspace @gaia-framework/connected-device-starter device:firmware:init --target uno-r4-serial --name demo-uno-serial --out ./firmware/demo-uno-serial
+yarn workspace @gaia-framework/connected-device-starter device:enroll --code YOUR-CODE --backend https://your-gaia-api.example.com/api/v1
+$env:GAIA_ARDUINO_SERIAL_PORT="COM3"
+yarn workspace @gaia-framework/connected-device-starter start:serial-arduino
+```
+
+Use this starter to learn the host-bridge shape.
+
+### Standalone embedded Wi-Fi
+
+`examples/embedded-wifi-starter` demonstrates a UNO R4 WiFi or ESP32 that talks directly to GAIA over embedded HTTP:
+
+```powershell
+yarn workspace @gaia-framework/embedded-wifi-starter build
+yarn workspace @gaia-framework/embedded-wifi-starter device:firmware:init --target uno-r4-wifi --name demo-uno-wifi --out ./firmware/demo-uno-wifi
+yarn workspace @gaia-framework/embedded-wifi-starter device:provision:embedded-wifi --target uno-r4-wifi --project ./firmware/demo-uno-wifi --backend https://your-gaia-api.example.com/api/v1 --code YOUR-CODE --ssid "YOUR_WIFI_NAME" --password "YOUR_WIFI_PASSWORD"
+```
+
+Use this starter when the microcontroller should be its own top-level `Embedded HTTP` device and should not need a host runtime after upload.
+
+### Parent gateway with USB coprocessor
+
+`examples/gateway-component-starter` demonstrates a parent local-agent runtime with a hot-swappable Arduino USB component:
+
+```powershell
+yarn workspace @gaia-framework/gateway-component-starter build
+yarn workspace @gaia-framework/gateway-component-starter device:firmware:init --target uno-r4-serial --name demo-gateway-uno-serial --out ./firmware/demo-gateway-uno-serial
+yarn workspace @gaia-framework/gateway-component-starter device:enroll --code YOUR-CODE --backend https://your-gaia-api.example.com/api/v1
+$env:GAIA_GATEWAY_ARDUINO_SERIAL_PORT="COM3"
+yarn workspace @gaia-framework/gateway-component-starter start:gateway
+```
+
+Use this starter when the host controller must stay online while USB coprocessor connections change. Component health controls which actions are available.
+
+### Custom actions and events
+
+`examples/custom-device-action-starter` demonstrates custom local-agent actions/events with no hardware required:
+
+```powershell
+yarn workspace @gaia-framework/custom-device-action-starter build
+yarn workspace @gaia-framework/custom-device-action-starter device:enroll --code YOUR-CODE --backend https://your-gaia-api.example.com/api/v1
+yarn workspace @gaia-framework/custom-device-action-starter start:custom-device
+```
+
+Use this starter to learn action descriptors, payload validation, simulated sensor reads, actuator writes, and device event emission before wiring real hardware.
+
+Use [gaia-device-runtimes](https://github.com/gaia-framework/gaia-device-runtimes) for the Pi and Arduino implementations and hardware setup. The [example application](https://github.com/gaia-framework/gaia-example-app) shows how a backend selects runtimes and connects their events to rules.
+
+## Supported runtime shapes
+
+GAIA supports three connected-device shapes that share the same fleet, action, event, rule, and command-history model.
+
+### 1. Bridged standalone device over USB serial
+
+Use this when a microcontroller is plugged into a host computer or Pi over USB, but should appear in GAIA as its own connected device.
+
+```text
+GAIA backend
+  -> local-agent WebSocket
+    -> host Node runtime
+      -> USB serial
+        -> Arduino firmware
+```
+
+GAIA sees the Arduino as a separate device. The host runtime owns enrollment, credentials, WebSocket reconnects, action dispatch, and device events. The microcontroller firmware only speaks the JSON-lines serial protocol.
+
+Framework-owned pieces:
+
+- `@gaia-framework/device-runtime-core` provides the Arduino serial client, protocol parsing, fake serial transport, and optional Node serial adapter.
+- `firmware/gaia-embedded-device-kit/examples/UnoR4SerialBridge` provides first-party serial bridge firmware.
+
+App-owned pieces:
+
+- the runtime registration, display name, and concrete host command;
+- which serial port to open, such as `COM3`, `/dev/ttyACM0`, or `/dev/ttyUSB0`;
+- any custom actions/events beyond the example firmware.
+
+Typical app-level command shape:
+
+```bash
+GAIA_ARDUINO_SERIAL_PORT=COM3 yarn device:start --runtime arduino
+```
+
+### 2. Pi-owned subdevice / USB coprocessor
+
+Use this when a Pi is the main GAIA device and an Arduino is hidden behind it as a hot-swappable IO coprocessor.
+
+```text
+GAIA backend
+  -> local-agent WebSocket
+    -> Pi runtime
+      -> USB serial
+        -> Arduino firmware
+```
+
+GAIA sees the Pi as the connected device. The Arduino appears as component health and action availability under the Pi, not as a separate top-level device. The Pi can stay online if the Arduino is unplugged; Arduino-backed actions become unavailable while native Pi actions continue.
+
+Framework-owned pieces:
+
+- `@gaia-framework/local-agent` handles WebSocket transport, heartbeats, action dispatch, and capability-refresh acknowledgements.
+- `@gaia-framework/device-runtime-core` provides reusable serial protocol and component/action-availability helpers.
+- The backend stores components, action availability, and versioned capability snapshots.
+
+Official implementation pieces:
+
+- `@gaia-framework/raspberry-pi-runtime` owns the Pi GPIO/camera/motion behavior, hot-plug manager, environment defaults, and firmware-action mapping;
+- the deployment owns exact wiring/environment values and whether this runtime is included in its catalog;
+- custom runtimes may replace or extend that behavior through the same framework contracts.
+
+Typical app-level command shape:
+
+```bash
+GAIA_PI_ARDUINO_ENABLED=true \
+GAIA_PI_ARDUINO_REQUIRED=false \
+GAIA_PI_ARDUINO_RECONNECT_ENABLED=true \
+GAIA_PI_ARDUINO_SERIAL_PORT=/dev/ttyACM0 \
+yarn device:start --runtime pi
+```
+
+### 3. Standalone embedded Wi-Fi device
+
+Use this when a UNO R4 WiFi, ESP32, or similar board talks directly to GAIA over Wi-Fi with no host runtime.
+
+```text
+GAIA backend
+  -> embedded HTTP session/check-in command queue
+    -> Wi-Fi microcontroller firmware
+```
+
+GAIA sees the board as its own connected device using `embedded_http`. The firmware creates a session, checks in, receives leased commands, executes explicit firmware-defined actions, and posts results/events.
+
+Framework-owned pieces:
+
+- backend embedded HTTP sessions, check-ins, command jobs, rules, and action audits;
+- `@gaia-framework/device-runtime-cli` project init and provisioning commands;
+- `firmware/gaia-embedded-device-kit` protocol helpers and first-party board examples.
+
+App-owned pieces:
+
+- generated firmware projects and physical handlers;
+- local Wi-Fi credentials and `gaia_config.h`;
+- whether the board is powered by USB, battery, or a power adapter.
+
+Typical framework CLI flow:
+
+```bash
+gaia-device-runtime init embedded --target uno-r4-wifi --name workbench-uno --out ./firmware/workbench-uno
+
+gaia-device-runtime provision embedded-wifi \
+  --target uno-r4-wifi \
+  --project ./firmware/workbench-uno \
+  --backend https://your-gaia-api.example.com \
+  --code YOUR-CODE \
+  --ssid "YOUR_WIFI_NAME" \
+  --password "YOUR_WIFI_PASSWORD"
+```
+
+For local LAN testing only, use `--allow-insecure-http` with a LAN-reachable backend.
+
+## Embedded firmware projects
+
+Use the runtime CLI to create a local firmware project from a framework template. In an app repo, this is normally exposed through scripts such as `yarn device:firmware:init`; from the framework package directly, the underlying command is:
+
+```powershell
+gaia-device-runtime list-targets
+gaia-device-runtime init embedded --target uno-r4-wifi --name workbench-uno --out ./firmware/workbench-uno
+gaia-device-runtime init embedded --target uno-r4-serial --name workbench-uno-serial --out ./firmware/workbench-uno-serial
+```
+
+The generated project is the thing you open in Arduino IDE or compile with Arduino CLI:
+
+```text
+firmware/workbench-uno/
+  workbench-uno.ino
+  gaia_config.example.h
+  src/
+    gaia/
+      GaiaEmbeddedDevice.h
+      GaiaEmbeddedDevice.cpp
+      GaiaEmbeddedProtocol.h
+      GaiaEmbeddedProtocol.cpp
+      ...
+```
+
+Provision it with a GAIA enrollment code. Provisioning redeems the code and writes local credentials into `gaia_config.h` inside the project:
+
+```powershell
+gaia-device-runtime provision embedded-wifi `
+  --target uno-r4-wifi `
+  --project ./firmware/workbench-uno `
+  --backend https://your-gaia-api.example.com `
+  --code YOUR-CODE `
+  --ssid "YOUR_WIFI_NAME" `
+  --password "YOUR_WIFI_PASSWORD"
+```
+
+For local LAN testing only, use `--allow-insecure-http` with a LAN-reachable backend such as `http://192.168.1.3:3001/api/v1`.
+
+Generated `gaia_config.h` files contain device keys and Wi-Fi credentials. Never commit them. Commit `gaia_config.example.h` with placeholders instead.
+
+`--project` points to the firmware sketch directory that should receive `gaia_config.h`. App repos may have many firmware projects generated from framework templates, so the generic CLI does not guess which sketch you intend to upload. If `--project` is omitted, the CLI writes `gaia_config.h` to the current directory; that is useful for quick experiments, but production and workbench projects should pass `--project` explicitly.
+
+`init embedded` also renames the generated `.ino` file to match the project folder. That matches Arduino IDE and Arduino CLI expectations: a sketch folder named `workbench-uno` should contain `workbench-uno.ino`.
+
+Generated projects are self-contained. The CLI copies the GAIA firmware-kit C++ sources into `src/gaia/` inside the sketch so Arduino IDE and Arduino CLI can compile the project without editing `node_modules` or installing a global local library. App and lab users customize the generated sketch by registering their own hardware actions and events; GAIA-owned protocol mechanics stay in `src/gaia/`.
+
+USB serial firmware targets, such as `uno-r4-serial`, do not need `gaia_config.h` or `src/gaia`. They generate a sketch that speaks GAIA JSON-lines over USB serial to a Node host runtime. Use that generated sketch for both bridged standalone Arduino devices and Pi-hidden Arduino coprocessors.
+
+Commit policy for generated projects:
+
+- Commit the app-owned `.ino` sketch if it represents real lab firmware.
+- Commit `gaia_config.example.h`.
+- Commit copied `src/gaia` sources when you want the firmware project to be reproducible from the app repo checkout.
+- Do not commit `gaia_config.h`, Wi-Fi secrets, device keys, build output, or serial logs.
+
+## Using the firmware kit
+
+The framework firmware kit lives at `firmware/gaia-embedded-device-kit`. It is a normal Arduino-style C++ library area, not a Node package. The CLI copies its `src/*.h` and `src/*.cpp` files into generated projects.
+
+Sketches should use `GaiaEmbeddedDevice` for the GAIA command-plane loop:
+
+```cpp
+Gaia::ActionRegistration registrations[] = {
+  Gaia::makeActionRegistration("led_set_state", "Set built-in LED", "LED", ledDescriptor, handleLedSetState),
+};
+
+Gaia::GaiaEmbeddedDevice gaia(options, transport, registrations, 1);
+
+void loop() {
+  gaia.loopOnce();
+}
+```
+
+Board targets provide `GaiaHttpTransport` because Wi-Fi and TLS libraries differ by board. The user sketch provides the physical handlers.
+
+## Firmware CI
+
+The framework includes a firmware workflow that compiles:
+
+- firmware-kit UNO R4 WiFi example;
+- firmware-kit ESP32 example;
+- firmware-kit UNO R4 serial bridge example;
+- firmware-kit shared C++ helper compile check;
+- CLI UNO R4 WiFi template;
+- CLI ESP32 template.
+
+The workflow uses Arduino CLI, ArduinoJson, the UNO R4 WiFi board core, and the ESP32 Arduino board core. It copies example configs to `gaia_config.h` with placeholder values only. Real generated configs remain local secrets.
+
+## Targets
+
+First-party embedded targets currently include:
+
+- `uno-r4-wifi`
+- `esp32`
+
+Target IDs are strings so app/lab repos can add their own target registries later without changing GAIA backend contracts.
+
+## Production model
+
+The backend owns identity, command queueing, action audits, device rules, media, and fleet state. Runtime packages and firmware kits own the reusable edge protocol. App repos own physical meaning: which pin controls a relay, which sensor emits an event, and which local behavior should happen immediately.
+
+For embedded HTTP devices, `GaiaEmbeddedDevice` owns the command protocol: session payloads, check-in payloads, result posting, event flushing, polling cadence, and bounded diagnostics. Board targets provide a `GaiaHttpTransport` implementation for their Wi-Fi/TLS stack. User sketches provide physical action handlers such as relay, servo, LED, sensor, or motor control.
+
+## Related docs
+
+- `packages/device-runtime-cli/README.md`: CLI-focused command reference.
+- `firmware/gaia-embedded-device-kit/README.md`: firmware-kit ownership, examples, and compile checks.
+- App repos should keep their own runbooks for concrete hardware, ports, pins, and local bench commands.

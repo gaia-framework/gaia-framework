@@ -1,0 +1,108 @@
+import type {
+  MessageContentInput,
+  MessageContentItem,
+  MessageRealtimeMetadata,
+  MessageWebSources,
+} from '@gaia-framework/browser-sdk';
+import type { Theme } from "../contexts/ThemeContext";
+
+export type {
+  IntermediateTextContentItem,
+  MessageContentItem,
+  MessageRealtimeMetadata,
+  TextContentItem,
+  ToolInvocationContentItem,
+} from '@gaia-framework/browser-sdk';
+
+export type PendingMessageMediaContentItem = Extract<MessageContentInput, { url: string }> & {
+  url: string;
+  mediaId?: never;
+};
+
+/** Saved image identity is available before optional delivery-expiration metadata arrives. */
+export type OptimisticSavedImageContentItem = {
+  type: 'image';
+  contentItemId?: string;
+  mediaId: string;
+  url: string;
+  urlExpiresAt?: string;
+};
+
+export type ChatContentItem = MessageContentItem | PendingMessageMediaContentItem | OptimisticSavedImageContentItem;
+
+export interface RealtimeApprovalSession {
+  id: string;
+  decide: (approvalRequestId: string, decision: 'approve' | 'reject') => void;
+}
+
+export interface ChatMessage {
+  webSources?: MessageWebSources;
+  voice?: {
+    sessionId: string;
+    kind: 'spoken' | 'task_result';
+    taskId?: string;
+    contextRevision?: number
+  };
+  id?: string;
+  /** Page-local identity retained when an optimistic Run message is persisted; never sent to the API. */
+  renderKey?: string;
+  sequence?: number;
+  timestamp?: string | Date | null;
+  conversationId?: string;
+  runId?: string;
+  role: any;
+  content: ChatContentItem[];
+  isStreaming?: boolean;
+  isIncomplete?: boolean;
+  reasoningText?: string;
+  realtimeReceivedSequence?: number;
+  realtimePreviousItemId?: string | null;
+  realtime?: MessageRealtimeMetadata;
+}
+
+export interface RunFailureNotice {
+  runId: string;
+  code: string;
+  message: string;
+  retryable: boolean;
+  createdAt: number;
+  retryDraft?: string;
+}
+
+export type Base64File = {
+  type: string;
+  data: string;
+};
+
+export interface Image {
+  type: string;
+  data: string;
+  mediaId?: string;
+  urlExpiresAt?: string;
+}
+
+export type SetLoading = (loading: boolean) => void;
+
+export interface Settings {
+  theme: Theme;
+  currentVoice: string;
+  currentVoicePlatform: string;
+  ttsModelsByProvider?: Record<string, string>;
+  enabledTools?: { [toolName: string]: boolean };
+  streamingEnabled?: boolean;
+  showIntermediateMessages?: boolean;
+  showReasoningText?: boolean;
+  showToolInvocations?: boolean;
+  showRunStatusAndDuration?: boolean;
+  realtimeUseCustomInstructions?: boolean;
+  realtimeUseSelectedTools?: boolean;
+  realtimeProvider?: string;
+  realtimeVoice?: string;
+  realtimeCallDisplayMode?: 'modal' | 'inline';
+}
+
+export interface Tool {
+  name: string;
+  description: string;
+  provider: string;
+}

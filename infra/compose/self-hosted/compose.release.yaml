@@ -1,0 +1,8 @@
+# Apply with compose.yaml after initializing the self-hosted configuration.
+services:
+  backend:
+    image: ${GAIA_BACKEND_IMAGE:-${GAIA_REGISTRY:-ghcr.io/gaia-framework}/backend:${GAIA_IMAGE_VERSION:?Set a published GAIA image version}}
+    pull_policy: missing
+  frontend:
+    image: ${GAIA_FRONTEND_IMAGE:-${GAIA_REGISTRY:-ghcr.io/gaia-framework}/frontend:${GAIA_IMAGE_VERSION:?Set a published GAIA image version}}
+    pull_policy: missing

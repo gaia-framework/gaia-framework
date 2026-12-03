@@ -1,0 +1,42 @@
+import { Message } from "../../../models/messages/Message.js";
+import type { RunExecutionAuthority } from '../../../models/runs/RunExecutionSettings.js';
+
+/**
+ * Interface for message repository operations.
+ */
+export interface MessageRepository {
+  /**
+   * Saves a message to the repository.
+   * @param message - The message to be saved.
+   * @returns A promise that resolves to the saved message.
+   */
+  save(message: Message, authority?: RunExecutionAuthority): Promise<Message>;
+
+  updateContent(messageId: string, content: Message['content']): Promise<Message | null>;
+
+  /**
+   * Deletes all messages in a conversation.
+   * @param conversationId - The ID of the conversation whose messages are to be deleted.
+   * @returns A promise that resolves when the messages are deleted.
+   */
+  deleteMessages(conversationId: string): Promise<void>;
+
+  /**
+   * Retrieves messages from a conversation.
+   * @param conversationId - The ID of the conversation whose messages are to be retrieved.
+   * @param filters - Optional filters to apply to the message retrieval.
+   * @returns A promise that resolves to an array of messages.
+   */
+  getMessages(conversationId: string, filters?: any): Promise<Message[]>;
+
+  getLatestSequence(conversationId: string): Promise<number | null>;
+
+  getLatestSequences(conversationIds: string[]): Promise<Map<string, number>>;
+
+  /**
+   * Retrieves a single message by its ID.
+   * @param messageId - The ID of the message to retrieve.
+   * @returns A promise that resolves to the message if found, or null if not found.
+   */
+  getMessage(messageId: string): Promise<Message | null>;
+}

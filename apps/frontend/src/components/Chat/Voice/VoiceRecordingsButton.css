@@ -1,0 +1,50 @@
+.voice-recordings-button.dropdown-toggle::after {
+  display: none;
+}
+
+.message-audio-menu {
+  --message-audio-menu-bg: #282828;
+  --message-audio-menu-border: rgba(255, 255, 255, 0.1);
+  --message-audio-menu-text: #f4f4f4;
+  --message-audio-menu-hover: rgba(56, 189, 248, 0.12);
+  --message-audio-menu-focus: #38bdf8;
+  min-width: 13rem;
+  padding: 0.35rem;
+  border: 1px solid var(--message-audio-menu-border);
+  border-radius: 10px;
+  background: var(--message-audio-menu-bg);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34);
+}
+
+.message-audio-menu.light {
+  --message-audio-menu-bg: #ffffff;
+  --message-audio-menu-border: rgba(15, 23, 42, 0.12);
+  --message-audio-menu-text: #171717;
+  --message-audio-menu-hover: rgba(2, 132, 199, 0.1);
+  --message-audio-menu-focus: #0284c7;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.15);
+}
+
+.message-audio-menu .dropdown-item {
+  padding: 0.55rem 0.7rem;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--message-audio-menu-text);
+  font-size: 0.875rem;
+}
+
+.message-audio-menu .dropdown-item:hover,
+.message-audio-menu .dropdown-item:focus-visible {
+  background: var(--message-audio-menu-hover);
+  color: var(--message-audio-menu-text);
+}
+
+.message-audio-menu .dropdown-item:focus-visible {
+  outline: 2px solid var(--message-audio-menu-focus);
+  outline-offset: -2px;
+}
+
+.message-audio-menu .dropdown-item:disabled {
+  color: color-mix(in srgb, var(--message-audio-menu-text) 45%, transparent);
+  opacity: 1;
+}

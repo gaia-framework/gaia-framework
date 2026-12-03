@@ -1,0 +1,642 @@
+name: CI/CD
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+  push:
+    branches:
+      - main
+      - develop
+      - 'codex/**'
+      - 'feature/**'
+      - 'release/**'
+      - 'hotfix/**'
+    tags:
+      - 'v*.*.*'
+      - '!v*-*'
+    paths-ignore:
+      - 'runtimes/**'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+# Superseded validation branches need not consume minutes. Release runs each
+# have their own group: never cancel or coalesce develop/release/hotfix/tag runs.
+concurrency:
+  group: ci-${{ (startsWith(github.ref, 'refs/heads/codex/') || startsWith(github.ref, 'refs/heads/feature/')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/codex/') || startsWith(github.ref, 'refs/heads/feature/') }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.channel.outputs.version }}
+      channel: ${{ steps.channel.outputs.channel }}
+      base_image_tag: ${{ steps.channel.outputs.base_image_tag }}
+
+    steps:
+      - name: Checkout complete Git history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+
+      # The release-policy tests use GitVersion even when the PR build uses a synthetic version.
+      - name: Install GitVersion
+        uses: gittools/actions/gitversion/setup@220647997b450f3e9364b6cf6a357197f17d924b # v4.7.2
+        with:
+          versionSpec: 6.8.0
+
+      - name: Calculate semantic version
+        id: gitversion
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main'
+        uses: gittools/actions/gitversion/execute@220647997b450f3e9364b6cf6a357197f17d924b # v4.7.2
+        with:
+          configFilePath: GitVersion.yml
+
+      - name: Calculate semantic version on main
+        id: main
+        if: github.ref == 'refs/heads/main'
+        run: node scripts/release/platform-version.ts main "$GITHUB_SHA"
+
+      - name: Test release-channel policy
+        run: >-
+          node --test
+          scripts/resolve-gaia-release-channel.test.ts
+          scripts/release/platform-version.test.ts
+          scripts/release/platform-notes.test.ts
+          scripts/release/export-platform-changelog.test.ts
+          scripts/extract-image-revisions.test.ts
+          scripts/ci-images.test.ts
+          scripts/release/containers.test.ts
+
+      - name: Test image publication and cache boundaries against a local registry
+        run: node --test scripts/ci-images.integration.test.ts
+
+      - name: Select release channel
+        id: channel
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.event_name == 'pull_request' && 'pull_request' || github.ref_type }}
+          SEMVER: ${{ steps.main.outputs.semVer || steps.gitversion.outputs.semVer }}
+          MAJOR_MINOR_PATCH: ${{ steps.main.outputs.majorMinorPatch || steps.gitversion.outputs.majorMinorPatch }}
+        run: node scripts/resolve-gaia-release-channel.ts
+
+  build-sdks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22.x, '24.22.1']
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: yarn
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Verify Yarn version
+        run: yarn --version
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build SDK packages
+        run: yarn build:sdks
+
+      - name: Test SDK contracts
+        run: |
+          yarn workspace @gaia-framework/core-sdk test
+          yarn workspace @gaia-framework/node-sdk test
+          yarn workspace @gaia-framework/node-sdk typecheck:tests
+          yarn workspace @gaia-framework/browser-sdk typecheck:tests
+          yarn workspace @gaia-framework/browser-sdk test
+
+      - name: Test packed SDK consumers
+        run: yarn test:packed-sdks
+
+      - name: Rehearse package releases against a local Git remote
+        if: matrix.node-version == '24.22.1'
+        run: node --test scripts/release/rehearse.test.ts
+
+      - name: Check repository tooling TypeScript
+        run: yarn typecheck:tooling
+
+  build:
+    runs-on: ubuntu-latest
+
+    services:
+      redis:
+        image: redis:7-alpine@sha256:57e4255cc971b1c8d6f8a6ca283ac01bc3ecdd914273ef6bfaede87aaecd6541
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+          cache: 'yarn'
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Verify Yarn version
+        run: yarn --version
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build SDK packages
+        run: yarn build:sdks
+      
+      - name: Install audio conversion and signed image verification test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg python3-cryptography
+          ffmpeg -version
+
+      # Backend acceptance fixtures import the built local-agent package.
+      - name: Build Action Executor
+        run: yarn workspace @gaia-framework/action-executor-core build
+
+      - name: Build device runtime framework
+        run: |
+          yarn workspace @gaia-framework/local-agent build
+          yarn workspace @gaia-framework/device-runtime-core build
+          yarn workspace @gaia-framework/device-runtime-cli build
+
+      - name: Record backend compiler memory resources
+        run: |
+          node --version
+          awk '/^Mem(Total|Available):/ { print }' /proc/meminfo
+          for path in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory/memory.limit_in_bytes /sys/fs/cgroup/memory/memory.usage_in_bytes; do
+            if [ -r "$path" ]; then
+              printf '%s=' "$path"
+              cat "$path"
+            fi
+          done
+
+      # Match the same-head OpenAPI build budget and the qualified full test-source compiler.
+      # Keep this compiler allowance separate from coverage and application command tests.
+      - name: Build backend and type-check tests
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          yarn build:backend
+          yarn workspace @gaia-framework/backend-core typecheck:tests
+
+      - name: Run backend unit and integration tests with coverage
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          GAIA_TEST_REDIS_URL: redis://127.0.0.1:6379
+          GAIA_TEST_SUBAGENT_DISTRIBUTED: 'true'
+        run: |
+          yarn workspace @gaia-framework/backend-core coverage
+
+      - name: Test backend commands
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          GAIA_TEST_REDIS_URL: redis://127.0.0.1:6379
+          GAIA_TEST_SUBAGENT_DISTRIBUTED: 'true'
+        run: |
+          yarn workspace @gaia-framework/backend test:commands
+
+      - name: Validate presence updates on Redis Cluster
+        timeout-minutes: 3
+        env:
+          GAIA_TEST_REDIS_CLUSTER_URL: redis://127.0.0.1:16391
+        run: |
+          docker run -d --name gaia-presence-cluster --publish 127.0.0.1:16391:6379 \
+            redis:7.4.5-alpine redis-server --cluster-enabled yes --appendonly no --save ""
+          trap 'docker rm -f gaia-presence-cluster' EXIT
+          for attempt in $(seq 1 30); do
+            if docker exec gaia-presence-cluster redis-cli ping; then break; fi
+            sleep 1
+          done
+          docker exec gaia-presence-cluster redis-cli cluster addslotsrange 0 16383
+          for attempt in $(seq 1 30); do
+            if docker exec gaia-presence-cluster redis-cli cluster info | grep -q 'cluster_state:ok'; then break; fi
+            sleep 1
+          done
+          cd packages/backend-core
+          node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config --exit \
+            test/integration/presence/RedisUserSessionPresence.integration.test.ts
+
+      - name: Validate durable Run process recovery
+        timeout-minutes: 10
+        env:
+          GAIA_RUN_DURABLE_API_ACCEPTANCE: 'true'
+          GAIA_RUN_DURABLE_API_QUEUE: bullmq
+          TSX_TSCONFIG_PATH: packages/backend-core/tsconfig.json
+        run: |
+          docker pull redis:7.4.5-alpine
+          node --import tsx packages/backend-core/test/acceptance/runs/RunRecoveryApi.acceptance.ts
+
+      - name: Validate durable Run state adapters
+        timeout-minutes: 5
+        env:
+          GAIA_RUN_DURABLE_STATE_ACCEPTANCE: 'true'
+          TSX_TSCONFIG_PATH: packages/backend-core/tsconfig.json
+        run: >-
+          node --import tsx node_modules/mocha/bin/mocha.js --no-config
+          packages/backend-core/test/acceptance/runs/RunStatePersistence.acceptance.ts
+
+      - name: Generate disposable PostgreSQL credentials
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { randomBytes } from 'node:crypto';
+          import { appendFileSync } from 'node:fs';
+
+          const password = randomBytes(32).toString('hex');
+          console.log(`::add-mask::${password}`);
+          appendFileSync(process.env.GITHUB_ENV, `GAIA_POSTGRES_TEST_PASSWORD=${password}\n`);
+          NODE
+
+      - name: Start disposable PostgreSQL
+        shell: bash
+        env:
+          POSTGRES_PASSWORD: ${{ env.GAIA_POSTGRES_TEST_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          docker run --detach --name gaia-postgres-tests \
+            --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_PASSWORD --env POSTGRES_DB=gaia_test \
+            pgvector/pgvector:0.8.7-pg18-trixie@sha256:9d9c930220cb9bf2f956d10a8f909cf9973d9672ca0278aef2c1e6facccad2e0
+
+          timeout 60 bash -c 'until docker exec gaia-postgres-tests pg_isready -h 127.0.0.1 -U postgres -d gaia_test; do sleep 1; done'
+
+      - name: Test PostgreSQL persistence and full migrations
+        working-directory: packages/backend-core
+        env:
+          POSTGRES_DATABASE_URL: 127.0.0.1
+          POSTGRES_PORT: '5432'
+          POSTGRES_DATABASE_NAME: gaia_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ env.GAIA_POSTGRES_TEST_PASSWORD }}
+          POSTGRES_DATABASE_SSL_ENABLED: 'false'
+          POSTGRES_INTEGRATION_DATABASE_URL: postgresql://postgres:${{ env.GAIA_POSTGRES_TEST_PASSWORD }}@127.0.0.1:5432/gaia_test
+          GAIA_RUN_POSTGRES_AUTH_TOKEN_TESTS: 'true'
+          GAIA_RUN_POSTGRES_BOT_AUTH_TESTS: 'true'
+          GAIA_RUN_POSTGRES_BOT_DELIVERY_TESTS: 'true'
+          GAIA_RUN_POSTGRES_CODE_REVIEW_TESTS: 'true'
+          GAIA_RUN_POSTGRES_EMAIL_RESERVATION_TESTS: 'true'
+          GAIA_RUN_POSTGRES_EXTERNAL_INTEGRATION_TESTS: 'true'
+          GAIA_RUN_POSTGRES_GOOGLE_INTEGRATION_TESTS: 'true'
+          GAIA_RUN_POSTGRES_INSTRUCTION_TESTS: 'true'
+          GAIA_RUN_POSTGRES_MEDIA_TESTS: 'true'
+          GAIA_RUN_POSTGRES_MICROSOFT_TENANT_TESTS: 'true'
+          GAIA_RUN_POSTGRES_MIGRATION_TESTS: 'true'
+          GAIA_RUN_POSTGRES_MQTT_TESTS: 'true'
+          GAIA_RUN_POSTGRES_MULTI_INSTANCE_TESTS: 'true'
+          GAIA_RUN_POSTGRES_OWNER_BOOTSTRAP_TESTS: 'true'
+          GAIA_RUN_POSTGRES_REALTIME_MEDIA_TESTS: 'true'
+          GAIA_RUN_POSTGRES_RECALL_TESTS: 'true'
+          GAIA_WEB_POSTGRES: 'true'
+        run: >-
+          node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config
+          "test/integration/persistence/*Postgres.integration.test.ts"
+          src/core/infrastructure/persistence/repositories/web/KnexWebRetrievalRepository.test.ts
+          --timeout 30000 --exit
+
+      - name: Remove disposable PostgreSQL
+        if: always()
+        shell: bash
+        run: |
+          if docker container inspect gaia-postgres-tests >/dev/null 2>&1; then
+            docker rm --force --volumes gaia-postgres-tests
+          fi
+
+      - name: Test packed tool package and its consuming starter
+        run: |
+          yarn workspace @gaia-framework/example-tools test
+          yarn workspace @gaia-framework/backend-app-starter test
+
+      - name: Typecheck package operational scripts
+        run: |
+          yarn node node_modules/typescript/bin/tsc -p apps/local-agent/scripts/tsconfig.json
+          yarn node node_modules/typescript/bin/tsc -p packages/device-runtime-cli/scripts/tsconfig.json
+          yarn node node_modules/typescript/bin/tsc -p packages/voice-media-runtime/scripts/tsconfig.json
+
+      - name: Test MCP runtime
+        run: yarn workspace @gaia-framework/mcp-runtime test
+
+      - name: Test voice media runtime
+        run: |
+          yarn workspace @gaia-framework/voice-media-runtime test
+
+      - name: Build frontend
+        run: yarn workspace @gaia-framework/frontend build
+
+      - name: Build admin frontend
+        run: yarn workspace @gaia-framework/admin-frontend build
+
+      - name: Test admin frontend
+        run: yarn workspace @gaia-framework/admin-frontend test --run
+
+      - name: Build connected-device examples
+        run: |
+          yarn workspace @gaia-framework/connected-device-starter build
+          yarn workspace @gaia-framework/embedded-wifi-starter build
+          yarn workspace @gaia-framework/gateway-component-starter build
+          yarn workspace @gaia-framework/custom-device-action-starter build
+
+      - name: Test and build workspace executor
+        run: yarn workspace @gaia-framework/workspace-executor test
+
+      - name: Test optional machine protocol and Linux agent state
+        run: |
+          yarn workspace @gaia-framework/workspace-machine-protocol test
+          yarn workspace @gaia-framework/workspace-machine-agent test
+          node --test "apps/workspace-machine-agent/test/*.test.ts"
+          node --import tsx node_modules/mocha/bin/mocha.js --no-config packages/backend-core/test/acceptance/workspaces/support/MinimumWorkloadClock.test.ts
+
+      - name: Test desktop input recovery and frame timing measurements
+        run: node --test scripts/workspaces/isolated/desktop-timing/*.test.ts
+
+      - name: Test signed arm64 workspace image verification
+        run: /usr/bin/python3 -I -B scripts/workspaces/kubernetes/test_verify_qa_arm64_image.py -v
+
+      - name: Validate machine qualification TLS ingress
+        env:
+          GAIA_RUN_MACHINE_INGRESS_SECURITY_ACCEPTANCE: 'true'
+          TSX_TSCONFIG_PATH: packages/backend-core/tsconfig.json
+        run: >-
+          node --import tsx node_modules/mocha/bin/mocha.js --no-config
+          packages/backend-core/test/acceptance/runs/machines/MachineRunIngress.acceptance.ts
+
+      - name: Validate isolated machine authority and persisted operation routing
+        timeout-minutes: 5
+        env:
+          GAIA_RUN_MACHINE_AUTHORITY_ACCEPTANCE: 'true'
+          GAIA_RUN_MACHINE_OPERATION_ROUTING: 'true'
+        working-directory: packages/backend-core
+        run: >-
+          node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config
+          --timeout 120000 test/acceptance/machines/MachineAuthorityWss.acceptance.ts
+          test/acceptance/machines/MachineOperationRoutingWss.acceptance.ts
+
+      - name: Archive the tested backend build
+        run: |
+          tar --exclude='packages/connected-device-protocol/dist/*.test.*' --exclude='packages/workspace-machine-protocol/dist/*.test.*' \
+            -czf "$RUNNER_TEMP/backend-build.tar.gz" \
+            apps/backend/build packages/backend-core/build \
+            packages/workspace-machine-protocol/dist packages/connected-device-protocol/dist packages/voice-media-runtime/dist
+
+      - name: Upload the tested backend build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-build-${{ github.sha }}
+          path: ${{ runner.temp }}/backend-build.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+
+  # Backend/base/voice share a solve; independent image families run in parallel.
+  # Keep all images selected: SDK and shared-package inputs cross app boundaries.
+  image-build:
+    runs-on: ubuntu-latest
+    needs: [build, build-sdks, version]
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [backend, frontend, admin-frontend, workspace, workspace-gui]
+    env:
+      PUBLISH_IMAGES: 'false'
+      IMAGE_VERSION: ${{ needs.version.outputs.version }}
+      IMAGE_CHANNEL: ${{ needs.version.outputs.channel }}
+      # Build records can be several GB; retain only the small digest receipts.
+      DOCKER_BUILD_RECORD_UPLOAD: 'false'
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+
+      - name: Reclaim runner storage for image builds
+        run: |
+          set -euo pipefail
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h /
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+          # GitHub discards the validation runner after the job.
+          cleanup: ${{ runner.environment != 'github-hosted' || matrix.group != 'backend' || env.PUBLISH_IMAGES != 'false' }}
+
+      - name: Download the tested backend build
+        if: matrix.group == 'backend' && env.PUBLISH_IMAGES != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: backend-build-${{ github.sha }}
+          path: ${{ runner.temp }}
+
+      - name: Extract the tested backend build
+        if: matrix.group == 'backend' && env.PUBLISH_IMAGES != 'true'
+        run: |
+          mkdir -p out/ci-backend-build
+          tar -xzf "$RUNNER_TEMP/backend-build.tar.gz" -C out/ci-backend-build
+
+      - name: Prepare image build plan
+        env:
+          IMAGE_GROUP: ${{ matrix.group }}
+          GENERATE_SOURCEMAP: ${{ secrets.GENERATE_SOURCEMAP }}
+        run: node scripts/ci-images.ts plan "$IMAGE_GROUP" "$RUNNER_TEMP/images.json"
+
+      - name: Build images without release tags
+        id: bake
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: ${{ runner.temp }}/images.json
+
+      - name: Record successful image digests
+        env:
+          IMAGE_GROUP: ${{ matrix.group }}
+          BAKE_METADATA: ${{ steps.bake.outputs.metadata }}
+        run: node scripts/ci-images.ts record "$IMAGE_GROUP" "$RUNNER_TEMP/$IMAGE_GROUP-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload digest receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-digests-${{ github.run_attempt }}-${{ matrix.group }}
+          path: ${{ runner.temp }}/${{ matrix.group }}-${{ github.run_attempt }}.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # Verify all CI image groups before validating the chart.
+  build-images:
+    runs-on: ubuntu-latest
+    needs: [image-build, build-cli, version]
+    env:
+      PUBLISH_IMAGES: 'false'
+      IMAGE_VERSION: ${{ needs.version.outputs.version }}
+      IMAGE_CHANNEL: ${{ needs.version.outputs.channel }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+
+      - name: Download this run's image digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-digests-*
+          path: ${{ runner.temp }}/image-digests
+          merge-multiple: true
+
+      - name: Validate the complete image set
+        run: node scripts/ci-images.ts publish "$RUNNER_TEMP/image-digests"
+
+  build-helm-chart:
+    runs-on: ubuntu-latest
+    needs: [build-images, version]
+    env:
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+          cache: 'yarn'
+
+      - name: Install Helm validation dependencies
+        run: node .yarn/releases/yarn-4.12.0.cjs install --immutable --mode=skip-build
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: 'v3.22.1'
+
+      - name: Helm Version
+        run: helm version
+
+      - name: Update Helm dependencies
+        run: helm dependency update charts/gaia-backend
+
+      - name: Helm Lint
+        run: helm lint charts/gaia-backend
+
+      - name: Assert Helm workload composition
+        run: node scripts/validate-gaia-helm.ts
+
+      - name: Test Kubernetes acceptance assertions
+        run: node --import tsx node_modules/mocha/bin/mocha.js --no-config "packages/backend-core/test/unit/kubernetes/*.test.ts"
+
+      - name: Render standalone and distributed Helm profiles
+        run: |
+          IMMUTABLE_TEST_DIGEST=sha256:0000000000000000000000000000000000000000000000000000000000000000
+          helm template gaia-standalone charts/gaia-backend > /tmp/gaia-standalone.yaml
+          helm template gaia-distributed charts/gaia-backend \
+            -f charts/gaia-backend/values-distributed.yaml \
+            --set-string image.digest="$IMMUTABLE_TEST_DIGEST" \
+            > /tmp/gaia-distributed.yaml
+          helm template gaia-runtime-config charts/gaia-backend \
+            -f charts/gaia-backend/values-distributed.yaml \
+            --set-string image.digest="$IMMUTABLE_TEST_DIGEST" \
+            --set runtimeConfig.enabled=true \
+            --set runtimeConfig.existingConfigMap=gaia-runtime-config \
+            > /tmp/gaia-runtime-config.yaml
+          helm template gaia-example-standalone charts/gaia-backend \
+            -f charts/gaia-backend/examples/values-standalone.yaml \
+            > /tmp/gaia-example-standalone.yaml
+          helm template gaia-example-distributed charts/gaia-backend \
+            -f charts/gaia-backend/values-distributed.yaml \
+            -f charts/gaia-backend/examples/values-distributed.yaml \
+            > /tmp/gaia-example-distributed.yaml
+          cp infra/k8s/local/backend-deployment.local.yaml /tmp/gaia-standalone-raw.yaml
+          cp charts/gaia-backend/examples/runtime-config.yaml /tmp/gaia-example-runtime-config.yaml
+          cp packages/backend-core/test/acceptance/kubernetes/fixtures/distributed-dependencies.yaml \
+            /tmp/gaia-distributed-dependencies.yaml
+          cp packages/backend-core/test/acceptance/kubernetes/fixtures/lmstudio-mock.yaml \
+            /tmp/gaia-model-fixture.yaml
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const source = readFileSync('packages/backend-core/test/acceptance/kubernetes/fixtures/LmStudioFixture.ts', 'utf8');
+          writeFileSync('/tmp/gaia-model-source.json', JSON.stringify({
+            apiVersion: 'v1', kind: 'ConfigMap',
+            metadata: { name: 'gaia-acceptance-model' }, data: { 'server.ts': source }
+          }));
+          NODE
+
+      - name: Validate rendered Kubernetes manifests
+        run: |
+          docker run --rm \
+            -v /tmp:/work:ro \
+            ghcr.io/yannh/kubeconform@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e \
+            -strict -summary \
+            /work/gaia-standalone.yaml \
+            /work/gaia-distributed.yaml \
+            /work/gaia-runtime-config.yaml \
+            /work/gaia-example-standalone.yaml \
+            /work/gaia-example-distributed.yaml \
+            /work/gaia-example-runtime-config.yaml \
+            /work/gaia-standalone-raw.yaml \
+            /work/gaia-distributed-dependencies.yaml \
+            /work/gaia-model-fixture.yaml \
+            /work/gaia-model-source.json
+
+      - name: Package Helm chart
+        run: >-
+          helm package charts/gaia-backend
+          --version "$RELEASE_VERSION"
+          --app-version "$RELEASE_VERSION"
+
+  build-cli:
+    runs-on: ubuntu-latest
+    needs: build-sdks
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+          cache: 'yarn'
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build CLI and shared dependencies
+        run: yarn build:cli
+
+      - name: Build Admin CLI
+        run: yarn workspace @gaia-framework/admin-cli build
+
+      - name: Test CLI packages
+        run: yarn test:cli && yarn test:admin-cli

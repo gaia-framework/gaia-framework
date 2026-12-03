@@ -1,0 +1,51 @@
+import { expect } from 'chai';
+import type { Notification } from '../../../domain/models/Notification.js';
+import { buildFcmDataPayload } from './fcmPayload.js';
+
+const notification = (overrides: Partial<Notification> = {}): Notification => ({
+  id: 'notification-1',
+  userId: 'user-1',
+  type: 'conversation_response.completed',
+  title: 'Response ready',
+  preview: 'GAIA finished responding.',
+  body: null,
+  priority: 'normal',
+  read: false,
+  archived: false,
+  action: { type: 'open_conversation', targetId: 'conversation-1' },
+  sourceType: null,
+  sourceId: null,
+  metadata: null,
+  createdAt: new Date('2026-08-23T00:00:00.000Z'),
+  updatedAt: new Date('2026-08-23T00:00:00.000Z'),
+  readAt: null,
+  archivedAt: null,
+  ...overrides,
+});
+
+describe('buildFcmDataPayload', () => {
+  it('creates a versioned, bounded, string-only Android payload', () => {
+    const payload = buildFcmDataPayload(notification({
+      title: `Response\n${'x'.repeat(200)}`,
+    }));
+
+    expect(payload).to.deep.include({
+      schemaVersion: '1',
+      notificationId: 'notification-1',
+      type: 'conversation_response.completed',
+      preview: 'GAIA finished responding.',
+      url: '/conversations/conversation-1',
+      conversationId: 'conversation-1',
+    });
+    expect(payload.title.length).to.equal(128);
+    expect(Object.values(payload).every(value => typeof value === 'string')).to.equal(true);
+    expect(Buffer.byteLength(JSON.stringify(payload), 'utf8')).to.be.lessThan(3_500);
+  });
+
+  it('rejects unsafe identifiers and external URLs', () => {
+    expect(() => buildFcmDataPayload(notification({ id: '../notification' }))).to.throw('Invalid notification ID');
+    expect(() => buildFcmDataPayload(notification({
+      action: { type: 'open_url', href: 'https://evil.example/collect' },
+    }))).to.throw('Invalid notification URL');
+  });
+});

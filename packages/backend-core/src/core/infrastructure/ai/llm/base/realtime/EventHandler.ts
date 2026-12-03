@@ -1,0 +1,1 @@
+export type EventHandler<T> = (event: T, connectionId: string) => Promise<void>;

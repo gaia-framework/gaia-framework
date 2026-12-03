@@ -1,0 +1,27 @@
+# Worker image: build apps/backend/Dockerfile with --target voice-media; see charts/gaia-voice-media/README.md.
+# Example only. Change repository, revision, namespace and qualified image digest before applying.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gaia-voice-media
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/YOUR_ORG/gaia-framework.git
+    targetRevision: REPLACE_WITH_VERIFIED_COMMIT
+    path: charts/gaia-voice-media
+    helm:
+      releaseName: gaia
+      values: |
+        image:
+          repository: YOUR_REGISTRY/gaia-voice-media
+          digest: REPLACE_WITH_QUALIFIED_SHA256
+        existingConfigMap: gaia-runtime-env
+        existingSecret: gaia-runtime-secrets
+        tlsSecret: gaia-voice-media-tls
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gaia
+  syncPolicy:
+    syncOptions: ['CreateNamespace=true']

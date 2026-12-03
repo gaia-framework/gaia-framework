@@ -1,0 +1,45 @@
+---
+title: Code Review Security Model
+---
+
+# Code Review security model
+
+PR content is hostile input. pull_request_target is used only for trusted base-repository workflow identity. The workflow never checks out, fetches, installs, builds, imports, tests, or executes PR-controlled content.
+
+Model/source-controlled data includes PR text, paths, patches, source, comments, CI summaries, and proposed findings. Server-controlled data includes verified OIDC claims, repository/App authority, revisions, policy, review identity, source limits, validation, and publication.
+
+| Threat | Control |
+| --- | --- |
+| Workflow replay | Hashed jti and run-attempt uniqueness |
+| Workflow substitution | Exact allowlisted workflow ref/SHA pairs with no wildcard or cross-pair matching |
+| Repository spoofing | Numeric signed identity plus live App reload |
+| Fork credential theft | No checkout/execution; restricted App token |
+| Source prompt injection | Source is untrusted evidence; no global tools |
+| Malicious review instructions | Only base-revision `AGENTS.md` is trusted; changed instruction files are evidence; fixed GAIA safety policy remains higher priority |
+| Prompt-version drift | Immutable startup bundle, effective policy hash at intake, and a second hash check before publication |
+| Stale review | Revision, authorization, and source-hash revalidation |
+| Duplicate publication | Durable intents, Check external_id, hidden review marker |
+| Forged Check rerun | Signed dedicated-App webhook, canonical source Check/repository/installation binding, and authoritative current-PR reload |
+| Duplicate Check rerun | Hashed delivery identity plus one durable target generation per source Check |
+| Unsupported evidence | Fail closed; disclose policy exclusions |
+| Blocking false positive | Canonical validation and independent verifier |
+| Secret leakage | Content-free logs and metrics |
+
+Webhook projections improve visibility but are not authorization. Intake and publication revalidate live App access. GitHub's HMAC covers the unmodified request body, and GAIA rejects a delivery before treating it as a trusted Check action when the signature, App, installation, repository, or persisted source-Check binding does not match.
+
+Code Review is an explicit service-owned workflow and may use a repository-scoped installation
+token. This authority is separate from the interactive GitHub credential provider used by human
+Conversation and Workspace Runs. A user prompt, Assistant instruction, schedule, or tool argument
+cannot switch a human Run into Code Review's installation authority.
+
+The Check webhook's head SHA authenticates the persisted source Check; it does not select the next revision. After that binding succeeds, GAIA reloads the current pull request through its repository-scoped App token. Closed or draft pull requests are rejected, while changed base, head, or merge-base revisions create a new canonical generation under the current policy. A redelivered webhook or repeated click on the same source Check resolves the same target generation; another intentional generation must start from the newest completed target Check.
+
+For private forks, GAIA first uses base-repository PR object access. If that is unavailable, it resolves the dedicated App installation that actually covers the head repository and mints a repository-scoped token for that installation. It never reuses the base installation ID for an unrelated fork. Missing canonical source or head-repository authority fails closed.
+
+Git paths remain exact provider identities throughout source loading, instruction discovery, summaries, and publication. GAIA rejects structurally invalid paths instead of trimming spaces or translating separators. Changed `AGENTS.md` files are untrusted evidence; deterministic screening recognizes ordinary Markdown wrappers such as bullets, ordered lists, task markers, blockquotes, and polite prefixes without misclassifying negative guidance such as "never ignore safety findings."
+
+Recovery failpoints are accepted only in test environments.
+
+Apply-ready suggestions are not automatic writes. GAIA validates their immutable source location, contiguous introduced-line range, encoding, and configured size before publication. GitHub still requires a developer to choose whether to commit the proposed replacement.
+
+Code-review prompt files are framework source code shipped in the backend-core package and Docker image. They must not contain secrets. Deployments cannot replace them through runtime configuration; repository-specific behavior belongs in trusted base-revision `AGENTS.md` guidance, which remains subordinate to the bundled safety and evidence policy.

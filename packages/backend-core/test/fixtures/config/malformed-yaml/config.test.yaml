@@ -1,0 +1,17 @@
+service:
+  name: backend
+
+database:
+  type: sqlite
+  sqlite:
+    filename: ":memory:"
+
+cache:
+  redis:
+    enabled: false
+
+auth:
+  webauthn:
+    enabled: true
+    rpId: example.test
+    origins: [

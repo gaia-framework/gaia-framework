@@ -1,0 +1,215 @@
+x-gaia-environment: &gaia-environment
+  GAIA_DEPLOYMENT_MODE: distributed
+  DATABASE_TYPE: pg
+  POSTGRES_DATABASE_URL: postgres
+  POSTGRES_USER: postgres
+  POSTGRES_PASSWORD: ${GAIA_COMPOSE_POSTGRES_PASSWORD:?Set GAIA_COMPOSE_POSTGRES_PASSWORD}
+  POSTGRES_DATABASE_NAME: gaia_distributed
+  POSTGRES_DATABASE_SSL_ENABLED: "false"
+  POSTGRES_DATABASE_SSL_CA_CERT_PATH: ""
+  REDIS_ENABLED: "true"
+  REDIS_URL: redis://redis:6379
+  REDIS_MODE: standalone
+  REDIS_PASSWORD: ""
+  QUEUE_PROVIDER: bullmq
+  GAIA_ROUTING_PROVIDER: redis
+  GAIA_RATE_LIMIT_PROVIDER: redis
+  USER_EVENTS_DELIVERY_MODE: durable
+  RUNS_IN_MEMORY_FAIL_INTERRUPTED_ON_STARTUP_ENABLED: "false"
+  MAINTENANCE_HOST_MODE: dedicated-worker
+  EMBEDDING_INDEXING_HOST_MODE: dedicated-worker
+  MEMORY_INDEXING_HOST_MODE: dedicated-worker
+  CONVERSATION_RECALL_INDEXING_HOST_MODE: dedicated-worker
+  CODE_REVIEW_WORKER_HOST_MODE: dedicated-worker
+  CODE_REVIEW_ENABLED: "false"
+  RUNTIME_EXECUTOR_ENABLED: "false"
+  WORKSPACE_EXECUTOR_ENABLED: "false"
+  INITIAL_OWNER_EMAIL: ${GAIA_COMPOSE_INITIAL_OWNER_EMAIL:-}
+  INITIAL_OWNER_PASSWORD: ${GAIA_COMPOSE_INITIAL_OWNER_PASSWORD:-}
+  BLOB_STORAGE_ENABLED: "true"
+  BLOB_STORAGE_PROVIDER: azure
+  AZURE_STORAGE_MODE: azurite
+  AZURE_STORAGE_ACCOUNT_NAME: ""
+  AZURE_STORAGE_ACCOUNT_KEY: ""
+  AZURE_STORAGE_CONNECTION_STRING: ""
+  AZURITE_BLOB_ENDPOINT: http://azurite:10000/devstoreaccount1
+  AZURITE_PUBLIC_BLOB_ENDPOINT: ${GAIA_COMPOSE_AZURITE_PUBLIC_BLOB_ENDPOINT:-http://localhost:11000/devstoreaccount1}
+  BLOB_STORAGE_BUCKET_NAME: private
+  ENABLE_KNOWLEDGE_GRAPH: "false"
+
+x-gaia-service: &gaia-service
+  image: gaiaframework-backend:distributed
+  build:
+    context: ../../..
+    dockerfile: apps/backend/Dockerfile
+  env_file:
+    - ../../../apps/backend/.env
+  networks:
+    - gaia-distributed
+  restart: "no"
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:9d9c930220cb9bf2f956d10a8f909cf9973d9672ca0278aef2c1e6facccad2e0
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${GAIA_COMPOSE_POSTGRES_PASSWORD:?Set GAIA_COMPOSE_POSTGRES_PASSWORD}
+      POSTGRES_DB: gaia_distributed
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d gaia_distributed"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "${GAIA_DISTRIBUTED_POSTGRES_PORT:-55432}:5432"
+    networks:
+      - gaia-distributed
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "${GAIA_DISTRIBUTED_REDIS_PORT:-16380}:6379"
+    networks:
+      - gaia-distributed
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.36.0@sha256:76b8127d608fab8287a14a4bfeb9a5502cdcffb4bf1e86f09f324ebb0e70edba
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--location", "/data", "--skipApiVersionCheck"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "const n=require('node:net').connect(10000,'127.0.0.1',()=>{n.end();process.exit(0)});n.on('error',()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "${GAIA_DISTRIBUTED_AZURITE_PORT:-11000}:10000"
+    volumes:
+      - azurite-data:/data
+    networks:
+      - gaia-distributed
+
+  object-storage-init:
+    <<: *gaia-service
+    working_dir: /app/apps/backend
+    command: ["gaia-backend", "prepare-local-object-storage"]
+    environment:
+      <<: *gaia-environment
+      GAIA_PROCESS_ROLE: worker
+      GAIA_INSTANCE_ID: object-storage-init
+      DATABASE_MIGRATIONS_MODE: disabled
+    depends_on:
+      azurite:
+        condition: service_healthy
+    restart: "no"
+
+  migrate:
+    <<: *gaia-service
+    working_dir: /app/apps/backend
+    command: ["gaia-backend", "migrate"]
+    environment:
+      <<: *gaia-environment
+      GAIA_PROCESS_ROLE: worker
+      GAIA_INSTANCE_ID: migration-job
+      DATABASE_MIGRATIONS_MODE: auto
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      object-storage-init:
+        condition: service_completed_successfully
+
+  api-a:
+    <<: *gaia-service
+    environment:
+      <<: *gaia-environment
+      GAIA_PROCESS_ROLE: api
+      GAIA_INSTANCE_ID: api-a
+      DATABASE_MIGRATIONS_MODE: validate
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  api-b:
+    <<: *gaia-service
+    environment:
+      <<: *gaia-environment
+      GAIA_PROCESS_ROLE: api
+      GAIA_INSTANCE_ID: api-b
+      DATABASE_MIGRATIONS_MODE: validate
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  worker-a:
+    <<: *gaia-service
+    working_dir: /app/apps/backend
+    command: ["node", "build/workers/index.js"]
+    environment:
+      <<: *gaia-environment
+      GAIA_PROCESS_ROLE: worker
+      GAIA_INSTANCE_ID: worker-a
+      GAIA_WORKER_HEALTH_PORT: "3002"
+      DATABASE_MIGRATIONS_MODE: validate
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health/ready').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  worker-b:
+    <<: *gaia-service
+    working_dir: /app/apps/backend
+    command: ["node", "build/workers/index.js"]
+    environment:
+      <<: *gaia-environment
+      GAIA_PROCESS_ROLE: worker
+      GAIA_INSTANCE_ID: worker-b
+      GAIA_WORKER_HEALTH_PORT: "3002"
+      DATABASE_MIGRATIONS_MODE: validate
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health/ready').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  load-balancer:
+    image: nginx:1.29-alpine
+    ports:
+      - "${GAIA_DISTRIBUTED_API_PORT:-18081}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api-a:
+        condition: service_healthy
+      api-b:
+        condition: service_healthy
+    networks:
+      - gaia-distributed
+
+networks:
+  gaia-distributed:
+
+volumes:
+  azurite-data:

@@ -1,0 +1,522 @@
+import { rejects } from "node:assert/strict";
+import { expect } from "chai";
+import sinon from "sinon";
+import ModelServiceImpl from "./ModelServiceImpl.js";
+import { LoggerService } from "../../ports/services/LoggerService.js";
+import { LLMProvider } from "../../ports/ai/llm/LLMProvider.js";
+import { LLMInfo } from "../../models/llms/LLMInfo.js";
+import { WinstonLoggerService } from "../../../infrastructure/services/logging/WinstonLoggerService.js";
+import { OpenAILLMProvider } from "../../../infrastructure/ai/llm/providers/openai/OpenAILLMProvider.js";
+import { AzureLLMProvider } from "../../../infrastructure/ai/llm/providers/azure/AzureLLMProvider.js";
+import { ConfigService } from "@gaia-framework/config";
+import { getGoogleModelProfile } from "../../../infrastructure/ai/llm/providers/google/GoogleConfig.js";
+
+describe("ModelServiceImpl", () => {
+  let loggerMock: sinon.SinonStubbedInstance<LoggerService>;
+  let providerMock1: sinon.SinonStubbedInstance<LLMProvider>;
+  let providerMock2: sinon.SinonStubbedInstance<LLMProvider>;
+  let configMock: sinon.SinonStubbedInstance<ConfigService>;
+  let modelService: ModelServiceImpl;
+  let sandbox: sinon.SinonSandbox;
+
+  beforeEach(() => {
+    sandbox = sinon.createSandbox();
+    loggerMock = sandbox.createStubInstance(WinstonLoggerService);
+    providerMock1 = sandbox.createStubInstance<LLMProvider>(OpenAILLMProvider);
+    providerMock2 = sandbox.createStubInstance<LLMProvider>(AzureLLMProvider);
+    configMock = sandbox.createStubInstance(ConfigService);
+    configMock.getString.withArgs('defaultModel').returns("openai/gpt-5.6-terra");
+
+    modelService = new ModelServiceImpl([providerMock1, providerMock2], loggerMock, configMock);
+  });
+
+  afterEach(() => {
+    sandbox.restore();
+  });
+
+  const setProviderId = (provider: sinon.SinonStubbedInstance<LLMProvider>, id: string) => {
+    Object.defineProperty(provider, "id", {
+      value: id,
+      configurable: true,
+    });
+  };
+
+  it('uses the selected-provider cache for tool capabilities without rediscovering unrelated models', async () => {
+    setProviderId(providerMock1, 'openai');
+    const model: LLMInfo = {
+      id: 'openai/plain',
+      providerModel: 'plain',
+      displayName: 'Plain',
+      provider: 'openai',
+      type: 'llm',
+      supportsTools: false
+    };
+    providerMock1.getModels.resolves([model]);
+
+    expect(await modelService.getModelInfo(model.id)).to.equal(model);
+    expect(await modelService.getModelInfo(model.id)).to.equal(model);
+    expect(await modelService.getModelInfo('openai/unknown')).to.be.undefined;
+
+    sinon.assert.calledOnce(providerMock1.getModels);
+    sinon.assert.notCalled(providerMock2.getModels);
+  });
+
+  describe("getModels", () => {
+    it("shares concurrent cold and expired refreshes without changing the catalog", async () => {
+      const clock = sandbox.useFakeTimers({ toFake: ["Date"] });
+      const first: LLMInfo[] = [
+        {
+          id: "model1",
+          providerModel: "model1",
+          provider: "prov1",
+          displayName: "Model",
+          type: "llm",
+          maxContextLength: 8192
+        }
+      ];
+      let finish!: (models: LLMInfo[]) => void;
+      providerMock1.getModels.callsFake(() => new Promise(resolve => {
+        finish = resolve;
+      }));
+      providerMock2.getModels.resolves([]);
+      const pending = Array.from({ length: 12 }, () => modelService.getModels());
+
+      sinon.assert.calledOnce(providerMock1.getModels);
+      sinon.assert.calledOnce(providerMock2.getModels);
+
+      finish(first);
+
+      const results = await Promise.all(pending);
+
+      expect(results.every(result => result === results[0])).to.equal(true);
+      expect(results[0]).to.deep.equal(first);
+
+      clock.tick(300_001);
+      const expired = [modelService.getModels(), modelService.getModels()];
+
+      expect(providerMock1.getModels.callCount).to.equal(2);
+
+      const revised = [{ ...first[0], maxContextLength: 16384 }];
+      finish(revised);
+
+      expect(await Promise.all(expired)).to.deep.equal([revised, revised]);
+      expect(await modelService.getMaxTokensForModel("model1", 100)).to.equal(16284);
+    });
+
+    it("does not retain a failed refresh or share between service instances", async () => {
+      providerMock1.getModels.rejects(new Error("provider unavailable"));
+      providerMock2.getModels.resolves([]);
+      const failure = new Error("logger failure");
+      loggerMock.warn.throws(failure);
+
+      const outcomes = await Promise.allSettled([modelService.getModels(), modelService.getModels()]);
+
+      expect(outcomes.every(result => result.status === "rejected" && result.reason === failure)).to.equal(true);
+
+      loggerMock.warn.resetBehavior();
+      providerMock1.getModels.resolves([]);
+
+      expect(await modelService.getModels()).to.deep.equal([]);
+
+      expect(providerMock1.getModels.callCount).to.equal(2);
+
+      const other = new ModelServiceImpl([providerMock1, providerMock2], loggerMock, configMock);
+
+      await other.getModels();
+
+      expect(providerMock1.getModels.callCount).to.equal(3);
+    });
+
+    it("should get all models from all providers", async () => {
+      const models1: LLMInfo[] = [
+        {
+          id: "model1",
+          providerModel: "pm1",
+          displayName: "Model 1",
+          provider: "prov1",
+          type: "llm",
+          maxContextLength: 8192
+        }
+      ];
+      const models2: LLMInfo[] = [
+        {
+          id: "model2",
+          providerModel: "pm2",
+          displayName: "Model 2",
+          provider: "prov2",
+          type: "llm",
+          maxContextLength: 4096
+        }
+      ];
+      providerMock1.getModels.resolves(models1);
+      providerMock2.getModels.resolves(models2);
+
+      const result = await modelService.getModels();
+
+      expect(result).to.deep.equal([...models1, ...models2]);
+    });
+
+    it("keeps healthy provider models when another catalog fails", async () => {
+      const healthyModels: LLMInfo[] = [
+        {
+          id: "openai/gpt-5.6-terra",
+          providerModel: "gpt-5.6-terra",
+          displayName: "GPT-5.6 Terra",
+          provider: "openai",
+          type: "llm",
+        }
+      ];
+      setProviderId(providerMock1, "openai");
+      setProviderId(providerMock2, "lmstudio");
+      providerMock1.getModels.resolves(healthyModels);
+      providerMock2.getModels.rejects(new Error("private provider response"));
+
+      expect(await modelService.getModels()).to.deep.equal(healthyModels);
+
+      sinon.assert.calledWith(
+        loggerMock.warn,
+        "Model catalog provider is unavailable",
+        { provider: "lmstudio" },
+      );
+    });
+
+    it("reuses the cached model catalog within the ttl", async () => {
+      const models1: LLMInfo[] = [
+        {
+          id: "model1",
+          providerModel: "pm1",
+          displayName: "Model 1",
+          provider: "prov1",
+          type: "llm",
+          maxContextLength: 8192,
+        },
+      ];
+      providerMock1.getModels.resolves(models1);
+      providerMock2.getModels.resolves([]);
+
+      const first = await modelService.getModels();
+      const second = await modelService.getModels();
+
+      expect(first).to.deep.equal(models1);
+      expect(second).to.deep.equal(models1);
+      sinon.assert.calledOnce(providerMock1.getModels);
+      sinon.assert.calledOnce(providerMock2.getModels);
+    });
+  });
+
+  describe("selected provider catalogs", () => {
+    it("does not wait for unrelated providers and expires selected metadata", async () => {
+      const clock = sandbox.useFakeTimers({ toFake: ['Date'] });
+      setProviderId(providerMock1, 'openai');
+      setProviderId(providerMock2, 'azure');
+      providerMock1.getModels.callsFake(() => new Promise(() => {}));
+      const model: LLMInfo = {
+        id: 'azure/gpt-6-luna', providerModel: 'deployment',
+        provider: 'Azure', displayName: 'Luna', type: 'llm', maxContextLength: 1050000
+      };
+      providerMock2.getModels.resolves([model]);
+
+      expect(await modelService.isValidModel(model.id)).to.equal(true);
+      expect(await modelService.getMaxTokensForModel(model.id, 100)).to.equal(1049900);
+
+      sinon.assert.calledOnce(providerMock2.getModels);
+      sinon.assert.notCalled(providerMock1.getModels);
+      clock.tick(300001);
+      providerMock2.getModels.resolves([]);
+
+      expect(await modelService.isValidModel(model.id)).to.equal(false);
+
+      let unavailable = false;
+
+      try { await modelService.getMaxTokensForModel(model.id, 100); } catch { unavailable = true; }
+
+      expect(unavailable).to.equal(true);
+    });
+
+    it("shares a selected-provider refresh and fails closed without another provider fallback", async () => {
+      setProviderId(providerMock2, 'azure');
+      let finish!: (models: LLMInfo[]) => void;
+      providerMock2.getModels.callsFake(() => new Promise(resolve => { finish = resolve; }));
+      const pending = [modelService.isValidModel('azure/gpt-6-luna'), modelService.isValidModel('azure/gpt-6-luna')];
+
+      sinon.assert.calledOnce(providerMock2.getModels);
+      finish([]);
+
+      expect(await Promise.all(pending)).to.deep.equal([false, false]);
+
+      sinon.assert.notCalled(providerMock1.getModels);
+    });
+
+    it("does not retain a failed selected-provider refresh", async () => {
+      setProviderId(providerMock2, 'azure');
+      providerMock2.getModels.rejects(new Error('private catalog response'));
+
+      expect(await modelService.isValidModel('azure/gpt-6-luna')).to.equal(false);
+
+      providerMock2.getModels.resolves([{
+        id: 'azure/gpt-6-luna', providerModel: 'deployment',
+        provider: 'Azure', displayName: 'Luna', type: 'llm'
+      }]);
+
+      expect(await modelService.isValidModel('azure/gpt-6-luna')).to.equal(true);
+
+      expect(JSON.stringify(loggerMock.warn.args)).not.to.include('private catalog response');
+      sinon.assert.notCalled(providerMock1.getModels);
+    });
+  });
+
+  describe("isValidModel", () => {
+    it("should validate model existence", async () => {
+      const models: LLMInfo[] = [
+        {
+          id: "modelA",
+          providerModel: "pmA",
+          displayName: "Model A",
+          provider: "provA",
+          type: "llm"
+        }
+      ];
+      providerMock1.getModels.resolves(models);
+      providerMock2.getModels.resolves([]);
+
+      expect(await modelService.isValidModel("modelA")).to.equal(true);
+      expect(await modelService.isValidModel("modelB")).to.equal(false);
+    });
+  });
+
+  describe("resolveModel", () => {
+    it("should validate a provided model against the targeted provider when the catalog cache is cold", async () => {
+      sandbox.stub(modelService, "getDefaultModel").returns("default-llm-model");
+      setProviderId(providerMock1, "openai");
+      setProviderId(providerMock2, "azure");
+      providerMock1.isValidModel.resolves(true);
+
+      const result = await modelService.resolveModel("openai/gpt-5.5");
+
+      expect(result).to.equal("openai/gpt-5.5");
+      sinon.assert.calledOnceWithExactly(providerMock1.isValidModel, "openai/gpt-5.5");
+      sinon.assert.notCalled(providerMock2.isValidModel);
+      sinon.assert.notCalled(providerMock1.getModels);
+      sinon.assert.notCalled(providerMock2.getModels);
+      sinon.assert.calledWith(loggerMock.info, sinon.match(/Using provided model/));
+    });
+
+    it("should resolve to default model when the targeted provider rejects a cold-cache explicit model", async () => {
+      sandbox.stub(modelService, "getDefaultModel").returns("default-llm-model");
+      setProviderId(providerMock1, "openai");
+      setProviderId(providerMock2, "azure");
+      providerMock1.isValidModel.resolves(false);
+
+      const result = await modelService.resolveModel("openai/not-a-real-model");
+
+      expect(result).to.equal("default-llm-model");
+      sinon.assert.calledOnceWithExactly(providerMock1.isValidModel, "openai/not-a-real-model");
+      sinon.assert.calledWith(loggerMock.info, sinon.match(/Using default model/));
+    });
+
+    it("should resolve to default model when no provider matches a cold-cache explicit model", async () => {
+      sandbox.stub(modelService, "getDefaultModel").returns("default-llm-model");
+      setProviderId(providerMock1, "openai");
+      setProviderId(providerMock2, "azure");
+
+      const result = await modelService.resolveModel("unknown-provider/model-x");
+
+      expect(result).to.equal("default-llm-model");
+      sinon.assert.notCalled(providerMock1.isValidModel);
+      sinon.assert.notCalled(providerMock2.isValidModel);
+      sinon.assert.notCalled(providerMock1.getModels);
+      sinon.assert.notCalled(providerMock2.getModels);
+      sinon.assert.calledWith(loggerMock.info, sinon.match(/Using default model/));
+    });
+
+    it("should validate an unqualified cold-cache model against the catalog before defaulting", async () => {
+      sandbox.stub(modelService, "getDefaultModel").returns("default-llm-model");
+      setProviderId(providerMock1, "openai");
+      setProviderId(providerMock2, "azure");
+      providerMock1.getModels.resolves([
+        {
+          id: "gpt-4o",
+          providerModel: "gpt-4o",
+          displayName: "GPT-4o",
+          provider: "openai",
+          type: "llm",
+        },
+      ]);
+      providerMock2.getModels.resolves([]);
+
+      const result = await modelService.resolveModel("gpt-4o");
+
+      expect(result).to.equal("gpt-4o");
+      sinon.assert.notCalled(providerMock1.isValidModel);
+      sinon.assert.notCalled(providerMock2.isValidModel);
+      sinon.assert.calledOnce(providerMock1.getModels);
+      sinon.assert.calledOnce(providerMock2.getModels);
+      sinon.assert.calledWith(loggerMock.info, sinon.match(/Using provided model/));
+    });
+
+    it("should resolve to provided valid model", async () => {
+      const models: LLMInfo[] = [
+        {
+          id: "modelX",
+          providerModel: "pmX",
+          displayName: "Model X",
+          provider: "provX",
+          type: "llm"
+        }
+      ];
+      providerMock1.getModels.resolves(models);
+      providerMock2.getModels.resolves([]);
+      sandbox.stub(modelService, "getDefaultModel").returns("default-llm-model");
+
+      await modelService.getModels();
+
+      const result = await modelService.resolveModel("modelX");
+
+      expect(result).to.equal("modelX");
+      sinon.assert.calledWith(loggerMock.info, sinon.match(/Using provided model/));
+    });
+
+    it("should resolve to default model if provided model is invalid", async () => {
+      providerMock1.getModels.resolves([]);
+      providerMock2.getModels.resolves([]);
+      sandbox.stub(modelService, "getDefaultModel").returns("default-llm-model");
+
+      await modelService.getModels();
+
+      const result = await modelService.resolveModel("invalid-model");
+
+      expect(result).to.equal("default-llm-model");
+      sinon.assert.calledWith(loggerMock.info, sinon.match(/Using default model/));
+    });
+  });
+
+  describe("getMaxTokensForModel", () => {
+    it("reserves Carbon's default and requested output within its unified context", async () => {
+      const profile = getGoogleModelProfile("google/gemini-4-carbon")!;
+      setProviderId(providerMock1, "google");
+      providerMock1.getModels.resolves([profile.info]);
+      providerMock2.getModels.resolves([]);
+
+      expect(await modelService.getMaxTokensForModel(profile.info.id)).to.equal(1_015_808);
+      expect(await modelService.getMaxTokensForModel(profile.info.id, 65_536)).to.equal(983_040);
+    });
+
+    it("should get max tokens for a valid model", async () => {
+      const models: LLMInfo[] = [
+        {
+          id: "modelY",
+          providerModel: "pmY",
+          displayName: "Model Y",
+          provider: "provY",
+          type: "llm",
+          maxContextLength: 10000
+        }
+      ];
+      providerMock1.getModels.resolves(models);
+      providerMock2.getModels.resolves([]);
+
+      const result = await modelService.getMaxTokensForModel("modelY");
+
+      expect(result).to.equal(7_500);
+    });
+
+    it("uses a warned 32K fallback when catalog context metadata is missing", async () => {
+      providerMock1.getModels.resolves([
+        {
+          id: "legacy/unknown-model",
+          providerModel: "unknown-model",
+          displayName: "Unknown Model",
+          provider: "legacy",
+          type: "llm",
+        }
+      ]);
+      providerMock2.getModels.resolves([]);
+
+      expect(await modelService.getMaxTokensForModel("legacy/unknown-model")).to.equal(28_672);
+      expect(await modelService.getMaxTokensForModel("legacy/unknown-model")).to.equal(28_672);
+
+      sinon.assert.calledOnceWithExactly(
+        loggerMock.warn,
+        "Model catalog entry is missing context metadata; using conservative fallback",
+        {
+          model: "legacy/unknown-model",
+          provider: "legacy",
+          fallbackContextLength: 32_768,
+        },
+      );
+    });
+
+    it("should throw error if model not found in getMaxTokensForModel", async () => {
+      providerMock1.getModels.resolves([]);
+      providerMock2.getModels.resolves([]);
+
+      await rejects(modelService.getMaxTokensForModel("missing-model"), {
+        message: "Model missing-model not found",
+      });
+    });
+
+    it("should throw error if configured output tokens exceed context window", async () => {
+      const models: LLMInfo[] = [
+        {
+          id: "modelZ",
+          providerModel: "pmZ",
+          displayName: "Model Z",
+          provider: "provZ",
+          type: "llm",
+          maxContextLength: 4096,
+          defaultSettings: { maxTokens: 4096 },
+        }
+      ];
+      providerMock1.getModels.resolves(models);
+      providerMock2.getModels.resolves([]);
+
+      await rejects(modelService.getMaxTokensForModel("modelZ"), {
+        message: "Configured output tokens exceed or match total context window.",
+      });
+    });
+
+    it("reserves the model default output budget for a 4K local context", async () => {
+      providerMock1.getModels.resolves([
+        {
+          id: "ollama/gemma4:12b",
+          providerModel: "gemma4:12b",
+          displayName: "gemma4:12b",
+          provider: "ollama",
+          type: "llm",
+          maxContextLength: 4096,
+          defaultSettings: { maxTokens: 2048 },
+        }
+      ]);
+      providerMock2.getModels.resolves([]);
+
+      expect(
+        await modelService.getMaxTokensForModel("ollama/gemma4:12b"),
+      ).to.equal(2048);
+    });
+
+    it("reserves the request-specific output budget when provided", async () => {
+      providerMock1.getModels.resolves([
+        {
+          id: "lmstudio/local-model",
+          providerModel: "local-model",
+          displayName: "Local model",
+          provider: "lmstudio",
+          type: "llm",
+          maxContextLength: 8192,
+          defaultSettings: { maxTokens: 4096 },
+        }
+      ]);
+      providerMock2.getModels.resolves([]);
+
+      expect(
+        await modelService.getMaxTokensForModel("lmstudio/local-model", 1024),
+      ).to.equal(7168);
+    });
+  });
+
+  describe("getDefaultModel", () => {
+    it("should return default model", () => {
+      expect(modelService.getDefaultModel()).to.equal("openai/gpt-5.6-terra");
+    });
+  });
+});

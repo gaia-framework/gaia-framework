@@ -1,0 +1,28 @@
+services:
+  realtime-media-redis:
+    network_mode: !reset null
+    networks: [realtime-media]
+    ports:
+      - "6390:6390"
+
+  # Docker Desktop host-mode loopback can discard WebView2 ICE traffic. Keep
+  # Ingress on the host, but forward SFU UDP/TCP through a bridge explicitly.
+  livekit:
+    network_mode: !reset null
+    networks: [realtime-media]
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+      - "3478:3478/udp"
+      - "30000-30010:30000-30010/udp"
+
+  livekit-egress:
+    network_mode: !reset null
+    networks: [realtime-media]
+    ports:
+      - "127.0.0.1:${REALTIME_MEDIA_EGRESS_HEALTH_PORT:-18081}:8081"
+
+networks:
+  realtime-media:
+    driver: bridge

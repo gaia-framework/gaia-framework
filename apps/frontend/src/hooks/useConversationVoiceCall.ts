@@ -1,0 +1,141 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { VoiceDelegationMode } from '@gaia-framework/browser-sdk';
+import { useLocation } from 'react-router-dom';
+import { useConversation } from './useConversation';
+import useModels from './useModels';
+import { useVoiceChat } from './useVoiceChat';
+import { voiceCallCoordinator } from '../services/voice/VoiceCallCoordinator';
+
+type Options = Omit<Parameters<typeof useVoiceChat>[0], 'isActive' | 'conversationId'> & {
+  conversationId?: string | null;
+  visible?: boolean;
+  assistantId?: string;
+};
+
+/** A call belongs to the current page, never a remembered conversation ID. */
+export function useConversationVoiceCall({ conversationId, assistantId, visible = true, ...options }: Options) {
+  const location = useLocation();
+  const { addConversation, setActiveConversation } = useConversation();
+  const { selectedModel } = useModels();
+  const [delegationMode, setDelegationMode] = useState<VoiceDelegationMode>();
+  const voice = useVoiceChat({ ...options, delegationMode, conversationId: conversationId ?? undefined, isActive: false });
+  const { startSession } = voice;
+  const [preparing, setPreparing] = useState(false);
+  const [connectError, setConnectError] = useState<string>();
+  const attempt = useRef<{ targetId?: string } | null>(null);
+  const owner = useRef<object>({});
+  const previous = useRef({ key: location.key, pathname: location.pathname });
+  const endSession = useRef(voice.endSession);
+  endSession.current = voice.endSession;
+
+  useEffect(() => {
+    if (voice.connectionStatus === 'Disconnected') setDelegationMode(undefined);
+  }, [voice.connectionStatus]);
+
+  const disconnect = useCallback(() => {
+    setDelegationMode(undefined);
+    voiceCallCoordinator.release(owner.current);
+    attempt.current = null;
+    setPreparing(false);
+    setConnectError(undefined);
+    endSession.current();
+  }, []);
+
+  useLayoutEffect(() => {
+    voiceCallCoordinator.setInput(
+      owner.current,
+      visible && conversationId && options.sessionModel?.runtime === 'live'
+        && voice.connectionStatus !== 'Disconnected' ? {
+        conversationId,
+        sessionId: voice.live.sessionId,
+        ready: voice.connectionStatus === 'Ready',
+        sendText: voice.live.sendText
+      } : undefined
+    );
+  }, [
+    visible,
+    conversationId,
+    options.sessionModel?.runtime,
+    voice.connectionStatus,
+    voice.live.sessionId,
+    voice.live.sendText
+  ]);
+
+  useLayoutEffect(() => {
+    const changed = previous.current.pathname !== location.pathname
+      || (location.pathname === '/' && !location.hash && previous.current.key !== location.key);
+    previous.current = { key: location.key, pathname: location.pathname };
+    const targetId = attempt.current?.targetId;
+    const activatingCreatedConversation = targetId && location.pathname === `/conversations/${targetId}`;
+
+    if (!visible || (changed && !activatingCreatedConversation)) {
+      disconnect();
+
+      return;
+    }
+    // Wait until the hook and its WebSocket callbacks render with the new ID.
+    if (activatingCreatedConversation && conversationId === targetId) {
+      attempt.current = null;
+      setPreparing(false);
+      startSession();
+    }
+  }, [location.key, location.pathname, location.hash, conversationId, visible, preparing, disconnect, startSession]);
+
+  useEffect(() => () => {
+    voiceCallCoordinator.release(owner.current);
+    attempt.current = null;
+    endSession.current();
+  }, []);
+
+  const connect = async () => {
+    if (!visible || attempt.current)
+      return;
+
+    voiceCallCoordinator.acquire(owner.current, disconnect);
+
+    if (options.sessionModel?.runtime === 'live')
+      voice.live.preparePlayback(options.sessionModel);
+
+    setConnectError(undefined);
+
+    if (conversationId) {
+      startSession();
+
+      return;
+    }
+
+    const request: { targetId?: string } = {};
+    attempt.current = request;
+    setPreparing(true);
+
+    try {
+      // Defer navigation until this request is still owned by the current page.
+      const id = await addConversation('Voice Call', selectedModel, undefined, assistantId, { activate: false });
+
+      if (attempt.current !== request)
+        return;
+
+      request.targetId = id;
+
+      await setActiveConversation(id);
+    } catch {
+      if (attempt.current !== request)
+        return;
+
+      attempt.current = null;
+      voiceCallCoordinator.release(owner.current);
+      setPreparing(false);
+      setConnectError('Unable to start the voice call. Please try again.');
+    }
+  };
+
+  return {
+    ...voice,
+    delegationMode,
+    setDelegationMode,
+    connect,
+    disconnect,
+    preparing,
+    connectError
+  };
+}

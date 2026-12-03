@@ -1,0 +1,69 @@
+import type { SubagentPromptTemplates } from '../../../domain/models/prompts/SubagentPromptTemplates.js';
+import { resolveSubagentWorkerLimits } from './ResolveSubagentWorkerLimits.js';
+import { inject, injectable, optional } from 'inversify';
+import type { RunTraceContext } from '../../../domain/ports/services/runs/RunTraceContext.js';
+import { ConfigService } from '@gaia-framework/config';
+import CoreTypes from '../../../infrastructure/di/types.js';
+import type { Assistant } from '../../../domain/models/assistants/Assistant.js';
+import type { Conversation } from '../../../domain/models/conversation/Conversation.js';
+import type { SubagentConfiguration, SubagentLimits } from '../../../domain/models/subagents/Subagent.js';
+import type { ToolSelectionCatalog } from '../../../domain/ports/services/tools/ToolSelectionCatalog.js';
+import { resolveSubagentTools } from '../../../domain/services/subagents/SubagentToolPolicy.js';
+import { defaultSubagentScheduling, type SubagentScheduling } from '../../../domain/models/subagents/SubagentScheduling.js';
+
+type ParentDefaults = Pick<SubagentConfiguration, 'model' | 'settings'> & {
+  tools?: SubagentConfiguration['tools'];
+  delegationTools?: SubagentConfiguration['tools'];
+};
+
+@injectable()
+export class SubagentPolicyResolver {
+  constructor(
+    @inject(CoreTypes.ConfigService) private readonly config: ConfigService,
+    @inject(CoreTypes.ToolSelectionCatalogFactory) private readonly getToolCatalog: () => ToolSelectionCatalog,
+    @inject(CoreTypes.SubagentPromptTemplates) private readonly prompts: SubagentPromptTemplates,
+    @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
+  ) { }
+
+  isEnabled(conversation: Pick<Conversation, 'delegation'>, assistant?: Pick<Assistant, 'delegation'> | null): boolean {
+    return this.config.getOptional<boolean>('runs.subagents.enabled') !== false
+      && this.config.getOptional<boolean>('tools.capabilities.subagents.enabled') !== false
+      && (conversation.delegation?.enabled ?? assistant?.delegation?.enabled ?? false);
+  }
+
+  resolveWorkerLimits(userId: string): Pick<SubagentLimits, 'maxConcurrent' | 'maxTotal'> {
+    return resolveSubagentWorkerLimits(this.config, userId);
+  }
+
+  resolveScheduling(): SubagentScheduling {
+    const configured = this.config.getOptional<Partial<SubagentScheduling>>('runs.subagents.scheduling');
+    const result = { ...defaultSubagentScheduling, ...configured };
+    const limits = [result.maxConcurrent, result.maxConcurrentPerUser, ...Object.values(result.userLimits)];
+
+    if (!limits.every(value => Number.isSafeInteger(value) && value >= 1)) {
+      throw new Error('Invalid aggregate subagent capacity');
+    }
+
+    return result;
+  }
+
+  resolveConfiguration(parent: ParentDefaults, specialist?: Assistant | null): SubagentConfiguration {
+    const catalog = this.getToolCatalog();
+    const configured = this.config.getOptional<string[]>('runs.subagents.allowedTools') ?? [];
+    const scope = [...(parent.delegationTools ?? parent.tools ?? []), ...this.expand(catalog, configured)];
+    const requested = specialist?.tools
+      ? this.expand(catalog, specialist.tools.map(tool => tool.name)) : undefined;
+
+    return {
+      traceContext: this.traces?.capture(),
+      model: specialist?.model ?? parent.model,
+      settings: specialist && specialist.model !== parent.model ? undefined : parent.settings,
+      tools: resolveSubagentTools(scope, requested),
+      instructions: [specialist?.instructions, this.prompts.childCoordination].filter(Boolean).join('\n\n'),
+    };
+  }
+
+  private expand(catalog: ToolSelectionCatalog, names: string[]) {
+    return [...(catalog.resolveFunctions?.(names) ?? new Set(names))].map(name => ({ name }));
+  }
+}

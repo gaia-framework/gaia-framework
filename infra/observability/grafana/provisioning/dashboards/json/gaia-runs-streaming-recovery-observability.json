@@ -1,0 +1,807 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "gridPos": { "h": 3, "w": 24, "x": 0, "y": 0 },
+      "id": 11,
+      "description": "Dashboard overview explaining how to interpret correctness health versus background recovery projection freshness.",
+      "options": {
+        "content": "**Correctness Health** tracks whether the durable event-log path and projection safety mechanisms are healthy. **Projection Freshness** tracks how far a non-authoritative recovery projection lags behind durable truth. Projection lag here does **not** mean event-log correctness loss; durable `run_events` remain the source of truth.",
+        "mode": "markdown"
+      },
+      "title": "How To Read This Dashboard",
+      "type": "text"
+    },
+    {
+      "gridPos": { "h": 2, "w": 24, "x": 0, "y": 3 },
+      "id": 12,
+      "description": "Section header for durable event-log correctness and recovery safety signals. Quiet or zero is healthy here.",
+      "options": {
+        "content": "## Correctness Health\n_Quiet or zero is healthy in this section. These signals are mainly correctness incidents and recovery safety activity._",
+        "mode": "markdown"
+      },
+      "title": "",
+      "type": "text"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "95th percentile time from speculative live publish to durable append for fast live delta families. Lower means live output is being durably confirmed quickly.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 250 },
+              { "color": "red", "value": 1000 }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 5 },
+      "id": 1,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(run_event_live_publish_to_durable_append_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "p95",
+          "refId": "A"
+        }
+      ],
+      "title": "Live Publish To Durable Append P95",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "95th percentile lag between durable append and background recovery projection catch-up across all run events. This reflects read-model freshness, not live stream latency.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 3000 },
+              { "color": "orange", "value": 10000 },
+              { "color": "red", "value": 30000 }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 21 },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(run_event_append_to_projection_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "p95",
+          "refId": "A"
+        }
+      ],
+      "title": "Background Recovery Projection Lag Tail P95",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Average background recovery projection lag for delta events such as message token streaming. Shows how quickly the async projection catches up on incremental output.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1500 },
+              { "color": "orange", "value": 5000 },
+              { "color": "red", "value": 12000 }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 21 },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_event_append_to_projection_ms_milliseconds_sum{event_type=~\"message.delta|message.reasoning_text.delta\"}[15m])) / clamp_min(sum(rate(run_event_append_to_projection_ms_milliseconds_count{event_type=~\"message.delta|message.reasoning_text.delta\"}[15m])), 0.000001)) or vector(0)",
+          "legendFormat": "delta_avg",
+          "refId": "A"
+        }
+      ],
+      "title": "Background Recovery Projection Lag Avg (Deltas)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Average background recovery projection lag for committed and terminal events such as message completion and run completion.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 2500 },
+              { "color": "orange", "value": 7000 },
+              { "color": "red", "value": 15000 }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 21 },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_event_append_to_projection_ms_milliseconds_sum{event_type=~\"message.completed|assistant.message.completed|run.completed|run.cancelled|run.failed|error\"}[15m])) / clamp_min(sum(rate(run_event_append_to_projection_ms_milliseconds_count{event_type=~\"message.completed|assistant.message.completed|run.completed|run.cancelled|run.failed|error\"}[15m])), 0.000001)) or vector(0)",
+          "legendFormat": "committed_avg",
+          "refId": "A"
+        }
+      ],
+      "title": "Background Recovery Projection Lag Avg (Committed)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Average latency on the speculative live lane by delta event type. This is the user-facing fast path and should remain much lower than background projection lag.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 33 },
+      "id": 5,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (event_type) (rate(run_event_live_publish_to_durable_append_ms_milliseconds_sum{event_type=~\"message.delta|message.reasoning_text.delta\"}[5m])) / clamp_min(sum by (event_type) (rate(run_event_live_publish_to_durable_append_ms_milliseconds_count{event_type=~\"message.delta|message.reasoning_text.delta\"}[5m])), 0.000001)",
+          "legendFormat": "avg {{event_type}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Speculative Live Lane Avg By Event Type (Deltas Only)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Average background recovery projection lag by event type so you can see whether lag is broad across all events or isolated to a specific event family.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 33 },
+      "id": 6,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (event_type) (rate(run_event_append_to_projection_ms_milliseconds_sum[5m])) / clamp_min(sum by (event_type) (rate(run_event_append_to_projection_ms_milliseconds_count[5m])), 0.000001)",
+          "legendFormat": "avg {{event_type}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Background Recovery Projection Lag Avg By Event Type",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Compares message completion and run completion projection lag to reveal whether final run settlement is the main contributor to background lag.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 41 },
+      "id": 9,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(run_event_append_to_projection_ms_milliseconds_bucket{event_type=~\"message.completed|assistant.message.completed\"}[5m]))) or vector(0)",
+          "legendFormat": "message.completed p95",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(run_event_append_to_projection_ms_milliseconds_bucket{event_type=\"run.completed\"}[5m]))) or vector(0)",
+          "legendFormat": "run.completed p95",
+          "refId": "B"
+        },
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_event_append_to_projection_ms_milliseconds_sum{event_type=~\"message.completed|assistant.message.completed\"}[5m])) / clamp_min(sum(rate(run_event_append_to_projection_ms_milliseconds_count{event_type=~\"message.completed|assistant.message.completed\"}[5m])), 0.000001)) or vector(0)",
+          "legendFormat": "message.completed avg",
+          "refId": "C"
+        },
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_event_append_to_projection_ms_milliseconds_sum{event_type=\"run.completed\"}[5m])) / clamp_min(sum(rate(run_event_append_to_projection_ms_milliseconds_count{event_type=\"run.completed\"}[5m])), 0.000001)) or vector(0)",
+          "legendFormat": "run.completed avg",
+          "refId": "D"
+        }
+      ],
+      "title": "Committed Boundary Background Recovery Projection Lag: Message vs Run Completion",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Average difference between run.completed lag and message.completed lag. Positive values mean final run settlement adds extra background projection delay.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1000 },
+              { "color": "orange", "value": 3000 },
+              { "color": "red", "value": 7000 }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 21 },
+      "id": 10,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "((sum(rate(run_event_append_to_projection_ms_milliseconds_sum{event_type=\"run.completed\"}[5m])) / clamp_min(sum(rate(run_event_append_to_projection_ms_milliseconds_count{event_type=\"run.completed\"}[5m])), 0.000001)) - (sum(rate(run_event_append_to_projection_ms_milliseconds_sum{event_type=~\"message.completed|assistant.message.completed\"}[5m])) / clamp_min(sum(rate(run_event_append_to_projection_ms_milliseconds_count{event_type=~\"message.completed|assistant.message.completed\"}[5m])), 0.000001))) or vector(0)",
+          "legendFormat": "settlement_overhead",
+          "refId": "A"
+        }
+      ],
+      "title": "Run Settlement Overhead Avg (run.completed - message.completed)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Trend view of correctness incidents and recovery safety activity. Gaps, write failures, refreshes, and upsert conflicts should stay quiet or near zero in healthy operation.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "sum"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (reason) (rate(run_recovery_projection_gaps_total[5m])) or on() vector(0)",
+          "legendFormat": "gap {{reason}}",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "sum by (stage) (rate(run_recovery_projection_write_failures_total[5m])) or on() vector(0)",
+          "legendFormat": "write failure {{stage}}",
+          "refId": "B"
+        },
+        {
+          "editorMode": "code",
+          "expr": "sum by (outcome) (rate(run_recovery_projection_refresh_total[5m])) or on() vector(0)",
+          "legendFormat": "refresh {{outcome}}",
+          "refId": "C"
+        },
+        {
+          "editorMode": "code",
+          "expr": "sum by (stage) (rate(run_recovery_projection_upsert_conflicts_total[5m])) or on() vector(0)",
+          "legendFormat": "upsert conflict {{stage}}",
+          "refId": "D"
+        }
+      ],
+      "title": "Correctness Incidents And Recovery Activity (Quiet Is Healthy)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "P95 snapshot and replay durations on the recovery read side. These show how expensive recovery reconstruction is when serving run state.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "id": 8,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(run_recovery_snapshot_duration_ms_milliseconds_bucket[5m]))) or vector(0)",
+          "legendFormat": "snapshot p95",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(run_recovery_replay_duration_ms_milliseconds_bucket[5m]))) or vector(0)",
+          "legendFormat": "replay p95",
+          "refId": "B"
+        }
+      ],
+      "title": "Recovery Snapshot And Replay Latency",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Rate of sequence-gap detections while applying projection events. Any sustained non-zero rate means the projector is missing expected event continuity.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 0.01 }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 5 },
+      "id": 13,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum(rate(run_recovery_projection_gaps_total[15m])) or vector(0)",
+          "legendFormat": "gaps",
+          "refId": "A"
+        }
+      ],
+      "title": "Projection Gap Rate (Healthy When 0)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Rate of actual projection write failures. Non-zero values indicate persistence or repository errors rather than benign writer races.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 0.01 }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 5 },
+      "id": 14,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum(rate(run_recovery_projection_write_failures_total[15m])) or vector(0)",
+          "legendFormat": "write_failures",
+          "refId": "A"
+        }
+      ],
+      "title": "Projection Write Failure Rate (Healthy When 0)",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Rate of projection save races where another writer already created or advanced the row first. Near zero is healthy; spikes indicate contention on the async projection path.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 5 },
+      "id": 19,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum(rate(run_recovery_projection_upsert_conflicts_total[15m])) or vector(0)",
+          "legendFormat": "upsert_conflicts",
+          "refId": "A"
+        }
+      ],
+      "title": "Projection Upsert Conflict Rate (Healthy Near 0)",
+      "type": "stat"
+    },
+    {
+      "gridPos": { "h": 2, "w": 24, "x": 0, "y": 17 },
+      "id": 15,
+      "description": "Section header for background recovery projection freshness signals.",
+      "options": {
+        "content": "## Projection Freshness",
+        "mode": "markdown"
+      },
+      "title": "",
+      "type": "text"
+    },
+    {
+      "gridPos": { "h": 2, "w": 24, "x": 0, "y": 19 },
+      "id": 17,
+      "description": "Explanatory note clarifying that these panels represent async background projection lag and do not affect live stream latency.",
+      "options": {
+        "content": "These panels measure **background recovery projection lag** only. They do **not** affect live stream latency; the speculative live stream is already delivered on the fast path before this background projection catch-up completes.",
+        "mode": "markdown"
+      },
+      "title": "",
+      "type": "text"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Direct comparison of the fast live stream path versus the slower background projection path over time.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 25 },
+      "id": 18,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_event_live_publish_to_durable_append_ms_milliseconds_sum{event_type=~\"message.delta|message.reasoning_text.delta\"}[15m])) / clamp_min(sum(rate(run_event_live_publish_to_durable_append_ms_milliseconds_count{event_type=~\"message.delta|message.reasoning_text.delta\"}[15m])), 0.000001)) or vector(0)",
+          "legendFormat": "live stream path avg",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_event_append_to_projection_ms_milliseconds_sum[15m])) / clamp_min(sum(rate(run_event_append_to_projection_ms_milliseconds_count[15m])), 0.000001)) or vector(0)",
+          "legendFormat": "background projection path avg",
+          "refId": "B"
+        }
+      ],
+      "title": "Live Stream Path vs Background Recovery Projection Lag",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Longer-window view of background recovery projection lag so short-term spikes can be compared against the broader trend.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 49 },
+      "id": 16,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(run_event_append_to_projection_ms_milliseconds_bucket[1h]))) or vector(0)",
+          "legendFormat": "overall p95 (1h)",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_event_append_to_projection_ms_milliseconds_sum{event_type=~\"message.delta|message.reasoning_text.delta\"}[1h])) / clamp_min(sum(rate(run_event_append_to_projection_ms_milliseconds_count{event_type=~\"message.delta|message.reasoning_text.delta\"}[1h])), 0.000001)) or vector(0)",
+          "legendFormat": "delta avg (1h)",
+          "refId": "B"
+        },
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_event_append_to_projection_ms_milliseconds_sum{event_type=~\"message.completed|assistant.message.completed|run.completed|run.cancelled|run.failed|error\"}[1h])) / clamp_min(sum(rate(run_event_append_to_projection_ms_milliseconds_count{event_type=~\"message.completed|assistant.message.completed|run.completed|run.cancelled|run.failed|error\"}[1h])), 0.000001)) or vector(0)",
+          "legendFormat": "committed avg (1h)",
+          "refId": "C"
+        }
+      ],
+      "title": "Background Recovery Projection Lag Longer-Window Trend (1h)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Breaks projection upsert conflicts down by stage and by reason so you can distinguish event-path races from refresh-path skips caused by newer projections already existing.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 57 },
+      "id": 20,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "sum"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (stage) (rate(run_recovery_projection_upsert_conflicts_total[5m])) or on() vector(0)",
+          "legendFormat": "stage {{stage}}",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "sum by (reason) (rate(run_recovery_projection_upsert_conflicts_total{reason=~\".+\"}[5m])) or on() vector(0)",
+          "legendFormat": "reason {{reason}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Projection Upsert Conflicts By Stage And Reason",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Average time spent reading the current projection row, folding the next projection state, and writing it back on the event-path projector. Use this to isolate the remaining async bottleneck.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 65 },
+      "id": 21,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_recovery_projection_repository_read_ms_milliseconds_sum{stage=\"event\"}[15m])) / clamp_min(sum(rate(run_recovery_projection_repository_read_ms_milliseconds_count{stage=\"event\"}[15m])), 0.000001)) or vector(0)",
+          "legendFormat": "repository read avg",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_recovery_projection_fold_ms_milliseconds_sum{stage=\"event\"}[15m])) / clamp_min(sum(rate(run_recovery_projection_fold_ms_milliseconds_count{stage=\"event\"}[15m])), 0.000001)) or vector(0)",
+          "legendFormat": "fold/apply avg",
+          "refId": "B"
+        },
+        {
+          "editorMode": "code",
+          "expr": "(sum(rate(run_recovery_projection_write_ms_milliseconds_sum{stage=\"event\"}[15m])) / clamp_min(sum(rate(run_recovery_projection_write_ms_milliseconds_count{stage=\"event\"}[15m])), 0.000001)) or vector(0)",
+          "legendFormat": "write avg",
+          "refId": "C"
+        }
+      ],
+      "title": "Projection Apply Stage Timing (Event Path)",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["gaia", "runs", "streaming", "recovery", "otel"],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "",
+  "title": "GAIA Runs Streaming & Recovery Observability",
+  "uid": "gaia-runs-streaming-recovery",
+  "version": 8,
+  "weekStart": ""
+}

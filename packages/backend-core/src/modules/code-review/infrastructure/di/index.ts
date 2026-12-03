@@ -1,0 +1,55 @@
+import type { Container } from "inversify";
+import type { CodeReviewAgent } from "../../application/ports/CodeReviewAgent.js";
+import type { CodeReviewRuntimeConfig } from "../../application/ports/CodeReviewRuntimeConfig.js";
+import type { CodeReviewTokenCounter } from "../../application/ports/CodeReviewTokenCounter.js";
+import type { CodeReviewReportGenerator } from "../../application/ports/CodeReviewReportGenerator.js";
+import type { CodeReviewPromptBundle } from "../../application/ports/CodeReviewPromptBundle.js";
+import type { GitHubActionsOidcVerifier } from "../../application/ports/GitHubActionsOidcVerifier.js";
+import type { GitHubCodeReviewGateway } from "../../application/ports/GitHubCodeReviewGateway.js";
+import { CodeReviewAdminAppService } from "../../application/services/CodeReviewAdminAppService.js";
+import { CodeReviewWorkerImpl } from "../../application/services/CodeReviewWorkerImpl.js";
+import type { CodeReviewWorker } from "../../application/services/CodeReviewWorker.js";
+import { ProcessCodeReviewAppService } from "../../application/services/ProcessCodeReviewAppService.js";
+import { CodeReviewRepositoryInstructionAppService } from "../../application/services/CodeReviewRepositoryInstructionAppService.js";
+import { CodeReviewReportAppService } from "../../application/services/CodeReviewReportAppService.js";
+import { RequestCodeReviewAppService } from "../../application/services/RequestCodeReviewAppService.js";
+import { RerunCodeReviewFromCheckAppService } from "../../application/services/RerunCodeReviewFromCheckAppService.js";
+import type { CodeReviewRepository } from "../../domain/ports/CodeReviewRepository.js";
+import { CodeReviewController } from "../api/CodeReviewController.js";
+import { CodeReviewRouter } from "../api/CodeReviewRouter.js";
+import { CodeReviewWebhookController } from "../api/CodeReviewWebhookController.js";
+import { CodeReviewWebhookRouter } from "../api/CodeReviewWebhookRouter.js";
+import { GitHubActionsOidcMiddleware } from "../api/GitHubActionsOidcMiddleware.js";
+import { GitHubActionsOidcVerifierImpl } from "../auth/GitHubActionsOidcVerifierImpl.js";
+import { ConfigCodeReviewRuntimeConfig } from "../config/ConfigCodeReviewRuntimeConfig.js";
+import { LLMCodeReviewAgent } from "../ai/LLMCodeReviewAgent.js";
+import { LLMCodeReviewReportGenerator } from "../ai/LLMCodeReviewReportGenerator.js";
+import { getBundledCodeReviewPromptBundle } from "../ai/CodeReviewPromptBundleLoader.js";
+import { TiktokenCodeReviewTokenCounter } from "../ai/TiktokenCodeReviewTokenCounter.js";
+import { OctokitGitHubCodeReviewGateway } from "../github/OctokitGitHubCodeReviewGateway.js";
+import { KnexCodeReviewRepository } from "../persistence/repositories/KnexCodeReviewRepository.js";
+import { CodeReviewTypes } from "./types.js";
+
+export function registerCodeReviewModule(container: Container): void {
+  container.bind<CodeReviewPromptBundle>(CodeReviewTypes.CodeReviewPromptBundle)
+    .toConstantValue(getBundledCodeReviewPromptBundle());
+  container.bind<CodeReviewRepository>(CodeReviewTypes.CodeReviewRepository).to(KnexCodeReviewRepository).inSingletonScope();
+  container.bind<CodeReviewRuntimeConfig>(CodeReviewTypes.CodeReviewRuntimeConfig).to(ConfigCodeReviewRuntimeConfig).inSingletonScope();
+  container.bind<GitHubCodeReviewGateway>(CodeReviewTypes.GitHubCodeReviewGateway).to(OctokitGitHubCodeReviewGateway).inSingletonScope();
+  container.bind<GitHubActionsOidcVerifier>(CodeReviewTypes.GitHubActionsOidcVerifier).to(GitHubActionsOidcVerifierImpl).inSingletonScope();
+  container.bind<CodeReviewAgent>(CodeReviewTypes.CodeReviewAgent).to(LLMCodeReviewAgent).inSingletonScope();
+  container.bind<CodeReviewTokenCounter>(CodeReviewTypes.CodeReviewTokenCounter).to(TiktokenCodeReviewTokenCounter).inSingletonScope();
+  container.bind<CodeReviewReportGenerator>(CodeReviewTypes.CodeReviewReportGenerator).to(LLMCodeReviewReportGenerator).inSingletonScope();
+  container.bind<CodeReviewRepositoryInstructionAppService>(CodeReviewTypes.CodeReviewRepositoryInstructionAppService).to(CodeReviewRepositoryInstructionAppService).inSingletonScope();
+  container.bind<CodeReviewReportAppService>(CodeReviewTypes.CodeReviewReportAppService).to(CodeReviewReportAppService).inSingletonScope();
+  container.bind<RequestCodeReviewAppService>(CodeReviewTypes.RequestCodeReviewAppService).to(RequestCodeReviewAppService).inSingletonScope();
+  container.bind<ProcessCodeReviewAppService>(CodeReviewTypes.ProcessCodeReviewAppService).to(ProcessCodeReviewAppService).inSingletonScope();
+  container.bind<RerunCodeReviewFromCheckAppService>(CodeReviewTypes.RerunCodeReviewFromCheckAppService).to(RerunCodeReviewFromCheckAppService).inSingletonScope();
+  container.bind<CodeReviewAdminAppService>(CodeReviewTypes.CodeReviewAdminAppService).to(CodeReviewAdminAppService).inSingletonScope();
+  container.bind<CodeReviewWorker>(CodeReviewTypes.CodeReviewWorker).to(CodeReviewWorkerImpl).inSingletonScope();
+  container.bind<GitHubActionsOidcMiddleware>(CodeReviewTypes.GitHubActionsOidcMiddleware).to(GitHubActionsOidcMiddleware).inSingletonScope();
+  container.bind<CodeReviewController>(CodeReviewTypes.CodeReviewController).to(CodeReviewController).inSingletonScope();
+  container.bind<CodeReviewRouter>(CodeReviewTypes.CodeReviewRouter).to(CodeReviewRouter).inSingletonScope();
+  container.bind<CodeReviewWebhookController>(CodeReviewTypes.CodeReviewWebhookController).to(CodeReviewWebhookController).inSingletonScope();
+  container.bind<CodeReviewWebhookRouter>(CodeReviewTypes.CodeReviewWebhookRouter).to(CodeReviewWebhookRouter).inSingletonScope();
+}

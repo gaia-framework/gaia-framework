@@ -1,0 +1,222 @@
+# Connected devices in your application
+
+Use this guide when your application installs `@gaia-framework/backend-core` rather than running
+from the framework monorepo. It connects backend registration, device installation and firmware
+ownership; the linked guides cover each subsystem in detail.
+
+## Before you start
+
+Use Node.js 24 and Yarn 4. Your backend must already have its configuration, database and
+authentication set up. The TypeScript examples use ESM (`"type": "module"` in `package.json` and
+NodeNext module resolution). Start with the [backend app starter](https://github.com/gaia-framework/gaia-framework/tree/develop/examples/backend-app-starter),
+[configuration guide](../getting-started/configuration.md) and
+[authentication setup](../deployment/authentication-setup.md).
+
+The device must be able to reach the backend's HTTPS API and its WebSocket endpoint, or the
+configured MQTT broker. Use the API base URL, including `/api/v1` when using the default API path.
+`localhost` on a device refers to that device, not your backend machine.
+
+Install the public `@gaia-framework` packages from npm in the consuming project.
+Use `workspace:*` and source-tree `file:` paths only when developing the framework.
+
+## Know which package you need
+
+| Package or entry point | Runs where | Responsibility |
+| --- | --- | --- |
+| `@gaia-framework/backend-core` | Your backend | Enrollment, device ownership, dispatch, approvals and APIs. |
+| `@gaia-framework/device-runtime-host` (`gaia-device`) | The device or its attached host | Starts the official Pi, Arduino serial or Linux runtime. |
+| `@gaia-framework/local-agent/device-runtime-cli` (`createDeviceRuntimeCli`) | Your custom device launcher | Composes an app-selected runtime registry and handles enrollment and startup. |
+| `@gaia-framework/device-runtime-cli` (`gaia-device-runtime`) | Your firmware development machine | Generates firmware projects and provisions embedded Wi-Fi credentials. It does not start a Node runtime. |
+
+The standalone host and custom launcher are alternatives. Embedded Wi-Fi boards run their flashed
+firmware directly; USB serial boards use a host runtime as a bridge. See
+[Device Runtimes](./device-runtimes.mdx#choose-a-runtime) to choose by capability.
+
+## 1. Register the backend enrollment choices
+
+Install backend-core in your existing backend project if it is not installed already:
+
+```bash
+yarn add --exact @gaia-framework/backend-core
+```
+
+Pass runtime metadata to your application's normal backend startup. This example offers the
+official Pi runtime over WebSocket:
+
+```ts
+import { startGaiaBackend } from "@gaia-framework/backend-core";
+
+await startGaiaBackend({
+  deviceRuntimes: [
+    {
+      name: "pi",
+      displayName: "Raspberry Pi hardware",
+      description: "GPIO and camera control.",
+      defaultDeviceKind: "raspberry_pi",
+      defaultLabel: "Raspberry Pi hardware",
+      exampleDeviceName: "workbench-pi",
+      identityMode: "standalone",
+      transport: "local_agent_websocket",
+      supportedTransports: ["local_agent_websocket"],
+      physicalLink: "websocket",
+    },
+  ],
+});
+```
+
+Merge `deviceRuntimes` into your existing startup options; do not start a second backend. Builder
+consumers can use `.addDeviceRuntime(...)` or `.addDeviceRuntimes(...)` instead. Keep the runtime
+name aligned with the device-side registry key (`pi` here).
+
+This metadata supplies enrollment choices and command hints. It does not install or start a
+runtime, grant permissions, register an AI tool or establish which actions the hardware supports.
+The connected runtime advertises its actual available actions and components.
+
+Offer MQTT only after configuring its broker and provisioning:
+[MQTT Connected Devices](./mqtt-connected-devices.mdx). Register other presets using their actual
+runtime, device kind and transport metadata; see the
+[enrollment catalog contract](./custom-device-runtimes.mdx#enrollment-runtime-catalog).
+
+## 2. Install a host and enroll the device
+
+For the official runtime set, install the standalone host on the device. No framework or app
+source checkout is required:
+
+```bash
+mkdir -p "$HOME/gaia-device-host"
+cd "$HOME/gaia-device-host"
+yarn init -2
+yarn config set nodeLinker node-modules
+yarn add --exact @gaia-framework/device-runtime-host
+```
+
+Commit the manifest and lockfile so that the device uses the same runtime versions after reinstalling.
+
+Install the hardware prerequisites for your selected runtime before starting it. The
+[official runtime repository](https://github.com/gaia-framework/gaia-device-runtimes) documents supported
+hardware, compatible package versions and setup. Linux computer control also requires an explicit
+[Linux policy](./linux-agent.mdx#policy).
+
+In your application's **Connected Devices** page, choose **Enroll Device**, select the matching
+runtime and transport, and create a short-lived pairing code. Replace the code and URL below:
+
+```bash
+yarn gaia-device enroll --runtime pi --code ABCD-2345 --backend https://gaia.example/api/v1
+yarn gaia-device start --runtime pi
+```
+
+Backend-core supplies the APIs, not a frontend. If you build your own client, create the code
+through authenticated `POST /api/v1/connected-devices/enrollments`, or the SDK's
+`ConnectedDevicesClient.createEnrollment(...)`, instead of the fleet UI. Enrollment redemption
+then happens on the device through the host command above.
+
+Enrollment saves a device credential; later starts reuse it. Keep that credential private and run
+the service as the same operating-system user that enrolled it. Use separate `--instance` names
+and credentials for separate identities. Do not use a human access token as a deployed device's
+identity. See [Connected Devices](./connected-devices.mdx#enroll-a-device) for fleet operations.
+
+For a custom runtime set, install `@gaia-framework/local-agent` and the runtime packages you choose,
+then write a thin launcher using `createDeviceRuntimeCli({ commandName, runtimes })`. The registry
+maps names such as `pi` to `DeviceRuntimeDefinition` objects. See the complete
+[launcher example](./device-runtimes.mdx#app-owned-registry-and-thin-launcher) and
+[custom runtime implementation guide](./custom-device-runtimes.mdx#device-runtime-side).
+Installing backend-core alone does not install this device-side launcher.
+
+## 3. Choose how GAIA invokes actions
+
+A device action and an AI tool are different registrations:
+
+- The runtime registers action handlers and advertises their descriptors.
+- The backend's enabled tools determine what the model can call.
+- Direct device controls and Device Rules use the device contracts without requiring a custom AI
+  tool for each action.
+
+For exact advertised actions, the built-in `connected_device_list_devices` and
+`connected_device_invoke_action` functions support discovery and bounded dispatch. They require
+an authorized target and supported action; they do not execute arbitrary device code. See
+[semantic tools and generic invocation](./custom-device-runtimes.mdx#semantic-tools-vs-generic-device-invocation).
+
+Add semantic tools when your app needs domain-specific behavior, such as translating a room name
+into a configured light. Register them through backend startup `tools`, `.addTools(...)`, or a
+[plugin](../core-concepts/plugins.md). Their handlers call the public
+`services.connectedDeviceActions.invoke(...)` service with the authenticated user, target device,
+action, payload and permission. The [LightsTool example](./custom-device-runtimes.mdx#backend-tool-side)
+shows approval metadata and cancellation forwarding.
+
+Enable the built-in tool in your deployment configuration when using its discovery and dispatch:
+
+```yaml
+tools:
+  capabilities:
+    connectedDevice:
+      enabled: true
+```
+
+Enable custom tool IDs under `tools.capabilities` separately; registration alone does not override
+configuration. Review [tool approvals](../core-concepts/tools.md#tool-approvals)
+for actions that change hardware state. Access runtime-backed services inside handlers, after the
+backend has started, rather than during plugin registration.
+
+## 4. Generate firmware only when needed
+
+For an embedded board, install the firmware CLI in your development project:
+
+```bash
+yarn add --dev --exact @gaia-framework/device-runtime-cli
+yarn gaia-device-runtime list-targets
+yarn gaia-device-runtime init embedded \
+  --target uno-r4-wifi \
+  --name workbench-uno \
+  --out ./out/firmware/workbench-uno
+```
+
+The generated Arduino directory includes the SDK from the installed CLI package. Generate into a
+fresh output directory: initialization can replace the copied SDK and sketch. Keep custom sketch
+source separately before regenerating.
+
+For Wi-Fi boards, redeem a matching embedded enrollment code using `provision embedded-wifi`.
+Compile and flash with the board's supported toolchain. Generation and provisioning do not flash
+the board or start a device host. Serial boards instead need the serial sketch and an attached
+host runtime. Commands and target details are in the
+[firmware CLI README](https://github.com/gaia-framework/gaia-framework/tree/develop/packages/device-runtime-cli#readme).
+
+### What belongs in Git
+
+| File or directory | Keep in the consumer repository? |
+| --- | --- |
+| `package.json` and `yarn.lock` | Yes. They select the exact CLI/runtime packages. |
+| App-owned launcher, tool definitions, custom sketches and assembly commands | Yes. These are maintained application source. |
+| Generated `out/firmware/`, copied `src/gaia/` and unchanged starter sketches | No. Recreate them from the locked package and app-owned source. |
+| `gaia_config.h`, device credentials, private registry tokens and real Wi-Fi settings | No. Store them privately. |
+
+Ignore `/out/` and `**/gaia_config.h` in the consuming repository. Keep placeholder configuration
+only where your app needs to document its own settings. An ignored directory is not a safe place
+for the only copy of a custom sketch or credential: preserve source in Git and back up secrets
+privately before deleting generated output.
+
+Install locked dependencies with `yarn install --immutable`. Upgrade package versions deliberately,
+regenerate into fresh output, apply app-owned customizations, and compile and test before flashing.
+A package update does not change firmware already running on a board. Native Pi `.deb` packages
+have independent versions; apt installs the media plugin, not the Node runtime or firmware CLI.
+
+## Verify the connection
+
+1. Confirm the device is online and its details show the expected runtime, transport, available
+   actions and components.
+2. Send a supported read action, then an approved hardware action if applicable. Check the returned
+   result and command history, not just whether the request was accepted.
+3. If using chat tools, verify discovery, target selection and any approval/resume flow separately.
+4. Restart the runtime and confirm it reconnects with the saved credential. Unsupported hardware
+   should report unavailable rather than fabricated success or readings.
+
+## Detailed guides
+
+| Task | Guide |
+| --- | --- |
+| Choose official packages or a custom launcher | [Device Runtimes](./device-runtimes.mdx) |
+| Write handlers, descriptors, events and backend tools | [Custom Device Runtimes](./custom-device-runtimes.mdx) |
+| Enroll, inspect and manage a fleet | [Connected Devices](./connected-devices.mdx) |
+| Configure Linux files, shell or desktop access, including Kali | [Linux Computer Agent](./linux-agent.mdx) |
+| Configure MQTT transport | [MQTT Connected Devices](./mqtt-connected-devices.mdx) |
+| Install Pi media support through apt or configure streaming | [Realtime Media](./realtime-media.mdx) |
+| Package application tools and plugins | [Tools](../core-concepts/tools.md), [Plugins](../core-concepts/plugins.md) |

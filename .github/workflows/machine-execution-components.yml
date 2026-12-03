@@ -1,0 +1,494 @@
+name: Optional machine execution components
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, develop, 'codex/**']
+    paths:
+      - '.github/workflows/machine-execution-components.yml'
+      - 'apps/workspace-machine-agent/**'
+      - 'apps/workspace-executor/**'
+      - 'infra/azure/computers/*.py'
+      - 'packages/workspace-machine-protocol/**'
+      - 'packages/action-executor-core/**'
+      - 'scripts/workspaces/machine-agent/**'
+      - 'scripts/workspaces/recovery/**'
+      - 'scripts/workspaces/vm/**'
+      - 'package.json'
+      - 'yarn.lock'
+      - '.dockerignore'
+      - '.yarnrc.yml'
+      - '.yarn/releases/**'
+
+permissions:
+  contents: read
+
+jobs:
+  qualify-pooled-image:
+    name: Pooled workspace image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the headless workspace
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/workspace-executor/docker/isolated-gui/Dockerfile
+          target: pooled-headless
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          push: false
+          tags: gaia-pooled:qualification
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=pooled-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=pooled-${{ matrix.arch }}
+      - name: Verify the assembled image and its journal and input boundaries
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          image="$(docker image inspect --format '{{.Id}}' gaia-pooled:qualification)"
+          test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$EXPECTED_ARCH"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA"
+          mkdir -p pooled-evidence
+          printf '%s %s %s\n' "$GITHUB_SHA" "$EXPECTED_ARCH" "$image" > pooled-evidence/image.txt
+          docker run --rm --network none --user 1000:1000 --read-only \
+            --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 128 --entrypoint node "$image" --test --test-concurrency=1 --test-reporter=tap \
+            /app/apps/workspace-executor/dist/isolated/protocol/ActionFrames.test.js \
+            /app/apps/workspace-executor/dist/isolated/supervisor/LinuxJournalDurability.test.js \
+            /app/apps/workspace-executor/dist/isolated/transport/WorkloadActionClient.test.js \
+            /app/apps/workspace-executor/dist/runtime/CommandJournal.test.js \
+            /app/apps/workspace-executor/dist/runtime/WheelJournalSigner.test.js | tee pooled-evidence/tests.tap
+          grep -Eq '^# pass [1-9][0-9]*$' pooled-evidence/tests.tap
+          grep -qx '# skipped 0' pooled-evidence/tests.tap
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pooled-workspace-${{ matrix.arch }}
+          path: pooled-evidence
+          if-no-files-found: warn
+
+  qualify-linux-images:
+    name: Machine agent and private desktop (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build optional agent image without publishing
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/workspace-machine-agent/docker/Dockerfile
+          push: false
+          load: true
+          tags: gaia-machine-agent:qualification
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=machine-agent-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=machine-agent-${{ matrix.arch }}
+
+      - name: Build private GUI workload image without publishing
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/workspace-executor/docker/isolated-gui/Dockerfile
+          push: false
+          load: true
+          tags: gaia-private-gui:qualification
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=private-gui-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=private-gui-${{ matrix.arch }}
+
+      - name: Exercise release verification and host operation admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p machine-component-evidence
+          name="gaia-machine-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          volume="${name}-files"
+          printf 'RELEASE_CONTAINER=%s\nRELEASE_VOLUME=%s\nRELEASE_CONFIG_VOLUME=%s\nRELEASE_ARCHIVE_VOLUME=%s\n' "$name" "$volume" "${name}-config" "${name}-archive-fixtures" >> "$GITHUB_ENV"
+          docker volume create --label "gaia.machine-release-ci=$name" "$volume"
+          docker volume create --label "gaia.machine-release-ci=$name" "${name}-config"
+          docker volume create --label "gaia.machine-release-ci=$name" "${name}-archive-fixtures"
+          # Root archive verification must read manifest-authorized mode-000 fixture files.
+          docker create --name "$name" --label "gaia.machine-release-ci=$name" \
+            --read-only --network none --cap-drop ALL --cap-add DAC_OVERRIDE --security-opt no-new-privileges \
+            --pids-limit 64 --memory 256m --cpus 1 \
+            --env GAIA_RUN_MACHINE_RELEASE_ACCEPTANCE=true \
+            --mount "type=volume,source=$volume,target=/opt/gaia/workspace-machine-agent" \
+            --mount "type=volume,source=${name}-config,target=/etc/gaia/workspace-machine-agent" \
+            --mount "type=volume,source=${name}-archive-fixtures,target=/root,volume-nocopy" \
+            --tmpfs /run/gaia-workspace-machine-agent:rw,nosuid,nodev,noexec,mode=0700,size=1m \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777,size=16m \
+            --entrypoint /bin/sh gaia-machine-agent:qualification -c \
+            'chmod 0700 /root /opt/gaia/workspace-machine-agent /etc/gaia/workspace-machine-agent &&
+             node --test --test-concurrency=1 --test-reporter=tap \
+               "/opt/gaia/apps/workspace-machine-agent/dist/release/**/*.test.js" \
+               /opt/gaia/apps/workspace-machine-agent/dist/process/*.test.js \
+               "/opt/gaia/apps/workspace-machine-agent/dist/maintenance/**/*.test.js" \
+               /opt/gaia/apps/workspace-machine-agent/dist/identity/*.test.js \
+               /opt/gaia/apps/workspace-machine-agent/dist/transport/*.test.js \
+               /opt/gaia/apps/workspace-machine-agent/dist/service/*.test.js'
+          docker start --attach "$name" | tee machine-component-evidence/release.log
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
+          # Keep the qualified baseline and require the socket-seal regression by name as the suite grows.
+          awk '$1 == "#" && $2 == "pass" && $3 ~ /^[0-9]+$/ && $3 >= 373 { ok=1 } END { exit !ok }' machine-component-evidence/release.log
+          grep -qx '# fail 0' machine-component-evidence/release.log
+          if [ "$RUNNER_ARCH" = ARM64 ]; then
+            # Initial native-capacity admission is an amd64-only feature. Require these exact two skips.
+            grep -Eq '^ok [0-9]+ - native shutdown drains startup validation without opening a stopped connection # SKIP$' machine-component-evidence/release.log
+            grep -Eq '^ok [0-9]+ - native shutdown closes the original socket and preserves one failed seal across disconnect # SKIP$' machine-component-evidence/release.log
+            grep -qx '# skipped 2' machine-component-evidence/release.log
+          else
+            grep -Eq '^ok [0-9]+ - native shutdown closes the original socket and preserves one failed seal across disconnect$' machine-component-evidence/release.log
+            grep -qx '# skipped 0' machine-component-evidence/release.log
+          fi
+
+      - name: Exercise sealed image payload and redacted release CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="${RELEASE_CONTAINER}-cli"
+          printf 'RELEASE_CLI_CONTAINER=%s\n' "$name" >> "$GITHUB_ENV"
+          image="$(docker image inspect --format '{{.Id}}' gaia-machine-agent:qualification)"
+          script="$(cat scripts/workspaces/machine-agent/qualification/qualify-release-package.sh)"
+          docker create --name "$name" --label "gaia.machine-release-ci=$RELEASE_CONTAINER" \
+            --read-only --network none --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 64 --memory 256m --cpus 1 \
+            --mount "type=volume,source=$RELEASE_VOLUME,target=/opt/gaia/workspace-machine-agent" \
+            --mount "type=volume,source=$RELEASE_CONFIG_VOLUME,target=/etc/gaia/workspace-machine-agent" \
+            --tmpfs /run/gaia-workspace-machine-agent:rw,nosuid,nodev,noexec,mode=0700,size=1m \
+            --env GAIA_RUN_MACHINE_RELEASE_ACCEPTANCE=true \
+            --env "GAIA_RELEASE_SOURCE_REVISION=$GITHUB_SHA" --env "GAIA_RELEASE_IMAGE=$image" \
+            --entrypoint /bin/sh gaia-machine-agent:qualification -euc "$script"
+          docker start --attach "$name" | tee machine-component-evidence/release-cli.log
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
+          grep -q '"kind":"machine-release-manifest-created"' machine-component-evidence/release-cli.log
+          grep -q '"kind":"machine-release-verified"' machine-component-evidence/release-cli.log
+          grep -qx '{"kind":"machine-release-verification-failed"}' machine-component-evidence/release-cli.log
+          grep -q '"kind":"machine-release-installed"' machine-component-evidence/release-cli.log
+          grep -q '"kind":"machine-bootstrap-installed"' machine-component-evidence/release-cli.log
+
+      - name: Exercise private display and actual Unix action transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p machine-component-evidence
+          name="gaia-private-gui-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          volume="${name}-files"
+          printf 'GUI_CONTAINER=%s\nGUI_VOLUME=%s\n' "$name" "$volume" >> "$GITHUB_ENV"
+          docker volume create --label "gaia.private-gui-ci=$name" "$volume"
+          docker create --name "$name" --label "gaia.private-gui-ci=$name" \
+            --read-only --init --user 1000:1000 --network none \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 128 --memory 512m --cpus 1 \
+            --mount "type=volume,source=$volume,target=/workspace" \
+            --tmpfs /run/gaia-action:rw,nosuid,nodev,noexec,uid=1000,gid=1000,mode=0700,size=16m \
+            --tmpfs /run/gaia-display:rw,nosuid,nodev,noexec,uid=1000,gid=1000,mode=0700,size=1m \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777,size=64m \
+            --env GAIA_RUN_PRIVATE_X11_ACCEPTANCE=true \
+            gaia-private-gui:qualification node --test --test-reporter=tap \
+            /app/apps/workspace-executor/dist/isolated/workload/display/PrivateX11Display.acceptance.test.js
+          docker start --attach "$name" | tee machine-component-evidence/gui.log
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
+          grep -qx '# pass 4' machine-component-evidence/gui.log
+          grep -qx '# fail 0' machine-component-evidence/gui.log
+          grep -qx '# skipped 0' machine-component-evidence/gui.log
+
+      - name: Exercise private browser state and normal packaged startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="gaia-private-browser-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          files="${name}-files"
+          home="${name}-home"
+          printf 'BROWSER_CONTAINER=%s\nBROWSER_FILES=%s\nBROWSER_HOME=%s\n' "$name" "$files" "$home" >> "$GITHUB_ENV"
+          docker volume create --label "gaia.private-browser-ci=$name" "$files"
+          docker volume create --label "gaia.private-browser-ci=$name" "$home"
+          # Exercise Firefox with the same seccomp policy and task budget as the GUI workload.
+          profile="$RUNNER_TEMP/gaia-gui-seccomp.json"
+          docker run --rm --network none --entrypoint node gaia-machine-agent:qualification \
+            --input-type=module -e "import {GUI_SECCOMP_PROFILE_JSON} from './apps/workspace-machine-agent/dist/infrastructure/docker/GuiSeccompProfile.js'; process.stdout.write(GUI_SECCOMP_PROFILE_JSON)" > "$profile"
+          docker create --name "$name" --label "gaia.private-browser-ci=$name" \
+            --read-only --init --user 1000:1000 --network none \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --security-opt "seccomp=$profile" --pids-limit 512 --memory 1g --cpus 1 \
+            --mount "type=volume,source=$files,target=/workspace" \
+            --mount "type=volume,source=$home,target=/workspace-home" \
+            --tmpfs /run/gaia-action:rw,nosuid,nodev,noexec,uid=1000,gid=1000,mode=0700,size=16m \
+            --tmpfs /run/gaia-display:rw,nosuid,nodev,noexec,uid=1000,gid=1000,mode=0700,size=1m \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777,size=128m \
+            --env HOME=/workspace-home --env GAIA_RUN_PRIVATE_BROWSER_ACCEPTANCE=true \
+            gaia-private-gui:qualification node --test --test-reporter=tap \
+            /app/apps/workspace-executor/dist/isolated/workload/browser/PrivateFirefoxBrowser.acceptance.test.js
+          docker start --attach "$name" | tee machine-component-evidence/browser.log
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
+          grep -qx '# pass 4' machine-component-evidence/browser.log
+          grep -qx '# fail 0' machine-component-evidence/browser.log
+          grep -qx '# skipped 0' machine-component-evidence/browser.log
+
+      - name: Capture component evidence before owned cleanup
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p machine-component-evidence
+          docker image inspect gaia-machine-agent:qualification > machine-component-evidence/agent-image.json 2>/dev/null || true
+          docker image inspect gaia-private-gui:qualification > machine-component-evidence/gui-image.json 2>/dev/null || true
+          if [ -n "${RELEASE_CONTAINER:-}" ] && docker inspect "$RELEASE_CONTAINER" >/dev/null 2>&1; then
+            if [ "$(docker inspect --format '{{.State.Running}}' "$RELEASE_CONTAINER")" = true ]; then
+              docker stop --time 15 "$RELEASE_CONTAINER"
+            fi
+            docker inspect "$RELEASE_CONTAINER" > machine-component-evidence/release-container.json
+            docker logs "$RELEASE_CONTAINER" > machine-component-evidence/release-container.log 2>&1
+            mkdir -p machine-component-evidence/release-tree
+            docker cp "$RELEASE_CONTAINER:/opt/gaia/workspace-machine-agent/." machine-component-evidence/release-tree/ || true
+            docker cp "$RELEASE_CONTAINER:/etc/gaia/workspace-machine-agent/." machine-component-evidence/release-selection/ || true
+            # Keep mode-000 fixtures in the daemon's archive; do not extract or chmod them on the runner.
+            docker cp "$RELEASE_CONTAINER:/root/." - > machine-component-evidence/release-archive-fixtures.tar || exit 1
+            /usr/bin/sha256sum machine-component-evidence/release-archive-fixtures.tar > machine-component-evidence/release-archive-fixtures.tar.sha256 || exit 1
+          fi
+          if [ -n "${RELEASE_CLI_CONTAINER:-}" ] && docker inspect "$RELEASE_CLI_CONTAINER" >/dev/null 2>&1; then
+            if [ "$(docker inspect --format '{{.State.Running}}' "$RELEASE_CLI_CONTAINER")" = true ]; then
+              docker stop --time 15 "$RELEASE_CLI_CONTAINER"
+            fi
+            docker inspect "$RELEASE_CLI_CONTAINER" > machine-component-evidence/release-cli-container.json
+            docker logs "$RELEASE_CLI_CONTAINER" > machine-component-evidence/release-cli-container.log 2>&1
+          fi
+          if [ -n "${GUI_CONTAINER:-}" ] && docker inspect "$GUI_CONTAINER" >/dev/null 2>&1; then
+            if [ "$(docker inspect --format '{{.State.Running}}' "$GUI_CONTAINER")" = true ]; then
+              docker stop --time 15 "$GUI_CONTAINER"
+            fi
+            docker inspect "$GUI_CONTAINER" > machine-component-evidence/container.json
+            docker logs "$GUI_CONTAINER" > machine-component-evidence/container.log 2>&1
+            docker cp "$GUI_CONTAINER:/workspace/." machine-component-evidence/ || true
+          fi
+          if [ -n "${BROWSER_CONTAINER:-}" ] && docker inspect "$BROWSER_CONTAINER" >/dev/null 2>&1; then
+            if [ "$(docker inspect --format '{{.State.Running}}' "$BROWSER_CONTAINER")" = true ]; then
+              docker stop --time 20 "$BROWSER_CONTAINER"
+            fi
+            docker inspect "$BROWSER_CONTAINER" > machine-component-evidence/browser-container.json
+            docker logs "$BROWSER_CONTAINER" > machine-component-evidence/browser-container.log 2>&1
+            docker cp "$BROWSER_CONTAINER:/workspace/." machine-component-evidence/ || true
+          fi
+
+      - name: Preserve complete release archives
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Artifact ZIPs omit hidden files and do not retain Unix modes or links.
+          # Archive the already captured owned trees before allowing successful cleanup.
+          for tree in release-tree release-selection; do
+            directory="machine-component-evidence/$tree"
+            if [ -d "$directory" ]; then
+              /usr/bin/tar --format=pax -cf "$directory.tar" -C "$directory" .
+              /usr/bin/sha256sum "$directory.tar" > "$directory.tar.sha256"
+            fi
+          done
+
+      - name: Remove only successful owned release resources
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker inspect --format '{{index .Config.Labels "gaia.machine-release-ci"}}' "$RELEASE_CONTAINER")" = "$RELEASE_CONTAINER"
+          test "$(docker volume inspect --format '{{index .Labels "gaia.machine-release-ci"}}' "$RELEASE_VOLUME")" = "$RELEASE_CONTAINER"
+          test "$(docker inspect --format '{{index .Config.Labels "gaia.machine-release-ci"}}' "$RELEASE_CLI_CONTAINER")" = "$RELEASE_CONTAINER"
+          test "$(docker volume inspect --format '{{index .Labels "gaia.machine-release-ci"}}' "$RELEASE_CONFIG_VOLUME")" = "$RELEASE_CONTAINER"
+          test "$(docker volume inspect --format '{{index .Labels "gaia.machine-release-ci"}}' "$RELEASE_ARCHIVE_VOLUME")" = "$RELEASE_CONTAINER"
+          docker rm "$RELEASE_CONTAINER" "$RELEASE_CLI_CONTAINER"
+          docker volume rm "$RELEASE_VOLUME" "$RELEASE_CONFIG_VOLUME" "$RELEASE_ARCHIVE_VOLUME"
+          test -z "$(docker ps -aq --filter "label=gaia.machine-release-ci=$RELEASE_CONTAINER")"
+          test -z "$(docker volume ls -q --filter "label=gaia.machine-release-ci=$RELEASE_CONTAINER")"
+
+      - name: Remove only successful owned resources
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker inspect --format '{{index .Config.Labels "gaia.private-gui-ci"}}' "$GUI_CONTAINER")" = "$GUI_CONTAINER"
+          test "$(docker volume inspect --format '{{index .Labels "gaia.private-gui-ci"}}' "$GUI_VOLUME")" = "$GUI_CONTAINER"
+          docker rm "$GUI_CONTAINER"
+          docker volume rm "$GUI_VOLUME"
+          test -z "$(docker ps -aq --filter "label=gaia.private-gui-ci=$GUI_CONTAINER")"
+          test -z "$(docker volume ls -q --filter "label=gaia.private-gui-ci=$GUI_CONTAINER")"
+
+      - name: Remove only successful owned browser resources
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker inspect --format '{{index .Config.Labels "gaia.private-browser-ci"}}' "$BROWSER_CONTAINER")" = "$BROWSER_CONTAINER"
+          for volume in "$BROWSER_FILES" "$BROWSER_HOME"; do
+            test "$(docker volume inspect --format '{{index .Labels "gaia.private-browser-ci"}}' "$volume")" = "$BROWSER_CONTAINER"
+          done
+          docker rm "$BROWSER_CONTAINER"
+          docker volume rm "$BROWSER_FILES" "$BROWSER_HOME"
+          test -z "$(docker ps -aq --filter "label=gaia.private-browser-ci=$BROWSER_CONTAINER")"
+          test -z "$(docker volume ls -q --filter "label=gaia.private-browser-ci=$BROWSER_CONTAINER")"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: machine-components-${{ matrix.arch }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: machine-component-evidence/
+          retention-days: 14
+          if-no-files-found: warn
+
+  qualify-recovery-and-managed-git:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RECOVERY_OPERATOR: packages/backend-core/src/modules/workspaces/infrastructure/recovery/operator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+
+      - name: Verify interrupted disk copies and installation records
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p machine-workflow-evidence
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+            --mount "type=bind,source=$PWD/scripts/workspaces/vm/linux-data,target=/tests,readonly" \
+            python:3.12-bookworm@sha256:5f0cc9bc924d72614831d2b1575de5d7c4114609a0d42ca60dfc2f0abca10dd6 \
+            python3 -I -B -m unittest discover -s /tests -p 'test_*.py' -v \
+            2>&1 | tee machine-workflow-evidence/vm-disk-recovery.log
+          grep -qx 'OK' machine-workflow-evidence/vm-disk-recovery.log
+
+      - name: Verify Azure image builder input protection
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /root:rw,noexec,nosuid,nodev,mode=0700,size=8m \
+            --mount "type=bind,source=$PWD/infra/azure/computers,target=/tests,readonly" \
+            python:3.12-bookworm@sha256:5f0cc9bc924d72614831d2b1575de5d7c4114609a0d42ca60dfc2f0abca10dd6 \
+            python3 -I -B -m unittest discover -s /tests -p 'test_install_image.py' -v \
+            2>&1 | tee machine-workflow-evidence/azure-image-inputs.log
+          grep -qx 'OK' machine-workflow-evidence/azure-image-inputs.log
+
+      - name: Install managed Git and backend recovery dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p machine-workflow-evidence
+          node .yarn/releases/yarn-4.12.0.cjs workspaces focus @gaia-framework/workspace-executor @gaia-framework/backend-core 2>&1 | tee machine-workflow-evidence/install.log
+
+      - name: Build the machine protocol and managed Git action path
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/workspace-machine-protocol build 2>&1 | tee machine-workflow-evidence/machine-protocol-build.log
+          node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/action-executor-core build 2>&1 | tee machine-workflow-evidence/action-core-build.log
+          node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/workspace-executor build 2>&1 | tee machine-workflow-evidence/executor-build.log
+
+      - name: Exercise managed Git without network credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git --version | tee machine-workflow-evidence/git-version.log
+          node --test --test-concurrency=1 --test-reporter=tap \
+            apps/workspace-executor/dist/actions/index.test.js \
+            apps/workspace-executor/dist/utils/index.test.js \
+            apps/workspace-executor/dist/utils/ManagedGitCommand.test.js \
+            | tee machine-workflow-evidence/managed-git.log
+          # Retain the existing coverage floor as the owning suites grow.
+          # The full executor suite (including fetch capability cases) runs in Main CI.
+          awk '$1 == "#" && $2 == "pass" && $3 >= 52 { ok=1 } END { exit !ok }' machine-workflow-evidence/managed-git.log
+          grep -qx '# fail 0' machine-workflow-evidence/managed-git.log
+          grep -qx '# skipped 0' machine-workflow-evidence/managed-git.log
+
+      - name: Typecheck and exercise encrypted recovery bundle preparation
+        shell: bash
+        run: |
+          set -euo pipefail
+          node node_modules/typescript/bin/tsc --noEmit --module NodeNext --moduleResolution NodeNext --target ES2022 \
+            --strict --skipLibCheck --allowImportingTsExtensions --types node \
+            "$RECOVERY_OPERATOR"/bundle/RecoveryBundle.ts "$RECOVERY_OPERATOR"/bundle/RecoveryBundle.test.ts \
+            "$RECOVERY_OPERATOR"/bundle/RecoveryBundleStaging.test.ts "$RECOVERY_OPERATOR"/bundle/RecoveryBundlePublication.test.ts \
+            "$RECOVERY_OPERATOR"/bundle/RecoveryBundleShortRead.test.ts "$RECOVERY_OPERATOR"/catalog/RecoveryCoordinator.test.ts \
+            2>&1 | tee machine-workflow-evidence/recovery-typecheck.log
+          TSX_DISABLE_CACHE=1 node --import tsx --test --test-concurrency=1 --test-reporter=tap \
+            "$RECOVERY_OPERATOR"/bundle/RecoveryBundle.test.ts | tee machine-workflow-evidence/recovery.log
+          grep -qx '# pass 14' machine-workflow-evidence/recovery.log
+          grep -qx '# fail 0' machine-workflow-evidence/recovery.log
+          grep -qx '# skipped 0' machine-workflow-evidence/recovery.log
+
+      - name: Exercise held ciphertext publication on Linux
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TMPDIR="$PWD/machine-workflow-evidence/recovery-publication-fixtures"
+          mkdir -m 0700 "$TMPDIR"
+          TSX_DISABLE_CACHE=1 node --import tsx --test --test-concurrency=1 --test-reporter=tap \
+            "$RECOVERY_OPERATOR"/bundle/RecoveryBundlePublication.test.ts | tee machine-workflow-evidence/recovery-publication.log
+          grep -qx '# tests 10' machine-workflow-evidence/recovery-publication.log
+          grep -qx '# pass 9' machine-workflow-evidence/recovery-publication.log
+          grep -qx '# fail 0' machine-workflow-evidence/recovery-publication.log
+          grep -qx '# cancelled 0' machine-workflow-evidence/recovery-publication.log
+          grep -qx '# skipped 1' machine-workflow-evidence/recovery-publication.log
+          grep -qx '# todo 0' machine-workflow-evidence/recovery-publication.log
+          test "$(grep -Ec '^ok [0-9]+ - Windows denies renaming the held publication parent and retains its original directory and ciphertext partial # SKIP$' machine-workflow-evidence/recovery-publication.log)" -eq 1
+
+      - name: Exercise authenticated private recovery staging without admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TMPDIR="$PWD/machine-workflow-evidence/recovery-staging-fixtures"
+          mkdir -m 0700 "$TMPDIR"
+          TSX_DISABLE_CACHE=1 node --import tsx --test --test-concurrency=1 --test-reporter=tap \
+            "$RECOVERY_OPERATOR"/bundle/RecoveryBundleStaging.test.ts | tee machine-workflow-evidence/recovery-staging.log
+          grep -qx '# tests 22' machine-workflow-evidence/recovery-staging.log
+          grep -qx '# pass 21' machine-workflow-evidence/recovery-staging.log
+          grep -qx '# fail 0' machine-workflow-evidence/recovery-staging.log
+          grep -qx '# skipped 1' machine-workflow-evidence/recovery-staging.log
+
+      - name: Exercise recovery short reads and closed coordinator on Linux
+        shell: bash
+        env:
+          TSX_DISABLE_CACHE: '1'
+        run: |
+          set -euo pipefail
+          export TMPDIR="$PWD/machine-workflow-evidence/recovery-coordinator-fixtures"
+          mkdir -m 0700 "$TMPDIR"
+          node --import tsx --test --test-concurrency=1 --test-reporter=tap \
+            "$RECOVERY_OPERATOR"/bundle/RecoveryBundleShortRead.test.ts \
+            "$RECOVERY_OPERATOR"/catalog/RecoveryCoordinator.test.ts | tee machine-workflow-evidence/recovery-coordinator.log
+          grep -qx '# tests 28' machine-workflow-evidence/recovery-coordinator.log
+          grep -qx '# pass 28' machine-workflow-evidence/recovery-coordinator.log
+          grep -qx '# fail 0' machine-workflow-evidence/recovery-coordinator.log
+          grep -qx '# cancelled 0' machine-workflow-evidence/recovery-coordinator.log
+          grep -qx '# skipped 0' machine-workflow-evidence/recovery-coordinator.log
+          grep -qx '# todo 0' machine-workflow-evidence/recovery-coordinator.log
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: machine-workflow-components-${{ github.sha }}-${{ github.run_attempt }}
+          path: machine-workflow-evidence/
+          retention-days: 14
+          if-no-files-found: warn

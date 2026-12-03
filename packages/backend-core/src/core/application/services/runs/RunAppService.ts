@@ -1,0 +1,48 @@
+import { CreateRunRequestDto } from "../../dtos/runs/CreateRunRequestDto.js";
+import { Run } from "../../../domain/models/runs/Run.js";
+import { RunEvent } from "../../../domain/models/runs/RunEvent.js";
+import { RunRecoverySnapshot } from "../../../domain/models/runs/RunRecoverySnapshot.js";
+import { RunApprovalDecisionAuditInput } from "../../../domain/services/runs/RunApprovalService.js";
+import type { RunCancellationResult } from "../../../domain/services/runs/RunEngine.js";
+
+import type { RunToolCallExecutionResult, PendingRunApproval } from "../../../domain/models/runs/RunApproval.js";
+import type { RunExecutionStatusDto } from '../../dtos/runs/RunExecutionStatusDto.js';
+import type { RunExecutionPolicyExtension, RunExecutionPolicyRevision } from '../../../domain/ports/repositories/runs/RunExecutionPolicyRepository.js';
+import type { ExtendSubagentBudgetInput, SubagentExecutionBudget } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
+
+export interface RunAppService {
+  getRunToolResult?(runId: string, userId: string, checkpointId: string, providerCallId: string): Promise<RunToolCallExecutionResult | null>;
+  getRunExecutionStatus?(runId: string, userId: string): Promise<RunExecutionStatusDto | null>;
+  resumeInterruptedRun?(runId: string, userId: string): Promise<void>;
+  extendExecutionPolicy?(runId: string, userId: string, extension: RunExecutionPolicyExtension): Promise<RunExecutionPolicyRevision>;
+  extendSharedBudget?(runId: string, userId: string, extension: Omit<ExtendSubagentBudgetInput, 'now'>): Promise<SubagentExecutionBudget>;
+  getPendingRunApproval(runId: string, userId: string): Promise<PendingRunApproval | null>;
+  resumeVoiceTask(runId: string, userId: string): Promise<void>;
+  notifyVoiceTaskInput(runId: string, userId: string): Promise<void>;
+  createRun(dto: CreateRunRequestDto): Promise<{
+    runId: string;
+    conversationId: string;
+    triggerMessageId: string;
+    status: string;
+  }>;
+  getRun(runId: string, userId: string): Promise<Run | null>;
+  listRuns(conversationId: string, userId: string, limit?: number, hasSubagents?: boolean, activeOnly?: boolean): Promise<Run[]>;
+  getRunRecovery(runId: string, userId: string): Promise<RunRecoverySnapshot | null>;
+  getRunEvents(runId: string, userId: string, after?: number): Promise<RunEvent[]>;
+  resolveRunEventForDelivery(event: RunEvent): Promise<RunEvent>;
+  getRunResult(runId: string, userId: string): Promise<any>;
+  releaseTransientInputMedia(runId: string, userId: string, mediaIds: string[]): Promise<void>;
+  approveRunApproval(
+    runId: string,
+    approvalRequestId: string,
+    userId: string,
+    audit?: RunApprovalDecisionAuditInput
+  ): Promise<void>;
+  rejectRunApproval(
+    runId: string,
+    approvalRequestId: string,
+    userId: string,
+    audit?: RunApprovalDecisionAuditInput
+  ): Promise<void>;
+  cancelRun(runId: string, userId: string): Promise<RunCancellationResult>;
+}

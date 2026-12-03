@@ -1,0 +1,33 @@
+# Lint exceptions for existing endpoints. Each entry applies only to the listed location.
+build/openapi/openapi.yaml:
+  no-ambiguous-paths:
+    # Signed content uses GET/HEAD; /media/{id}/library uses PUT/DELETE.
+    - '#/paths/~1api~1v1~1media~1content~1{token}'
+    # /event-rules/{ruleId} uses PATCH/DELETE; these device subresources use POST/GET.
+    # Express registers event-rules before /{deviceId}.
+    - '#/paths/~1api~1v1~1connected-devices~1{deviceId}~1disconnect'
+    - '#/paths/~1api~1v1~1connected-devices~1{deviceId}~1revoke'
+    - '#/paths/~1api~1v1~1connected-devices~1{deviceId}~1connections'
+    - '#/paths/~1api~1v1~1connected-devices~1{deviceId}~1audit'
+    - '#/paths/~1api~1v1~1connected-devices~1{deviceId}~1events'
+    - '#/paths/~1api~1v1~1connected-devices~1{deviceId}~1commands'
+  operation-2xx-response:
+    # These endpoints return 302/303 redirects, not 2xx responses.
+    - '#/paths/~1api~1v1~1auth~1google~1redirect/post/responses'
+    - '#/paths/~1api~1v1~1auth~1apple~1authorize/get/responses'
+    - '#/paths/~1api~1v1~1auth~1discord~1callback/get/responses'
+    - '#/paths/~1api~1v1~1auth~1slack~1callback/get/responses'
+    - '#/paths/~1api~1v1~1auth~1telegram~1callback/get/responses'
+    - '#/paths/~1api~1v1~1oauth~1authorize/get/responses'
+    - '#/paths/~1api~1v1~1integrations~1github~1app~1oauth~1authorize/get/responses'
+    - '#/paths/~1api~1v1~1integrations~1github~1app~1install/get/responses'
+    - '#/paths/~1api~1v1~1integrations~1{provider}~1oauth~1authorize/get/responses'
+../../apps/backend/build/openapi/fcm-preflight.yaml:
+  operation-2xx-response:
+    # The temporary preflight server returns 404 for App Service's robots{digits}.txt probe.
+    - '#/paths/~1robots{digits}.txt/get/responses'
+
+build/openapi/cold-recovery-blob.yaml:
+  no-path-trailing-slash:
+    # The private writer accepts both container URL spellings for GET and HEAD.
+    - '#/paths/~1v1~1blob~1{enrollmentId}~1{generation}~1{container}~1'

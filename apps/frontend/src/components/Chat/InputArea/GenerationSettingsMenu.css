@@ -1,0 +1,431 @@
+.generation-settings-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  max-width: 18rem;
+  height: 34px;
+  padding: 0 0.65rem;
+  border: 1px solid var(--composer-border);
+  border-radius: 10px;
+  background: var(--composer-control-bg);
+  color: var(--composer-control-text);
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 650;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.generation-settings-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--composer-accent) 35%, var(--composer-border));
+  background: var(--composer-control-hover);
+}
+
+.generation-settings-trigger:focus-visible {
+  border-color: var(--composer-accent);
+  outline: none;
+  box-shadow: 0 0 0 0.16rem color-mix(in srgb, var(--composer-accent) 18%, transparent);
+}
+
+.generation-settings-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.generation-settings-trigger__model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.generation-settings-trigger__effort {
+  flex: 0 0 auto;
+  color: var(--composer-muted);
+  font-weight: 550;
+}
+
+.generation-settings-trigger__lock {
+  flex: 0 0 auto;
+  padding: 0.1rem 0.35rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--composer-muted) 14%, transparent);
+  color: var(--composer-muted);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.generation-settings-trigger__chevron {
+  flex: 0 0 0.4rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-left: 0.05rem;
+  border-right: 1.5px solid var(--composer-muted);
+  border-bottom: 1.5px solid var(--composer-muted);
+  transform: translateY(-0.1rem) rotate(45deg);
+}
+
+.MuiPaper-root.generation-settings-popover {
+  --generation-accent: #0b6fae;
+  --generation-bg: #ffffff;
+  --generation-surface: #f7f7f8;
+  --generation-hover: #eef1f4;
+  --generation-border: rgba(15, 23, 42, 0.13);
+  --generation-text: #172033;
+  --generation-muted: #667085;
+  width: min(25rem, calc(100vw - 1.5rem));
+  max-height: min(72vh, 42rem);
+  margin-top: -0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--generation-border);
+  border-radius: 0.9rem;
+  background: var(--generation-bg);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.2);
+  color: var(--generation-text);
+}
+
+.MuiPaper-root.generation-settings-popover.dark {
+  --generation-accent: #71c7ff;
+  --generation-bg: #242424;
+  --generation-surface: #2e2e2e;
+  --generation-hover: #383838;
+  --generation-border: rgba(255, 255, 255, 0.12);
+  --generation-text: #f4f4f5;
+  --generation-muted: #aaaeb7;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.46);
+}
+
+.generation-settings-menu {
+  display: flex;
+  flex-direction: column;
+  max-height: min(72vh, 42rem);
+  color: var(--generation-text);
+  overflow-y: auto;
+}
+
+.generation-settings-menu__delegation {
+  flex: 0 0 auto;
+}
+
+.generation-settings-delegation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  cursor: pointer;
+}
+
+.generation-settings-delegation strong {
+  display: block;
+  font-size: 0.84rem;
+}
+
+.generation-settings-delegation small {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--generation-muted);
+  font-size: 0.75rem;
+}
+
+.generation-settings-delegation input {
+  appearance: none;
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  height: 1.25rem;
+  margin: 0;
+  border: 1px solid var(--generation-muted);
+  border-radius: 999px;
+  background: var(--generation-surface);
+  cursor: pointer;
+}
+
+.generation-settings-delegation input::before {
+  content: '';
+  display: block;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin: 0.125rem;
+  border-radius: 50%;
+  background: var(--generation-muted);
+}
+
+.generation-settings-delegation input:checked {
+  border-color: var(--generation-accent);
+  background: var(--generation-accent);
+}
+
+.generation-settings-delegation input:checked::before {
+  transform: translateX(1rem);
+  background: var(--generation-bg);
+}
+
+.generation-settings-delegation input:focus-visible {
+  outline: 2px solid var(--generation-accent);
+  outline-offset: 3px;
+}
+
+.generation-settings-menu__header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1rem 0.85rem;
+  border-bottom: 1px solid var(--generation-border);
+}
+
+.generation-settings-menu__header h2,
+.generation-settings-menu__section-heading h3 {
+  margin: 0;
+  color: var(--generation-text);
+}
+
+.generation-settings-menu__header h2 {
+  font-size: 0.98rem;
+  font-weight: 750;
+}
+
+.generation-settings-menu__header p {
+  margin: 0.2rem 0 0;
+  color: var(--generation-muted);
+  font-size: 0.78rem;
+}
+
+.generation-settings-menu__done {
+  flex: 0 0 auto;
+  padding: 0.35rem 0.55rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--generation-accent);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.generation-settings-menu__done:hover {
+  background: color-mix(in srgb, var(--generation-accent) 12%, transparent);
+}
+
+.generation-settings-menu__done:focus-visible,
+.generation-settings-search input:focus-visible,
+.generation-settings-model-option:focus-visible,
+.generation-settings-effort-option:focus-visible {
+  outline: 2px solid var(--generation-accent);
+  outline-offset: 2px;
+}
+
+.generation-settings-menu__section {
+  flex: 0 0 auto;
+  min-height: 0;
+  padding: 0.85rem 1rem;
+}
+
+.generation-settings-menu__section + .generation-settings-menu__section {
+  border-top: 1px solid var(--generation-border);
+}
+
+.generation-settings-menu__section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+}
+
+.generation-settings-menu__section-heading h3 {
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.generation-settings-menu__section-heading span {
+  color: var(--generation-muted);
+  font-size: 0.7rem;
+}
+
+.generation-settings-search {
+  display: block;
+  margin-bottom: 0.6rem;
+}
+
+.generation-settings-search input {
+  width: 100%;
+  height: 2.25rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--generation-border);
+  border-radius: 0.6rem;
+  background: var(--generation-surface);
+  color: var(--generation-text);
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.generation-settings-search input::placeholder {
+  color: var(--generation-muted);
+}
+
+.generation-settings-model-list {
+  max-height: min(36vh, 17rem);
+  overflow-y: auto;
+  padding-right: 0.2rem;
+  scrollbar-color: color-mix(in srgb, var(--generation-muted) 55%, transparent) transparent;
+  scrollbar-width: thin;
+}
+
+.generation-settings-model-group + .generation-settings-model-group {
+  margin-top: 0.55rem;
+}
+
+.generation-settings-model-group__label {
+  padding: 0.25rem 0.55rem;
+  color: var(--generation-muted);
+  font-size: 0.69rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.generation-settings-model-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.58rem 0.6rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--generation-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.generation-settings-model-option:hover:not(:disabled),
+.generation-settings-model-option[aria-selected='true'] {
+  background: var(--generation-hover);
+}
+
+.generation-settings-model-option:disabled,
+.generation-settings-effort-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.generation-settings-model-option__copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.08rem;
+}
+
+.generation-settings-model-option__copy strong,
+.generation-settings-model-option__copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.generation-settings-model-option__copy strong {
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+
+.generation-settings-model-option__copy small {
+  color: var(--generation-muted);
+  font-size: 0.7rem;
+}
+
+.generation-settings-model-option__check {
+  flex: 0 0 auto;
+  color: var(--generation-accent);
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.generation-settings-menu__empty {
+  padding: 1.25rem 0.75rem;
+  color: var(--generation-muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.generation-settings-menu__locked-model {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--generation-border);
+  border-radius: 0.6rem;
+  background: var(--generation-surface);
+}
+
+.generation-settings-menu__locked-model span {
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.generation-settings-menu__locked-model small {
+  color: var(--generation-muted);
+  font-size: 0.7rem;
+}
+
+.generation-settings-menu__effort {
+  flex: 0 0 auto;
+}
+
+.generation-settings-effort-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(4.3rem, 1fr));
+  gap: 0.4rem;
+}
+
+.generation-settings-effort-option {
+  min-height: 2rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--generation-border);
+  border-radius: 0.55rem;
+  background: var(--generation-surface);
+  color: var(--generation-text);
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.generation-settings-effort-option:hover:not(:disabled) {
+  background: var(--generation-hover);
+}
+
+.generation-settings-effort-option[aria-checked='true'] {
+  border-color: color-mix(in srgb, var(--generation-accent) 62%, var(--generation-border));
+  background: color-mix(in srgb, var(--generation-accent) 14%, var(--generation-surface));
+  color: var(--generation-accent);
+}
+
+@media (max-width: 560px) {
+  .generation-settings-trigger {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+
+  .MuiPaper-root.generation-settings-popover {
+    position: fixed !important;
+    inset: auto 0.75rem 0.75rem !important;
+    width: auto;
+    max-width: none;
+    max-height: min(78dvh, 42rem);
+    margin: 0;
+    transform: none !important;
+    border-radius: 1rem;
+  }
+
+  .generation-settings-menu {
+    max-height: min(78dvh, 42rem);
+  }
+
+  .generation-settings-model-list {
+    max-height: min(38dvh, 17rem);
+  }
+}

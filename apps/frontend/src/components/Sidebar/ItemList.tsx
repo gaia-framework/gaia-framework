@@ -1,0 +1,104 @@
+import React, { useState } from 'react';
+import { Dropdown } from 'react-bootstrap';
+import TrashIcon from '../Icons/TrashIcon';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import EditIcon from '@mui/icons-material/Edit';
+import './ItemList.css';
+
+interface ItemListProps {
+  items: any[];
+  activeItemId: string | null;
+  onSelect: (id: string) => void;
+  onRemove: (id: string) => void;
+  onMove?: (id: string) => void;
+  onEdit?: (id: string) => void; // Optional prop
+  showEdit?: boolean;
+  generateClassNames: (baseClass: string, activeClass: string, condition: boolean) => string;
+  initialShowCount?: number; // New prop to determine how many items to show initially
+  renderDetail?: (item: any) => React.ReactNode; // Optional function to render additional item details
+}
+
+const ItemList: React.FC<ItemListProps> = ({
+  items,
+  activeItemId,
+  onSelect,
+  onRemove,
+  onEdit,
+  onMove,
+  showEdit = true,
+  generateClassNames,
+  initialShowCount = 5,
+  renderDetail
+}) => {
+  const [visibleCount, setVisibleCount] = useState(initialShowCount);
+
+  const handleLoadMore = () => {
+    setVisibleCount(prevCount => Math.min(prevCount + 5, items.length));
+  };
+
+  const visibleItems = items.slice(0, visibleCount);
+  const hasMoreItems = visibleCount < items.length;
+
+  return (
+    <ul className="conversations-group">
+      {visibleItems.map(item => (
+        <li
+          className={generateClassNames('list-item', 'active', item.id === activeItemId)}
+          key={item.id}
+        >
+          <div className="list-item-content">
+            <button
+              type="button"
+              className="list-item-selection"
+              aria-current={item.id === activeItemId ? 'page' : undefined}
+              onClick={() => onSelect(item.id)}
+            >
+              <div className="list-item-main">
+                <div className="list-item-title-row">
+                  <span className="truncated-text">{item.name || item.title}</span>
+                  {item.hasUnread ? <span className="unread-indicator" aria-label="Unread conversation" /> : null}
+                </div>
+                {renderDetail && (
+                  <div className="item-model">
+                    {renderDetail(item)}
+                  </div>
+                )}
+              </div>
+            </button>
+            <Dropdown align="end">
+              <Dropdown.Toggle
+                variant="link"
+                bsPrefix="p-0 context-menu-button"
+                aria-label={`More options for ${item.name || item.title}`}
+              >
+                <MoreVertIcon />
+              </Dropdown.Toggle>
+              <Dropdown.Menu>
+                {showEdit && onEdit && (
+                  <Dropdown.Item onClick={() => onEdit(item.id)}>
+                    <EditIcon /> Edit
+                  </Dropdown.Item>
+                )}
+                {onMove && <Dropdown.Item onClick={() => onMove(item.id)}>Move to project</Dropdown.Item>}
+                <Dropdown.Item onClick={() => onRemove(item.id)}>
+                  <TrashIcon /> Delete
+                </Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown>
+          </div>
+        </li>
+      ))}
+      {hasMoreItems && (
+        <li className="show-more-row">
+          <button type="button" className="show-more" onClick={handleLoadMore}>
+            <ExpandMoreIcon className={`expand-icon ${hasMoreItems ? 'expanded' : ''}`} />
+            <span>Load more</span>
+          </button>
+        </li>
+      )}
+    </ul>
+  );
+};
+
+export default ItemList;

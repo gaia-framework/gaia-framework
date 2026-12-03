@@ -1,0 +1,13 @@
+apiVersion: 1
+
+providers:
+  - name: gaia-observability
+    orgId: 1
+    folder: Gaia Observability
+    type: file
+    disableDeletion: false
+    editable: true
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards/json

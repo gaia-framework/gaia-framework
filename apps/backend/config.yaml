@@ -1,0 +1,1383 @@
+service:
+  name: backend
+
+# Core app config
+appName: ${APP_NAME:-GAIA Framework}
+nodeEnv: ${NODE_ENV:-development}
+port: ${PORT:-3001}
+
+apiBaseUrl: ${API_BASE_URL:-http://localhost:3001}
+apiBasePath: ${API_BASE_PATH:-/api/v1}
+publicApiBaseUrl: ${PUBLIC_API_BASE_URL:-}
+useHttps: ${USE_HTTPS:-false}
+allowedOrigins: ${ALLOWED_ORIGINS:-http://localhost:3000}
+
+frontendBaseUrl: ${FRONTEND_BASE_URL:-http://localhost:3000}
+frontendAllowedUrls: ${FRONTEND_ALLOWED_URLS:-http://localhost:3000}
+frontendSuccessUrl: ${FRONTEND_SUCCESS_URL:-/}
+
+defaultModel: ${DEFAULT_MODEL:-openai/gpt-6.2-sol}
+
+gaiaAccessMode: ${GAIA_ACCESS_MODE:-restricted}
+gaiaAuthEmailEnabled: ${GAIA_AUTH_EMAIL_ENABLED:-false}
+gaiaAuthAzureEnabled: ${GAIA_AUTH_AZURE_ENABLED:-false}
+gaiaAuthAppleEnabled: ${GAIA_AUTH_APPLE_ENABLED:-false}
+
+initialOwnerEmail: ${INITIAL_OWNER_EMAIL:-""}
+initialOwnerPassword: ${INITIAL_OWNER_PASSWORD:-""}
+
+runtimeExecutor:
+  # One-shot scripts. Use docker on a standalone host or aci for on-demand Azure groups.
+  enabled: ${RUNTIME_EXECUTOR_ENABLED:-false}
+  mode: ${RUNTIME_EXECUTOR_MODE:-docker}
+  timeoutMs: ${RUNTIME_EXECUTOR_TIMEOUT_MS:-120000}
+  maxInputBytes: ${RUNTIME_EXECUTOR_MAX_INPUT_BYTES:-1048576}
+  maxStdoutBytes: ${RUNTIME_EXECUTOR_MAX_STDOUT_BYTES:-1048576}
+  maxStderrBytes: ${RUNTIME_EXECUTOR_MAX_STDERR_BYTES:-262144}
+  outputs:
+    maxFiles: ${RUNTIME_EXECUTOR_MAX_OUTPUT_FILES:-20}
+    maxFileBytes: ${RUNTIME_EXECUTOR_MAX_OUTPUT_FILE_BYTES:-26214400}
+    maxTotalBytes: ${RUNTIME_EXECUTOR_MAX_OUTPUT_BYTES:-104857600}
+  docker:
+    networkMode: ${RUNTIME_EXECUTOR_DOCKER_NETWORK_MODE:-none}
+    memoryMb: ${RUNTIME_EXECUTOR_DOCKER_MEMORY_MB:-1024}
+    cpus: ${RUNTIME_EXECUTOR_DOCKER_CPUS:-1}
+    pidsLimit: ${RUNTIME_EXECUTOR_DOCKER_PIDS_LIMIT:-256}
+    tmpfsMb: ${RUNTIME_EXECUTOR_DOCKER_TMPFS_MB:-256}
+    images:
+      node: ${RUNTIME_EXECUTOR_DOCKER_NODE_IMAGE:-node-runtime:latest}
+      # Select the built image here. The Jupyter Dockerfile defaults to full.
+      python: ${RUNTIME_EXECUTOR_DOCKER_PYTHON_IMAGE:-jupyter-runtime:latest}
+      ubuntu: ${RUNTIME_EXECUTOR_DOCKER_UBUNTU_IMAGE:-ubuntu-runtime:latest}
+  aci:
+    subnetResourceId: ${RUNTIME_EXECUTOR_ACI_SUBNET_RESOURCE_ID:-""}
+    images:
+      node: ${RUNTIME_EXECUTOR_ACI_NODE_IMAGE:-""}
+      # Registry reference for the full or notebook-pdf build, preferably pinned by digest.
+      python: ${RUNTIME_EXECUTOR_ACI_PYTHON_IMAGE:-""}
+      ubuntu: ${RUNTIME_EXECUTOR_ACI_UBUNTU_IMAGE:-""}
+
+# Optional/custom (kept for compatibility with older normalizeConfig-based setups)
+gaiaFrameworkServiceApiKey: ${GAIA_FRAMEWORK_SERVICE_API_KEY:-""}
+gaiaFrameworkMetricsApiKey: ${GAIA_FRAMEWORK_METRICS_API_KEY:-""}
+
+logging:
+  level: ${LOG_LEVEL:-info}
+  providers:
+    otel:
+      enabled: ${OTEL_ENABLED:-false}
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-http://localhost:4318/v1/traces}
+      serviceName: ${OTEL_SERVICE_NAME:-gaia-framework-backend}
+      metricEndpoint: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-http://localhost:4318/v1/metrics}
+      logEndpoint: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-http://localhost:4318/v1/logs}
+
+observability:
+  streamTracing:
+    mode: ${STREAM_TRACING_MODE:-aggregate}
+    intervalMs: ${STREAM_TRACING_INTERVAL_MS:-1000}
+    sampleRate: ${STREAM_TRACING_SAMPLE_RATE:-0.01}
+    maxSamplesPerWindow: ${STREAM_TRACING_MAX_SAMPLES_PER_WINDOW:-64}
+    maxTrackedRuns: ${STREAM_TRACING_MAX_TRACKED_RUNS:-256}
+  debug:
+    streamTiming:
+      enabled: ${STREAM_TIMING_DEBUG_ENABLED:-false}
+
+auth:
+  jwtIssuer: ${JWT_ISSUER:-""}
+  accessTokens:
+    audience: ${AUTH_ACCESS_TOKEN_AUDIENCE:-gaia-api}
+    activeKid: ${AUTH_ACCESS_TOKEN_ACTIVE_KID:-""}
+    privateKeyPemBase64: ${AUTH_ACCESS_TOKEN_PRIVATE_KEY_PEM_BASE64:-""}
+    publicKeysJson: ${AUTH_ACCESS_TOKEN_PUBLIC_KEYS_JSON:-""}
+    lifetimeSeconds: ${AUTH_ACCESS_TOKEN_LIFETIME_SECONDS:-900}
+    clockToleranceSeconds: ${AUTH_ACCESS_TOKEN_CLOCK_TOLERANCE_SECONDS:-30}
+  refreshTokens:
+    hmacKey: ${AUTH_REFRESH_TOKEN_HMAC_KEY:-""}
+    idleLifetimeDays: ${AUTH_REFRESH_TOKEN_IDLE_LIFETIME_DAYS:-30}
+    absoluteLifetimeDays: ${AUTH_REFRESH_TOKEN_ABSOLUTE_LIFETIME_DAYS:-90}
+  csrfHmacKey: ${AUTH_CSRF_HMAC_KEY:-}
+  passwordResetTokenHmacKey: ${PASSWORD_RESET_TOKEN_HMAC_KEY:-""}
+  emailConfirmationTokenHmacKey: ${EMAIL_CONFIRMATION_TOKEN_HMAC_KEY:-""}
+  identityLinkTokenHmacKey: ${IDENTITY_LINK_TOKEN_HMAC_KEY:-""}
+  emailChanges:
+    confirmationTtlMinutes: ${ACCOUNT_EMAIL_CHANGE_CONFIRMATION_TTL_MINUTES:-30}
+    resendCooldownSeconds: ${ACCOUNT_EMAIL_CHANGE_RESEND_COOLDOWN_SECONDS:-60}
+    maxResends: ${ACCOUNT_EMAIL_CHANGE_MAX_RESENDS:-5}
+    requestRateLimitWindowMinutes: ${ACCOUNT_EMAIL_CHANGE_RATE_LIMIT_WINDOW_MINUTES:-60}
+    requestRateLimitMaxRequests: ${ACCOUNT_EMAIL_CHANGE_RATE_LIMIT_MAX_REQUESTS:-5}
+  assurance:
+    enabled: ${AUTH_ASSURANCE_ENABLED:-true}
+    recentAuthMaxAgeMinutes: ${AUTH_ASSURANCE_RECENT_AUTH_MAX_AGE_MINUTES:-15}
+    actions:
+      accountDeletion:
+        requiredLevel: ${AUTH_ASSURANCE_ACCOUNT_DELETION_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_ACCOUNT_DELETION_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_ACCOUNT_DELETION_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_ACCOUNT_DELETION_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_ACCOUNT_DELETION_ALLOW_TOTP:-false}
+      duplicateResolution:
+        requiredLevel: ${AUTH_ASSURANCE_DUPLICATE_RESOLUTION_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_DUPLICATE_RESOLUTION_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_DUPLICATE_RESOLUTION_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_DUPLICATE_RESOLUTION_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_DUPLICATE_RESOLUTION_ALLOW_TOTP:-false}
+      apiKeyCreation:
+        requiredLevel: ${AUTH_ASSURANCE_API_KEY_CREATION_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_API_KEY_CREATION_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_API_KEY_CREATION_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_API_KEY_CREATION_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_API_KEY_CREATION_ALLOW_TOTP:-true}
+      identityLinking:
+        requiredLevel: ${AUTH_ASSURANCE_IDENTITY_LINKING_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_IDENTITY_LINKING_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_IDENTITY_LINKING_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_IDENTITY_LINKING_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_IDENTITY_LINKING_ALLOW_TOTP:-true}
+      accountEmailChange:
+        requiredLevel: ${AUTH_ASSURANCE_ACCOUNT_EMAIL_CHANGE_REQUIRED_LEVEL:-elevated}
+        allowApiKey: false
+        apiKeyAllowedPrincipalClasses: ""
+        apiKeyAllowedRoles: ""
+        allowTotp: ${AUTH_ASSURANCE_ACCOUNT_EMAIL_CHANGE_ALLOW_TOTP:-true}
+      totpDisable:
+        requiredLevel: ${AUTH_ASSURANCE_TOTP_DISABLE_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_TOTP_DISABLE_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_TOTP_DISABLE_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_TOTP_DISABLE_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_TOTP_DISABLE_ALLOW_TOTP:-false}
+      totpRecoveryCodesRegeneration:
+        requiredLevel: ${AUTH_ASSURANCE_TOTP_RECOVERY_CODES_REGENERATION_REQUIRED_LEVEL:-elevated}
+        allowApiKey: ${AUTH_ASSURANCE_TOTP_RECOVERY_CODES_REGENERATION_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_TOTP_RECOVERY_CODES_REGENERATION_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_TOTP_RECOVERY_CODES_REGENERATION_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_TOTP_RECOVERY_CODES_REGENERATION_ALLOW_TOTP:-false}
+      adminAccountAccessRecoveryApproval:
+        requiredLevel: ${AUTH_ASSURANCE_ADMIN_ACCOUNT_ACCESS_RECOVERY_APPROVAL_REQUIRED_LEVEL:-phishing_resistant}
+        allowApiKey: ${AUTH_ASSURANCE_ADMIN_ACCOUNT_ACCESS_RECOVERY_APPROVAL_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_ADMIN_ACCOUNT_ACCESS_RECOVERY_APPROVAL_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_ADMIN_ACCOUNT_ACCESS_RECOVERY_APPROVAL_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_ADMIN_ACCOUNT_ACCESS_RECOVERY_APPROVAL_ALLOW_TOTP:-false}
+      adminRoleChange:
+        requiredLevel: ${AUTH_ASSURANCE_ADMIN_ROLE_CHANGE_REQUIRED_LEVEL:-phishing_resistant}
+        allowApiKey: ${AUTH_ASSURANCE_ADMIN_ROLE_CHANGE_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_ADMIN_ROLE_CHANGE_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_ADMIN_ROLE_CHANGE_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_ADMIN_ROLE_CHANGE_ALLOW_TOTP:-false}
+      adminCredentialManagement:
+        requiredLevel: ${AUTH_ASSURANCE_ADMIN_CREDENTIAL_MANAGEMENT_REQUIRED_LEVEL:-phishing_resistant}
+        allowTotp: ${AUTH_ASSURANCE_ADMIN_CREDENTIAL_MANAGEMENT_ALLOW_TOTP:-false}
+      adminUserDeletion:
+        requiredLevel: ${AUTH_ASSURANCE_ADMIN_USER_DELETION_REQUIRED_LEVEL:-phishing_resistant}
+        allowApiKey: ${AUTH_ASSURANCE_ADMIN_USER_DELETION_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_ADMIN_USER_DELETION_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_ADMIN_USER_DELETION_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_ADMIN_USER_DELETION_ALLOW_TOTP:-false}
+      adminAllowlistWrite:
+        requiredLevel: ${AUTH_ASSURANCE_ADMIN_ALLOWLIST_WRITE_REQUIRED_LEVEL:-phishing_resistant}
+        allowApiKey: ${AUTH_ASSURANCE_ADMIN_ALLOWLIST_WRITE_ALLOW_API_KEY:-false}
+        apiKeyAllowedPrincipalClasses: ${AUTH_ASSURANCE_ADMIN_ALLOWLIST_WRITE_API_KEY_ALLOWED_PRINCIPAL_CLASSES:-""}
+        apiKeyAllowedRoles: ${AUTH_ASSURANCE_ADMIN_ALLOWLIST_WRITE_API_KEY_ALLOWED_ROLES:-""}
+        allowTotp: ${AUTH_ASSURANCE_ADMIN_ALLOWLIST_WRITE_ALLOW_TOTP:-false}
+  totp:
+    enabled: ${AUTH_TOTP_ENABLED:-false}
+    issuer: ${AUTH_TOTP_ISSUER:-GAIA}
+    algorithm: ${AUTH_TOTP_ALGORITHM:-SHA1}
+    digits: ${AUTH_TOTP_DIGITS:-6}
+    periodSeconds: ${AUTH_TOTP_PERIOD_SECONDS:-30}
+    secretEncryptionKey: ${AUTH_TOTP_SECRET_ENCRYPTION_KEY:-""}
+    enrollmentChallengeTtlMinutes: ${AUTH_TOTP_ENROLLMENT_CHALLENGE_TTL_MINUTES:-10}
+    verificationTokenTtlMinutes: ${AUTH_TOTP_VERIFICATION_TOKEN_TTL_MINUTES:-10}
+    loginChallengeTtlMinutes: ${AUTH_TOTP_LOGIN_CHALLENGE_TTL_MINUTES:-10}
+    allowForLogin: ${AUTH_TOTP_ALLOW_FOR_LOGIN:-true}
+    allowForStepUp: ${AUTH_TOTP_ALLOW_FOR_STEP_UP:-true}
+    requireForLocalLoginWhenEnrolled: ${AUTH_TOTP_REQUIRE_FOR_LOCAL_LOGIN_WHEN_ENROLLED:-false}
+    requireForFederatedLoginWhenEnrolled: ${AUTH_TOTP_REQUIRE_FOR_FEDERATED_LOGIN_WHEN_ENROLLED:-true}
+    backupCodesEnabled: ${AUTH_TOTP_BACKUP_CODES_ENABLED:-true}
+    backupCodeCount: ${AUTH_TOTP_BACKUP_CODE_COUNT:-8}
+    maxFailedAttempts: ${AUTH_TOTP_MAX_FAILED_ATTEMPTS:-5}
+    lockoutWindowMinutes: ${AUTH_TOTP_LOCKOUT_WINDOW_MINUTES:-10}
+  accountDeletion:
+    recoveryWindowHours: ${ACCOUNT_DELETION_RECOVERY_WINDOW_HOURS:-168}
+    purgeBatchSize: ${ACCOUNT_DELETION_PURGE_BATCH_SIZE:-100}
+  selfServiceVerification:
+    challengeTtlMinutes: ${SELF_SERVICE_VERIFICATION_CHALLENGE_TTL_MINUTES:-10}
+    tokenTtlMinutes: ${SELF_SERVICE_VERIFICATION_TOKEN_TTL_MINUTES:-10}
+  accountRecovery:
+    recoverRateLimitWindowMinutes: ${ACCOUNT_RECOVERY_RATE_LIMIT_WINDOW_MINUTES:-15}
+    recoverRateLimitMaxRequests: ${ACCOUNT_RECOVERY_RATE_LIMIT_MAX_REQUESTS:-10}
+    issueRateLimitWindowMinutes: ${ACCOUNT_RECOVERY_ISSUE_RATE_LIMIT_WINDOW_MINUTES:-60}
+    issueRateLimitMaxRequests: ${ACCOUNT_RECOVERY_ISSUE_RATE_LIMIT_MAX_REQUESTS:-5}
+    resendCooldownMinutes: ${ACCOUNT_RECOVERY_RESEND_COOLDOWN_MINUTES:-15}
+    suspiciousFailuresWindowMinutes: ${ACCOUNT_RECOVERY_SUSPICIOUS_FAILURES_WINDOW_MINUTES:-30}
+    suspiciousFailuresThreshold: ${ACCOUNT_RECOVERY_SUSPICIOUS_FAILURES_THRESHOLD:-3}
+    suspiciousAlertCooldownMinutes: ${ACCOUNT_RECOVERY_SUSPICIOUS_ALERT_COOLDOWN_MINUTES:-240}
+  accountAccessRecovery:
+    requestRateLimitWindowMinutes: ${ACCOUNT_ACCESS_RECOVERY_REQUEST_RATE_LIMIT_WINDOW_MINUTES:-60}
+    requestRateLimitMaxRequests: ${ACCOUNT_ACCESS_RECOVERY_REQUEST_RATE_LIMIT_MAX_REQUESTS:-5}
+    completeRateLimitWindowMinutes: ${ACCOUNT_ACCESS_RECOVERY_COMPLETE_RATE_LIMIT_WINDOW_MINUTES:-15}
+    completeRateLimitMaxRequests: ${ACCOUNT_ACCESS_RECOVERY_COMPLETE_RATE_LIMIT_MAX_REQUESTS:-10}
+    resendCooldownMinutes: ${ACCOUNT_ACCESS_RECOVERY_RESEND_COOLDOWN_MINUTES:-15}
+    userRecoveryDelayMinutes: ${ACCOUNT_ACCESS_RECOVERY_USER_DELAY_MINUTES:-60}
+    privilegedRecoveryDelayMinutes: ${ACCOUNT_ACCESS_RECOVERY_PRIVILEGED_DELAY_MINUTES:-240}
+    tokenTtlHours: ${ACCOUNT_ACCESS_RECOVERY_TOKEN_TTL_HOURS:-72}
+    approvalListLimit: ${ACCOUNT_ACCESS_RECOVERY_APPROVAL_LIST_LIMIT:-100}
+    requirePrivilegedApprovalForAdminRoles: ${ACCOUNT_ACCESS_RECOVERY_REQUIRE_PRIVILEGED_APPROVAL_FOR_ADMIN_ROLES:-true}
+    temporaryLockThreshold: ${ACCOUNT_ACCESS_RECOVERY_TEMPORARY_LOCK_THRESHOLD:-3}
+    temporaryLockWindowMinutes: ${ACCOUNT_ACCESS_RECOVERY_TEMPORARY_LOCK_WINDOW_MINUTES:-30}
+    temporaryLockDurationMinutes: ${ACCOUNT_ACCESS_RECOVERY_TEMPORARY_LOCK_DURATION_MINUTES:-60}
+    suspiciousFailuresWindowMinutes: ${ACCOUNT_ACCESS_RECOVERY_SUSPICIOUS_FAILURES_WINDOW_MINUTES:-30}
+    suspiciousFailuresThreshold: ${ACCOUNT_ACCESS_RECOVERY_SUSPICIOUS_FAILURES_THRESHOLD:-3}
+    suspiciousAlertCooldownMinutes: ${ACCOUNT_ACCESS_RECOVERY_SUSPICIOUS_ALERT_COOLDOWN_MINUTES:-240}
+  turnstile:
+    enabled: ${TURNSTILE_ENABLED:-false}
+    siteKey: ${TURNSTILE_SITE_KEY:-""}
+    secretKey: ${TURNSTILE_SECRET_KEY:-""}
+    expectedHostname: ${TURNSTILE_EXPECTED_HOSTNAME:-""}
+    verifyRemoteIp: ${TURNSTILE_VERIFY_REMOTE_IP:-true}
+    timeoutMs: ${TURNSTILE_TIMEOUT_MS:-5000}
+    abuseWindowMinutes: ${TURNSTILE_ABUSE_WINDOW_MINUTES:-30}
+    forgotPasswordMaxRequestsBeforeChallenge: ${TURNSTILE_FORGOT_PASSWORD_MAX_REQUESTS_BEFORE_CHALLENGE:-3}
+    recoveryResendMaxRequestsBeforeChallenge: ${TURNSTILE_RECOVERY_RESEND_MAX_REQUESTS_BEFORE_CHALLENGE:-3}
+  webauthn:
+    enabled: ${WEBAUTHN_ENABLED:-true}
+    rpId: ${WEBAUTHN_RP_ID:-localhost}
+    rpName: ${WEBAUTHN_RP_NAME:-GAIA Framework}
+    origins:
+      - ${WEBAUTHN_ORIGIN_PRIMARY:-http://localhost:3000}
+    challengeTtlMinutes: ${WEBAUTHN_CHALLENGE_TTL_MINUTES:-5}
+    timeoutMs: ${WEBAUTHN_TIMEOUT_MS:-60000}
+    userVerification: ${WEBAUTHN_USER_VERIFICATION:-preferred}
+    attestation: ${WEBAUTHN_ATTESTATION:-none}
+    allowDiscoverableCredentials: ${WEBAUTHN_ALLOW_DISCOVERABLE_CREDENTIALS:-true}
+    metadata:
+      enabled: ${WEBAUTHN_METADATA_ENABLED:-true}
+      locale: ${WEBAUTHN_METADATA_LOCALE:-en-US}
+      mdsUrl: ${WEBAUTHN_METADATA_MDS_URL:-https://mds3.fidoalliance.org/}
+      convenienceUrl: ${WEBAUTHN_METADATA_CONVENIENCE_URL:-https://c-mds.fidoalliance.org/}
+  clients:
+    # Native apps allowed to sign in. Use ios, android, windows, or an empty list for web-only.
+    enabledNativeApps: ${AUTH_CLIENT_ENABLED_NATIVE_APPS:-}
+    web:
+      enabled: ${AUTH_CLIENT_WEB_ENABLED:-true}
+      allowedOrigins:
+        - ${AUTH_CLIENT_WEB_ALLOWED_ORIGIN_PRIMARY:-http://localhost:3000}
+      passkeyLoginEnabled: ${AUTH_CLIENT_WEB_PASSKEY_LOGIN_ENABLED:-true}
+      passkeyStepUpEnabled: ${AUTH_CLIENT_WEB_PASSKEY_STEP_UP_ENABLED:-true}
+      totpEnabled: ${AUTH_CLIENT_WEB_TOTP_ENABLED:-true}
+    mobile:
+      enabled: ${AUTH_CLIENT_MOBILE_ENABLED:-false}
+      ios:
+        bundleIds: ${AUTH_CLIENT_MOBILE_IOS_BUNDLE_IDS:-}
+        redirectUris: ${AUTH_CLIENT_MOBILE_IOS_REDIRECT_URIS:-https://chat.gaiaframework.com/oauth/native/ios/callback}
+      android:
+        packageNames: ${AUTH_CLIENT_MOBILE_ANDROID_PACKAGE_NAMES:-}
+        redirectUris: ${AUTH_CLIENT_MOBILE_ANDROID_REDIRECT_URIS:-https://app.example.test/oauth/native/android/callback}
+        certificateSha256Fingerprints: ${AUTH_CLIENT_MOBILE_ANDROID_CERTIFICATE_SHA256_FINGERPRINTS:-}
+      authenticatorPolicy:
+        mode: ${WEBAUTHN_AUTHENTICATOR_POLICY_MODE:-all}
+        allowedAaguids: ${WEBAUTHN_AUTHENTICATOR_POLICY_ALLOWED_AAGUIDS:-[]}
+      passkeyLoginEnabled: ${AUTH_CLIENT_MOBILE_PASSKEY_LOGIN_ENABLED:-false}
+      passkeyStepUpEnabled: ${AUTH_CLIENT_MOBILE_PASSKEY_STEP_UP_ENABLED:-false}
+      totpEnabled: ${AUTH_CLIENT_MOBILE_TOTP_ENABLED:-false}
+      requireBrokeredBrowserAuth: ${AUTH_CLIENT_MOBILE_REQUIRE_BROKERED_BROWSER_AUTH:-false}
+    desktop:
+      enabled: ${AUTH_CLIENT_DESKTOP_ENABLED:-false}
+      appIds: ${AUTH_CLIENT_DESKTOP_APP_IDS:-}
+      passkeyLoginEnabled: ${AUTH_CLIENT_DESKTOP_PASSKEY_LOGIN_ENABLED:-false}
+      passkeyStepUpEnabled: ${AUTH_CLIENT_DESKTOP_PASSKEY_STEP_UP_ENABLED:-false}
+      totpEnabled: ${AUTH_CLIENT_DESKTOP_TOTP_ENABLED:-false}
+      systemBrowserOnly: ${AUTH_CLIENT_DESKTOP_SYSTEM_BROWSER_ONLY:-true}
+  providers:
+    msentra:
+      appClientId: ${MS_ENTRA_ID_APP_CLIENT_ID:-""}
+      appIdentityMetadataUrl: ${MS_ENTRA_ID_APP_IDENTITY_METADATA_URL:-""}
+      appIssuerUrl: ${MS_ENTRA_ID_APP_ISSUER_URL:-""}
+      appAudience: ${MS_ENTRA_ID_APP_AUDIENCE:-""}
+      appRegistrationTenantId: ${MS_ENTRA_APP_REGISTRATION_TENANT_ID:-""}
+      msaTenantId: ${MS_ENTRA_ID_MSA_TENANT_ID:-9188040d-6c67-4c5b-b112-36a304b66dad}
+      enablePersonalAccounts: ${MS_ENTRA_ENABLE_PERSONAL_ACCOUNTS:-false}
+      personalAccountIssuer: ${MS_ENTRA_ID_PERSONAL_ACCOUNT_ISSUER:-""}
+      enforceScopes: ${MS_ENTRA_ID_ENFORCE_SCOPES:-true}
+      organizationTenantPolicy:
+        mode: ${MS_ENTRA_ORGANIZATION_TENANT_MODE:-single}
+        allowedTenantIds: ${MS_ENTRA_ALLOWED_TENANT_IDS:-[]}
+      requiredDelegatedScopes: ${MS_ENTRA_REQUIRED_DELEGATED_SCOPES:-api.access}
+    apple:
+      clientId: ${APPLE_CLIENT_ID:-""}
+      teamId: ${APPLE_TEAM_ID:-""}
+      keyId: ${APPLE_KEY_ID:-""}
+      privateKey: ${APPLE_PRIVATE_KEY:-""}
+      callbackUrl: ${APPLE_CALLBACK_URL:-""}
+      bundleId: ${APPLE_BUNDLE_ID:-""}
+      allowedAudiences: ${APPLE_ALLOWED_AUDIENCES:-[]}
+    google:
+      enabled: ${GAIA_AUTH_GOOGLE_ENABLED:-false}
+      clientId: ${GOOGLE_AUTH_CLIENT_ID:-""}
+      redirectUri: ${GOOGLE_AUTH_REDIRECT_URI:-""}
+      redirectCompletionUri: ${GOOGLE_AUTH_REDIRECT_COMPLETION_URI:-""}
+      stateCookieDomain: ${GOOGLE_AUTH_STATE_COOKIE_DOMAIN:-""}
+      allowedHostedDomains: ${GOOGLE_AUTH_ALLOWED_HOSTED_DOMAINS:-[]}
+      challengeTtlMinutes: ${GOOGLE_AUTH_CHALLENGE_TTL_MINUTES:-5}
+    discord:
+      clientId: ${DISCORD_CLIENT_ID:-""}
+      clientSecret: ${DISCORD_CLIENT_SECRET:-""}
+      callbackUrl: ${DISCORD_CALLBACK_URL:-""}
+      scopes: ${DISCORD_SCOPES:-identify}
+
+runtime:
+  # standalone preserves the existing single-process defaults. Distributed deployments use
+  # separate api and worker processes and require PostgreSQL, Redis, BullMQ, shared routing,
+  # and shared rate limiting.
+  deploymentMode: ${GAIA_DEPLOYMENT_MODE:-standalone}
+  processRole: ${GAIA_PROCESS_ROLE:-combined}
+  instanceId: ${GAIA_INSTANCE_ID:-""}
+  routing:
+    provider: ${GAIA_ROUTING_PROVIDER:-local}
+    ownershipTtlMs: ${GAIA_ROUTING_OWNERSHIP_TTL_MS:-60000}
+    heartbeatIntervalMs: ${GAIA_ROUTING_HEARTBEAT_INTERVAL_MS:-20000}
+    requestTimeoutMs: ${GAIA_ROUTING_REQUEST_TIMEOUT_MS:-30000}
+    streamRetentionMs: ${GAIA_ROUTING_STREAM_RETENTION_MS:-300000}
+  rateLimiting:
+    provider: ${GAIA_RATE_LIMIT_PROVIDER:-memory}
+  health:
+    workerPort: ${GAIA_WORKER_HEALTH_PORT:-3002}
+    drainFilePath: ${GAIA_DRAIN_FILE_PATH:-.gaia-draining}
+
+database:
+  type: ${DATABASE_TYPE:-sqlite}
+  migrations:
+    mode: ${DATABASE_MIGRATIONS_MODE:-auto}
+  postgres:
+    host: ${POSTGRES_DATABASE_URL:-localhost}
+    user: ${POSTGRES_USER:-postgres}
+    password: ${POSTGRES_PASSWORD:-postgres}
+    port: ${POSTGRES_PORT:-5432}
+    database: ${POSTGRES_DATABASE_NAME:-gaia}
+    ssl:
+      enabled: ${POSTGRES_DATABASE_SSL_ENABLED:-false}
+      caCertPath: ${POSTGRES_DATABASE_SSL_CA_CERT_PATH:-""}
+      rejectUnauthorized: ${POSTGRES_DATABASE_SSL_REJECT_UNAUTHORIZED:-true}
+  sqlite:
+    filename: ${SQLITE_FILENAME:-:memory:}
+
+cache:
+  redis:
+    enabled: ${REDIS_ENABLED:-false}
+    url: ${REDIS_URL:-redis://localhost:6379}
+    password: ${REDIS_PASSWORD:-""}
+    mode: ${REDIS_MODE:-standalone}
+    servername: ${REDIS_TLS_SERVER_NAME:-""}
+
+connectedDevices:
+  enrollment:
+    # Keep the production default low. Acceptance or managed provisioning may
+    # raise this bounded limit when many devices redeem from one egress IP.
+    redeemRateLimit: ${CONNECTED_DEVICE_ENROLLMENT_REDEEM_RATE_LIMIT:-20}
+  mqtt:
+    enabled: ${CONNECTED_DEVICE_MQTT_ENABLED:-false}
+    provider: ${CONNECTED_DEVICE_MQTT_PROVIDER:-mosquitto}
+    internalBrokerUrl: ${CONNECTED_DEVICE_MQTT_INTERNAL_BROKER_URL:-""}
+    publicBrokerUrl: ${CONNECTED_DEVICE_MQTT_PUBLIC_BROKER_URL:-""}
+    topicRoot: ${CONNECTED_DEVICE_MQTT_TOPIC_ROOT:-gaia/v1}
+    keepAliveSeconds: ${CONNECTED_DEVICE_MQTT_KEEP_ALIVE_SECONDS:-30}
+    sessionExpirySeconds: ${CONNECTED_DEVICE_MQTT_SESSION_EXPIRY_SECONDS:-3600}
+    maximumPacketBytes: ${CONNECTED_DEVICE_MQTT_MAXIMUM_PACKET_BYTES:-262144}
+    tlsCaPath: ${CONNECTED_DEVICE_MQTT_TLS_CA_PATH:-""}
+    gateway:
+      clientId: ${CONNECTED_DEVICE_MQTT_GATEWAY_CLIENT_ID:-gaia-gateway}
+      subscriptionGroup: ${CONNECTED_DEVICE_MQTT_GATEWAY_SUBSCRIPTION_GROUP:-gaia-connected-device-gateways-v1}
+      username: ${CONNECTED_DEVICE_MQTT_GATEWAY_USERNAME:-""}
+      password: ${CONNECTED_DEVICE_MQTT_GATEWAY_PASSWORD:-""}
+    provisioning:
+      provider: ${CONNECTED_DEVICE_MQTT_PROVISIONER:-mosquitto_dynamic_security}
+      adminUsername: ${CONNECTED_DEVICE_MQTT_ADMIN_USERNAME:-""}
+      adminPassword: ${CONNECTED_DEVICE_MQTT_ADMIN_PASSWORD:-""}
+    azureEventGrid:
+      namespaceResourceId: ${CONNECTED_DEVICE_EVENT_GRID_NAMESPACE_RESOURCE_ID:-""}
+      endpoint: ${CONNECTED_DEVICE_EVENT_GRID_ENDPOINT:-""}
+      certificateValidityDays: ${CONNECTED_DEVICE_EVENT_GRID_CERTIFICATE_DAYS:-90}
+      gatewayManagedIdentityClientId: ${CONNECTED_DEVICE_EVENT_GRID_GATEWAY_IDENTITY_CLIENT_ID:-""}
+      provisionerManagedIdentityClientId: ${CONNECTED_DEVICE_EVENT_GRID_PROVISIONER_IDENTITY_CLIENT_ID:-""}
+  artifacts:
+    inlineThresholdBytes: ${CONNECTED_DEVICE_ARTIFACT_INLINE_BYTES:-32768}
+    chunkBytes: ${CONNECTED_DEVICE_ARTIFACT_CHUNK_BYTES:-131072}
+    transferTtlSeconds: ${CONNECTED_DEVICE_ARTIFACT_TTL_SECONDS:-600}
+    maximumConcurrentPerDevice: ${CONNECTED_DEVICE_ARTIFACT_MAX_CONCURRENT:-2}
+  eventEvaluation:
+    pollIntervalMs: ${CONNECTED_DEVICE_EVENT_EVALUATION_POLL_INTERVAL_MS:-500}
+    batchSize: ${CONNECTED_DEVICE_EVENT_EVALUATION_BATCH_SIZE:-50}
+    leaseDurationMs: ${CONNECTED_DEVICE_EVENT_EVALUATION_LEASE_DURATION_MS:-60000}
+  liveness:
+    heartbeatIntervalMs: ${CONNECTED_DEVICE_HEARTBEAT_INTERVAL_MS:-25000}
+    sweepIntervalMs: ${CONNECTED_DEVICE_LIVENESS_SWEEP_INTERVAL_MS:-60000}
+    offlineGraceMs: ${CONNECTED_DEVICE_OFFLINE_GRACE_MS:-90000}
+    leaseDurationMs: ${CONNECTED_DEVICE_LIVENESS_LEASE_DURATION_MS:-120000}
+  events:
+    maxPayloadBytes: ${CONNECTED_DEVICE_EVENT_MAX_PAYLOAD_BYTES:-16384}
+  media:
+    enabled: ${CONNECTED_DEVICE_MEDIA_ENABLED:-true}
+    uploadMode: ${CONNECTED_DEVICE_MEDIA_UPLOAD_MODE:-backend_proxy}
+    maxImageBytes: ${CONNECTED_DEVICE_MEDIA_MAX_IMAGE_BYTES:-5242880}
+    allowedMimeTypes:
+      - image/jpeg
+      - image/png
+    maxUploadsPerMinute: ${CONNECTED_DEVICE_MEDIA_MAX_UPLOADS_PER_MINUTE:-10}
+
+voiceMedia:
+  delegationMode: ${GPT_LIVE_DELEGATION_MODE:-client}
+  responsesModel: ${GPT_LIVE_RESPONSES_MODEL:-gpt-6.2-sol}
+  standbyTimeoutSeconds: ${GPT_LIVE_STANDBY_TIMEOUT_SECONDS:-""}
+  singleDecisionTools: ${VOICE_MEDIA_SINGLE_DECISION_TOOLS:-true}
+  primaryWebSocketRollback: ${VOICE_MEDIA_PRIMARY_WEBSOCKET_ROLLBACK:-false}
+  worker:
+    mode: ${VOICE_MEDIA_WORKER_MODE:-supervised}
+    endpoints: ${VOICE_MEDIA_WORKER_ENDPOINTS:-[]}
+    sharedSecret: ${VOICE_MEDIA_WORKER_SHARED_SECRET:-""}
+    maxSessions: ${VOICE_MEDIA_WORKER_MAX_SESSIONS:-10}
+  livekit:
+    connectionSource: ${VOICE_MEDIA_LIVEKIT_CONNECTION_SOURCE:-realtimeMedia}
+    connection:
+      deployment: ${VOICE_MEDIA_LIVEKIT_DEPLOYMENT:-self_hosted}
+      apiUrl: ${VOICE_MEDIA_LIVEKIT_API_URL:-""}
+      websocketUrl: ${VOICE_MEDIA_LIVEKIT_WEBSOCKET_URL:-""}
+      apiKey: ${VOICE_MEDIA_LIVEKIT_API_KEY:-""}
+      apiSecret: ${VOICE_MEDIA_LIVEKIT_API_SECRET:-""}
+
+realtimeMedia:
+  enabled: ${REALTIME_MEDIA_ENABLED:-false}
+  provider: ${REALTIME_MEDIA_PROVIDER:-livekit}
+  deployment: ${REALTIME_MEDIA_DEPLOYMENT:-self_hosted}
+  apiUrl: ${REALTIME_MEDIA_API_URL:-""}
+  websocketUrl: ${REALTIME_MEDIA_WEBSOCKET_URL:-""}
+  webhookPublicUrl: ${REALTIME_MEDIA_WEBHOOK_PUBLIC_URL:-""}
+  allowInsecureClusterEndpoints: ${REALTIME_MEDIA_ALLOW_INSECURE_CLUSTER_ENDPOINTS:-false}
+  apiKey: ${REALTIME_MEDIA_API_KEY:-""}
+  apiSecret: ${REALTIME_MEDIA_API_SECRET:-""}
+  providerRequestTimeoutSeconds: ${REALTIME_MEDIA_PROVIDER_REQUEST_TIMEOUT_SECONDS:-5}
+  sessionLeaseSeconds: ${REALTIME_MEDIA_SESSION_LEASE_SECONDS:-60}
+  maximumSessionSeconds: ${REALTIME_MEDIA_MAXIMUM_SESSION_SECONDS:-1800}
+  recordingMaximumSeconds: ${REALTIME_MEDIA_RECORDING_MAXIMUM_SECONDS:-1800}
+  recordingFinalizationSeconds: ${REALTIME_MEDIA_RECORDING_FINALIZATION_SECONDS:-120}
+  recordingMaximumBytes: ${REALTIME_MEDIA_RECORDING_MAXIMUM_BYTES:-1073741824}
+  ffprobePath: ${REALTIME_MEDIA_FFPROBE_PATH:-ffprobe}
+  maximumConcurrentSessionsPerUser: ${REALTIME_MEDIA_MAXIMUM_SESSIONS_PER_USER:-4}
+  maximumViewersPerSession: ${REALTIME_MEDIA_MAXIMUM_VIEWERS_PER_SESSION:-8}
+  viewerTokenTtlSeconds: ${REALTIME_MEDIA_VIEWER_TOKEN_TTL_SECONDS:-120}
+  stagingProvider: ${REALTIME_MEDIA_TEMP_STORAGE_PROVIDER:-s3}
+  staging:
+    bucketOrContainer: ${REALTIME_MEDIA_TEMP_STORAGE_BUCKET:-""}
+    endpoint: ${REALTIME_MEDIA_TEMP_STORAGE_ENDPOINT:-""}
+    region: ${REALTIME_MEDIA_TEMP_STORAGE_REGION:-us-east-1}
+    accessKey: ${REALTIME_MEDIA_TEMP_STORAGE_ACCESS_KEY:-""}
+    secretKey: ${REALTIME_MEDIA_TEMP_STORAGE_SECRET_KEY:-""}
+    accountName: ${REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_NAME:-""}
+    accountKey: ${REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY:-""}
+    forcePathStyle: ${REALTIME_MEDIA_TEMP_STORAGE_FORCE_PATH_STYLE:-true}
+    tlsCaPath: ${REALTIME_MEDIA_TEMP_STORAGE_TLS_CA_PATH:-""}
+  visionEnabled: ${REALTIME_MEDIA_VISION_ENABLED:-false}
+  visionModel: ${REALTIME_MEDIA_VISION_MODEL:-openai/gpt-6-astra}
+  analysisMaximumSeconds: ${REALTIME_MEDIA_ANALYSIS_MAXIMUM_SECONDS:-120}
+
+maintenance:
+  enabled: ${MAINTENANCE_ENABLED:-true}
+  hostMode: ${MAINTENANCE_HOST_MODE:-inline}
+  runOnStartup: ${MAINTENANCE_RUN_ON_STARTUP:-true}
+  intervalMs: ${MAINTENANCE_INTERVAL_MS:-3600000}
+  lock:
+    enabled: ${MAINTENANCE_LOCK_ENABLED:-true}
+    ttlMs: ${MAINTENANCE_LOCK_TTL_MS:-1800000}
+    keyPrefix: ${MAINTENANCE_LOCK_KEY_PREFIX:-gaia:maintenance:lock}
+  tasks:
+    connectedDevices:
+      artifactCleanup:
+        enabled: ${MAINTENANCE_CONNECTED_DEVICE_ARTIFACT_CLEANUP_ENABLED:-true}
+        batchSize: ${MAINTENANCE_CONNECTED_DEVICE_ARTIFACT_CLEANUP_BATCH_SIZE:-100}
+    media:
+      orphanCleanup:
+        enabled: ${MAINTENANCE_MEDIA_ORPHAN_CLEANUP_ENABLED:-true}
+        gracePeriodMs: ${MAINTENANCE_MEDIA_ORPHAN_CLEANUP_GRACE_PERIOD_MS:-86400000}
+        batchSize: ${MAINTENANCE_MEDIA_ORPHAN_CLEANUP_BATCH_SIZE:-100}
+        maxBatchesPerRun: ${MAINTENANCE_MEDIA_ORPHAN_CLEANUP_MAX_BATCHES_PER_RUN:-5}
+    runs:
+      retention:
+        enabled: ${MAINTENANCE_RUN_RETENTION_ENABLED:-true}
+        recoveryProjectionsMaxAgeMs: ${MAINTENANCE_RUN_RETENTION_RECOVERY_PROJECTIONS_MAX_AGE_MS:-86400000}
+        toolInvocationProviderRefsMaxAgeMs: ${MAINTENANCE_RUN_RETENTION_TOOL_INVOCATION_PROVIDER_REFS_MAX_AGE_MS:-604800000}
+    auth:
+      passkeyMetadataSync:
+        enabled: ${MAINTENANCE_PASSKEY_METADATA_SYNC_ENABLED:-true}
+
+runs:
+  subagents:
+    # Disable new admissions only; accepted Runs retain coordination and reporting.
+    enabled: ${SUBAGENTS_ENABLED:-true}
+    maxConcurrent: ${SUBAGENTS_MAX_CONCURRENT:-3}
+    maxTotal: ${SUBAGENTS_MAX_TOTAL:-8}
+    scheduling:
+      maxConcurrent: ${SUBAGENTS_SYSTEM_MAX_CONCURRENT:-100}
+      maxConcurrentPerUser: ${SUBAGENTS_USER_MAX_CONCURRENT:-20}
+      userLimits: {}
+    userLimits: {}
+    maxDepth: 1
+    maxModelRequests: ${SUBAGENTS_MAX_MODEL_REQUESTS:-null}
+    maxAdmissions: ${SUBAGENTS_MAX_ADMISSIONS:-null}
+    maxTaskDurationMs: ${SUBAGENTS_MAX_TASK_DURATION_MS:-null}
+    maxReservedOutputTokens: ${SUBAGENTS_MAX_RESERVED_OUTPUT_TOKENS:-null}
+    maxReservedInputTokens: ${SUBAGENTS_MAX_RESERVED_INPUT_TOKENS:-null}
+    # Optional maxReservedCostMicroUnits and exact model ceilings/rates can be supplied by configuration overlays.
+    modelReservations: {}
+
+  inMemory:
+    failInterruptedRunsOnStartup:
+      enabled: ${RUNS_IN_MEMORY_FAIL_INTERRUPTED_ON_STARTUP_ENABLED:-true}
+      staleAfterMs: ${RUNS_IN_MEMORY_FAIL_INTERRUPTED_ON_STARTUP_STALE_AFTER_MS:-60000}
+      batchSize: ${RUNS_IN_MEMORY_FAIL_INTERRUPTED_ON_STARTUP_BATCH_SIZE:-100}
+
+userEvents:
+  deliveryMode: ${USER_EVENTS_DELIVERY_MODE:-auto}
+  recoveryPollIntervalMs: ${USER_EVENTS_RECOVERY_POLL_INTERVAL_MS:-750}
+  recoveryBatchSize: ${USER_EVENTS_RECOVERY_BATCH_SIZE:-200}
+  claimLeaseDurationMs: ${USER_EVENTS_CLAIM_LEASE_DURATION_MS:-30000}
+
+memory:
+  context:
+    enabled: ${MEMORY_CONTEXT_ENABLED:-true}
+    fullSetMaxRecords: ${MEMORY_CONTEXT_FULL_SET_MAX_RECORDS:-20}
+    fullSetMaxCharacters: ${MEMORY_CONTEXT_FULL_SET_MAX_CHARACTERS:-8192}
+    baselineMaxRecords: ${MEMORY_CONTEXT_BASELINE_MAX_RECORDS:-8}
+    baselineMaxCharacters: ${MEMORY_CONTEXT_BASELINE_MAX_CHARACTERS:-4096}
+  search:
+    defaultResults: ${MEMORY_SEARCH_DEFAULT_RESULTS:-8}
+    maxResults: ${MEMORY_SEARCH_MAX_RESULTS:-20}
+    maxQueryCharacters: ${MEMORY_SEARCH_MAX_QUERY_CHARACTERS:-512}
+    lexicalCandidates: ${MEMORY_SEARCH_LEXICAL_CANDIDATES:-24}
+    semanticCandidates: ${MEMORY_SEARCH_SEMANTIC_CANDIDATES:-24}
+    minSemanticSimilarity: ${MEMORY_SEARCH_MIN_SEMANTIC_SIMILARITY:-0.35}
+    semantic:
+      mode: ${MEMORY_SEARCH_SEMANTIC_MODE:-auto}
+      model: ${MEMORY_SEARCH_EMBEDDING_MODEL:-openai/text-embedding-3-small}
+  indexing:
+    enabled: ${MEMORY_INDEXING_ENABLED:-true}
+    hostMode: ${MEMORY_INDEXING_HOST_MODE:-inline}
+    pollIntervalMs: ${MEMORY_INDEXING_POLL_INTERVAL_MS:-5000}
+    batchSize: ${MEMORY_INDEXING_BATCH_SIZE:-50}
+    leaseDurationMs: ${MEMORY_INDEXING_LEASE_DURATION_MS:-60000}
+    maxAttempts: ${MEMORY_INDEXING_MAX_ATTEMPTS:-8}
+
+# Source-grounded, read-only retrieval from authorized past conversations.
+conversationRecall:
+  # Deployment-wide availability. When false, preferences and tools report recall unavailable.
+  enabled: ${CONVERSATION_RECALL_ENABLED:-true}
+  # Initial preference for users who have not saved an explicit choice.
+  userDefaultEnabled: ${CONVERSATION_RECALL_USER_DEFAULT_ENABLED:-true}
+  chunking:
+    # Preferred token size for one overlapping complete-turn search window.
+    targetTokens: ${CONVERSATION_RECALL_TARGET_TOKENS:-600}
+    # Hard token ceiling for a chunk after oversized-turn splitting.
+    maximumTokens: ${CONVERSATION_RECALL_MAXIMUM_CHUNK_TOKENS:-900}
+    # Approximate complete-turn context repeated between adjacent windows.
+    overlapTokens: ${CONVERSATION_RECALL_OVERLAP_TOKENS:-150}
+    # Maximum complete user-to-assistant turns packed into one window.
+    maximumTurns: ${CONVERSATION_RECALL_MAXIMUM_TURNS:-8}
+    # Increment when chunk-boundary behavior changes to force projection rebuilds.
+    version: ${CONVERSATION_RECALL_CHUNKER_VERSION:-2}
+    # Increment when persisted projection interpretation changes.
+    projectionSchemaVersion: ${CONVERSATION_RECALL_PROJECTION_SCHEMA_VERSION:-2}
+    # Increment when searchable-text inclusion or exclusion policy changes.
+    extractionPolicyVersion: ${CONVERSATION_RECALL_EXTRACTION_POLICY_VERSION:-1}
+  search:
+    # Results requested when the tool omits maxResults.
+    defaultResults: ${CONVERSATION_RECALL_DEFAULT_RESULTS:-5}
+    # Hard result limit accepted from the tool.
+    maxResults: ${CONVERSATION_RECALL_MAX_RESULTS:-10}
+    # Hard character limit for a focused recall query.
+    maxQueryCharacters: ${CONVERSATION_RECALL_MAX_QUERY_CHARACTERS:-512}
+    # Maximum lexical candidates considered before rank fusion.
+    lexicalCandidates: ${CONVERSATION_RECALL_LEXICAL_CANDIDATES:-24}
+    # Maximum semantic candidates considered before rank fusion.
+    semanticCandidates: ${CONVERSATION_RECALL_SEMANTIC_CANDIDATES:-24}
+    # Lowest cosine similarity accepted from semantic retrieval.
+    minSemanticSimilarity: ${CONVERSATION_RECALL_MIN_SEMANTIC_SIMILARITY:-0.40}
+    # Reciprocal-rank-fusion stabilization constant.
+    rrfK: ${CONVERSATION_RECALL_RRF_K:-60}
+    # Lexical ranked-list contribution to reciprocal-rank fusion.
+    lexicalWeight: ${CONVERSATION_RECALL_LEXICAL_WEIGHT:-1}
+    # Semantic ranked-list contribution to reciprocal-rank fusion.
+    semanticWeight: ${CONVERSATION_RECALL_SEMANTIC_WEIGHT:-1}
+    # Maximum canonical evidence tokens hydrated for one result.
+    maxExcerptTokens: ${CONVERSATION_RECALL_MAX_EXCERPT_TOKENS:-1000}
+    # Hard aggregate canonical evidence budget for one search response.
+    maxTotalTokens: ${CONVERSATION_RECALL_MAX_TOTAL_TOKENS:-4000}
+    # Strict token ceiling for the complete serialized search_conversations JSON result.
+    maxSerializedResultTokens: ${CONVERSATION_RECALL_MAX_SERIALIZED_RESULT_TOKENS:-6000}
+    semantic:
+      # disabled = lexical only; auto = degrade to lexical; required = fail on semantic errors.
+      mode: ${CONVERSATION_RECALL_SEMANTIC_MODE:-auto}
+      # GAIA embedding model ID; vector dimension is resolved from model metadata.
+      model: ${CONVERSATION_RECALL_EMBEDDING_MODEL:-openai/text-embedding-3-small}
+  indexing:
+    # Allows this deployment role to create and repair recall projections.
+    enabled: ${CONVERSATION_RECALL_INDEXING_ENABLED:-true}
+    # inline, dedicated-worker, or disabled.
+    hostMode: ${CONVERSATION_RECALL_INDEXING_HOST_MODE:-inline}
+    # Delay between reconciliation/indexing cycles.
+    pollIntervalMs: ${CONVERSATION_RECALL_INDEXING_POLL_INTERVAL_MS:-5000}
+    # Maximum conversations/embeddings claimed in one cycle.
+    batchSize: ${CONVERSATION_RECALL_INDEXING_BATCH_SIZE:-25}
+    # Lease duration before another worker may recover abandoned work.
+    leaseDurationMs: ${CONVERSATION_RECALL_INDEXING_LEASE_DURATION_MS:-60000}
+    # Attempts before work moves to slower failed-state reconciliation.
+    maxAttempts: ${CONVERSATION_RECALL_INDEXING_MAX_ATTEMPTS:-8}
+    # Existing authorized conversations marked dirty per backfill batch.
+    backfillBatchSize: ${CONVERSATION_RECALL_BACKFILL_BATCH_SIZE:-250}
+  recap:
+    # Registers the optional read-only summarize_conversations function.
+    enabled: ${CONVERSATION_RECALL_RECAP_ENABLED:-true}
+    # OpenAI Responses model used only for grounded structured recap generation.
+    model: ${CONVERSATION_RECALL_RECAP_MODEL:-openai/gpt-6-astra}
+    # Maximum explicitly selected authorized conversations in one recap.
+    maximumConversations: ${CONVERSATION_RECALL_RECAP_MAXIMUM_CONVERSATIONS:-10}
+    # Trusted instructions plus canonical evidence input budget.
+    maximumInputTokens: ${CONVERSATION_RECALL_RECAP_MAXIMUM_INPUT_TOKENS:-24000}
+    # Maximum structured-output envelope budget.
+    maximumOutputTokens: ${CONVERSATION_RECALL_RECAP_MAXIMUM_OUTPUT_TOKENS:-4000}
+    # Strict ceiling for the complete validated JSON tool result.
+    maximumSerializedResultTokens: ${CONVERSATION_RECALL_RECAP_MAXIMUM_SERIALIZED_RESULT_TOKENS:-6000}
+    # Per-request provider timeout; SDK transport retries remain bounded separately.
+    requestTimeoutMs: ${CONVERSATION_RECALL_RECAP_REQUEST_TIMEOUT_MS:-60000}
+
+# Durable, source-grounded GitHub pull-request review capability.
+codeReview:
+  # Disabled by default. Enabling requires the dedicated GitHub App profile below.
+  enabled: ${CODE_REVIEW_ENABLED:-false}
+  appProfile: codeReview
+  oidc:
+    # GitHub Actions OIDC issuer and audience expected by the trigger endpoint.
+    issuer: ${CODE_REVIEW_OIDC_ISSUER:-https://token.actions.githubusercontent.com}
+    audience: ${CODE_REVIEW_OIDC_AUDIENCE:-gaia-code-review}
+    # Every pair must pin one reviewed reusable workflow to the same immutable commit SHA.
+    # The two environment-backed slots cover the canonical organization workflow and a private mirror.
+    approvedWorkflows:
+      - ref: ${CODE_REVIEW_APPROVED_WORKFLOW_REF:-""}
+        sha: ${CODE_REVIEW_APPROVED_WORKFLOW_SHA:-""}
+      - ref: ${CODE_REVIEW_ADDITIONAL_APPROVED_WORKFLOW_REF:-""}
+        sha: ${CODE_REVIEW_ADDITIONAL_APPROVED_WORKFLOW_SHA:-""}
+    clockToleranceSeconds: ${CODE_REVIEW_OIDC_CLOCK_TOLERANCE_SECONDS:-30}
+  worker:
+    # inline, dedicated-worker, or disabled.
+    hostMode: ${CODE_REVIEW_WORKER_HOST_MODE:-inline}
+    pollIntervalMs: ${CODE_REVIEW_WORKER_POLL_INTERVAL_MS:-2000}
+    leaseDurationMs: ${CODE_REVIEW_WORKER_LEASE_DURATION_MS:-120000}
+    maxAttempts: ${CODE_REVIEW_WORKER_MAX_ATTEMPTS:-5}
+    batchSize: ${CODE_REVIEW_WORKER_BATCH_SIZE:-5}
+  defaults:
+    # Advisory reviews conclude neutral; blocking reviews require separate verification.
+    mode: ${CODE_REVIEW_DEFAULT_MODE:-advisory}
+    model: ${CODE_REVIEW_DEFAULT_MODEL:-openai/gpt-6-astra}
+    # refetch is the only shipped evidence adapter. encrypted-snapshot is reserved and rejected at validation.
+    evidenceMode: ${CODE_REVIEW_EVIDENCE_MODE:-refetch}
+    verifier: ${CODE_REVIEW_VERIFIER_POLICY:-required-for-blocking}
+  limits:
+    maximumChangedFiles: ${CODE_REVIEW_MAXIMUM_CHANGED_FILES:-500}
+    maximumFileBytes: ${CODE_REVIEW_MAXIMUM_FILE_BYTES:-1048576}
+    maximumFetchedSourceBytes: ${CODE_REVIEW_MAXIMUM_FETCHED_SOURCE_BYTES:-52428800}
+    maximumChangedLines: ${CODE_REVIEW_MAXIMUM_CHANGED_LINES:-100000}
+    maximumEvidenceTokensPerWorkUnit: ${CODE_REVIEW_MAXIMUM_EVIDENCE_TOKENS_PER_WORK_UNIT:-32000}
+    # A unit is bounded by both total evidence tokens and file count.
+    maximumFilesPerWorkUnit: ${CODE_REVIEW_MAXIMUM_FILES_PER_WORK_UNIT:-20}
+    # Maximum structured-output attempts for an invalid model response.
+    maximumAgentAttempts: ${CODE_REVIEW_MAXIMUM_AGENT_ATTEMPTS:-2}
+    # Includes both reasoning and visible structured output for reasoning-capable models.
+    maximumAgentOutputTokens: ${CODE_REVIEW_MAXIMUM_AGENT_OUTPUT_TOKENS:-16384}
+    maximumFindings: ${CODE_REVIEW_MAXIMUM_FINDINGS:-100}
+    maximumInlineComments: ${CODE_REVIEW_MAXIMUM_INLINE_COMMENTS:-50}
+    # Trusted base-revision AGENTS.md limits.
+    maximumRepositoryInstructionBytes: ${CODE_REVIEW_MAXIMUM_REPOSITORY_INSTRUCTION_BYTES:-65536}
+    maximumRepositoryInstructionTotalBytes: ${CODE_REVIEW_MAXIMUM_REPOSITORY_INSTRUCTION_TOTAL_BYTES:-262144}
+    # Bound missing-path probes as well as instruction content.
+    maximumRepositoryInstructionDepth: ${CODE_REVIEW_MAXIMUM_REPOSITORY_INSTRUCTION_DEPTH:-32}
+    maximumRepositoryInstructionCandidates: ${CODE_REVIEW_MAXIMUM_REPOSITORY_INSTRUCTION_CANDIDATES:-512}
+    # Hierarchical overview synthesis and GitHub publication bounds.
+    maximumReportInputTokens: ${CODE_REVIEW_MAXIMUM_REPORT_INPUT_TOKENS:-24000}
+    maximumReviewBodyCharacters: ${CODE_REVIEW_MAXIMUM_REVIEW_BODY_CHARACTERS:-60000}
+    # Apply-ready suggestions are exact, localized, and user-controlled.
+    maximumSuggestionLines: ${CODE_REVIEW_MAXIMUM_SUGGESTION_LINES:-20}
+    maximumSuggestionBytes: ${CODE_REVIEW_MAXIMUM_SUGGESTION_BYTES:-8192}
+  publication:
+    # Dry-run validates reviews without creating Checks, PR reviews, or comments.
+    dryRun: ${CODE_REVIEW_PUBLICATION_DRY_RUN:-false}
+  testing:
+    # Test-only recovery failpoints. Startup rejects these outside test environments.
+    failAfterCheckCreation: ${CODE_REVIEW_FAIL_AFTER_CHECK_CREATION:-false}
+    failAfterReviewCreation: ${CODE_REVIEW_FAIL_AFTER_REVIEW_CREATION:-false}
+
+queues:
+  defaultProvider: ${QUEUE_PROVIDER:-memory}
+  providers:
+    bullmq:
+      removeOnComplete: 1000
+      removeOnFail: 1000
+    memory: {}
+
+  registry:
+    runs:
+      enabled: ${RUNS_QUEUE_ENABLED:-true}
+      queueName: ${RUNS_QUEUE_NAME:-run-jobs}
+      concurrency: ${RUNS_WORKER_CONCURRENCY:-1}
+      recovery:
+        projection:
+          enabled: ${RUNS_RECOVERY_PROJECTION_ENABLED:-true}
+          refreshOnStaleRead: ${RUNS_RECOVERY_PROJECTION_REFRESH_ON_STALE_READ:-true}
+      bullmq:
+        prefix: ${RUNS_QUEUE_PREFIX:-bull:{run-jobs}}
+      scheduling:
+        interactive:
+          queueName: ${RUNS_INTERACTIVE_QUEUE_NAME:-run-jobs}
+          concurrency: ${RUNS_INTERACTIVE_WORKER_CONCURRENCY:-1}
+          priority: ${RUNS_INTERACTIVE_PRIORITY:-1}
+          bullmq:
+            prefix: ${RUNS_INTERACTIVE_QUEUE_PREFIX:-bull:{run-jobs}}
+        recovery:
+          enabled: ${RUNS_RECOVERY_QUEUE_ENABLED:-true}
+          queueName: ${RUNS_RECOVERY_QUEUE_NAME:-run-jobs-recovery}
+          concurrency: ${RUNS_RECOVERY_WORKER_CONCURRENCY:-1}
+          priority: ${RUNS_RECOVERY_PRIORITY:-100}
+          bullmq:
+            prefix: ${RUNS_RECOVERY_QUEUE_PREFIX:-bull:{run-jobs-recovery}}
+          aging:
+            enabled: ${RUNS_RECOVERY_AGING_ENABLED:-true}
+            intervalMs: ${RUNS_RECOVERY_AGING_INTERVAL_MS:-30000}
+            maxBoost: ${RUNS_RECOVERY_AGING_MAX_BOOST:-25}
+    webhooks:
+      enabled: ${WEBHOOKS_QUEUE_ENABLED:-true}
+      queueName: ${WEBHOOKS_QUEUE_NAME:-webhook-jobs}
+      bullmq:
+        prefix: ${WEBHOOKS_QUEUE_PREFIX:-bull:{webhook-jobs}}
+
+notifications:
+  push:
+    webPush:
+      enabled: ${NOTIFICATIONS_PUSH_WEB_PUSH_ENABLED:-false}
+      publicKey: ${NOTIFICATIONS_PUSH_WEB_PUSH_PUBLIC_KEY:-""}
+      privateKey: ${NOTIFICATIONS_PUSH_WEB_PUSH_PRIVATE_KEY:-""}
+      subject: ${NOTIFICATIONS_PUSH_WEB_PUSH_SUBJECT:-""}
+      serviceWorkerPath: ${NOTIFICATIONS_PUSH_WEB_PUSH_SERVICE_WORKER_PATH:-/push-sw.js}
+      ttlSeconds: ${NOTIFICATIONS_PUSH_WEB_PUSH_TTL_SECONDS:-60}
+    apns:
+      enabled: ${NOTIFICATIONS_PUSH_APNS_ENABLED:-false}
+      teamId: ${NOTIFICATIONS_PUSH_APNS_TEAM_ID:-""}
+      keyId: ${NOTIFICATIONS_PUSH_APNS_KEY_ID:-""}
+      bundleId: ${NOTIFICATIONS_PUSH_APNS_BUNDLE_ID:-""}
+      privateKey: ${NOTIFICATIONS_PUSH_APNS_PRIVATE_KEY:-""}
+      useSandbox: ${NOTIFICATIONS_PUSH_APNS_USE_SANDBOX:-true}
+    windows:
+      enabled: ${NOTIFICATIONS_PUSH_WINDOWS_ENABLED:-false}
+      tenantId: ${NOTIFICATIONS_PUSH_WINDOWS_TENANT_ID:-""}
+      clientId: ${NOTIFICATIONS_PUSH_WINDOWS_CLIENT_ID:-""}
+      clientSecret: ${NOTIFICATIONS_PUSH_WINDOWS_CLIENT_SECRET:-""}
+      defaultNotificationType: ${NOTIFICATIONS_PUSH_WINDOWS_DEFAULT_NOTIFICATION_TYPE:-toast}
+      ttlSeconds: ${NOTIFICATIONS_PUSH_WINDOWS_TTL_SECONDS:-60}
+    fcm:
+      enabled: ${NOTIFICATIONS_PUSH_FCM_ENABLED:-false}
+      projectId: ${NOTIFICATIONS_PUSH_FCM_PROJECT_ID:-""}
+      credentialMode: ${NOTIFICATIONS_PUSH_FCM_CREDENTIAL_MODE:-application_default}
+      serviceAccountEmail: ${NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_EMAIL:-""}
+      workloadIdentityProviderAudience: ${NOTIFICATIONS_PUSH_FCM_WORKLOAD_IDENTITY_PROVIDER_AUDIENCE:-""}
+      azureManagedIdentityAudience: ${NOTIFICATIONS_PUSH_FCM_AZURE_MANAGED_IDENTITY_AUDIENCE:-""}
+      ttlSeconds: ${NOTIFICATIONS_PUSH_FCM_TTL_SECONDS:-300}
+      maxAttempts: ${NOTIFICATIONS_PUSH_FCM_MAX_ATTEMPTS:-4}
+      retryBaseDelayMs: ${NOTIFICATIONS_PUSH_FCM_RETRY_BASE_DELAY_MS:-500}
+
+objectStorage:
+  enabled: ${BLOB_STORAGE_ENABLED:-false}
+  provider: ${BLOB_STORAGE_PROVIDER:-filesystem}
+  maxInputMediaBytes: ${BLOB_STORAGE_MAX_INPUT_MEDIA_BYTES:-26214400}
+  mediaFetchTimeoutMs: ${BLOB_STORAGE_MEDIA_FETCH_TIMEOUT_MS:-30000}
+  upload:
+    leaseDurationMs: ${BLOB_STORAGE_UPLOAD_LEASE_DURATION_MS:-120000}
+    contentionWaitMs: ${BLOB_STORAGE_UPLOAD_CONTENTION_WAIT_MS:-30000}
+    pollIntervalMs: ${BLOB_STORAGE_UPLOAD_POLL_INTERVAL_MS:-200}
+  delivery:
+    signedUrlTtlSeconds: ${BLOB_STORAGE_SIGNED_URL_TTL_SECONDS:-3600}
+    signingKey: ${BLOB_STORAGE_DELIVERY_SIGNING_KEY:-""}
+  filesystem:
+    rootDirectory: ${BLOB_STORAGE_FILESYSTEM_ROOT:-./data/blobs}
+    bucketName: ${BLOB_STORAGE_BUCKET_NAME:-private}
+  azure:
+    mode: ${AZURE_STORAGE_MODE:-cloud}
+    accountName: ${AZURE_STORAGE_ACCOUNT_NAME:-""}
+    accountKey: ${AZURE_STORAGE_ACCOUNT_KEY:-""}
+    connectionString: ${AZURE_STORAGE_CONNECTION_STRING:-""}
+    container: ${BLOB_STORAGE_BUCKET_NAME:-private}
+    azurite:
+      blobEndpoint: ${AZURITE_BLOB_ENDPOINT:-http://127.0.0.1:10000/devstoreaccount1}
+      publicBlobEndpoint: ${AZURITE_PUBLIC_BLOB_ENDPOINT:-http://127.0.0.1:10000/devstoreaccount1}
+
+email:
+  enabled: ${EMAIL_ENABLED:-false}
+  user: ${EMAIL_USER:-""}
+  password: ${EMAIL_PASSWORD:-""}
+  host: ${EMAIL_HOST:-""}
+  port: ${EMAIL_PORT:-587}
+  secure: ${EMAIL_SECURE:-false}
+  secret: ${EMAIL_SECRET:-""}
+  features:
+    welcome:
+      enabled: ${EMAIL_WELCOME_ENABLED:-false}
+
+knowledgeGraph:
+  enabled: ${ENABLE_KNOWLEDGE_GRAPH:-false}
+  neo4j:
+    uri: ${NEO4J_URI:-neo4j://localhost}
+    username: ${NEO4J_USERNAME:-neo4j}
+    password: ${NEO4J_PASSWORD:-test1234}
+
+mcp:
+  executionMode: ${MCP_EXECUTION_MODE:-in-process}
+  privateOrigins: ${MCP_PRIVATE_ORIGINS:-""}
+  userServers:
+    mode: ${MCP_USER_SERVER_MODE:-approved-origins}
+    origins: ${MCP_USER_SERVER_ORIGINS:-""}
+    enabled: ${MCP_USER_SERVERS_ENABLED:-false}
+  gateway:
+    url: ${MCP_GATEWAY_URL:-""}
+    caFile: ${MCP_GATEWAY_CA_FILE:-""}
+    certFile: ${MCP_GATEWAY_CERT_FILE:-""}
+    keyFile: ${MCP_GATEWAY_KEY_FILE:-""}
+  enabled: ${MCP_ENABLED:-false}
+  configPath: ${GAIA_MCP_CONFIG_PATH:-""}
+  transports:
+    stdio:
+      enabled: ${MCP_ENABLE_STDIO:-false}
+    remote:
+      enabled: ${MCP_ENABLE_REMOTE:-false}
+  env:
+    githubPat: ${MCP_GITHUB_PERSONAL_ACCESS_TOKEN:-""}
+
+integrations:
+  oauthTokenEncryptionKey: ${INTEGRATION_OAUTH_TOKEN_ENCRYPTION_KEY:-""}
+
+  x:
+    enabled: ${X_INTEGRATION_ENABLED:-false}
+    oauth:
+      clientId: ${X_OAUTH_CLIENT_ID:-""}
+      clientSecret: ${X_OAUTH_CLIENT_SECRET:-""}
+      redirectUri: ${X_OAUTH_REDIRECT_URI:-""}
+      # Expanded from X_OAUTH_SCOPES (comma-separated in .env)
+      scopes:
+        - tweet.read
+        - users.read
+        - offline.access
+        - bookmark.read
+
+  github:
+    # OAuth clients, App signer, bot identity and webhook verifier are independent roles.
+    # Complete each configured OAuth trio; an App signer needs appId and exactly one key source.
+    enabled: ${GITHUB_INTEGRATION_ENABLED:-false}
+    oauth:
+      clientId: ${GITHUB_OAUTH_CLIENT_ID:-""}
+      clientSecret: ${GITHUB_OAUTH_CLIENT_SECRET:-""}
+      redirectUri: ${GITHUB_OAUTH_REDIRECT_URI:-""}
+      # Expanded from GITHUB_OAUTH_SCOPES (comma-separated in .env)
+      scopes:
+        - repo
+        - read:user
+    app:
+      # appSlug may also supply bot commit identity for a legacy OAuth user.
+      appId: ${GITHUB_APP_ID:-""}
+      privateKey: ${GITHUB_APP_PRIVATE_KEY:-""}
+      # Optional when GitHub App webhooks are disabled; incoming webhooks then refuse.
+      webhookSecret: ${GITHUB_APP_WEBHOOK_SECRET:-""}
+      appSlug: ${GITHUB_APP_SLUG:-""}
+      clientSecret: ${GITHUB_APP_CLIENT_SECRET:-""}
+      clientId: ${GITHUB_APP_CLIENT_ID:-""}
+      oauthRedirectUri: ${GITHUB_APP_OAUTH_REDIRECT_URI:-""}
+    appProfiles:
+      codeReview:
+        appId: ${CODE_REVIEW_GITHUB_APP_ID:-""}
+        # Required for authenticated lost-response review recovery (`<slug>[bot]`).
+        appSlug: ${CODE_REVIEW_GITHUB_APP_SLUG:-""}
+        webhookSecret: ${CODE_REVIEW_GITHUB_WEBHOOK_SECRET:-""}
+        # Configure exactly one key source when code review is enabled.
+        privateKey: ${CODE_REVIEW_GITHUB_PRIVATE_KEY:-""}
+        privateKeyPath: ${CODE_REVIEW_GITHUB_PRIVATE_KEY_PATH:-""}
+
+  microsoft:
+    enabled: ${MICROSOFT_INTEGRATION_ENABLED:-false}
+    tenantId: ${MICROSOFT_INTEGRATION_TENANT_ID:-common}
+    returnUris: ${MICROSOFT_INTEGRATION_RETURN_URIS:-gaia://oauth-callback,gaiaai://integrations}
+    oauth:
+      clientId: ${MICROSOFT_INTEGRATION_OAUTH_CLIENT_ID:-""}
+      clientSecret: ${MICROSOFT_INTEGRATION_OAUTH_CLIENT_SECRET:-""}
+      redirectUri: ${MICROSOFT_INTEGRATION_OAUTH_REDIRECT_URI:-""}
+
+  # Workspace integration is separate from Google sign-in and Gemini provider configuration.
+  google:
+    enabled: ${GOOGLE_INTEGRATION_ENABLED:-false}
+    returnUris: ${GOOGLE_INTEGRATION_RETURN_URIS:-gaia://oauth-callback,gaiaai://integrations}
+    oauth:
+      clientId: ${GOOGLE_INTEGRATION_OAUTH_CLIENT_ID:-""}
+      clientSecret: ${GOOGLE_INTEGRATION_OAUTH_CLIENT_SECRET:-""}
+      redirectUri: ${GOOGLE_INTEGRATION_OAUTH_REDIRECT_URI:-""}
+
+  spotify:
+    enabled: ${SPOTIFY_INTEGRATION_ENABLED:-false}
+    oauth:
+      clientId: ${SPOTIFY_OAUTH_CLIENT_ID:-""}
+      clientSecret: ${SPOTIFY_OAUTH_CLIENT_SECRET:-""}
+      redirectUri: ${SPOTIFY_OAUTH_REDIRECT_URI:-""}
+      # Expanded from SPOTIFY_OAUTH_SCOPES (comma-separated in .env)
+      scopes:
+        - user-read-private
+        - user-read-email
+        - playlist-read-private
+        - playlist-read-collaborative
+        - playlist-modify-public
+        - playlist-modify-private
+        - user-read-playback-state
+        - user-read-currently-playing
+
+  news:
+    bingNews:
+      apiKey: ${BINGNEWS_API_KEY:-""}
+
+  tavily:
+    apiKey: ${TAVILY_AI_API_KEY:-""}
+    requestTimeoutMs: ${TAVILY_REQUEST_TIMEOUT_MS:-30000}
+
+  firecrawl:
+    apiKey: ${FIRECRAWL_API_KEY:-""}
+
+  weather:
+    openWeather:
+      apiKey: ${OPENWEATHER_API_KEY:-""}
+
+tools:
+  defaults:
+    enabled: ${TOOLS_DEFAULTS_ENABLED:-false}
+  capabilities:
+    integrations:
+      enabled: ${INTEGRATIONS_TOOL_ENABLED:-false}
+
+    subagents:
+      enabled: ${SUBAGENTS_ENABLED:-true}
+    x:
+      enabled: ${X_INTEGRATION_ENABLED:-false}
+    github:
+      enabled: ${GITHUB_INTEGRATION_ENABLED:-false}
+    spotify:
+      enabled: ${SPOTIFY_INTEGRATION_ENABLED:-false}
+    gmail:
+      enabled: ${GOOGLE_INTEGRATION_ENABLED:-false}
+    google_drive:
+      enabled: ${GOOGLE_INTEGRATION_ENABLED:-false}
+    google_calendar:
+      enabled: ${GOOGLE_INTEGRATION_ENABLED:-false}
+    outlook:
+      enabled: ${MICROSOFT_INTEGRATION_ENABLED:-false}
+    onedrive:
+      enabled: ${MICROSOFT_INTEGRATION_ENABLED:-false}
+    microsoft_calendar:
+      enabled: ${MICROSOFT_INTEGRATION_ENABLED:-false}
+
+    weather:
+      enabled: ${OPENWEATHER_TOOL_ENABLED:-false}
+    news:
+      enabled: ${BINGNEWS_TOOL_ENABLED:-false}
+    firecrawl:
+      enabled: ${FIRECRAWL_TOOL_ENABLED:-false}
+    tavily:
+      enabled: ${TAVILY_TOOL_ENABLED:-false}
+    web:
+      enabled: ${WEB_TOOL_ENABLED:-false}
+
+    puppeteer:
+      enabled: ${PUPPETEER_TOOL_ENABLED:-false}
+    imageGeneration:
+      enabled: ${IMAGE_GENERATION_TOOL_ENABLED:-false}
+    imageEditing:
+      enabled: ${IMAGE_EDITING_TOOL_ENABLED:-false}
+    videoGeneration:
+      enabled: ${VIDEO_GENERATION_TOOL_ENABLED:-false}
+    knowledgeBase:
+      enabled: ${KNOWLEDGE_BASE_TOOL_ENABLED:-false}
+    mcp:
+      enabled: ${MCP_TOOL_ENABLED:-false}
+    memory:
+      enabled: ${MEMORY_TOOL_ENABLED:-true}
+    conversationRecall:
+      enabled: ${CONVERSATION_RECALL_TOOL_ENABLED:-true}
+    runResults:
+      enabled: ${GAIA_RUN_RESULTS_ENABLED:-true}
+    youtube:
+      enabled: ${YOUTUBE_TOOL_ENABLED:-false}
+    localAgent:
+      enabled: ${LOCAL_AGENT_TOOL_ENABLED:-false}
+    approval_demo:
+      enabled: ${APPROVAL_DEMO_TOOL_ENABLED:-true}
+
+  # Uses the existing Run duration and tool-iteration limits. Optional spending
+  # caps count every paid primary/fallback attempt and are never reset by replay.
+  web:
+    provider: tavily
+    firecrawlFallbackEnabled: ${WEB_FIRECRAWL_FALLBACK_ENABLED:-false}
+    retentionDays: ${WEB_EVIDENCE_RETENTION_DAYS:-30}
+    # maxProviderCalls: 20
+    # maxEstimatedCostUsd: 0.50
+    # Optional verifier for the existing audit pass only. Unset keeps the Run model.
+    # New Runs snapshot these settings; existing Runs retain their saved policy.
+    # auditVerifier:
+    #   model: openai/gpt-6.1-sol
+    #   maxTokens: 8192
+    #   reasoningEffort: high
+    # Configure current account-specific upper estimates before enabling a USD cap.
+    # estimatedCosts:
+    #   tavilySearch: 0.01
+    #   tavilyAdvancedSearch: 0.02
+    #   tavilyExtract: 0.01
+    #   firecrawlExtract: 0.01
+
+toolApprovals:
+  enabled: ${TOOL_APPROVALS_ENABLED:-true}
+  # Required for every API/Run worker, including ordinary chats with approvals disabled.
+  # Generate once with `gaia utils generate-continuation-key`; persist and reuse across replicas/restarts.
+  providerContinuationEncryptionKey: ${TOOL_APPROVALS_PROVIDER_CONTINUATION_ENCRYPTION_KEY:-""}
+  parallelToolCalls:
+    enabled: ${TOOL_APPROVALS_PARALLEL_TOOL_CALLS_ENABLED:-true}
+  functions:
+    approval_required_calculator:
+      mode: ${APPROVAL_DEMO_CALCULATOR_APPROVAL_MODE:-always}
+      approvalCategory: approval_demo
+      summary: Approve demo calculator execution
+
+# An operator-enrolled remote VM runs Docker inside the guest. To select it as the
+# distributed default, configure these sections in the deployment override and
+# enable durable workspace execution below. Use HTTPS/WSS callback URLs reachable
+# from the guest and the same management audience on each API and worker.
+# workspace-machines:
+#   enabled: true
+#   authorityKey: ${WORKSPACE_MACHINE_AUTHORITY_KEY}
+#   audience: wss://gaia.example.org/workspace-machines/connect
+# workspace-execution:
+#   defaultProfile: remote-linux
+#   profiles:
+#     remote-linux:
+#       provider: docker
+#       enabled: true
+#       machine:
+#         architecture: linux/amd64
+#         supervisorImage: ${WORKSPACE_SUPERVISOR_IMAGE_ID}
+#         workloadImage: ${WORKSPACE_WORKLOAD_IMAGE_ID}
+#         cpuMillis: 1000
+#         memoryBytes: 2147483648
+#         guiProfile: gui-v1
+#         guiActivityVersion: 1
+# To offer paid personal Computers, include this second entry under profiles.
+# Pin the image IDs installed in the signed Azure gallery image.
+#     personal-linux:
+#       provider: docker
+#       enabled: true
+#       machine:
+#         architecture: linux/amd64
+#         supervisorImage: ${GAIA_COMPUTERS_SUPERVISOR_IMAGE_ID}
+#         workloadImage: ${GAIA_COMPUTERS_WORKLOAD_IMAGE_ID}
+#         cpuMillis: 1000
+#         memoryBytes: 2147483648
+#         guiProfile: gui-v1
+#         guiActivityVersion: 1
+#         # desktopMaxFps: 60 # Opt in after testing this image pair and workspace reservation.
+# Optional second hosted size. Enable only if the signed guest can reserve this capacity.
+#     azure-build:
+#       provider: docker
+#       enabled: true
+#       machine:
+#         architecture: linux/amd64
+#         supervisorImage: ${GAIA_COMPUTERS_SUPERVISOR_IMAGE_ID}
+#         workloadImage: ${GAIA_COMPUTERS_WORKLOAD_IMAGE_ID}
+#         cpuMillis: 3000
+#         memoryBytes: 4294967296
+#         guiProfile: gui-v1
+#         guiActivityVersion: 1
+#   desktopStreaming:
+#     provider: https # Also accepts livekit or disabled.
+#     # With provider: livekit, optionally select the credential source and GUI profiles:
+#     # connectionSource: realtimeMedia
+#     # profileIds: [personal-linux] # Other profiles keep HTTPS.
+# Add hostedAzure alongside profiles. The private subnet must reach GAIA.
+#   hostedAzure:
+#     profileId: personal-linux
+#     subscriptionId: ${GAIA_COMPUTERS_AZURE_SUBSCRIPTION_ID}
+#     resourceGroup: ${GAIA_COMPUTERS_AZURE_RESOURCE_GROUP}
+#     location: ${GAIA_COMPUTERS_AZURE_LOCATION}
+#     subnetId: ${GAIA_COMPUTERS_AZURE_SUBNET_ID}
+#     securityGroupId: ${GAIA_COMPUTERS_AZURE_NSG_ID}
+#     imageVersionId: ${GAIA_COMPUTERS_AZURE_GALLERY_VERSION_ID}
+#     guestReleaseSha256: ${GAIA_COMPUTERS_GUEST_RELEASE_SHA256}
+#     vmSize: ${GAIA_COMPUTERS_STANDARD_VM_SIZE:-Standard_D2s_v5}
+#     displayName: Standard
+#     # Optional hardware label. Match this to the configured SKU.
+#     # hardware: { vcpus: 2, memoryGiB: 8 }
+#     # Optional choices. Define a matching enabled machine execution profile for every profileId.
+#     # Replace the example estimates with prices for your own subscription and region.
+#     # costEstimate: "Example: $0.10 per active hour plus $8 per month for retained disks"
+#     # additionalSizes:
+#     #   - profileId: azure-build
+#     #     displayName: Build
+#     #     hardware: { vcpus: 4, memoryGiB: 16 }
+#     #     vmSize: ${GAIA_COMPUTERS_BUILD_VM_SIZE:-Standard_D4s_v5}
+#     #     # Optional DATA overrides. Omitted fields inherit the primary offer.
+#     #     dataDiskGiB: 128
+#     #     dataDiskSku: Premium_LRS
+#     #     # Optional gallery version with a larger guest capacity budget and the same signed agent:
+#     #     # imageVersionId: ${GAIA_COMPUTERS_BUILD_GALLERY_VERSION_ID}
+#     #     costEstimate: "Build compute and retained disk estimate for your region"
+#     operatorPublicKey: ${GAIA_COMPUTERS_OPERATOR_SSH_PUBLIC_KEY}
+#     dataDiskGiB: 64
+#     dataDiskSku: StandardSSD_LRS
+#     tenantId: ${GAIA_COMPUTERS_AZURE_TENANT_ID}
+#     allocatorClientId: ${GAIA_COMPUTERS_ALLOCATOR_CLIENT_ID}
+#     allocatorCredential: { kind: managed-identity }
+#     guestAudience: ${GAIA_COMPUTERS_GUEST_AUDIENCE}
+#     # Each installation-wide limit accepts a number or the explicit value unlimited.
+#     limits: { maxComputers: 2, maxActiveVms: 1, maxRetainedGiB: 192 }
+#     # Optional. Omit to leave automatic idle deallocation disabled.
+#     # idleDeallocateMinutes: 60
+workspace-executor:
+  enabled: ${WORKSPACE_EXECUTOR_ENABLED:-false}
+  provider: ${WORKSPACE_EXECUTOR_PROVIDER:-docker}
+  image: ${WORKSPACE_EXECUTOR_IMAGE:-gaia-workspace-executor:latest}
+  guiImage: ${WORKSPACE_EXECUTOR_GUI_IMAGE:-gaia-workspace-executor-gui:latest}
+  jwtSecret: ${WORKSPACE_EXECUTOR_JWT_SECRET:-""}
+  callbackHttpUrl: ${WORKSPACE_EXECUTOR_CALLBACK_HTTP_URL:-http://host.docker.internal:3001/api/v1}
+  callbackWebSocketUrl: ${WORKSPACE_EXECUTOR_CALLBACK_WEBSOCKET_URL:-ws://host.docker.internal:3001/runner}
+  tokenGraceSeconds: ${WORKSPACE_EXECUTOR_TOKEN_GRACE_SECONDS:-300}
+  durable:
+    enabled: ${WORKSPACE_EXECUTOR_DURABLE_ENABLED:-false}
+    accessTokenSeconds: ${WORKSPACE_EXECUTOR_ACCESS_TOKEN_SECONDS:-3600}
+    reconciliationIntervalMs: ${WORKSPACE_EXECUTOR_RECONCILIATION_INTERVAL_MS:-30000}
+    startupTimeoutMs: ${WORKSPACE_EXECUTOR_STARTUP_TIMEOUT_MS:-600000}
+  artifacts:
+    maxFiles: ${WORKSPACE_ARTIFACT_MAX_FILES:-20}
+    maxFileBytes: ${WORKSPACE_ARTIFACT_MAX_FILE_BYTES:-104857600}
+    maxTotalBytes: ${WORKSPACE_ARTIFACT_MAX_TOTAL_BYTES:-262144000}
+    uploadTimeoutMs: ${WORKSPACE_ARTIFACT_UPLOAD_TIMEOUT_MS:-120000}
+    stagingRetentionMs: ${WORKSPACE_ARTIFACT_STAGING_RETENTION_MS:-86400000}
+
+compute:
+  azure:
+    aci:
+      subscriptionId: ${AZURE_SUBSCRIPTION_ID:-""}
+      resourceGroup: ${AZURE_RESOURCE_GROUP:-""}
+      region: ${RUNTIME_EXECUTOR_ACI_REGION:-""}
+      registry:
+        acrLoginServer: ${AZURE_ACR_LOGIN_SERVER:-""}
+        acrUsername: ${AZURE_ACR_USERNAME:-""}
+        acrPassword: ${AZURE_ACR_PASSWORD:-""}
+      fileShare:
+        accountName: ${AZURE_STORAGE_ACCOUNT_NAME:-""}
+        accountKey: ${AZURE_STORAGE_ACCOUNT_KEY:-""}
+        connectionString: ${AZURE_STORAGE_CONNECTION_STRING:-""}
+        shareName: ${AZURE_FILE_SHARE_NAME:-""}
+        url: ${AZURE_FILE_SHARE_URL:-""}
+
+# Original documents are retained in the configured storage backend. Extraction is
+# local by default; Azure is opt-in and sends PDF bytes to Document Intelligence.
+knowledge:
+  extraction:
+    provider: ${KNOWLEDGE_EXTRACTION_PROVIDER:-local}
+    # azure:
+    #   endpoint: ${AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT}
+    #   apiKey: ${AZURE_DOCUMENT_INTELLIGENCE_KEY} # omit to use DefaultAzureCredential
+
+ai:
+  llm:
+    options:
+      maxToolCallIterations: ${GAIA_MAX_TOOL_CALL_ITERATIONS:-100}
+      execution:
+        # Task Runs always use checkpointed execution. null leaves the optional policy unlimited.
+        maxToolCallRounds: null
+        maxDurationMs: null
+        context:
+          mode: disabled
+          triggerRatio: 0.75
+          targetRatio: 0.5
+    providers:
+      openai:
+        enabled: ${OPENAI_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${OPENAI_API_KEY:-""}
+      anthropic:
+        enabled: ${ANTHROPIC_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${ANTHROPIC_API_KEY:-""}
+      azure:
+        enabled: ${AZURE_LLM_PROVIDER_ENABLED:-false}
+        # Optional named connections and deployment registrations belong in private config.
+        endpoints:
+          realtimeWss:
+            endpoint: ${AZURE_REALTIME_WSS_ENDPOINT:-""}
+            endpointKey: ${AZURE_REALTIME_WSS_ENDPOINT_KEY:-""}
+
+      cerebras:
+        enabled: ${CEREBRAS_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${CEREBRAS_API_KEY:-""}
+      cloudflare:
+        enabled: ${CLOUDFLARE_LLM_PROVIDER_ENABLED:-false}
+        accountId: ${CLOUDFLARE_ACCOUNT_ID:-""}
+        aiToken: ${CLOUDFLARE_WORKERS_AI_TOKEN:-""}
+      cohere:
+        enabled: ${COHERE_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${COHERE_API_KEY:-""}
+      deepseek:
+        enabled: ${DEEPSEEK_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${DEEPSEEK_API_KEY:-""}
+      foundry-local:
+        enabled: ${FOUNDRY_LOCAL_LLM_PROVIDER_ENABLED:-false}
+        endpoint: ${FOUNDRY_LOCAL_ENDPOINT:-http://127.0.0.1:58343}
+      google:
+        enabled: ${GOOGLE_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${GOOGLE_AI_API_KEY:-""}
+      groq:
+        enabled: ${GROQ_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${GROQ_API_KEY:-""}
+      lmstudio:
+        enabled: ${LMSTUDIO_LLM_PROVIDER_ENABLED:-false}
+        baseUrl: ${LMSTUDIO_BASE_URL:-http://localhost:1234}
+        apiToken: ${LMSTUDIO_API_TOKEN:-""}
+        defaultContextLength: ${LMSTUDIO_DEFAULT_CONTEXT_LENGTH:-8192}
+        requestTimeoutMs: ${LMSTUDIO_REQUEST_TIMEOUT_MS:-120000}
+        maximumRetries: ${LMSTUDIO_MAXIMUM_RETRIES:-1}
+      mistral:
+        enabled: ${MISTRAL_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${MISTRALAI_API_KEY:-""}
+      nvidia:
+        enabled: ${NVIDIA_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${NVIDIA_API_KEY:-""}
+      ollama:
+        enabled: ${OLLAMA_LLM_PROVIDER_ENABLED:-false}
+        baseUrl: ${OLLAMA_BASE_URL:-http://localhost:11434}
+        authToken: ${OLLAMA_AUTH_TOKEN:-""}
+        defaultContextLength: ${OLLAMA_DEFAULT_CONTEXT_LENGTH:-4096}
+        requestTimeoutMs: ${OLLAMA_REQUEST_TIMEOUT_MS:-120000}
+        maximumRetries: ${OLLAMA_MAXIMUM_RETRIES:-1}
+      openrouter:
+        enabled: ${OPENROUTER_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${OPENROUTER_API_KEY:-""}
+      xai:
+        enabled: ${XAI_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${XAI_API_KEY:-""}
+      meta:
+        enabled: ${META_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${META_API_KEY:-""}
+
+  embeddings:
+    defaultProfile: ${EMBEDDINGS_DEFAULT_PROFILE:-defaultTextRetrieval}
+    requestTimeoutMs: ${EMBEDDINGS_REQUEST_TIMEOUT_MS:-30000}
+    generationRetentionDays: ${EMBEDDINGS_GENERATION_RETENTION_DAYS:-7}
+    activationSoakMs: ${EMBEDDINGS_ACTIVATION_SOAK_MS:-0}
+    profiles:
+      defaultTextRetrieval:
+        model: ${EMBEDDINGS_DEFAULT_MODEL:-openai/text-embedding-3-small}
+        dimension: ${EMBEDDINGS_DEFAULT_DIMENSION:-1536}
+        modality: text
+        metric: cosine
+        normalization: provider
+        documentProfile: retrieval_document
+        queryProfile: retrieval_query
+        profileVersion: 1
+    features:
+      knowledge: ${KNOWLEDGE_EMBEDDING_PROFILE:-defaultTextRetrieval}
+      memory: ${MEMORY_EMBEDDING_PROFILE:-defaultTextRetrieval}
+      conversationRecall: ${CONVERSATION_RECALL_EMBEDDING_PROFILE:-defaultTextRetrieval}
+    indexing:
+      enabled: ${EMBEDDING_INDEXING_ENABLED:-true}
+      hostMode: ${EMBEDDING_INDEXING_HOST_MODE:-inline}
+      leaseMs: ${EMBEDDING_INDEXING_LEASE_MS:-120000}
+      batchSize: ${EMBEDDING_INDEXING_BATCH_SIZE:-50}
+      pollIntervalMs: ${EMBEDDING_INDEXING_POLL_INTERVAL_MS:-5000}
+      maxAttempts: ${EMBEDDING_INDEXING_MAX_ATTEMPTS:-8}
+    providers:
+      openai:
+        enabled: ${OPENAI_EMBEDDINGS_PROVIDER_ENABLED:-false}
+        apiKey: ${OPENAI_API_KEY:-""}
+      google:
+        enabled: ${GOOGLE_EMBEDDINGS_PROVIDER_ENABLED:-false}
+        apiKey: ${GOOGLE_AI_API_KEY:-""}
+      cohere:
+        enabled: ${COHERE_EMBEDDINGS_PROVIDER_ENABLED:-false}
+        apiKey: ${COHERE_API_KEY:-""}
+
+  images:
+    defaultModel: ${IMAGE_GENERATION_DEFAULT_MODEL:-openai/gpt-image-2.5-flare}
+    editing:
+      enabled: ${IMAGE_EDITING_ENABLED:-false}
+      defaultModel: ${IMAGE_EDITING_DEFAULT_MODEL:-openai/gpt-image-2.5-sunburst}
+      maxInputImages: 4
+      maxOutputImages: 4
+      maxInputBytes: 10485760
+      maxTotalInputBytes: 26214400
+      maxInputPixels: 16000000
+      timeoutMs: 180000
+      concurrency: 2
+    providers:
+      meta:
+        enabled: ${META_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${META_API_KEY:-""}
+      google:
+        enabled: ${GOOGLE_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${GOOGLE_AI_API_KEY:-""}
+      blackforestlabs:
+        enabled: ${BLACKFORESTLABS_PROVIDER_ENABLED:-false}
+        apiKey: ${BLACKFORESTLABS_API_KEY:-""}
+
+  youtube:
+    decipherTimeoutMs: ${YOUTUBE_DECIPHER_TIMEOUT_MS:-1000}
+
+  videos:
+    providers:
+      google:
+        enabled: ${GOOGLE_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${GOOGLE_AI_API_KEY:-""}
+      azure:
+        enabled: ${AZURE_VIDEOS_PROVIDER_ENABLED:-false}
+        endpoint: ${AZURE_FOUNDRY_PROJECT_ENDPOINT:-""}
+        apiKey: ${AZURE_FOUNDRY_PROJECT_API_KEY:-""}
+
+  speech:
+    enableVoiceCloning: ${ENABLE_VOICE_CLONING:-false}
+    cloning:
+      maxFileBytes: ${VOICE_CLONE_MAX_FILE_BYTES:-10485760}
+      maxFiles: ${VOICE_CLONE_MAX_FILES:-3}
+      maxTotalBytes: ${VOICE_CLONE_MAX_TOTAL_BYTES:-31457280}
+    live:
+      enabled: ${GPT_LIVE_ENABLED:-false}
+      clientTransport: ${GPT_LIVE_CLIENT_TRANSPORT:-websocket}
+      websocketFallbackEnabled: ${GPT_LIVE_WEBSOCKET_FALLBACK_ENABLED:-true}
+      fullCallRecordingEnabled: ${GPT_LIVE_FULL_CALL_RECORDING_ENABLED:-false}
+      sessionMs: 1800000
+      idleMs: 30000
+      recordingSegmentMs: 60000
+      recordingSpoolBytes: 16777216
+      recordingTotalSpoolBytes: 268435456
+      transcriptGroupingMs: 1500
+    transcription:
+      maxUploadBytes: ${SPEECH_TO_TEXT_MAX_UPLOAD_BYTES:-26214400}
+    providers:
+      meta:
+        enabled: ${META_SPEECH_PROVIDER_ENABLED:-false}
+        apiKey: ${META_API_KEY:-""}
+      deepgram:
+        enabled: ${DEEPGRAM_PROVIDER_ENABLED:-false}
+        apiKey: ${DEEPGRAM_API_KEY:-""}
+      elevenlabs:
+        enabled: ${ELEVENLABS_PROVIDER_ENABLED:-false}
+        apiKey: ${ELEVENLABS_API_KEY:-""}
+      polly:
+        accessKeyId: ${AWS_ACCESS_KEY_ID:-""}
+        secretAccessKey: ${AWS_SECRET_ACCESS_KEY:-""}
+        region: ${AWS_DEFAULT_REGION:-""}
+      azure:
+        enabled: ${AZURE_SPEECH_PROVIDER_ENABLED:-false}
+        region: ${AZURE_SPEECH_REGION:-""}
+        apiKey: ${AZURE_SPEECH_KEY:-""}
+        speechToText:
+          enabled: ${AZURE_SPEECH_TO_TEXT_ENABLED:-false}
+          requestTimeoutMs: ${AZURE_SPEECH_TO_TEXT_REQUEST_TIMEOUT_MS:-120000}

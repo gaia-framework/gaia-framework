@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Scalar injects layout styles. Inline scripts remain disallowed. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'none'"
+    />
+    <title>GAIA HTTP API reference</title>
+    <style>
+      :root { --scalar-custom-header-height: 3.25rem; }
+      body { margin: 0; font-family: system-ui, sans-serif; }
+      .docs-bar {
+        box-sizing: border-box;
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        height: var(--scalar-custom-header-height);
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 0 1rem;
+        background: var(--scalar-background-1, #101010);
+        color: var(--scalar-color-1, #eee);
+        border-bottom: 1px solid var(--scalar-border-color, #333);
+        font-size: .9375rem;
+      }
+      /* The language picker is useful alongside an operation's example. */
+      .scalar-reference-intro-clients:has(.client-libraries-heading) { display: none; }
+      .docs-bar a { color: inherit; }
+      .docs-home { font-weight: 600; text-decoration: none; }
+      .docs-home:hover, .docs-home:focus-visible { text-decoration: underline; }
+      .docs-bar summary { cursor: pointer; }
+      .docs-bar details { margin-inline-start: auto; }
+      @media (max-width: 30rem) {
+        .docs-bar { gap: .625rem; padding-inline: .5rem; font-size: .8125rem; }
+      }
+      .reference-links {
+        position: absolute;
+        top: 100%;
+        right: .5rem;
+        display: grid;
+        gap: .75rem;
+        padding: 1rem;
+        background: inherit;
+        background-color: var(--scalar-background-1, #101010);
+        border: 1px solid var(--scalar-border-color, #333);
+        border-radius: .375rem;
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="docs-bar" aria-label="GAIA documentation">
+      <a class="docs-home" href="../docs/intro/"><span aria-hidden="true">←</span> Back to GAIA docs</a>
+      <a href="../docs/sdks/">Official SDKs</a>
+      <details>
+        <summary>Reference links</summary>
+        <div class="reference-links">
+          <a href="../docs/core-concepts/http-reference/">HTTP reference guide</a>
+          <a href="./openapi.yaml" download>Download backend YAML</a>
+          <a href="./openapi.json" download>Download backend JSON</a>
+          <a href="./openapi-manifest.json">Versions and source revision</a>
+          <a href="https://github.com/gaia-framework/gaia-framework/releases">Release downloads</a>
+        </div>
+      </details>
+    </nav>
+    <main id="app"></main>
+    <noscript>Enable JavaScript to browse the reference, or download the YAML or JSON document above.</noscript>
+    <script src="./scalar.js"></script>
+    <script src="./config.js"></script>
+  </body>
+</html>

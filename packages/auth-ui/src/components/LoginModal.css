@@ -1,0 +1,27 @@
+.login-modal .modal-content {
+  overflow: hidden;
+}
+
+.login-modal .modal-header,
+.login-modal .modal-footer {
+  border-color: var(--gaia-dialog-border, var(--bs-border-color));
+}
+
+.login-modal .modal-header .btn-close {
+  opacity: 0.8;
+}
+
+.login-modal .modal-header .btn-close:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+
+.login-modal .form-control::placeholder {
+  color: var(--gaia-dialog-muted, var(--bs-secondary-color));
+  opacity: 1;
+}
+
+.login-modal__form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}

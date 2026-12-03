@@ -1,0 +1,31 @@
+  // Use IntelliSense to learn about possible attributes.
+  // Hover to view descriptions of existing attributes.
+  // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+  {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "type": "node",
+        "request": "launch",
+        "name": "Start Project",
+        "runtimeExecutable": "yarn",
+        "runtimeArgs": [
+          "run",
+          "start:backend:proxy"
+        ],
+        "restart": true,
+        "timeout": 30000,
+        "sourceMaps": true,
+        "internalConsoleOptions": "openOnSessionStart"
+      }
+    ],
+    "compounds": [
+      {
+        "name": "Build and Start",
+        "configurations": [
+          "Start Project"
+        ],
+        "preLaunchTask": "yarn: build"
+      }
+    ]
+  }

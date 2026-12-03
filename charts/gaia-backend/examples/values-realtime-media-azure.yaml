@@ -1,0 +1,39 @@
+# Apply with a standalone or distributed GAIA values file. The LiveKit services
+# and both referenced Secrets are operated outside this reusable backend chart.
+extraEnv:
+  - name: REALTIME_MEDIA_ENABLED
+    value: "true"
+  - name: REALTIME_MEDIA_API_URL
+    value: http://livekit.gaia-media.svc.cluster.local:7880
+  - name: REALTIME_MEDIA_WEBSOCKET_URL
+    value: wss://media.example.com
+  - name: REALTIME_MEDIA_WEBHOOK_PUBLIC_URL
+    value: http://gaia-backend.gaia.svc.cluster.local:3001/api/v1/realtime-media/livekit/webhook
+  - name: REALTIME_MEDIA_API_KEY
+    valueFrom:
+      secretKeyRef:
+        name: gaia-realtime-media-provider
+        key: api-key
+  - name: REALTIME_MEDIA_API_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: gaia-realtime-media-provider
+        key: api-secret
+  - name: REALTIME_MEDIA_TEMP_STORAGE_PROVIDER
+    value: azure
+  - name: REALTIME_MEDIA_TEMP_STORAGE_BUCKET
+    value: gaia-realtime-media
+  - name: REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_NAME
+    valueFrom:
+      secretKeyRef:
+        name: gaia-realtime-media-staging
+        key: account-name
+  - name: REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY
+    valueFrom:
+      secretKeyRef:
+        name: gaia-realtime-media-staging
+        key: account-key
+  - name: REALTIME_MEDIA_TEMP_STORAGE_ENDPOINT
+    value: ""
+  - name: REALTIME_MEDIA_TEMP_STORAGE_FORCE_PATH_STYLE
+    value: "false"

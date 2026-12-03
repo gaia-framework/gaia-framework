@@ -1,0 +1,21 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0.22-openssl@sha256:212f89e1eaeb2c322d6441b64396e3346026674db8fa9c27beac293405c32b3c
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/etc/gaia/mosquitto-init.sh"]
+    environment:
+      MOSQUITTO_DYNSEC_ADMIN_USERNAME: gaia-dynsec-admin
+    ports:
+      - "${GAIA_MQTT_LAN_IP:?Set the specific LAN IPv4 address of the broker host}:8883:8883"
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./docker-entrypoint-gaia.sh:/etc/gaia/mosquitto-init.sh:ro
+      - ${GAIA_HOST_DIR}/mqtt/tls:/mosquitto/certs:ro
+      - mqtt-data:/mosquitto/data
+    secrets:
+      - mqtt_dynsec_admin_password
+secrets:
+  mqtt_dynsec_admin_password:
+    file: ${GAIA_HOST_DIR}/mqtt/admin-password
+volumes:
+  mqtt-data:

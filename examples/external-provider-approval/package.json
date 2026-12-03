@@ -1,0 +1,23 @@
+{
+  "name": "@gaia-framework/external-provider-approval-example",
+  "license": "MIT",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Approval-aware external LLM provider example for GAIA Framework",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@gaia-framework/backend-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

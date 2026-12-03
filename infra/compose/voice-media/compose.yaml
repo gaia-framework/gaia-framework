@@ -1,0 +1,34 @@
+# API runs on the host in this example; it connects to ws://127.0.0.1:9010.
+# Never point this disposable example at the shared camera/media Compose project.
+name: gaia-voice-media
+services:
+  voice-worker:
+    image: gaia-voice-media:local
+    build:
+      context: ../../..
+      dockerfile: apps/backend/Dockerfile
+      target: voice-media
+    env_file:
+      - path: .env.voice
+        required: true
+    environment:
+      NODE_ENV: production
+      GAIA_VOICE_MEDIA_HOST: 0.0.0.0
+      GAIA_VOICE_MEDIA_PORT: '9010'
+      DATABASE_MIGRATIONS_MODE: validate
+      GAIA_CONFIG_ai_speech_live_recordingSpoolDirectory: /var/lib/gaia-voice
+    ports:
+      - '127.0.0.1:9010:9010'
+    volumes:
+      - voice-spool:/var/lib/gaia-voice
+      - voice-logs:/app/apps/backend/logs
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 2g
+    cpus: 2
+volumes:
+  voice-spool:
+  voice-logs:

@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/backend-core" },
+    { "path": "./apps/backend" },
+    { "path": "./apps/frontend" },
+    { "path": "./apps/admin-frontend" },
+    { "path": "./packages/cli" }
+  ]
+}

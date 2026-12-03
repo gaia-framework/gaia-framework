@@ -1,0 +1,174 @@
+groups:
+  - name: gaia-runs-scheduling
+    interval: 30s
+    rules:
+      - alert: GaiaInteractiveRunQueueBacklog
+        expr: max(run_queue_depth{dispatch_class="interactive"}) > 5
+        for: 5m
+        labels:
+          severity: warning
+          area: runs
+          component: scheduling
+        annotations:
+          summary: Interactive run backlog is building
+          description: The interactive run queue depth has stayed above 5 for at least 5 minutes.
+
+      - alert: GaiaRecoveryQueueAgeHigh
+        expr: max(run_oldest_queued_age_ms{dispatch_class="recovery"}) > 300000
+        for: 10m
+        labels:
+          severity: warning
+          area: runs
+          component: recovery
+        annotations:
+          summary: Recovery queue items are aging
+          description: Recovery queue items have been waiting for more than 5 minutes for at least 10 minutes.
+
+      - alert: GaiaInteractiveQueueWaitP95High
+        expr: histogram_quantile(0.95, sum by (le) (rate(run_queue_wait_ms_milliseconds_bucket{dispatch_class="interactive"}[10m]))) > 10000
+        for: 10m
+        labels:
+          severity: warning
+          area: runs
+          component: scheduling
+        annotations:
+          summary: Interactive queue wait p95 is high
+          description: The p95 interactive queue wait has stayed above 10 seconds for at least 10 minutes.
+
+      - alert: GaiaRunLeaseAcquireFailures
+        expr: increase(run_lease_acquire_failed_total[10m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          area: runs
+          component: leases
+        annotations:
+          summary: Run lease acquisition failures detected
+          description: At least one run could not acquire a processing lease in the last 10 minutes.
+
+      - alert: GaiaRunLeaseLost
+        expr: increase(run_lease_lost_total[10m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          area: runs
+          component: leases
+        annotations:
+          summary: Run lease loss detected
+          description: At least one run lost its processing lease in the last 10 minutes.
+
+      - alert: GaiaRecoveryCandidateSpike
+        expr: increase(run_recovery_candidates_total[15m]) > 20
+        for: 10m
+        labels:
+          severity: warning
+          area: runs
+          component: recovery
+        annotations:
+          summary: Recovery candidate volume is spiking
+          description: More than 20 recoverable runs were detected over the last 15 minutes.
+
+      - alert: GaiaRunCancelStopLatencyP95High
+        expr: histogram_quantile(0.95, sum by (le) (rate(run_cancel_to_stop_ms_milliseconds_bucket[15m]))) > 5000
+        for: 15m
+        labels:
+          severity: warning
+          area: runs
+          component: cancellation
+        annotations:
+          summary: Cancel-to-stop latency p95 is high
+          description: The p95 time from cancel request to stop has stayed above 5 seconds for at least 15 minutes.
+
+      - alert: GaiaRunFailuresElevated
+        expr: increase(runs_failed_total[15m]) > 3
+        for: 10m
+        labels:
+          severity: warning
+          area: runs
+          component: execution
+        annotations:
+          summary: Run failures are elevated
+          description: More than 3 runs have failed in the last 15 minutes.
+
+  - name: gaia-auth-abuse-protection
+    interval: 30s
+    rules:
+      - alert: GaiaTurnstileChallengeSpike
+        expr: sum by (route) (increase(auth_turnstile_challenges_total[15m])) > 15
+        for: 10m
+        labels:
+          severity: warning
+          area: auth
+          component: abuse-protection
+        annotations:
+          summary: Turnstile challenge volume is spiking on {{ $labels.route }}
+          description: More than 15 Turnstile challenges have been issued for route {{ $labels.route }} over the last 15 minutes.
+
+      - alert: GaiaTurnstileVerificationFailuresElevated
+        expr: sum by (route) (increase(auth_turnstile_verifications_total{result="failure"}[15m])) > 5
+        for: 10m
+        labels:
+          severity: warning
+          area: auth
+          component: abuse-protection
+        annotations:
+          summary: Turnstile verification failures are elevated on {{ $labels.route }}
+          description: More than 5 failed Turnstile verifications have been recorded for route {{ $labels.route }} over the last 15 minutes.
+
+  - name: gaia-auth-assurance-recovery
+    interval: 30s
+    rules:
+      - alert: GaiaAuthAssuranceDenialsElevated
+        expr: sum(increase(auth_assurance_denials_total[15m])) > 20
+        for: 10m
+        labels:
+          severity: warning
+          area: auth
+          component: assurance
+        annotations:
+          summary: Assurance denials are elevated
+          description: More than 20 assurance policy denials have been recorded over the last 15 minutes.
+
+      - alert: GaiaPasskeyLoginFailuresElevated
+        expr: sum(increase(auth_factor_events_total{factor="passkey",operation="login",result="failure"}[15m])) > 5
+        for: 10m
+        labels:
+          severity: warning
+          area: auth
+          component: passkeys
+        annotations:
+          summary: Passkey login failures are elevated
+          description: More than 5 passkey login failures have been recorded over the last 15 minutes.
+
+      - alert: GaiaRecoveryAnomaliesElevated
+        expr: sum(increase(auth_recovery_events_total{event=~"failed|suspicious_alert|blocked_by_lock|locked|request_rate_limited|complete_rate_limited|rate_limited|issue_rate_limited"}[15m])) > 5
+        for: 10m
+        labels:
+          severity: warning
+          area: auth
+          component: recovery
+        annotations:
+          summary: Recovery anomalies are elevated
+          description: More than 5 suspicious, blocked, failed, or rate-limited recovery events have been recorded over the last 15 minutes.
+
+      - alert: GaiaPrivilegedFallbackUsageDetected
+        expr: sum(increase(auth_backup_code_usage_total{role=~"admin|owner"}[1h])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          area: auth
+          component: privileged-fallback
+        annotations:
+          summary: Privileged fallback usage detected
+          description: At least one backup-code usage for an admin or owner account has been recorded in the last hour and should be reviewed.
+
+      - alert: GaiaPolicyDeniedActionsElevated
+        expr: sum(increase(auth_assurance_denials_total{reason=~"api_key_disallowed|principal_disallowed|totp_disallowed|insufficient_level"}[15m])) > 10
+        for: 10m
+        labels:
+          severity: warning
+          area: auth
+          component: policy
+        annotations:
+          summary: Policy-denied actions are elevated
+          description: More than 10 policy-denied auth actions have been recorded over the last 15 minutes.

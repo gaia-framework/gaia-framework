@@ -1,0 +1,10 @@
+# Legacy compatibility pointer.
+#
+# The deployable chart and maintained examples now live at:
+#   charts/gaia-backend/
+#   charts/gaia-backend/examples/
+#
+# Use charts/gaia-backend/examples/values-standalone.yaml for a local
+# single-process smoke, or layer values-distributed.yaml with
+# charts/gaia-backend/examples/values-distributed.yaml for production-style
+# API/worker deployments. Credentials belong in an externally managed Secret.

@@ -1,0 +1,10 @@
+{
+  "$schema": "../node_modules/@changesets/config/schema.json",
+  "baseBranch": "origin/develop",
+  "access": "public",
+  "fixed": [],
+  "linked": [],
+  "privatePackages": { "version": false, "tag": false },
+  "updateInternalDependencies": "patch",
+  "format": false
+}

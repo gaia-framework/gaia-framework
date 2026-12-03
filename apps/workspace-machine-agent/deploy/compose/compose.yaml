@@ -1,0 +1,51 @@
+name: gaia-workspace-machine
+services:
+  agent:
+    image: ${GAIA_MACHINE_AGENT_IMAGE:?Set the locally built or verified pinned agent image}
+    user: "0:0"
+    read_only: true
+    init: true
+    # Fatal configuration/authentication exits require operator intervention.
+    restart: "no"
+    stop_grace_period: 120s
+    cap_drop: [ALL]
+    # Trusted management needs ownership and traversal of UID-1000 workspace state.
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.5
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=16m
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${GAIA_MACHINE_DATA_MOUNT:?Set the verified retained ext4 mountpoint}
+        target: ${GAIA_MACHINE_DATA_MOUNT:?Set the same retained mountpoint inside the agent}
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${GAIA_MACHINE_CONFIG_DIRECTORY:?Set the root-only operator configuration directory}
+        target: /etc/gaia/workspace-machine-agent
+        bind: { create_host_path: false }
+      - type: bind
+        source: /run/gaia-workspace-machine-agent
+        target: /run/gaia-workspace-machine-agent
+        bind: { create_host_path: false }
+      # Read all supported host installation intents outside this container's input bind.
+      - type: bind
+        source: /var/lib/gaia-machine-installations
+        target: /var/lib/gaia-machine-installations
+        read_only: true
+        bind: { create_host_path: false }
+      # libmount reads the real filesystem UUID from the host's read-only udev data.
+      - type: bind
+        source: /run/udev/data
+        target: /run/udev/data
+        read_only: true
+        bind: { create_host_path: false }
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }

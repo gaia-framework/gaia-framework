@@ -1,0 +1,2 @@
+export const PENDING_DELETION_RECOVERY_HINT_STORAGE_KEY = 'gaia.admin.account_recovery.pending_deletion_hint';
+export const PENDING_DELETION_RECOVERY_EMAIL_STORAGE_KEY = 'gaia.admin.account_recovery.pending_deletion_email';

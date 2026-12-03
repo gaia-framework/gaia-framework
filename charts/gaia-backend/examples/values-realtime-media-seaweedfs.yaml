@@ -1,0 +1,56 @@
+# Apply with a standalone or distributed GAIA values file. This example expects
+# an independently operated replicated SeaweedFS cluster and a private S3
+# service shared by every GAIA API, worker, and LiveKit Egress replica.
+extraEnv:
+  - name: REALTIME_MEDIA_ENABLED
+    value: "true"
+  - name: REALTIME_MEDIA_API_URL
+    value: http://livekit.gaia-media.svc.cluster.local:7880
+  - name: REALTIME_MEDIA_WEBSOCKET_URL
+    value: wss://media.example.com
+  - name: REALTIME_MEDIA_WEBHOOK_PUBLIC_URL
+    value: http://gaia-backend.gaia.svc.cluster.local:3001/api/v1/realtime-media/livekit/webhook
+  - name: REALTIME_MEDIA_API_KEY
+    valueFrom:
+      secretKeyRef:
+        name: gaia-realtime-media-provider
+        key: api-key
+  - name: REALTIME_MEDIA_API_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: gaia-realtime-media-provider
+        key: api-secret
+  - name: REALTIME_MEDIA_TEMP_STORAGE_PROVIDER
+    value: s3
+  - name: REALTIME_MEDIA_TEMP_STORAGE_BUCKET
+    value: gaia-realtime-media
+  - name: REALTIME_MEDIA_TEMP_STORAGE_ENDPOINT
+    value: https://seaweedfs-s3.storage.svc.cluster.local:8333
+  - name: REALTIME_MEDIA_TEMP_STORAGE_REGION
+    value: us-east-1
+  - name: REALTIME_MEDIA_TEMP_STORAGE_ACCESS_KEY
+    valueFrom:
+      secretKeyRef:
+        name: gaia-realtime-media-staging
+        key: access-key
+  - name: REALTIME_MEDIA_TEMP_STORAGE_SECRET_KEY
+    valueFrom:
+      secretKeyRef:
+        name: gaia-realtime-media-staging
+        key: secret-key
+  - name: REALTIME_MEDIA_TEMP_STORAGE_FORCE_PATH_STYLE
+    value: "true"
+  - name: REALTIME_MEDIA_TEMP_STORAGE_TLS_CA_PATH
+    value: /etc/gaia/realtime-media/ca.crt
+  - name: NODE_EXTRA_CA_CERTS
+    value: /etc/gaia/realtime-media/ca.crt
+
+volumes:
+  - name: realtime-media-staging-ca
+    secret:
+      secretName: gaia-realtime-media-staging-ca
+
+volumeMounts:
+  - name: realtime-media-staging-ca
+    mountPath: /etc/gaia/realtime-media
+    readOnly: true

@@ -1,0 +1,28 @@
+{
+  "name": "@gaia-framework/custom-device-action-starter",
+  "license": "MIT",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal GAIA local-agent starter for custom device actions and events",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start:custom-device": "node dist/index.js start --runtime custom-device",
+    "device:enroll": "node dist/index.js enroll --runtime custom-device",
+    "device:start": "node dist/index.js start --runtime custom-device",
+    "device:rotate": "node dist/index.js rotate --runtime custom-device",
+    "device:credentials": "node dist/index.js credentials import --runtime custom-device"
+  },
+  "dependencies": {
+    "@gaia-framework/action-executor-core": "workspace:*",
+    "@gaia-framework/local-agent": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

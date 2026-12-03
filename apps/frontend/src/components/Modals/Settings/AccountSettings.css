@@ -1,0 +1,221 @@
+.account-settings-root {
+  --account-surface: transparent;
+  --account-surface-strong: transparent;
+  --account-border: rgba(148, 163, 184, 0.24);
+  --account-shadow: 0 14px 34px rgba(15, 23, 42, 0.08);
+  --account-title: #0f172a;
+  --account-copy: #475569;
+  --account-muted: #64748b;
+  --account-accent: #0b6fae;
+  --account-accent-soft: rgba(11, 111, 174, 0.1);
+  --account-danger: #dc2626;
+  --account-danger-soft: rgba(220, 38, 38, 0.12);
+  display: grid;
+  gap: 1.25rem;
+}
+
+.account-settings-root.dark {
+  --account-surface: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.025));
+  --account-surface-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.035));
+  --account-border: rgba(148, 163, 184, 0.16);
+  --account-shadow: 0 18px 36px rgba(0, 0, 0, 0.28);
+  --account-title: rgba(248, 250, 252, 0.98);
+  --account-copy: rgba(226, 232, 240, 0.86);
+  --account-muted: rgba(148, 163, 184, 0.86);
+  --account-accent: #71c7ff;
+  --account-accent-soft: rgba(113, 199, 255, 0.1);
+  --account-danger-soft: rgba(248, 113, 113, 0.12);
+}
+
+.account-settings-root.light {
+  --account-surface: linear-gradient(180deg, rgba(248, 250, 252, 0.96), rgba(255, 255, 255, 0.98));
+  --account-surface-strong: linear-gradient(180deg, rgba(255, 255, 255, 1), rgba(248, 250, 252, 0.98));
+}
+
+.account-settings-header {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.account-settings-copy {
+  margin: 0;
+  max-width: 48rem;
+  color: var(--account-copy);
+  line-height: 1.65;
+}
+
+.account-settings-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.account-option-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--account-border);
+  border-radius: 18px;
+  padding: 1.25rem;
+  background: var(--account-surface);
+  box-shadow: var(--account-shadow);
+}
+
+.account-option-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  border-radius: 18px 0 0 18px;
+  background: linear-gradient(180deg, var(--account-accent), transparent 85%);
+  opacity: 0.9;
+}
+
+.account-option-card--duplicate::before {
+  background: linear-gradient(180deg, var(--account-danger), transparent 85%);
+}
+
+.account-option-card__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.account-option-card__eyebrow {
+  color: var(--account-muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  margin-bottom: 0.35rem;
+  text-transform: uppercase;
+}
+
+.account-option-card__title {
+  margin: 0;
+  color: var(--account-title);
+  font-weight: 800;
+}
+
+.account-option-card__badge {
+  flex-shrink: 0;
+  border: 1px solid color-mix(in srgb, var(--account-accent) 30%, transparent);
+  border-radius: 999px;
+  padding: 0.35rem 0.7rem;
+  background: var(--account-accent-soft);
+  color: var(--account-accent);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.account-option-card__copy {
+  margin: 0 0 0.85rem;
+  color: var(--account-copy);
+  line-height: 1.65;
+}
+
+.account-option-card__list {
+  margin: 0 0 1rem;
+  padding-left: 1.3rem;
+  color: var(--account-title);
+}
+
+.account-option-card__list li + li {
+  margin-top: 0.45rem;
+}
+
+.account-option-card__actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.account-section {
+  color: var(--account-title);
+}
+
+.account-section h5,
+.account-section strong,
+.account-section b,
+.account-section li,
+.account-section label,
+.account-section .form-label,
+.account-section .form-check-label {
+  color: var(--account-title);
+}
+
+.account-section p,
+.account-section .form-text,
+.account-section span {
+  color: var(--account-copy);
+}
+
+.account-section .alert {
+  border-radius: 14px;
+  border-width: 1px;
+}
+
+.account-settings-root.dark .alert-danger {
+  background: rgba(127, 29, 29, 0.28);
+  border-color: rgba(248, 113, 113, 0.28);
+  color: rgba(254, 226, 226, 0.96);
+}
+
+.account-settings-root.dark .alert-warning {
+  background: rgba(120, 53, 15, 0.28);
+  border-color: rgba(251, 191, 36, 0.28);
+  color: rgba(254, 243, 199, 0.98);
+}
+
+.account-settings-root.dark .alert-success {
+  background: rgba(20, 83, 45, 0.28);
+  border-color: rgba(74, 222, 128, 0.26);
+  color: rgba(220, 252, 231, 0.98);
+}
+
+.account-settings-root.light .alert-danger {
+  background: rgba(254, 242, 242, 0.95);
+  border-color: rgba(248, 113, 113, 0.32);
+  color: #7f1d1d;
+}
+
+.account-settings-root.light .alert-warning {
+  background: rgba(255, 251, 235, 0.98);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #78350f;
+}
+
+.account-settings-root.light .alert-success {
+  background: rgba(240, 253, 244, 0.98);
+  border-color: rgba(74, 222, 128, 0.32);
+  color: #14532d;
+}
+
+.account-settings-root .form-control {
+  border-radius: 12px;
+}
+
+.account-settings-root.dark .form-control {
+  background: rgba(15, 23, 42, 0.46);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: rgba(248, 250, 252, 0.98);
+}
+
+.account-settings-root.dark .form-control::placeholder {
+  color: rgba(148, 163, 184, 0.8);
+}
+
+.account-settings-root.light .form-control {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #0f172a;
+}
+
+@media (max-width: 767px) {
+  .account-option-card__header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .account-option-card {
+    padding: 1rem;
+  }
+}

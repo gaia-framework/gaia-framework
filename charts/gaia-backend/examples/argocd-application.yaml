@@ -1,0 +1,27 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gaia-backend
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/your-organization/gaia-framework.git
+      targetRevision: REPLACE_WITH_IMMUTABLE_GIT_SHA
+      path: charts/gaia-backend
+      helm:
+        valueFiles:
+          - $values/charts/gaia-backend/values-distributed.yaml
+          - $values/charts/gaia-backend/examples/values-distributed.yaml
+    - repoURL: https://github.com/your-organization/gaia-framework.git
+      targetRevision: REPLACE_WITH_IMMUTABLE_GIT_SHA
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gaia
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,57 @@
+{
+  "name": "@gaia-framework/admin-cli",
+  "version": "1.0.1",
+  "description": "GAIA Framework administrator CLI",
+  "author": "GAIA Framework",
+  "keywords": [
+    "gaia",
+    "gaia-framework",
+    "cli",
+    "admin"
+  ],
+  "type": "module",
+  "main": "build/cli.js",
+  "bin": {
+    "gaia-admin": "build/cli.js"
+  },
+  "files": [
+    "build",
+    "README.md",
+    "!build/**/*.test.*",
+    "!build/**/*.spec.*",
+    "!build/**/*.tsbuildinfo"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('build',{recursive:true,force:true})\"",
+    "build": "yarn clean && tsc",
+    "test": "yarn build && yarn typecheck:tests && node --test test/*.test.ts",
+    "cli": "node ./build/cli.js",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@gaia-framework/cli-core": "workspace:^",
+    "@gaia-framework/core-sdk": "workspace:^",
+    "@gaia-framework/node-sdk": "workspace:^",
+    "commander": "15.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gaia-framework/gaia-framework.git",
+    "directory": "packages/admin-cli"
+  },
+  "homepage": "https://github.com/gaia-framework/gaia-framework/tree/develop/packages/admin-cli#readme",
+  "bugs": {
+    "url": "https://github.com/gaia-framework/gaia-framework/issues"
+  }
+}

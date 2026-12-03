@@ -1,0 +1,1 @@
+export type LLMRole = "assistant" | "user" | "system";

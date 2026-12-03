@@ -1,0 +1,54 @@
+{
+  "name": "@gaia-framework/device-runtime-cli",
+  "license": "MIT",
+  "version": "1.2.2",
+  "description": "GAIA connected-device runtime project and provisioning CLI",
+  "author": "GAIA Framework",
+  "keywords": [
+    "gaia",
+    "gaia-framework",
+    "iot",
+    "devices",
+    "cli"
+  ],
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "gaia-device-runtime": "dist/bin/gaia-device-runtime.js"
+  },
+  "scripts": {
+    "build": "tsc && node scripts/copy-templates.ts",
+    "test": "yarn build && node --test \"dist/**/*.test.js\""
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "templates",
+    "!dist/**/*.test.*",
+    "!dist/**/*.spec.*",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gaia-framework/gaia-framework.git",
+    "directory": "packages/device-runtime-cli"
+  },
+  "homepage": "https://github.com/gaia-framework/gaia-framework/tree/develop/packages/device-runtime-cli#readme",
+  "bugs": {
+    "url": "https://github.com/gaia-framework/gaia-framework/issues"
+  }
+}

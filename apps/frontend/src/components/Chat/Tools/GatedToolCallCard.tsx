@@ -1,0 +1,96 @@
+import type { PendingRunApproval } from '@gaia-framework/browser-sdk';
+import ApprovalArguments from './ApprovalArguments';
+import GmailSendPreview from '../GmailSendPreview';
+import CalendarMutationPreview from '../CalendarMutationPreview';
+import { isCalendarMutationTool } from '../calendarPreviewPolicy';
+import PersonalMemoryPreview from '../PersonalMemoryPreview';
+import { getPersonalMemoryPreview, isPersonalMemoryApproval } from '../personalMemoryPreviewPolicy';
+
+type GatedToolCall = PendingRunApproval['gatedToolCalls'][number];
+
+type GatedToolCallCardProps = {
+  toolCall: GatedToolCall;
+  compactArguments: boolean;
+  openByDefault: boolean;
+};
+
+const getDisplayArguments = (toolCall: GatedToolCall) => {
+  if (toolCall.toolName === 'gmail_send' || toolCall.toolName === 'outlook_send'
+    || isPersonalMemoryApproval(toolCall) || isCalendarMutationTool(toolCall.toolName)) {
+    return toolCall.requestedPayloadPreview === undefined ? null : {
+      value: toolCall.requestedPayloadPreview,
+      redactions: [],
+      collapsed: [],
+    };
+  }
+
+  if (toolCall.displayArguments) {
+    return toolCall.displayArguments;
+  }
+
+  if (toolCall.requestedPayloadPreview !== undefined) {
+    return {
+      value: toolCall.requestedPayloadPreview,
+      redactions: [],
+      collapsed: [],
+    };
+  }
+
+  return null;
+};
+
+const getArgumentCount = (toolCall: GatedToolCall) => {
+  const displayArguments = getDisplayArguments(toolCall);
+
+  if (!displayArguments) {
+    return 0;
+  }
+
+  if (
+    typeof displayArguments.value === 'object'
+    && displayArguments.value !== null
+    && !Array.isArray(displayArguments.value)
+  ) {
+    return Object.keys(displayArguments.value).length;
+  }
+
+  return 1;
+};
+
+const GatedToolCallCard: React.FC<GatedToolCallCardProps> = ({
+  toolCall,
+  compactArguments,
+  openByDefault,
+}) => {
+  const displayArguments = getDisplayArguments(toolCall);
+  const argumentCount = getArgumentCount(toolCall);
+  const isEmailSend = toolCall.toolName === 'gmail_send' || toolCall.toolName === 'outlook_send';
+  const isCalendarWrite = isCalendarMutationTool(toolCall.toolName);
+  const isPersonalMemory = isPersonalMemoryApproval(toolCall);
+
+  return (
+    <details className="approval-message__tool approval-message__tool--collapsible" open={openByDefault || isEmailSend || isCalendarWrite || isPersonalMemory}>
+      <summary className="approval-message__tool-summary-toggle">
+        <span className="approval-message__tool-chevron" aria-hidden="true" />
+        <span className="approval-message__tool-summary-content">
+          <span className="approval-message__meta">{isPersonalMemory ? 'Save personal memory' : toolCall.toolName}</span>
+          <span className="approval-message__tool-summary-inline">{toolCall.summary}</span>
+        </span>
+        {argumentCount > 0 && !isPersonalMemory && (
+          <span className="approval-message__tool-argument-count">
+            {argumentCount} arg{argumentCount === 1 ? '' : 's'}
+          </span>
+        )}
+      </summary>
+      {isPersonalMemory && <PersonalMemoryPreview value={getPersonalMemoryPreview(toolCall)} />}
+      {!isPersonalMemory && (isEmailSend ? <GmailSendPreview value={displayArguments?.value} /> : isCalendarWrite ? <CalendarMutationPreview value={displayArguments?.value} toolName={toolCall.toolName} /> : displayArguments && (
+        <ApprovalArguments
+          displayArguments={displayArguments}
+          maxVisibleRows={compactArguments ? 5 : undefined}
+        />
+      ))}
+    </details>
+  );
+};
+
+export default GatedToolCallCard;

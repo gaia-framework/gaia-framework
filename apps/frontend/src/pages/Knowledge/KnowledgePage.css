@@ -1,0 +1,39 @@
+.knowledge-page {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: #f7f7f8;
+  color: #171717;
+  text-align: left;
+}
+
+.knowledge-page.dark {
+  background: #181818;
+  color: #f4f4f4;
+  color-scheme: dark;
+}
+
+.knowledge-page__content {
+  container: knowledge-page / inline-size;
+}
+
+@container knowledge-page (min-width: 60rem) {
+  .knowledge-page__content .knowledge-panel {
+    display: grid;
+    grid-template-columns: minmax(17rem, 1fr) minmax(0, 1.8fr);
+    gap: clamp(1rem, 2vw, 2rem);
+    align-items: start;
+  }
+
+  .knowledge-page__content .knowledge-library-heading {
+    margin-top: 0;
+  }
+}
+
+.knowledge-page__content :is(.knowledge-upload, .knowledge-references) {
+  container-type: inline-size;
+  min-width: 0;
+}

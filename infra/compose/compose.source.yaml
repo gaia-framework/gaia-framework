@@ -1,0 +1,11 @@
+services:
+  backend:
+    build:
+      context: ../../..
+      dockerfile: apps/backend/Dockerfile
+      args:
+        BASE_IMAGE: ${GAIA_BASE_IMAGE:-gaia-self-hosted-base:local}
+  frontend:
+    build:
+      context: ../../..
+      dockerfile: apps/frontend/Dockerfile

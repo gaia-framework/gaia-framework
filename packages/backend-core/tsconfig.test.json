@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "allowImportingTsExtensions": true,
+    "rootDir": "../.."
+  },
+  "include": [
+    "./src/**/*.ts",
+    "./test/**/*.ts",
+    "scripts/**/*.ts",
+    "knexfile.ts"
+  ],
+  "exclude": [
+    "test/acceptance/realtime/browser",
+    "node_modules",
+    "build",
+    "coverage"
+  ]
+}

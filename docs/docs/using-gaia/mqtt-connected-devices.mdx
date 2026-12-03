@@ -1,0 +1,285 @@
+# MQTT connected devices
+
+GAIA supports MQTT 5 as an optional connected-device transport. WebSocket remains the default for
+Pi, Linux, and custom local-agent runtimes. Selecting MQTT changes delivery, credentials, and
+connection lifecycle; it does not create a second tool, approval, event, rule, or Media system.
+
+Continuous video does not travel as MQTT payloads. MQTT carries realtime-media start, lease, state,
+and stop control while WebRTC carries the H.264 media through LiveKit. See
+[Realtime media](./realtime-media.mdx).
+
+```text
+runtime action or event
+  -> transport-neutral GAIA protocol v1
+  -> MQTT 5 topics and broker
+  -> GAIA MQTT gateway
+  -> existing command, event, rule, artifact, and Media services
+```
+
+One enrollment has one transport. To run the same Pi implementation over both transports, enroll two
+instances with separate device records and credentials:
+
+```bash
+gaia-device enroll --runtime pi --transport local_agent_websocket --instance workbench-pi-ws
+gaia-device enroll --runtime pi --transport mqtt --instance workbench-pi-mqtt
+```
+
+Do not run both instances against the same GPIO pins or other exclusive hardware simultaneously.
+
+## What MQTT changes
+
+| Concern | WebSocket | MQTT |
+| --- | --- | --- |
+| Device connection | Direct authenticated socket to GAIA | Authenticated MQTT 5 client to a broker |
+| Enrollment | HTTPS pairing-code redemption | Same HTTPS redemption plus a broker credential |
+| Commands and results | Socket frames | Per-device command and result topics |
+| Events | Socket frames and GAIA acknowledgments | QoS plus the same GAIA acknowledgments |
+| Artifacts | GAIA artifact control and binary frames | Same state machine over control topics and binary chunk topics |
+| Correctness authority | GAIA IDs, hashes, deadlines, and persistence | The same; MQTT packet IDs and PUBACK are not application completion |
+
+The device command journal claims each command before invoking its handler. An identical redelivery
+returns a stored terminal result. Reusing a command ID with different content is rejected. A crash
+after claim but before a terminal record produces `outcome_unknown`; GAIA never invents a new command
+ID or blindly reruns the side effect. The built-in Pi and Linux runtime integrations allocate this
+journal automatically per instance. A custom runtime that starts MQTT through `startLocalAgentRuntime()`
+must provide an absolute, permission-protected `commandJournal.storageDirectory`; MQTT startup fails
+before connecting when the journal is absent.
+
+## Local Mosquitto quickstart
+
+The root Compose file includes a pinned Mosquitto 2.0.22 reference broker with the Dynamic Security
+plugin. MQTT is disabled unless its profile and backend configuration are explicitly enabled.
+
+```powershell
+$env:GAIA_COMPOSE_MQTT_DYNSEC_ADMIN_PASSWORD = "replace-with-a-local-only-password"
+docker compose --profile mqtt up -d mosquitto
+docker compose ps mosquitto
+```
+
+Backend development configuration:
+
+```powershell
+$env:CONNECTED_DEVICE_MQTT_ENABLED = "true"
+$env:CONNECTED_DEVICE_MQTT_INTERNAL_BROKER_URL = "mqtt://127.0.0.1:1883"
+$env:CONNECTED_DEVICE_MQTT_PUBLIC_BROKER_URL = "mqtt://127.0.0.1:1883"
+$env:CONNECTED_DEVICE_MQTT_GATEWAY_USERNAME = "gaia-gateway"
+$env:CONNECTED_DEVICE_MQTT_GATEWAY_PASSWORD = "replace-with-a-gateway-password"
+$env:CONNECTED_DEVICE_MQTT_GATEWAY_SUBSCRIPTION_GROUP = "gaia-connected-device-gateways-v1"
+$env:CONNECTED_DEVICE_MQTT_ADMIN_USERNAME = "gaia-dynsec-admin"
+$env:CONNECTED_DEVICE_MQTT_ADMIN_PASSWORD = $env:GAIA_COMPOSE_MQTT_DYNSEC_ADMIN_PASSWORD
+```
+
+`internalBrokerUrl` is used by GAIA gateway processes. `publicBrokerUrl` is returned once in the
+protected MQTT enrollment bundle and therefore must be reachable by the device. Do not put an
+HTTP/HTTPS ngrok URL in either setting: native MQTT is not HTTP traffic.
+
+## TLS development listener
+
+Generate a disposable local CA and broker certificate, then start the TLS profile:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/mqtt/generate-local-tls.ps1 `
+  -OutputDirectory out/mqtt-acceptance/tls `
+  -DnsNames localhost,host.docker.internal `
+  -IpAddresses 127.0.0.1
+
+$env:GAIA_COMPOSE_MQTT_DYNSEC_ADMIN_PASSWORD = "replace-with-a-local-only-password"
+docker compose --profile mqtt-tls up -d mosquitto-tls
+```
+
+Configure `mqtts://localhost:8883` and set `CONNECTED_DEVICE_MQTT_TLS_CA_PATH` to the generated
+`ca.crt`. A physical device must trust that CA and use a hostname or IP included in the certificate.
+Production rejects plaintext broker URLs, anonymous clients, disabled certificate validation, shared
+device credentials, and wildcard per-device ACLs.
+
+## Configuration
+
+```yaml
+connectedDevices:
+  mqtt:
+    enabled: false
+    provider: mosquitto
+    internalBrokerUrl: ""
+    publicBrokerUrl: ""
+    topicRoot: gaia/v1
+    keepAliveSeconds: 30
+    sessionExpirySeconds: 3600
+    maximumPacketBytes: 262144
+    tlsCaPath: ""
+    gateway:
+      clientId: gaia-gateway
+      subscriptionGroup: gaia-connected-device-gateways-v1
+      username: ""
+      password: ""
+    provisioning:
+      provider: mosquitto_dynamic_security
+      adminUsername: ""
+      adminPassword: ""
+  artifacts:
+    inlineThresholdBytes: 32768
+    chunkBytes: 131072
+    transferTtlSeconds: 600
+    maximumConcurrentPerDevice: 2
+```
+
+Invalid or contradictory settings fail startup. A broker outage makes MQTT enrollment and gateway
+delivery unavailable but does not make WebSocket, embedded HTTP, authentication, or Runs unavailable.
+
+GAIA includes two broker providers:
+
+- `mosquitto`: username/password device credentials provisioned through Mosquitto Dynamic Security.
+- `azure_event_grid`: per-device X.509 credentials provisioned through Azure Resource Manager, with
+  Microsoft Entra authentication for gateway and provisioning workloads.
+
+A deployment selects one provider. Existing device credentials are provider-bound, so switching
+providers requires a separately enrolled device instance. See [Azure Event Grid MQTT](./azure-event-grid-mqtt.mdx)
+for Azure topology, Terraform, configuration, certificate rotation, and acceptance guidance.
+
+## Topics and access control
+
+The default normalized root is `gaia/v1`:
+
+```text
+gaia/v1/devices/{deviceId}/up/lifecycle
+gaia/v1/devices/{deviceId}/up/events
+gaia/v1/devices/{deviceId}/up/commands/results
+gaia/v1/devices/{deviceId}/up/artifacts/control
+gaia/v1/devices/{deviceId}/up/artifacts/chunks/{transferId}/{sequence}
+
+gaia/v1/devices/{deviceId}/down/control
+gaia/v1/devices/{deviceId}/down/events/acks
+gaia/v1/devices/{deviceId}/down/commands
+gaia/v1/devices/{deviceId}/down/artifacts/control
+```
+
+Topics contain opaque device and transfer IDs, never user names, email addresses, labels, or policy.
+Each credential may publish only its own `up` topics and subscribe only to its own `down` topics.
+Gateway replicas use one deployment-scoped shared subscription for uplinks. Every replica that shares
+the same PostgreSQL command and event authority must use the same `gateway.subscriptionGroup`.
+Deployments that intentionally share a broker and topic root but use different databases must use
+different groups. Gateway broker sessions use clean start and zero expiry: command journals, event
+acknowledgments, artifact state, and PostgreSQL own recovery, so an offline gateway session can never remain in the
+group and consume an uplink that no live process can commit. Mosquitto Dynamic Security defaults every
+ACL category to deny before assigning exact device and gateway permissions. Its runtime-managed clients,
+roles, ACLs, disabling, and disconnect behavior are described in the
+[Mosquitto Dynamic Security documentation](https://mosquitto.org/documentation/dynamic-security/).
+
+## QoS and acknowledgments
+
+| Message | QoS | Completion authority |
+| --- | ---: | --- |
+| Debug and heartbeat | 0 | None |
+| Best-effort event | 0 | Publish attempt |
+| Latest-state or durable event | 1 | `device_event_ack` |
+| Capabilities | 1 | Capability acceptance |
+| Command, cancellation, receipt, result | 1 | Persisted GAIA command state |
+| Artifact control and chunks | 1 | Artifact acknowledgment and commit |
+
+QoS 1 and broker PUBACK provide at-least-once transport delivery, not exactly-once business effects.
+GAIA uses stable IDs, hashes, expiration, acknowledgments, and idempotent persistence above MQTT.
+The broker and clients also negotiate MQTT 5 Receive Maximum, Maximum Packet Size, session expiry, and
+message expiry according to the [OASIS MQTT 5 specification](https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.pdf).
+
+### Latest-state reconciliation
+
+`latest_state` coalesces only values that GAIA has not accepted yet. Accepted event rows remain
+immutable audit history. While a QoS 1 publication is unsettled, a newer value for the same event and
+stream supersedes the older outgoing packet; late broker or GAIA acknowledgments for the superseded
+source event ID are ignored. Reconnect publishes only the newest unexpired pending value. Durable
+occurrences keep their independent source IDs and are never coalesced this way.
+
+GAIA starts its application acknowledgment timer after MQTT publication settles. An application
+acknowledgment received during settlement is still accepted. This avoids treating a half-open socket
+as a completed handoff while preserving at-least-once durable events.
+
+### Command cancellation
+
+An MQTT runtime that advertises command cancellation receives a command ID and canonical command hash
+and returns `applied`, `already_terminal`, `not_active`, or `conflict`. The device persists a
+cancellation tombstone before aborting an active handler, so message reordering or a process restart
+cannot execute that command later. Duplicate cancellation is idempotent; a hash conflict is rejected.
+
+Broker PUBACK confirms only publication. GAIA retains and retries an unacknowledged cancellation under
+the same command ID until the device acknowledges it, the command expires, the credential is revoked,
+or a terminal device result proves the command has already stopped. A late success result cannot
+replace the backend's canceled state.
+
+## Resumable artifacts
+
+Camera captures and screenshots use the same transport-neutral artifact publisher on WebSocket and
+MQTT. Producers provide purpose, MIME type, size, SHA-256, stream, and command/event parent. Small
+artifacts use one binary frame; larger artifacts use sequential bounded chunks.
+
+GAIA durably acknowledges each chunk, stores bytes outside PostgreSQL, resumes from the next required
+sequence after reconnect, and validates final size and hash. Connected-device Media is first staged as
+hidden output. The backend then revalidates the parent command and atomically claims the transfer
+commit before publishing that Media. Cancellation recorded first wins the fence and discards staged
+Media, object data, and chunks; a commit claimed first may finish normally. Recovery and cleanup are
+idempotent, so a crash cannot expose a half-committed library item.
+Repeated matching chunks are idempotent; conflicting chunks reject the transfer. Cancelled, expired,
+invalid, or parent-terminated transfers are cleaned up without repeating camera capture or another
+side effect. Continuous audio/video streaming is a separate concern and is not part of protocol v1.
+
+## Enrollment, rotation, and revocation
+
+MQTT pairing still begins with the short-lived HTTPS enrollment endpoint. The returned protected
+bundle contains separate GAIA management and broker credentials. Runtime credentials bind device,
+runtime, instance, and transport, so a WebSocket credential cannot start MQTT and vice versa.
+
+Rotation provisions a pending broker client and activates it after a successful device connection.
+If delivery of the replacement bundle is lost, the pending credential expires while the active one
+continues working. Revocation disables and disconnects the broker client and rejects later device
+traffic. Broker provisioning failures return a bounded `mqtt_provisioning_unavailable` response and
+do not consume a pairing code into a half-created device.
+
+Credential shape is provider-specific. Mosquitto Dynamic Security provisions isolated username and
+password clients. Azure Event Grid uses a device-local P-256 private key and thumbprint-pinned X.509
+certificate; its two-thumbprint overlap permits rotation without transferring the private key through
+GAIA. The protected enrollment bundle is bound to one provider and cannot be repurposed for another.
+
+## Distributed gateway
+
+Standalone backends host an MQTT gateway in the combined process. Distributed deployments run the
+dedicated `connected-device-mqtt-gateway` worker. Multiple replicas share uplink subscriptions and
+claim pending commands from PostgreSQL; Redis is used only for wakeups/live completion delivery.
+PostgreSQL remains authoritative for command, event, and transfer state, so a gateway restart cannot
+discard an accepted event, committed chunk, or terminal result.
+
+Readiness for the dedicated gateway is independent. Do not make the whole API unready only because a
+broker is temporarily unavailable.
+
+## Provider adapters
+
+Applications may register scoped factories through `GaiaBackendOptions.connectedDeviceTransports.mqtt`.
+Factories receive validated MQTT configuration plus focused application ports. They do not receive
+repositories, the DI container, user tokens, or unrestricted backend credentials.
+
+The framework includes Mosquitto and Azure Event Grid MQTT providers. Both reuse the same protocol,
+gateway host, event ingestion, command state machine, artifact channel, approvals, and rules. Provider
+adapters own only broker authentication, credential provisioning, and broker-specific connection
+constraints.
+
+Azure IoT Hub is not treated as a generic MQTT 5 provider because it uses MQTT 3.1.1, fixed topics,
+and provider-specific cloud-to-device behavior. Event Hubs is not part of connected-device MQTT.
+
+## Troubleshooting
+
+- **MQTT is absent from enrollment:** confirm `CONNECTED_DEVICE_MQTT_ENABLED=true`, broker provisioning
+  readiness, and that the selected runtime advertises MQTT support.
+- **Device cannot connect:** verify `publicBrokerUrl`, CA trust, hostname/SAN match, client ID, username,
+  password, and that the credential was not revoked.
+- **Repeated reconnect errors:** GAIA emits one reconnect transition, bounded periodic summaries, and
+  one recovery summary. A changed network/MQTT category is reported immediately. Invalid client ID,
+  bad credentials, unauthorized, banned, or incompatible-authentication responses are terminal;
+  automatic reconnect stops and the operator must rotate or reenroll the credential.
+- **Connected but not online:** inspect hello/capability acceptance and ensure device and gateway use
+  protocol version `1` with compatible features.
+- **Duplicate event/result:** expected after a lost acknowledgment; identical IDs are deduplicated.
+  Conflicting payloads under one ID are rejected.
+- **Artifact pauses:** verify packet/chunk limits, transfer expiry, storage readiness, and parent command
+  state. Restarting should resume the existing transfer, not recapture the source.
+- **Canceled capture still appears:** inspect the command cancellation acknowledgment and transfer
+  state. Output committed before cancellation is not retroactively deleted; output not yet committed
+  after cancellation must remain hidden and be cleaned up.
+- **WebSocket works while MQTT does not:** this is intentional failure isolation. Broker health and
+  Dynamic Security provisioning are MQTT-specific.

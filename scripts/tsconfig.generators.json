@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "experimentalDecorators": true,
+    "paths": {
+      "@gaia-framework/workspace-machine-protocol": ["../packages/workspace-machine-protocol/src/index.ts"],
+      "@gaia-framework/workspace-machine-protocol/ordinal": ["../packages/workspace-machine-protocol/src/ordinal.ts"]
+    }
+  }
+}

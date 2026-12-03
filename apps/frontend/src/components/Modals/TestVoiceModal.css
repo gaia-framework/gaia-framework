@@ -1,0 +1,35 @@
+.voice-test-modal {
+  --voice-surface: #fff;
+  --voice-text: #171717;
+  --voice-muted: #62666d;
+  --voice-border: #d4d4d8;
+  --voice-link: #1d4ed8;
+  color-scheme: light;
+}
+.voice-test-modal--dark {
+  --voice-surface: #282828;
+  --voice-text: #f4f4f4;
+  --voice-muted: #b7b7b7;
+  --voice-border: #525252;
+  --voice-link: #93c5fd;
+  color-scheme: dark;
+}
+.voice-test-modal .modal-content,
+.voice-test-modal .form-control {
+  background: var(--voice-surface);
+  color: var(--voice-text);
+  border-color: var(--voice-border);
+}
+.voice-test-modal .modal-header,
+.voice-test-modal .modal-footer { border-color: var(--voice-border); }
+.voice-test-modal__selection,
+.voice-test-modal .form-control::placeholder {
+  color: var(--voice-muted);
+  overflow-wrap: anywhere;
+}
+.voice-test-modal__transcript {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.voice-test-modal a { color: var(--voice-link); }
+.voice-test-modal--dark .btn-close { filter: invert(1); }

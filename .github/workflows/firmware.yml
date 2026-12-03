@@ -1,0 +1,120 @@
+name: Firmware
+
+on:
+  push:
+    branches: [main, develop, feature/*]
+    paths:
+      - 'firmware/**'
+      - 'packages/device-runtime-cli/templates/**'
+      - '.github/workflows/firmware.yml'
+  pull_request:
+    paths:
+      - 'firmware/**'
+      - 'packages/device-runtime-cli/templates/**'
+      - '.github/workflows/firmware.yml'
+
+jobs:
+  compile-embedded-examples:
+    name: Compile embedded firmware examples
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Arduino CLI
+        uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+
+      - name: Configure Arduino cores
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config set board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+
+      - name: Install board cores and libraries
+        run: |
+          arduino-cli core install arduino:renesas_uno
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install ArduinoJson@6.21.5
+
+      - name: Test serial overflow recovery and polling rollover
+        run: |
+          set -euo pipefail
+
+          tests=firmware/gaia-embedded-device-kit/test
+          json_include="$HOME/Arduino/libraries/ArduinoJson/src"
+
+          g++ -std=c++11 -Wall -Wextra -Werror "$tests/PollTiming.test.cpp" -o /tmp/gaia-poll-test
+          /tmp/gaia-poll-test
+
+          g++ -std=c++11 -Wall -Wextra -Werror -I"$json_include" \
+            "$tests/SerialBridge.test.cpp" -o /tmp/gaia-serial-test
+          /tmp/gaia-serial-test
+
+          g++ -std=c++11 -Wall -Wextra -Werror -I"$json_include" -DGAIA_CLI_TEMPLATE \
+            "$tests/SerialBridge.test.cpp" -o /tmp/gaia-serial-template-test
+          /tmp/gaia-serial-template-test
+
+      - name: Prepare generated config placeholders
+        run: |
+          cp firmware/gaia-embedded-device-kit/examples/UnoR4WifiLed/gaia_config.example.h firmware/gaia-embedded-device-kit/examples/UnoR4WifiLed/gaia_config.h
+          cp firmware/gaia-embedded-device-kit/examples/Esp32Led/gaia_config.example.h firmware/gaia-embedded-device-kit/examples/Esp32Led/gaia_config.h
+          mkdir -p /tmp/gaia-firmware-templates/UnoR4WifiLed
+          mkdir -p /tmp/gaia-firmware-templates/UnoR4SerialBridge
+          mkdir -p /tmp/gaia-firmware-templates/Esp32Led
+          cp packages/device-runtime-cli/templates/uno-r4-wifi/UnoR4WifiLed.ino /tmp/gaia-firmware-templates/UnoR4WifiLed/UnoR4WifiLed.ino
+          cp packages/device-runtime-cli/templates/uno-r4-wifi/gaia_config.example.h /tmp/gaia-firmware-templates/UnoR4WifiLed/gaia_config.h
+          mkdir -p /tmp/gaia-firmware-templates/UnoR4WifiLed/src/gaia
+          cp firmware/gaia-embedded-device-kit/src/* /tmp/gaia-firmware-templates/UnoR4WifiLed/src/gaia/
+          cp packages/device-runtime-cli/templates/uno-r4-serial/UnoR4SerialBridge.ino /tmp/gaia-firmware-templates/UnoR4SerialBridge/UnoR4SerialBridge.ino
+          cp packages/device-runtime-cli/templates/esp32/Esp32Led.ino /tmp/gaia-firmware-templates/Esp32Led/Esp32Led.ino
+          cp packages/device-runtime-cli/templates/esp32/gaia_config.example.h /tmp/gaia-firmware-templates/Esp32Led/gaia_config.h
+          mkdir -p /tmp/gaia-firmware-templates/Esp32Led/src/gaia
+          cp firmware/gaia-embedded-device-kit/src/* /tmp/gaia-firmware-templates/Esp32Led/src/gaia/
+
+      - name: Compile firmware kit UNO R4 WiFi example
+        run: |
+          arduino-cli compile \
+            --fqbn arduino:renesas_uno:unor4wifi \
+            --library firmware/gaia-embedded-device-kit \
+            firmware/gaia-embedded-device-kit/examples/UnoR4WifiLed
+
+      - name: Compile firmware kit C++ helper library
+        run: |
+          arduino-cli compile \
+            --fqbn arduino:renesas_uno:unor4wifi \
+            --library firmware/gaia-embedded-device-kit \
+            firmware/gaia-embedded-device-kit/examples/LibraryCompileCheck
+
+      - name: Compile firmware kit UNO R4 serial bridge example
+        run: |
+          arduino-cli compile \
+            --fqbn arduino:renesas_uno:unor4wifi \
+            firmware/gaia-embedded-device-kit/examples/UnoR4SerialBridge
+
+      - name: Compile firmware kit ESP32 example
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32 \
+            --library firmware/gaia-embedded-device-kit \
+            firmware/gaia-embedded-device-kit/examples/Esp32Led
+
+      - name: Compile CLI UNO R4 WiFi template
+        run: |
+          arduino-cli compile \
+            --fqbn arduino:renesas_uno:unor4wifi \
+            /tmp/gaia-firmware-templates/UnoR4WifiLed
+
+      - name: Compile CLI UNO R4 serial bridge template
+        run: |
+          arduino-cli compile \
+            --fqbn arduino:renesas_uno:unor4wifi \
+            /tmp/gaia-firmware-templates/UnoR4SerialBridge
+
+      - name: Compile CLI ESP32 template
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32 \
+            /tmp/gaia-firmware-templates/Esp32Led

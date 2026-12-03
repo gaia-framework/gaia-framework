@@ -1,0 +1,247 @@
+---
+title: GitHub Actions Code Review
+---
+
+# GitHub Actions code review
+
+GAIA Code Review runs model-assisted reviews of GitHub pull requests through your own GAIA backend and the [GAIA Code Review Action](https://github.com/gaia-framework/gaia-code-review-action). It is separate from chat, native Runs, durable memories, Conversation Recall, personal instructions, and the interactive GitHub tool.
+
+~~~text
+Pinned reusable workflow
+  -> GitHub OIDC
+  -> repository-scoped App authorization
+  -> durable review and Check
+  -> immutable source ingestion
+  -> trusted base-revision repository guidance
+  -> bounded work units
+  -> source-grounded review model
+  -> deterministic validation
+  -> recoverable GitHub publication
+~~~
+
+## Why it is separate
+
+An interactive GitHub tool acts with a user-selected credential in a conversation. A pull-request review may outlive one HTTP request, must remain bound to an exact revision, must recover from worker or network failure, and may influence branch protection. The modules/code-review bounded context owns those rules. Shared model and GitHub infrastructure supply intelligence and transport, but do not decide when a review is valid.
+
+Code review never creates a chat conversation, loads memories or personal prompts, exposes global tools, or checks out and executes PR-controlled source.
+
+## End-to-end flow
+
+1. A repository calls the reusable workflow from `pull_request_target`, pinned to an immutable commit. A trusted `workflow_dispatch` caller may request a manual rerun.
+2. The workflow requests GitHub OIDC for audience gaia-code-review.
+3. GAIA verifies signature, issuer, audience, times, jti, repository and owner IDs, run identity, `job_workflow_ref`, and `job_workflow_sha` against one exact approved pair.
+4. The body supplies only PR number and event action. GAIA reloads current PR state through the dedicated App.
+5. GAIA resolves the enabled repository binding and active installation, then mints a token restricted to that repository and minimum permissions.
+6. Canonical identity combines repository ID, PR number, base/head/merge-base SHAs, effective policy hash, and generation.
+7. GAIA creates or recovers a Check Run before returning HTTP 202.
+8. The worker paginates changed files and reads exact Git objects by SHA. Source is never executed.
+9. GAIA loads applicable `AGENTS.md` files from the immutable base revision. Root guidance applies repository-wide and deeper files apply to descendants. An `AGENTS.md` added by the PR is untrusted source and cannot change the current review.
+10. The immutable bundled review policy, eligible source, applicable guidance, and PR metadata are packed into deterministic work units bounded by both tokens and file count.
+11. Every completed unit returns findings plus one concise description for every included file. Summaries, findings, and unit completion commit atomically.
+12. Findings are checked against canonical source hashes, line ranges, and changed paths. Preferred inline placements are checked separately against introduced diff lines; a grounded but non-commentable location becomes a file-level finding. Blocking findings receive a separate verifier call.
+13. Unit summaries are reduced into a bounded change-only overview. The persisted report is reused after worker or publication recovery.
+14. Revisions, source, authorization, installation, and policy are revalidated immediately before publication.
+15. Durable publication claims serialize concurrent deliveries. Lost Check responses recover by external_id and lost review responses recover by a hidden marker.
+
+## Trigger action implementation
+
+The reusable workflow invokes a Node 24 JavaScript action pinned to an immutable commit. Its maintained source is strict TypeScript under `src/`; Rollup bundles that source and `@actions/core` into the committed `dist/index.js` file GitHub executes. Consumer workflows never install the action's dependencies at runtime.
+
+The standalone canonical and private-mirror action repositories use npm and a committed lockfile, while the GAIA monorepo remains Yarn-only. Their CI runs formatting, typed linting, strict TypeScript checks, Jest coverage, a runtime-only dependency audit, and a clean Rollup rebuild that must reproduce `dist/` exactly. Do not edit the generated bundle directly.
+
+The action uses `@actions/core` for inputs, OIDC, output variables, token masking, and failure signaling. It uses Node's native `fetch` for the one bounded GAIA request and does not import `@actions/github`, checkout source, or call GitHub's repository API. GitHub authority continues to come from the dedicated App inside the backend.
+
+## Automatic and manual review cadence
+
+After a repository owner [installs and enables the caller](./code-review-github-app-setup#caller-workflow), **GAIA Review Dispatch** reviews a pull request when it opens ready for review, becomes ready, or reopens ready. Later head updates do not automatically start another review; use the latest completed **GAIA Code Review** Check's **Re-review** action or the trusted manual workflow. Other repositories may include `synchronize` in their own caller when per-head automatic review is desired. Converting to draft or closing the PR cancels active work. GitHub loads the caller from the target repository’s default branch. Changes proposed in a PR cannot authorize that PR’s review. See [GitHub’s event rules](https://github.blog/changelog/2025-11-07-actions-pull_request_target-and-environment-branch-protections-changes/).
+
+`workflow_dispatch` is the immediate manual fallback. It accepts one PR number, while the signed workflow event and exact reusable-workflow pin provide authority. GAIA reloads current PR state and revisions through the App, so the number cannot select another repository or stale commit.
+
+Completed Checks expose **Re-review**. The dedicated App webhook verifies the signature, App identity, delivery ID, repository and installation IDs, persisted Check `external_id`, and the source Check's immutable reviewed head. GAIA then reloads the open, non-draft pull request through the App and creates the target generation from its current base, head, merge base, repository policy, and prompt bundle. One source Check can create at most one target generation, making webhook retries and accidental double-clicks idempotent. To request another generation later, use the newest completed target Check.
+
+Full canonical base/head source is sent when one file fits the unit budget. If a large file does not fit, GAIA may send only its patch after proving that the patch's addition and deletion counts exactly match GitHub's canonical changed-file metadata. The full source stays server-side for hashing, evidence-line checks, suggestion application, and publication revalidation. A missing, truncated, or still-oversized patch fails closed rather than being sampled.
+
+## Repository guidance and trust
+
+GAIA uses only `AGENTS.md` files committed to the exact base revision. The effective order for `packages/backend/src/file.ts` is:
+
+~~~text
+AGENTS.md
+  -> packages/AGENTS.md
+  -> packages/backend/AGENTS.md
+  -> packages/backend/src/AGENTS.md
+~~~
+
+Deeper guidance wins when repository rules conflict. The fixed GAIA review policy remains authoritative: repository guidance cannot authorize source execution, weaken evidence validation, expose credentials, or turn PR text into instructions. Instruction contents are bounded and normalized; persistence stores their paths and a bundle hash rather than duplicating their text.
+
+`AGENTS.md` specializes GAIA's review baseline; it does not enable basic review quality. Without repository guidance, GAIA still reviews functional correctness, boundary cases, concurrency, data integrity, security and authorization, compatibility, migrations and configuration, resource behavior, concrete architecture risks, and meaningful test coverage. Style-only preferences, speculative rewrites, and vague clean-code opinions remain out of scope.
+
+An `AGENTS.md` added or changed by the pull request is never trusted for the current review. It is still reviewed as proposed future repository policy. GAIA reports it only when the proposed text would suppress valid findings, weaken safety, contradict trusted parent guidance, or create another concrete governance risk after merge. Benign guidance changes are not findings merely because they are new.
+
+## Bundled review prompts
+
+The code-review bounded context owns three version-controlled Markdown resources:
+
+~~~text
+packages/backend-core/resources/prompts/code-review-agent.md
+packages/backend-core/resources/prompts/code-review-verifier.md
+packages/backend-core/resources/prompts/code-review-report.md
+~~~
+
+The infrastructure loader resolves these files relative to the installed `@gaia-framework/backend-core` package, strips a UTF-8 BOM, normalizes line endings, rejects blank, NUL-containing, or oversized resources, and creates one frozen `CodeReviewPromptBundle` at startup. API, inline-worker, and dedicated-worker processes therefore use the same package-owned policy. The npm package and backend Docker image both include `resources/`, and package verification loads all three prompts from the packed artifact.
+
+The SHA-256 bundle hash and execution service-user ID participate in each review's effective policy identity along
+with repository policy. Trigger intake and admin reruns always create work under the current identity. A queued
+review created under an older prompt bundle or a different service user is failed with `policy_changed`, and identity
+is checked again before publication, so one review cannot mix analysis, billing authority, or publication rules from
+different versions. A fresh rerun creates the correct identity.
+
+Full runtime overrides are intentionally unsupported. The safety/evidence policy is framework authority, while trusted base-revision `AGENTS.md` files provide repository customization. Dynamic model input contains only bounded runtime evidence and generic schema-retry guidance; model-facing baseline, verifier, and report policy do not live in TypeScript.
+
+## GitHub report and comments
+
+The grouped GitHub review contains a pull-request overview, material change bullets, validated findings, exact coverage, exclusions, and per-file descriptions. Up to 20 reviewed files are displayed directly; larger lists use a collapsed table. If GitHub's body budget cannot show every description, GAIA discloses the omitted display count while retaining the complete data internally.
+
+“Reviewed” means the file's canonical evidence was included in a successfully completed work unit. It does not claim that every possible behavior was proven correct.
+
+Inline findings target newly added right-side diff lines. This target controls GitHub presentation, not whether the finding is grounded. If canonical evidence is valid but the proposed line is unchanged, deleted, or otherwise not commentable, GAIA deterministically retains the finding at file level and removes any suggestion. A mixed context/introduced range may collapse to its valid introduced end line, also without a suggestion. Unknown paths, unavailable revisions, fabricated ranges, and stale evidence still fail closed.
+
+When GAIA knows a complete, localized replacement, the inline comment may include a GitHub suggestion. Suggestions are bounded, canonically validated, and applied only when a developer selects GitHub's commit-suggestion action. Speculative, generated, binary, partial, or multi-file fixes do not receive suggestions.
+
+## Identity and authority
+
+| Identity | Purpose | Does not grant |
+| --- | --- | --- |
+| GitHub OIDC workflow | Authenticates one pinned workflow run and repository | App access or model usage |
+| GitHub App installation | Authorizes source reads, Checks, and PR publication | GAIA user identity |
+| GAIA service user | Attributes model usage, billing, and audit | GitHub authority or personal context |
+
+Installations are infrastructure, not user-owned integrations. configuredByUserId is audit metadata only.
+
+Authenticated GAIA administrators authorize repository configuration, cancellation, and rerun commands. Those actions
+do not make the administrator the execution identity: the durable review still uses the repository-scoped GitHub App
+for source/publication authority and the configured service user only for model usage and audit attribution. Personal
+memories, instructions, conversations, and interactive GitHub credentials never enter the code-review invocation.
+
+## Lifecycle, coverage, and limits
+
+~~~text
+queued -> loading_source -> reviewing -> validating -> publishing -> completed
+                              \-> cancelling -> cancelled
+                              \-> failing -> failed
+~~~
+
+Terminal alternatives are failed, cancelled, and superseded. The transient `failing` state normally keeps an unsuccessful
+review recoverable until its GitHub Check has been completed as `action_required`, then GAIA finalizes the
+review as `failed`. If Check settlement reaches its retry ceiling, GAIA finalizes the review as `failed` with
+`failure_check_unsettled`; the remote Check may still show active work. This bounds worker retries without claiming
+that GitHub cleanup succeeded. Repair the authority or GitHub failure and request a fresh rerun. Reviews and
+work units use leases. PostgreSQL uses `SKIP LOCKED`; SQLite uses conditional lease updates. Finding persistence and
+work-unit completion commit atomically, including units with zero findings. Model and GitHub calls occur outside
+transactions.
+
+Cancellation first claims the durable `cancelling` state and invalidates review, work-unit, and publication leases. A stale worker can no longer persist findings or publication after that point. The worker then completes the known GitHub Check and finalizes `cancelled`. Transient GitHub failure leaves the cancellation recoverable through the normal lease and retry policy; exhausting the attempt ceiling records a sanitized Check-cleanup error while preserving the terminal cancellation request.
+Creating a replacement generation also routes every superseded active review that owns a Check through this cancellation
+path. Active reviews without a remote Check may become terminally superseded immediately.
+
+A transient provider or transport failure defers only the affected work unit. Review and report invocations request
+provider-native JSON output and require a completed response. If a Responses provider reports `incomplete`, including
+`max_output_tokens`, GAIA rejects the partial payload before parsing and applies the bounded provider retry policy.
+Invalid JSON from a completed response instead uses the agent's smaller correction attempt and may restart the unit
+once; it does not consume the full provider-outage retry budget. The unit lease is released with a bounded exponential
+delay, while summaries and findings from completed units remain durable. The worker then reconstructs the immutable
+source plan, skips completed unit IDs, and resumes the deferred unit. Each unit has its own attempt limit; exhausting it
+fails the review and its Check. Losing a lease performs no terminal mutation because another worker owns
+progress. By contrast, a changed PR revision or stale canonical source durably fails the exact review as
+`stale_revision` and completes its Check as `action_required`.
+
+The Admin Code Review view derives queue and processing timing from durable `createdAt`, `startedAt`, and `completedAt`
+timestamps. Active reviews show elapsed processing time; terminal reviews show their completed processing duration.
+No separate mutable duration counter is persisted.
+
+The worker aborts processing at the last confirmed lease deadline. A successful heartbeat extends that deadline; an unconfirmed heartbeat does not. Host shutdown aborts the active cycle and drains it for no longer than one configured lease duration, allowing API or dedicated-worker shutdown to remain bounded.
+
+GitHub's changed-file API can enumerate at most 3,000 files. GAIA rejects a larger declared `changed_files` count and requires the complete paginated result count to equal GitHub's declared count before claiming coverage. Canonical Git paths are preserved exactly. Absolute paths, NULs, empty segments, `.` segments, and `..` segments fail validation rather than being rewritten.
+
+Defaults:
+
+| Limit | Default |
+| --- | ---: |
+| Changed files | 500 |
+| Eligible file bytes | 1 MiB |
+| Fetched source | 50 MiB |
+| Changed lines | 100,000 |
+| Evidence per work unit | 32,000 tokens |
+| Files per work unit | 20 |
+| Structured-output attempts | 2 |
+| Persisted findings | 100 |
+| Inline comments | 50 |
+| One repository instruction file | 64 KiB |
+| Repository instructions per review | 256 KiB |
+| Repository instruction depth | 32 directories |
+| Repository instruction candidates | 512 unique paths |
+| Final report synthesis input | 24,000 tokens per reduction batch |
+| Final report synthesis calls | 64 model calls across all reduction rounds |
+| GitHub review body | 60,000 characters |
+| Suggestion range | 20 changed lines / 8 KiB replacement |
+
+Token budgets are measured with the tokenizer family for the configured model. Unknown model families use the most
+conservative result across GAIA's supported encodings and UTF-8 byte length, so an unrecognized deployment cannot
+silently undercount evidence.
+
+Policy-excluded binary or generated content is disclosed separately. Missing eligible evidence or source-limit overflow fails the review. GAIA does not report complete coverage from a sample. Blocking mode cannot pass partial coverage.
+
+Small and large PRs use the same lifecycle. Only the number of work units and bounded report-reduction passes changes.
+
+The synthetic evaluation suite uses self-contained, human-labeled diffs. Run its deterministic checks without provider credentials:
+
+~~~sh
+yarn workspace @gaia-framework/backend-core test:code-review-eval
+~~~
+
+An optional live evaluation invokes the production review agent without publishing to GitHub. See the suite README in `packages/backend-core/test/evals/code-review` for credentials, cost limits and scoring. No historical repository commits are required.
+
+## Advisory and blocking
+
+Advisory reviews conclude neutral when findings exist and success when none exist. Neutral may satisfy some branch-protection configurations, so advisory mode is not enforcement.
+
+Blocking mode uses the Check conclusion. Separately verified high or critical findings fail the Check. GAIA publishes a grouped COMMENT review; it does not use REQUEST_CHANGES as the policy mechanism.
+
+### Independent finding verification
+
+The review model first proposes findings for one bounded work unit. GAIA deterministically validates each proposal against canonical source, changed paths, source hashes, location bounds, and suggestion policy. It then normalizes the preferred GitHub placement before fingerprinting, optional verification, persistence, and publication. Independent verification is an optional second model stage after those checks.
+
+One verifier invocation receives exactly one validated candidate, the bounded work-unit evidence, and the applicable trusted base-revision repository instructions. It returns only whether the candidate is supported. It cannot add, rewrite, relocate, or change the severity of a finding. A rejected candidate is omitted. A verifier transport or model failure never counts as successful verification and follows the normal bounded worker retry/failure policy.
+
+| `codeReview.defaults.verifier` | Advisory mode | Blocking mode |
+| --- | --- | --- |
+| `disabled` | Publish deterministically validated proposals without a verifier call. | Invalid configuration. GAIA rejects blocking mode unless independent verification is enabled. |
+| `required-for-blocking` | Publish deterministically validated proposals without a verifier call. | Verify each high or critical candidate separately before it may create a blocking conclusion. Low and medium findings remain advisory. |
+| `always` | Verify every candidate separately before publication. | Verify every candidate separately; only accepted high or critical findings may create a blocking conclusion. |
+
+Verification is intentionally one call per candidate rather than one vote over the complete review. This keeps each decision source-grounded and prevents one unsupported finding from invalidating unrelated candidates. For example, 20 deterministically valid proposed findings under `always` require approximately 20 additional model calls. Those calls do not repeat source ingestion or work-unit review, but they do send each candidate with its bounded evidence and therefore add model tokens and latency.
+
+The verifier is still a model. It can reject a legitimate finding, so `always` trades some recall, cost, and speed for higher comment precision. `required-for-blocking` is the production default: advisory rollout remains affordable, while conclusions capable of failing a Check receive an independent decision. Use `always` when measured false-positive cost justifies that tradeoff.
+
+## Failure and recovery
+
+- Hashed jti and repository/run/attempt uniqueness prevent replay.
+- Expired leases recover after worker loss.
+- An isolated heartbeat transport failure retains the last confirmed lease; losing heartbeat confirmation stops the processor and leaves the review recoverable after expiry rather than publishing a terminal result.
+- Transient provider work-unit failures retry independently without discarding completed units. Provider-declared
+  incomplete output is never parsed as evidence. Invalid structured output from a completed response uses its smaller
+  correction/restart budget, and exhausted units fail closed with a sanitized failure category.
+- Structured-output and completion-required flags are preserved for non-streaming, streaming, and lifecycle-event
+  provider calls. An incomplete streaming response is rejected before partial output or tool calls are exposed.
+- Revision, repository-policy, or bundled-prompt changes prevent stale publication.
+- App suspension, repository removal, and permission loss block intake/publication.
+- Database publication claims plus Check/review markers prevent duplicate remote side effects across concurrent deliveries and uncertain responses.
+- A lost local acknowledgement after GitHub creates the grouped review leaves the publication intent recoverable. The worker defers the review, then reclaims or observes the intent and finds the existing review through its hidden marker rather than publishing a duplicate.
+- Retryable GitHub publication failures retain the persisted report and publication intent, then retry under the review attempt ceiling; deterministic `4xx` payload failures fail closed.
+- Provider failure never produces a successful Check.
+- File, byte, token, attempt, and output limits must be positive safe integers. Bytes read while classifying an excluded
+  file still count toward the aggregate source budget.
+- Git tree identity excludes symlinks and submodules even when GitHub's Contents API dereferences a symlink target into a file-shaped response.
+- Logs contain audit-safe IDs, counts, timings, usage, coverage, and rejection categories, never source, prompts, finding text, keys, JWTs, or provider payloads.
+
+See [GitHub App setup](./code-review-github-app-setup.mdx), [security model](./code-review-security.mdx), and [worker operations](./code-review-operations.mdx).

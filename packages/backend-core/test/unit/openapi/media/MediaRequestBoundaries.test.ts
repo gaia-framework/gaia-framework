@@ -1,0 +1,108 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import express from 'express';
+import type { Request } from 'express';
+import request from 'supertest';
+import sinon from 'sinon';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import addFormats, { type FormatsPlugin } from 'ajv-formats';
+import { createDocument } from 'zod-openapi';
+import { VoiceSessionRouter } from '../../../../src/core/infrastructure/api/v1/routers/media/live/VoiceSessionRouter.js';
+import { VoiceSessionAppService } from '../../../../src/core/application/services/voice/session/VoiceSessionAppService.js';
+import { voiceSessionHttpContract } from '../../../../src/core/infrastructure/api/v1/routers/media/live/openapi/VoiceSessionRouter.openapi.js';
+import { startRealtimeBootstrapFixture } from '../../../integration/realtime/support/RealtimeBootstrapFixture.js';
+import { realtimeHttpContract } from '../../../../src/core/infrastructure/api/v1/routers/media/live/openapi/RealtimeRouter.openapi.js';
+import type { HttpApiContract } from '../../../../src/shared/http/openapi/HttpApiContract.js';
+
+import { videosHttpContract } from '../../../../src/core/infrastructure/api/v1/routers/media/videos/VideosRouter.openapi.js';
+import { VideoGenerationRequestSchema } from '../../../../src/core/infrastructure/api/v1/requests/videos/VideoGenerationRequestSchema.js';
+import { OMNI_VIDEO_MODEL, validateVideoOptions } from '../../../../src/core/domain/models/videos/VideoGenerationRequest.js';
+
+function unused<T>(): T {
+  return new Proxy({}, { get: (_target, name) => { throw new Error(`Unexpected port access: ${String(name)}`); } }) as T;
+}
+function requestValidator(contract: HttpApiContract, path: string, mime = 'application/json') {
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  (addFormats as unknown as FormatsPlugin)(ajv);
+  ajv.addSchema(createDocument({ openapi: '3.1.1', info: { title: 'Media boundaries', version: 'test' }, paths: contract.paths }), 'https://gaia.example/media-boundaries');
+  const escaped = path.replaceAll('~', '~0').replaceAll('/', '~1');
+  const validate = ajv.getSchema(`https://gaia.example/media-boundaries#/paths/${escaped}/post/requestBody/content/${mime.replaceAll('/', '~1')}/schema`);
+  assert(validate);
+  return validate;
+}
+
+describe('Media request contracts preserve HTTP boundary checks', () => {
+  const sandbox = sinon.createSandbox();
+  afterEach(() => sandbox.restore());
+
+  for (const fixture of [
+    { path: '/sessions/{sessionId}/tasks/{taskId}/clarifications', url: '/sessions/session-1/tasks/task-1/clarifications', base: { holdId: 'hold-1', commandId: 'command-1' } },
+    { path: '/sessions/{sessionId}/requests/{requestId}/clarifications', url: '/sessions/session-1/requests/request-1/clarifications', base: { commandId: 'command-1', expectedRevision: 1, questionId: 'question-1' } },
+  ]) {
+    it(`rejects blank answers and preserves padded answers for ${fixture.path}`, async () => {
+      const service = sandbox.createStubInstance(VoiceSessionAppService);
+      service.answerTaskClarification.resolves();
+      service.requestCommand.resolves({ status: 'accepted', request: { id: 'request-1', revision: 2, state: 'collecting', summary: 'A request' } });
+      const router = new VoiceSessionRouter(unused(), service, unused());
+      const api = express().use(express.json(), (req, _res, next) => { (req as Request & { userId: string }).userId = 'owner'; next(); }, router.router);
+      const validate = requestValidator(voiceSessionHttpContract, fixture.path);
+      for (const text of ['', ' ', '\t\n', '\u00a0', '  answer  ', 'line one\nline two']) {
+        const body = { ...fixture.base, text };
+        const accepted = text.trim().length > 0;
+        const response = await request(api).post(fixture.url).send(body);
+        assert.equal(response.status, accepted ? 202 : 422, JSON.stringify(text));
+        assert.equal(validate(body), accepted, `${fixture.path}: ${JSON.stringify(text)}`);
+      }
+    });
+  }
+
+  it('rejects whitespace-only SDP in both raw and JSON offers before contacting a provider', async () => {
+    const fixture = await startRealtimeBootstrapFixture();
+    try {
+      for (const mime of ['application/sdp', 'application/json']) {
+        const validate = requestValidator(realtimeHttpContract, '/', mime);
+        for (const offer of [' ', '\t\n', '\u00a0']) {
+          const body = mime === 'application/json' ? { offer } : offer;
+          const response = await request(fixture.app).post('/api/v1/realtime')
+            .auth(fixture.token, { type: 'bearer' }).set('Content-Type', mime).send(body).expect(400);
+          assert.equal(response.body.error, 'WebRTC offer must be a non-empty SDP string.');
+          assert.equal(validate(body), false, `${mime}: ${JSON.stringify(offer)}`);
+        }
+      }
+      sinon.assert.notCalled(fixture.provider.handleWebRtcOffer);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('describes normalized video text and the real reference ordering and uniqueness policy', () => {
+    const validate = requestValidator(videosHttpContract, '/');
+    for (const sample of [
+      { prompt: 'A forest' }, { prompt: ' \t\n' }, { prompt: ` ${'x'.repeat(32_000)} ` },
+      { prompt: 'A forest', references: [{ mediaId: 'source', role: 'lastFrame' }] },
+      { prompt: 'A forest', references: [{ mediaId: 'source', role: 'firstFrame' }, { mediaId: 'other', role: 'lastFrame' }] },
+      { prompt: 'A forest', references: [{ mediaId: 'source', role: 'firstFrame' }, { mediaId: 'other', role: 'firstFrame' }] },
+      { prompt: 'A forest', references: [{ mediaId: 'source', role: 'reference' }, { mediaId: 'source', role: 'reference' }] },
+      { prompt: 'A forest', references: [{ mediaId: ` ${'x'.repeat(200)} `, role: 'reference' }] },
+    ]) {
+      const body = { model: OMNI_VIDEO_MODEL, ...sample };
+      const parsed = VideoGenerationRequestSchema.safeParse(body);
+      let accepted = parsed.success;
+      if (parsed.success) {
+        try { validateVideoOptions(OMNI_VIDEO_MODEL, parsed.data); } catch { accepted = false; }
+      }
+      assert.equal(validate(body), accepted, JSON.stringify(body));
+    }
+  });
+
+  it('provides a video example whose options work independently of the default model', () => {
+    const body = videosHttpContract.paths['/']?.post?.requestBody;
+    assert(body && 'content' in body);
+    const sample = body.content['application/json']?.example;
+    const parsed = VideoGenerationRequestSchema.parse(sample);
+    assert(requestValidator(videosHttpContract, '/')(sample));
+    for (const defaultModel of ['openai/sora', OMNI_VIDEO_MODEL]) {
+      assert.doesNotThrow(() => validateVideoOptions(parsed.model ?? defaultModel, parsed));
+    }
+  });
+});

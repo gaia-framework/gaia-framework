@@ -1,0 +1,72 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { VideosClient } from '../src/clients/VideosClient';
+import { ModelsClient } from '../src/clients/ModelsClient';
+import type { Transport } from '../src/transport';
+
+test('video model discovery preserves cancellation, custom headers and credentials', async () => {
+  const signal = new AbortController().signal;
+  const headers = { 'x-fixture-request': 'model-discovery' };
+  const result = { models: [] };
+  const client = new ModelsClient({
+    request: async (path, init, token) => {
+      assert.equal(path, '/models?type=video');
+      assert.equal(init.method, 'GET');
+      assert.equal(init.signal, signal);
+      assert.deepEqual(init.headers, headers);
+      assert.equal(token, 'fixture-token');
+      return Response.json(result);
+    },
+  } satisfies Transport);
+
+  assert.deepEqual(await client.getModels('video', { signal, headers, token: 'fixture-token' }), result);
+});
+
+test('video controls and canonical references are serialized with cancellation', async () => {
+  const signal = new AbortController().signal;
+  const params = {
+    prompt: 'A marble rolls.',
+    model: 'google/gemini-omni-1.1-flash',
+    aspectRatio: '9:16' as const,
+    resolution: '360p' as const,
+    references: [{ mediaId: 'owned-image', role: 'firstFrame' as const }],
+  };
+  const transport = {
+    request: async (path: string, options: RequestInit, token?: string) => {
+      assert.equal(path, '/videos');
+      assert.equal(options.signal, signal);
+      assert.equal(token, 'token');
+      assert.deepEqual(JSON.parse(options.body as string), params);
+
+      return Response.json({ videos: ['/delivery'], media: [{ id: 'video' }] });
+    },
+  } as unknown as Transport;
+
+  assert.deepEqual(
+    await new VideosClient(transport).generateVideo(params, { signal, token: 'token' }),
+    { videos: ['/delivery'], media: [{ id: 'video' }] },
+  );
+});
+
+test('provider default omits model; uncertain outcomes are not retried', async () => {
+  let calls = 0;
+  const transport = {
+    request: async (_path: string, options: RequestInit) => {
+      calls++;
+
+      assert.deepEqual(JSON.parse(options.body as string), { prompt: 'A marble.' });
+
+      return Response.json(
+        { error: 'Timed out', code: 'video_timeout', uncertain: true },
+        { status: 504 },
+      );
+    },
+  } as unknown as Transport;
+
+  await assert.rejects(new VideosClient(transport).generateVideo({ prompt: 'A marble.' }), {
+    code: 'video_timeout',
+    status: 504,
+    uncertain: true,
+  });
+  assert.equal(calls, 1);
+});

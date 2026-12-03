@@ -1,0 +1,22 @@
+POST /api/v1/audio/voices/clone the `files` request property's maxItems was set to `3`
+POST /api/v1/audio/voices/clone the `description` request property's maxLength was set to `1000`
+POST /api/v1/audio/voices/clone the `labels` request property's maxLength was set to `4096`
+POST /api/v1/audio/voices/clone the `name` request property's maxLength was set to `100`
+POST /api/v1/audio/voices/clone the `provider` request property's maxLength was set to `100`
+POST /api/v1/audio/voices/clone the `name` request property's minLength was set to `1`
+POST /api/v1/audio/voices/clone the `provider` request property's minLength was set to `1`
+POST /api/v1/voices/clone the `files` request property's maxItems was set to `3`
+POST /api/v1/voices/clone the `description` request property's maxLength was set to `1000`
+POST /api/v1/voices/clone the `labels` request property's maxLength was set to `4096`
+POST /api/v1/voices/clone the `name` request property's maxLength was set to `100`
+POST /api/v1/voices/clone the `provider` request property's maxLength was set to `100`
+POST /api/v1/voices/clone the `name` request property's minLength was set to `1`
+POST /api/v1/voices/clone the `provider` request property's minLength was set to `1`
+POST /api/v1/auth/passkeys/account-access/actions added the new `account_email_change` enum value to the `action` response property for the response status `200`
+POST /api/v1/auth/passkeys/account-access/actions added the new `totp_disable` enum value to the `action` response property for the response status `200`
+POST /api/v1/auth/passkeys/account-access/actions added the new `totp_recovery_codes_regeneration` enum value to the `action` response property for the response status `200`
+POST /api/v1/auth/passkeys/account-access/complete added the new `account_email_change` enum value to the `action` response property for the response status `200`
+POST /api/v1/auth/passkeys/account-access/complete added the new `totp_disable` enum value to the `action` response property for the response status `200`
+POST /api/v1/auth/passkeys/account-access/complete added the new `totp_recovery_codes_regeneration` enum value to the `action` response property for the response status `200`
+GET /api/v1/oauth/operation-authorizations/{id} added the new `account_email_change` enum value to the `action` response property for the response status `200`
+POST /api/v1/oauth/operation-authorizations/token added the new `account_email_change` enum value to the `action` response property for the response status `200`

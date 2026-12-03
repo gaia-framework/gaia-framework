@@ -1,0 +1,47 @@
+import { expect } from "chai";
+import sinon from "sinon";
+import type { Media } from "../../../domain/models/media/Media.js";
+import type { MediaRepository } from "../../../domain/ports/repositories/media/MediaRepository.js";
+import type { ContentMediaService } from "../../../domain/ports/services/media/ContentMediaService.js";
+import type { LoggerService } from "../../../domain/ports/services/LoggerService.js";
+import type { ImageService } from "../../../domain/services/media/ImageService.js";
+import type { MediaDeliveryService } from "./MediaDeliveryService.js";
+import { ImageAppServiceImpl } from "./ImageAppServiceImpl.js";
+
+describe("ImageAppServiceImpl", () => {
+  it("registers generated images and returns compatible URLs plus typed media", async () => {
+    const sandbox = sinon.createSandbox();
+    const imageService = {
+      generateImages: sandbox.stub().resolves(["https://provider.example/image.png"]),
+      getDefaultModel: sandbox.stub().returns("image-model"),
+    } as unknown as sinon.SinonStubbedInstance<ImageService>;
+    const logger = { info: sandbox.stub() } as unknown as sinon.SinonStubbedInstance<LoggerService>;
+    const contentMedia = {
+      storeContentMedia: sandbox.stub().resolves([{ type: "image", mediaId: "media-1" }]),
+    } as unknown as sinon.SinonStubbedInstance<ContentMediaService>;
+    const registered: Media = {
+      id: "media-1", userId: "user-1", type: "image", mimeType: "image/png", fileName: "image.png",
+      bucket: "private", key: "image.png", contentHash: "hash", fileSize: 1,
+      origin: "generated", status: "ready", referenceState: "independent",
+      uploadLeaseToken: null, uploadLeaseExpiresAt: null, uploadAttempts: 1, lastUploadError: null,
+      createdAt: new Date(), updatedAt: new Date(),
+      listedAt: new Date(), prompt: "A cat", generationModel: "image-model",
+    };
+    const repository = {
+      updateGenerationDetails: sandbox.stub().resolves(registered),
+    } as unknown as sinon.SinonStubbedInstance<MediaRepository>;
+    const delivery = {
+      createDeliveryUrl: sandbox.stub().resolves({ url: "https://delivery.example/media-1", expiresAt: new Date() }),
+    } as sinon.SinonStubbedInstance<MediaDeliveryService>;
+    const service = new ImageAppServiceImpl(imageService, logger, contentMedia, repository, delivery);
+
+    const result = await service.generateImages("user-1", "A cat");
+
+    expect(result.urls).to.deep.equal(["https://delivery.example/media-1"]);
+    expect(result.media[0]).to.include({ id: "media-1", type: "image" });
+    sinon.assert.calledOnceWithMatch(contentMedia.storeContentMedia, sinon.match.array, {
+      userId: "user-1", origin: "generated", listed: true,
+    });
+    sandbox.restore();
+  });
+});

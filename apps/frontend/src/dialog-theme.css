@@ -1,0 +1,103 @@
+/* Shared action colors for dialogs and opted-in workspace controls. */
+:root {
+  --gaia-dialog-surface: #fff;
+  --gaia-dialog-field: #f7f7f8;
+  --gaia-dialog-text: #171717;
+  --gaia-dialog-muted: #565c64;
+  --gaia-dialog-border: #c4c7cc;
+  --gaia-dialog-primary: #0b6fae;
+  --gaia-dialog-primary-text: #fff;
+  --gaia-dialog-hover: #e9eaed;
+}
+
+:root[data-gaia-theme="dark"] {
+  --gaia-dialog-surface: #282828;
+  --gaia-dialog-field: #202020;
+  --gaia-dialog-text: #f4f4f4;
+  --gaia-dialog-muted: #babdc1;
+  --gaia-dialog-border: #505050;
+  --gaia-dialog-primary: #71c7ff;
+  --gaia-dialog-primary-text: #10212c;
+  --gaia-dialog-hover: #353535;
+}
+
+html[data-gaia-theme] .modal .modal-content,
+html[data-gaia-theme] .MuiDialog-root .MuiDialog-paper {
+  background-color: var(--gaia-dialog-surface);
+  color: var(--gaia-dialog-text);
+  border-color: var(--gaia-dialog-border);
+  border-radius: 0.9rem;
+}
+
+html[data-gaia-theme] .modal .modal-title,
+html[data-gaia-theme] .MuiDialog-root .MuiDialogTitle-root {
+  font-size: 1.25rem;
+  line-height: 1.35;
+  font-weight: 700;
+}
+
+html[data-gaia-theme] [role="dialog"] :is(.form-control, .form-select, .MuiOutlinedInput-root) {
+  background-color: var(--gaia-dialog-field);
+  color: var(--gaia-dialog-text);
+  border-radius: 0.65rem;
+}
+
+html[data-gaia-theme] [role="dialog"] :is(.form-control, .form-select):not(:focus, .is-invalid, .is-valid) {
+  border-color: var(--gaia-dialog-border);
+}
+
+html[data-gaia-theme] :is(.workspace-page-actions, .gaia-themed-actions, [role="dialog"]) :is(.btn-primary, .btn-secondary, .btn-outline-secondary) {
+  --bs-btn-border-radius: 0.6rem;
+  font-weight: 600;
+}
+
+html[data-gaia-theme] :is(.workspace-page-actions, .gaia-themed-actions, [role="dialog"]) .btn-primary {
+  --bs-btn-disabled-opacity: 0.55;
+  --bs-btn-bg: var(--gaia-dialog-primary);
+  --bs-btn-border-color: var(--gaia-dialog-primary);
+  --bs-btn-color: var(--gaia-dialog-primary-text);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--gaia-dialog-primary) 90%, var(--gaia-dialog-primary-text));
+  --bs-btn-hover-border-color: var(--bs-btn-hover-bg);
+  --bs-btn-hover-color: var(--gaia-dialog-primary-text);
+  --bs-btn-active-bg: var(--bs-btn-hover-bg);
+  --bs-btn-active-border-color: var(--bs-btn-hover-bg);
+  --bs-btn-active-color: var(--gaia-dialog-primary-text);
+  --bs-btn-disabled-bg: var(--gaia-dialog-primary);
+  --bs-btn-disabled-border-color: var(--gaia-dialog-primary);
+  --bs-btn-disabled-color: var(--gaia-dialog-primary-text);
+}
+
+html[data-gaia-theme] :is(.workspace-page-actions, .gaia-themed-actions, [role="dialog"]) :is(.btn-secondary, .btn-outline-secondary) {
+  --bs-btn-bg: transparent;
+  --bs-btn-color: var(--gaia-dialog-text);
+  --bs-btn-border-color: var(--gaia-dialog-border);
+  --bs-btn-hover-bg: var(--gaia-dialog-hover);
+  --bs-btn-hover-border-color: var(--gaia-dialog-muted);
+  --bs-btn-hover-color: var(--gaia-dialog-text);
+  --bs-btn-active-bg: var(--gaia-dialog-hover);
+  --bs-btn-active-color: var(--gaia-dialog-text);
+  --bs-btn-disabled-color: var(--gaia-dialog-muted);
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: var(--gaia-dialog-border);
+}
+
+html[data-gaia-theme] [role="dialog"] .MuiButton-containedPrimary:not(.Mui-disabled) {
+  color: var(--gaia-dialog-primary-text);
+  background-color: var(--gaia-dialog-primary);
+}
+
+html[data-gaia-theme] [role="dialog"] .MuiButton-containedPrimary.Mui-disabled {
+  color: var(--gaia-dialog-primary-text);
+  background-color: var(--gaia-dialog-primary);
+  opacity: 0.55;
+}
+
+html[data-gaia-theme] [role="dialog"] :is(.dialog-cancel, .MuiDialogActions-root .MuiButton-textInherit, .MuiDialogActions-root .MuiButton-textPrimary) {
+  color: var(--gaia-dialog-text);
+  border: 1px solid var(--gaia-dialog-border);
+  background: transparent;
+}
+
+html[data-gaia-theme] [role="dialog"] :is(.dialog-cancel, .MuiDialogActions-root .MuiButton-textInherit, .MuiDialogActions-root .MuiButton-textPrimary):hover {
+  background-color: var(--gaia-dialog-hover);
+}

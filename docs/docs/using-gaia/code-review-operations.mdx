@@ -1,0 +1,165 @@
+---
+title: Code Review Operations
+---
+
+# Code Review worker operations
+
+Code review starts disabled. Use advisory mode to evaluate findings, costs and failure handling before making a Check required.
+
+~~~yaml
+codeReview:
+  enabled: true
+  worker:
+    hostMode: inline
+~~~
+
+- inline: API hosts the worker.
+- dedicated-worker: run yarn workspace @gaia-framework/backend worker:code-review.
+- disabled: intake remains durable but no local process consumes it.
+
+Combined workers respect the same hostMode.
+
+## Configuration reference
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `codeReview.enabled` | `false` | Enables intake, admin operations, and configured worker hosting. |
+| `codeReview.appProfile` | `codeReview` | Dedicated GitHub App profile. It never falls back to the interactive App. |
+| `codeReview.oidc.issuer` | GitHub Actions issuer | Required HTTPS JWT issuer. GAIA derives `/.well-known/jwks` from this exact configured issuer. |
+| `codeReview.oidc.audience` | `gaia-code-review` | Audience requested by the reusable workflow. |
+| `codeReview.oidc.approvedWorkflows` | none | Exact reusable workflow ref/SHA pairs. Every ref must end in the same immutable SHA; wildcard and cross-pair matching are rejected. |
+| `codeReview.oidc.approvedWorkflowRef` | none | Deprecated single-workflow compatibility ref. |
+| `codeReview.oidc.approvedWorkflowSha` | none | Deprecated single-workflow compatibility SHA. |
+| `codeReview.oidc.clockToleranceSeconds` | `30` | Bounded clock skew for signed token times. |
+| `codeReview.worker.hostMode` | `inline` | `inline`, `dedicated-worker`, or `disabled`. |
+| `codeReview.worker.pollIntervalMs` | `2000` | Queue poll interval. |
+| `codeReview.worker.leaseDurationMs` | `120000` | Review, work-unit, and publication recovery lease. Minimum `1000`; heartbeats run at one third of the lease or every second, whichever is sooner. |
+| `codeReview.worker.maxAttempts` | `5` | Maximum durable attempts for one work unit or a review-stage failure before progress. |
+| `codeReview.worker.batchSize` | `5` | Reviews leased in one worker cycle. |
+| `codeReview.defaults.mode` | `advisory` | `advisory` or independently verified `blocking`. |
+| `codeReview.defaults.model` | `openai/gpt-6-astra` | Service-user-attributed review model. |
+| `codeReview.defaults.evidenceMode` | `refetch` | Immutable Git-object refetch. Snapshot mode is reserved and rejected until an encrypted adapter ships. |
+| `codeReview.defaults.verifier` | `required-for-blocking` | Independent per-finding verifier policy: `disabled`, `required-for-blocking`, or `always`. |
+| `codeReview.limits.maximumAgentAttempts` | `2` | Maximum structured-output attempts after schema-invalid model output. This is not an exploratory tool-step budget. |
+| `codeReview.limits.maximumAgentOutputTokens` | `16384` | Hard total output budget for each review, report, or verifier invocation. For reasoning models, this includes internal reasoning tokens and visible structured output. Work-unit review uses medium reasoning so the bounded JSON result retains output headroom; focused verification remains high reasoning. Strict finding, report, and serialized-result limits still bound accepted output. |
+| `codeReview.limits.maximumFilesPerWorkUnit` | `20` | File-count ceiling applied in addition to the evidence-token budget. |
+| `codeReview.limits.maximumRepositoryInstructionBytes` | `65536` | Maximum size of one trusted base-revision `AGENTS.md`. |
+| `codeReview.limits.maximumRepositoryInstructionTotalBytes` | `262144` | Aggregate trusted repository-guidance ceiling. |
+| `codeReview.limits.maximumRepositoryInstructionDepth` | `32` | Maximum directory depth considered when resolving hierarchical `AGENTS.md` guidance. |
+| `codeReview.limits.maximumRepositoryInstructionCandidates` | `512` | Maximum unique base-revision instruction paths probed before the review fails closed. |
+| `codeReview.limits.maximumReportInputTokens` | `24000` | Input ceiling for each hierarchical overview-reduction call. |
+| `codeReview.limits.maximumReviewBodyCharacters` | `60000` | Complete GitHub review-body ceiling, including the recovery marker. |
+| `codeReview.limits.maximumSuggestionLines` | `20` | Maximum contiguous introduced-line range for one suggestion. |
+| `codeReview.limits.maximumSuggestionBytes` | `8192` | Maximum UTF-8 replacement size for one suggestion. |
+| `codeReview.publication.dryRun` | `false` | Runs ingestion, reasoning, and validation without GitHub review publication. |
+
+Report synthesis also has a framework-owned ceiling of 64 model calls across all hierarchy rounds. If model output cannot compress the persisted work-unit summaries within that bound, the review fails rather than exceed the synthesis-call limit.
+
+The `limits` block controls changed files, per-file bytes, total fetched bytes, changed lines, evidence tokens per unit, structured-output attempts, model output tokens, persisted findings, and inline comments. Exceeding a required source limit fails the review; GAIA does not sample and claim complete coverage. Every key in the tracked YAML has a matching `CODE_REVIEW_*` environment variable and an inline description.
+
+The configured changed-file limit cannot expand GitHub's 3,000-file pull-request enumeration ceiling. GAIA compares the complete paginated file list with GitHub's declared `changed_files` count and fails closed on a mismatch.
+
+`finding_location` failures mean the model supplied an unknown path, malformed or out-of-range coordinates, or unavailable canonical source. A grounded finding whose preferred line is merely not commentable is normalized to file-level publication and does not consume another model attempt.
+
+### Verifier policy and capacity
+
+Verification runs after deterministic finding validation. It is a separate, bounded model call for each candidate selected by policy:
+
+- `disabled`: no independent finding calls;
+- `required-for-blocking`: in blocking mode, verify high and critical candidates; in advisory mode, make no verifier calls;
+- `always`: verify every candidate before publication in either mode.
+
+A review with 20 validated findings can therefore make approximately 20 additional calls under `always`. Size model quotas, worker concurrency, lease duration, timeout, and expected completion time accordingly. A verifier provider failure is never treated as acceptance. GAIA retries through the existing durable work-unit policy and fails if the configured attempt budget is exhausted.
+
+See [Independent finding verification](./code-review.mdx#independent-finding-verification) for the complete behavior matrix and the precision-versus-recall tradeoff.
+
+The `testing.failAfterCheckCreation` and `testing.failAfterReviewCreation` switches simulate lost acknowledgements. Startup rejects them outside a test environment.
+
+## Troubleshooting
+
+- Successful dispatch without a review: inspect the action's accepted or declined response, then follow [Restore a disabled dispatch](#restore-a-disabled-dispatch). A green dispatch alone does not mean GAIA reviewed the pull request.
+- Startup profile error: configure appId, webhookSecret, and exactly one private-key source.
+- Public health is `502` while local health is `200`: add an exact reverse-proxy `/health` route to the backend instead of letting the frontend catch it, validate the proxy configuration, reload it, and recheck local, proxy, and public URLs.
+- Missing App webhook after a successful browser save: verify the hook through the App API and inspect the saved form's nested deletion flag. Follow [GitHub App setup](./code-review-github-app-setup) to repair the current registration. Workflow dispatch remains available while Check-action delivery is unavailable; do not replace the App or rotate its credentials without an explicit operator decision.
+- OIDC 401: verify issuer, audience, the exact reusable-workflow pair, and the signed `pull_request_target` or `workflow_dispatch` event.
+- Missing repository: confirm the dedicated App is active and selected for the repository.
+- Missing lifecycle updates: verify the App webhook is Active; installation lifecycle deliveries are automatic for GitHub Apps. Then use **Sync installations** to reconcile current state.
+- Queued review: verify worker hostMode and process role.
+- Dedicated worker exits after one cycle: the dedicated host intentionally keeps its polling timer referenced. Only inline hosting unrefs that timer because the API server owns process lifetime.
+- Deferred review: `provider_retry_scheduled` means a transient provider/transport failure is waiting for its bounded
+  retry delay. This includes a Responses provider explicitly returning `incomplete`, such as after exhausting
+  `max_output_tokens`; GAIA rejects that partial payload before JSON parsing. `agent_output_<json|schema|semantic>_retry_scheduled`
+  means a completed response exhausted the in-call correction attempt in that validation category and the unit is
+  receiving its one fresh restart. Semantic errors may include a content-free subcategory such as
+  `agent_output_semantic_finding_location_retry_scheduled`; GAIA uses that subcategory to give the next bounded
+  model attempt a targeted correction without logging source, paths, finding text, or provider payloads. Completed
+  units remain durable and are skipped when processing resumes.
+- Heartbeat interruption: one transport failure is tolerated while the last confirmed lease remains valid. If confirmation expires, the current processor stops without completing the Check; another worker may recover the review after lease expiry.
+- Slow shutdown: the host aborts its active review cycle and waits at most one lease duration. A model or GitHub adapter that ignores cancellation cannot keep process shutdown open indefinitely.
+- Exhausted work unit: `provider_unavailable` means bounded provider/transport retries were exhausted, while
+  `processing_failed` means a non-retryable processing failure.
+  `agent_output_<json|schema|semantic>_invalid` means both bounded completed structured-output runs remained invalid in
+  that category. A semantic code may additionally identify `canonical_source`, `file_summary_content`,
+  `file_summary_coverage`, `finding_evidence`, `finding_location`, `finding_shape`, `instruction_audit`, or
+  `work_unit_summary`. These codes describe the server-side validator class only; they never contain repository
+  content. Inspect the content-free category, reduce an unusually dense work unit if necessary, and explicitly rerun
+  after correcting the cause.
+- Failed review still has an active Check: the transient `failing` state durably retries completion of the known Check
+  as `action_required` before the review becomes terminal. Restore GitHub connectivity and let the worker recover it;
+  a review is not reported as durably failed while retries remain. If Check settlement exhausts its bounded attempts,
+  GAIA records a terminal `failed` review with `failure_check_unsettled` so the broken remote Check does not consume
+  worker capacity forever. Repair the underlying GitHub or repository-settings issue and explicitly rerun it.
+- Superseded review: base, head, merge base, or policy changed; the new review owns publication. A superseded active
+  review with a Check first enters `cancelling` so GAIA can settle that Check before finalizing `superseded`.
+- `policy_changed` failure: repository policy, bundled code-review prompt hash, or execution service user changed
+  after intake. Rerun the pull request to create a review under the current effective authority; do not recover the
+  old work item.
+- Source-limit failure: raise limits only after cost/security review. GAIA will not claim sampled evidence is complete.
+- Oversized file failure: GAIA uses patch-only model evidence only after addition/deletion counts prove the patch complete. Missing, truncated, or oversized patches require reducing the change or deliberately revising policy; full canonical source remains the validation authority.
+- Publication retry: retryable network, rate-limit, conflict, and GitHub `5xx` failures defer the durable review under its attempt ceiling. Retain existing Checks and hidden markers so GAIA can recover idempotently; persisted overview and file summaries are reused rather than regenerated. Other `4xx` responses indicate a deterministic payload or authority problem and fail closed.
+- Lost review acknowledgement: `publication_acknowledgement_lost` means GitHub may already contain the grouped review while the local completion update lost ownership. Leave the publication intent intact; a later lease recovers the remote review by hidden marker.
+- Repository instruction failure: repair a blank, binary, malformed, or oversized base-revision `AGENTS.md`, or review whether the repository path depth/candidate limits are intentionally too low. GAIA checks all candidate paths before GitHub reads and fails rather than silently omitting applicable guidance.
+- Private-fork source failure: GAIA first asks the base repository for the pull-request object/blob. If that is unavailable, the dedicated App must be installed on the head repository; GAIA resolves that installation independently and never reuses the base installation ID for an unrelated fork.
+- Prompt resource startup failure: verify all three `resources/prompts/code-review-*.md` files exist in the installed backend-core package or image and pass `yarn workspace @gaia-framework/backend-core verify:prompt-package`.
+- GitHub Actions never starts: inspect the run annotation for organization billing/spending or Actions-policy failures; OIDC is not issued until a runner starts.
+- Manual re-review: dispatch the trusted base-branch caller with one positive pull-request number. GAIA grants rerun semantics only when the signed OIDC event is `workflow_dispatch`.
+- Check re-review: the completed Check exposes **Re-review**. Signed `requested_action` and `rerequested` deliveries are accepted only for the dedicated App's own persisted source Check, enabled repository, active installation, and current open non-draft PR. The source SHA is validated before GAIA reloads and reviews the current PR revision.
+- Duplicate re-review: retries and repeated clicks on one source Check recover the same target generation. Request another generation from the newest completed target Check.
+- Updated head without a review: the example caller reviews newly ready pull requests. Use **Re-review** or `workflow_dispatch`; repositories that require automatic per-head review may retain `synchronize` in their own caller.
+- Cancelling review still shows an active Check: the durable cancellation claim already invalidated stale worker leases. Restore GitHub connectivity and let the worker retry Check cleanup; the review finalizes as cancelled after cleanup or after the bounded attempt ceiling records a sanitized cleanup failure.
+- Installation state moved backward: lifecycle transitions are ordered by GitHub's event/reconciliation timestamp. Older suspend, unsuspend, and delete deliveries cannot overwrite newer state. Equal timestamps use conservative `active < suspended < deleted` precedence so delivery order cannot revive a terminal installation. **Sync installations** also marks any missing non-deleted installation deleted, including a previously suspended installation.
+- Repository cannot be disabled after App or service-user removal: disabling an existing binding intentionally uses its persisted identity and does not require the stale external dependency to remain available. Enabling or rerunning still requires an active service user, active App installation, and current repository access.
+
+### Restore a disabled dispatch
+
+If the dispatch job is **Skipped**, check that both GitHub repository variables are set, `GAIA_CODE_REVIEW_ENABLED=true` and `GAIA_CODE_REVIEW_URL`. If the workflow is missing from Actions, follow the [caller installation steps](./code-review-github-app-setup#caller-workflow).
+
+`GAIA did not queue a review: disabled` has three possible configuration causes:
+
+- `codeReview.enabled` is false in the backend receiving the request.
+- Its database has no binding for the repository ID signed by GitHub.
+- The saved repository binding is disabled.
+
+Verify that the caller's `GAIA_CODE_REVIEW_URL` includes the public API path, for example `https://api.example.com/v1`. In **GAIA Admin → Code Review**, select **Sync installations**, choose the active dedicated App installation and repository, select an active service user, and save the enabled binding in advisory mode. If a newly created service user is missing from the picker, reload the admin page before selecting it.
+
+The service user attributes model usage; it does not grant GitHub access. A dedicated identity keeps review usage separate from interactive users and bot applications. GitHub authority comes from the selected App installation, whose repository access and permissions are validated when the binding is saved and reviews execute. See [GitHub App setup](./code-review-github-app-setup#repository-binding).
+
+Repository bindings and reconciled installation records live in the configured backend database. Changing databases requires configuring them there; an existing GitHub App installation, enabled worker, or workflow variable does not recreate the binding automatically.
+
+### Validate dispatch and completed review
+
+Use a small, open, non-draft pull request in the configured repository. For the installed caller, request a review from the trusted base branch:
+
+~~~shell
+gh workflow run gaia-code-review.yml --repo OWNER/REPOSITORY --ref develop -f pull_request_number=PR_NUMBER
+~~~
+
+Replace the repository, branch and PR number with your own values. Check the new Actions run for `GAIA accepted code review` and a review ID. A disabled, closed, draft, or excluded response does not demonstrate a completed review.
+
+Then verify the separate **GAIA Code Review** Check on the pull request's current head revision. Wait for its final result and confirm that GAIA published the grouped review with file coverage. A green dispatch, an HTTP health response, or an idle worker alone does not validate ingestion, model execution, or publication. In dry-run mode, publication is intentionally skipped; disable dry-run only when ready to validate real GitHub publication.
+
+To validate the Check's **Re-review** action, first confirm that the dedicated App's active webhook subscribes to **Check run** and reaches this same backend. Use **Re-review** on the latest completed GAIA Check, then verify that one new review generation completes for the current PR revision. This exercises the signed webhook path separately from `workflow_dispatch`; a working manual dispatch does not prove the webhook is configured correctly.
+
+## Enable a repository
+
+Start with a test repository binding in advisory dry-run mode. Verify the configured GitHub App, OIDC pin and worker can complete a review within your model budget. When ready to post findings, turn off dry-run and verify the Check and grouped review on the same PR revision. Enable blocking only after reviewing false positives, cancellation and worker recovery on changes representative of your repositories.

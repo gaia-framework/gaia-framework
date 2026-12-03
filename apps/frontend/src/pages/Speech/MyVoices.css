@@ -1,0 +1,60 @@
+.my-voices {
+  color: var(--tr-text);
+}
+.my-voices-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.my-voices h2 {
+  font-size: 1.25rem;
+  margin-bottom: 8px;
+}
+.my-voices-heading p,
+.my-voices-hint {
+  color: var(--tr-muted);
+  max-width: 640px;
+}
+.my-voices-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.my-voices-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+.my-voice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--tr-border);
+  border-radius: 12px;
+  background: var(--tr-panel);
+  overflow-wrap: anywhere;
+}
+.my-voice-card h3 {
+  font-size: 1.05rem;
+  margin: 0 0 6px;
+}
+.my-voice-card span {
+  color: var(--tr-muted);
+  font-size: 0.8rem;
+}
+.my-voice-card p {
+  margin: 0;
+}
+.my-voice-card .my-voices-actions {
+  margin-top: auto;
+}
+.my-voices-empty {
+  border: 1px dashed var(--tr-border);
+  border-radius: 12px;
+  padding: 32px 20px;
+  color: var(--tr-muted);
+}

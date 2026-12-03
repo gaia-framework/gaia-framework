@@ -1,0 +1,255 @@
+# values.yaml (generic, backward-compatible standalone defaults)
+
+replicaCount: 1
+revisionHistoryLimit: 3
+nodeEnv: production
+
+distributed:
+  enabled: false
+
+envSecretName: gaia-backend-env
+# Optional component-specific Secrets are layered after envSecretName. Use
+# these to keep API signing/session authority out of worker and migration pods.
+componentEnvSecretNames:
+  api: ""
+  worker: ""
+  maintenance: ""
+  migration: ""
+extraEnv: []
+automountServiceAccountToken: false
+
+# Project a rotating API credential only into processes that operate native workspaces.
+# The execution namespace and its RoleBindings are provisioned separately.
+workspacePoolController:
+  enabled: false
+
+runtimeConfig:
+  enabled: false
+  existingConfigMap: ""
+  key: config.production.local.yaml
+  mountPath: /app/apps/backend/config.production.local.yaml
+
+image:
+  repository: gaiaframework-backend
+  # Leave empty to use Chart.appVersion. Distributed deployments must override
+  # this with a full Git commit tag or set an immutable digest.
+  tag: ""
+  # When set, digest takes precedence over tag and produces repository@digest.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: false
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+# Client wiring for the separately deployed private MCP Service.
+mcpGateway:
+  enabled: false
+  url: https://mcp-gateway:8443
+  existingClientSecret: ""
+
+podSecurityContext: {}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+
+service:
+  type: ClusterIP
+  containerPort: 3001
+  ports:
+    - name: http
+      port: 3001
+      targetPort: http
+      protocol: TCP
+
+startupProbe:
+  httpGet:
+    path: /health/live
+    port: http
+  failureThreshold: 30
+  periodSeconds: 5
+readinessProbe:
+  httpGet:
+    path: /health/ready
+    port: http
+  periodSeconds: 5
+  failureThreshold: 3
+livenessProbe:
+  httpGet:
+    path: /health/live
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+
+terminationGracePeriodSeconds: 60
+priorityClassName: ""
+drain:
+  enabled: true
+  # The backend image gives its non-root application user this temporary directory.
+  filePath: /app/apps/backend/tmp/.gaia-draining
+  preStopDelaySeconds: 5
+
+resources:
+  requests:
+    memory: "512Mi"
+    cpu: "100m"
+    ephemeral-storage: "256Mi"
+  limits:
+    memory: "1Gi"
+    cpu: "500m"
+    ephemeral-storage: "1Gi"
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+
+pdb:
+  enabled: true
+  minAvailable: 1
+
+workers:
+  # Run maintenance in its own pod when only that process may use cloud
+  # lifecycle credentials. Supply an existing, dedicated service account.
+  maintenance:
+    enabled: false
+    serviceAccountName: ""
+    podLabels: {}
+    volumes: []
+    volumeMounts: []
+    resources:
+      requests:
+        memory: "512Mi"
+        cpu: "100m"
+      limits:
+        memory: "2Gi"
+        cpu: "1000m"
+
+  # Optional named Deployments sharing the combined worker image and entrypoint.
+  groups: {}
+  combined:
+    workingDir: /app/apps/backend
+    command: ["node", "build/workers/index.js"]
+    args: []
+    enabled: false
+    replicaCount: 1
+    healthPort: 3002
+    resources:
+      requests:
+        memory: "512Mi"
+        cpu: "100m"
+      limits:
+        memory: "2Gi"
+        cpu: "1000m"
+
+migrations:
+  job:
+    workingDir: ""
+    command: ["gaia-backend"]
+    args: ["migrate"]
+    enabled: false
+    backoffLimit: 3
+    activeDeadlineSeconds: 900
+    ttlSecondsAfterFinished: 600
+    annotations:
+      helm.sh/hook: pre-install,pre-upgrade
+      helm.sh/hook-weight: "-5"
+      helm.sh/hook-delete-policy: before-hook-creation
+
+objectStoragePreparation:
+  job:
+    workingDir: ""
+    command: ["gaia-backend"]
+    args: ["prepare-local-object-storage"]
+    enabled: false
+    backoffLimit: 3
+    activeDeadlineSeconds: 300
+    ttlSecondsAfterFinished: 600
+    resources:
+      requests:
+        cpu: 10m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 768Mi
+    annotations:
+      helm.sh/hook: pre-install,pre-upgrade
+      helm.sh/hook-weight: "-10"
+      helm.sh/hook-delete-policy: before-hook-creation
+
+affinity: {}
+topologySpreadConstraints: []
+topologySpreadWhenUnsatisfiable: ScheduleAnyway
+
+httpRoute:
+  enabled: false
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  tls: []
+
+csi:
+  enabled: false
+  secretProviderClass: ""
+  mountPath: /mnt/secrets-store
+  volumeName: secrets-store-inline
+  useNodePublishSecretRef: false
+  nodePublishSecretRefName: ""
+  clientID: ""
+  clientSecret: ""
+  tenantId: ""
+
+volumes: []
+volumeMounts: []
+nodeSelector: {}
+tolerations: []
+hostAliases: []
+dnsPolicy: ClusterFirst
+dnsConfig: {}
+podReadinessGates: []
+shareProcessNamespace: false
+enableServiceLinks: true
+terminationMessagePath: /dev/termination-log
+terminationMessagePolicy: File
+initContainers: []
+extraContainers: []
+
+postgresql:
+  enabled: false
+  image:
+    digest: sha256:889db6427034525f50071945ddf808fbb77f8a52c2c8d3a7a75d39a167373566
+
+# Voice stays opt-in. The standard Debian backend image supports inline and supervised hosting.
+voice:
+  enabled: false
+  mode: supervised
+  # External workers managed independently of this release.
+  endpoints: []
+  authSecretName: ""
+  authSecretKey: VOICE_MEDIA_WORKER_SHARED_SECRET
+
+# Optional dependency. Enabling it selects external media and generates per-pod endpoints.
+voiceMedia:
+  enabled: false
+  replicas: 1
+  image:
+    repository: gaiaframework/voice-media
+    digest: ""
+  existingConfigMap: ""
+  existingSecret: ""
+  auth:
+    existingSecret: ""
+    key: VOICE_MEDIA_WORKER_SHARED_SECRET
+  tlsSecret: ""
+  clusterDomain: cluster.local

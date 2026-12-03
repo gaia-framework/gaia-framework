@@ -1,0 +1,7 @@
+node_modules/
+build/
+.docusaurus/
+.git/
+.yarn/install-state.gz
+.yarn/unplugged/
+.env*

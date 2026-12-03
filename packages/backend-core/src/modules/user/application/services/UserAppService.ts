@@ -1,0 +1,55 @@
+import { UserRegistrationDto, MsEntraUserRegistrationDto } from "../../../../core/application/dtos/users/responses/UserDto.js";
+import { ServicePurpose, User, UserType } from "../../domain/models/User.js";
+import { UserAuthenticator } from '../../domain/models/UserAuthenticator.js';
+import { UserIdentity } from "../../domain/models/UserIdentity.js";
+import { DuplicateAccountSummary } from '../../domain/ports/repositories/UserRepository.js';
+import { AccountAccessRecoveryStatusResult, ChangePasswordInput, RequestAccountAccessRecoveryInput, RequestAccountDeletionInput, RequestAccountDeletionResult, ResolveDuplicateAccountInput } from '../../domain/services/UserService.js';
+import type { UserInstructionsResponseDto } from '../dtos/responses/UserInstructionsResponseDto.js';
+
+export interface UserAppService {
+  registerUser(dto: UserRegistrationDto, ip: string, userAgent: string): Promise<User>;
+  registerMsEntraUser(dto: MsEntraUserRegistrationDto): Promise<User>;
+  registerAppleUser(providerUserId: string, email?: string | null, name?: string): Promise<string>;
+  registerGoogleUser(providerUserId: string, email: string, name: string | undefined, recoveryEmailAuthoritative: boolean, ip?: string, userAgent?: string): Promise<string>;
+  addEmailSignInMethod(userId: string, email: string, password: string, ip: string, userAgent: string): Promise<UserIdentity>;
+  updateProfileName(userId: string, name: string): Promise<User>;
+  confirmEmail(token: string): Promise<void>;
+  resolveExternalUser(provider: any, providerId: any, providerUsername: string): Promise<User>;
+  findLinkedExternalUser(provider: string, providerUserId: string): Promise<User | null>;
+  findByUserId(userId: string): Promise<User | null>;
+  getUserProviderSummaries(): Promise<Pick<UserIdentity, 'userId' | 'provider'>[]>;
+  getUserIdentities(userId: string): Promise<UserIdentity[]>;
+  getUserAuthenticators(userId: string): Promise<UserAuthenticator[]>;
+  updateAuthenticatorNickname(userId: string, authenticatorId: string, nickname?: string): Promise<void>;
+  unlinkIdentity(userId: string, identityId: string): Promise<void>;
+  revokeUserAuthenticator(userId: string, authenticatorId: string, ip?: string, userAgent?: string): Promise<void>;
+  findByRole(role: string): Promise<User[] | null>;
+  updateUserRole(userId: string, role: string): Promise<void>;
+  getUsers(): Promise<User[]>;
+  getActiveBotServiceUserIds(): Promise<string[]>;
+  createUser(options: {
+    email?: string;
+    name: string;
+    provider: string;
+    role: string;
+    createdBy: string;
+    type: UserType;
+    servicePurpose?: ServicePurpose;
+  }): Promise<User>;
+  deleteUser(userId: string): Promise<void>;
+  requestAccountDeletion(userId: string, input: RequestAccountDeletionInput, ip: string, userAgent: string): Promise<RequestAccountDeletionResult>;
+  requestAccountAccessRecovery(input: RequestAccountAccessRecoveryInput, ip: string, userAgent: string): Promise<void>;
+  getAccountAccessRecoveryStatus(token: string, ip: string, userAgent: string): Promise<AccountAccessRecoveryStatusResult>;
+  completeAccountAccessRecovery(token: string, newPassword: string, ip: string, userAgent: string): Promise<void>;
+  cancelAccountAccessRecovery(token: string, ip: string, userAgent: string): Promise<void>;
+  listPendingAccountAccessRecoveryApprovals(actorUserId: string): Promise<AccountAccessRecoveryStatusResult[]>;
+  approveAccountAccessRecoveryRequest(requestId: string, actorUserId: string, ip: string, userAgent: string): Promise<void>;
+  rejectAccountAccessRecoveryRequest(requestId: string, actorUserId: string, reason: string | undefined, ip: string, userAgent: string): Promise<void>;
+  recoverAccount(token: string, ip: string, userAgent: string): Promise<void>;
+  resendAccountRecoveryEmail(email: string, ip: string, userAgent: string): Promise<void>;
+  getDuplicateAccountSummary(userId: string): Promise<DuplicateAccountSummary>;
+  resolveDuplicateAccount(userId: string, input: ResolveDuplicateAccountInput, ip: string, userAgent: string): Promise<{ summary: DuplicateAccountSummary }>;
+  changePassword(userId: string, input: ChangePasswordInput, ip: string, userAgent: string): Promise<void>;
+  getCustomInstructions(userId: string): Promise<UserInstructionsResponseDto>;
+  replaceCustomInstructions(userId: string, instructions: string | null): Promise<UserInstructionsResponseDto>;
+}

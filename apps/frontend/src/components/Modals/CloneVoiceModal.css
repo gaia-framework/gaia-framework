@@ -1,0 +1,56 @@
+.clone-voice-modal {
+  --voice-surface: #fff;
+  --voice-text: #171717;
+  --voice-muted: #62666d;
+  --voice-border: #d4d4d8;
+  --voice-link: #1d4ed8;
+  color-scheme: light;
+}
+.clone-voice-modal--dark {
+  --voice-surface: #282828;
+  --voice-text: #f4f4f4;
+  --voice-muted: #b7b7b7;
+  --voice-border: #525252;
+  --voice-link: #93c5fd;
+  color-scheme: dark;
+}
+.clone-voice-modal .modal-content,
+.clone-voice-modal .form-control {
+  background: var(--voice-surface);
+  color: var(--voice-text);
+  border-color: var(--voice-border);
+}
+.clone-voice-modal .modal-header,
+.clone-voice-modal .modal-footer {
+  border-color: var(--voice-border);
+}
+.clone-voice-modal__selection,
+.clone-voice-modal .form-control::placeholder {
+  color: var(--voice-muted);
+  overflow-wrap: anywhere;
+}
+.clone-voice-modal a {
+  color: var(--voice-link);
+}
+.clone-voice-modal--dark .btn-close {
+  filter: invert(1);
+}
+
+.clone-voice-modal .form-check-input {
+  background-color: var(--voice-surface);
+  border-color: var(--voice-border);
+}
+
+.clone-voice-modal .form-check-input:checked {
+  background-color: var(--bs-primary);
+  border-color: var(--bs-primary);
+}
+
+.clone-voice-modal .form-control::file-selector-button {
+  background: var(--voice-surface);
+  color: var(--voice-text);
+}
+
+.clone-voice-modal audio {
+  max-width: 100%;
+}

@@ -1,0 +1,132 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import createKnex, { type Knex } from 'knex';
+import sinon from 'sinon';
+import { SubagentProgressService } from '../../../../src/core/application/services/subagents/SubagentProgressService.js';
+import type { SubagentProgressRepository } from '../../../../src/core/domain/ports/repositories/subagents/SubagentProgressRepository.js';
+import type { RunRepository } from '../../../../src/core/domain/ports/repositories/runs/RunRepository.js';
+import type { RunEventRepository } from '../../../../src/core/domain/ports/repositories/runs/RunEventRepository.js';
+import type { RunEvent } from '../../../../src/core/domain/models/runs/RunEvent.js';
+import type { RunEventSequenceGenerator } from '../../../../src/core/domain/services/runs/RunEventSequenceGenerator.js';
+import type { RunEventBus } from '../../../../src/core/domain/services/runs/RunEventBus.js';
+import type { RunRecoveryProjectionService } from '../../../../src/core/domain/services/runs/RunRecoveryProjectionService.js';
+import type { ConfigService } from '@gaia-framework/config';
+import { KnexRunApprovalDao } from '../../../../src/core/infrastructure/persistence/dao/knex/KnexRunApprovalDao.js';
+import type { MediaReferenceRecorder } from '../../../../src/core/infrastructure/persistence/repositories/media/KnexMediaReferenceRecorder.js';
+import { up as createRunApprovalTables } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/runs/20260427120000_create_run_approvals_tables.js';
+import { startSubagentDistributedResources } from '../support/backend/SubagentDistributedResources.ts';
+
+describe('Subagent progress publication through PostgreSQL JSONB', function () {
+  this.timeout(120_000);
+  let resources: Awaited<ReturnType<typeof startSubagentDistributedResources>>;
+  let database: Knex;
+
+  before(async function () {
+    if (process.env.GAIA_TEST_SUBAGENT_DISTRIBUTED !== 'true') this.skip();
+    resources = await startSubagentDistributedResources();
+    const env = resources.environment;
+    database = createKnex({ client: 'pg', connection: { host: env.POSTGRES_DATABASE_URL,
+      port: Number(env.POSTGRES_PORT), user: env.POSTGRES_USER, password: env.POSTGRES_PASSWORD,
+      database: env.POSTGRES_DATABASE_NAME }, pool: { min: 0, max: 1 } });
+    await database.raw('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
+    await database.schema.createTable('runs', table => { table.uuid('id').primary(); });
+    await createRunApprovalTables(database);
+    await database.schema.createTable('run_events', table => {
+      table.uuid('id').primary(); table.uuid('runId'); table.integer('sequence');
+      table.string('type'); table.jsonb('payload'); table.timestamp('createdAt');
+    });
+  });
+
+  after(async () => {
+    await database?.destroy();
+    await resources?.close();
+  });
+
+  it('recovers the report outbox and retries the same update while rejecting different content', async () => {
+    const run = { id: randomUUID(), userId: 'owner', status: 'running' };
+    const report = { id: randomUUID(), subagentId: randomUUID(), childRunId: randomUUID(),
+      parentRunId: run.id, sequence: 1, message: 'A meaningful milestone', createdAt: new Date() };
+    let published = false;
+    const repository = { append: async () => report,
+      markPublished: async () => { published = true; },
+      listUnpublished: async () => published ? [] : [{ userId: 'owner', report }] };
+    const events = { list: async (runId: string) => database('run_events').where({ runId }).orderBy('sequence'),
+      append: async (event: RunEvent) => { await database('run_events').insert(event); } };
+    const bus = { publish: sinon.stub().resolves() };
+    bus.publish.onFirstCall().rejects(new Error('Live transport temporarily unavailable'));
+    let sequence = 0;
+    const service = new SubagentProgressService(repository as unknown as SubagentProgressRepository,
+      { getById: async () => run } as unknown as RunRepository, events as unknown as RunEventRepository,
+      { initialize: async () => {}, next: async () => ++sequence } as unknown as RunEventSequenceGenerator,
+      bus as unknown as RunEventBus, { applyEvent: async () => {} } as unknown as RunRecoveryProjectionService,
+      { getOptional: () => undefined } as unknown as ConfigService);
+
+    await assert.rejects(service.report('owner', report.childRunId, 'report-call', report.message));
+    assert.equal(published, false);
+    const persisted = await database('run_events').where({ id: report.id }).first();
+    assert.notEqual(JSON.stringify(persisted.payload), JSON.stringify({ subagentId: report.subagentId, report }),
+      'The regression must exercise reordered PostgreSQL JSONB keys');
+    await service.reconcile();
+    assert.equal(published, true);
+    assert.equal((await events.list(run.id)).length, 1);
+
+    await service.updateParent('owner', run.id, 'update-call', 'Useful interim update');
+    await service.updateParent('owner', run.id, 'update-call', 'Useful interim update');
+    await assert.rejects(service.updateParent('owner', run.id, 'update-call', 'Different content'),
+      { code: 'idempotency_conflict' });
+    assert.equal((await events.list(run.id)).length, 2);
+  });
+
+  it('retries equivalent checkpoint outcomes after a real JSONB roundtrip and rejects changed values or array order', async () => {
+    const mediaReferences = {
+      addReferences: sinon.stub().resolves(), replaceReferences: sinon.stub().resolves(),
+      deleteReferences: sinon.stub().resolves(), deleteReferencesForOwners: sinon.stub().resolves(),
+    } satisfies MediaReferenceRecorder;
+    const dao = new KnexRunApprovalDao(database, mediaReferences);
+    const runId = randomUUID();
+    const checkpointId = randomUUID();
+    const approvalId = randomUUID();
+    const now = new Date();
+    await database('runs').insert({ id: runId });
+    await dao.createApprovalWithCheckpoint({ checkpoint: {
+      id: checkpointId, runId, approvalRequestId: approvalId, provider: 'openai_responses', status: 'executing',
+      baseSnapshotRunId: runId, baseMessageCount: 1, continuationDelta: [], createdAt: now, updatedAt: now,
+      toolCalls: [{ providerCallId: 'call-1', toolName: 'subagent_spawn', toolArguments: {}, toolArgumentsHash: 'hash',
+        approvalRequired: false, approvalStatus: 'not_required', executionStatus: 'executing' }],
+    }, request: {
+      id: approvalId, runId, userId: 'owner', checkpointId, approvalBatchHash: 'batch', gatedToolCalls: [],
+      status: 'approved', summary: 'Test checkpoint', metadata: null, createdAt: now,
+      decidedAt: now, decidedByUserId: 'owner',
+    } });
+    const output = { subagentId: 'worker', details: { state: 'open', assignments: [
+      { runId: 'first', status: 'queued' }, { runId: 'second', status: 'queued' },
+    ] } };
+    const error = { message: 'Try again', details: { retryable: true, reasons: ['safe', 'transient'] } };
+    const result = { providerCallId: 'call-1', executionStatus: 'failed' as const, output, error };
+    await dao.recordCheckpointToolCallResults(checkpointId, [result]);
+    const stored = await dao.getCheckpointById(checkpointId);
+    assert(stored);
+    assert.notEqual(JSON.stringify(stored.toolCalls[0].output), JSON.stringify(output),
+      'The regression must exercise output keys reordered by PostgreSQL JSONB');
+    assert.notEqual(JSON.stringify(stored.toolCalls[0].error), JSON.stringify(error),
+      'The regression must exercise error keys reordered by PostgreSQL JSONB');
+
+    const repeated = await dao.recordCheckpointToolCallResults(checkpointId, [{ ...result,
+      output: { details: { assignments: output.details.assignments.map(item => ({ status: item.status, runId: item.runId })), state: 'open' }, subagentId: 'worker' },
+      error: { details: { reasons: ['safe', 'transient'], retryable: true }, message: 'Try again' },
+    }]);
+    assert.deepEqual(repeated.toolCalls, stored.toolCalls);
+
+    for (const changed of [
+      { ...result, output: { ...output, subagentId: 'changed' } },
+      { ...result, error: { ...error, message: 'Different content' } },
+      { ...result, output: { ...output, details: { ...output.details, assignments: [...output.details.assignments].reverse() } } },
+      { ...result, error: { ...error, details: { ...error.details, reasons: [...error.details.reasons].reverse() } } },
+    ]) {
+      const before = await dao.getCheckpointById(checkpointId);
+      await assert.rejects(dao.recordCheckpointToolCallResults(checkpointId, [changed]), /already has terminal output/);
+      assert.deepEqual(await dao.getCheckpointById(checkpointId), before);
+    }
+  });
+});

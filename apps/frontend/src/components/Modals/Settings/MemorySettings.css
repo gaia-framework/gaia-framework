@@ -1,0 +1,214 @@
+.memory-settings__summary,
+.memory-settings__recall {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--settings-surface-border, var(--settings-nested-border));
+  border-radius: 6px;
+}
+
+.memory-settings__recall {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.memory-settings__summary-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.2rem;
+}
+
+.memory-settings__summary-copy span,
+.memory-settings__summary-count {
+  color: var(--settings-help-text, var(--settings-nested-muted));
+  font-size: 0.84rem;
+}
+
+.memory-settings__summary-actions,
+.memory-settings__actions,
+.memory-manager__footer,
+.memory-manager__footer-actions {
+  display: flex;
+  align-items: center;
+}
+
+.memory-settings__summary-actions {
+  flex: 0 0 auto;
+  gap: 0.65rem;
+}
+
+.memory-settings__summary-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  text-align: right;
+}
+
+.memory-manager-backdrop {
+  z-index: 1060 !important;
+}
+
+.memory-manager-modal {
+  z-index: 1065 !important;
+}
+
+.memory-action-backdrop {
+  z-index: 1070 !important;
+}
+
+.memory-action-modal {
+  z-index: 1075 !important;
+}
+
+.memory-manager-modal .modal-dialog {
+  width: calc(100% - 2rem);
+  max-width: 720px;
+  margin: 1rem auto;
+}
+
+.memory-manager-modal .modal-content {
+  height: min(680px, calc(100dvh - 2rem));
+  max-height: calc(100dvh - 2rem);
+  border-radius: 8px;
+}
+
+.memory-manager__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.memory-manager__toolbar {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+.memory-manager__content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding-right: 0.25rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.memory-settings__list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.memory-settings__item {
+  position: relative;
+  min-width: 0;
+  padding: 0.9rem 10rem 0.9rem 1rem;
+  border: 1px solid var(--settings-surface-border, var(--settings-nested-border));
+  border-radius: 6px;
+}
+
+.memory-settings__item p {
+  margin: 0 0 0.65rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-settings__meta {
+  display: grid;
+  gap: 0.2rem;
+  color: var(--settings-help-text, var(--settings-nested-muted));
+  font-size: 0.78rem;
+}
+
+.memory-settings__meta span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.memory-settings__actions {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  gap: 0.4rem;
+}
+
+.memory-settings__icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+}
+
+.memory-settings__state {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--settings-help-text, var(--settings-nested-muted));
+}
+
+.memory-manager__load-more {
+  margin-top: 1rem;
+}
+
+.memory-manager__footer {
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.memory-manager__footer-actions {
+  gap: 0.65rem;
+}
+
+@media (max-width: 575px) {
+  .memory-settings__summary {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .memory-settings__recall {
+    align-items: flex-start;
+  }
+
+  .memory-settings__summary-actions {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .memory-settings__item {
+    padding-right: 1rem;
+  }
+
+  .memory-settings__actions {
+    position: static;
+    margin-top: 0.8rem;
+  }
+
+  .memory-manager__footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .memory-manager__footer-actions {
+    justify-content: flex-end;
+  }
+}
+
+.memory-manager-modal.dark .btn-outline-secondary {
+  color: #ced4da;
+  border-color: #747b83;
+}
+
+.memory-manager-modal.dark .memory-settings__meta a {
+  color: #8ed2f5;
+}

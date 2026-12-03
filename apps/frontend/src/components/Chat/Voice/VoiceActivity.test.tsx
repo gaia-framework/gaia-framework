@@ -1,0 +1,240 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { LiveVoiceControls } from './LiveVoiceControls';
+import type { useLiveVoiceProtocol } from '../../../hooks/voice/useLiveVoiceProtocol';
+import type { SubagentDto } from '@gaia-framework/browser-sdk';
+
+const fixtures = vi.hoisted(() => ({
+  message: vi.fn(),
+  services: { subagentsService: { findActiveParentRun: vi.fn(async () => undefined), listSubagents: vi.fn(async () => [] as SubagentDto[]) } },
+  subagents: vi.fn(),
+  second: undefined as unknown,
+  review: {
+    state: { run: { id: 'calculator', conversationId: 'conversation', status: 'running', statusDetail: 'awaiting_approval' },
+      snapshot: { partialMessage: { contentItems: [
+        { type: 'tool_invocation', toolInvocationId: 'pending', status: 'requires_approval', toolId: 'calculator', functionName: 'calculator' },
+        { type: 'tool_invocation', toolInvocationId: 'completed', status: 'completed', toolId: 'weather', functionName: 'weather' },
+      ] }, pendingApproval: { approvalRequestId: 'approval', status: 'pending', summary: 'Multiply numbers',
+        gatedToolCalls: [{ providerCallId: 'call', toolName: 'calculator', summary: 'Multiply numbers',
+          requestedPayloadPreview: { left: 37, right: 8, operation: 'multiply' } }] } },
+      result: undefined },
+    decision: null, error: undefined, cancelling: false, decide: vi.fn(), cancel: vi.fn(), refresh: vi.fn(),
+  },
+}));
+vi.mock('../../../hooks/voice/useVoiceTaskReview', () => ({ useVoiceTaskReview: (id: string) => id === 'second' ? fixtures.second : fixtures.review }));
+vi.mock('../../../hooks/useServices', () => ({ useServices: () => fixtures.services }));
+vi.mock('../../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
+vi.mock('../Messages/Message', () => ({ default: (props: { activity?: React.ReactNode }) => {
+  fixtures.message(props);
+  return <><p>Task response</p>{props.activity}<button>Copy task response</button></>;
+} }));
+vi.mock('../Subagents/SubagentsPanel', async importOriginal => {
+  const actual = await importOriginal<typeof import('../Subagents/SubagentsPanel')>();
+  return { ...actual, SubagentsPanel: (props: { parentRunId: string; active: boolean; embedded: boolean }) => {
+    fixtures.subagents(props);
+    return <><div aria-label="Subagent review">Child review for {props.parentRunId}</div><actual.SubagentsPanel {...props} /></>;
+  } };
+});
+vi.mock('./VoiceRecordingsButton', () => ({ VoiceRecordingsButton: () => null }));
+vi.mock('./LiveVoiceInput', () => ({ LiveVoiceInput: () => null }));
+afterEach(() => { cleanup(); vi.clearAllMocks(); fixtures.second = undefined; });
+const live = { conversationId: 'conversation', taskIds: ['calculator'], pendingRequests: [
+  { id: 'request', runId: 'calculator', state: 'admitted', displayName: 'Calculator' }],
+  recordingStatus: 'off' } as unknown as ReturnType<typeof useLiveVoiceProtocol>;
+
+it('opens one task directly in an Activity dialog with exact arguments and a separate decision footer', () => {
+  render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
+  fireEvent.click(screen.getByRole('button', { name: 'Activity (1) · Needs attention' }));
+  const dialog = screen.getByRole('dialog', { name: 'Activity' });
+  expect(within(dialog).getByRole('heading', { name: 'Calculator' })).toBeVisible();
+  expect(within(dialog).getByText('37')).toBeVisible();
+  expect(within(dialog).getByLabelText('Subagent review')).toHaveTextContent('Child review for calculator');
+  expect(fixtures.subagents).toHaveBeenLastCalledWith({ parentRunId: 'calculator', active: true, embedded: true });
+  const activity = within(dialog).getByLabelText('Subagent review');
+  expect(within(dialog).getByText('Task response').compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(activity.compareDocumentPosition(within(dialog).getByRole('button', { name: 'Copy task response' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const approve = within(dialog).getByRole('button', { name: 'Approve' });
+  expect(approve.closest('.modal-footer')).not.toBeNull();
+  expect(within(dialog).getByRole('button', { name: 'Cancel task' }).closest('.modal-footer')).not.toBeNull();
+  expect(fixtures.message.mock.lastCall?.[0].message.content.map((item: { toolInvocationId: string }) => item.toolInvocationId)).toEqual(['completed']);
+  fireEvent.click(approve);
+  expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('approval', 'approve');
+});
+it('dismissing Activity does not cancel or recreate accepted work', async () => {
+  render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
+  const entry = screen.getByRole('button', { name: 'Activity (1) · Needs attention' });
+  entry.focus(); fireEvent.click(entry);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(fixtures.review.cancel).not.toHaveBeenCalled();
+  expect(fixtures.review.decide).not.toHaveBeenCalled();
+  expect(entry).toHaveFocus();
+  fireEvent.click(entry);
+  expect(screen.getByRole('dialog')).toBeVisible();
+});
+
+it('observes child approval attention while closed and reuses that activity when opening the call inspector', async () => {
+  const before = fixtures.review.state;
+  fixtures.review.state = { ...before, snapshot: { ...before.snapshot,
+    pendingApproval: { ...before.snapshot.pendingApproval, status: 'approved' } } };
+  const child = {
+    id: 'child', parentRunId: 'calculator', rootRunId: 'calculator', conversationId: 'child-conversation',
+    state: 'open', revision: 1, currentRunId: 'child-run', currentRunStatus: 'running',
+    currentRunStatusDetail: 'waiting_for_approval', task: 'Child calculation', createdAt: '2026-10-21T19:00:00Z',
+  } as SubagentDto;
+  fixtures.services.subagentsService.listSubagents.mockResolvedValue([child]);
+  try {
+    render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Activity (1) · Needs attention' }));
+    const dialog = screen.getByRole('dialog', { name: 'Activity' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Subagents.*1 active · 1 need approval/ }));
+    expect(await within(dialog).findByRole('button', { name: 'Child calculation: Needs approval' })).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(fixtures.services.subagentsService.listSubagents).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fixtures.services.subagentsService.listSubagents.mockResolvedValue([{ ...child, currentRunStatusDetail: undefined }]);
+    fireEvent.focus(window);
+    expect(await screen.findByRole('button', { name: 'Activity (1)' })).toBeVisible();
+    expect(fixtures.services.subagentsService.listSubagents).toHaveBeenCalledTimes(2);
+    expect(fixtures.review.cancel).not.toHaveBeenCalled();
+    expect(fixtures.review.decide).not.toHaveBeenCalled();
+  } finally {
+    fixtures.review.state = before;
+    fixtures.services.subagentsService.listSubagents.mockResolvedValue([]);
+  }
+});
+
+it('hides the parent decision footer during grouped child inspection and restores its exact owner on return', async () => {
+  fixtures.services.subagentsService.listSubagents.mockResolvedValue([{
+    id: 'child', parentRunId: 'calculator', rootRunId: 'calculator', conversationId: 'child-conversation',
+    state: 'open', revision: 1, currentRunId: 'child-run', currentRunStatus: 'running', task: 'Child calculation',
+    createdAt: '2026-10-21T19:00:00Z',
+  } as SubagentDto]);
+  try {
+    render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity (1) · Needs attention' }));
+    const dialog = screen.getByRole('dialog', { name: 'Activity' });
+    expect(within(dialog).getByRole('button', { name: 'Approve' })).toBeVisible();
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Subagents.*1 active/ }));
+    expect(await within(dialog).findByRole('button', { name: 'Child calculation: Working' })).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Reject' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Cancel task' })).toBeNull();
+    expect(fixtures.review.decide).not.toHaveBeenCalled();
+    expect(fixtures.review.cancel).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '← Back to call activity' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Approve' }));
+    expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('approval', 'approve');
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  } finally { fixtures.services.subagentsService.listSubagents.mockResolvedValue([]); }
+});
+
+
+it('names identical tasks separately and applies each footer decision only to its selected request', () => {
+  const second = { ...fixtures.review, state: { ...fixtures.review.state, run: { ...fixtures.review.state.run, id: 'second' },
+    snapshot: { ...fixtures.review.state.snapshot, pendingApproval: { ...fixtures.review.state.snapshot.pendingApproval, approvalRequestId: 'second-approval' } } },
+    decide: vi.fn() };
+  fixtures.second = second;
+  render(<LiveVoiceControls live={{ ...live, taskIds: ['calculator', 'second'], pendingRequests: [] }} ready recordingAllowed={false} compact />);
+  fireEvent.click(screen.getByRole('button', { name: 'Activity (2) · Needs attention' }));
+  const dialog = screen.getByRole('dialog', { name: 'Activity' });
+  expect(within(dialog).queryByRole('button', { name: 'Approve' })).toBeNull();
+  fireEvent.click(within(dialog).getByRole('button', { name: '1. Multiply numbers Needs approval' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+  expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('approval', 'approve');
+  expect(second.decide).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: '2. Multiply numbers Needs approval' }));
+  expect(fixtures.subagents).toHaveBeenLastCalledWith({ parentRunId: 'second', active: true, embedded: true });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
+  expect(second.decide).toHaveBeenCalledExactlyOnceWith('second-approval', 'reject');
+  expect(fixtures.review.decide).toHaveBeenCalledTimes(1);
+});
+
+
+it('opens each task at the top and returns focus to the previous task in the list', () => {
+  fixtures.second = fixtures.review;
+  render(<LiveVoiceControls live={{ ...live, taskIds: ['calculator', 'second'] }} ready recordingAllowed={false} compact />);
+  fireEvent.click(screen.getByRole('button', { name: /Activity/ }));
+
+  const list = screen.getByRole('navigation', { name: 'Tasks' });
+  const [first, second] = within(list).getAllByRole('button');
+  // jsdom has no layout. The task becomes visible again when Back returns to the list.
+  vi.spyOn(second, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  list.scrollTop = 100;
+  fireEvent.click(first);
+  const content = screen.getByRole('region', { name: 'Task content' });
+  expect(content.tabIndex).toBe(0);
+  content.scrollTop = 300;
+
+  fireEvent.click(second);
+  expect(screen.getByRole('region', { name: 'Task content' }).scrollTop).toBe(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Back to tasks' }));
+  expect(second).toHaveFocus();
+  expect(list.scrollTop).toBe(100);
+  expect(screen.queryByRole('region', { name: 'Task content' })).toBeNull();
+});
+
+it('cycles keyboard focus at both Activity boundaries instead of entering browser chrome', () => {
+  const rectangles = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  try {
+    render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity (1) · Needs attention' }));
+    const dialog = screen.getByRole('dialog', { name: 'Activity' });
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    const approve = within(dialog).getByRole('button', { name: 'Approve' });
+    approve.focus(); fireEvent.keyDown(approve, { key: 'Tab' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(approve).toHaveFocus();
+  } finally { rectangles.mockRestore(); }
+});
+
+
+it('keeps focus inside Activity when a voice decision removes the focused approval button', () => {
+  const before = fixtures.review.state;
+  const rectangles = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  try {
+    const view = render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity (1) · Needs attention' }));
+    const dialog = screen.getByRole('dialog', { name: 'Activity' });
+    within(dialog).getByRole('button', { name: 'Approve' }).focus();
+    fixtures.review.state = { ...before, run: { ...before.run, status: 'completed' },
+      snapshot: { ...before.snapshot, pendingApproval: { ...before.snapshot.pendingApproval, status: 'approved' } } };
+    view.rerender(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
+    expect(within(dialog).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(dialog).getByText('Activity')).toHaveFocus();
+    expect(fixtures.review.decide).not.toHaveBeenCalled();
+  } finally { fixtures.review.state = before; rectangles.mockRestore(); }
+});
+
+it('keeps completed work with a clarification hold counted, actionable and focused until the hold resolves', () => {
+  const rectangles = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  const held = { ...fixtures.review, state: { ...fixtures.review.state,
+    run: { id: 'second', status: 'completed' }, snapshot: { partialMessage: { contentItems: [] },
+      voiceContext: { sessionId: 'session', taskId: 'task', taskRevision: 1, holdId: 'hold', question: 'Which location?' } } },
+    answer: vi.fn(), cancel: vi.fn() };
+  fixtures.second = held;
+  const call = { ...live, taskIds: ['second'], pendingRequests: [] };
+  try {
+    const view = render(<LiveVoiceControls live={call} ready recordingAllowed={false} compact />);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity (1) · Needs attention' }));
+    const dialog = screen.getByRole('dialog', { name: 'Activity' });
+    expect(within(dialog).getByText('Needs clarification')).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel task' }));
+    expect(held.cancel).toHaveBeenCalledExactlyOnceWith();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Which location?' }), { target: { value: 'Michigan' } });
+    const send = within(dialog).getByRole('button', { name: 'Send answer' });
+    send.focus(); fireEvent.click(send);
+    expect(held.answer).toHaveBeenCalledExactlyOnceWith('Michigan');
+    fixtures.second = { ...held, state: { ...held.state, snapshot: { partialMessage: { contentItems: [] } } } };
+    view.rerender(<LiveVoiceControls live={call} ready recordingAllowed={false} compact />);
+    expect(screen.getByRole('button', { name: 'Activity' })).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: 'Cancel task' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Send answer' })).toBeNull();
+    expect(within(dialog).getByText('Activity', { exact: true })).toHaveFocus();
+  } finally { rectangles.mockRestore(); }
+});

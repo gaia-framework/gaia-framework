@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/gaia-framework/gaia-framework/security/advisories/new
+    about: Report vulnerabilities privately. Don't open a public issue.
+  - name: Documentation
+    url: https://docs.gaiaframework.com
+    about: Guides for setup, configuration, deployment and the SDKs.

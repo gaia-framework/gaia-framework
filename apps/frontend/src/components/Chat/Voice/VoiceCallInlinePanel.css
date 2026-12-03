@@ -1,0 +1,149 @@
+.voice-call-inline-panel {
+  width: min(770px, calc(100% - 2rem));
+  margin: 0.75rem auto 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border-radius: 16px;
+  border: 1px solid transparent;
+  box-sizing: border-box;
+}
+
+.App.light .voice-call-inline-panel {
+  background: #ffffff;
+  border-color: rgba(17, 24, 39, 0.1);
+  color: #111827;
+}
+
+.App.dark .voice-call-inline-panel {
+  background: #242424;
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
+}
+
+.voice-call-inline-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.voice-call-inline-title-row,
+.voice-call-inline-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.voice-call-inline-title {
+  font-weight: 700;
+}
+
+.voice-call-end { margin-inline-start: auto; }
+.voice-call-media-controls .form-check { margin-bottom: 0; }
+.voice-call-media-controls .voice-recordings-button { white-space: nowrap; }
+
+.voice-call-inline-status,
+.voice-call-inline-duration {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 0.55rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.voice-call-inline-status.disconnected {
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.voice-call-inline-status.configuring {
+  background: rgba(245, 158, 11, 0.2);
+}
+
+.voice-call-inline-status.ready {
+  background: rgba(34, 197, 94, 0.2);
+}
+
+.voice-call-inline-duration {
+  font-variant-numeric: tabular-nums;
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.voice-call-inline-controls .form-select {
+  width: auto;
+  min-width: 150px;
+  max-width: 240px;
+}
+
+.voice-call-inline-error {
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: #fca5a5;
+  overflow-wrap: anywhere;
+}
+
+.voice-call-inline-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+}
+
+.voice-call-inline-close:hover {
+  background: rgba(148, 163, 184, 0.16);
+}
+
+@media (max-width: 540px) {
+  .voice-call-inline-title-row,
+  .voice-call-inline-controls {
+    flex-wrap: wrap;
+  }
+
+  .voice-call-inline-controls .form-select,
+  .voice-call-inline-controls:not(.voice-call-media-controls) > .btn {
+    width: 100%;
+    max-width: none;
+  }
+  .voice-call-media-controls { gap: .6rem; }
+}
+
+.voice-call-inline-model {
+  color: #6b7280;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+}
+
+.App.dark .voice-call-inline-model {
+  color: #bfc4cc;
+}
+
+.App.dark .voice-call-inline-controls .form-select {
+  background-color: #303030;
+  border-color: #555;
+  color: #f3f4f6;
+  color-scheme: dark;
+}
+
+.voice-call-settings .form-label { margin-bottom: .5rem; font-weight: 600; }
+.voice-call-settings .form-select { min-height: 40px; }
+.voice-call-settings.light .modal-content { background: #fff; color: #202124; border-color: #ddd; }
+.voice-call-settings.dark .modal-content { background: #282828; color: #f3f4f6; border-color: #444; }
+.voice-call-settings-hint { margin: 1rem 0 0; font-size: .875rem; color: #666; }
+.voice-call-settings.dark .form-select {
+  background-color: #303030;
+  border-color: #555;
+  color: #f3f4f6;
+  color-scheme: dark;
+}
+.voice-call-settings.dark .voice-call-settings-hint { color: #bfc4cc; }

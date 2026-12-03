@@ -1,0 +1,105 @@
+name: Local Agent Artifact
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - main
+      - develop
+    # GitHub applies these paths to branch pushes. Tag builds stay eligible.
+    paths:
+      - 'apps/local-agent/**'
+      - 'packages/action-executor-core/**'
+      - 'packages/connected-device-protocol/**'
+      - 'packages/device-runtime-core/**'
+      - 'packages/local-agent/**'
+      - '.github/workflows/local-agent-artifact.yml'
+      - '.yarn/**'
+      - '.yarnrc.yml'
+      - 'package.json'
+      - 'tsconfig.json'
+      - 'yarn.lock'
+
+jobs:
+  build-local-agent-win-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+          cache: yarn
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build local agent workspaces
+        run: yarn build:local-agent
+
+      - name: Typecheck SEA operational script
+        run: yarn node node_modules/typescript/bin/tsc -p apps/local-agent/scripts/tsconfig.json
+
+      - name: Build local agent executable
+        run: yarn workspace @gaia-framework/local-agent-app sea:build
+
+      - name: Sign local agent executable
+        shell: pwsh
+        env:
+          WINDOWS_CODESIGN_CERT_BASE64: ${{ secrets.WINDOWS_CODESIGN_CERT_BASE64 }}
+          WINDOWS_CODESIGN_CERT_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_CERT_PASSWORD }}
+        run: |
+          $exe = "apps/local-agent/dist/sea/gaia-local-agent.exe"
+          $isRelease = "${{ startsWith(github.ref, 'refs/tags/') }}" -eq "true"
+          if (-not $env:WINDOWS_CODESIGN_CERT_BASE64 -or -not $env:WINDOWS_CODESIGN_CERT_PASSWORD) {
+            if ($isRelease) {
+              Write-Error "Official local-agent release artifacts must be code signed. Configure WINDOWS_CODESIGN_CERT_BASE64 and WINDOWS_CODESIGN_CERT_PASSWORD."
+              exit 1
+            }
+
+            Write-Warning "Code signing secrets are not configured; publishing unsigned local-agent artifact for development/CI handoff."
+            exit 0
+          }
+
+          $certPath = Join-Path $env:RUNNER_TEMP "gaia-codesign.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CODESIGN_CERT_BASE64))
+          & signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $certPath /p $env:WINDOWS_CODESIGN_CERT_PASSWORD $exe
+
+      - name: Package local agent artifact
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}"
+          if (-not $version -or $version -eq "main" -or $version -eq "develop") {
+            $version = "${{ github.sha }}"
+          }
+          $version = $version -replace '[\\/:*?"<>|]', '-'
+
+          New-Item -ItemType Directory -Force dist-upload | Out-Null
+          Compress-Archive `
+            -Path apps/local-agent/dist/sea/gaia-local-agent.exe `
+            -DestinationPath "dist-upload/gaia-local-agent-$version-win-x64.zip" `
+            -Force
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gaia-local-agent-win-x64
+          path: dist-upload/*.zip
+          if-no-files-found: error
+
+      - name: Publish release asset
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          files: dist-upload/*.zip

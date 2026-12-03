@@ -1,0 +1,208 @@
+import { expect } from 'chai';
+import sinon from 'sinon';
+import type Groq from 'groq-sdk';
+import type { ChatCompletionMessageParam } from 'groq-sdk/resources/chat/completions';
+import { GroqService } from './GroqService.js';
+import { GroqLLMProvider } from './GroqLLMProvider.js';
+import { GroqChatMessageMapper } from '../../../../mappers/chat/groq/GroqChatMessageMapper.js';
+import { ChatCompletionStreamService } from '../../../../services/chat/ChatCompletionStreamService.js';
+import { ToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
+import type { RunExecutionSession } from '../../../../../domain/services/runs/RunExecutionSession.js';
+
+const model = 'groq/llama-3.3-70b-versatile';
+
+describe('Groq durable context', () => {
+  afterEach(() => sinon.restore());
+
+  for (const streaming of [false, true]) {
+    it(`preserves the delegated 1000-token reservation through ${streaming ? 'streaming' : 'buffered'} context preparation`, async () => {
+      const service = createService();
+      const request = sinon.stub(service, streaming ? 'getChatCompletionStream' : 'getChatCompletion')
+        .resolves((streaming ? textStream() : textResponse('Finished')) as never);
+      const chat = { getChatCompletion: async (send: (...args: unknown[]) => unknown, ...args: unknown[]) => send(...args) };
+      const provider = createProvider(service, chat);
+      const options = {
+        model: 'groq/meta-llama/llama-4-scout-17b-16e-instruct',
+        userId: 'user',
+        settings: { maxTokens: 1000 },
+        messages: [],
+        toolExecutionContext: { userId: 'user', subagentBudget: true as const, executionSession: createSession() },
+      };
+
+      if (streaming) for await (const _event of provider.getResponseStream(options)) { /* consume */ }
+      else await provider.getResponse(options);
+
+      expect(request.firstCall.args[3]?.maxTokens).to.equal(1000);
+    });
+  }
+
+  it('prepares every buffered request and allows the final answer after 120 rounds', async () => {
+    const contextAdapter = { reservedOutputTokens: 500 };
+    const providerService = { createContextAdapter: () => contextAdapter, getChatCompletion: sinon.stub() };
+    const requests: unknown[] = [];
+    const getChatCompletion = sinon.stub().callsFake(async (_request, input, _model, _tools, settings) => {
+      requests.push(structuredClone(input));
+      expect(settings).to.deep.equal({ maxTokens: 500 });
+
+      return requests.length <= 120 ? toolResponse(requests.length) : textResponse('Finished');
+    });
+    const execute = sinon.stub().callsFake(async response => ({
+      kind: 'completed',
+      messages: [response.choices[0].message, {
+        role: 'tool',
+        tool_call_id: response.choices[0].message.tool_calls[0].id,
+        content: 'Done',
+      }],
+      continuationTurns: [],
+    }));
+    const session = createSession();
+    const provider = createProvider(providerService, { getChatCompletion, handleApprovalAwareToolCompletionResponse: execute });
+    const result = await provider.getResponse({
+      model,
+      userId: 'user',
+      runId: 'run',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Original history' }] }],
+      toolExecutionContext: { userId: 'user', runId: 'run', executionSession: session },
+    });
+
+    expect(result).to.have.nested.property('content.0.text', 'Finished');
+    expect(session.toolRoundBudget.consumed).to.equal(120);
+    expect(execute.callCount).to.equal(120);
+    expect(requests).to.have.length(121);
+    expect(JSON.stringify(requests)).not.to.contain('Original history');
+    expect(JSON.stringify(requests[120])).to.contain('Prepared history');
+  });
+
+  it('prepares the first streaming request before sending it to Groq', async () => {
+    const session = createSession();
+    const getChatCompletionStream = sinon.stub().callsFake(async (input, _model, _tools, settings) => {
+      expect(input).to.deep.equal([{ role: 'user', content: 'Prepared history' }]);
+      expect(settings).to.deep.equal({ maxTokens: 500 });
+
+      return textStream();
+    });
+    const provider = createProvider({
+      createContextAdapter: () => ({ reservedOutputTokens: 500 }),
+      getChatCompletionStream,
+    });
+    const events = [];
+
+    for await (const event of provider.getResponseStream({
+      model,
+      userId: 'user',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Original history' }] }],
+      toolExecutionContext: { userId: 'user', executionSession: session },
+    }))
+      events.push(event);
+
+    sinon.assert.calledOnce(getChatCompletionStream);
+    expect(events.at(-1)).to.have.property('event', 'message.completed');
+  });
+
+  it('uses the same model without tools for portable summaries and retains recent exchanges', async () => {
+    const service = createService();
+    const summarize = sinon.stub(service, 'getChatCompletion').resolves(textResponse(JSON.stringify({
+      objective: 'Preserve the project',
+      constraints: [],
+      decisions: [],
+      completedWork: [],
+      remainingWork: [],
+      resources: [],
+    })));
+    const input: ChatCompletionMessageParam[] = [
+      { role: 'system', content: 'Trusted instructions' },
+      ...Array.from({ length: 10 }, (_, index) => ({ role: 'user' as const, content: `History ${index}` })),
+    ];
+    const adapter = service.createContextAdapter(model);
+    const compacted = await adapter.compact(input, 8000);
+
+    expect(adapter.contextWindowTokens).to.be.undefined;
+    expect(summarize.firstCall.args[1]).to.equal(model);
+    expect(summarize.firstCall.args[2]).to.deep.equal([]);
+    expect(summarize.firstCall.args[3]?.maxTokens).to.be.within(128, 8192);
+    expect(compacted[0]).to.deep.equal(input[0]);
+    expect(compacted.slice(-4)).to.deep.equal(input.slice(-4));
+    expect(compacted[1]).to.have.property('role', 'assistant');
+    expect(input).to.have.length(11);
+  });
+
+  it('sends the reserved output limit in buffered and streaming SDK requests', async () => {
+    const service = createService();
+    const client = (service as unknown as { groq: Groq }).groq;
+    const create = sinon.stub(client.chat.completions, 'create');
+
+    create.onFirstCall().resolves(textResponse('Answer') as never);
+    create.onSecondCall().resolves(textStream() as never);
+
+    await service.getChatCompletion([{ role: 'user', content: 'Question' }], model, [], { maxTokens: 321 });
+    await service.getChatCompletionStream([{ role: 'user', content: 'Question' }], model, [], { maxTokens: 456 });
+
+    expect(create.firstCall.args[0]).to.include({ max_completion_tokens: 321 });
+    expect(create.secondCall.args[0]).to.include({ max_completion_tokens: 456, stream: true });
+  });
+
+  it('budgets summaries from the model capability instead of the ordinary reply setting', async () => {
+    const service = createService();
+    const summarize = sinon.stub(service, 'getChatCompletion').resolves(textResponse(JSON.stringify({
+      objective: 'Finish',
+      constraints: [],
+      decisions: [],
+      completedWork: [],
+      remainingWork: [],
+      resources: [],
+    })));
+    const adapter = service.createContextAdapter('groq/openai/gpt-oss-120b');
+    const input: ChatCompletionMessageParam[] = Array.from({ length: 8 }, () => ({ role: 'user', content: 'History' }));
+
+    await adapter.compact(input, 100_000);
+
+    expect(adapter.reservedOutputTokens).to.equal(5000);
+    expect(summarize.firstCall.args[3]?.maxTokens).to.equal(32_766);
+  });
+
+});
+
+function createService() {
+  return new GroqService({ toTools: () => [] } as never, { getString: () => 'test-key' } as never);
+}
+
+function createProvider(service: object, chatService: object = {}) {
+  const logger = { debug: sinon.stub(), warn: sinon.stub(), error: sinon.stub(), info: sinon.stub() };
+  const streamService = new ChatCompletionStreamService({} as never, logger as never, {} as never);
+
+  return new GroqLLMProvider(logger as never, service as never, chatService as never,
+    { transformChatMessage: async (message: unknown) => message } as never,
+    new GroqChatMessageMapper(), streamService, { getNumber: () => 10 } as never);
+}
+
+function createSession(): RunExecutionSession {
+  let prepared: unknown[] = [];
+
+  return {
+    authority: { runId: 'run', ownerId: 'worker' },
+    toolRoundBudget: new ToolRoundBudget(120),
+    prepareExternalTurn: async <T>(_binding: unknown, messages: T[]) => messages,
+    getPreparedInput: () => prepared,
+    prepareRequest: async <T>(_binding: unknown, input: readonly T[]): Promise<T[]> => {
+      prepared = prepared.length ? [...input] : [{ role: 'user', content: 'Prepared history' }];
+
+      return prepared as T[];
+    },
+  };
+}
+
+function textResponse(content: string) {
+  return { object: 'chat.completion' as const, choices: [{ index: 0, logprobs: null, finish_reason: 'stop' as const, message: { role: 'assistant' as const, content } }] };
+}
+
+function toolResponse(round: number) {
+  return { object: 'chat.completion', choices: [{ index: 0, finish_reason: 'tool_calls', message: {
+    role: 'assistant', content: null,
+    tool_calls: [{ id: `call-${round}`, type: 'function', function: { name: 'read', arguments: '{}' } }],
+  } }] };
+}
+
+async function* textStream() {
+  yield { choices: [{ delta: { content: 'Finished' }, finish_reason: null }] };
+  yield { choices: [{ delta: {}, finish_reason: 'stop' }] };
+}

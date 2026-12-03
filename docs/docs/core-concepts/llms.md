@@ -1,0 +1,856 @@
+# LLMs
+
+## Overview
+
+Provider adapters expose language models through GAIA's shared chat and assistant APIs. Enable each provider and supply its credentials on the backend.
+
+<details>
+<summary><strong>Available LLM Providers</strong></summary>
+
+- Anthropic
+- Azure
+- Cerebras
+- Cloudflare
+- Cohere
+- DeepSeek
+- Foundry Local
+- Google  
+- Groq
+- LMStudio
+- Meta ([Muse Spark configuration and capabilities](../using-gaia/meta-providers.md))
+- Mistral
+- Nvidia
+- Ollama
+- OpenAI
+- OpenRouter
+- xAI
+
+</details>
+
+## Hosted and local model selection
+
+Enable the provider in the backend configuration, then select an enabled model from `GET /api/v1/models?type=llm`. The following routes are available in the bundled catalog.
+
+| Provider | Credential or endpoint | Available models |
+| --- | --- | --- |
+| Cerebras | `CEREBRAS_API_KEY` | Qwen 3.8 27B and GPT-OSS 120B |
+| Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
+| NVIDIA | `NVIDIA_API_KEY` | Nemotron 3.5 Lightning, Bolt and Super VL |
+| OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` selects an available free model. `openrouter/nvidia/nemotron-3.5-lightning:free` selects Lightning explicitly. Free routes are subject to provider availability and rate limits. |
+| Foundry Local | `FOUNDRY_LOCAL_ENDPOINT` | Start the Foundry Local web service, set its base URL (for example, `http://127.0.0.1:5272`), and load a model. GAIA offers the loaded model using the ID returned by that runtime. |
+
+For a local model with verified calculator approvals, select Qwen 2.5 14B Instruct (`foundry-local/qwen2.5-14b-instruct-generic-cpu:4`). On Windows CPU with Foundry Local SDK 2.5.0, GAIA recovered pending approvals after a backend restart. Approving executed the calculator once and returned the result. Declining skipped execution and produced a final acknowledgement.
+
+Test both decisions on the model and runtime you plan to deploy. Qwen 2.5 0.5B and Phi-4 Mini generated text in the same environment, but neither reliably completed both tool decisions.
+
+Lambda announced the wind-down of its hosted inference API, and the shared endpoint GAIA used no longer resolves. GAIA no longer registers its Lambda Labs adapter. Older configuration files with a Lambda Labs entry still load. Before upgrading, resolve any pending approvals on models being removed while their upstream routes are still available. If a chat, Assistant or backend default references a retired route, select an available model explicitly. [Lambda inference](https://lambda.com/inference)
+
+## Tool calling on Cohere and Cloudflare
+
+GAIA sends tool-bearing Runs through each provider's Chat Completions compatibility endpoint. The server handles approval, rejection and restart recovery. GAIA offers Command A+ as `cohere/command-a-plus-05-2026`. Select it for new Runs and update saved model defaults that still reference Command A, R or R+. Resolve pending approvals on their original model before upgrading. [Cohere Command A+](https://docs.cohere.com/docs/command-a-plus)
+
+On Cloudflare, these GAIA routes support tool approvals.
+
+- `cloudflare/@cf/meta/llama-3.1-8b-instruct-fast`
+- `cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast`
+- `cloudflare/@cf/openai/gpt-oss-20b`
+
+Other existing Cloudflare catalog entries retain their text-only route. A selected tool requires a model that accepts function schemas and a matching tool result on a subsequent request. [Cohere compatibility API](https://docs.cohere.com/docs/compatibility-api) · [Cloudflare compatible endpoints](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/)
+
+## Retired GitHub Models service
+
+[GitHub retired GitHub Models on July 30, 2026](https://docs.github.com/en/github-models),
+including its catalog and inference API. GAIA no longer includes a GitHub Models
+provider or its configuration defaults. Old `ai.llm.providers.github` settings,
+`GITHUB_LLM_PROVIDER_ENABLED`, and the model-specific `GITHUB_PAT` are unused and
+can be removed from operator configuration. Saved chats and assistants are retained;
+GitHub model selections fail as an unavailable provider rather than being rewritten
+or redirected. Select an available model explicitly before continuing those chats.
+GitHub repository integrations and GitHub Copilot are separate and unaffected.
+
+## OpenAI GPT-6 models and reasoning settings {#openai-gpt-6-astra-and-reasoning-settings}
+
+`openai/gpt-6.2-sol` is the default for new backend conversations, the frontend
+fallback, and CLI conversations. Enable the OpenAI provider and supply
+`OPENAI_API_KEY`. Operators can set `DEFAULT_MODEL` for the backend. Saved chat
+and Assistant model choices still apply. Recap generation, realtime vision, and
+code review use their own configurable defaults.
+
+The model catalog exposes optional `supportedReasoningEfforts`. Chat shows a selector
+beside the model picker only when that list is nonempty. Explicit choices are stored
+per model in browser preferences; compatible conversation settings remain effective
+until overridden. **Model default** sends settings without an explicit effort.
+Changing models never carries an incompatible browser preference forward.
+
+| Model family (catalog snapshots share their family policy) | Allowed reasoning efforts |
+| --- | --- |
+| GPT-6.2 Astra and Sol | low, medium, high, xhigh, max |
+| GPT-6 Astra | low, medium, high, xhigh, max |
+| GPT-6.1 Sol | low, medium, high, xhigh, max |
+| GPT-6.1 Terra | none, low, medium, high, xhigh, max |
+| GPT-6 Sol, GPT-6 Luna | none, low, medium, high, xhigh, max |
+| GPT-5, mini, nano | minimal, low, medium, high |
+| GPT-5 Pro | high |
+| GPT-5.1 | none, low, medium, high |
+| GPT-5.1 Codex | low, medium, high |
+| GPT-5.1 Codex Max; GPT-5.2/5.3 Codex | low, medium, high, xhigh |
+| GPT-5.2, GPT-5.4/mini/nano, GPT-5.5 | none, low, medium, high, xhigh |
+| GPT-5.2 Pro, GPT-5.5 Pro | medium, high, xhigh |
+| GPT-5.6, Sol, Terra, Luna | none, low, medium, high, xhigh, max |
+| GPT-5 Chat Latest and retained audio/transcription entries | no explicit reasoning |
+| Claude Fable 5/5.1, Opus 4.7/4.8/5/5.5, Sonnet 5/5.5, Haiku 5.5 | low, medium, high, xhigh, max |
+| Claude Opus 4.6, Sonnet 4.6 | low, medium, high, max |
+| Claude Haiku 4.5 | no explicit reasoning effort |
+
+Claude efforts apply to direct Anthropic models and to Azure Foundry deployments, where the
+deployment's template selects the policy rather than its deployment name. GAIA rejects an explicit
+effort missing from the list a Claude model publishes and never maps one provider's level onto another.
+Haiku 4.5 publishes no list, so it shows no selector, and an effort sent to it through the API is accepted
+but not forwarded.
+
+Astra normalizes legacy `none` and `minimal` to `low`; an omitted effort stays
+unspecified. Its wire requests never include `temperature`, `top_p`,
+`top_logprobs`, or logprob inclusion requests, even when incoming settings contain
+them. Other unsupported explicit efforts fail before the upstream call with the
+model and allowed values; no model substitution occurs. GPT-5 sampling behavior is
+preserved, including Terra's `none` with temperature/top-p. The shared union does
+not grant new reasoning capabilities to other providers.
+
+### GPT-6.2 Astra and Sol
+
+Select `openai/gpt-6.2-astra` or `openai/gpt-6.2-sol` for Responses requests
+with text and image inputs, text output, function tools, and Structured Outputs.
+OpenAI documents a 1,050,000-token context window, 922,000 maximum input tokens,
+and 128,000 maximum output tokens. GAIA omits temperature and top-p and rejects
+explicit `none` or `minimal` reasoning. Model default leaves effort unspecified.
+
+Azure has corresponding `gpt-6.2-astra` and `gpt-6.2-sol` templates. Once the
+model is available in your Foundry resource, create a Responses deployment there
+and add it under `ai.llm.providers.azure.deployments`. For example:
+
+```yaml
+ai:
+  llm:
+    providers:
+      azure:
+        deployments:
+          team-sol:
+            template: gpt-6.2-sol
+            deploymentName: your-sol-deployment
+            api: responses
+```
+
+GAIA exposes that deployment as `azure/team-sol`. Replace the template and
+deployment name to configure Astra.
+
+Sources: [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra),
+[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol),
+[GPT-6.2 integration guide](https://developers.openai.com/api/docs/guides/latest-model).
+
+### GPT-6.1 Terra
+
+Select `openai/gpt-6.1-terra` through the existing model picker, conversation API,
+or SDK. It uses Responses for text/image input, text output, function tools and
+Structured Outputs, with a 1,050,000-token context and 128,000-token output ceiling.
+This additive entry does not change defaults or saved selections, and does not add
+an Azure deployment template.
+
+**Model default** leaves effort unspecified, using the provider's medium default.
+Terra accepts `none`, `low`, `medium`, `high`, `xhigh` and `max`; unsupported explicit
+efforts are rejected before execution. Sampling parameters are sent only with
+explicit `none` reasoning. Tool calls use Responses, not Chat Completions.
+
+Sources: [Terra specification](https://developers.openai.com/api/docs/models/gpt-6.1-terra),
+[GPT-6 parameter compatibility](https://developers.openai.com/api/docs/guides/latest-model).
+
+### GPT-6.1 Sol and GPT-6 Luna
+
+Select `openai/gpt-6.1-sol` or `openai/gpt-6-luna` through the existing model picker,
+conversation API, or SDK. Both use Responses with text/image input, text output,
+tools and Structured Outputs, a 1,050,000-token context, and 128,000-token maximum
+output. Luna was already in the catalog and remains unchanged.
+
+**Model default** omits explicit reasoning effort. Sol rejects `none` and `minimal`
+instead of silently substituting an effort, and omits sampling parameters. Luna
+continues to allow sampling parameters only with explicit `none` reasoning.
+
+Azure exposes these base-model templates only when a deployment is configured;
+template registration does not create a deployment or establish regional access.
+The configured deployment name remains the actual upstream model parameter:
+
+```yaml
+ai:
+  llm:
+    providers:
+      azure:
+        deployments:
+          team-sol:
+            template: gpt-6.1-sol
+            deploymentName: your-sol-deployment
+          team-luna:
+            template: gpt-6-luna
+            deploymentName: your-luna-deployment
+```
+
+Sources: [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol),
+[GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna).
+
+The OpenAI-owned `OpenAIResponseSettingsPolicy` is used on initial requests,
+streaming, tool continuations, and approval resume. SDK 6.49.0 supplies the `max`
+type; unused compatible clients defer credential validation until a request.
+
+Sources: [Astra specification](https://developers.openai.com/api/docs/models/gpt-6-astra),
+[migration guide](https://developers.openai.com/api/docs/guides/latest-model),
+[GPT-5](https://developers.openai.com/api/docs/models/gpt-5),
+[GPT-5.1](https://developers.openai.com/api/docs/models/gpt-5.1),
+[GPT-5.6 Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol).
+
+### Maintainer verification
+
+See the repository guide at `packages/backend-core/test/README.md` for unit, integration,
+and explicitly opted-in provider checks. The maintained `TextProviders.acceptance.ts` suite checks
+bounded completed/streaming provider responses; `ImageProviders.acceptance.ts` checks image
+generation and byte editing. These checks have explicit credential and request-budget requirements.
+Model visibility alone does not establish successful inference or a complete application journey.
+
+## Google Gemini
+
+GAIA offers Gemini text models and Nano Banana conversational image models through its Google provider.
+Gemini Live, TTS, Omni, and specialized custom-tools endpoints use different runtime contracts and
+are not advertised as ordinary chat models. Enable the provider with:
+
+```dotenv
+GOOGLE_LLM_PROVIDER_ENABLED=true
+GOOGLE_AI_API_KEY=replace-with-your-key
+```
+
+The text catalog includes Gemini 4 Neon, Hydrogen, Carbon, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, 3.5 Flash, 3.5 Flash Lite, 3.1 Flash Lite,
+3.1 Pro Preview, and 3 Flash Preview. The conversational image catalog includes Nano Banana 2
+Lite, Nano Banana 2, Nano Banana 2.1, and Nano Banana Pro under their provider model IDs. Retired Gemini 2.x,
+Gemma, Imagen, and shut-down preview entries are not retained as aliases. A saved unsupported model
+selection therefore follows GAIA's normal model-resolution policy rather than silently invoking a
+different Google model under the old name.
+
+### Gemini 4 models
+
+Select `google/gemini-4-neon`, `google/gemini-4-hydrogen`, or `google/gemini-4-carbon`
+(native IDs omit `google/`) through the existing Runs API or chat model picker.
+These models support GAIA's text/image input, text output, instructions, JSON output,
+function tools, approval recovery and native streaming. They are not image-generation models.
+Existing provider defaults and Gemini 3/Nano Banana behavior remain unchanged.
+
+Each model's input, thinking and output share a 1,048,576-token context. GAIA reserves output within
+that window and supports up to 65,536 output tokens, defaulting to 32,768. This release does not
+expose the model's larger 1M-output feature. The installed Google SDK handles continuation within
+the requested cap; cancellation applies to the whole generation, with a 20-minute Gemini 4 deadline
+and no automatic request retries. No provider conversation ID or continuation token is persisted.
+
+Automatic SDK continuation is enabled only for these Gemini 4 profiles. Legacy Gemini 3 and Nano Banana chat
+models, and standalone Google image generation, retain their existing single-request behavior.
+
+All three models support `low`, `medium`, and `high` reasoning. Neon and Hydrogen also support `xhigh`.
+Omitting the setting uses Google's default of `high` for Neon and Hydrogen or `medium` for Carbon.
+`none`, `minimal`, `max`, unsupported `xhigh`, and invalid output limits are rejected before contacting Google.
+Gemini 4 omits temperature/topP and frequency/presence penalties. Existing per-model controls,
+including Gemini 3.8 Flash's sampling restrictions, remain unchanged. No Google built-in tools,
+explicit context caching or new media modalities are enabled automatically.
+
+The framework retains GenerateContent and its existing provider-neutral history reconstruction.
+The JavaScript SDK is pinned to `@google/genai` 2.32.0. SDK 3.x removes existing Developer API
+Veo support, so upgrading that major version requires a separate video migration.
+No new Office/PDF/video inputs,
+built-in grounding, Cyber Permissive variants or provider-managed conversation state are introduced.
+Model visibility does not guarantee account access; provider access errors remain explicit.
+See Google's [Gemini 4 family guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/get-started-with-gemini-4),
+[Neon model guide](https://aistudio.google.com/docs/models/gemini-4-neon),
+and [GenerateContent guide](https://ai.google.dev/gemini-api/docs/generate-content/latest-model).
+
+If a saved assistant, conversation, or deployment configuration selects `google/gemini-4-argon`,
+change its model to `google/gemini-4-carbon`. Google routes Argon requests to Carbon starting
+December 15, 2026. Carbon accepts the same request schema and may use more thinking tokens.
+See the [Carbon migration guide](https://aistudio.google.com/docs/whats-new-gemini-4-carbon#migrate-from-gemini-4-argon).
+
+### Existing Gemini 3 models
+
+Select `google/gemini-3.8-flash` for Gemini 3.8 Flash. Its input limit is 1,048,576 tokens
+and its output limit is 65,536 tokens. GAIA supports text and image input with text output.
+Thinking levels are `low`, `medium`, and `high`; leaving the level unspecified preserves
+Google's default `medium`. `none` suppresses visible thought summaries, not the model's
+internal reasoning. GAIA omits unsupported sampling parameters (`temperature`, `topP`) for
+this model. Existing models retain their sampling behavior. See Google's
+[model specification](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash) and
+[Generate Content migration guide](https://ai.google.dev/gemini-api/docs/generate-content/latest-model).
+Flash Cyber is not registered while its restricted API contract remains unverified.
+
+Google credential, permission, and missing-model errors surface as non-retryable
+`provider_authentication_failed`, `provider_access_denied`, and `provider_model_unavailable`
+Run failures. Access refers to the Google account configured on the GAIA backend. These
+messages persist across polling, SSE replay, and reconnect without exposing Google payloads.
+Rate limits, timeouts, and temporary outages retain their existing retry behavior.
+
+Google requests use the typed `@google/genai` GenerateContent boundary. GAIA sends only selected
+GAIA function declarations; it does not automatically enable Google Search, URL Context, Maps, or
+other provider built-ins. Parallel function calls settle as one batch, failures are returned in a
+bounded model-visible form, and Gemini may correct a safely retryable call under a new call ID.
+Successful or unknown-outcome operations are never automatically repeated. Approval-gated calls
+use the same durable Run approval authority as other supported providers.
+
+When provider streaming is enabled or omitted, text Gemini models use native GenerateContent
+streaming. Text and visible thinking become GAIA delta events, function input is not executed until
+the provider turn is complete, and one canonical terminal Message is persisted. Setting
+`providerStreamingEnabled: false` uses the buffered GenerateContent path. Conversational image
+models remain buffered so base64 image data never crosses the text-delta stream.
+
+Gemini thought signatures are provider protocol data. Genuine signatures remain only in the
+active Gemini continuation and are never emitted, logged, or stored in canonical Conversations.
+When canonical history is reconstructed after restart, recovery, or a model switch, GAIA attaches
+Google's accepted `skip_thought_signature_validator` compatibility marker to reconstructed model
+parts. Fresh user parts never receive that marker. This permits Google to accept provider-neutral
+history while preventing Google metadata from leaking into another provider's context.
+
+The standalone Google image provider exposes separate aliases to avoid duplicate IDs in the
+combined model catalog:
+
+| GAIA image model | Google model |
+|:--|:--|
+| `google/nano-banana-2-lite` | `gemini-3.1-flash-lite-image` |
+| `google/nano-banana-2` | `gemini-3.1-flash-image` |
+| `google/nano-banana-2.1` | `gemini-nano-banana-2.1` |
+| `google/nano-banana-pro` | `gemini-3-pro-image` |
+
+Standalone image requests support one to four ordered results and the configured 1:1, 3:2, and
+2:3 sizes. Conversational image editing should use the corresponding Gemini chat model. For those
+models only, GAIA resolves prior Assistant image references from durable Media storage and sends
+the image bytes back to Gemini with the subsequent instruction. Each edit creates a new immutable
+Media result instead of overwriting its source. Other LLM providers continue to receive Assistant
+history without prior media unless they explicitly declare equivalent support. See Google's
+[model catalog](https://ai.google.dev/gemini-api/docs/models),
+[Gemini 3 guide](https://ai.google.dev/gemini-api/docs/generate-content/gemini-3),
+[thought-signature guidance](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures),
+and [image-generation guide](https://ai.google.dev/gemini-api/docs/image-generation).
+
+## Azure Foundry deployments
+
+One GAIA backend can use LLM deployments from several Foundry resources. In
+`config.local.yaml` or your deployment configuration, give each connection a
+name and assign each deployment to its connection. Keep the same configuration
+and credential bindings on API and Run worker instances.
+
+Use connection names without surrounding whitespace. For each endpoint, supply
+an HTTP(S) base URL without embedded credentials, a query string, or a fragment.
+
+```yaml
+ai:
+  llm:
+    providers:
+      azure:
+        enabled: true
+        connections:
+          eastus2:
+            endpoint: ${AZURE_FOUNDRY_PROJECT_ENDPOINT}
+            apiKey: ${AZURE_FOUNDRY_PROJECT_API_KEY}
+          eastus:
+            endpoint: ${AZURE_FOUNDRY_PROJECT_EASTUS_ENDPOINT}
+            apiKey: ${AZURE_FOUNDRY_PROJECT_EASTUS_API_KEY}
+        deployments:
+          gpt-6.1-sol:
+            connection: eastus2
+          gpt-6.2-sol:
+            connection: eastus
+```
+
+Clients keep selecting `azure/<deployment map key>`. The connection selects the
+endpoint and credential. The optional `template` selects model capabilities and
+`deploymentName` selects the name sent to Foundry. Both default to the map key.
+To expose the same upstream deployment name in two resources, give each a distinct
+GAIA key and specify its connection, template and deployment name.
+
+With one named connection GAIA infers it for deployments that omit `connection`.
+With several, each enabled deployment needs an explicit selection. A missing or
+unknown selection fails configuration validation. Runs use the same route for
+streaming, tools, approval continuation and context processing. A failed request
+does not move to another resource.
+
+Existing single-resource installations can keep `azure.project.endpoint` and
+`azure.project.apiKey`, or supply the existing single-resource environment
+variables. To migrate, replace the LLM `project` section with `connections`.
+Configuring both in the merged YAML is an error. Azure and its connections are
+optional. Realtime, speech and video retain their own provider configuration.
+
+Before switching to named connections, finish any pending legacy streamed Chat
+Completions approvals. Those checkpoints can contain only the Azure deployment
+name. When resources reuse that name, it cannot identify the original route.
+
+Supply a Foundry resource root for Claude Messages. OpenAI Responses accepts a
+resource root or a project endpoint ending in `/api/projects/<project-name>`;
+GAIA appends the OpenAI v1 route and preserves the configured path. For
+resource-level model deployments, prefer the resource root. In live validation,
+a project URL for GPT-6.2 Sol rejected reasoning settings and returned an empty
+answer with default settings. The resource root on the same host returned text
+with reasoning enabled. [Microsoft Foundry endpoints](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/endpoints)
+
+## Azure OpenAI Streaming
+
+### GPT-6 Astra deployments
+
+`azure/gpt-6-astra` uses the existing Azure Responses path. The shared code provides
+the model template, but tracked `config.yaml` registers no Azure deployments.
+Register your deployment in ignored `config.local.yaml` (or private production
+configuration). For example, replace the placeholder with your deployment name:
+
+```yaml
+ai:
+  llm:
+    providers:
+      azure:
+        enabled: ${AZURE_LLM_PROVIDER_ENABLED:-false}
+        deployments:
+          gpt-6-astra:
+            deploymentName: your-astra-deployment
+            api: responses
+```
+
+Set `AZURE_FOUNDRY_PROJECT_ENDPOINT` and `AZURE_FOUNDRY_PROJECT_API_KEY` for your
+existing Foundry resource. GAIA does not provision cloud deployments. To use another
+catalog key, set `template: gpt-6-astra` and the actual `deploymentName` on that entry.
+The template, not the deployment's name, determines Astra's request policy.
+
+Astra advertises text/image input, text output, tools, Structured Outputs, a
+1,050,000-token context and 128,000-token output limit. Its reasoning selector offers
+`low`, `medium`, `high`, `xhigh`, `max`, and Model default. The shared Responses policy
+normalizes legacy `none`/`minimal` to `low` and omits sampling and logprob parameters
+on initial, tool-continuation and approval-resume requests. Azure deployment names
+retain their configured routing.
+See the [Astra specification](https://developers.openai.com/api/docs/models/gpt-6-astra)
+and [migration guide](https://developers.openai.com/api/docs/guides/latest-model).
+
+### Wire protocols
+
+Azure deployments select their wire protocol through `api: responses`,
+`api: chat_completions`, or `api: messages`. Deployments using Responses or
+Chat Completions stream provider output when Run provider streaming is enabled. GAIA normalizes
+Azure text, reasoning summaries, tool calls, approvals, and completion events
+through the same provider-neutral stream services used by the direct OpenAI
+provider.
+
+Azure `messages` deployments use the native Anthropic Messages stream exposed by Microsoft
+Foundry. Direct Anthropic and Azure Foundry therefore emit the same ordered GAIA text, visible
+reasoning, tool invocation, and completion events. Setting `providerStreamingEnabled: false`
+selects the non-streaming Messages request; `true` or an omitted value selects native streaming.
+GAIA does not retry a rejected or interrupted stream as a non-streaming request because doing so
+could repeat tool calls or other side effects.
+
+## Anthropic Messages And Tools
+
+Direct Anthropic and Azure Foundry Claude deployments share one typed Messages adapter. GAIA
+resolves selected `ToolReference` values into complete Anthropic tools before each request,
+including the canonical JSON `input_schema`; lightweight names are never sent to Claude as tool
+definitions. Azure Foundry endpoints are normalized to a single `/anthropic/` suffix, while the
+official Foundry SDK owns its protocol route and version handling.
+
+Both paths use Anthropic API version `2026-10-21`, through `@anthropic-ai/sdk` 1.x and
+`@anthropic-ai/foundry-sdk` 1.x. Upgrade these packages together. GAIA does not send `temperature`,
+`top_p` or `top_k` to Claude; this API version rejects those parameters for every model, including
+their default values. Claude uses provider-default sampling. This also applies to older Claude
+models invoked through the new API version.
+
+The direct SDK sends API keys as `Authorization: Bearer`. The Foundry SDK retains `x-api-key` for
+Foundry API keys; its Microsoft Entra token path uses Bearer authentication. A custom gateway in
+front of the direct Claude API must accept the new authentication header and redact it from logs.
+GAIA's existing Anthropic key and Azure project endpoint/key configuration stays the same.
+
+GAIA builds user history from canonical text and resolved images, and tool results use a user turn.
+It does not replay provider citations on user text or place document blocks directly in Assistant
+turns. Signed thinking and Assistant citations stay in their provider-local continuation. These
+boundaries match the stricter validation in the
+[Anthropic migration guide](https://platform.claude.com/docs/en/api/migration-2026-10-21).
+
+The SDK also emits OpenTelemetry spans through the application's registered tracer provider.
+Its default `metadata_only` mode excludes prompts and completions. Do not enable the SDK's content
+capture environment option unless the resulting telemetry storage is appropriate for that data.
+The 1.x SDK packages use the Apache-2.0 license; their license files are included in the packages.
+
+The direct Anthropic catalog includes Haiku 4.5, Opus 4.6/4.7/4.8, Sonnet 4.6, Sonnet/Opus/Fable 5,
+Opus/Sonnet/Haiku 5.5, Fable 5.1, and Fable 5.2. Models that have retired or are scheduled to retire during 2026
+are intentionally not advertised or accepted as catalog models. Azure Foundry has matching Claude
+templates, except Haiku 4.5, and remains deployment-driven: adding a template does not expose a model
+until its deployment is configured.
+
+#### Removed Claude models
+
+Direct `anthropic/claude-sonnet-4-5`, `anthropic/claude-sonnet-4-5-20250929`, `anthropic/claude-opus-4-5`
+and `anthropic/claude-opus-4-5-20251101` are no longer catalog models, nor are the Azure templates
+`claude-opus-4-1`, `claude-sonnet-4-5`, `claude-opus-4-5`, `claude-haiku-4-5` and `gpt-5.2-chat`.
+
+- Saved conversations remain readable. A conversation, Assistant or schedule that still selects a removed
+  model needs an explicit replacement; GAIA does not substitute another model or rewrite saved selections.
+- Anthropic and Microsoft publish the replacements. For Sonnet 4.5 that is `claude-sonnet-5-5`.
+- **Remove these keys from `ai.llm.providers.azure.deployments` before upgrading.** A deployment whose
+  template no longer exists has no capability metadata, and backend startup fails unless it declares
+  `maxContextLength`. Renaming a key does not provision a Foundry deployment, so point it at one that exists.
+
+For example, an existing Foundry deployment can be selected in application configuration:
+
+```yaml
+ai:
+  llm:
+    providers:
+      azure:
+        deployments:
+          claude-fable-5-2:
+            deploymentName: claude-fable-5-2
+          claude-opus-5-5:
+            deploymentName: claude-opus-5-5
+          team-fable:
+            template: claude-fable-5-1
+            deploymentName: my-fable-deployment
+```
+
+Put this under `ai.llm.providers.azure` in `apps/backend/config.yaml`, or in an override file such as
+ignored `config.local.yaml`. Configuration layers merge object maps, so an override adds or replaces
+individual deployment entries and still inherits the rest from earlier files. Set `enabled: false`
+on an inherited entry to hide it. A map key that matches a built-in template, such as
+`claude-fable-5-2`, uses that template. Use `template` when the catalog key and the Foundry
+deployment name differ. Use the actual deployment names from the Foundry resource configured by the
+Azure project endpoint. The template determines capabilities, reasoning efforts and thinking policy
+independently of a custom deployment name. GAIA does not create the Foundry deployment.
+
+Portable context compaction sends each Claude summary without an explicit thinking mode, because Fable
+and Opus/Sonnet 5.5 reject `thinking: { type: "disabled" }`. Models that support effort summarize at
+`low`: always-on thinking shares the summary's bounded output allowance rather than enlarging it.
+
+Claude can decline a request with `stop_reason: "refusal"`. GAIA surfaces that as a rejected provider
+request and does not retry on another model.
+
+Parallel tool calls settle as one batch. GAIA returns exactly one `tool_result` for every original
+`tool_use_id` in one user message, marks bounded failures with `is_error: true`, and preserves each
+thinking or redacted-thinking block unchanged only inside that in-flight Claude tool turn. The
+provider signature is required when GAIA returns tool results to the same Claude response, but it is
+not canonical conversation content and is not persisted or replayed to another model. Claude may
+correct a safely retryable failure in a later turn using a new tool-use ID. Successful calls are not
+repeated, cancellation stops immediately, and `ai.llm.options.maxToolCallIterations` is the single
+outer-loop bound.
+
+Direct and Azure Claude expose each durable tool invocation through the same
+`message.tool_invocation.updated` events and canonical `tool_invocation` content used by other
+providers. Started invocations are emitted before execution; completed or failed updates replace
+the same content item, and the terminal Assistant Message retains the final status for Run recovery
+and refreshed clients. Nonempty Anthropic `thinking` blocks are emitted as provider-neutral
+`reasoning_text`. Their opaque signatures and `redacted_thinking` payloads are never sent to clients
+or persisted; they remain only in the active Claude continuation where Anthropic requires them.
+
+When provider streaming is enabled, Anthropic `text_delta` events become `message.delta` and
+visible `thinking_delta` events become `message.reasoning_text.delta`. A completed thinking block
+produces `message.reasoning_text.done`, and tool blocks produce the normal GAIA tool lifecycle.
+Tool JSON is accumulated by the official SDK and is never executable until its block and provider
+turn have completed. Parallel tool results return in one Anthropic user turn before the next native
+stream begins. Text emitted before a tool remains part of the final Assistant Message so recovery
+matches what the user saw live.
+
+Provider-only `signature_delta` and `redacted_thinking` data remain transient inside the active
+Claude tool continuation. They are not emitted, persisted, or replayed after model switching. A
+later Claude turn rebuilt from canonical Conversation history starts a new provider request and
+does not require signatures from an older Claude turn.
+
+If a Claude tool call requires user approval, GAIA may need that provider-only continuation after a
+backend restart. Direct Anthropic and Azure Claude therefore encrypt the exact signed Assistant
+blocks in the durable approval checkpoint using AES-256-GCM. Authenticated metadata binds the
+ciphertext to the Run, checkpoint, transport, and selected model. Only the resume path decrypts it,
+and successful consumption or Run cancellation clears it atomically. The decrypted blocks remain
+provider-local and still never become canonical Conversation history. Configure
+`TOOL_APPROVALS_PROVIDER_CONTINUATION_ENCRYPTION_KEY` as described in
+[Configuration](../getting-started/configuration.md); rotate it only after pending Claude approvals
+have been resolved or cancelled.
+
+Provider-only continuation and visible Assistant content follow separate durability paths. Text
+Claude or Gemini emits before an approval pause is recovered as canonical `intermediate_text` with
+its original content-item ID. Text emitted after approval receives the next collision-free ID, so
+the final Message and refreshed UI preserve both phases around the tool invocation. OpenAI's
+existing intermediate-text approval behavior uses the same terminal-message invariant.
+
+Claude 4.6 uses adaptive thinking. Older reasoning-capable Claude models retain the bounded manual
+thinking policy already supported by GAIA. Claude Sonnet 5, Opus 5 and Fable 5 use provider-default
+adaptive behavior. Opus/Sonnet/Haiku 5.5, Fable 5.1, and Fable 5.2 explicitly use adaptive thinking with
+`display: summarized` so their visible reasoning and tool-progress summaries reach GAIA's existing
+event stream. No manual thinking budgets or forced tool choice are sent for these models. The
+signed blocks stay unchanged during tool continuation, including blocks with empty display text.
+Thinking tokens count toward the request's `maxTokens` limit.
+
+The Claude 5.x entries advertise a 1,000,000-token context and 128,000-token output limit. Catalog
+visibility does not guarantee that an account can invoke a model. Fable 5.1 and Fable 5.2 have
+provider-specific data-retention requirements; GAIA does not change workspace or account retention
+settings. Mythos 5.2 is not catalogued because it requires Anthropic's verification programs.
+See the [Opus 5.5 migration guide](https://platform.claude.com/docs/en/models/opus-5-5/migration-guide),
+the [Fable 5.1 migration guide](https://platform.claude.com/docs/en/models/fable-5-1/migration-guide),
+and the [Fable 5.2 overview](https://platform.claude.com/docs/en/models/fable-5-2/overview).
+
+Azure contains matching Claude 5 templates only for deployment validation. A model is exposed by
+the Azure catalog only when the operator adds a deployment using the matching template and the
+actual Foundry deployment name. GAIA does not create or infer Azure deployments.
+
+If Claude rejects a tool request for a missing `input_schema`, verify that the running backend was
+built with the typed Anthropic adapter and that the selected tool exists in GAIA's Tool Registry.
+Account access, retired model, and unconfigured Azure deployment failures remain sanitized provider
+errors; GAIA never logs the request body, provider response, credential, or request ID.
+
+If Claude produces only a final response when streaming was expected, inspect the Run request's
+`providerStreamingEnabled` value and verify that the selected Azure deployment uses `api: messages`.
+Cancellation aborts the active SDK stream and does not fall back to another request. See Anthropic's
+[TypeScript SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/typescript),
+[Messages streaming](https://platform.claude.com/docs/en/build-with-claude/streaming), and
+[Microsoft Foundry](https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry)
+guidance for the provider protocols adapted by GAIA.
+
+## Chat Completions Provider Contract
+
+GAIA keeps Chat Completions provider protocols inside infrastructure. Each provider maps canonical conversation context into its own typed message array, supplies a typed stream decoder when streaming is supported, and validates non-streaming responses into GAIA's canonical completion shape before shared tool or Run orchestration sees them.
+
+This boundary applies to OpenAI Chat Completions, Azure Chat Completions, Groq, Cerebras, xAI, OpenRouter, DeepSeek, Mistral, NVIDIA, Foundry Local, and compatible local Chat Completions paths. Structurally compatible providers may share a codec, but no adapter may silently fall back to another provider or reinterpret another provider's messages.
+
+Malformed, empty, or oversized provider responses fail through sanitized provider errors. Raw provider bodies, SDK objects, credentials, and provider-specific metadata are not persisted in canonical Messages, Runs, events, or tool state. Cancellation remains cancellation, and streamed event sequence numbers remain ordered across tool continuation turns.
+
+Non-streaming and streaming Chat Completions use the same canonical tool-correction model. A
+provider turn may contain several tool calls; GAIA returns one tool-result message for each original
+call, including bounded sanitized failures. The provider can correct a safely retryable failure in a
+later turn under a new call ID. GAIA never hides a nested provider request inside tool execution and
+never repeats successful calls from the batch.
+
+OpenAI Responses, Azure Responses, Anthropic Messages, Google-native APIs, Realtime, and provider-native Ollama or LM Studio paths retain their dedicated contracts. Changing the Chat Completions boundary does not route those providers through an OpenAI-compatible request.
+
+## OpenAI Responses Tool Contract
+
+OpenAI and Azure Responses requests are built through one typed provider adapter shared by
+streaming and non-streaming paths. Custom GAIA functions are emitted as permissive OpenAI function
+tools with `strict: false`; existing GAIA JSON schemas therefore retain their current behavior.
+Supported built-ins are constructed with their complete SDK contract: web search, Code Interpreter
+with an automatic container, and computer use only for compatible models. Unknown built-ins fail
+before a provider request. GAIA does not expose OpenAI `apply_patch` merely because it appears in the
+SDK's `Tool` union.
+
+The ordinary direct OpenAI chat catalog starts at GPT-5. GPT-3.5, GPT-4, and o-series chat and
+reasoning models are intentionally omitted. Existing GPT-4o audio-preview and transcription entries
+remain available through their established media paths; this policy does not change Realtime,
+speech, image, embedding, or moderation catalogs.
+
+Responses tool failures follow the same complete-batch continuation rule as Chat Completions. The
+provider receives one `function_call_output` for each original call ID and may issue a corrected call
+on the next outer Responses turn. There is no provider-local recursive feedback loop.
+
+### Context Metadata
+
+GAIA uses each model catalog entry's `maxContextLength` when budgeting
+instructions, tool schemas, conversation history, and requested output. Known
+models should publish their documented limit, while Ollama and LM Studio use
+provider-reported or explicitly configured context allocation. Custom Azure
+deployments without a built-in template must set `maxContextLength`.
+
+For backward-compatible catalog entries that omit context metadata, GAIA uses
+a conservative 32,768-token fallback and emits one sanitized warning per model.
+When neither the request nor model selects an output limit, GAIA reserves at
+most 4,096 tokens and no more than one quarter of the context for output.
+
+See the official [Azure Responses streaming
+guide](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses)
+and [Azure content streaming
+guide](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/content-streaming).
+
+## Local Models
+
+GAIA uses the protocol that best preserves each local server's agent semantics:
+
+```text
+Ollama inference    -> POST /api/chat
+LM Studio inference -> POST /v1/responses
+```
+
+Model discovery remains provider-native. Both adapters normalize their wire
+events into GAIA's provider-neutral message and trusted tool-execution path.
+
+GAIA never downloads, explicitly loads, unloads, or deletes local models.
+Ollama residency and LM Studio's JIT-loading and TTL settings remain
+authoritative. Selecting a model asks the configured server to perform
+inference; any resulting JIT load is server policy rather than a GAIA lifecycle
+side effect.
+
+### Ollama
+
+Install a model through Ollama, then enable the provider:
+
+```dotenv
+OLLAMA_LLM_PROVIDER_ENABLED=true
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_DEFAULT_CONTEXT_LENGTH=4096
+OLLAMA_REQUEST_TIMEOUT_MS=120000
+OLLAMA_MAXIMUM_RETRIES=1
+```
+
+`OLLAMA_AUTH_TOKEN` is optional and is not required for a normal loopback
+server. GAIA reads installed models from `/api/tags`, running allocation from
+`/api/ps`, and capabilities from `/api/show`.
+
+Catalog capability probes are bounded-concurrent. If `/api/show` fails for one
+installed model, that model remains visible with conservative text-only
+metadata while successful models retain their discovered capabilities. A model
+selected for inference is always loaded strictly through the authoritative
+metadata path, so degraded catalog metadata never grants tools or vision.
+
+Inference uses Ollama's native `/api/chat`. Native `think` controls and
+`message.thinking` remain separate from final assistant content, native tool
+calls are executed by GAIA, and streaming NDJSON is normalized into GAIA
+reasoning, text, and tool events. Ollama's REST image format requires base64;
+GAIA strips `data:image/*` prefixes and converts HTTP image inputs before the
+request.
+
+For a running model, the catalog reports its allocated context from `/api/ps`.
+For an unloaded model, GAIA uses the lower of the model's theoretical maximum
+and `OLLAMA_DEFAULT_CONTEXT_LENGTH`. This avoids advertising context that the
+current local allocation cannot actually serve.
+
+GAIA rejects image or tool requests before inference when the selected Ollama
+model does not advertise the corresponding capability.
+
+### LM Studio
+
+Start LM Studio's local server and enable the provider:
+
+```dotenv
+LMSTUDIO_LLM_PROVIDER_ENABLED=true
+LMSTUDIO_BASE_URL=http://localhost:1234
+LMSTUDIO_DEFAULT_CONTEXT_LENGTH=8192
+LMSTUDIO_REQUEST_TIMEOUT_MS=120000
+LMSTUDIO_MAXIMUM_RETRIES=1
+```
+
+Set `LMSTUDIO_API_TOKEN` when LM Studio authentication is enabled. Otherwise,
+it may remain empty for a loopback server.
+
+GAIA lists installed LLMs from `/api/v1/models`, including unloaded models.
+When LM Studio JIT loading is enabled, inference may load a selected model.
+When JIT is disabled, load the model in LM Studio before selecting it in GAIA.
+For loaded models, GAIA reports the smallest loaded-instance context; for
+unloaded models, it reports the lower of the theoretical maximum and
+`LMSTUDIO_DEFAULT_CONTEXT_LENGTH`.
+
+GAIA reserves input space for instructions, the normalized trusted tool
+schemas, the newest user message, and the requested output budget before it
+retains older conversation history. If the fixed input cannot fit, GAIA rejects
+the request before inference with an actionable context-window error instead
+of letting LM Studio return a generic request rejection. Tool-rich GAIA
+profiles commonly require a loaded context larger than 8K. Configure the
+model's context in LM Studio, for example:
+
+```powershell
+lms unload google/gemma-4-12b
+lms load google/gemma-4-12b --context-length 16384 --identifier google/gemma-4-12b --yes
+```
+
+Model loading remains operator-owned. GAIA reads and enforces the resulting
+context but does not unload or reload models automatically, so the same LM
+Studio setting applies whether GAIA runs through `start:proxy`, Docker, or
+Kubernetes.
+
+LM Studio provides fallback tool formatting for models not trained natively
+for tool use, so installed LLMs remain tool-capable. Native tool training is
+still a model-quality distinction.
+
+Inference uses `/v1/responses`, including ordered reasoning, message,
+function-call, and function-call-output items. GAIA sends the complete bounded
+canonical history on each turn and does not depend on LM Studio response state
+or allow LM Studio to execute remote MCP tools. This keeps tool authorization
+and `ToolExecutionContext` inside GAIA.
+
+### Supported Behavior
+
+Both local providers use the same provider-neutral GAIA path for:
+
+- non-streaming and streaming text;
+- trusted tool schemas, tool results, and correction turns;
+- HTTP and `data:image/*` image inputs;
+- reasoning events;
+- JSON object output;
+- temperature, output tokens, and top-p settings;
+- cancellation, bounded timeouts, and one configurable transient retry.
+
+The configured tool-call limit counts completed tool-execution turns, not model
+requests. GAIA permits the final assistant completion after the last allowed
+tool turn, but rejects another tool request before executing an additional side
+effect. Streaming follows the same rule. Rejected HTTP response bodies are
+released best-effort, and LM Studio accepts standard SSE `data:` lines while
+also parsing a final event when the server closes without a trailing newline.
+
+LM Studio Responses also receives frequency and presence penalties. Ollama's
+native runtime options do not define equivalent controls, so GAIA rejects
+nonzero values instead of silently ignoring or approximately translating them.
+Ollama JSON mode uses native `format: "json"`. LM Studio Responses receives a
+JSON-only instruction and GAIA validates the returned object because LM
+Studio's documented grammar-backed JSON schema support currently applies to
+Chat Completions, not Responses.
+
+Trusted `ToolExecutionContext` remains server-owned and never enters model
+messages, schemas, arguments, results, or logs. Required-complete calls reject
+length-limited, empty, or unterminated output rather than returning partial
+content.
+
+Run the opt-in local acceptance suite while both servers are available:
+
+```powershell
+yarn workspace @gaia-framework/backend-core test:local-llm-providers
+```
+
+The defaults are `ollama/gemma4:12b` and
+`lmstudio/google/gemma-4-12b`. Override them with
+`OLLAMA_LIVE_TEST_MODEL` and `LMSTUDIO_LIVE_TEST_MODEL`. The suite exercises
+the production provider classes and does not intentionally alter model
+residency.
+
+If discovery returns no models, verify that the provider is enabled, the root
+URL is reachable, and authentication matches the local server. If inference
+fails only for unloaded LM Studio models, enable JIT loading or load the model
+manually. If a response is rejected as incomplete, raise that request's output
+budget or reduce its input rather than disabling complete-output enforcement.
+If LM Studio reports that the request exceeds the available context, increase
+the loaded model context or reduce enabled tools. `LMSTUDIO_DEFAULT_CONTEXT_LENGTH`
+controls only the conservative catalog value for unloaded models; it cannot
+enlarge an already loaded model.
+
+See the official [Ollama native chat
+reference](https://docs.ollama.com/api/chat), [LM Studio Responses
+reference](https://lmstudio.ai/docs/developer/openai-compat/responses), [LM
+Studio endpoint comparison](https://lmstudio.ai/docs/developer/rest), [LM
+Studio tool behavior](https://lmstudio.ai/docs/developer/openai-compat/tools),
+and [LM Studio authentication
+guide](https://lmstudio.ai/docs/developer/core/authentication).
+
+## Adding A New LLM Provider
+
+To add a new LLM provider, do the following:
+
+1. Add a new provider adapter under
+   `packages/backend-core/src/core/infrastructure/ai/llm/providers`.
+
+2. Keep provider-neutral contracts in the domain/application layers and
+   provider protocols in infrastructure.
+
+## Deploying models through Azure Foundry
+
+### Llama2 or Mistral
+
+**Deploying Llama2:**
+
+1. Setup a Deployment for Llama2 following the docs [here](https://learn.microsoft.com/en-us/azure/ai-studio/how-to/deploy-models-llama?tabs=azure-studio)
+
+2. Configure the following project environment variables in .env for local and in the Azure App Service configuration:
+
+    - `AZURE_LLAMA2_7B_ENDPOINT` pointing to the Llama2-7b endpoint
+    - `AZURE_LLAMA2_7B_ENDPOINT_KEY` set to the key for the Llama2-7b endpoint
+    - `AZURE_LLAMA2_70B_ENDPOINT` pointing to the Llama2-70b endpoint
+    - `AZURE_LLAMA2_70B_ENDPOINT_KEY` set to the key for the Llama2-70b endpoint
+
+**Deploying Mistral-large:**
+
+1. Setup a Deployment for Mistral-large following the docs here: https://learn.microsoft.com/en-us/azure/ai-studio/how-to/deploy-models-mistral
+
+2. Configure the following project environment variables in .env for local and in the Azure App Service configuration:
+
+    - `AZURE_MISTRAL_LARGE_ENDPOINT` pointing to the Mistral-large endpoint
+    - `AZURE_MISTRAL_LARGE_ENDPOINT_KEY` set to the key for the Mistral-large endpoint

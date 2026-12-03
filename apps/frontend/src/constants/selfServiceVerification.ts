@@ -1,0 +1,7 @@
+export const SELF_SERVICE_VERIFICATION_TOKEN_STORAGE_KEY = 'gaia.self_service_verification.token';
+export const SELF_SERVICE_VERIFICATION_PROVIDER_STORAGE_KEY = 'gaia.self_service_verification.provider';
+export const SELF_SERVICE_VERIFICATION_PROVIDER_USER_ID_STORAGE_KEY = 'gaia.self_service_verification.provider_user_id';
+export const SELF_SERVICE_VERIFICATION_EXPIRES_AT_STORAGE_KEY = 'gaia.self_service_verification.expires_at';
+export const SELF_SERVICE_VERIFICATION_MSENTRA_CHALLENGE_STORAGE_KEY = 'gaia.self_service_verification.msentra.challenge';
+export const SELF_SERVICE_VERIFICATION_RETURN_TO_STORAGE_KEY = 'gaia.self_service_verification.return_to';
+export const SELF_SERVICE_VERIFICATION_REDIRECT_PENDING_STORAGE_KEY = 'gaia.self_service_verification.redirect_pending';

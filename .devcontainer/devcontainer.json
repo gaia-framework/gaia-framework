@@ -1,0 +1,19 @@
+{
+  "name": "gaia-framework",
+  "build": {
+    "context": ".",
+    "dockerfile": "./Dockerfile"
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "24"
+    },
+    "ghcr.io/devcontainers/features/docker-in-docker": {}
+  },
+  "forwardPorts": [
+    3000,
+    3001,
+    3002
+  ],
+  "postCreateCommand": "corepack enable && yarn install --immutable"
+}

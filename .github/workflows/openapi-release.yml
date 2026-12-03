@@ -1,0 +1,91 @@
+name: Release OpenAPI specifications
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to attach specifications to
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openapi-release-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+
+      - name: Install locked dependencies without starting services
+        run: |
+          corepack enable
+          yarn install --immutable --mode=skip-build
+
+      - name: Generate and verify release specifications
+        run: |
+          yarn openapi:distribution-check
+          yarn openapi:lint
+
+      - name: Save verified release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openapi-release-downloads
+          path: artifacts/openapi/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  attach:
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: openapi-release-downloads
+          path: downloads
+
+      - name: Attach assets without replacing existing release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' > existing-assets.txt
+          mkdir existing
+          cd downloads
+          sha256sum --check openapi-SHA256SUMS.txt
+          for file in *.yaml *.json openapi-SHA256SUMS.txt; do
+            if grep -Fxq "$file" ../existing-assets.txt; then
+              gh release download "$RELEASE_TAG" --pattern "$file" --dir ../existing
+              cmp "$file" "../existing/$file"
+            else
+              gh release upload "$RELEASE_TAG" "$file"
+            fi
+          done

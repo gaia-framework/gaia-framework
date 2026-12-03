@@ -1,0 +1,687 @@
+import { hasViewableWebSources } from '../../../utils/messageWebSources';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ChangeEvent, KeyboardEvent } from 'react';
+import './InputArea.css';
+import { useQueuedRunMessage } from './useQueuedRunMessage';
+import HeadsetMicIcon from '@mui/icons-material/HeadsetMic';
+import { toast } from 'react-toastify';
+import { useMessages } from '../../../hooks/useMessages';
+import { useSettings } from '../../../hooks/useSettings';
+import { useComposerDraft } from '../../../contexts/ComposerDrafts';
+import { useFileAttachments } from '../../../hooks/useFileAttachments';
+import { useServices } from '../../../hooks/useServices';
+import { useAuth } from '../../../hooks/useAuth';
+import { useSelectedComputer } from '../../../hooks/computers/useChatComputer';
+import useModels from '../../../hooks/useModels';
+import VoiceCallModal from '../../Modals/VoiceCallModal';
+import { useConversation } from '../../../hooks/useConversation';
+import { useAssistant } from '../../../hooks/useAssistant';
+import { useRunToolNames } from '../../../hooks/useRunToolNames';
+import { allowsResolvedTool } from '../../../utils/runTools';
+import { useRunActivity } from '../../../hooks/useRunActivity';
+import { getWebSocketUrl } from '../../../utils/websocketUtils';
+import { createConversationTitle } from '../../../utils/stringUtils';
+import logger from '../../../utils/logger';
+import { usePromptInstructions } from '../../../hooks/usePromptInstructions';
+import { getSavedMessageMetadata, retainIntermediateContent } from '../../../utils/runMessageUtils';
+import type { MessageContentItem } from '../../../types';
+import { useModelReasoningEffort } from '../../../hooks/useModelReasoningEffort';
+import ImageEditSelectionReceiver, { type SelectedImageReference } from './ImageEditSelectionReceiver';
+import { retainToolContent } from '../../../utils/toolPresentation';
+import { VoiceConversationHistory } from '../Voice/VoiceConversationHistory';
+import { ConversationSubagentsButton } from '../Subagents/ConversationSubagentsButton';
+import { useVoiceComposerInput } from '../../../hooks/voice/useVoiceComposerInput';
+import GenerationSettingsMenu from './GenerationSettingsMenu';
+import { ComputerSelector } from './ComputerSelector';
+import { ComputerToolsHint } from './ComputerToolsHint';
+import { reconcileRunChatResponse, reconcileRunStreamError, type RunResponseActions } from './inputRunResponse';
+import type { SendRunChatMessageOptions } from '../../../services/RunChatService';
+import AssistantDraftChip from './AssistantDraftChip';
+import ComposerAttachments from './ComposerAttachments';
+import ComposerSendButton from './ComposerSendButton';
+import { blockedComputerStates } from '../../../hooks/computers/computerAvailability';
+
+interface InputAreaProps {
+  routeConversationId?: string | null;
+  onInlineVoiceCallRequest?: () => void;
+  desktopActions?: React.ReactNode;
+}
+
+const computerStatusMessages = {
+  ready: '',
+  checking: 'Checking access to the selected Computer…',
+  offline: `${blockedComputerStates.offline.label}. ${blockedComputerStates.offline.help}`,
+  revoked: `${blockedComputerStates.revoked.label}. ${blockedComputerStates.revoked.help}`,
+  recovering: `This Computer requires recovery before it can run new work. ${blockedComputerStates.recovery_required.help}`,
+  unavailable: 'The selected Computer is unavailable. Choose another Computer to send a new message.',
+};
+
+const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeConversationId, desktopActions }) => {
+  const {
+    activeConversationId,
+    addConversation,
+    setActiveConversation,
+    conversations,
+    currentConversation,
+    updateConversation,
+    markConversationActivity,
+  } = useConversation();
+  const { currentUser, authResolved, isLoggedIn } = useAuth();
+  const computerOwner = authResolved && isLoggedIn ? currentUser?.id : undefined;
+  const selectionScope = JSON.stringify([computerOwner, activeConversationId]);
+  const [selection, setSelection] = useState(() => ({ scope: selectionScope, id: new URLSearchParams(window.location.search).get('computerId') ?? '' }));
+  const selectionRevision = useRef(0);
+  const linkMatchesChat = activeConversationId ? window.location.pathname === '/conversations/' + activeConversationId : window.location.pathname === '/';
+  const linkedComputerId = linkMatchesChat ? new URLSearchParams(window.location.search).get('computerId') : null;
+  const computerId = selection.scope === selectionScope ? selection.id : linkedComputerId ?? '';
+  const [resume, setResume] = useState(() => {
+    const url = new URL(window.location.href);
+    const workspaceId = url.searchParams.get('workspaceId');
+    const conversationId = /^\/conversations\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+    return workspaceId && conversationId && computerId ? { workspaceId, conversationId, computerId } : undefined;
+  });
+  const clearResume = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('workspaceId');
+    window.history.replaceState(window.history.state, '', url);
+    setResume(undefined);
+  };
+  const { activeAssistantId, assistants, currentAssistant, resetActiveAssistant } = useAssistant();
+  const draftConversationId = routeConversationId === undefined ? activeConversationId : routeConversationId;
+  const switchingChats = draftConversationId !== activeConversationId;
+  const key = draftConversationId ? `chat:${draftConversationId}` : `new:${activeAssistantId ?? ''}`;
+  const { store, entry, draft } = useComposerDraft(key);
+  const { text: input, files: selectedFiles, images: imageReferences } = draft;
+  const selectImageReference = useCallback((image: SelectedImageReference) => {
+    const images = entry.get().images;
+    if (images.length < 4 && !images.some(item => item.mediaId === image.mediaId)) {
+      entry.update({ images: [...images, image] });
+    }
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }, [entry]);
+  const { selectedModel, setSelectedModel, models, modelCatalog = [] } = useModels();
+  const {
+    addStreamingAssistantMessage,
+    addUserMessage,
+    reconcileUserMessageIdentity,
+    associateRunWithMessages = () => undefined,
+    updateStreamingAssistantMessage,
+    updateStreamingAssistantContentItem,
+    removeStreamingFlagFromAssistantMessage,
+    discardStreamingAssistantMessage = removeStreamingFlagFromAssistantMessage,
+    markRunAssistantMessageIncomplete = () => undefined,
+    completeStreamingAssistantMessage,
+    updateStreamingAssistantReasoning,
+    addRunFailure = () => undefined,
+    clearRunFailure = () => undefined,
+    retryDraft,
+    consumeRetryDraft = () => undefined,
+  } = useMessages();
+  const { settings } = useSettings();
+  const runToolNames = useRunToolNames();
+  const voiceInput = useVoiceComposerInput(activeConversationId);
+  const { handleAttachment, removeFile, handlePaste } = useFileAttachments(entry);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showVoiceCallModal, setShowVoiceCallModal] = useState(false);
+  const [isStoppingRun, setIsStoppingRun] = useState(false);
+  const visibleDraft = useRef<typeof entry | null>(null);
+  useLayoutEffect(() => {
+    visibleDraft.current = entry;
+    return () => { visibleDraft.current = null; };
+  }, [entry]);
+  const [isUpdatingConversationModel, setIsUpdatingConversationModel] = useState(false);
+  const { pendingInstructions, setPendingInstructions } = usePromptInstructions();
+  const { conversationService, runChatService, computersService } = useServices();
+  const selectedComputer = useSelectedComputer(computersService, computerOwner, computerId);
+  const computerUnavailable = Boolean(computerId) && selectedComputer?.status !== 'ready';
+  const computerUnavailableMessage = computerStatusMessages[selectedComputer?.status ?? 'unavailable'];
+  const computerScope = useRef({ ownerId: computerOwner, service: computersService, id: computerId, unavailable: computerUnavailable });
+  computerScope.current = { ownerId: computerOwner, service: computersService, id: computerId, unavailable: computerUnavailable };
+  const {
+    pendingRuns,
+    registerPendingRun,
+    markPendingRunCancelling,
+    setPendingRunApproval,
+    clearPendingRun,
+    isConversationWaiting,
+  } = useRunActivity();
+
+  const wsUrl = getWebSocketUrl();
+
+  useEffect(() => {
+    logger.log(`ActiveConvoId updated in inputarea: ${activeConversationId}`);
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    logger.log(`activeAssistantId updated:`, activeAssistantId);
+  }, [activeAssistantId]);
+
+  useEffect(() => {
+    if (!retryDraft || retryDraft.conversationId !== draftConversationId) return;
+
+    entry.update({ text: retryDraft.text });
+    consumeRetryDraft();
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }, [draftConversationId, consumeRetryDraft, retryDraft, entry]);
+
+  const isWaitingForResponse = isConversationWaiting(activeConversationId);
+  const activePendingRun = activeConversationId ? pendingRuns.get(activeConversationId) : undefined;
+  const isActiveRunCancelling = activePendingRun?.statusDetail === 'cancelling';
+  const selectedInputModel = currentAssistant?.model ?? currentConversation?.model ?? selectedModel;
+  const reasoning = useModelReasoningEffort(
+    modelCatalog.find(model => model.id === selectedInputModel),
+    currentConversation?.model === selectedInputModel ? currentConversation.settings?.reasoningEffort : undefined,
+  );
+
+  const getChatResponse = async (input: string, convoId: string, accepted: () => void, images?: SendRunChatMessageOptions['images'], imageMediaIds?: string[]): Promise<void> => {
+    logger.log(`ConvoId when sending message: ${convoId}`);
+
+    const modelForConvo = conversations.find(convo => convo.id === convoId)?.model;
+    const modelToUse = currentAssistant?.model ?? modelForConvo ?? selectedModel;
+
+    logger.log(`Active conversation id: ${activeConversationId}`);
+
+    const conversationId = convoId;
+
+    let streamedText = '';
+    const streamedTextByContentItemId = new Map<string, string>();
+    let streamedIntermediateText = '';
+    let streamedReasoning = '';
+    const streamedReasoningByContentItemId = new Map<string, string>();
+    let completedMessageContent: MessageContentItem[] | undefined;
+    let completedMessageId: string | undefined;
+    let currentRunId = '';
+
+    const getDisplayContent = (content: MessageContentItem[]) => content.filter((item) => (
+      retainIntermediateContent(item, settings.showIntermediateMessages)
+      && (settings.showReasoningText !== false || item.type !== 'reasoning_text')
+      && retainToolContent(item, settings.showToolInvocations !== false)
+    ));
+
+    const responseActions: RunResponseActions = {
+      completeStreamingAssistantMessage, markRunAssistantMessageIncomplete, discardStreamingAssistantMessage,
+      addRunFailure, markConversationActivity, clearPendingRun, setPendingRunApproval,
+    };
+    const getResponseState = () => ({
+      conversationId, currentRunId, streamedText, completedMessageContent, completedMessageId,
+      retryDraft: images?.length || imageMediaIds?.length ? undefined : input,
+    });
+
+    addStreamingAssistantMessage(conversationId, { renderKey: crypto.randomUUID() });
+
+    const response = await runChatService.sendMessageWithRunStream(
+      input,
+      conversationId,
+      {
+        model: modelToUse,
+        ...(computerId ? { computerId } : {}),
+        ...(resume?.conversationId === conversationId && resume.computerId === computerId ? { workspaceId: resume.workspaceId } : {}),
+        ...(reasoning.allowed.length > 0 && modelToUse === selectedInputModel
+          ? { settings: { ...currentConversation?.settings, reasoningEffort: reasoning.effort } }
+          : {}),
+        images,
+        imageMediaIds,
+        tools: runToolNames,
+        providerStreamingEnabled: settings.streamingEnabled,
+      },
+      {
+        onRunCreated: async (runId, _conversationId, triggerMessageId) => {
+          accepted();
+          if (resume?.conversationId === conversationId) clearResume();
+          logger.log(`Created run ${runId} for conversation ${conversationId}`);
+
+          if (triggerMessageId) {
+            reconcileUserMessageIdentity(input, conversationId, triggerMessageId);
+          }
+
+          associateRunWithMessages(conversationId, runId, triggerMessageId);
+          currentRunId = runId;
+          clearRunFailure(conversationId, runId);
+          registerPendingRun(conversationId, runId);
+        },
+        onMessageDelta: async (delta, data, sequence) => {
+          if (!delta) {
+            return;
+          }
+
+          const contentItemId = typeof data?.contentItemId === 'string' ? data.contentItemId : 'gaia_text_1';
+          const nextTextContentItemText = `${streamedTextByContentItemId.get(contentItemId) ?? ''}${delta}`;
+
+          streamedTextByContentItemId.set(contentItemId, nextTextContentItemText);
+          streamedText += delta;
+
+          updateStreamingAssistantMessage(conversationId, nextTextContentItemText, { contentType: 'text', contentItemId, receivedSequence: sequence });
+        },
+        onIntermediateMessageDelta: async (delta, data: any, sequence) => {
+          if (!retainIntermediateContent({ type: 'intermediate_text', contentItemId: data?.contentItemId }, settings.showIntermediateMessages) || !delta) {
+            return;
+          }
+
+          streamedIntermediateText += delta;
+          updateStreamingAssistantMessage(conversationId, data?.text ?? streamedIntermediateText, {
+            contentType: 'intermediate_text',
+            contentItemId: data?.contentItemId,
+            receivedSequence: sequence,
+          });
+        },
+        onToolInvocationUpdated: async (toolInvocation, _data, sequence) => {
+          if (toolInvocation?.type === 'tool_invocation' && retainToolContent(toolInvocation, settings.showToolInvocations !== false)) {
+            updateStreamingAssistantContentItem(conversationId, toolInvocation, { receivedSequence: sequence });
+          }
+        },
+        onReasoningDelta: async (reasoningDelta, data, sequence) => {
+          if (settings.showReasoningText === false || !reasoningDelta) {
+            return;
+          }
+
+          const contentItemId = typeof data?.contentItemId === 'string' ? data.contentItemId : undefined;
+
+          if (contentItemId) {
+            const reasoningText = `${streamedReasoningByContentItemId.get(contentItemId) ?? ''}${reasoningDelta}`;
+
+            streamedReasoningByContentItemId.set(contentItemId, reasoningText);
+            updateStreamingAssistantContentItem(conversationId, { type: 'reasoning_text', contentItemId, text: reasoningText }, { receivedSequence: sequence });
+
+            return;
+          }
+
+          streamedReasoning += reasoningDelta;
+          updateStreamingAssistantReasoning(conversationId, streamedReasoning);
+        },
+        onReasoningDone: async (reasoningText, data, sequence) => {
+          if (settings.showReasoningText === false || !reasoningText) {
+            return;
+          }
+
+          updateStreamingAssistantContentItem(conversationId, { type: 'reasoning_text', contentItemId: data?.contentItemId, text: reasoningText }, { receivedSequence: sequence });
+
+          if (typeof data?.contentItemId === 'string') {
+            streamedReasoningByContentItemId.set(data.contentItemId, reasoningText);
+          }
+
+          streamedReasoning = '';
+          updateStreamingAssistantReasoning(conversationId, '');
+        },
+        onMessageCompleted: async (data) => {
+          const content = data?.message?.content;
+
+          completedMessageId = data?.message?.id ?? completedMessageId;
+
+          if (Array.isArray(content)) {
+            const displayContent = getDisplayContent(content);
+
+            completedMessageContent = displayContent;
+
+            if (!displayContent.length && !hasViewableWebSources(data?.message)) {
+              return;
+            }
+
+            completeStreamingAssistantMessage(displayContent, conversationId, {
+              messageId: completedMessageId,
+              ...(currentRunId ? { runId: currentRunId } : {}),
+              ...getSavedMessageMetadata(data?.message),
+              ...(typeof data?.message?.sequence === 'number' ? { sequence: data.message.sequence } : {}),
+            });
+            markConversationActivity(conversationId, 'assistant_message', undefined, data?.message?.sequence);
+          } else {
+            removeStreamingFlagFromAssistantMessage(conversationId);
+          }
+        },
+        onIntermediateMessageCompleted: async (data: any) => {
+          const content = data?.message?.content;
+
+          if (Array.isArray(content)) {
+            content
+              .filter((item: any) => (item?.type === 'intermediate_text' || item?.type === 'text')
+                && retainIntermediateContent({ ...item, type: 'intermediate_text' }, settings.showIntermediateMessages))
+              .forEach((item: any) => updateStreamingAssistantMessage(conversationId, item.text ?? '', {
+                contentType: 'intermediate_text',
+                contentItemId: item.contentItemId,
+                skipIfIntermediateTextAlreadyRepresented: true,
+              }));
+            streamedIntermediateText = '';
+          }
+        },
+        onApprovalRequired: async (approval) => {
+          setPendingRunApproval(conversationId, currentRunId, approval);
+        },
+        onApprovalApproved: async (data) => {
+          if (typeof data?.approvalRequestId === 'string') {
+            setPendingRunApproval(conversationId, currentRunId, null, { expectedApprovalRequestId: data.approvalRequestId });
+          }
+        },
+        onApprovalRejected: async (data) => {
+          if (typeof data?.approvalRequestId === 'string') {
+            setPendingRunApproval(conversationId, currentRunId, null, { expectedApprovalRequestId: data.approvalRequestId });
+          }
+        },
+        onRunCancelled: async () => {
+          clearPendingRun(conversationId);
+        },
+        onError: async () => {
+          clearPendingRun(conversationId);
+        },
+      }
+    ).catch((error: unknown) => {
+      reconcileRunStreamError(error, getResponseState(), responseActions);
+
+      throw error;
+    });
+
+    if (response.runId) accepted();
+    reconcileRunChatResponse(response, getResponseState(), responseActions, getDisplayContent);
+  };
+
+  const handleCloseVoiceCallModal = () => {
+    setShowVoiceCallModal(false);
+  }
+
+  const handleRealtimeMessagePersisted = (role: 'user' | 'assistant', sequence?: number | null) => {
+    if (!activeConversationId) {
+      return;
+    }
+
+    markConversationActivity(
+      activeConversationId,
+      role === 'user' ? 'user_message' : 'assistant_message',
+      undefined,
+      sequence,
+    );
+  };
+
+  const createConversationForDraft = async (submitted: typeof draft) => {
+    const title = createConversationTitle(submitted.text, 20);
+    const assistant = currentAssistant ?? assistants.find(item => item.id === activeAssistantId);
+    const id = activeAssistantId
+      ? await addConversation(title, assistant?.model ?? selectedModel, undefined, activeAssistantId, { activate: false })
+      : await addConversation(title, selectedModel, pendingInstructions ?? undefined, undefined, { activate: false, delegation: { enabled: submitted.delegationEnabled } });
+    if (!store.active) return;
+    if (!id) throw new Error('Conversation creation did not return an ID.');
+
+    const target = store.forKey(`chat:${id}`);
+    target.update({ text: submitted.text, files: submitted.files, images: submitted.images, submitting: true });
+    const snapshot = target.get();
+    entry.removeSubmitted(submitted);
+    entry.update({ submitting: false });
+    if (!activeAssistantId) {
+      if (entry.get().delegationEnabled === submitted.delegationEnabled) entry.update({ delegationEnabled: false });
+      setPendingInstructions(current => current === pendingInstructions ? null : current);
+    }
+    return { id, target, snapshot };
+  };
+
+  const handleSendMessage = async () => {
+    const submitted = entry.get();
+    if (switchingChats || submitted.submitting || submitted.reading) return;
+    if (!voiceInput.active && (isWaitingForResponse || isUpdatingConversationModel || computerUnavailable || !input.trim())) return;
+
+    const originalSelection = selectionRevision.current;
+    const canSendFromSelection = () => store.active && computerScope.current.ownerId === computerOwner
+      && computerScope.current.service === computersService && selectionRevision.current === originalSelection
+      && (!activeConversationId || computerScope.current.id === computerId) && !computerScope.current.unavailable;
+
+    let accepted = false;
+    let target = entry;
+    let targetSubmission = submitted;
+    let conversationId = activeConversationId;
+    const mediaIds = imageReferences.map(image => image.mediaId);
+    entry.update({ submitting: true });
+    try {
+      if (voiceInput.active) {
+        if (await voiceInput.send(input, selectedFiles, mediaIds)) entry.removeSubmitted(submitted);
+        return;
+      }
+
+      if (!conversationId) {
+        const created = await createConversationForDraft(submitted);
+        if (!created) return;
+        conversationId = created.id;
+        target = created.target;
+        targetSubmission = created.snapshot;
+        if (visibleDraft.current === entry) await setActiveConversation(conversationId);
+      }
+
+      if (!canSendFromSelection()) return;
+      if (!activeConversationId && computerId) {
+        await computersService.setPreference(computerId, conversationId);
+        if (!canSendFromSelection()) return;
+      }
+
+      const images = selectedFiles.map(file => ({ type: 'base64', data: file.data }));
+      addUserMessage(input, conversationId, [...images, ...imageReferences.map(image => ({ type: 'url', data: image.url,
+        mediaId: image.mediaId, urlExpiresAt: image.urlExpiresAt }))], { renderKey: crypto.randomUUID() });
+      markConversationActivity(conversationId, 'user_message');
+      await getChatResponse(input, conversationId, () => {
+        if (accepted) return;
+        accepted = true;
+        target.removeSubmitted(targetSubmission);
+        target.update({ submitting: false });
+      }, images, mediaIds);
+    } catch (error) {
+      if (!store.active) return;
+      logger.error('Error sending message:', error);
+      if (conversationId) clearPendingRun(conversationId);
+      toast.error(!conversationId && !voiceInput.active
+        ? 'GAIA could not create the conversation. Your draft was kept.'
+        : 'GAIA could not start the response.');
+    } finally {
+      if (!accepted) target.update({ submitting: false });
+    }
+  };
+
+  const followUp = useQueuedRunMessage({
+    scope: JSON.stringify([computerOwner, activeConversationId, computerId, resume?.workspaceId, activeAssistantId,
+      selectedInputModel, reasoning.effort, runToolNames]),
+    conversationId: activeConversationId, runId: activePendingRun?.runId, waiting: isWaitingForResponse,
+    eligible: !!computerOwner && !!activeConversationId && !switchingChats && !draft.submitting && !draft.reading && !computerUnavailable && !isUpdatingConversationModel
+      && !isActiveRunCancelling && !voiceInput.active && !selectedFiles.length && !imageReferences.length,
+    text: input, service: runChatService, send: handleSendMessage,
+  });
+
+  const handleStopRun = async () => {
+    if (!activePendingRun?.runId || isStoppingRun || isActiveRunCancelling) {
+      return;
+    }
+
+    try {
+      setIsStoppingRun(true);
+
+      const result = await runChatService.cancelRun(activePendingRun.runId);
+
+      if (result.status === 'cancelled') {
+        if (activeConversationId) {
+          clearPendingRun(activeConversationId, { runId: activePendingRun.runId });
+        }
+      } else if (activeConversationId) {
+        markPendingRunCancelling(activeConversationId, activePendingRun.runId);
+      }
+
+      setIsStoppingRun(false);
+    } catch (error) {
+      logger.error('Error cancelling run:', error);
+      toast.error('Failed to stop the current response.');
+      setIsStoppingRun(false);
+    }
+  };
+
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
+    }
+  }, [input]);
+
+  const handleInputModelChange = async (newModel: string) => {
+    if (currentAssistant) {
+      return;
+    }
+
+    if (!activeConversationId) {
+      setSelectedModel(newModel);
+
+      return;
+    }
+
+    logger.log(`Updating model for conversation ${activeConversationId} to ${newModel}`);
+
+    const previousModel = currentConversation?.model ?? selectedModel;
+    const title = currentConversation?.title || '';
+    const conversationInstructions = currentConversation?.instructions;
+
+    setIsUpdatingConversationModel(true);
+    updateConversation(activeConversationId, title, newModel, conversationInstructions);
+
+    try {
+      await conversationService.updateConversation(
+        activeConversationId,
+        title,
+        conversationInstructions,
+        newModel
+      );
+    } catch (error) {
+      updateConversation(activeConversationId, title, previousModel, conversationInstructions);
+      logger.error(`Failed to update model for conversation ${activeConversationId}:`, error);
+      toast.error('Failed to update the conversation model.');
+    } finally {
+      setIsUpdatingConversationModel(false);
+    }
+  };
+
+  return (
+    <div className="input-wrapper">
+      <ImageEditSelectionReceiver onSelect={selectImageReference} />
+      <div className="input-container">
+        <AssistantDraftChip assistant={currentAssistant} hasConversation={Boolean(activeConversationId)}
+          onClear={resetActiveAssistant} />
+
+        <ComposerAttachments files={selectedFiles} images={imageReferences}
+          model={modelCatalog.find(model => model.id === selectedInputModel)}
+          editingEnabled={allowsResolvedTool(runToolNames, 'edit_image')} onRemoveFile={removeFile}
+          onRemoveImage={mediaId => entry.update({ images: entry.get().images.filter(item => item.mediaId !== mediaId) })} />
+
+        <div className="textarea-row">
+          <textarea
+            ref={textareaRef}
+            value={input}
+            onChange={(e: ChangeEvent<HTMLTextAreaElement>) => entry.update({ text: e.target.value })}
+            onKeyPress={(e: KeyboardEvent) => {
+              if (followUp.queued || (isWaitingForResponse && !voiceInput.active)) {
+                if (e.key === 'Enter' && !e.shiftKey && (followUp.queued || followUp.canQueue)) {
+                  e.preventDefault();
+                  followUp.enqueue();
+                }
+                return;
+              }
+
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void handleSendMessage();
+              }
+            }}
+            onPaste={handlePaste}
+            rows={1}
+            disabled={voiceInput.busy}
+            placeholder={voiceInput.active ? 'Message or share an image in this call' : currentAssistant ? `Message ${currentAssistant.name}` : 'Type your message'}
+          />
+        </div>
+
+        <div className="toolbar-row">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={voiceInput.active ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,image/gif,image/avif'}
+            disabled={voiceInput.busy}
+            multiple
+            onChange={event => {
+              void handleAttachment(event);
+              event.currentTarget.value = '';
+            }}
+            style={{ display: 'none' }}
+          />
+          <button type="button" className="icon-button attach-button" aria-label="Attach images"
+            disabled={voiceInput.busy} onClick={() => fileInputRef.current?.click()}>+</button>
+          <ComputerSelector key={selectionScope} conversationId={activeConversationId || undefined} value={computerId} ownerId={computerOwner} observation={selectedComputer} onChange={id => {
+            clearResume();
+            const url = new URL(window.location.href);
+            selectionRevision.current++;
+            if (id && !activeConversationId) url.searchParams.set('computerId', id);
+            else url.searchParams.delete('computerId');
+            window.history.replaceState(window.history.state, '', url);
+            setSelection({ scope: selectionScope, id });
+          }} />
+          {desktopActions}
+
+          <button
+            className="icon-button"
+            onClick={() => {
+              if (settings.realtimeCallDisplayMode === 'inline') {
+                onInlineVoiceCallRequest?.();
+
+                return;
+              }
+
+              setShowVoiceCallModal(true);
+            }}
+            aria-label="Start voice call"
+          >
+            <HeadsetMicIcon />
+          </button>
+
+          {activeConversationId && <VoiceConversationHistory key={`voice-history:${activeConversationId}`} conversationId={activeConversationId} />}
+          {activeConversationId && <ConversationSubagentsButton />}
+
+          <div className="send-button">
+            <GenerationSettingsMenu
+              models={models}
+              modelCatalog={modelCatalog}
+              selectedModel={selectedInputModel}
+              selectedEffort={reasoning.effort}
+              allowedEfforts={reasoning.allowed}
+              modelSelectionDisabled={Boolean(currentAssistant) || isUpdatingConversationModel || voiceInput.active}
+              effortSelectionDisabled={isWaitingForResponse || isUpdatingConversationModel || voiceInput.active}
+              modelLocked={Boolean(currentAssistant)}
+              onModelChange={model => void handleInputModelChange(model)}
+              onEffortChange={reasoning.setEffort}
+              delegation={!activeConversationId && !activeAssistantId
+                ? { enabled: draft.delegationEnabled, onChange: delegationEnabled => entry.update({ delegationEnabled }) }
+                : undefined}
+            />
+            {followUp.queued
+              ? <button type="button" className="chat-follow-up" onClick={followUp.cancel}>Unqueue message</button>
+              : followUp.canQueue && <button type="button" className="chat-follow-up" onClick={followUp.enqueue}>Queue message</button>}
+            <ComposerSendButton voiceInput={voiceInput} isWaitingForResponse={isWaitingForResponse}
+              isStoppingRun={isStoppingRun} isActiveRunCancelling={isActiveRunCancelling}
+              isUpdatingConversationModel={isUpdatingConversationModel || computerUnavailable || Boolean(followUp.queued)}
+              draftBusy={switchingChats || draft.submitting || draft.reading > 0} hasText={Boolean(input.trim())}
+              hasAttachments={selectedFiles.length > 0 || imageReferences.length > 0}
+              onSend={handleSendMessage} onStop={handleStopRun} />
+          </div>
+
+        </div>
+        {followUp.queued && <output className="chat-computer-tool-hint">Queued in this tab. Sends when this Run completes. Editing cancels the queue.</output>}
+        {resume && resume.conversationId === activeConversationId && resume.computerId === computerId &&
+          <div className="chat-computer-tool-hint">Continue in workspace {resume.workspaceId.slice(0, 8)} <button type="button" onClick={clearResume}>Remove</button></div>}
+        {computerUnavailable && <p className="chat-computer-tool-hint">
+          <output>{computerUnavailableMessage}</output>
+          {selectedComputer && selectedComputer.status !== 'checking' && <> {' '}<button type="button" onClick={selectedComputer.refresh}>Check again</button></>}
+        </p>}
+        {!computerUnavailable && <ComputerToolsHint computerId={computerId} toolNames={runToolNames} assistant={currentAssistant} />}
+      </div>
+
+      {voiceInput.error && <div className="voice-composer-feedback voice-composer-error" role="alert">{voiceInput.error}</div>}
+      <div className="response-warning">GAIA can make mistakes. Please double-check responses.</div>
+
+      {settings.realtimeCallDisplayMode !== 'inline' && (
+        <VoiceCallModal
+          show={showVoiceCallModal}
+          onHide={handleCloseVoiceCallModal}
+          backendUrl={wsUrl}
+          conversationId={activeConversationId}
+          onRealtimeMessagePersisted={handleRealtimeMessagePersisted} />
+      )}
+    </div>
+  );
+};
+
+export default InputArea;

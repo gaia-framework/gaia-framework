@@ -1,0 +1,113 @@
+# GAIA Local Agent App
+
+This private workspace builds the standalone host for the shared [local-agent runtime](../../packages/local-agent). Use it on the machine you intend GAIA to operate. The [Windows app](https://github.com/gaia-framework/gaia-windows) can supervise its packaged executable. Use the published `@gaia-framework/local-agent` library when writing your own host, or the user CLI’s `gaia agent start` command for an interactive session. See [local agent setup and session management](../../docs/docs/using-gaia/local-agent.mdx).
+
+From the repository root, build the runtime dependencies and start the host with an existing session:
+
+```sh
+yarn build:local-agent
+yarn workspace @gaia-framework/local-agent-app start --session-id <session-id>
+```
+
+Authentication for desktop/app-host launches can be supplied with `LOCAL_AGENT_API_ACCESS_TOKEN`. The older `API_KEY` environment fallback still works for CLI-style and automation scenarios, but desktop hosts should prefer the local-agent-specific name so the environment contract is clear.
+
+Headless/custom device hosts can supply a connected-device key with `LOCAL_AGENT_DEVICE_KEY` or `--device-key`. Device keys use the format `gdk_<publicPrefix>_<randomSecret>`, are issued through connected-device enrollment, and can only create/verify local-agent sessions for their own device. They are not normal user bearer tokens.
+
+Resident session creation and reconnect:
+
+```bash
+LOCAL_AGENT_API_ACCESS_TOKEN=<access-token> yarn workspace @gaia-framework/local-agent-app start --auto-session --reconnect
+```
+
+`--auto-session` creates a pending local-agent session through the backend before connecting. `--reconnect` keeps the actuator resident across recoverable WebSocket/backend/network drops by creating fresh sessions under the same connected-device id. Explicit `--session-id` remains supported for AI-created/manual sessions and does not silently create unrelated sessions.
+
+Environment equivalents:
+
+```text
+LOCAL_AGENT_AUTO_SESSION=true
+LOCAL_AGENT_RECONNECT=true
+LOCAL_AGENT_DEVICE_KEY=gdk_<publicPrefix>_<randomSecret>
+```
+
+Stable connected-device identity can be supplied by a host with `--device-id <id>` or `LOCAL_AGENT_DEVICE_ID=<id>`. Desktop hosts should persist the `local_agent_device_registered` id in their own user-local settings and pass it back on later starts. That keeps the packaged actuator stateless and lets each host decide where local mutable state belongs.
+
+## Single Executable Build
+
+The app can optionally be packaged as a Node single executable application (SEA):
+
+```bash
+yarn workspace @gaia-framework/local-agent-app sea:build
+```
+
+Outputs:
+
+- Windows: `apps/local-agent/dist/sea/gaia-local-agent.exe`
+- macOS/Linux: `apps/local-agent/dist/sea/gaia-local-agent`
+
+The executable is a packaging artifact for desktop installers and service hosts. It should not replace the normal TypeScript build or workspace package flow.
+
+## How `scripts/build-sea.ts` Works
+
+The SEA builder performs these packaging steps:
+
+1. Bundle `src/index.ts` with `esbuild` into `dist/sea/local-agent.bundle.cjs`.
+2. Check whether the active Node runtime supports `node --build-sea`.
+3. If `--build-sea` is available, ask Node to generate the executable directly.
+4. If `--build-sea` is not available, use the Node 24 compatible fallback:
+   - generate a SEA preparation blob with `node --experimental-sea-config`
+   - copy the current Node executable
+   - best-effort remove the copied binary signature with `signtool` or `codesign`
+   - inject the blob with `postject`
+5. Leave final signing to release CI before bundling the executable with a desktop installer.
+
+The script uses erasable TypeScript and runs directly under Node 24 with ESM imports and top-level `await`, without a separate compilation step.
+
+## CommonJS Bundle Format
+
+The package source remains ESM through `"type": "module"` in `package.json`. The SEA bundle is intentionally emitted as CommonJS:
+
+```json
+{
+  "mainFormat": "commonjs"
+}
+```
+
+That setting only applies to the generated `local-agent.bundle.cjs` file embedded into the executable. It is safe for this app because `esbuild` bundles the ESM TypeScript entrypoint and workspace dependencies into a single CommonJS artifact. This is the most conservative SEA format for Node 24 compatibility and avoids relying on ESM loader behavior inside the injected executable.
+
+## Desktop Packaging
+
+For the WinUI desktop app, the installer should include the signed SEA executable as an install-time dependency, for example:
+
+```text
+<install-root>/Agents/gaia-local-agent.exe
+```
+
+The desktop app should launch that executable as a child process or service helper. Mutable local-agent state, such as device identity, should live under the user's app data directory, not beside the packaged executable.
+
+The desktop host should pass the user's short-lived desktop access token through `LOCAL_AGENT_API_ACCESS_TOKEN`, not as a command-line argument. Command-line arguments can be inspected by other local processes more easily than a child-process environment block.
+
+Desktop hosts that own auth refresh, such as WinUI, may supervise helper restarts themselves. In that setup the desktop app refreshes the user token, creates a fresh local-agent session, and restarts the helper with the same stored device id after recoverable drops. The helper still reports structured lifecycle events through `--lifecycle-events`.
+
+## Release Artifact Workflow
+
+The repository workflow `.github/workflows/local-agent-artifact.yml` builds the Windows SEA executable on `windows-latest`, packages it as:
+
+```text
+gaia-local-agent-{tag-or-sha}-win-x64.zip
+```
+
+Every workflow run uploads the zip as a GitHub Actions artifact. Tag builds also publish the same zip as a GitHub Release asset. Code signing is optional for development and branch CI artifacts: when `WINDOWS_CODESIGN_CERT_BASE64` and `WINDOWS_CODESIGN_CERT_PASSWORD` are missing, the workflow publishes an unsigned artifact for local testing. Official tag/release assets are different: they must be signed, and the workflow fails fast if those signing secrets are not configured.
+
+Open-source contributors do not need a `.pfx` certificate to build or test the local-agent executable locally. Anyone redistributing their own Windows build should sign with their own code-signing certificate; private keys and `.pfx` files should never be committed to this repository.
+
+The WinUI desktop repository consumes versioned release assets instead of committing the executable. Local development can use the generated `apps/local-agent/dist/sea/gaia-local-agent.exe` copied into the WinUI repo's ignored artifact folder.
+
+### SEA script typecheck
+
+`build-sea.ts` runs with Node 24 native type stripping after dependencies are installed. It keeps the
+CommonJS SEA bundle and executable output names unchanged. Check the operational source without
+packaging or injecting a binary:
+
+```sh
+yarn node node_modules/typescript/bin/tsc -p apps/local-agent/scripts/tsconfig.json
+```

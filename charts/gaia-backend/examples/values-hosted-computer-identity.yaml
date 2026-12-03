@@ -1,0 +1,11 @@
+# Layer after the distributed profile and your deployment values. For split
+# auth Secrets, follow examples/values-distributed.yaml for the maintenance
+# verifier. Create this ServiceAccount before installation and federate it
+# to the allocator identity.
+workers:
+  maintenance:
+    enabled: true
+    serviceAccountName: gaia-computer-maintenance
+    # AKS Workload Identity injects the audience-bound token into these pods.
+    podLabels:
+      azure.workload.identity/use: "true"

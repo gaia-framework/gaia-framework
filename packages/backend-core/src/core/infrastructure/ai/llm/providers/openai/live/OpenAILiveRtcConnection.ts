@@ -1,0 +1,351 @@
+import OpenAI from 'openai';
+import { OpenAILiveResponsesDelegation } from './OpenAILiveResponsesDelegation.js';
+import { OpenAILiveReceiptPlayback, parseCommittedReceipt, renderOpenAIReceipt, type synthesizeOpenAIReceipt } from './OpenAILiveReceiptPlayback.js';
+import { assertLiveContextBudget } from './OpenAILiveTextEncoding.js';
+import type { VoiceMediaPeer, VoiceMediaPeerFactory } from '../../../../../../domain/ports/speech/VoiceMediaPeer.js';
+import type { VoiceContextKind, VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart } from '../../../../../../domain/ports/speech/VoiceProvider.js';
+import { mapLiveRtcEvent } from './OpenAILiveRtcEventMapper.js';
+import { OpenAILiveSideband } from './OpenAILiveSideband.js';
+import { liveStartupFailure, type LiveStartupStage } from './OpenAILiveStartupFailure.js';
+
+/** Runs in the media worker. HTTP creates the session; no primary-WebSocket startup commands. */
+export class OpenAILiveRtcConnection implements VoiceProviderConnection {
+  private readonly receipts: OpenAILiveReceiptPlayback;
+  private readonly receive: (event: VoiceProviderEvent) => void;
+  private readonly responses?: OpenAILiveResponsesDelegation;
+  private readonly peer: VoiceMediaPeer;
+  private readonly abort = new AbortController();
+  private readonly detachAbort: () => void;
+  private readonly startupTimer: ReturnType<typeof setTimeout>;
+  private sideband?: OpenAILiveSideband;
+  private providerSessionId?: string;
+  private ready = false;
+  private startupStage: LiveStartupStage = 'offer';
+  private finished = false;
+  private closing?: Promise<void>;
+  private disconnectTimer?: ReturnType<typeof setTimeout>;
+  private readonly pending = new Set<string>();
+  private resolveClosed: () => void = () => undefined;
+  private readonly closed = new Promise<void>(resolve => {
+    this.resolveClosed = resolve;
+  });
+
+  constructor(
+    private readonly client: OpenAI,
+    private readonly input: VoiceProviderStart,
+    factory: VoiceMediaPeerFactory,
+    sink: (event: VoiceProviderEvent) => void,
+    private readonly options: {
+      standbyTimeoutSeconds?: number;
+      synthesizeReceipt?: typeof synthesizeOpenAIReceipt;
+      /** The local comparison fixture can measure native speech. Deployed workers use verified playback. */
+      receiptReadback?: 'active_call';
+    } = {}
+  ) {
+    input.signal.throwIfAborted();
+    this.receipts = new OpenAILiveReceiptPlayback(renderOpenAIReceipt(client, input.voice, options.synthesizeReceipt), sink);
+    this.receive = event => this.receipts.observe(event);
+    const backend = input.responsesPlan ? OpenAILiveResponsesDelegation.forPlan(input.responsesPlan) : input.responsesBackend;
+    if (input.session?.delegationMode === 'responses' && !backend) throw new Error('Missing Responses settings');
+    if (backend) this.responses = new OpenAILiveResponsesDelegation(backend, command => {
+      this.assertReady();
+      this.peer.sendControl(command);
+    }, () => this.fail('live_responses_protocol_error'), (id, offsetMs) => this.receive({ type: 'delegation', id, offsetMs }));
+    this.peer = factory({
+      control: value => this.onControl(value),
+      audio: pcm => {
+        if (this.ready && !this.finished) {
+          this.sideband?.observePrimaryAudio(pcm);
+          this.receive({ type: 'audio', pcm });
+        }
+      },
+      state: state => this.onState(state),
+      dropped: (samples, reason) => this.receive({
+        type: 'audio_discarded',
+        samples,
+        direction: 'input',
+        reason: reason ?? 'microphone_queue_limit'
+      })
+    });
+
+    const abort = () => {
+      void this.close().catch(() => undefined);
+    };
+
+    input.signal.addEventListener('abort', abort, { once: true });
+    this.detachAbort = () => input.signal.removeEventListener('abort', abort);
+    this.startupTimer = setTimeout(() => this.fail('live_startup_timeout'), 30000);
+    void this.start().catch(error => this.fail(liveStartupFailure(error, this.startupStage)));
+  }
+
+  private async start(): Promise<void> {
+    const sdp = await this.peer.createOffer(this.abort.signal);
+    this.abort.signal.throwIfAborted();
+    this.startupStage = 'create';
+    const created = await this.client.live.create({
+      session: {
+        model: this.input.model,
+        store: false,
+        ...(this.options.standbyTimeoutSeconds !== undefined && {
+          wake_policy: { type: 'speech' as const },
+          idle_timeout_s: this.options.standbyTimeoutSeconds
+        }),
+        delegation: this.responses?.config() ?? { type: 'client' },
+        instructions: this.input.instructions,
+        audio: { output: { voice: this.input.voice } },
+        input: this.input.history.map(message => message.role === 'user'
+          ? { role: 'user', content: [{ type: 'input_text', text: message.text }] }
+          : { role: 'assistant', content: [{ type: 'output_text', text: message.text }] }),
+      },
+      transport: { type: 'webrtc', sdp }
+    }, { maxRetries: 0, timeout: 15000, signal: this.abort.signal });
+    this.providerSessionId = created.session.id;
+
+    if (this.finished || this.closing) {
+      await this.hangup();
+
+      return;
+    }
+
+    this.sideband = new OpenAILiveSideband(this.client, created.session.id, event => this.receive(event), value => this.onAcknowledgment(value));
+    this.startupStage = 'sideband';
+
+    await this.sideband.connect();
+
+    this.abort.signal.throwIfAborted();
+    this.startupStage = 'answer';
+
+    await this.peer.acceptAnswer(created.transport.sdp);
+
+    this.startupStage = 'provider_ready';
+  }
+
+  private onControl(value: unknown): void {
+    if (this.finished)
+      return;
+
+    try {
+      if (this.responses?.handle(value)) return;
+      for (const event of mapLiveRtcEvent(value, this.responses ? 'responses' : 'client'))
+        this.deliver(event);
+    } catch {
+      this.fail('live_invalid_provider_event');
+    }
+  }
+
+  private deliver(event: VoiceProviderEvent): void {
+    if (event.type === 'ready') {
+      if (this.ready || this.closing)
+        return;
+
+      if (event.providerSessionId !== this.providerSessionId || event.model !== this.input.model
+        || event.voice !== this.input.voice) {
+        this.fail('live_configuration_mismatch');
+
+        return;
+      }
+
+      this.ready = true;
+      clearTimeout(this.startupTimer);
+      this.peer.setMicrophoneMuted(false);
+    }
+    if (event.type === 'ack' || (event.type === 'error' && event.commandId)) {
+      const id = event.commandId;
+
+      if (!id || !this.pending.delete(id))
+        return;
+    }
+
+    this.receive(event);
+
+    if (event.type === 'closed')
+      this.finish();
+  }
+
+  private onAcknowledgment(value: unknown): void {
+    if (!value || typeof value !== 'object' || this.finished)
+      return;
+    if (!('client_event_id' in value) && !('error' in value))
+      return;
+
+    try {
+      for (const event of mapLiveRtcEvent(value)) {
+        if (event.type === 'ack' || event.type === 'error')
+          this.deliver(event);
+      }
+    } catch { /* Malformed observer events cannot corrupt canonical primary state. */ }
+  }
+
+  private onState(state: string): void {
+    if (this.finished || this.closing)
+      return;
+
+    if (state === 'connected') {
+      clearTimeout(this.disconnectTimer);
+      this.disconnectTimer = undefined;
+    }
+
+    if (state === 'disconnected' && !this.disconnectTimer)
+      this.disconnectTimer = setTimeout(() => this.fail('live_media_disconnected'), 8000);
+    if (state === 'failed' || state === 'closed')
+      this.fail('live_media_failed');
+  }
+
+  appendAudio(pcm: Uint8Array): void {
+    this.assertReady();
+    this.peer.appendAudio(pcm);
+  }
+
+  setMicrophoneMuted(muted: boolean, commandId: string): void {
+    this.assertReady();
+    this.peer.setMicrophoneMuted(muted);
+    this.send({ type: muted ? 'session.input_audio.mute' : 'session.input_audio.unmute', event_id: commandId }, commandId);
+  }
+
+  appendContext(
+    kind: VoiceContextKind,
+    content: string,
+    delegationId: string | null,
+    commandId: string
+  ): void {
+    this.assertReady();
+    if (kind === 'receipt') {
+      this.receipts.play(commandId, parseCommittedReceipt(content), (text, current) => {
+        if (current) this.shareReceipt(text, delegationId, commandId);
+
+        this.responses?.observeCommentary(delegationId, text, commandId);
+      }, this.options.receiptReadback);
+      return;
+    }
+
+    assertLiveContextBudget(content);
+    if (kind === 'commentary') this.receipts.resume();
+    this.send({ type: `session.${kind}.append`, content,
+      delegation_id: this.responses ? null : delegationId, event_id: commandId }, commandId);
+    if (kind === 'commentary') this.responses?.observeCommentary(delegationId, content, commandId);
+  }
+
+  private shareReceipt(text: string, delegationId: string | null, commandId: string): void {
+    const delegation = this.responses ? null : delegationId;
+    if (this.options.receiptReadback === 'active_call') {
+      const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+      const instruction = 'Read the following exactly, without an introduction or explanation: <say>' + escaped + '</say>';
+      assertLiveContextBudget(instruction);
+      this.send({ type: 'session.instructions.append', content: instruction, delegation_id: delegation, event_id: commandId }, commandId);
+
+      return;
+    }
+
+    const contextId = 'context-' + commandId;
+    this.send({ type: 'session.thinking.append', content: JSON.stringify({ applicationReadback: text }),
+      delegation_id: delegation, event_id: contextId }, contextId);
+  }
+
+  private send(event: object, commandId: string): void {
+    if (this.pending.has(commandId))
+      return;
+    if (this.pending.size >= 256)
+      throw new Error('Live command acknowledgment limit reached');
+
+    // A failed or uncertain write stays pending. Changing the command owner never retries it.
+    this.pending.add(commandId);
+
+    if (!this.sideband?.send(event))
+      this.peer.sendControl(event);
+  }
+
+  private assertReady(): void {
+    if (!this.ready || this.finished || this.closing)
+      throw new Error('Live session is not ready');
+  }
+
+  private fail(failure: string | Extract<VoiceProviderEvent, { type: 'error' }>): void {
+    if (this.finished || this.closing)
+      return;
+
+    this.receive(typeof failure === 'string'
+      ? {
+        type: 'error',
+        code: failure,
+        message: 'The voice media connection could not continue.',
+        fatal: true,
+        recoverable: true,
+        ...(!this.ready ? { diagnostic: { stage: this.startupStage } } : {})
+      }
+      : failure);
+    // The fatal event already owns recovery. Detached cleanup cannot reject the worker event loop.
+    void this.close().catch(() => undefined);
+  }
+
+  close(): Promise<void> {
+    if (this.finished)
+      return Promise.resolve();
+
+    this.closing ??= this.stop();
+
+    return this.closing;
+  }
+
+  private async stop(): Promise<void> {
+    clearTimeout(this.startupTimer);
+    this.receipts.close();
+    this.responses?.close();
+    this.peer.setMicrophoneMuted(true);
+
+    try {
+      const command = { type: 'session.close', event_id: 'gaia-media-close' };
+
+      if (!this.sideband?.send(command)) {
+        if (this.peer.controlReady)
+          this.peer.sendControl(command);
+        else {
+          await this.hangup();
+
+          return;
+        }
+      }
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      try {
+        await Promise.race([
+          this.closed,
+          new Promise<void>(resolve => {
+            timer = setTimeout(resolve, 3000);
+          })
+        ]);
+      }
+      finally {
+        clearTimeout(timer);
+      }
+
+      if (!this.finished)
+        await this.hangup();
+    } finally {
+      this.abort.abort();
+      this.finish();
+    }
+  }
+
+  private async hangup(): Promise<void> {
+    if (!this.providerSessionId)
+      return;
+
+    await this.client.live.sessions.hangup(this.providerSessionId, { maxRetries: 0, timeout: 3000 }).catch(() => undefined);
+  }
+
+  private finish(): void {
+    if (this.finished)
+      return;
+
+    this.finished = true;
+    this.receipts.close();
+    this.responses?.close();
+    clearTimeout(this.startupTimer);
+    clearTimeout(this.disconnectTimer);
+    this.detachAbort();
+    this.sideband?.close();
+    this.peer.close();
+    this.resolveClosed();
+  }
+}

@@ -1,0 +1,712 @@
+# Realtime media
+
+GAIA realtime media is an optional media plane for continuous connected-device video. It does not
+replace the device control transports.
+
+Enroll a device and inspect its camera capabilities in [Connected Devices](./connected-devices.mdx). The selected camera and the client must support the streaming mode you configure.
+
+```text
+WebSocket or MQTT: authorization, leases, start/stop, rules, approvals
+WebRTC through LiveKit: continuous video to authorized viewers
+Egress and private staging: recordings and sampled frames
+GAIA Media and Runs: durable playback and bounded vision analysis
+```
+
+When `realtimeMedia.enabled` is false, the API reports the feature as disabled and all existing
+connected-device, Media, authentication, and Run behavior remains available.
+
+## Monitor devices in the web app
+
+Open **Connected Devices → Live** to inspect available camera sources and manage streams.
+The Live tab refreshes stream state separately from the fleet's optional auto-refresh. Closing a
+viewer does not stop its device stream; use **Stop** to end the stream.
+
+For enrollment, device health, rules, event and command history, filters, sorting and bookmarks,
+see [Connected Devices](./connected-devices.mdx).
+
+## Security model
+
+- Only the connected-device owner can create, inspect, view, record, sample, analyze, or stop a session.
+- A session is bound to one advertised device source and one negotiated profile.
+- The device receives a short-lived WHIP publisher grant only through its authenticated WebSocket or MQTT control channel.
+- Viewer grants are room-specific and subscribe-only. They cannot publish media/data, create rooms, record, or administer participants.
+- Viewer tokens and WHIP credentials are never persisted in PostgreSQL, URLs, browser storage, analytics, or logs.
+- LiveKit webhook signatures are verified from the raw body. Provider events are deduplicated, while reconciliation handles missing webhooks.
+- TLS plus DTLS-SRTP protects transport. This release does not claim end-to-end encryption because authorized Egress must read media for recordings and vision.
+- A lease watchdog stops the edge publisher when GAIA can no longer renew authority. A protected, bounded control journal prevents broker replay from reopening an old session after restart.
+- GPIO, actuators, emergency stop, and other safety-sensitive control remain on GAIA's audited command plane.
+
+## Sessions and leases
+
+A source advertises `realtime_media_v1`, one or more H.264 profiles, and WHIP publishing. GAIA
+provisions a unique LiveKit room and ingress, sends the grant to the exact authenticated device,
+and renews a bounded lease while the session is authorized. Duplicate control revisions are
+idempotent; conflicting revisions fail closed. Stopping or expiry revokes the ingress and drains
+active recording work before the room is removed.
+
+If Ingress or the publisher process disappears while the runtime still owns the same live session,
+provider reconciliation marks the session `reconnecting` and sends one bounded
+`restartPublisher` lease renewal. The runtime may restart only that already-authorized publisher
+under the same session, revision, grant, and unexpired lease; it never creates a new command or
+session. Before starting the side effect, the first-party runtime records only the session ID,
+revision, canonical hash, and bounded expiry in a `0700` directory with `0600` files. It never
+records the WHIP grant. A runtime process restart therefore rejects a queued old start and requires
+GAIA to create a new session.
+
+Lease maintenance runs on a cadence no slower than one quarter of the configured lease and is
+independent from recording finalization and vision work. Provider reconciliation calls have a
+bounded deadline shorter than the lease. An unavailable provider therefore moves a still-authorized
+session to `reconnecting` without allowing a stalled Egress or staging request to starve the device
+watchdog. The repository renewal query excludes leases that are already expired; recovery never
+revives expired camera authority.
+
+The HTTP surface is owner-authenticated under `/api/v1/realtime-media`. Durable session,
+recording, analysis, provider-event, and access-audit state can be queried after refresh or reconnect.
+Dynamic capabilities and lifecycle responses are private and `no-store`; clients must not reuse an
+ETag response across provider restarts. Before issuing a viewer grant, GAIA reconciles the exact room,
+ingress, and publisher participant. An absent publisher changes the session to `reconnecting` and
+returns a bounded error instead of opening an empty viewer with a valid-looking token.
+WebSocket and MQTT use the same protocol v1 state machine; MQTT adds per-device
+`up/realtime-media` and `down/realtime-media` topics with QoS 1 and no retained messages.
+
+## Raspberry Pi publishing
+
+The first-party Pi source keeps `rpicam-still` for ordinary snapshots and adds `rpicam-vid` for
+continuous H.264. `rpicam-vid` pipes bytes into a small GStreamer WHIP helper. The helper reads
+the WHIP endpoint and bearer token from a private inherited pipe, so credentials never appear in
+process arguments or files. The default profile is 1280x720 at 15 FPS and about 2 Mbps.
+
+Before advertising that source, the Pi runtime probes `rpicam-vid`, Python GObject support, and the
+exact elements for its OS: `whipclientsink` on Trixie, or `rtph264pay` and `whipsink` on Bookworm,
+along with shared `fdsrc`, `h264parse`, and ICE dependencies. A failed probe withholds the Live
+source and reports a degraded camera publisher component with a bounded reason. Publisher startup
+becomes successful only after the helper reports that its pipeline reached `PLAYING` over a private
+status descriptor; a timer alone is never treated as proof that media is flowing. Raw GStreamer,
+camera, endpoint, and provider errors are not sent through the control protocol or logs.
+
+Use 64-bit Raspberry Pi OS Trixie with GStreamer 1.26 for new installations. Bookworm with
+GStreamer 1.22 has a separate compatibility package. Install only the package for the device's OS;
+do not mix suites or install both plugin families.
+
+The runtime owns a single camera coordinator. Starting a still capture while streaming returns
+`camera_busy_streaming`; stopping the stream restores the existing still-camera behavior.
+
+### Install the native plugin through apt
+
+The [public GAIA apt repository](https://gaia-framework.github.io/gaia-apt/) is the preferred
+installation path. It serves native GStreamer packages through signed repository metadata without
+GitHub or npm credentials.
+It does not install the GAIA Node host/runtime, enroll the device, or configure LiveKit. Keep the
+[runtime installation](./device-runtimes.mdx#official-standalone-host) or app launcher setup separate.
+
+| Raspberry Pi OS / Debian | Architecture | GStreamer | apt package | Element |
+| --- | --- | --- | --- | --- |
+| Trixie | arm64 | 1.26.x | `gaia-gstreamer-rswebrtc` | `whipclientsink` |
+| Bookworm | arm64 | 1.22.x | `gaia-gstreamer-webrtchttp-compat` | `whipsink` |
+
+On the Pi, install the setup prerequisites, download the script, and review it before running it:
+
+```bash
+sudo apt update
+sudo apt install ca-certificates curl gnupg gstreamer1.0-tools
+
+curl --fail --location --proto '=https' --tlsv1.2 \
+  https://gaia-framework.github.io/gaia-apt/install.sh --output gaia-apt-setup.sh
+less gaia-apt-setup.sh
+sudo bash gaia-apt-setup.sh main
+sudo apt update
+
+. /etc/os-release
+case "$VERSION_CODENAME" in
+  trixie)
+    sudo apt install gaia-gstreamer-rswebrtc
+    gst-inspect-1.0 whipclientsink
+    ;;
+  bookworm)
+    sudo apt install gaia-gstreamer-webrtchttp-compat
+    gst-inspect-1.0 whipsink
+    ;;
+  *)
+    echo 'Use a supported Bookworm or Trixie arm64 installation.' >&2
+    exit 1
+    ;;
+esac
+```
+
+The setup script checks the OS, arm64 architecture, GStreamer family and archive-key fingerprint
+`E21F88CABC881AEFA003D7CCA417F02C189C4BE2`. It installs a key scoped with `Signed-By` and selects
+the qualified `main` component. Do not bypass signature or metadata-expiry errors. Use `testing`
+only for deliberate release qualification.
+
+This installs the WHIP plugin, not all camera dependencies. Follow the
+[Pi media quickstart](https://github.com/gaia-framework/gaia-device-runtimes/blob/main/docs/pi-realtime-media-quickstart.md)
+for `rpicam-apps`, PyGObject, GStreamer/ICE prerequisites and camera checks. For upgrades, holds and
+explicit downgrades, see the [native apt guide](https://github.com/gaia-framework/gaia-device-runtimes/blob/main/docs/native-apt.md).
+Restart the process hosting the Pi publisher after a plugin upgrade; loaded plugins stay in memory
+until the process exits. Reinstalling an already-current package requires `--reinstall`.
+
+### Alternative: install a downloaded or locally built .deb
+
+Use the existing local installer when apt is unsuitable. Download the matching `.deb` and
+`SHA256SUMS` from the release selected in the
+[approved native catalog](https://github.com/gaia-framework/gaia-device-runtimes/blob/main/packaging/apt/native-packages.json).
+Each OS entry records its own release, version and checksum; npm and native package versions are
+independent. Transfer the files to the Pi, then run this from the Node deployment directory:
+
+```bash
+bash node_modules/@gaia-framework/raspberry-pi-runtime/dist/installation/install-whip.sh \
+  ./gaia-gstreamer-rswebrtc_0.15.3-1_arm64.deb \
+  ./SHA256SUMS
+```
+
+That example is for Trixie. On Bookworm, use
+`gaia-gstreamer-webrtchttp-compat_0.11.4-3_arm64.deb` instead. The installer checks the checksum,
+package metadata and OS/GStreamer compatibility before installation, then checks the selected
+element.
+
+For native development, build the suite-specific Docker recipe in `gaia-device-runtimes`, using
+the inputs in `packaging/raspberry-pi/native-builds.json`; install its `.deb` and `SHA256SUMS` with
+the same local installer. See [native build and release instructions](https://github.com/gaia-framework/gaia-device-runtimes/blob/main/docs/releases.md#native-changes).
+Local builds are development artifacts, not archive-signed releases. Neither installation method
+replaces the app's `yarn install --immutable` and `yarn build` steps.
+
+## Recording and Media
+
+GAIA starts Participant Egress for the device publisher and writes MP4 to a private staging store.
+The backend streams the completed object through SHA-256 calculation and validates its MP4
+structure, MIME type, duration, dimensions, size, owner, session, and provider identity. It first
+creates hidden connected-device Media, atomically fences recording completion, then publishes the
+Media and deletes staging. Duplicate completion and recovery are idempotent. Partial or invalid
+output is never listed.
+
+GAIA disables LiveKit's redundant Egress manifest for recordings because the recording aggregate
+is the canonical metadata and recovery authority. Frame Egress is stopped and observed in a
+terminal provider state before its private staging object is deleted, preventing a late provider
+upload from recreating an already-cleaned snapshot.
+
+Stopping first persists `finalizing` and a bounded finalization deadline, so a temporary Egress
+control outage cannot turn a durable stop request into an HTTP failure. Provider-job cleanup is
+tracked separately from the user-visible recording state and is retried after Egress restarts. If
+valid output cannot be proven before the deadline, the recording becomes `failed`, publishes no
+Media, and cleanup remains independently recoverable. A structurally valid interrupted MP4 may
+finish as interrupted; it is never silently represented as a complete capture.
+
+Local deployments use TLS-enabled SeaweedFS through the existing S3 contract. Set
+`staging.tlsCaPath` to the local acceptance CA file; certificate verification remains enabled.
+Managed production deployments should normally use private Azure Blob staging, while self-hosted
+deployments may use a replicated S3-compatible service. Recording bytes and frame bytes are never
+stored in PostgreSQL.
+
+## Vision
+
+Vision uses bounded image Egress, not the continuous control channel. One analysis samples at most
+five frames over thirty seconds, spaces samples by at least one second, downscales to at most 1024
+pixels, and permits one active analysis per session. Frames enter the existing image-capable GAIA
+Run pipeline. Evidence is ephemeral by default: sampled Media IDs are tracked only for cleanup and
+deleted after the Run reaches a terminal state, including after worker restart.
+`retainEvidence=true` explicitly keeps the frames in Media. Configure `visionModel` when the
+dedicated default (`openai/gpt-6-astra`) should be replaced. Analysis Runs expose no tools: pressing
+Analyze authorizes bounded frame capture and visual interpretation, not unrelated tool execution.
+Any follow-up action returns to the ordinary conversation and approval policy. A nonterminal Run is
+canceled after `analysisMaximumSeconds`, freeing the session analysis slot and deleting ephemeral
+evidence.
+
+The LLM tools and Device Rule effects can start/stop streams, start/stop recording, capture a stream
+frame, and request bounded analysis. The existing `connected_device_*` camera names are stable; the
+read-only `connected_device_get_recording` and `connected_device_get_analysis` tools expose durable
+progress without returning provider credentials or internals. Conversational recordings default to
+60 seconds and are capped by both `recordingMaximumSeconds` and the remaining session lifetime.
+
+Start, snapshot, start-recording, and analysis use exact durable camera approval cards. Stop and
+status reads remain immediately available so observation and shutdown cannot be blocked. Creating or
+updating a Device Rule requires approval, while later matching executions use the saved rule's bounded
+authority. Prompt wording is not treated as consent. Provider call identity is propagated through
+OpenAI Responses, Chat Completions, Google, Anthropic, and realtime approval paths into durable
+operation receipts; exact retries return the original resource and uncertain operations are not
+repeated.
+
+## Configuration
+
+```yaml
+realtimeMedia:
+  enabled: false
+  provider: livekit
+  deployment: self_hosted
+  apiUrl: ""
+  websocketUrl: ""
+  webhookPublicUrl: ""
+  apiKey: ""
+  apiSecret: ""
+  providerRequestTimeoutSeconds: 5
+  sessionLeaseSeconds: 60
+  maximumSessionSeconds: 1800
+  recordingMaximumSeconds: 1800
+  recordingFinalizationSeconds: 120
+  recordingMaximumBytes: 1073741824
+  ffprobePath: ffprobe
+  maximumConcurrentSessionsPerUser: 4
+  maximumViewersPerSession: 8
+  viewerTokenTtlSeconds: 120
+  visionEnabled: false
+  visionModel: openai/gpt-6-astra
+  analysisMaximumSeconds: 120
+  stagingProvider: s3
+  staging:
+    bucketOrContainer: ""
+    endpoint: ""
+    region: us-east-1
+    accessKey: ""
+    secretKey: ""
+    accountName: ""
+    accountKey: ""
+    forcePathStyle: false
+    tlsCaPath: ""
+```
+
+Configuration is validated at startup. `providerRequestTimeoutSeconds` must be shorter than
+`sessionLeaseSeconds`, and canonical object storage must be enabled because recordings and stream
+snapshots finalize through private GAIA Media. LiveKit Cloud requires trusted HTTPS/WSS URLs. A provider
+outage disables new sessions/recordings but does not disable device actions, snapshots, auth, Runs,
+or existing Media. Consumers may provide scoped provider and staging factories through
+`GaiaBackendOptions.realtimeMedia`; factories receive validated configuration, never repositories or
+the DI container.
+
+`stagingProvider: s3` covers SeaweedFS and other compatible S3 services. Use a private bucket,
+path-style addressing when the service requires it, and a scoped identity with only read, write, and
+list access. `stagingProvider: azure` uses LiveKit's native Azure Blob uploader and therefore requires
+the public Azure service endpoint; custom Azure endpoints are rejected. Azurite remains supported for
+canonical Media development storage, but it is not a realtime Egress staging target.
+
+## APIs and custom sources
+
+Owner-authenticated APIs expose capabilities, session creation/listing/detail/stop, viewer grants,
+recording start/stop, snapshots, analyses, and the signed LiveKit webhook. Recording start accepts an
+optional bounded `durationSeconds`. Accepted analyses persist and return `conversationId` immediately,
+then add `runId` after the queued vision worker begins. SDK clients return
+durable GAIA state; a viewer grant is the only short-lived response and must be consumed in memory.
+
+Custom runtimes advertise a stable `sourceId`, media kinds, bounded profiles, and `whip` publisher
+mode in their connected-device capability snapshot. They implement the transport-neutral start,
+lease-renewal, state, and stop protocol. Publisher grants must stay in memory and source processes
+must stop on lease expiry, cancellation, or runtime shutdown. A transient MQTT disconnect does not
+immediately stop an already-authorized publisher: its existing lease remains the authority boundary,
+and the publisher stops if MQTT cannot reconnect and renew that lease before expiry. Persist a bounded,
+credential-free start claim before opening the source so a transport replay after process restart
+cannot reopen an old session. Do not embed
+LiveKit room names, tokens, or endpoints into normal action results or device events.
+
+The React fleet view labels device connectivity and stream lifecycle separately. An online device
+can correctly be `Not streaming`; `Starting`, `Live`, `Reconnecting`, `Stopping`, `Failed`, and
+`Expired` refer only to the selected source. Failed sessions remain immutable audit records. The
+client refreshes provider readiness with session state, polls nonterminal work every five seconds,
+backs off to thirty seconds while idle, and deduplicates overlapping refreshes. If Docker or LiveKit
+restarts while durable GAIA state still says `live`, the provider-unavailable warning takes precedence
+over the stale lifecycle label until reconciliation records `reconnecting` or restores `live`. A
+failed action refreshes durable state immediately, so a failed View attempt cannot leave the card
+displaying a stale `Live` label until the next scheduled poll.
+
+## Metrics and audits
+
+GAIA emits low-cardinality metrics without user, device, session, room, or provider identifiers:
+
+- `realtime_media_sessions_total` and `realtime_media_session_state_total`
+- `realtime_media_viewer_grants_total`
+- `realtime_media_recordings_total`, `realtime_media_recording_bytes`, and finalization latency
+- `realtime_media_snapshots_total` and `realtime_media_snapshot_bytes`
+- `realtime_media_analyses_total`
+- `realtime_media_provider_cleanup_total` and maintenance cleanup/finalization gauges
+
+Owner access audits record the action and timestamp using opaque GAIA identities. Provider secrets,
+viewer grants, image bytes, recording bytes, prompts, and media content are excluded from metrics and
+logs.
+
+## Local Compose
+
+Generate local-only keys and configuration under ignored `out/realtime-media`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/realtime-media/prepare-local.ps1
+docker compose --env-file out/realtime-media/.env --profile realtime-media up -d `
+  realtime-media-redis realtime-media-seaweedfs livekit livekit-ingress livekit-egress
+```
+
+The default `Seaweed` mode generates a private TLS CA, scoped S3 credentials, and a private bucket.
+SeaweedFS listens on S3 port `8333`; its master, filer, volume, WebDAV, and administration interfaces
+are not published by Compose. Validate the generated destination without printing secrets or object
+keys:
+
+```powershell
+Get-Content out/realtime-media/.env | ForEach-Object {
+  if ($_ -match '^([^#=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process') }
+}
+yarn test:realtime-media-staging
+```
+
+To use managed Azure Blob staging, export the account credentials in the parent environment and
+prepare the same stack without a local storage service. Do not pass account keys as command-line
+arguments:
+
+```powershell
+$env:REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_NAME = '<account-name>'
+$env:REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY = '<account-key>'
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/realtime-media/prepare-local.ps1 `
+  -StagingProvider Azure
+docker compose --env-file out/realtime-media/.env --profile realtime-media up -d `
+  realtime-media-redis livekit livekit-ingress livekit-egress
+```
+
+The backend must also have canonical private object storage enabled. The local acceptance launcher
+uses an ignored filesystem bucket; production must use its normal private durable object store.
+Realtime-media startup fails closed when object storage is disabled instead of allowing recording or
+snapshot requests that cannot become GAIA Media.
+
+`apiUrl` is the backend-to-LiveKit address. `websocketUrl` is deliberately different: it is sent
+to authorized browsers and must be reachable from the browser. An HTTPS GAIA page must advertise
+`wss://`, never a LAN `ws://` URL. For an ngrok-backed local HTTPS origin, include
+`scripts/realtime-media/nginx-livekit-signaling.conf` inside that origin's nginx `server` block and
+prepare the profile with the same public origin:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/realtime-media/prepare-local.ps1 `
+  -BridgeMode `
+  -BrowserWebsocketUrl "wss://your-gaia-host.example.com"
+```
+
+The nginx route disables access logging because LiveKit authorization is carried during signaling.
+GAIA's CSP remains restricted to HTTPS/WSS. Do not add insecure `http:` or `ws:` sources to make a
+misconfigured grant connect.
+
+### Media transport selection
+
+GAIA keeps the Ingress HTTP endpoint as the WHIP grant URL, but bypass-transcoding sessions are
+proxied to LiveKit's SFU before ICE negotiation. The device therefore sends media directly to the
+SFU; Ingress does not terminate the RTP leg. This matches LiveKit's current bypass architecture and
+keeps receiver-side NACK generation at the component that owns the room track.
+
+Use this hierarchy for the Pi-to-SFU WHIP ICE leg:
+
+| Environment | Selected path | Acceptance requirement |
+| --- | --- | --- |
+| Linux self-hosting and production-style infrastructure | Direct SFU UDP 7882 | Preferred path; prove host firewall, external candidate, sustained media, recording, and reconnect behavior. |
+| Docker Desktop on Windows with working host networking | Direct SFU UDP 7882 | Enable host networking, apply and restart Docker Desktop, then prove Windows and LAN reachability plus live publication. |
+| Docker Desktop on Windows when that preflight fails | SFU ICE/TCP 7881 bridge profile | Supported local fallback; prove TCP 8080 and 7881 reachability and run the same live acceptance. |
+| LiveKit Cloud | Provider-managed WebRTC | Follow provider connectivity and quota acceptance; no local Ingress container is involved. |
+
+UDP is preferred because WebRTC tries UDP before TCP fallbacks and LiveKit requires host networking
+for Dockerized WHIP over UDP. ICE/TCP is intentionally supported for development networks where
+UDP or Docker Desktop host networking cannot traverse the environment. TCP can add head-of-line
+blocking under packet loss, so a successful Windows TCP run is not evidence for the direct-UDP
+production path. See the official [LiveKit connection guidance](https://docs.livekit.io/intro/basics/connect/)
+and [Ingress deployment requirements](https://docs.livekit.io/transport/self-hosting/ingress/).
+
+The generated Ingress configuration sets `whip_proxy_enabled: true`. Do not disable it for GAIA's
+non-transcoded device streams: Ingress 1.5's native bypass handler advertises NACK in SDP but does
+not install Pion's receiver NACK interceptor. The proxied path lets LiveKit terminate WebRTC and
+request missing RTP packets from the device.
+
+### Self-hosted WHIP lifecycle fix {#known-self-hosted-whip-lifecycle-limitation}
+
+Older LiveKit Server versions have a WHIP cleanup defect in which deleting an ended
+WHIP session can leave its internal `notifySession` keepalive goroutine alive. Affected servers emit
+`WHIPRTCConnectionNotify` timeout warnings for removed participant IDs approximately every ten
+seconds, retain the associated participant object, and recover that memory only after the LiveKit
+Server process restarts. This is tracked upstream in
+[livekit/livekit#4636](https://github.com/livekit/livekit/issues/4636). The issue was reported for
+LiveKit Server 1.11.0. Upstream [fix #4637](https://github.com/livekit/livekit/pull/4637)
+is included since **Server 1.13.3**. The current local Compose profile pins **Server 1.13.10**,
+**Ingress 1.5.0**, and **Egress 1.15.0**, each by digest. These are independent versions:
+upgrading Egress alone does not update the Server's notifier loop.
+
+This defect does not by itself mean a viewer, recording, or snapshot failed. Keep GAIA's normal
+session and ingress deletion enabled, monitor LiveKit process memory and warning cardinality, and
+drain active rooms before a controlled LiveKit Server restart when accumulated stale notifiers must
+be cleared. Restarting only Ingress does not clear server-owned goroutines. Do not suppress the
+warnings, retain stale ingress resources, or disable cleanup as a workaround. High-churn production
+deployments should use an upstream-fixed release or a separately reviewed patched LiveKit Server
+image rather than depend on recurring disruptive restarts.
+
+Before upgrading an existing profile, stop new publications and drain active rooms, recordings
+and snapshots. Recreate only the LiveKit Server service using the prepared profile's Compose
+files and env file. Ingress, Egress and storage settings stay unchanged. Verify a fresh publish,
+view, stop, snapshot and recording cycle, and inspect post-departure notifier warnings. Rollback
+requires the same controlled drain before restoring the previous digest; it also restores the
+old notifier defect. `yarn test:realtime-media-compose` checks the pinned media images and all
+supported local networking/storage combinations without starting or upgrading services.
+
+ICE assigns each publisher an ephemeral remote/source port. In the direct-UDP topology, LiveKit's
+selected local/server candidate must still be `<media-host>:7882`, while the Pi side can use any
+high-numbered port and can change on every publication. Diagnose packet captures as directional
+tuples (`Pi:ephemeral -> media-host:7882`) and do not mistake the client source port for a dynamic
+SFU listener.
+
+The default Compose topology uses host networking because physical WHIP requires direct SFU UDP
+7882 and reachable TCP 7881, TURN UDP 3478, WHIP TCP 8080, and the configured
+relay range (the local profile uses UDP 30000-30010). Docker Desktop 4.34+ must have **Enable host
+networking** selected under Settings > Resources > Network, followed by **Apply and restart**.
+Docker Desktop host networking supports only Linux containers at layer 4 and is incompatible with
+Enhanced Container Isolation. See [Docker host networking](https://docs.docker.com/engine/network/drivers/host/).
+Treat that setting as capability, not proof of reachability. Before a physical run, verify from the
+Windows host and another LAN device that Ingress TCP 8080 and the selected SFU ICE port are reachable.
+Some Docker Desktop installations report host mode while the Linux namespace's listeners remain
+unreachable from Windows or the LAN; use the bridge ICE/TCP profile in that case.
+The dedicated media Redis uses append-only persistence in a named volume. Restarting Redis may
+briefly pause provider work, but must not erase active room, ingress, or Egress authority.
+
+On Windows, use the mixed direct-UDP topology after the host-network preflight succeeds. Ingress
+uses host networking for WHIP HTTP on TCP 8080. LiveKit Server uses bridge networking with explicit
+TCP 7880/7881, UDP 7882/3478, and UDP 30000-30010 port mappings. This preserves the Pi's UDP media
+path while avoiding Docker Desktop's host-mode loopback ICE failure for same-host WebView2 viewers.
+Egress, Redis, and SeaweedFS are also bridge-networked, avoiding GAIA's nginx port 8081:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/realtime-media/prepare-local.ps1 -WindowsHostUdp
+docker compose --env-file out/realtime-media/.env `
+  -f docker-compose.yml -f scripts/realtime-media/docker-compose.windows-host-udp.yml `
+  --profile realtime-media up -d
+```
+
+For an already prepared Windows profile, do not regenerate credentials or certificates.
+For a port-mapping-only SFU correction, stop active test streams, then use the same Compose files
+with `up -d --no-deps livekit`; backend, Ingress, Egress, Redis, and staging do not need a restart
+for that port-mapping change. The media bridge change below also affects container networking.
+The public signaling URL, LAN address, device credentials, and storage settings remain unchanged.
+
+These overrides require a Docker Compose release that supports the documented
+[`!reset` merge tag](https://docs.docker.com/reference/compose-file/merge/#reset-value), which clears
+the base host network before attaching the media bridge. Validation on this host used Compose
+5.1.3. Run `docker compose version` and `node scripts/realtime-media/validate-compose.ts` before
+starting services; upgrade Compose if it rejects `!reset`. The validator checks the actual merged
+network and ports rather than assuming support from a version string.
+
+Windows bridge media services share a project-scoped user-defined network. LiveKit and Egress use
+`realtime-media-redis:6390`; Egress connects to `ws://livekit:7880`. Bridge-mode Ingress uses those
+same service names, while host-networked Ingress in the mixed UDP topology uses
+`127.0.0.1:6390` and `ws://127.0.0.1:7880` through the published host ports. This keeps Redis and
+SFU container traffic off Docker Desktop's `host.docker.internal` forwarding path.
+
+For older prepared profiles, preserve API keys, secrets and certificates when updating these
+addresses. First inspect registered rooms and participants and stop affected media work through
+its owner. Apply the corresponding Compose network to the affected Redis, LiveKit, Egress and
+bridge-mode Ingress services only after they are idle. Preserve the Redis named volume and other
+Docker services. Room entries with old timestamps alone do not prove that their participants are
+inactive. A normal Cloud voice backend does not need a configuration change or restart.
+
+`prepare-local.ps1 -OutputDirectory <private-directory>` generates a separate profile for an
+isolated topology check. It does not update the usual `out/realtime-media` profile. Validate the
+prepared endpoint matrix with `yarn workspace @gaia-framework/backend-core test:integration --grep "prepares isolated"` and
+rendered services with `node scripts/realtime-media/validate-compose.ts` before a cutover.
+
+Provider-free room qualification on October 5, 2026 used Docker Engine 29.8.2, LiveKit Server
+1.13.6, `@livekit/rtc-node` 1.0.0, and Node 24.19.0. Two Linux native peers on a fresh owned
+container bridge selected TCP and decoded non-silent audio in both directions without host ports
+or a relay. The canonical Windows room harness also passed against the restored original SFU,
+including publication, privacy mute, generation retirement, and exact owned-room cleanup. These
+checks used cached Server 1.13.6; they predate this Compose upgrade and do not qualify physical
+WHIP/UDP, recording, Egress, paid providers, or the Android/Windows product flows.
+
+Earlier Docker forwarding and private loopback-relay ICE failures are historical diagnostics.
+After the Desktop restart, the original SFU and media Redis were stopped. Starting those exact
+containers restored Redis forwarding and Windows native audio while preserving their existing
+configuration and volumes. The service-name topology changes were not activated on those
+containers. Recheck the current Engine version, container state, endpoints, and native media path
+before carrying an earlier failure forward. A logged loopback ICE candidate alone does not prove
+that the native client filtered it.
+
+Validate both a browser and the native viewer: a working Chrome connection alone does not prove
+the Docker Desktop host loopback route works for other WebRTC clients. Do not disable WebView2
+privacy protections or the Windows firewall to compensate.
+
+Apply and restart Docker Desktop before this preflight. Verify a disposable host-network listener
+from Windows, Ingress TCP 8080 from Windows and the LAN, and an actual WHIP publication. Windows may
+not expose the Linux container's UDP socket through `Get-NetUDPEndpoint`, so that cmdlet alone is not
+acceptance evidence. The publisher must become a LiveKit participant over a selected UDP candidate,
+remain live, and pass recording and reconnect checks.
+
+LiveKit and Ingress also check the host UDP receive buffer during startup. Treat a warning that
+`net.core.rmem_max` is below the pinned service's recommendation as a failed load/soak preflight,
+even when a short stream succeeds. Raise the receive-buffer limit on the Linux media host (or the
+Docker Desktop Linux VM), restart the affected media services, and repeat the sustained loss and
+multi-stream checks. A selected UDP candidate proves reachability; it does not prove adequate socket
+capacity under burst load.
+
+The local-agent service owns the camera publisher across authenticated control-channel rotation.
+Replacing an expired WebSocket session rebinds the existing manager and reports its current state;
+it does not restart the camera or retain a reusable publisher grant. The original bounded media
+lease remains authoritative. If a replacement control channel cannot authenticate and renew that
+lease, the device watchdog stops the publisher.
+
+For Windows development and automated tests where the host-network preflight fails:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/realtime-media/prepare-local.ps1 -BridgeMode
+docker compose --env-file out/realtime-media/.env `
+  -f docker-compose.yml -f scripts/realtime-media/docker-compose.bridge.yml `
+  --profile realtime-media up -d
+```
+
+Bridge-mode Egress health binds only to `127.0.0.1:18081` by default. This keeps host port `8081`
+available for GAIA's local nginx/ngrok entrypoint. Set `REALTIME_MEDIA_EGRESS_HEALTH_PORT` when a
+different loopback health port is required.
+
+Bridge mode forces the Pi-to-SFU WHIP media leg onto ICE/TCP port 7881. This removes Docker
+Desktop's UDP forwarding layer as a local packet-loss variable when the Pi Wi-Fi interface and
+publisher socket queues are otherwise healthy. It is suitable for stable physical development on
+Windows, but it is not evidence for the direct-UDP production topology. The default host-network
+profile keeps SFU media on UDP 7882 and remains the required self-hosted validation topology. The optional
+same-origin WSS route carries signaling only. Never route RTC, TURN, WHIP, or camera media through
+GAIA's HTTP ngrok tunnel.
+
+If a bridge-mode stream shows a short first-view pause, confirm that the generated
+`out/realtime-media/config/livekit.yaml` contains `force_tcp: true`, that Compose publishes
+`7881/tcp`, and that no older UDP-configured LiveKit container is still running. Re-run
+`prepare-local.ps1 -BridgeMode` and recreate both `livekit` and `livekit-ingress` after changing
+topology.
+
+The app repository provides `yarn acceptance:realtime-media:soak`. It defaults to one hour, one
+publisher, two viewer grants per cycle, publisher interruption, recording, snapshot, and vision.
+`GAIA_ACCEPTANCE_SOAK_CONCURRENCY=2` (up to four) runs independent streams concurrently for the
+bounded multi-stream/multi-viewer load gate. Duration and per-cycle timeout are validated and
+bounded; credentials remain environment-only.
+
+## Production
+
+Self-host LiveKit, Ingress, Egress, Redis, TURN, and private staging on dedicated media
+infrastructure with trusted TLS, public RTC/TURN ports, backups, capacity monitoring, and network
+policy. Do not embed these services in an App Service process. LiveKit Cloud uses the same GAIA
+adapter and should be quota-checked before acceptance. Secrets belong in the deployment secret
+store, not configuration files.
+
+Every API replica, worker replica, and Egress replica must see the same private staging
+bucket/container; PostgreSQL remains the workflow authority. Azure Blob is the preferred managed
+staging provider for distributed GAIA and may also be the canonical private Media store. Use
+separate containers or credentials when the staging lifecycle should be isolated from durable Media.
+
+### Azure Blob with App Service
+
+For LiveKit Cloud, configure GAIA's provider settings as follows, in addition to the Azure staging
+settings below. Use the project base URL without `/rtc`; the viewer SDK adds its signaling path.
+
+```dotenv
+REALTIME_MEDIA_ENABLED=true
+REALTIME_MEDIA_DEPLOYMENT=cloud
+REALTIME_MEDIA_API_URL=https://<project>.livekit.cloud
+REALTIME_MEDIA_WEBSOCKET_URL=wss://<project>.livekit.cloud
+REALTIME_MEDIA_API_KEY=<project-api-key-secret-reference>
+REALTIME_MEDIA_API_SECRET=<project-api-secret-reference>
+REALTIME_MEDIA_WEBHOOK_PUBLIC_URL=https://<gaia-host>/api/v1/realtime-media/livekit/webhook
+REALTIME_MEDIA_ALLOW_INSECURE_CLUSTER_ENDPOINTS=false
+```
+
+Use the project API key and matching secret, not a participant JWT. The HTTPS webhook endpoint must
+be reachable from LiveKit Cloud and preserve the signed request bytes. These `REALTIME_MEDIA_*` names
+are the backend configuration contract; locally stored `LIVE_KIT_*` aliases do not activate Cloud mode.
+Cloud Egress cannot reach a LAN-only SeaweedFS endpoint: use managed Azure Blob or another securely
+reachable supported object store.
+
+Run the GAIA API in App Service and connect it to separately hosted LiveKit media services or
+LiveKit Cloud. App Service's HTTP ingress is not a replacement for the SFU's RTC/TURN listeners;
+see [Azure container networking constraints](https://learn.microsoft.com/en-us/azure/architecture/guide/container-service-general-considerations).
+Keep the existing distributed PostgreSQL, Redis, worker, webhook, and TLS configuration.
+
+Configure these application settings on every API and realtime-media worker deployment:
+
+```dotenv
+REALTIME_MEDIA_TEMP_STORAGE_PROVIDER=azure
+REALTIME_MEDIA_TEMP_STORAGE_BUCKET=gaia-realtime-staging
+REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_NAME=<storage-account>
+REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY=<secret-reference>
+REALTIME_MEDIA_TEMP_STORAGE_ENDPOINT=
+REALTIME_MEDIA_TEMP_STORAGE_TLS_CA_PATH=
+BLOB_STORAGE_ENABLED=true
+BLOB_STORAGE_PROVIDER=azure
+BLOB_STORAGE_BUCKET_NAME=private
+AZURE_STORAGE_CONNECTION_STRING=<secret-reference>
+```
+
+The staging container must already exist and remain private. The `private` container holds durable
+Media; staging objects are deleted after successful import. Store credentials in protected application
+settings or Key Vault references, never in source control. Configure only one canonical Azure credential
+source: the connection string shown above, or the account-name/account-key pair, not both.
+
+The current [LiveKit Azure uploader](https://docs.livekit.io/transport/media/ingress-egress/egress/outputs/)
+requires an account name, shared account key, and container name. A managed identity on the GAIA app
+does not replace that Egress credential. Leave the custom endpoint blank; Azurite is not supported for
+this staging path. Both GAIA and Egress need network access to the Azure Blob service endpoint.
+
+SeaweedFS production deployments must use replicated masters, filers, volume servers, and S3
+gateways with persistent storage. `weed mini` is only for local Compose and acceptance. The
+[SeaweedFS operator](https://github.com/seaweedfs/seaweedfs-operator) is the recommended Kubernetes
+foundation; operate it as an independent storage lifecycle rather than embedding it in the reusable
+GAIA backend chart. Scope the GAIA identity to its staging bucket and keep S3, filer, master, and
+administrative services private.
+
+## Troubleshooting
+
+- For ordinary local `start:proxy`, keep the prepared realtime-media settings in the backend app's
+  ignored `.env` (`apps/backend/.env` here, or the consuming app's `.env`). Include matching LiveKit
+  and staging credentials, `REALTIME_MEDIA_TEMP_STORAGE_TLS_CA_PATH`, and, for local SeaweedFS,
+  `NODE_EXTRA_CA_CERTS` pointing to the absolute generated CA path. The backend `start:proxy`
+  command loads `.env` before launching Node, without variable expansion, so local CA trust is
+  available from process startup. No separate backend launch helper is needed. Existing shell
+  environment values still take precedence. Keep the media services running separately and update
+  these local settings whenever the provider profile rotates credentials or certificates.
+- Live view waits for a track or repeatedly reconnects while the Pi is publishing: check the
+  browser signaling base URL. Do not append `/rtc` or `/rtc/v1` to
+  `REALTIME_MEDIA_WEBSOCKET_URL`; the LiveKit browser SDK adds the signaling path itself.
+  A value ending in `/rtc` produces requests such as `/rtc/rtc/v1` and a 404. After correcting
+  the URL, restart the backend and reopen View to obtain a fresh viewer grant.
+- Browser CSP blocks `ws://.../rtc` or `http://.../rtc/v1/validate`: the HTTPS page received an
+  insecure browser signaling URL. Configure `REALTIME_MEDIA_WEBSOCKET_URL` as a browser-reachable
+  `wss://` origin and route `/rtc` plus `/rtc/` to LiveKit. Keep `REALTIME_MEDIA_API_URL` on the
+  backend's private HTTP address.
+- `realtime_media_source_unavailable`: runtime is old, streaming is disabled on the Pi, or the requested profile was not advertised.
+- `realtime_media_dependency_missing`: install the supported Pi WHIP package, verify every required GStreamer element, and restart the runtime. The runtime intentionally does not advertise an unusable source.
+- `realtime_media_camera_unavailable`: verify `rpicam-vid --version`, camera detection, cable orientation, and that no other process owns the camera.
+- `realtime_media_publisher_pipe_unavailable`: the bounded camera-to-GStreamer pipeline could not be created; restart the runtime after checking local process limits.
+- `realtime_media_publisher_start_timeout`: the helper did not confirm a `PLAYING` pipeline before the startup deadline. Inspect local media reachability and the supported plugin installation without logging the grant.
+- `realtime_media_device_offline`: reconnect the exact enrolled device transport.
+- `realtime_media_provider_unavailable`: inspect LiveKit, Ingress, Redis, Egress, and staging readiness without logging credentials.
+- The row still says Live after LiveKit or Ingress restarts: update the backend and frontend. Current
+  GAIA reconciliation changes the durable session to `reconnecting` when the provider is absent or
+  inconclusive, polls provider readiness continuously, disables new viewer/recording/snapshot grants,
+  and leaves Stop available. A confirmed participant transitions the same leased session back to Live.
+- `camera_busy_streaming`: stop the live session before using `rpicam-still`.
+- Publisher starts but video is blank: verify H.264 inline headers, Ingress TCP 8080, SFU UDP 7882, RTC ports, firewall, and the LAN address in generated config.
+- Docker Desktop reports host networking but no publisher appears: prove TCP 8080 and UDP 7882 are
+  reachable from outside Docker's Linux namespace. If they are not, recreate Ingress with
+  `prepare-local.ps1 -BridgeMode` and verify TCP 8080 and TCP 7881 before retrying. Do not infer LAN
+  reachability from `NetworkMode=host` alone.
+- Video arrives in bursts or freezes for seconds: 720p15 should remain visibly continuous; this is
+  not expected 15 FPS behavior. The viewer's connection-quality label covers only its subscriber
+  leg. Inspect bounded LiveKit publisher loss, NACK, jitter, and RTP clock diagnostics for the
+  Pi-to-SFU leg. The Pi profile flushes encoder output and emits a keyframe at least once per
+  second so loss cannot create an unbounded stale GOP.
+- LiveKit or Ingress warns that the UDP receive buffer is too small: increase `net.core.rmem_max` on
+  the Linux media host or Docker Desktop VM to at least the value reported by the pinned service,
+  restart the provider, and repeat the soak. Do not dismiss the warning based on one short clean run.
+- Local Docker playback becomes bursty after the Windows host sleeps: recreate the optional
+  realtime-media containers before testing again. Docker Desktop can preserve a stale process
+  monotonic clock across host sleep even when the containers' current wall clocks agree; LiveKit
+  reports this as a large RTP timestamp adjustment or propagation-time discontinuity. This local
+  host condition is separate from a device, browser, or GAIA lease failure.
+- Recording remains finalizing: inspect Egress and private staging health; the recovery worker keeps
+  the provider cleanup fence until Egress is verified terminal, then retries validation and activation
+  within the separate bounded finalization window. `stop_requested` is not a terminal Egress state.
+- Recording becomes failed after Egress loss: no Media was proven before the bounded finalization deadline. Restore Egress and confirm provider cleanup reaches a terminal status; do not manually publish staging.
+- Recording start returns `realtime_media_provider_unavailable`: the provider did not accept a new Egress job. Retry may create a fresh recording request after provider readiness returns; GAIA never resumes a terminal provider job or exposes its raw error.
+- Session remains reconnecting after Ingress recovery: confirm the original lease is still valid and
+  inspect the Pi's bounded `attempt_closed` and `retry_failed` diagnostics. They identify camera
+  versus publisher process failure and retry delay without exposing the WHIP endpoint or token.
+- A healthy publisher leaves when the local-agent WebSocket rotates: update the local agent to a
+  version that preserves the lease-authorized publisher across service reconnects. A normal
+  short-lived control credential must rotate without restarting the camera. If the replacement
+  channel cannot authenticate or renew the lease, stopping the publisher is the expected
+  fail-closed behavior.
+  Expired sessions require a new start. A temporary provider API failure is treated as unknown and
+  renews the lease without forcing a publisher restart; only a confirmed missing publisher requests
+  restart.
+- Remote viewers fail while LAN viewers work: expose and monitor trusted TURN/TLS plus the RTC relay range; GAIA's HTTP/ngrok origin is not a media relay.
+
+Audio, two-way telepresence, safety-critical operator control, HLS archives, and full media E2EE are
+reserved follow-ups. The current source metadata and authorization boundaries leave room for them
+without moving actuator authority onto WebRTC.

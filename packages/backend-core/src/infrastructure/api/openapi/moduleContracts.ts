@@ -1,0 +1,33 @@
+import type { HttpApiContract } from '../../../shared/http/openapi/HttpApiContract.js';
+import { adminHttpContract } from '../../../modules/admin/infrastructure/api/v1/openapi/AdminRouter.openapi.js';
+import { authHttpContract } from '../../../modules/auth/infrastructure/api/v1/routers/openapi/AuthRouter.openapi.js';
+import { oauthHttpContract } from '../../../modules/auth/infrastructure/api/v1/routers/openapi/OAuthRouter.openapi.js';
+import { codeReviewHttpContract } from '../../../modules/code-review/infrastructure/api/openapi/CodeReviewRouter.openapi.js';
+import { codeReviewWebhookHttpContract } from '../../../modules/code-review/infrastructure/api/openapi/CodeReviewWebhookRouter.openapi.js';
+import { executionRunHttpContract } from '../../../modules/executions/infrastructure/api/openapi/ExecutionRunRouter.openapi.js';
+import { integrationsHttpContract } from '../../../modules/integrations/infrastructure/api/openapi/IntegrationsRouter.openapi.js';
+import { workspaceIntegrationHttpContracts } from '../../../modules/integrations/infrastructure/api/openapi/WorkspaceIntegrations.openapi.js';
+import { notificationsHttpContract } from '../../../modules/notifications/infrastructure/api/v1/routers/openapi/NotificationsRouter.openapi.js';
+import { usersHttpContract } from '../../../modules/user/infrastructure/api/v1/routers/openapi/UsersRouter.openapi.js';
+import { webhookHttpContract } from '../../../modules/webhooks/infrastructure/api/openapi/WebhookRouter.openapi.js';
+import { workspacesHttpContract } from '../../../modules/workspaces/infrastructure/api/openapi/WorkspacesRouter.openapi.js';
+import { computersHttpContract } from '../../../modules/workspaces/infrastructure/api/computers/openapi/ComputersRouter.openapi.js';
+import { machineAdministrationHttpContract } from '../../../modules/workspaces/infrastructure/api/machines/openapi/MachineAdministrationRouter.openapi.js';
+
+/** Pure HTTP metadata only; importing this catalog never creates controllers or runtime services. */
+export const moduleHttpContracts: readonly HttpApiContract[] = [
+  adminHttpContract,
+  authHttpContract,
+  oauthHttpContract,
+  codeReviewHttpContract,
+  codeReviewWebhookHttpContract,
+  executionRunHttpContract,
+  integrationsHttpContract,
+  ...workspaceIntegrationHttpContracts,
+  notificationsHttpContract,
+  usersHttpContract,
+  webhookHttpContract,
+  workspacesHttpContract,
+  computersHttpContract,
+  machineAdministrationHttpContract,
+];

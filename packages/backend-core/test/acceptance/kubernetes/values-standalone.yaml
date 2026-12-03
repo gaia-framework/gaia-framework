@@ -1,0 +1,49 @@
+distributed:
+  enabled: false
+
+nodeEnv: test
+
+image:
+  repository: gaiaframework-backend
+  tag: acceptance
+  pullPolicy: Never
+
+envSecretName: gaia-backend-env
+
+podSecurityContext:
+  fsGroup: 10001
+
+extraEnv:
+  - name: DATABASE_TYPE
+    value: sqlite
+  - name: SQLITE_FILENAME
+    value: /var/lib/gaia/gaia.sqlite
+  - name: REDIS_ENABLED
+    value: "false"
+  - name: QUEUE_PROVIDER
+    value: memory
+  - name: LMSTUDIO_LLM_PROVIDER_ENABLED
+    value: "true"
+  - name: LMSTUDIO_BASE_URL
+    value: http://gaia-acceptance-model:1234
+  - name: LOCAL_AGENT_TOOL_ENABLED
+    value: "true"
+  - name: CODE_REVIEW_ENABLED
+    value: "false"
+
+volumes:
+  - name: data
+    persistentVolumeClaim:
+      claimName: gaia-standalone-data
+
+volumeMounts:
+  - name: data
+    mountPath: /var/lib/gaia
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 2Gi

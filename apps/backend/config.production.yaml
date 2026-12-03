@@ -1,0 +1,13 @@
+logging:
+  level: info
+
+observability:
+  streamTracing:
+    mode: ${STREAM_TRACING_MODE:-aggregate}
+    intervalMs: ${STREAM_TRACING_INTERVAL_MS:-1000}
+    sampleRate: ${STREAM_TRACING_SAMPLE_RATE:-0.01}
+    maxSamplesPerWindow: ${STREAM_TRACING_MAX_SAMPLES_PER_WINDOW:-64}
+    maxTrackedRuns: ${STREAM_TRACING_MAX_TRACKED_RUNS:-256}
+  debug:
+    streamTiming:
+      enabled: ${STREAM_TIMING_DEBUG_ENABLED:-false}

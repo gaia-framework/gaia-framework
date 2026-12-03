@@ -1,0 +1,234 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "gridPos": { "h": 3, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "description": "Overview of shell hydration latency and websocket session health. Hydration panels use p95 from histogram buckets over a 15 minute rate window, and connection panels show current open sockets plus recent disconnect volume.",
+      "options": {
+        "content": "Hydration latency and session connection health for first-party shell domains. Use this to confirm that conversation and notification hydration stay fast while session sockets remain stable.",
+        "mode": "markdown"
+      },
+      "title": "How To Read This Dashboard",
+      "type": "text"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "95th percentile conversation shell hydration latency over the last 15 minutes. Formula: histogram_quantile(0.95, sum by (le) (rate(shell_hydration_duration_ms_milliseconds_bucket{domain=\"conversation\",result=\"success\"}[15m]))). Returns 0 when the window is quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 500 },
+              { "color": "red", "value": 1500 }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 3 },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(shell_hydration_duration_ms_milliseconds_bucket{domain=\"conversation\",result=\"success\"}[15m]))) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Conversation Hydration P95",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "95th percentile notification shell hydration latency over the last 15 minutes. Formula: histogram_quantile(0.95, sum by (le) (rate(shell_hydration_duration_ms_milliseconds_bucket{domain=\"notification\",result=\"success\"}[15m]))). Returns 0 when the window is quiet.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 500 },
+              { "color": "red", "value": 1500 }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 3 },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(shell_hydration_duration_ms_milliseconds_bucket{domain=\"notification\",result=\"success\"}[15m]))) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Notification Hydration P95",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Current total open `/session` websocket connections across all client classes and backend instances. Formula: sum(session_connections_open). This is an instantaneous gauge, not a rate.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 10 },
+              { "color": "red", "value": 25 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 3 },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum(session_connections_open) or vector(0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Open Session Connections",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "95th percentile shell hydration latency split by domain and client class. Each series uses histogram_quantile over the per-bucket rate, grouped by `domain`, `client`, and `le`.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 7 },
+      "id": 5,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, domain, client) (rate(shell_hydration_duration_ms_milliseconds_bucket{result=\"success\"}[15m])))",
+          "legendFormat": "{{domain}} / {{client}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Hydration Latency P95 by Domain and Client",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Compares current open session sockets with disconnect volume over the last 15 minutes, split by client class. `session_connections_open` is a live gauge; `session_disconnects_total` is converted into a rolling 15 minute count with increase().",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 7 },
+      "id": 6,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull", "max"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (client) (session_connections_open)",
+          "legendFormat": "open / {{client}}",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "sum by (client) (increase(session_disconnects_total[15m]))",
+          "legendFormat": "disconnects / {{client}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Session Connections and Disconnects",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["gaia", "shell", "hydration"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "",
+  "title": "Gaia Shell Health",
+  "version": 1,
+  "weekStart": ""
+}

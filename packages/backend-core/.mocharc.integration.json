@@ -1,0 +1,11 @@
+{
+  "extension": [
+    "ts"
+  ],
+  "slow": 1000,
+  "exit": true,
+  "exclude": [
+    "test/unit/**/*.test.ts"
+  ],
+  "timeout": 10000
+}

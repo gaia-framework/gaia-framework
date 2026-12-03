@@ -1,0 +1,39 @@
+[Unit]
+Description=GAIA explicit verified machine installation %i
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+Conflicts=gaia-workspace-machine-agent.service gaia-workspace-machine-agent-verified.service
+ConditionPathExists=/var/lib/gaia-machine-installations/%i/input/service.json
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+WorkingDirectory=/opt/gaia/workspace-machine-agent/launcher
+BindPaths=/var/lib/gaia-machine-installations/%i/input:/etc/gaia/workspace-machine-agent
+BindReadOnlyPaths=/var/lib/gaia-machine-installations/%i/release-root:/opt/gaia/workspace-machine-agent
+ExecStart=/opt/gaia/node/bin/node /opt/gaia/workspace-machine-agent/launcher/apps/workspace-machine-agent/dist/release/run-selected-release.js
+Environment=PATH=/usr/bin:/bin
+UnsetEnvironment=DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_CONTEXT DOCKER_PATH_PREFIX DOCKER_CLIENT_TIMEOUT
+RuntimeDirectory=gaia-workspace-machine-agent
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+Restart=no
+TimeoutStopSec=120
+KillMode=control-group
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/run/gaia-workspace-machine-agent /etc/gaia/workspace-machine-agent

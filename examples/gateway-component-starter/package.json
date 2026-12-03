@@ -1,0 +1,33 @@
+{
+  "name": "@gaia-framework/gateway-component-starter",
+  "license": "MIT",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal GAIA gateway runtime starter with a hot-swappable USB serial Arduino component",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start:gateway": "node dist/index.js start --runtime gateway",
+    "device:enroll": "node dist/index.js enroll --runtime gateway",
+    "device:start": "node dist/index.js start --runtime gateway",
+    "device:rotate": "node dist/index.js rotate --runtime gateway",
+    "device:credentials": "node dist/index.js credentials import --runtime gateway",
+    "device:firmware:targets": "gaia-device-runtime list-targets",
+    "device:firmware:init": "gaia-device-runtime init embedded"
+  },
+  "dependencies": {
+    "@gaia-framework/action-executor-core": "workspace:*",
+    "@gaia-framework/device-runtime-cli": "workspace:*",
+    "@gaia-framework/device-runtime-core": "workspace:*",
+    "@gaia-framework/local-agent": "workspace:*",
+    "serialport": "^13.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

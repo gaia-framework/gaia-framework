@@ -1,0 +1,175 @@
+# Azure Event Grid MQTT
+
+GAIA can use an Azure Event Grid namespace as the broker beneath its existing MQTT 5 connected-device
+transport. The provider changes broker identity and delivery infrastructure only. Device lifecycle,
+events, commands, acknowledgments, artifacts, Device Rules, approvals, and Media remain the same GAIA
+connected-device protocol v1 behavior used with Mosquitto.
+
+```text
+Pi, Linux, or custom runtime
+  -> MQTT 5 with a device-local X.509 private key
+  -> Azure Event Grid namespace
+  -> Entra-authenticated GAIA MQTT gateway
+  -> existing connected-device application services
+```
+
+WebSocket remains the default transport. A deployment selects either `mosquitto` or
+`azure_event_grid`; it does not run both MQTT providers in one backend process.
+
+## Azure resources
+
+Event Grid MQTT requires a Standard namespace with topic spaces enabled. Start with one throughput
+unit and monitor throttling and capacity before increasing it. You can provision these resources in Azure or use the [GAIA infrastructure modules](https://github.com/gaia-framework/gaia-infrastructure):
+
+- the namespace and MQTT topic-space configuration;
+- device and gateway topic spaces;
+- a device client group and permission bindings;
+- separate gateway and client-provisioner user-assigned managed identities;
+- narrowly scoped Entra roles, diagnostics, and bounded capacity/security alerts.
+
+Dynamic per-device Event Grid client resources are backend-owned and never appear in Terraform state.
+Keep development and production namespaces and Terraform state separate. Azure bills provisioned throughput while the namespace exists.
+
+See the official [MQTT support](https://learn.microsoft.com/azure/event-grid/mqtt-support),
+[client authentication](https://learn.microsoft.com/azure/event-grid/mqtt-client-authentication),
+[topic spaces](https://learn.microsoft.com/azure/event-grid/mqtt-topic-spaces), and
+[limits](https://learn.microsoft.com/azure/event-grid/quotas-limits) documentation.
+
+## Identity model
+
+### Devices
+
+Each MQTT enrollment generates an ECDSA P-256 key and self-signed client certificate on the device.
+The private key is stored only in that runtime instance's protected credential file. GAIA receives
+the public certificate, validates a purpose-bound proof-of-possession signature, and pins its SHA-256
+thumbprint to an Event Grid client resource.
+
+TLS client-certificate authentication terminates at Event Grid. App Service receives neither the
+device private key nor an inbound client certificate and does not need App Service client-certificate
+authentication enabled. The backend stores only provider-neutral certificate metadata such as the
+thumbprint, expiry, and Event Grid client resource identifier.
+
+The opaque GAIA device ID is both the Event Grid authentication name and the topic identity. Device
+clients have `gaiaRole = device` and may publish only their own `up/#` topics and subscribe only to
+their own `down/#` topics.
+
+Rotation uses Event Grid's two-thumbprint overlap. The device creates its replacement key, proves
+possession, connects with the pending certificate, and then GAIA removes the old thumbprint. A lost
+rotation response leaves the old credential usable until the pending replacement expires. Revocation
+disables and removes the Event Grid client.
+
+### Gateway and provisioner
+
+The MQTT gateway obtains an Event Grid audience token through Entra. Local development uses the
+currently signed-in Azure CLI identity. Azure-hosted processes use the configured gateway
+user-assigned managed identity. The gateway reconnects before token expiry rather than depending on
+in-session enhanced-auth refresh.
+
+The provisioner uses a separate identity with a custom role limited to Event Grid namespace MQTT
+client read/write/delete operations. It cannot modify topic spaces, namespace capacity, or unrelated
+Azure resources.
+
+## Topic permissions
+
+```text
+Device publish:    gaia/v1/devices/${client.authenticationName}/up/#
+Device subscribe:  gaia/v1/devices/${client.authenticationName}/down/#
+Gateway subscribe: gaia/v1/devices/+/up/#
+Gateway publish:   gaia/v1/devices/+/down/#
+```
+
+Event Grid topic spaces enforce these boundaries. GAIA still derives user, device, and connection
+authority from authenticated transport context and validates ownership, deadlines, hashes, and
+capabilities at the application boundary.
+
+## Backend configuration
+
+```yaml
+connectedDevices:
+  mqtt:
+    enabled: true
+    provider: azure_event_grid
+    topicRoot: gaia/v1
+    keepAliveSeconds: 30
+    sessionExpirySeconds: 3600
+    maximumPacketBytes: 262144
+    gateway:
+      subscriptionGroup: gaia-connected-device-gateways-v1
+    provisioning:
+      provider: azure_event_grid_arm
+    azureEventGrid:
+      namespaceResourceId: ${CONNECTED_DEVICE_EVENT_GRID_NAMESPACE_RESOURCE_ID:-""}
+      endpoint: ${CONNECTED_DEVICE_EVENT_GRID_ENDPOINT:-""}
+      certificateValidityDays: ${CONNECTED_DEVICE_EVENT_GRID_CERTIFICATE_DAYS:-90}
+      gatewayManagedIdentityClientId: ${CONNECTED_DEVICE_EVENT_GRID_GATEWAY_IDENTITY_CLIENT_ID:-""}
+      provisionerManagedIdentityClientId: ${CONNECTED_DEVICE_EVENT_GRID_PROVISIONER_IDENTITY_CLIENT_ID:-""}
+```
+
+The endpoint must use `mqtts://` on port 8883 or MQTT over WSS on 443. Event Grid configuration fails
+startup when MQTT 5 limits are exceeded, when provider and provisioner contradict each other, or when
+required resource metadata is absent. Do not configure Mosquitto usernames, passwords, or Dynamic
+Security credentials for this provider.
+
+For local development, omit both managed-identity client IDs and run `az login`. For Azure, configure
+both IDs and assign the generated identities to the process. App Service configuration should change
+only during an explicit rollout; merely provisioning the namespace does not connect production.
+
+Event Grid shared subscriptions load-balance each uplink to one active gateway. GAIA therefore uses
+clean gateway sessions with zero broker-session expiry and keeps recovery in its application protocol
+and PostgreSQL. Device sessions still use the configured session expiry for reconnect continuity. Do not make the
+gateway session persistent: an offline shared subscriber can otherwise receive a command result that
+no live gateway can commit. Use the same subscription group for replicas of one deployment and a
+different group for any separate deployment sharing the namespace and topic root.
+
+## Enrollment and operation
+
+The operator still chooses the runtime and `mqtt` transport. The backend-selected provider determines
+which protected credential is returned:
+
+```bash
+gaia-device enroll --runtime pi --transport mqtt --instance workbench-pi-event-grid
+gaia-device start --runtime pi --transport mqtt --instance workbench-pi-event-grid
+```
+
+No private key, certificate PEM, endpoint, resource ID, or tenant ID is displayed in Connected Devices.
+The UI shows only `Azure Event Grid MQTT`, certificate expiry, connection state, and bounded health.
+Certificate rotation is initiated on the enrolled device because the private key never exists in the
+browser or backend.
+
+Switching from Mosquitto requires a new instance and enrollment. Never rewrite an existing credential
+bundle from one provider to another.
+
+## Failure isolation
+
+An Event Grid outage makes MQTT enrollment and gateway readiness unavailable, but does not make the
+API, WebSocket devices, embedded HTTP devices, authentication, or Runs unavailable. Existing durable
+events and commands retain their normal GAIA IDs, expiration, deduplication, and uncertainty rules.
+
+Safe failures are bounded and sanitized. Logs and metrics may contain provider category, device ID,
+operation status, and counts; they must not contain certificates, thumbprints in user-facing output,
+tokens, endpoints, resource IDs, topics, payloads, or private keys.
+
+## Check the connection
+
+Enroll one test device, wait for it to appear online and send a read-only action that it advertises. Check the corresponding command result and event under **Connected Devices**. When rotating credentials, verify the new certificate can reconnect and the old certificate is rejected after the rotation window. Test delivery through each gateway replica if your deployment uses more than one.
+
+## Troubleshooting
+
+- **Gateway SUBACK is unauthorized:** verify TopicSpaces Publisher/Subscriber assignments and use the
+  intended Azure CLI or managed identity. Unrelated `AZURE_CLIENT_*` variables must not silently select
+  another identity.
+- **A physical action succeeds but its command expires:** verify all live replicas use the same
+  deployment subscription group, no unrelated deployment uses that group, and gateway clients connect
+  with clean sessions. Broker PUBACK is not a GAIA command result.
+- **Device certificate rejected:** verify the device ID/authentication name, certificate validity,
+  thumbprint registration, TLS trust, and Event Grid client state.
+- **Rotation connects but old certificate still works briefly:** allow for Event Grid control-plane
+  propagation, then verify the old thumbprint was removed. Do not delete the old key before activation.
+- **Enrollment unavailable:** verify provisioner identity permissions and namespace control-plane
+  health. The pairing code must not produce a half-created GAIA device.
+- **Mosquitto works but Event Grid does not:** the providers use different identities and provisioning;
+  use the Event Grid instance and credential, not the Mosquitto one.
+
+Azure IoT Hub and Event Hubs are not used. Live camera streaming uses a separate WHIP/WebRTC media
+plane through LiveKit. MQTT/WebSocket carry session control, lease renewal, health, and metadata.
+See [Realtime Media](./realtime-media.mdx) for source capabilities, publishing, viewing, and recording.

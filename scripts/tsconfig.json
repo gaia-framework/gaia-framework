@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "strict": true,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "*.ts",
+    "lib/*.ts",
+    "release/*.ts",
+    "realtime-media/*.ts",
+    "workspaces/kubernetes/*.ts",
+    "workspaces/isolated/desktop-timing/*.ts",
+    "workspaces/machine-agent/qualification/*.ts",
+    "workspaces/vm/qualification/*.ts"
+  ]
+}

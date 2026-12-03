@@ -1,0 +1,678 @@
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { matchPath, useLocation, useNavigate } from 'react-router-dom';
+import { useServices } from '../hooks/useServices';
+import type { Conversation, ConversationActivityType, UpdateConversationParams } from "@gaia-framework/browser-sdk";
+import { useAuth, useUserEvents } from '../hooks';
+import type { UserEvent } from '../services/UserService';
+import logger from '../utils/logger';
+import { sortConversationsByActivity } from '../utils/conversationUtils';
+import { ConversationContext } from './ConversationContext';
+
+interface ProviderProps {
+  children: React.ReactNode;
+}
+
+const CONVERSATION_REFRESH_DEBUG_PREFIX = '[ConversationRefresh]';
+const CONVERSATION_REFRESH_DEBUG_ENABLED = import.meta.env.VITE_DEBUG_CONVERSATION_REFRESH === 'true';
+
+const logConversationRefresh = (...args: unknown[]) => {
+  if (!CONVERSATION_REFRESH_DEBUG_ENABLED) {
+    return;
+  }
+
+  logger.debug(...args);
+};
+
+const createClientMutationId = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+
+  return `mutation-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+};
+
+const mapConversationSummary = (item: any, existing?: Conversation | null): Conversation => ({
+  id: item.id,
+  title: item.title,
+  createdAt: item.createdAt,
+  lastActivityAt: item.lastActivityAt,
+  lastActivityType: item.lastActivityType,
+  summaryVersion: item.summaryVersion ?? existing?.summaryVersion ?? null,
+  lastReadMessageSequence: item.lastReadMessageSequence,
+  latestMessageSequence: item.latestMessageSequence,
+  hasUnread: item.hasUnread,
+  model: item.model,
+  userId: item.userId,
+  settings: item.settings,
+  instructions: item.instructions,
+  assistantId: item.assistantId,
+  projectId: item.projectId,
+  delegation: item.delegation,
+  tools: item.tools,
+  source: item.source,
+  sourceConversationId: item.sourceConversationId,
+});
+
+export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const { accessToken, useCookies } = useAuth();
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const activeConversationIdRef = useRef<string | null>(null);
+  const [currentConversation, setCurrentConversation] = useState<Conversation | null>(null);
+  const inflightReadSequencesRef = useRef<Map<string, number>>(new Map());
+  const acknowledgedReadSequencesRef = useRef<Map<string, number>>(new Map());
+  const pendingCreateMutationIdsRef = useRef<Set<string>>(new Set());
+  const refreshTimerRef = useRef<number | null>(null);
+  const acknowledgedRouteActivationRef = useRef<string | null>(null);
+
+  const { conversationService } = useServices();
+  const { subscribe, setHydrationCursor } = useUserEvents();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const routeMatch = matchPath('/conversations/:conversationId', location.pathname);
+  const routeConversationId = routeMatch?.params.conversationId ?? null;
+  const routedConversation = useMemo(
+    () => conversations.find((conversation) => conversation.id === routeConversationId) ?? null,
+    [conversations, routeConversationId]
+  );
+
+  useEffect(() => {
+    logConversationRefresh(`ActiveConvoId useEffect: ${activeConversationId}`);
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
+
+  const applyFetchedConversations = useEffectEvent((data: any[]) => {
+    const previousById = new Map(conversations.map((conversation) => [conversation.id, conversation]));
+    const mappedData = data.map((item) => mapConversationSummary(item, previousById.get(item.id) ?? null));
+    const sortedConversations = sortConversationsByActivity(mappedData);
+
+    setConversations(sortedConversations);
+
+    const preferredConversationId = routeConversationId ?? activeConversationIdRef.current ?? currentConversation?.id ?? null;
+    if (preferredConversationId) {
+      const refreshedConversation = sortedConversations.find((conversation) => conversation.id === preferredConversationId) ?? null;
+      if (refreshedConversation) {
+        setCurrentConversation(refreshedConversation);
+      }
+    }
+  });
+
+  const refreshConversations = useEffectEvent(async (reason = 'unknown') => {
+    if (!accessToken && !useCookies) {
+      return;
+    }
+
+    try {
+      logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} executing refresh`, {
+        reason,
+        routeConversationId,
+        activeConversationId: activeConversationIdRef.current,
+        currentConversationId: currentConversation?.id ?? null,
+      });
+
+      const response = await conversationService.getConversations();
+      if (response) {
+        setHydrationCursor('conversation', response.continuation?.userEvents?.cursor ?? 0);
+        applyFetchedConversations(response.conversations);
+        logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} refresh completed`, {
+          reason,
+          conversationCount: response.conversations.length,
+        });
+      }
+    } catch (error) {
+      logger.error('Error finding conversations: ' + error);
+      setHydrationCursor('conversation', 0);
+    }
+  });
+
+  const getConversationSnapshot = (id: string) => {
+    const conversationFromList = conversations.find((conversation) => conversation.id === id) ?? null;
+    return conversationFromList ?? (currentConversation?.id === id ? currentConversation : null);
+  };
+
+  const upsertConversationSummary = (item: any, reason = 'unknown') => {
+    if (!item?.id) {
+      return;
+    }
+
+    const existingConversation = getConversationSnapshot(item.id);
+    const existingSummaryVersion = existingConversation?.summaryVersion ?? null;
+    const incomingSummaryVersion = item.summaryVersion ?? null;
+
+    if (
+      existingSummaryVersion !== null
+      && existingSummaryVersion !== undefined
+      && incomingSummaryVersion !== null
+      && incomingSummaryVersion !== undefined
+      && existingSummaryVersion > incomingSummaryVersion
+    ) {
+      logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} ignoring stale projection`, {
+        conversationId: item.id,
+        reason,
+        existingSummaryVersion,
+        incomingSummaryVersion,
+      });
+      return;
+    }
+
+    if (
+      existingSummaryVersion !== null
+      && existingSummaryVersion !== undefined
+      && (incomingSummaryVersion === null || incomingSummaryVersion === undefined)
+    ) {
+      logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} ignoring non-versioned projection because a newer authoritative summary already exists`, {
+        conversationId: item.id,
+        reason,
+        existingSummaryVersion,
+      });
+      return;
+    }
+
+    setConversations((prevConversations) => {
+      const existingIndex = prevConversations.findIndex((conversation) => conversation.id === item.id);
+      const nextConversation = mapConversationSummary(
+        item,
+        existingIndex >= 0 ? prevConversations[existingIndex] : null,
+      );
+
+      const updatedConversations = existingIndex >= 0
+        ? prevConversations.map((conversation, index) => index === existingIndex ? nextConversation : conversation)
+        : [...prevConversations, nextConversation];
+
+      return sortConversationsByActivity(updatedConversations);
+    });
+
+    setCurrentConversation((prevConversation) => {
+      if (prevConversation?.id !== item.id) {
+        return prevConversation;
+      }
+
+      return mapConversationSummary(item, prevConversation);
+    });
+
+    logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} applied projection`, {
+      conversationId: item.id,
+      reason,
+      summaryVersion: incomingSummaryVersion,
+    });
+  };
+
+  const removeConversationFromState = (conversationId: string, reason = 'unknown') => {
+    setConversations((prevConversations) => prevConversations.filter((conversation) => conversation.id !== conversationId));
+
+    if (currentConversation?.id === conversationId) {
+      setCurrentConversation(null);
+    }
+
+    if (activeConversationIdRef.current === conversationId) {
+      setActiveConversationId(null);
+      setCurrentConversation(null);
+
+      if (routeConversationId === conversationId) {
+        navigate('/');
+      }
+    }
+
+    logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} removed conversation from projection`, {
+      conversationId,
+      reason,
+    });
+  };
+
+  const applyConversationEventProjection = useEffectEvent((event: UserEvent) => {
+    if (event.type === 'conversation.deleted') {
+      const payload = event.payload as Extract<UserEvent['payload'], { reason: 'deleted' }>;
+      removeConversationFromState(payload.conversationId, `user-event:${event.type}:${payload.reason}`);
+      return true;
+    }
+
+    if (event.type !== 'conversation.metadata.updated') {
+      return false;
+    }
+
+    const { conversationId, reason, summary, origin } = event.payload as Extract<
+      UserEvent['payload'],
+      { reason: 'created' | 'updated' | 'activity' | 'read_state' }
+    >;
+
+    if (!summary) {
+      logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} missing projection summary, falling back to refresh`, {
+        conversationId,
+        reason,
+      });
+      return false;
+    }
+
+    const matchedPendingCreate = Boolean(
+      origin?.clientMutationId
+      && pendingCreateMutationIdsRef.current.has(origin.clientMutationId),
+    );
+
+    if (matchedPendingCreate && origin?.clientMutationId) {
+      pendingCreateMutationIdsRef.current.delete(origin.clientMutationId);
+    }
+
+    logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} applying event projection`, {
+      conversationId,
+      reason,
+      summaryVersion: summary.summaryVersion ?? null,
+      matchedPendingCreate,
+      origin: origin ?? null,
+    });
+
+    upsertConversationSummary(summary, `user-event:${event.type}:${reason}`);
+    return true;
+  });
+
+  const scheduleConversationRefresh = useEffectEvent((delayMs = 120, reason = 'unknown') => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+    }
+
+    logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} scheduling refresh`, {
+      delayMs,
+      reason,
+      routeConversationId,
+      activeConversationId: activeConversationIdRef.current,
+      currentConversationId: currentConversation?.id ?? null,
+    });
+
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      void refreshConversations(reason);
+    }, delayMs);
+  });
+
+  useEffect(() => {
+    void refreshConversations('initial-load');
+  }, [accessToken, useCookies, conversationService]);
+
+  useEffect(() => {
+    if (!accessToken && !useCookies) {
+      return;
+    }
+
+    const unsubscribe = subscribe(async (event) => {
+      if (applyConversationEventProjection(event)) {
+        return;
+      }
+
+      if (event.type.startsWith('conversation.')) {
+        scheduleConversationRefresh(120, `user-event:${event.type}`);
+      }
+    });
+
+    return () => {
+      unsubscribe();
+
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+    };
+  }, [accessToken, useCookies, subscribe]);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const syncConversationFromRoute = async () => {
+      if (!routeConversationId) {
+        setActiveConversationId(null);
+        setCurrentConversation(null);
+        return;
+      }
+
+      setActiveConversationId(routeConversationId);
+
+      if (currentConversation?.id === routeConversationId) {
+        return;
+      }
+
+      if (routedConversation) {
+        setCurrentConversation(routedConversation);
+        return;
+      }
+
+      try {
+        const conversation = await conversationService.getConversationById(routeConversationId);
+
+        if (!isCancelled) {
+          logConversationRefresh(`Setting current conversation from route: ${JSON.stringify(conversation)}`);
+          setCurrentConversation(conversation);
+        }
+      } catch (error) {
+        if (!isCancelled) {
+          logger.error(`Error finding conversation ${routeConversationId}: ${error}`);
+          setCurrentConversation(null);
+        }
+      }
+    };
+
+    void syncConversationFromRoute();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [routeConversationId, conversationService, currentConversation?.id, routedConversation]);
+
+  const setActiveConversation = async (id: string | null) => {
+    logger.log(`Setting active conversation id in context: ${id}`);
+
+    if (id) {
+      setActiveConversationId(id);
+
+      if (location.pathname !== `/conversations/${id}`) {
+        navigate(`/conversations/${id}`);
+      }
+    } else {
+      setActiveConversationId(null);
+      setCurrentConversation(null);
+
+      if (routeConversationId || location.pathname === '/conversations') {
+        navigate('/');
+      }
+    }
+  };
+
+  const resetConversation = () => {
+    setActiveConversationId(null);
+    setCurrentConversation(null);
+
+    if (routeConversationId) {
+      navigate('/');
+    }
+  };
+
+  const startNewChat = () => {
+    setActiveConversationId(null);
+    setCurrentConversation(null);
+
+    // Publish the navigation even at root so pending voice creation can cancel.
+    navigate('/', { replace: location.pathname === '/' });
+  };
+
+  const markConversationActivity = (
+    id: string,
+    activityType?: ConversationActivityType,
+    activityAt: Date | string = new Date(),
+    latestMessageSequence?: number | null,
+  ) => {
+    const normalizedActivityAt = activityAt instanceof Date ? activityAt : new Date(activityAt);
+
+    setConversations((prevConversations) => {
+      const updatedConversations = prevConversations.map((conversation) => {
+        if (conversation.id !== id) {
+          return conversation;
+        }
+
+        const previousActivityAt = conversation.lastActivityAt
+          ? new Date(conversation.lastActivityAt).getTime()
+          : 0;
+        const nextActivityAt = normalizedActivityAt.getTime();
+
+        if (previousActivityAt > nextActivityAt) {
+          return conversation;
+        }
+
+        const resolvedLatestMessageSequence = latestMessageSequence ?? conversation.latestMessageSequence ?? null;
+        const resolvedLastReadMessageSequence = conversation.lastReadMessageSequence ?? null;
+
+        return {
+          ...conversation,
+          lastActivityAt: normalizedActivityAt,
+          ...(resolvedLatestMessageSequence !== null ? { latestMessageSequence: resolvedLatestMessageSequence } : {}),
+          ...(resolvedLastReadMessageSequence !== null ? { lastReadMessageSequence: resolvedLastReadMessageSequence } : {}),
+          ...(resolvedLatestMessageSequence !== null
+            ? { hasUnread: resolvedLatestMessageSequence > (resolvedLastReadMessageSequence ?? 0) }
+            : {}),
+          ...(activityType ? { lastActivityType: activityType } : {}),
+        };
+      });
+
+      return sortConversationsByActivity(updatedConversations);
+    });
+
+    setCurrentConversation((prevConversation) => {
+      if (!prevConversation || prevConversation.id !== id) {
+        return prevConversation;
+      }
+
+      const previousActivityAt = prevConversation.lastActivityAt
+        ? new Date(prevConversation.lastActivityAt).getTime()
+        : 0;
+      const nextActivityAt = normalizedActivityAt.getTime();
+
+      if (previousActivityAt > nextActivityAt) {
+        return prevConversation;
+      }
+
+      const resolvedLatestMessageSequence = latestMessageSequence ?? prevConversation.latestMessageSequence ?? null;
+      const resolvedLastReadMessageSequence = prevConversation.lastReadMessageSequence ?? null;
+
+      return {
+        ...prevConversation,
+        lastActivityAt: normalizedActivityAt,
+        ...(resolvedLatestMessageSequence !== null ? { latestMessageSequence: resolvedLatestMessageSequence } : {}),
+        ...(resolvedLastReadMessageSequence !== null ? { lastReadMessageSequence: resolvedLastReadMessageSequence } : {}),
+        ...(resolvedLatestMessageSequence !== null
+          ? { hasUnread: resolvedLatestMessageSequence > (resolvedLastReadMessageSequence ?? 0) }
+          : {}),
+        ...(activityType ? { lastActivityType: activityType } : {}),
+      };
+    });
+  };
+
+  const applyConversationReadState = (
+    id: string,
+    readThroughSequence?: number | null,
+  ) => {
+    const normalizeConversation = (conversation: Conversation) => {
+      if (conversation.id !== id) {
+        return conversation;
+      }
+
+      const currentReadSequence = conversation.lastReadMessageSequence ?? null;
+      const candidateReadSequence = readThroughSequence ?? conversation.latestMessageSequence ?? currentReadSequence;
+      const resolvedReadSequence = candidateReadSequence === null || candidateReadSequence === undefined
+        ? currentReadSequence
+        : Math.max(currentReadSequence ?? 0, candidateReadSequence);
+
+      return {
+        ...conversation,
+        lastReadMessageSequence: resolvedReadSequence,
+        hasUnread: conversation.latestMessageSequence !== undefined && conversation.latestMessageSequence !== null
+          ? conversation.latestMessageSequence > (resolvedReadSequence ?? 0)
+          : false,
+      };
+    };
+
+    setConversations((prevConversations) => prevConversations.map(normalizeConversation));
+    setCurrentConversation((prevConversation) => prevConversation ? normalizeConversation(prevConversation) : prevConversation);
+  };
+
+  const resolveReadThroughSequence = (id: string, readThroughSequence?: number | null) => {
+    const conversationFromList = conversations.find((conversation) => conversation.id === id) ?? null;
+    const conversationSnapshot = conversationFromList ?? (currentConversation?.id === id ? currentConversation : null);
+    const latestKnownSequence = conversationSnapshot?.latestMessageSequence ?? null;
+
+    if (readThroughSequence === null || readThroughSequence === undefined) {
+      return latestKnownSequence ?? undefined;
+    }
+
+    if (latestKnownSequence === null || latestKnownSequence === undefined) {
+      return readThroughSequence;
+    }
+
+    return Math.max(readThroughSequence, latestKnownSequence);
+  };
+
+  const markConversationRead = async (id: string, readThroughSequence?: number) => {
+    const resolvedReadThroughSequence = resolveReadThroughSequence(id, readThroughSequence ?? null);
+
+    if (resolvedReadThroughSequence === undefined) {
+      return;
+    }
+
+    const conversationSnapshot = getConversationSnapshot(id);
+    const acknowledgedSequence = acknowledgedReadSequencesRef.current.get(id);
+    if (acknowledgedSequence !== undefined && acknowledgedSequence >= resolvedReadThroughSequence) {
+      return;
+    }
+
+    const inflightSequence = inflightReadSequencesRef.current.get(id);
+    if (inflightSequence !== undefined && inflightSequence >= resolvedReadThroughSequence) {
+      return;
+    }
+
+    const snapshotReadSequence = conversationSnapshot?.lastReadMessageSequence;
+    if (
+      conversationSnapshot?.hasUnread === false
+      && snapshotReadSequence !== null
+      && snapshotReadSequence !== undefined
+      && snapshotReadSequence >= resolvedReadThroughSequence
+    ) {
+      return;
+    }
+
+    inflightReadSequencesRef.current.set(id, resolvedReadThroughSequence);
+
+    applyConversationReadState(id, resolvedReadThroughSequence);
+
+    try {
+      const result = await conversationService.markConversationRead(id, resolvedReadThroughSequence);
+      const confirmedReadSequence = result.lastReadMessageSequence ?? resolvedReadThroughSequence;
+      acknowledgedReadSequencesRef.current.set(
+        id,
+        Math.max(acknowledgedReadSequencesRef.current.get(id) ?? 0, confirmedReadSequence),
+      );
+
+      if (inflightReadSequencesRef.current.get(id) === resolvedReadThroughSequence) {
+        inflightReadSequencesRef.current.delete(id);
+      }
+
+      applyConversationReadState(id, confirmedReadSequence);
+    } catch (error) {
+      if (inflightReadSequencesRef.current.get(id) === resolvedReadThroughSequence) {
+        inflightReadSequencesRef.current.delete(id);
+      }
+      logger.error(`Error marking conversation ${id} as read: ${error}`);
+    }
+  };
+
+  const acknowledgeRouteConversation = useEffectEvent((id: string, latestMessageSequence: number) => {
+    void markConversationRead(id, latestMessageSequence);
+  });
+
+  useEffect(() => {
+    if (!routeConversationId) {
+      acknowledgedRouteActivationRef.current = null;
+      return;
+    }
+
+    if (
+      currentConversation?.id !== routeConversationId
+      || acknowledgedRouteActivationRef.current === routeConversationId
+    ) {
+      return;
+    }
+
+    acknowledgedRouteActivationRef.current = routeConversationId;
+    if (currentConversation.hasUnread && currentConversation.latestMessageSequence !== null
+      && currentConversation.latestMessageSequence !== undefined) {
+      acknowledgeRouteConversation(routeConversationId, currentConversation.latestMessageSequence);
+    }
+  }, [
+    routeConversationId,
+    currentConversation?.id,
+    currentConversation?.hasUnread,
+    currentConversation?.latestMessageSequence,
+  ]);
+
+  const isConversationActive = (id: string) => activeConversationIdRef.current === id;
+
+  const addConversation = async (
+    title: string,
+    model: string,
+    instructions?: string,
+    assistantId?: string | null,
+    options?: { activate?: boolean; delegation?: { enabled: boolean }; projectId?: string }
+  ) => {
+    logger.log(`Creating conversation with model: ${model}`);
+    const clientMutationId = createClientMutationId();
+    pendingCreateMutationIdsRef.current.add(clientMutationId);
+
+    try {
+      const creationOptions: [delegation?: { enabled: boolean }, projectId?: string] = options?.projectId
+        ? [options.delegation, options.projectId]
+        : options?.delegation ? [options.delegation] : [];
+      const data = await conversationService.createConversation(title, model, instructions, assistantId, clientMutationId,
+        ...creationOptions);
+      upsertConversationSummary(data, 'local-create-response');
+
+      logger.log(`Setting active conversation after adding convo: ${JSON.stringify(data)}}`);
+      if (options?.activate !== false) await setActiveConversation(data.id);
+
+      window.setTimeout(() => {
+        pendingCreateMutationIdsRef.current.delete(clientMutationId);
+      }, 10000);
+
+      return data.id;
+    } catch (error) {
+      pendingCreateMutationIdsRef.current.delete(clientMutationId);
+      throw error;
+    }
+  };
+
+  const removeConversation = async (id: string) => {
+    try {
+      await conversationService.deleteConversation(id);
+
+      if (id === activeConversationId) {
+        resetConversation();
+      }
+
+      setConversations(prevConversations => {
+        return prevConversations.filter(conversation => conversation.id !== id);
+      });
+    } catch (error) {
+      logger.error("Error deleting conversation: ", error);
+      throw error;
+    }
+  };
+
+  const updateConversation = (id: string, title: string, model: string, instructions?: string | null, delegation?: UpdateConversationParams['delegation']) => {
+    const hydratedInstructions = instructions ?? undefined;
+    const applySettings = (conversation: Conversation): Conversation => {
+      if (conversation.id !== id) return conversation;
+      const updated = { ...conversation, title, model, instructions: hydratedInstructions };
+      if (delegation === null) delete updated.delegation;
+      else if (delegation !== undefined) updated.delegation = delegation;
+      return updated;
+    };
+    setCurrentConversation(current => current ? applySettings(current) : current);
+    setConversations(current => current.map(applySettings));
+  };
+
+  return (
+    <ConversationContext.Provider value={{
+      conversations,
+      activeConversationId,
+      setActiveConversation,
+      addConversation,
+      setConversationProject: (id, projectId) => {
+        setConversations(current => current.map(chat => chat.id === id ? { ...chat, projectId } : chat));
+        setCurrentConversation(current => current?.id === id ? { ...current, projectId } : current);
+      },
+      removeConversation,
+      updateConversation,
+      markConversationActivity,
+      markConversationRead,
+      isConversationActive,
+      currentConversation,
+      resetConversation,
+      startNewChat
+    }}>
+      {children}
+    </ConversationContext.Provider>
+  );
+};

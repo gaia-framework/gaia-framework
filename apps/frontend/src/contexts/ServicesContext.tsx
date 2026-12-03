@@ -1,0 +1,53 @@
+import { createContext } from 'react';
+import type { TasksClient, ProjectsClient } from '@gaia-framework/browser-sdk';
+import { SubagentsService } from '../services/SubagentsService';
+import { AssistantService } from '../services/AssistantService';
+import { ConversationService } from '../services/ConversationService';
+import { EmbeddingService } from '../services/EmbeddingService';
+import { ImageService } from '../services/ImageService';
+import { MessageService } from '../services/MessageService';
+import { ModelService } from '../services/ModelService';
+import { NotificationService } from '../services/NotificationService';
+import { SpeechService } from '../services/SpeechService';
+import { ToolService } from '../services/ToolService';
+import { VoiceService } from '../services/VoiceService';
+import { AuthService } from '../services/AuthService';
+import { UserService } from '../services/UserService';
+import { PromptsService } from '../services/PromptsService';
+import { RunChatService } from '../services/RunChatService';
+import type { IntegrationsService } from '../services/IntegrationsService';
+import { RealtimeService } from '../services/RealtimeService';
+import { ConnectedDevicesService } from '../services/ConnectedDevicesService';
+import { ComputersService } from '../services/ComputersService';
+import { MemoryService } from '../services/MemoryService';
+import { MediaService } from '../services/MediaService';
+import { RealtimeMediaService } from '../services/RealtimeMediaService';
+
+export interface ServicesContextValue {
+  tasksService: TasksClient;
+  projectsService: ProjectsClient;
+  authService: AuthService;
+  assistantService: AssistantService;
+  runChatService: RunChatService;
+  subagentsService: SubagentsService;
+  conversationService: ConversationService;
+  embeddingService: EmbeddingService;
+  imageService: ImageService;
+  messageService: MessageService;
+  modelService: ModelService;
+  notificationsService: NotificationService;
+  speechService: SpeechService;
+  toolService: ToolService;
+  voiceService: VoiceService;
+  userService: UserService;
+  promptsService: PromptsService;
+  realtimeService: RealtimeService;
+  integrationsService: IntegrationsService;
+  connectedDevicesService: ConnectedDevicesService;
+  computersService: ComputersService;
+  memoryService: MemoryService;
+  mediaService: MediaService;
+  realtimeMediaService: RealtimeMediaService;
+}
+
+export const ServicesContext = createContext<ServicesContextValue | null>(null);

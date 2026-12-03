@@ -1,0 +1,57 @@
+/* Responsive tweaks */
+@media (max-width: 520px) {
+  .integrations-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .provider-card__header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .workspace-provider-header .provider-identity {
+    flex: none;
+  }
+
+  .provider-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+
+  .workspace-provider-actions {
+    margin-top: 0;
+  }
+
+  .provider-connect-btn.btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .account-actions {
+    align-self: flex-start;
+  }
+
+  .account-username__text {
+    max-width: 160px;
+  }
+
+  .discovery-panel__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* Reduce motion */
+@media (prefers-reduced-motion: reduce) {
+  .provider-connect-btn.btn,
+  .account-tile {
+    transition: none;
+  }
+
+  .provider-connect-btn.btn:hover:not(:disabled),
+  .account-tile:hover {
+    transform: none;
+  }
+}

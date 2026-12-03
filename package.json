@@ -1,0 +1,80 @@
+{
+  "private": true,
+  "license": "MIT",
+  "workspaces": {
+    "packages": [
+      "packages/*",
+      "apps/*",
+      "examples/*"
+    ]
+  },
+  "scripts": {
+    "config:reference": "tsx --tsconfig scripts/tsconfig.generators.json scripts/config-reference/generate.ts",
+    "config:reference:check": "tsx --tsconfig scripts/tsconfig.generators.json scripts/config-reference/generate.ts --check && tsx --tsconfig scripts/tsconfig.generators.json --test scripts/config-reference/reference.test.ts",
+    "openapi:generate": "tsx --tsconfig scripts/tsconfig.generators.json scripts/openapi/generate.ts",
+    "openapi:distribute": "tsx --tsconfig scripts/tsconfig.generators.json scripts/openapi/distribute.ts",
+    "openapi:distribution-check": "yarn openapi:distribute && node --import tsx --test scripts/openapi/distribute.test.ts",
+    "openapi:check": "yarn workspace @gaia-framework/workspace-machine-protocol build && yarn openapi:generate && yarn workspace @gaia-framework/backend-core openapi:test && yarn openapi:lint",
+    "dev": "concurrently \"yarn workspace @gaia-framework/backend dev\" \"yarn workspace @gaia-framework/frontend start\"",
+    "dev:backend": "yarn workspace @gaia-framework/backend dev",
+    "build:backend-core": "yarn workspace @gaia-framework/backend-core build",
+    "build:sdks": "yarn workspace @gaia-framework/core-sdk build && yarn workspace @gaia-framework/browser-sdk build && yarn workspace @gaia-framework/node-sdk build",
+    "build:cli-core": "yarn workspace @gaia-framework/cli-core build",
+    "build:device-runtimes": "yarn workspace @gaia-framework/action-executor-core build && yarn workspace @gaia-framework/local-agent build && yarn workspace @gaia-framework/device-runtime-core build && yarn workspace @gaia-framework/device-runtime-cli build",
+    "build": "concurrently \"yarn build:backend\" \"yarn build:frontend\"",
+    "build:frontend": "yarn workspaces foreach -Rpt --from @gaia-framework/frontend run build",
+    "build:backend": "yarn workspace @gaia-framework/backend build",
+    "build:cli": "yarn build:sdks && yarn build:cli-core && yarn workspace @gaia-framework/action-executor-core build && yarn workspace @gaia-framework/local-agent build && yarn workspace @gaia-framework/cli build",
+    "build:admin-cli": "yarn build:sdks && yarn build:cli-core && yarn workspace @gaia-framework/admin-cli build",
+    "test:cli": "yarn workspace @gaia-framework/cli-core test && yarn workspace @gaia-framework/cli test",
+    "test:admin-cli": "yarn workspace @gaia-framework/admin-cli test",
+    "pack:clis": "yarn workspace @gaia-framework/cli-core pack --out ../../gaia-cli-core.tgz && yarn workspace @gaia-framework/cli pack --out ../../gaia-cli.tgz && yarn workspace @gaia-framework/admin-cli pack --out ../../gaia-admin-cli.tgz",
+    "smoke:packed-clis": "node scripts/smoke-packed-clis.ts",
+    "package:cli-archives": "node scripts/package-cli-release.ts",
+    "build:local-agent": "yarn workspace @gaia-framework/action-executor-core build && yarn workspace @gaia-framework/local-agent build && yarn workspace @gaia-framework/device-runtime-core build && yarn workspace @gaia-framework/local-agent-app build",
+    "build:admin-frontend": "yarn workspaces foreach -Rpt --from @gaia-framework/admin-frontend run build",
+    "validate:helm": "node scripts/validate-gaia-helm.ts",
+    "validate:kubeconform": "node scripts/validate-gaia-kubeconform.ts",
+    "test:storage-integration": "yarn workspace @gaia-framework/backend-core test:storage-integration",
+    "test:realtime-media-staging": "node packages/backend-core/test/acceptance/storage/RealtimeMediaStorage.acceptance.ts",
+    "test:realtime-media-compose": "node scripts/realtime-media/validate-compose.ts",
+    "test:provider-acceptance": "yarn workspace @gaia-framework/backend-core test:provider-acceptance",
+    "test:voice-provider-acceptance": "yarn workspace @gaia-framework/backend-core test:voice-provider-acceptance",
+    "typecheck:tooling": "node node_modules/typescript/bin/tsc -p scripts/tsconfig.json --noEmit",
+    "test:kubernetes-acceptance": "powershell -NoProfile -ExecutionPolicy Bypass -File packages/backend-core/test/acceptance/kubernetes/Invoke-GaiaKubernetesAcceptance.ps1",
+    "test:voice-acceptance-support": "yarn workspace @gaia-framework/backend-core test:voice-acceptance-support",
+    "start": "concurrently \"yarn start:backend\" \"yarn start:frontend\"",
+    "start:frontend": "yarn workspace @gaia-framework/frontend start",
+    "start:backend": "yarn workspace @gaia-framework/backend start",
+    "start:backend:proxy": "yarn workspace @gaia-framework/backend start:proxy",
+    "start:admin-frontend": "yarn workspace @gaia-framework/admin-frontend start",
+    "start:admin-frontend:proxy": "yarn workspace @gaia-framework/admin-frontend start:proxy:admin",
+    "build:backend-dependencies": "yarn workspace @gaia-framework/connected-device-protocol build && yarn workspace @gaia-framework/voice-media-runtime build && yarn workspace @gaia-framework/workspace-machine-protocol build && yarn workspace @gaia-framework/backend-core build:compile",
+    "test:sdks": "yarn workspace @gaia-framework/core-sdk test && yarn workspace @gaia-framework/node-sdk test && yarn workspace @gaia-framework/browser-sdk test",
+    "test:packed-sdks": "tsc -p test/integration/sdk-packaging/tsconfig.json && node --import tsx --test test/integration/sdk-packaging/SdkPackages.test.ts",
+    "test:package-artifacts": "node --import tsx --test test/integration/sdk-packaging/PackageArtifacts.test.ts",
+    "openapi:package-check": "yarn workspace @gaia-framework/action-executor-core build && yarn workspace @gaia-framework/workspace-executor build && node --import tsx --test test/integration/sdk-packaging/OpenApiPackage.test.ts",
+    "openapi:lint": "yarn workspace @gaia-framework/backend-core exec redocly lint --config .redocly.yaml build/openapi/openapi.yaml build/openapi/voice-media-worker.yaml build/openapi/worker-health.yaml build/openapi/cold-recovery-authority.yaml build/openapi/cold-recovery-blob.yaml ../../apps/backend/build/openapi/fcm-preflight.yaml ../../apps/mcp-gateway/build/openapi/mcp-gateway.yaml ../cli-core/build/openapi/cli-loopback.yaml ../../apps/workspace-executor/build/openapi/browser-startup.yaml"
+  },
+  "dependencies": {
+    "concurrently": "^10.0.6"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.0.3",
+    "@changesets/read": "^1.0.1",
+    "@scalar/types": "0.25.0",
+    "esbuild": "0.28.2",
+    "js-yaml": "^5.4.3",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "zod": "4.6.6"
+  },
+  "resolutions": {
+    "cpu-features@npm:0.0.10/node-gyp": "npm:12.4.0",
+    "nan@npm:2.25.0/node-gyp": "npm:12.4.0"
+  },
+  "packageManager": "yarn@4.12.0",
+  "engines": {
+    "node": "24.x"
+  }
+}

@@ -1,0 +1,188 @@
+---
+sidebar_position: 1
+---
+
+# Administrator CLI
+
+`gaia-admin` is GAIA's optional management-plane command line. It is separate from the user-facing
+`gaia` CLI so operator intent, dependencies, credential storage, and assurance flows remain clear.
+Installing the package grants no authority. The backend checks the current account role, account
+status, session, configured assurance policy, action, and one-time authorization proof for every
+protected operation.
+
+Install the [published admin CLI](https://www.npmjs.com/package/@gaia-framework/admin-cli) with Node 24:
+
+```sh
+npm install --global @gaia-framework/admin-cli
+gaia-admin --help
+```
+
+To run it from a framework checkout:
+
+```bash
+yarn build:admin-cli
+node packages/admin-cli/build/cli.js --help
+```
+
+For the commands below, replace `gaia-admin` with `node packages/admin-cli/build/cli.js` when using this checkout. A packaged installation provides the `gaia-admin` executable.
+
+## User CLI Versus Admin CLI
+
+| Surface | Purpose | Authentication | Examples |
+| --- | --- | --- | --- |
+| `gaia` | User execution plane | Browser PKCE or a compatible personal API key | Chat, Runs, Conversations, media, local agent |
+| `gaia-admin` | Management plane | Browser PKCE only; current `admin` or `owner` required | Users, allowlist, credentials, Bot Services, recovery, operations status |
+
+`gaia-admin` is not a first-owner bootstrap or break-glass client. A fresh installation must first
+complete the API's one-time initial-owner bootstrap. If every usable owner is later lost, stop the
+API processes and use the offline backend recovery command. See
+[Initial Owner Bootstrap](../deployment/owner-bootstrap.md).
+
+Likewise, `gaia-admin` does not reset a locked-out owner's local password. Use normal
+forgot-password when inbox access exists, or stop API and worker processes and run the backend-only
+`owner:reset-password` command under direct database authority.
+
+Neither binary carries authority by itself. `gaia-admin` never accepts an API key, while `gaia`
+contains no Admin command group. The removed `gaia admin` command has no compatibility alias.
+
+## Configure And Sign In
+
+Profiles keep Admin endpoints and refresh credentials separate from regular CLI profiles:
+
+```bash
+gaia-admin --profile production config set --api-url https://api.example.com/v1 --default
+gaia-admin --profile production config get
+gaia-admin config list
+gaia-admin --profile production auth login
+gaia-admin --profile production auth status
+gaia-admin --profile production auth logout
+```
+
+`GAIA_API_URL` is the preferred complete API-root environment variable and overrides a stored URL.
+`GAIA_PROFILE` selects a profile when `--profile` is absent. `API_BASE_URL` and `API_BASE_PATH` are
+compatibility inputs. The default API root is `http://localhost:3001/api/v1`.
+
+Login uses OAuth 2.0 Authorization Code with PKCE S256, a cryptographic state value, and a callback
+bound to `127.0.0.1`. Use `--no-browser` to print the authorization URL for a browser on the same
+machine. Use `--no-store` for a session-only invocation. Otherwise, refresh credentials use the OS
+credential vault when available; GAIA never falls back to a plaintext Admin credential file.
+
+Protected operations may open a second browser page. The backend applies the action's configured
+policy: a stale elevated session requires interactive reauthentication, while a
+`phishing_resistant` policy requires passkey verification. The CLI receives only an action-bound,
+short-lived, one-time proof and retries the exact operation once.
+
+For clients implementing this flow, the authorization lookup and token exchange return the
+`action` associated with the original request. Before letting an administrator change their
+own account email, add `account_email_change` to the response values your client accepts.
+Existing operations keep their original action values.
+
+## Global Options
+
+```text
+--profile <name>   select a named Admin profile
+--no-browser       print browser authorization URLs instead of opening them
+--no-store         keep the Admin session in memory only
+--json             emit structured, secret-redacted output
+--help             display help
+--version          display the CLI version
+```
+
+## Users
+
+```bash
+gaia-admin users list
+gaia-admin users get <userId>
+gaia-admin users create \
+  --name "Operator" \
+  --email operator@example.com \
+  --provider email \
+  --role admin
+gaia-admin users create --name "Indexer" --provider service --role user --type service
+gaia-admin users set-role <userId> admin
+gaia-admin users delete <userId>
+gaia-admin users delete <userId> --yes
+```
+
+`users create` requires `--name`, `--provider`, and `--role`; `--email` is optional and `--type`
+defaults to `user`. The backend prevents unauthorized owner management. Use `bot-services create`,
+not a generic service user, when the identity needs Bot Service capabilities.
+
+## Allowed Users
+
+```bash
+gaia-admin allowed-users list
+gaia-admin allowed-users add person@example.com
+gaia-admin allowed-users remove person@example.com
+```
+
+Allowlist changes use the `admin_allowlist_write` assurance action.
+
+## Bot Services
+
+```bash
+gaia-admin bot-services list
+gaia-admin bot-services create "Production bots"
+gaia-admin bot-services create "Production bots" --secret-file ./bot-service.key
+gaia-admin bot-services rotate <serviceId> <keyId> --secret-file ./rotated.key
+gaia-admin bot-services revoke <keyId>
+gaia-admin bot-services revoke <keyId> --yes
+gaia-admin bot-services delete <serviceId>
+```
+
+Creation atomically provisions a `type=service`, `servicePurpose=bot` identity and a scoped key with
+the backend-owned Bot Service capabilities. Put the displayed secret in the bots deployment as
+`GAIA_FRAMEWORK_API_KEY`. It cannot call ordinary user or Admin APIs.
+
+The secret is displayed once in an interactive terminal. For automation, `--secret-file` creates a
+new file exclusively with restrictive permissions and refuses to overwrite it. `--json` always
+redacts the secret and therefore requires `--secret-file` for creation or rotation. Secrets are
+never copied to the clipboard or written to logs.
+
+## General Credentials
+
+```bash
+gaia-admin credentials list
+gaia-admin credentials create <userId> "Automation key"
+gaia-admin credentials create <userId> "Automation key" --secret-file ./automation.key
+gaia-admin credentials revoke <keyId>
+gaia-admin credentials revoke <keyId> --yes
+```
+
+These are account-owned API keys, not Bot Service keys. Credential creation, rotation, and
+revocation use `admin_credential_management` assurance. Do not place owner or Admin credentials in
+a bot process.
+
+## Account Recovery
+
+```bash
+gaia-admin recovery list
+gaia-admin recovery get <requestId>
+gaia-admin recovery approve <requestId>
+gaia-admin recovery reject <requestId>
+gaia-admin recovery reject <requestId> --reason "Identity could not be verified"
+```
+
+Recovery reads and decisions use `admin_account_access_recovery_approval` assurance. The CLI does
+not print provider exceptions or recovery secrets.
+
+## Operations
+
+```bash
+gaia-admin operations status
+gaia-admin --json operations status
+```
+
+This read-only command reports the version, commit, deployment mode, process role, migration mode,
+readiness, and sanitized dependency state observed by the responding API instance. It does not
+mutate infrastructure or claim cluster-wide status.
+
+## Confirmation And Exit Safety
+
+Destructive commands prompt for the literal word `yes`. `--yes` is available for an intentional
+operator workflow, but it does not bypass authentication, role checks, or assurance. When a command
+must perform a new interactive login, GAIA asks the operator to reconfirm before executing the
+protected mutation and never silently replays destructive work after redirected login.
+
+See [CLI](./cli.mdx) for the user execution-plane command reference and
+[Admin Dashboard](./clients/admin-dashboard.md) for management deployment options.

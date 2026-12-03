@@ -1,0 +1,42 @@
+{{- if .Values.objectStoragePreparation.job.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "gaia-backend.fullname" . }}-object-storage-prepare
+  labels:
+    {{- include "gaia-backend.labels" . | nindent 4 }}
+    app.kubernetes.io/component: object-storage-preparation
+  annotations:
+    {{- toYaml .Values.objectStoragePreparation.job.annotations | nindent 4 }}
+spec:
+  backoffLimit: {{ .Values.objectStoragePreparation.job.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.objectStoragePreparation.job.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.objectStoragePreparation.job.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "gaia-backend.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: object-storage-preparation
+    spec:
+      restartPolicy: Never
+      {{- include "gaia-backend.podSpec" . | nindent 6 }}
+      containers:
+        - name: prepare-object-storage
+          {{- include "gaia-backend.containerBase" . | nindent 10 }}
+          {{- include "gaia-backend.componentEnvFrom" (dict "root" . "component" "migration") | nindent 10 }}
+          {{- include "gaia-backend.entrypoint" .Values.objectStoragePreparation.job | nindent 10 }}
+          env:
+            - name: NODE_ENV
+              value: {{ .Values.nodeEnv | quote }}
+            - name: GAIA_DEPLOYMENT_MODE
+              value: {{ ternary "distributed" "standalone" .Values.distributed.enabled | quote }}
+            - name: GAIA_PROCESS_ROLE
+              value: {{ ternary "worker" "combined" .Values.distributed.enabled | quote }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.objectStoragePreparation.job.resources | nindent 12 }}
+          {{- include "gaia-backend.volumeMounts" . | nindent 10 }}
+      {{- include "gaia-backend.volumes" . | nindent 6 }}
+{{- end }}

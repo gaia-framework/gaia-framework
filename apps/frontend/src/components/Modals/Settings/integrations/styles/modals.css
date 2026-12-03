@@ -1,0 +1,47 @@
+/* Discovery modal list styling (more “enterprise” than raw UL) */
+.discovery-installations-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.discovery-installation-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+}
+
+.discovery-installation-left {
+  min-width: 0;
+}
+
+.discovery-installation-title {
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 0.92rem;
+  line-height: 1.2;
+}
+
+.discovery-installation-right {
+  flex: 0 0 auto;
+}
+
+/* Existing linked pill still works */
+.github-installations-modal .linked-pill {
+  display: inline-block;
+  padding: 0.18rem 0.65rem;
+  border-radius: 999px;
+  background: var(--success-bg, #e6f7ea);
+  border: 1px solid var(--success-border, #15803d);
+  color: var(--success-text, #15803d);
+  font-size: 0.78rem;
+  font-weight: 700;
+}

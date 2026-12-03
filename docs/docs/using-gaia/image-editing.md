@@ -1,0 +1,173 @@
+---
+title: Image editing
+---
+
+# Image editing
+
+GAIA supports two deliberately separate workflows. Both retain GAIA-owned image bytes and media IDs;
+neither requires provider generation IDs or an external image registry.
+
+| Selected chat model | Editing workflow |
+| --- | --- |
+| Nano Banana Lite (`google/gemini-3.1-flash-lite-image`) | Native Google conversational images |
+| Nano Banana 2 (`google/gemini-3.1-flash-image`) | Native Google conversational images |
+| Nano Banana 2.1 (`google/gemini-nano-banana-2.1`) | Native Google conversational images |
+| Nano Banana Pro (`google/gemini-3-pro-image`) | Native Google conversational images |
+| A function-tool/approval-capable chat model, such as GPT 5.4 or Muse Spark 1.3 | Separately enabled and approved `edit_image` function |
+
+Nano Banana keeps its existing user/assistant image conversation. GAIA removes `edit_image` from its
+execution tools and context-token budget and does not add editing-reference labels to its input.
+Selecting an image, changing models, reopening a conversation or resuming an approval does not
+override that boundary. A native failure stays a native failure: there is no silent editor fallback.
+
+## In chat
+
+1. Use **Use for edit** beneath a saved assistant image, a completed tool image result, or in Library. It adds a
+   reference to the composer, not a new upload, model selection or immediate API request.
+2. Describe the change and send the message. Up to four references can be selected or removed.
+3. With Nano Banana selected, continue editing naturally. No editing-tool permission is required.
+4. With a tool-capable chat model, enable **Image Editing (`edit_image`)** in **Settings → Tools**,
+   choose the editor in your request, and review its approval before continuing. The web composer
+   sends your enabled-tool preferences explicitly; configuring an assistant alone does not override
+   an off preference in this interface.
+
+Ordinary user-image attachments do not show **Use for edit**, including after refreshing or sending
+an image selected for editing. Assistant images require a saved GAIA media ID before the action appears;
+the action is not restricted to editing conversations or an enabled editing tool. To edit an uploaded
+image, select it from Library or attach it with your edit request.
+
+The compact selection tray shows the selected model's native-editing capability or checks the server's
+editing catalog/tool availability and your `edit_image` preference. An off preference links directly
+to **Settings → Tools**, keeping the image and draft in place. Server-unavailable and failed-check
+states are distinct from off. Selection never enables permissions, changes the model or immediately
+generates an image. Send remains available for ordinary image questions. Configured capability does
+not guarantee provider access, model tool choice or output quality.
+
+For example: “Use `edit_image` with `meta/muse-image-1.0` on the attached image. Make the circle green
+and keep everything else unchanged.” For OpenAI, request `openai/gpt-image-2` instead. The chat model
+and the editing model are independent; Muse Image is **not** registered as a general chat model.
+
+Completed edit images appear with download and **Use for edit** controls. Originals remain unchanged;
+new images are saved in Library and completed tool results. A later Run can reuse those saved bytes,
+including an image created by another provider. Very old references trimmed out of the current Run
+must be attached again. GAIA does not infer source IDs from arbitrary URLs or assistant prose.
+
+## Configuration and permission
+
+The feature and tool are independently disabled in tracked configuration. Enabling image generation
+does not grant image-editing permission to generation-only assistants.
+
+```yaml
+ai:
+  images:
+    editing:
+      enabled: true
+      defaultModel: openai/gpt-image-2.5-sunburst
+      maxInputImages: 4
+      maxOutputImages: 4
+      maxInputBytes: 10485760
+      maxTotalInputBytes: 26214400
+      maxInputPixels: 16000000
+      concurrency: 2
+      timeoutMs: 180000
+tools:
+  capabilities:
+    imageEditing:
+      enabled: true
+```
+
+The environment switches are `IMAGE_EDITING_ENABLED`, `IMAGE_EDITING_TOOL_ENABLED`, and
+`IMAGE_EDITING_DEFAULT_MODEL`. Use ignored local configuration for local overrides; never commit
+credentials. OpenAI uses the existing enabled `ai.llm.providers.openai` credentials. Meta uses the
+existing enabled `ai.images.providers.meta` credentials. No SDK upgrade or default chat-model change
+is needed. Discovery lists configured editors, not a guarantee of upstream account access.
+
+The editing catalog contains `openai/gpt-image-2.6-flare`, `openai/gpt-image-2.6-sunburst`,
+`openai/gpt-image-2.5-flare`, `openai/gpt-image-2.5-sunburst`, `openai/gpt-image-2` and
+`meta/muse-image-1.0`. GPT Image 2.5 Sunburst is still the fallback editing default;
+an explicit configuration (including an existing GPT Image 2 choice) takes precedence. An unavailable explicit or
+default editor fails clearly; GAIA never substitutes another model or credentials. The tool also
+requires a chat provider with GAIA's existing durable approval support. Each edit requires approval;
+the user's direct authenticated API request is itself the editing instruction.
+
+## Authenticated API and SDK
+
+`GET /api/v1/images/edits/capabilities` returns the effective enable flag, default model, configured
+editor catalog, per-model output capabilities and limits. `POST /api/v1/images` and `generate_image`
+share `ai.images.defaultModel` (environment `IMAGE_GENERATION_DEFAULT_MODEL`), defaulting to Flare.
+See [OpenAI Images 2.5 controls](openai-image-2-5.md) and
+[OpenAI Images 2.6 static/GIF output](openai-image-2-6.md).
+
+```http
+POST /api/v1/images/edits
+Content-Type: application/json
+Idempotency-Key: my-one-logical-edit-001
+```
+
+```json
+{
+  "inputMediaIds": ["YOUR_GAIA_MEDIA_ID"],
+  "prompt": "Change the circle to blue; preserve the white background.",
+  "model": "openai/gpt-image-2",
+  "numberOfImages": 1,
+  "size": "auto"
+}
+```
+
+Apply the existing authentication and, for cookie sessions, origin/CSRF requirements. Identity and
+Run/conversation scope come from trusted server context, not extra request fields. Direct API inputs
+must belong to the authenticated user; tool inputs must additionally be in the authorized Run's
+retained conversation/attachments or its completed tool results. Unknown fields are rejected.
+
+```ts
+const cancellation = new AbortController();
+const capabilities = await client.images.getEditingCapabilities();
+const result = await client.images.editImage({
+  inputMediaIds: [savedImage.mediaId],
+  prompt: 'Make the circle blue.',
+  model: 'meta/muse-image-1.0',
+}, { idempotencyKey: crypto.randomUUID(), signal: cancellation.signal });
+// result: { operationId, model, images: [{ type: 'image', mediaId }] }
+// Resolve returned media IDs through the existing Media client for delivery/download.
+```
+
+Reuse the **same** key and request when checking/retrying the same logical edit. A completed duplicate
+returns the saved result without another provider call. Changed input with the same key is a 409
+conflict. In-progress or uncertain operations return 409 without re-execution. Deleted/unavailable
+completed outputs return 410 rather than regenerating. Do not automatically create a new key after
+a timeout/cancellation: the provider may already have performed work or charged for it.
+
+## Limits, data and failure handling
+
+Defaults are four ordered sources, four outputs, 10 MiB per source, 25 MiB total source bytes,
+16 megapixels per source, two concurrent edits **per backend instance**, and a 180-second deadline
+bounded by Run cancellation/deadline. Configuration may reduce these limits. PNG, JPEG and WebP
+inputs must actually decode as single-frame images with matching MIME and bounded dimensions;
+filename or metadata alone is not trusted. Animated GIF remains output-only. Object-storage reads
+and upstream response bodies are bounded.
+
+Presets are `auto`, `1024x1024` (square), `1536x1024` (landscape), and `1024x1536` (portrait).
+GPT Image 2, 2.5 and static 2.6 output also accept capability-validated custom dimensions. OpenAI
+editors support PNG, JPEG and WebP with model-specific quality/background/compression controls.
+GPT Image 2.6 can additionally produce a validated animated GIF from still references when the
+account has preview access. Original encoded bytes, alpha and content types are preserved. Meta
+remains PNG-only; its sizes request an
+**aspect ratio**, not guaranteed pixel dimensions. All output is decoded and validated;
+missing, filtered, malformed or incomplete counts fail instead of being presented as complete.
+
+GAIA sends saved bytes as provider-specific multipart image edits. Meta needs repeated `image` fields;
+the OpenAI SDK's multiple-image `image[]` fields are normalized only for Meta. No Files API upload,
+`generation_id`, provider image-continuation reference, provider-URL source, mask, painting control
+or incremental-preview contract is added. See [OpenAI image edits](https://developers.openai.com/api/reference/resources/images/methods/edit)
+and [Meta image generation/editing](https://dev.meta.ai/docs/image-generation).
+
+Durable operation records contain GAIA operation identity, a request fingerprint, status and output
+IDs. Temporary source references pin inputs during execution; completion atomically publishes new
+Library media and releases pins. Failure/crash recovery marks uncertain operations without replay;
+only request-owned, unreferenced staged outputs are eligible for cleanup. Provider retries are
+disabled. Credentials, prompts and image bytes do not appear in editing diagnostics.
+
+This does **not** promise zero provider-side retention. The image endpoints have their own data
+policies; Responses API `store: false` is not an image-edit retention setting. GAIA's saved original,
+edited media and conversation history remain subject to its normal access and deletion policies.
+

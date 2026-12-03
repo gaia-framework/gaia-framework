@@ -1,0 +1,8 @@
+dist/
+node_modules/
+.env
+.env.*
+logs/
+firmware/*
+!firmware/.gitkeep
+firmware/**/gaia_config.h

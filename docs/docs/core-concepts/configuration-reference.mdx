@@ -1,0 +1,27 @@
+---
+title: Backend configuration reference
+sidebar_label: Configuration reference
+hide_table_of_contents: true
+---
+
+import ConfigReference from '@site/src/components/ConfigReference';
+
+Search for a path, environment variable or words such as `openai api key`. Use the section menu to browse related settings. Each entry compares the backend-core schema with the bundled backend YAML. For a minimal working example and the order GAIA loads your files, see [Configure the backend](./config.md).
+
+<details>
+<summary>How to read a setting</summary>
+
+- The type describes the parsed setting. Some fields also accept YAML or environment strings that GAIA converts during loading, such as a comma-separated list.
+- **Core default** is the value the backend schema supplies when a field is omitted inside its section. An optional section may itself be absent. When an empty configuration inherits a different value from a parent, the entry shows it separately.
+- **Required in parent** means the field must be supplied when its containing object exists. **Conditional validation** shows requirements reported by the validator for the listed combinations. More complex combinations and application-specific rules are validated when your backend starts.
+- **Bundled backend YAML** shows what GAIA ships in [apps/backend/config.yaml](https://github.com/gaia-framework/gaia-framework/blob/HEAD/apps/backend/config.yaml). For example, `${NAME:-value}` uses the fallback when the variable is empty or unset. A custom app supplies its own YAML and environment bindings.
+- **Bundled YAML only** identifies a key present in that file outside the typed schema. **Omitted** means the file supplies no value for that path.
+- A `*` stands for a name you choose, such as a model deployment. `[]` describes an array item. Expand a structured value to see its contents.
+
+</details>
+
+Select a setting name to open its own page, or use **Copy link** to share that setting.
+
+<ConfigReference />
+
+[Download the generated field list as JSON](/config-reference.json)
