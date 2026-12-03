@@ -1,0 +1,48 @@
+1
+00:00:00,000 --> 00:00:06,100
+Find the run of show and open its rehearsal chat in the Friday Demo project.
+
+2
+00:00:06,100 --> 00:00:13,900
+Ask GAIA to turn the rehearsal notes into three timed speaker cues.
+
+3
+00:00:13,900 --> 00:00:20,933
+Each cue pairs a start time with what to show and what to say.
+
+4
+00:00:20,933 --> 00:00:25,933
+Open the agenda image saved from a project chat in Media Library.
+
+5
+00:00:25,933 --> 00:00:33,867
+Reuse a rehearsal brief by filling in its audience and walkthrough notes.
+
+6
+00:00:33,867 --> 00:00:40,267
+Schedule a reminder to review the slides and confirm it appears in Upcoming.
+
+7
+00:00:40,267 --> 00:00:46,900
+Open the rehearsal reminder’s original conversation.
+
+8
+00:00:46,900 --> 00:00:55,800
+Transcribe a short recording of the opening line.
+[Recording] Here’s the plan for Friday’s demo.
+
+9
+00:00:55,800 --> 00:01:03,133
+Find the paired Studio Monitor and check that its status command succeeded.
+
+10
+00:01:03,133 --> 00:01:06,467
+Open Studio Desktop for the live rehearsal.
+
+11
+00:01:06,467 --> 00:01:14,767
+Take control, then check off Live walkthrough in the remote Firefox window.
+
+12
+00:01:14,767 --> 00:01:20,033
+Return control to the Run when the live checklist is updated.
