@@ -1,8 +1,7 @@
 {
   "trailingSlash": "auto",
   "routes": [
-    { "route": "/docs/core-concepts/database2", "redirect": "/docs/core-concepts/database/", "statusCode": 301 },
-    { "route": "/docs/core-concepts/database2/", "redirect": "/docs/core-concepts/database/", "statusCode": 301 }
+    { "route": "/docs/core-concepts/database2", "redirect": "/docs/core-concepts/database/", "statusCode": 301 }
   ],
   "mimeTypes": {
     ".yaml": "application/yaml",
