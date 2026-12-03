@@ -136,8 +136,6 @@ jobs:
       contents: write
       pull-requests: write
     uses: ./.github/workflows/sync-main-to-develop.yml
-    secrets:
-      PERSONAL_ACCESS_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
 
   specifications:
     needs: release
