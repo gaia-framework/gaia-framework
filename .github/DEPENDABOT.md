@@ -36,6 +36,13 @@ chart are maintained with the application rather than upgraded from a registry.
   workers. Dependabot cannot enforce that relationship automatically.
 - **Sinon** and its types stay at the verified **22.0.0** baseline until the upstream
   fix is qualified without a local patch.
+- Yarn supplies **node-gyp** to packages with native build scripts. The root
+  resolution pins that build tool to 12.4.0. When updating it, download fresh
+  Node headers and compile and load a native addon. Keep `tar` within
+  `node-gyp`'s supported range so header extraction works on a clean install.
+- Docs pins **tinypool** for Docusaurus 3.10.2's static renderer. Remove that
+  resolution when Docusaurus accepts a patched version and a site build with
+  at least two worker threads renders the same pages as the normal build.
 
 Ignore rules also constrain automated security fixes. They do not resolve or
 dismiss alerts. If an advisory affects a held dependency, investigate it and make
@@ -49,6 +56,14 @@ configure grouped security PRs for npm, Python and GitHub Actions. Their
 have a separate limit and do not wait for the weekly version-update schedule or
 release cooldown. Keep Dependabot alerts and security updates enabled in the
 repository settings.
+
+The npm security job reads both `yarn.lock` and `docs/yarn.lock`. Its
+`tar-security` and `tinypool-security` groups precede the catch-all group so
+each can open a fix independently. A workspace-only job can report
+`security_update_dependency_not_found` for a transitive dependency. Check the
+alert's manifest path and the grouped update log for that lockfile. If the
+parent's version range blocks the fix, test an update to the parent and keep
+the alert open until the affected lockfile contains a patched version.
 
 Dependabot reads this configuration from the default branch. Merging a config
 change into `develop` alone does not activate it: promote the same configuration

@@ -70,8 +70,7 @@
     "zod": "4.6.6"
   },
   "resolutions": {
-    "cpu-features@npm:0.0.10/node-gyp": "npm:12.4.0",
-    "nan@npm:2.25.0/node-gyp": "npm:12.4.0"
+    "node-gyp@npm:latest": "npm:12.4.0"
   },
   "packageManager": "yarn@4.12.0",
   "engines": {
