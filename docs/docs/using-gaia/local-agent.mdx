@@ -389,7 +389,9 @@ yarn workspace @gaia-framework/local-agent-app sea:build
 
 This writes `apps/local-agent/dist/sea/gaia-local-agent.exe` on Windows, or `apps/local-agent/dist/sea/gaia-local-agent` on macOS/Linux. The script bundles the local-agent app into one JavaScript file, then uses the current Node runtime to create the SEA executable. On Node versions that support the newer `node --build-sea` flag, it uses that path. On Node 24, it uses Node's `--experimental-sea-config` preparation blob plus `postject`, which is the official fallback flow for SEA generation before `--build-sea`. If Windows `signtool` or macOS `codesign` is available, the script removes the copied Node binary signature before injection; otherwise, postject signature warnings during local builds can be ignored.
 
-Release CI should sign the generated executable before bundling it with a desktop installer. For the WinUI desktop app, the installer should place the signed executable under an install-relative path such as `Agents/gaia-local-agent.exe`; mutable local-agent state should stay under the user's app data directory, not beside the packaged executable.
+The **Local Agent Artifact** workflow builds the Windows executable. Branch builds can produce an unsigned ZIP for local testing. On a release tag, the workflow requires Authenticode signing before it attaches `gaia-local-agent-{tag}-win-x64.zip` to the GitHub release. The [local-agent README](https://github.com/gaia-framework/gaia-framework/tree/main/apps/local-agent#release-artifact-workflow) lists the signing inputs for maintainers.
+
+After extracting a release ZIP on Windows, run `Get-AuthenticodeSignature .\gaia-local-agent.exe` in PowerShell and check that the status is `Valid` and the signer is the expected publisher. A desktop installer can place the verified executable at `Agents/gaia-local-agent.exe` under its install directory. Store mutable agent state under the user's app data directory.
 
 Device identity option:
 
