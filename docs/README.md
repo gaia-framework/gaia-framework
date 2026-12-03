@@ -62,6 +62,12 @@ To publish to your own Azure Static Web App, set these under **Settings → Secr
 
 On a qualifying push to the selected branch, the deploy job uploads the site from the successful build, then verifies the live deep links and OpenAPI downloads. Leave the variable unset for build-only CI, including on forks.
 
+To check a custom hostname after deployment, run the same verifier from the repository root. Supply the deployed commit so the check also detects an older site still serving valid files.
+
+```sh
+DOCS_URL=https://docs.gaiaframework.com GITHUB_SHA="$(git rev-parse HEAD)" node docs/verify-deployment.mjs
+```
+
 ### Sidebar organization
 
 `sidebars.ts` discovers every documentation page automatically. The typed generator in
