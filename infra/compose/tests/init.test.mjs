@@ -14,7 +14,8 @@ test('initializes an independent host once and preserves its keys on retry', asy
   const root = await mkdtemp(join(tmpdir(), 'gaia-host-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const target = join(root, "host's private settings");
-  const run = () => execFileSync(process.execPath, [script, 'owner@example.test', target], { stdio: 'pipe' });
+  const nodeFlags = process.platform === 'win32' ? [] : ['--import', 'data:text/javascript,process.umask(0o077)'];
+  const run = () => execFileSync(process.execPath, [...nodeFlags, script, 'owner@example.test', target], { stdio: 'pipe' });
   run();
   const raw = await readFile(join(target, 'backend.env'), 'utf8');
   const env = parseEnv(raw);
@@ -34,8 +35,10 @@ test('initializes an independent host once and preserves its keys on retry', asy
   assert.match(GAIA_DB_PASSWORD, /^[0-9a-f]{64}$/);
   assert.notEqual(GAIA_DB_PASSWORD, GAIA_DB_ADMIN_PASSWORD);
   if (process.platform !== 'win32') {
+    assert.equal((await stat(target)).mode & 0o777, 0o700);
+    assert.equal((await stat(join(target, 'config.production.local.yaml'))).mode & 0o777, 0o644);
     for (const filename of ['backend.env', '.env']) {
-      assert.equal((await stat(join(target, filename))).mode & 0o077, 0);
+      assert.equal((await stat(join(target, filename))).mode & 0o777, 0o600);
     }
   }
   assert.throws(run, /already exists/);

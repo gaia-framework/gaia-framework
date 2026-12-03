@@ -12,7 +12,7 @@ This is the single-host Compose path in [Choose how to run GAIA](./run-gaia.md).
 
 For a fresh installation, start here. The initializer creates this installation's keys and owner credentials. Compose runs the backend, React frontend, PostgreSQL and Redis together. If you are developing GAIA with Yarn, follow the [local quickstart](../getting-started/quickstart.md) instead.
 
-Install Git, Node.js 24 and Docker with the Compose plugin. Use a dedicated checkout of the GAIA release you intend to run. On Linux AMD64 you can [pull the published application images](#run-from-a-copy-with-prebuilt-images). To build the apps yourself, allow enough free disk and memory for a backend source build. From the checkout root, in Bash or Zsh:
+Install Git, Node.js 24 and Docker with the Compose plugin. On Linux AMD64 you can [run exact release images](#run-from-a-copy-with-prebuilt-images) with the recipe on the repository’s `main` branch. To build the apps yourself, check out the source revision you intend to run and allow enough free disk and memory for a backend build. From the checkout root, in Bash or Zsh:
 
 ```sh
 node infra/compose/self-hosted/init.mts you@example.com
@@ -37,6 +37,8 @@ gaia --profile self-hosted auth login
 ```
 
 A fresh setup publishes its settings together. If initialization stops before the host directory appears, rerun it. An older interrupted first install may contain `backend.env` without `.env`. **Only if its database volumes have never been initialized**, run `node infra/compose/self-hosted/init.mts --resume /path/to/host` from the repo root. This keeps the existing keys and configuration and creates the missing database passwords. For a previously running installation, restore its original `.env` from backup.
+
+If you used the `v1.0.0` initializer with a restrictive umask and the backend reports `EACCES` reading `config.production.local.yaml`, check the file in your private install directory. For the freshly generated file containing only `{}`, run `chmod 644 "$gaia_dir/config.production.local.yaml"`, then start the stack again. Keep the installation directory and both env files private. If you customized the YAML, move secrets to `backend.env` before granting the container read access.
 
 ## Configuration and providers
 

@@ -14,7 +14,7 @@ GAIA is a self-hosted framework for building assistants that use language models
 To run the stock backend and chat web app, use the published Linux AMD64 containers. Install Git, Node.js 24 and Docker with Compose. From Bash or Zsh, replace `you@example.com` with the address you will use to sign in as the owner.
 
 ```sh
-git clone --branch v1.0.0 --depth 1 https://github.com/gaia-framework/gaia-framework.git
+git clone --branch main --depth 1 https://github.com/gaia-framework/gaia-framework.git
 cd gaia-framework
 node infra/compose/self-hosted/init.mts you@example.com
 . ./infra/compose/self-hosted/compose.sh
