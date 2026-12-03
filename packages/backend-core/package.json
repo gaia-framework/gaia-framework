@@ -208,7 +208,7 @@
     "moment-timezone": "0.6.5",
     "mqtt": "5.16.0",
     "multer": "^2.5.0",
-    "neo4j-driver": "^6.2.0",
+    "neo4j-driver": "^6.3.2",
     "node-cron": "^4.6.0",
     "nodemailer": "^10.1.0",
     "octokit": "^5.0.5",
