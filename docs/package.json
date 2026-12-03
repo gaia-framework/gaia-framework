@@ -35,6 +35,9 @@
     "@types/react-dom": "^19.3.0",
     "typescript": "5.9.3"
   },
+  "resolutions": {
+    "serialize-javascript": "npm:7.1.3"
+  },
   "browserslist": {
     "production": [
       ">0.5%",
