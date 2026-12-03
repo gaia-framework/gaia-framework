@@ -1,13 +1,13 @@
 # Only manifest bytes cross this stage boundary. Source-only changes may rerun
 # this cheap collection, but do not invalidate dependency installation layers.
-FROM node:24.22.1-bookworm-slim AS workspace-manifests
+FROM node:24.22.3-bookworm-slim AS workspace-manifests
 WORKDIR /source
 RUN --mount=type=bind,source=.,target=/source \
     mkdir /manifests && \
     find packages apps -mindepth 2 -maxdepth 2 -name package.json -exec cp --parents {} /manifests \; && \
     find examples -name package.json -exec cp --parents {} /manifests \;
 
-FROM node:24.22.1-alpine AS workspace
+FROM node:24.22.3-alpine AS workspace
 WORKDIR /app
 ENV YARN_NODE_LINKER=node-modules
 COPY package.json yarn.lock ./
@@ -31,7 +31,7 @@ RUN node .yarn/releases/yarn-4.12.0.cjs build:cli
 FROM workspace AS prod-deps
 RUN node .yarn/releases/yarn-4.12.0.cjs workspaces focus --production @gaia-framework/cli
 
-FROM node:24.22.1-alpine
+FROM node:24.22.3-alpine
 WORKDIR /app
 COPY LICENSE /app/LICENSE
 COPY --from=prod-deps /app/node_modules ./node_modules
