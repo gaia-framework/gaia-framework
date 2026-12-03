@@ -11,6 +11,7 @@ GAIA Framework lets you run a chat service on your own infrastructure or build a
 | If you want to… | Start here |
 | --- | --- |
 | Run GAIA on your machine | [Quickstart](./getting-started/quickstart.md) |
+| Sign in for the first time | [Find the owner password and configure login methods](./getting-started/first-sign-in.md) |
 | Develop the framework from source | [Set up Node and Yarn](./getting-started/setup.md) and [run the tests](./getting-started/development.md) |
 | Build your own backend or tool | [Extend GAIA with your first tool](./getting-started/extend-gaia.md) and the [example application](https://github.com/gaia-framework/gaia-example-app) |
 | Write a client | [SDKs](./core-concepts/sdks.md) and [HTTP API reference](pathname:///api-reference/) |

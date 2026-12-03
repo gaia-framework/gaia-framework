@@ -6,6 +6,8 @@ sidebar_position: 3
 
 Use the self-hosted Compose stack to run GAIA on your machine, or use Yarn to develop from source. Each path sets up a backend, the chat web app and the first owner account.
 
+For a stock installation on Linux AMD64, you can [run the published containers](../deployment/self-hosted.md#run-from-a-copy-with-prebuilt-images). If you already started the service, [find the owner password and choose your login methods](./first-sign-in.md).
+
 ## Run locally with Yarn
 
 1. Start with [system requirements and installation](./setup.md#1-system-requirements). You need Node 24 and the locked Yarn dependencies.

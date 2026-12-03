@@ -65,6 +65,11 @@ const config: Config = {
           position: 'left',
         },
         {
+          href: 'https://gaiaframework.ai/',
+          label: 'GAIA website',
+          position: 'right',
+        },
+        {
           href: 'https://github.com/gaia-framework/gaia-framework',
           label: 'GitHub',
           position: 'right',

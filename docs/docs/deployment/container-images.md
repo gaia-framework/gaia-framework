@@ -4,7 +4,7 @@ title: Container images
 
 # Container images
 
-All twelve release images target `linux/amd64`. Use the platform version from the [Framework release](https://github.com/gaia-framework/gaia-framework/releases), such as `1.0.0`, with either registry. Each registry's version tag identifies the same manifest digest. The release asset `containers.json` records the digests, source revision and workspace versions.
+All twelve release images target `linux/amd64`. Use the platform version from the [Framework release](https://github.com/gaia-framework/gaia-framework/releases), such as `1.0.0`, with either registry: `ghcr.io/gaia-framework/<image>` or `docker.io/gaiaframework/<image>`. Each registry's version tag identifies the same manifest digest. The [1.0.0 image manifest](https://github.com/gaia-framework/gaia-framework/releases/download/v1.0.0/containers.json) records the digests, source revision and runtime inventory.
 
 ```sh
 docker pull ghcr.io/gaia-framework/backend:1.0.0

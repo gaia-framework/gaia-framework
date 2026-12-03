@@ -12,7 +12,7 @@ This is the single-host Compose path in [Choose how to run GAIA](./run-gaia.md).
 
 For a fresh installation, start here. The initializer creates this installation's keys and owner credentials. Compose runs the backend, React frontend, PostgreSQL and Redis together. If you are developing GAIA with Yarn, follow the [local quickstart](../getting-started/quickstart.md) instead.
 
-Install Git, Node.js 24, Docker with the Compose plugin and enough free disk and memory for a backend source build. Use a dedicated checkout of the GAIA release you intend to run. From its root, in bash or zsh:
+Install Git, Node.js 24 and Docker with the Compose plugin. Use a dedicated checkout of the GAIA release you intend to run. On Linux AMD64 you can [pull the published application images](#run-from-a-copy-with-prebuilt-images). To build the apps yourself, allow enough free disk and memory for a backend source build. From the checkout root, in Bash or Zsh:
 
 ```sh
 node infra/compose/self-hosted/init.mts you@example.com
@@ -65,19 +65,21 @@ If your platform already manages containers, follow [Run your own containers](./
 
 Copy the entire `infra/compose/self-hosted/` directory, including hidden files such as `.env.example`. The folder contains the runtime Compose files, initializer, license, database setup, Nginx configuration and optional service files. You can give the copy any name. Keep credentials and host overrides in a separate private directory.
 
-Install Node.js 24 and Docker with the Compose plugin. Load compatible GAIA frontend and backend images for the host architecture into Docker, or pull them beforehand if you have registry access. This example uses locally tagged stock GAIA images. Run it from the copied directory, substituting your own tags:
+Install Node.js 24 and Docker with the Compose plugin. On Linux AMD64 the stock images are publicly downloadable. From the copied recipe directory, initialize the private install and select matching [release images](./container-images.md). You can use `docker.io/gaiaframework` in place of `ghcr.io/gaia-framework`.
 
 ```sh
-export GAIA_BACKEND_IMAGE=my-gaia-backend:local
-export GAIA_FRONTEND_IMAGE=my-gaia-frontend:local
 node ./init.mts you@example.com
 . ./compose.sh
+export GAIA_BACKEND_IMAGE=ghcr.io/gaia-framework/backend:1.0.0
+export GAIA_FRONTEND_IMAGE=ghcr.io/gaia-framework/frontend:1.0.0
+docker pull "$GAIA_BACKEND_IMAGE"
+docker pull "$GAIA_FRONTEND_IMAGE"
 dc config --quiet
-dc up -d --wait
+dc up -d --no-build --wait
 dc ps
 ```
 
-Run the initializer only for a new installation. For subsequent starts, reuse the same image settings, private directory and Compose project name. To persist the image choices, set them in the private `.env`. The framework checkout can still build images using the source overlay from the [first-start instructions](#first-start).
+Open `http://localhost:3000` and [sign in as the initial owner](../getting-started/first-sign-in.md). Run the initializer only for a new installation. For subsequent starts, reuse the same image settings, private directory and Compose project name. To persist the image choices, set them in the private `.env`. These pulls also work from a full checkout using the initializer and helper under `infra/compose/self-hosted/`. The `--no-build` option tells Compose to run the selected images even when the source overlay is present.
 
 For a custom backend, set `GAIA_BACKEND_CONFIG_TARGET` to the config path inside its image (for example, `/app/config.production.local.yaml`). It must listen on port 3001 and support the GAIA API and readiness endpoint. If the app runs migrations separately, start `db` and `redis`, run its migration command, then start the full stack. Give concurrent installations distinct project names, private directories and loopback ports.
 

@@ -3,6 +3,8 @@
 This package is the React frontend for the GAIA Framework backend. Follow the
 [local setup guide](../../docs/docs/getting-started/setup.md) to start both services.
 
+For the first owner, public Vite settings, sign-in buttons, and provider callback URLs, see [First sign-in and login methods](../../docs/docs/getting-started/first-sign-in.md).
+
 ## Runtime Chat Behavior
 
 The frontend uses the durable runs API for active chat execution.

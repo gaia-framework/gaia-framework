@@ -2,7 +2,7 @@
 
 GAIA is a self-hosted framework for building assistants that use language models, tools and external services. Run the stock chat application or build a backend with `@gaia-framework/backend-core`. Both use the same HTTP API for conversations, durable runs, media, account access and connected devices.
 
-[Developer documentation](https://docs.gaiaframework.com/docs/intro/) · [HTTP API reference](https://docs.gaiaframework.com/api-reference/) · [Platform releases](https://github.com/gaia-framework/gaia-framework/releases)
+[GAIA website](https://gaiaframework.ai/) · [Developer documentation](https://docs.gaiaframework.com/docs/intro/) · [HTTP API reference](https://docs.gaiaframework.com/api-reference/) · [Platform releases](https://github.com/gaia-framework/gaia-framework/releases)
 
 <a href="docs/web-demo.md">
   <img src="docs/static/img/web-demo-cover.jpg" width="800" alt="GAIA web chat with a five-minute rehearsal plan and the full navigation sidebar"><br>
@@ -11,21 +11,22 @@ GAIA is a self-hosted framework for building assistants that use language models
 
 ## Getting started
 
-To run the backend and chat web app on one machine, install Git, Node.js 24 and Docker with Compose. From Bash or Zsh on a Linux container host, replace `you@example.com` with the address you will use for the first owner account.
+To run the stock backend and chat web app, use the published Linux AMD64 containers. Install Git, Node.js 24 and Docker with Compose. From Bash or Zsh, replace `you@example.com` with the address you will use to sign in as the owner.
 
 ```sh
-git clone https://github.com/gaia-framework/gaia-framework.git
+git clone --branch v1.0.0 --depth 1 https://github.com/gaia-framework/gaia-framework.git
 cd gaia-framework
 node infra/compose/self-hosted/init.mts you@example.com
 . ./infra/compose/self-hosted/compose.sh
-docker build -t gaia-self-hosted-base:local -f docker/Dockerfile.base .
+export GAIA_BACKEND_IMAGE=ghcr.io/gaia-framework/backend:1.0.0
+export GAIA_FRONTEND_IMAGE=ghcr.io/gaia-framework/frontend:1.0.0
+docker pull "$GAIA_BACKEND_IMAGE"
+docker pull "$GAIA_FRONTEND_IMAGE"
 dc config --quiet
-dc build backend
-dc build frontend
-dc up -d --wait
+dc up -d --no-build --wait
 ```
 
-Open [the chat app](http://localhost:3000). Sign in with your email and the generated password in `~/.gaia/self-hosted/backend.env`. Save the password, remove the two `INITIAL_OWNER_*` entries from that file and run `dc up -d --wait` again. Configure a model provider before sending your first message. The [self-hosting guide](docs/docs/deployment/self-hosted.md) covers keys, model configuration, storage and backups.
+Open [the chat app](http://localhost:3000), choose email sign-in and enter the email you gave the initializer. Your generated password is the `INITIAL_OWNER_PASSWORD` value in `~/.gaia/self-hosted/backend.env`. Save it in your password manager, remove both `INITIAL_OWNER_*` entries from that file, then run `dc up -d --no-build --wait` again. Keep the two image selections in the installation’s private `.env` for future shells. Configure a model provider before sending your first message. [First sign-in and other login methods](https://docs.gaiaframework.com/docs/getting-started/first-sign-in/) · [Self-hosting, source builds and backups](docs/docs/deployment/self-hosted.md).
 
 For development with Yarn, follow [set up the monorepo](docs/docs/getting-started/setup.md). To build an application outside this repository, [add your first tool](docs/docs/getting-started/extend-gaia.md) or start from the [example app](https://github.com/gaia-framework/gaia-example-app).
 

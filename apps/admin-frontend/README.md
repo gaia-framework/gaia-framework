@@ -13,6 +13,8 @@ the supported production operating models, Bot Service provisioning, and managem
 
 ## First sign-in and team access
 
+See [First sign-in and login methods](../../docs/docs/getting-started/first-sign-in.md) for the password location in each deployment, public runtime settings, and how to configure each identity provider.
+
 On a fresh database the backend creates one owner from `INITIAL_OWNER_EMAIL` and `INITIAL_OWNER_PASSWORD` with email sign-in enabled. Sign in to this console with that identity, verify access, then remove both bootstrap settings from the deployment. [Owner setup and recovery](../../docs/docs/deployment/owner-bootstrap.md).
 
 In the default restricted mode, use **Allowed Users → Add User** to admit a person's sign-in address, then share the user-facing site URL. GAIA does not send an invitation email from this form. In open mode the email allowlist is optional. The Admin site always requires the owner or admin role. To promote an existing account after sign-in, use `gaia-admin users set-role <userId> admin` and complete the verification prompt. [Manage users and roles](../../docs/docs/using-gaia/clients/admin-dashboard.md#grant-access-and-manage-roles) · [Register Microsoft sign-in](../../docs/docs/deployment/azure/azure-ms-entra.md).

@@ -290,7 +290,8 @@ The client IDs are public identifiers, not secrets:
 | `gaia-web` | Secure HttpOnly cookies | Configured web origin |
 | `gaia-admin-web` | Secure HttpOnly cookies | Configured Admin origin |
 | `gaia-winui` | OAuth Authorization Code + PKCE | Dynamic `http://127.0.0.1:<port>/callback` |
-| `gaia-ios` | OAuth Authorization Code + PKCE | Exact configured app-claimed HTTPS URL |
+| `gaia-android` | OAuth Authorization Code + PKCE | Verified HTTPS App Link supported by the installed build |
+| `gaia-ios` | OAuth Authorization Code + PKCE | Registered app scheme or app-claimed HTTPS URL supported by the installed build |
 | `gaia-cli` | OAuth Authorization Code + PKCE | Dynamic `http://127.0.0.1:<port>/callback` |
 | `gaia-admin-cli` | OAuth Authorization Code + PKCE | Dynamic `http://127.0.0.1:<port>/callback` |
 
@@ -338,6 +339,8 @@ and state; the Account Access callback may contain only bounded link status. Kee
 
 At least one primary sign-in method must remain usable for every owner.
 
+See [First sign-in and login methods](../getting-started/first-sign-in.md) for the setup-specific credential locations, browser flags and how to check what chat and Admin will offer.
+
 ### Email And Password
 
 Enable GAIA email authentication for local password login and owner bootstrap:
@@ -381,6 +384,10 @@ GAIA derives Microsoft metadata and issuers, rejects app-only credentials, tenan
 organizational identities, and revalidates active sessions when policy changes. See
 [Microsoft Entra Authentication And Multitenancy](azure/azure-ms-entra.md) for registration,
 configuration, migration commands, administrator consent, rollout, and rollback.
+
+### Google
+
+Set `GAIA_AUTH_GOOGLE_ENABLED=true` and configure the public Web OAuth client, allowed origins and hosted redirect flow. The chat and Admin login pages obtain the Web client ID from the backend. Mail, Drive and Calendar require their own integration grant. [Configure Sign in with Google](./google-sign-in.md).
 
 ### Sign In With Apple
 

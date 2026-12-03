@@ -75,7 +75,7 @@ GAIA always requires at least one active human owner with an independently usabl
 method that the deployment currently enables. A usable primary method is one of:
 
 - verified email plus password;
-- a usable verified Microsoft Entra or Apple identity;
+- a usable verified Microsoft Entra, Google or Apple identity;
 - an active WebAuthn credential accepted by the configured authenticator policy when passkey login
   is enabled.
 
@@ -85,7 +85,7 @@ the bootstrap authority and return `409 last_owner_required` when the projected 
 no usable owner. Removing one owner remains valid when another usable owner exists.
 
 Passkey enrollment is optional. With `adminCredentialManagement: elevated`, a recent password,
-Microsoft, Apple, or passkey login can authorize protected management. With
+federated sign-in, or passkey authentication can authorize protected management. With
 `phishing_resistant`, the owner signs in normally and enrolls a passkey before completing protected
 management operations.
 
