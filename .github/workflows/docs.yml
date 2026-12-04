@@ -189,3 +189,4 @@ jobs:
           grep -q 'GAIA HTTP API reference' /tmp/gaia-api-reference.html
           curl --fail --silent --show-error http://127.0.0.1:8080/api-reference/openapi.json --output /tmp/gaia-openapi.json
           node -e "const d = require('/tmp/gaia-openapi.json'); if (d.openapi !== '3.1.1' || !d.paths['/api/v1/models']) process.exit(1)"
+          DOCS_URL=http://127.0.0.1:8080 node docs/verify-deployment.mjs

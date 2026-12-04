@@ -19,6 +19,12 @@ await Promise.all(pages.map(async ([path, expected]) => {
   assert.ok((await response.text()).includes(expected), path);
 }));
 
+for (const path of ['/docs/intro/index.md', '/docs/category/getting-started/index.md']) {
+  const response = await get(path);
+  assert.match(response.headers.get('content-type') ?? '', /^text\/(?:markdown|plain)\b/i, path);
+  assert.match(await response.text(), /^# .+/u, path);
+}
+
 const manifest = await (await get('/api-reference/openapi-manifest.json')).json();
 if (process.env.GITHUB_SHA) assert.equal(manifest.revision, process.env.GITHUB_SHA);
 

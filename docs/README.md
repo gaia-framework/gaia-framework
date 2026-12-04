@@ -44,6 +44,10 @@ the read-only Scalar reference with raw YAML/JSON downloads and a service select
 The build writes static content to `build/` and rejects broken links. Use `yarn serve`
 to inspect the built site.
 
+Each article and generated section index has a **Copy page** button. Its Markdown
+is also available at `index.md` under the page URL. If an MDX component supplies
+article content, include that content in the Markdown export and check both views.
+
 For a local Docker build, run `yarn prepare:reference` from `docs/`, then return to the repository root before
 `docker build -t gaia-docs ./docs`. The Docker build consumes those prepared assets; it fails if they
 are missing. CI generates and transfers them from the same revision. `yarn build:site` is the internal
