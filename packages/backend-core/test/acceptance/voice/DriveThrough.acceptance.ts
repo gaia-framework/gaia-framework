@@ -185,7 +185,7 @@ async function exercise(page: Page, fixture: Fixture, frontend: string, dir: str
     bundle: true, globalName: 'OrderMic', format: 'iife', write: false
   });
   await page.evaluateOnNewDocument(bundle.outputFiles[0].text);
-  const settings = { realtimeUseSelectedTools: true, enabledTools: Object.fromEntries(tools.map(tool => [tool.name, true])) };
+  const settings = { realtimeCallDisplayMode: 'modal', realtimeUseSelectedTools: true, enabledTools: Object.fromEntries(tools.map(tool => [tool.name, true])) };
   await page.evaluateOnNewDocument(`window._env_ = { VITE_API_BASE_URL: ${JSON.stringify(fixture.base)} };
     localStorage.setItem('userSettings', ${JSON.stringify(JSON.stringify(settings))});`);
 
