@@ -99,6 +99,6 @@ test('Run creation preserves caller-supplied headers', async () => {
     sentHeaders = new Headers(init?.headers);
     return Response.json({ runId: 'parent', conversationId: 'chat', status: 'queued' });
   } } satisfies Transport);
-  await client.createRun({ conversationId: 'chat', content: [{ type: 'text', text: 'Hello' }] }, { headers: { 'x-gaia-capabilities': 'another-feature' } });
-  assert.equal(sentHeaders?.get('X-GAIA-Capabilities'), 'another-feature');
+  await client.createRun({ conversationId: 'chat', content: [{ type: 'text', text: 'Hello' }] }, { headers: { 'accept-language': 'fr' } });
+  assert.equal(sentHeaders?.get('Accept-Language'), 'fr');
 });

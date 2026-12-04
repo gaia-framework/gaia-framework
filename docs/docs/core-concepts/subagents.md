@@ -53,7 +53,8 @@ In React, open the model and reasoning picker in a new chat and turn on **Allow 
 the Assistant. The switch permits delegation when the model needs it. It does not start a worker
 or cancel work already accepted by a Run.
 
-For ordinary chat, `POST /runs` uses the saved Conversation or Assistant delegation setting and the server policy. An explicit Conversation setting overrides the Assistant setting. Clients can create a Run without sending a capability header.
+Send the same `POST /runs` request whether **Allow subagents** is on or off. GAIA checks
+server policy and the saved delegation preference when it starts the Run.
 
 For GPT Live, advertise `clientCapabilities: { transports: ["websocket"], subagents: true }` in `voice.session.configure` only when the client can inspect workers and decide child-owned approvals. Keep the transport list appropriate to the deployment. Accepted Live tasks execute ordinary Runs and still require the saved delegation opt-in. Missing or false capability disables subagents. The session pins this choice: an upgraded client can recover an older call, but that call keeps delegation disabled until a new call; a call already using subagents requires a capable client on reconnect.
 

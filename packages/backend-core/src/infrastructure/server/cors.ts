@@ -67,7 +67,6 @@ export function createCorsOptions(
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     // Allow required headers
     allowedHeaders: [
-      'X-GAIA-Capabilities', // Older browser SDKs still send this header on Run creation.
       'Content-Type',
       'Authorization',
       'X-Requested-With',
