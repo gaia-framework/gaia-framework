@@ -70,11 +70,16 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
   ) {}
 
   async fetch(url: string, options: RemoteMediaFetchOptions): Promise<RemoteMediaFetchResult> {
+    options.abortSignal?.throwIfAborted();
     const abortController = new AbortController();
+    const signal = options.abortSignal
+      ? AbortSignal.any([options.abortSignal, abortController.signal])
+      : abortController.signal;
     const timeout = setTimeout(() => abortController.abort(), options.timeoutMs);
     try {
-      return await this.fetchWithRedirects(url, options, abortController.signal, 0);
+      return await this.fetchWithRedirects(url, options, signal, 0);
     } catch (cause) {
+      options.abortSignal?.throwIfAborted();
       this.loggerService.warn("[RemoteMediaFetcher] Remote media could not be fetched", {
         category: "remote_media_unavailable",
       });
@@ -92,6 +97,7 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
   ): Promise<RemoteMediaFetchResult> {
     const url = this.parseUrl(rawUrl);
     const address = await this.resolvePublicAddress(url.hostname);
+    signal.throwIfAborted();
     const response = await this.requestExecutor(url, address, signal);
 
     if (this.isRedirect(response.statusCode)) {

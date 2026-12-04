@@ -52,12 +52,22 @@ Do not reset a ledger for reruns; use `--grep` to select only outstanding cases.
 
 GPT Image 2.6 cases include static generation/editing and provider-native GIF
 generation/editing. Select only those paid cases with `--grep "gpt-image-2\\.6"`;
-that matrix records eight requests. A fresh full-suite ledger allows 18 images so
+that matrix records eight requests. A fresh default-suite ledger allows 18 images so
 the 10 generation cases and 8 edits can complete; existing ledgers keep their
 original ceiling. GIF cases require OpenAI preview access and verify that at least one
 later decoded frame differs from the first. A change that starts after the
 second frame still passes. Identical frames fail. An access denial is retained as a failed
 qualification, not retried with a static format or another model.
+
+To test FLUX 3.1, set `GAIA_RUN_IMAGE_PROVIDER_ACCEPTANCE=true`,
+`GAIA_IMAGE_ACCEPTANCE_PROVIDER=bfl` and `BLACKFORESTLABS_API_KEY` in the
+test process, then run `yarn test:provider-acceptance --grep "Image provider generation and byte editing"`.
+This selection reserves one generation and one edit of a synthetic reference.
+It downloads and decodes both PNGs and checks the requested color change. Use
+`GAIA_IMAGE_PROVIDER_OUTPUT_DIRECTORY` for the absolute path to the campaign's
+private files and persistent budget ledger. The default matrix still selects
+OpenAI, Meta and Google. Set the provider to `openai`, `meta` or `google` to run
+only that provider's cases.
 
 ## Retained workers and progress
 

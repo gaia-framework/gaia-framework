@@ -6,6 +6,7 @@ import { KnowledgeConfigSchema } from './KnowledgeConfig.js';
 import { VoiceMediaConfig } from './VoiceMediaConfig.js';
 import { DesktopStreamingConfig, desktopRoomConnection } from './DesktopStreamingConfig.js';
 import { ASSURANCE_LEVELS, ASSURANCE_PRINCIPAL_CLASSES } from '../core/domain/models/Assurance.js';
+import { defaultImageEditLimits } from '../core/domain/models/images/ImageEditing.js';
 import { WorkspaceMachineProfileSchema, WorkspaceMachinesSchema } from './WorkspaceMachinesConfig.js';
 import { AzureHostedComputersSchema, hostedSizePolicies } from './AzureHostedComputersConfig.js';
 
@@ -2069,13 +2070,13 @@ const AiSchema = z.object({
     editing: z.object({
       enabled: zBool.default(false),
       defaultModel: z.enum(['openai/gpt-image-2', 'openai/gpt-image-2.5-flare', 'openai/gpt-image-2.5-sunburst',
-        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0'])
+        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image'])
         .default('openai/gpt-image-2.5-sunburst'),
       maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxInputBytes: zNum.pipe(z.number().int().min(1024).max(10_485_760)).default(10_485_760),
       maxTotalInputBytes: zNum.pipe(z.number().int().min(1024).max(26_214_400)).default(26_214_400),
-      maxInputPixels: zNum.pipe(z.number().int().min(1).max(16_000_000)).default(16_000_000),
+      maxInputPixels: zNum.pipe(z.number().int().min(1).max(defaultImageEditLimits.maxInputPixels)).default(defaultImageEditLimits.maxInputPixels),
       timeoutMs: zNum.pipe(z.number().int().min(1000).max(180_000)).default(180_000),
       concurrency: zNum.pipe(z.number().int().min(1).max(2)).default(2),
     }).optional(),

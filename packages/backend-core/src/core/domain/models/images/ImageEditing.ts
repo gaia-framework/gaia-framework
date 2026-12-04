@@ -1,4 +1,5 @@
 export const imageEditSizes = ['auto', '1024x1024', '1536x1024', '1024x1536'] as const;
+export const imageEditSizePattern = /^(auto|\d{1,5}x\d{1,5})$/;
 export type ImageEditSize = typeof imageEditSizes[number] | `${number}x${number}`;
 import type { ImageOutputOptions, ImageOutputCapabilities } from './ImageOutputOptions.js';
 
@@ -40,7 +41,7 @@ export interface ImageEditLimits {
 
 export const defaultImageEditLimits: Readonly<ImageEditLimits> = {
   maxInputImages: 4, maxOutputImages: 4, maxInputBytes: 10 * 1024 * 1024,
-  maxTotalInputBytes: 25 * 1024 * 1024, maxInputPixels: 16_000_000,
+  maxTotalInputBytes: 25 * 1024 * 1024, maxInputPixels: 16_822_272,
   timeoutMs: 180_000, concurrency: 2,
 };
 

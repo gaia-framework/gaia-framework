@@ -349,7 +349,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
     items: readonly unknown[], runId: string, userId: string, binding: RunExecutionBinding, signal: AbortSignal,
   ) {
     const stored = await this.media.storeStructuredMedia(items, {
-      userId, runId, scope: 'execution/working-context', abortSignal: signal,
+      userId, runId, scope: 'execution/working-context', listed: false, abortSignal: signal,
     }) as RunApprovalJsonValue[];
     const protectedInput = this.protector.protect({
       checkpointId: runId,

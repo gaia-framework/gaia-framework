@@ -30,6 +30,19 @@ describe("SafeHttpRemoteMediaFetcher", () => {
 
   afterEach(() => sandbox.restore());
 
+  it("propagates caller cancellation to an in-flight download", async () => {
+    const controller = new AbortController();
+    const fetcher = new SafeHttpRemoteMediaFetcher(logger, async () => [{ address: "8.8.8.8", family: 4 }],
+      async (_url, _address, signal) => new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        controller.abort(new Error("Edit cancelled"));
+      }));
+    await expect(fetcher.fetch("https://media.example/image.png", {
+      timeoutMs: 1000, defaultMimeType: "image/png", maximumBytes: 1024, abortSignal: controller.signal,
+    })).to.be.rejectedWith("Edit cancelled");
+    sinon.assert.notCalled(logger.warn);
+  });
+
   it("returns the pinned address in the format requested by Node's socket lookup", () => {
     const address = { address: "8.8.8.8", family: 4 } as const;
     const lookup = pinnedMediaLookup(address);

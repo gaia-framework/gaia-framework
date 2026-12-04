@@ -1,3 +1,5 @@
+import { defaultImageEditLimits } from '../../../../../../../domain/models/images/ImageEditing.js';
+
 const time = '2026-10-23T12:00:00.000Z';
 export const mediaExample = {
   id: 'media-example',
@@ -99,15 +101,7 @@ export const mediaSuccessExamples: Record<string, unknown> = {
         maxOutputImages: 4,
       },
     ],
-    limits: {
-      maxInputImages: 4,
-      maxOutputImages: 4,
-      maxInputBytes: 10485760,
-      maxTotalInputBytes: 26214400,
-      maxInputPixels: 16000000,
-      timeoutMs: 180000,
-      concurrency: 2,
-    },
+    limits: defaultImageEditLimits,
   },
   editImages: {
     operationId: 'image-edit-example',

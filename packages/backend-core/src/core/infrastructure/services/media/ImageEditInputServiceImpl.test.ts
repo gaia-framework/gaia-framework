@@ -19,8 +19,9 @@ describe('Image edit source authorization and decoding', () => {
     await db.schema.createTable('tool_invocations', table => { table.string('runId'); table.string('conversationId'); table.string('status'); table.json('displayResult'); });
   });
   afterEach(async () => { sandbox.restore(); await db.destroy(); });
-  async function fixture() {
-    const data = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toBuffer();
+  async function fixture(width = 8, height = 8) {
+    const data = await sharp({ create: { width, height, channels: 3, background: 'red' } })
+      .png({ compressionLevel: 1 }).toBuffer();
     const record: Media = { id: 'source', userId: 'owner', type: 'image', mimeType: 'image/png', fileName: 'fixture.png', bucket: 'private', key: 'source',
       contentHash: createHash('sha256').update(data).digest('hex'), fileSize: data.length, origin: 'uploaded', status: 'ready', referenceState: 'independent',
       uploadLeaseToken: null, uploadLeaseExpiresAt: null, uploadAttempts: 1, lastUploadError: null, createdAt: new Date(), updatedAt: new Date() };
@@ -63,5 +64,27 @@ describe('Image edit source authorization and decoding', () => {
     await assert.rejects(f.service.read([{ ...f.record, fileSize: 50_000_000 }], defaultImageEditLimits, signal), { code: 'image_edit_input_limit' });
     await assert.rejects(f.service.read([f.record], { ...defaultImageEditLimits, maxInputPixels: 4 }, signal), { code: 'image_edit_invalid_image' });
     await assert.rejects(f.service.read([f.record], defaultImageEditLimits, AbortSignal.abort()));
+  });
+
+  it('accepts a 4096-square PNG by default and respects a lower deployment pixel limit', async () => {
+    const { data, record, service } = await fixture(4096, 4096);
+    const signal = new AbortController().signal;
+    const [source] = await service.read([record], defaultImageEditLimits, signal);
+    assert.deepEqual(source.data, data);
+    await assert.rejects(service.read([record], { ...defaultImageEditLimits, maxInputPixels: 16_000_000 }, signal),
+      { code: 'image_edit_invalid_image' });
+  });
+
+  it('accepts a PNG at the exact 16,822,272-pixel ceiling', async () => {
+    const { data, record, service } = await fixture(4736, 3552);
+    const [source] = await service.read([record], defaultImageEditLimits, new AbortController().signal);
+    assert.deepEqual(source.data, data);
+  });
+
+  it('rejects a PNG one row over the pixel ceiling even when its compressed bytes fit', async () => {
+    const { record, service } = await fixture(4736, 3553);
+    assert.ok(record.fileSize < defaultImageEditLimits.maxInputBytes);
+    await assert.rejects(service.read([record], defaultImageEditLimits, new AbortController().signal),
+      { code: 'image_edit_invalid_image' });
   });
 });

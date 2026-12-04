@@ -1,7 +1,16 @@
-import { ImageEditingError, type ImageEditLimits, type ImageEditRequest, type ImageEditModelInfo } from '../../models/images/ImageEditing.js';
+import { ImageEditingError, imageEditSizePattern, type ImageEditLimits, type ImageEditRequest, type ImageEditModelInfo } from '../../models/images/ImageEditing.js';
 import { validateImageOutputOptions, validateImageSize, type ImageOutputOptions } from '../../models/images/ImageOutputOptions.js';
 
-export function validateImageEditOptions(request: ImageOutputOptions & { size?: string }, model: ImageEditModelInfo): void {
+export function validateImageEditOptions(
+  request: ImageOutputOptions & { size?: string; numberOfImages?: number; inputMediaIds?: readonly string[] },
+  model: ImageEditModelInfo,
+): void {
+  if (request.inputMediaIds && request.inputMediaIds.length > model.maxInputImages) {
+    throw new ImageEditingError('image_edit_invalid_request', `Too many reference images for ${model.id} (maximum ${model.maxInputImages}).`);
+  }
+  if ((request.numberOfImages ?? 1) > model.maxOutputImages) {
+    throw new ImageEditingError('image_edit_invalid_request', `Too many output images for ${model.id} (maximum ${model.maxOutputImages}).`);
+  }
   try {
     validateImageOutputOptions(request, model.capabilities);
     validateImageSize(request.size ?? 'auto', model.sizes,
@@ -24,7 +33,7 @@ export function validateImageEditRequest(request: ImageEditRequest, limits: Imag
   }
   const count = request.numberOfImages ?? 1;
   if (!Number.isInteger(count) || count < 1 || count > limits.maxOutputImages
-    || (request.size !== undefined && (typeof request.size !== 'string' || !/^(auto|\d{1,4}x\d{1,4})$/.test(request.size)))) {
+    || (request.size !== undefined && (typeof request.size !== 'string' || !imageEditSizePattern.test(request.size)))) {
     throw new ImageEditingError('image_edit_invalid_request', 'Unsupported image count or size.');
   }
 }

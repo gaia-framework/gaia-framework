@@ -222,6 +222,8 @@ IMAGE_GENERATION_TOOL_ENABLED=true
 
 In the web app, open **Settings → Tools**, enable **generate_image**, and ask GAIA to generate an image. The tool uses the configured image model and saves the result to your Library.
 
+To edit saved images with FLUX 3.1, also set `IMAGE_EDITING_ENABLED=true` and `IMAGE_EDITING_TOOL_ENABLED=true` and enable **edit_image** in Settings. Set `IMAGE_EDITING_DEFAULT_MODEL=bfl/flux-3.1-image` to make FLUX the default editor. See [Image editing](../using-gaia/image-editing.md) for the approval flow and reference-image limits.
+
 API clients can select `bfl/flux-3.1-image` on individual generation requests. The model produces one JPEG or PNG and chooses dimensions automatically when you omit `size`. To request an exact size, pass a value such as `1536x1024`. See the [BFL image model guide](https://docs.bfl.ai/flux_3_1/flux31_image_overview).
 
 ### Realtime Connected-Device Media

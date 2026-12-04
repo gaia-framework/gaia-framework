@@ -583,7 +583,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
 
   private async storeContinuationMedia(input: ToolApprovalBatchEvaluationInput): Promise<RunApprovalJsonValue[]> {
     return await this.contentMediaService.storeStructuredMedia(input.continuationDelta, {
-      userId: input.userId, runId: input.runId, scope: 'execution/continuation',
+      userId: input.userId, runId: input.runId, scope: 'execution/continuation', listed: false,
     }) as RunApprovalJsonValue[];
   }
 

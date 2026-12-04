@@ -1,4 +1,4 @@
-import { setTimeout as delay } from "node:timers/promises";
+import { flux31, flux31Capabilities, requestBflImage } from "./BlackForestLabsImageClient.js";
 import { AIExecutionFailure } from "../../../../domain/errors/AIExecutionFailure.js";
 import { ImageOutputValidationError, validateImageSize } from "../../../../domain/models/images/ImageOutputOptions.js";
 import { validateGenerationOutputOptions } from "../../../../domain/services/media/ImageGenerationOptionsPolicy.js";
@@ -7,14 +7,6 @@ import { ImageGenerationModelInfo } from "../../../../domain/models/images/Image
 import { GenerateImageParams, ImageGenerationProvider } from "../../../../domain/ports/ai/images/ImageGenerationProvider.js";
 import { ConfigService } from "@gaia-framework/config";
 import CoreTypes from "../../../di/types.js";
-
-const flux31 = "flux-3.1-image";
-const flux31Capabilities = {
-  outputFormats: ["jpeg", "png"] as const,
-  sizes: ["auto", "1024x1024", "1536x1024", "1024x1536"],
-  customSize: { multiple: 1, maxEdge: 11600, minPixels: 250000, maxPixels: 16822272, maxAspectRatio: 8 },
-  maxOutputImages: 1,
-};
 
 const models = new Map([
   [flux31, "FLUX 3.1 Image"],
@@ -44,21 +36,7 @@ export class BlackForestLabsImageGenerationProvider implements ImageGenerationPr
     const timeout = AbortSignal.timeout(5 * 60 * 1000);
     const signal = params.abortSignal ? AbortSignal.any([params.abortSignal, timeout]) : timeout;
     try {
-      signal.throwIfAborted();
-      const response = await fetch(`https://api.bfl.ai/v1/${model}`, {
-        method: "POST", redirect: "error", signal,
-        headers: { "x-key": this.apiKey, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!response.ok) throw new Error(`Black Forest Labs rejected the image request (HTTP ${response.status}).`);
-      const task = await response.json() as { polling_url?: string };
-      if (!task.polling_url) throw new Error("Black Forest Labs did not return a polling URL.");
-      const pollingUrl = new URL(task.polling_url);
-      if (pollingUrl.protocol !== "https:" || pollingUrl.port || pollingUrl.username || pollingUrl.password ||
-          !/^api(?:\.[a-z0-9-]+)*\.bfl\.ai$/.test(pollingUrl.hostname)) {
-        throw new Error("Black Forest Labs returned an invalid polling URL.");
-      }
-      return [await this.pollResult(pollingUrl, signal)];
+      return [await requestBflImage(model, this.apiKey, body, signal)];
     } catch (error) {
       if (params.abortSignal?.aborted) throw new AIExecutionFailure({ code: "operation_cancelled", category: "cancelled",
         statusCode: 499, retryable: false, message: "Image generation was cancelled." });
@@ -85,19 +63,6 @@ export class BlackForestLabsImageGenerationProvider implements ImageGenerationPr
     const [width, height] = size.split("x").map(Number);
     return { prompt: params.prompt, ...(size === "auto" ? {} : { width, height }),
       ...(params.outputFormat ? { output_format: params.outputFormat } : {}) };
-  }
-
-  private async pollResult(url: URL, signal: AbortSignal): Promise<string> {
-    for (;;) {
-      const response = await fetch(url, { headers: { "x-key": this.apiKey }, redirect: "error", signal });
-      if (!response.ok) throw new Error(`Black Forest Labs polling failed (HTTP ${response.status}).`);
-      const { status, result } = await response.json() as { status: string; result?: { sample?: string } | null };
-      if (status === "Ready" && typeof result?.sample === "string" && result.sample) return result.sample;
-      if (!["Pending", "Reasoning", "Generating"].includes(status)) {
-        throw new Error(`Black Forest Labs did not return an image (status: ${status}).`);
-      }
-      await delay(2000, undefined, { signal });
-    }
   }
 
   private getRequestBodyForModel(model: string, prompt: string) {
