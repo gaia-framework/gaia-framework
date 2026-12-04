@@ -1420,7 +1420,32 @@ describe("KnexCodeReviewRepository", () => {
     expect((await repository.get(review.id))?.status).to.equal("cancelled");
   });
 
+  it("renews and completes an active review only for its lease holder", async () => {
+    // SQLite checks lease expiry against its own clock.
+    sinon.restore();
+    const review = await createReview(154);
+    const lease = await repository.leaseNext(new Date(), 60_000, 5);
+    if (!lease || lease.review.id !== review.id) throw new Error("Expected an active review lease");
+
+    const extendedExpiry = new Date(lease.leaseExpiresAt.getTime() + 60_000);
+    expect(await repository.heartbeat(review.id, "wrong-token", extendedExpiry)).to.equal(false);
+    expect(await repository.heartbeat(review.id, lease.leaseToken, extendedExpiry)).to.equal(true);
+    const row = await knex("code_reviews").where({ id: review.id }).first("leaseExpiresAt");
+    expect(new Date(row.leaseExpiresAt).getTime()).to.equal(extendedExpiry.getTime());
+
+    expect(await repository.transition(review.id, lease.leaseToken, "publishing")).to.equal(true);
+    const reviewUrl = "https://example.test/reviews/154";
+    expect(await repository.complete(review.id, "wrong-token", reviewUrl)).to.equal(false);
+    expect(await repository.complete(review.id, lease.leaseToken, reviewUrl)).to.equal(true);
+    expect(await repository.get(review.id)).to.deep.include({
+      status: "completed",
+      coverageStatus: "complete",
+      reviewUrl,
+    });
+  });
+
   it("rejects a heartbeat after the persisted review lease expires", async () => {
+    sinon.restore();
     const review = await createReview(151);
     const lease = await repository.leaseNext(
       new Date(Date.now() - 120_000),
@@ -1454,6 +1479,7 @@ describe("KnexCodeReviewRepository", () => {
   });
 
   it("rejects completion after the persisted review lease expires", async () => {
+    sinon.restore();
     const review = await createReview(153);
     const lease = await repository.leaseNext(
       new Date(Date.now() - 120_000),
