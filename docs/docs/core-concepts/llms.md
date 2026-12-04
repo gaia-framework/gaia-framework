@@ -814,6 +814,9 @@ lms daemon up
 lms server start --port 1234
 ```
 
+On a minimal Debian or Ubuntu install, add `libatomic1` if the `llmster`
+installer reports that `libatomic` is missing, then rerun the installer.
+
 For GAIA running directly on the same host, add these settings to
 `apps/backend/.env`. Use the server's scheme, host, and port as the base URL.
 GAIA appends the API paths.
