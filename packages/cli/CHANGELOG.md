@@ -1,5 +1,25 @@
 # @gaia-framework/cli
 
+## 1.1.1
+
+### Patch Changes
+
+- 5447134: Update `ws` to 8.23.0 to prevent unbounded memory use when handling WebSocket pings.
+- Updated dependencies [5447134]
+  - @gaia-framework/local-agent@1.5.7
+  - @gaia-framework/cli-core@1.0.2
+  - @gaia-framework/node-sdk@2.8.1
+
+## 1.1.1-rc.0
+
+### Patch Changes
+
+- 5447134: Update `ws` to 8.23.0 to prevent unbounded memory use when handling WebSocket pings.
+- Updated dependencies [5447134]
+  - @gaia-framework/local-agent@1.5.7-rc.0
+  - @gaia-framework/cli-core@1.0.2-rc.0
+  - @gaia-framework/node-sdk@2.8.1-rc.0
+
 ## 1.1.0
 
 ### Minor Changes

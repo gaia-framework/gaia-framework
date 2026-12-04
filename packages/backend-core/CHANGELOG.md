@@ -1,5 +1,71 @@
 # @gaia-framework/backend-core
 
+## 7.0.0
+
+### Major Changes
+
+- b878d82: Use Gemini 4 Live by default for Google voice calls and add Gemini 4 Live Translate. Applications that explicitly select `gemini-3.1-flash-live-preview` or `gemini-2.5-flash-native-audio-preview-12-2025` must switch to `gemini-4-live` or omit the model. Gemini 3.8 Live and Gemini 3.8 Live Extended Thinking remain available. Gemini voice pauses approval-gated tools for the signed-in caller to approve or reject in GAIA. Expose available translation providers, models, and target languages through the Speech API and SDK. Remove the deprecated Gemini 4 Argon chat model from the Google catalog. Applications that select Argon should switch to Gemini 4 Carbon or Neon.
+- 988d4e6: Configure each approved code-review workflow with its full commit-pinned `ref`. In custom `codeReview.oidc` configuration, replace the singular workflow settings with `approvedWorkflows: [{ ref }]` and remove each entry's separate `sha` property. In the stock config, set `CODE_REVIEW_APPROVED_WORKFLOW_REF` and optionally `CODE_REVIEW_ADDITIONAL_APPROVED_WORKFLOW_REF`. GAIA derives the approved commit from each ref and verifies it against GitHub's signed workflow claims.
+- f2bda57: Remove the deprecated `X-GAIA-Capabilities` header from the Run API reference and browser CORS allowlist. Omit it from cross-origin requests. Chat Runs use the saved conversation or assistant delegation preference subject to server policy.
+- b878d82: Replace GPT-Live-1 with GPT-Live-1.1 and its 38 voices. Clients that explicitly request the old ID must select `openai:gpt-live-1.1` for new calls. Calls started on the retired model remain readable in history and require a new call to resume speaking. Media workers can optionally enable WebRTC standby. Live session snapshots expose a saved caption's conversation sequence so clients can order captions and tool results after reconnecting.
+  
+  Verified tool receipts use the selected call voice and require access to `gpt-transcribe`. Voices such as Halo use a second GPT Live session briefly while the receipt is rendered.
+
+### Minor Changes
+
+- b878d82: Expose the current administrator session's credential verification requirement before a bot-service key is created.
+- d45ced6: Add Black Forest Labs FLUX 3.1 Image generation with automatic or explicit dimensions and JPEG or PNG output. Poll the BFL region that accepted the job and honor cancellation. Remove the unavailable FLUX Pro, Canny and Depth routes.
+  
+  Fix remote media downloads on Node versions that request an array of resolved addresses, so generated images can be saved to the Library.
+  
+  Add FLUX 3.1 as an image editor. Edit up to four saved reference images into one PNG or JPEG using the existing approval and Library workflows.
+  
+  Raise the default image-editing input limit to 16,822,272 pixels per image so a 4096 × 4096 result can be edited again. Deployments can set a lower limit with `ai.images.editing.maxInputPixels`.
+  
+  Keep internal run and approval recovery images out of the Media Library so editing a saved image does not list extra copies of the original.
+- 151bd12: Add Ollama Cloud as an optional chat provider with its own model catalog and credentials. Operators can offer hosted and local Ollama models side by side.
+- c3087a0: Add OpenCode Console as an optional chat provider. GAIA discovers eligible workspace models and keeps the gateway and model vendor visible when selecting a route.
+- 6c07394: Support painted selections on static FLUX 3.1 and OpenAI image edits. Clients can discover compatible editors, attach a selection to an image edit or conversation Run, and display the selected area on the original sent image after reloading a conversation.
+- b878d82: Refresh the Cerebras, NVIDIA, Mistral and OpenRouter catalogs, discover models on current Foundry Local runtimes, and read visible Mistral text from segmented replies. Select a new model for saved settings pointing to retired routes, including the former Lambda hosted inference endpoint.
+
+### Patch Changes
+
+- b878d82: Use an example host for the iOS callback in the OAuth discovery documentation.
+- 586961d: Fix SQLite code review workers failing to renew active leases or mark published reviews as complete.
+
+## 7.0.0-rc.0
+
+### Major Changes
+
+- b878d82: Use Gemini 4 Live by default for Google voice calls and add Gemini 4 Live Translate. Applications that explicitly select `gemini-3.1-flash-live-preview` or `gemini-2.5-flash-native-audio-preview-12-2025` must switch to `gemini-4-live` or omit the model. Gemini 3.8 Live and Gemini 3.8 Live Extended Thinking remain available. Gemini voice pauses approval-gated tools for the signed-in caller to approve or reject in GAIA. Expose available translation providers, models, and target languages through the Speech API and SDK. Remove the deprecated Gemini 4 Argon chat model from the Google catalog. Applications that select Argon should switch to Gemini 4 Carbon or Neon.
+- 988d4e6: Configure each approved code-review workflow with its full commit-pinned `ref`. In custom `codeReview.oidc` configuration, replace the singular workflow settings with `approvedWorkflows: [{ ref }]` and remove each entry's separate `sha` property. In the stock config, set `CODE_REVIEW_APPROVED_WORKFLOW_REF` and optionally `CODE_REVIEW_ADDITIONAL_APPROVED_WORKFLOW_REF`. GAIA derives the approved commit from each ref and verifies it against GitHub's signed workflow claims.
+- f2bda57: Remove the deprecated `X-GAIA-Capabilities` header from the Run API reference and browser CORS allowlist. Omit it from cross-origin requests. Chat Runs use the saved conversation or assistant delegation preference subject to server policy.
+- b878d82: Replace GPT-Live-1 with GPT-Live-1.1 and its 38 voices. Clients that explicitly request the old ID must select `openai:gpt-live-1.1` for new calls. Calls started on the retired model remain readable in history and require a new call to resume speaking. Media workers can optionally enable WebRTC standby. Live session snapshots expose a saved caption's conversation sequence so clients can order captions and tool results after reconnecting.
+  
+  Verified tool receipts use the selected call voice and require access to `gpt-transcribe`. Voices such as Halo use a second GPT Live session briefly while the receipt is rendered.
+
+### Minor Changes
+
+- b878d82: Expose the current administrator session's credential verification requirement before a bot-service key is created.
+- d45ced6: Add Black Forest Labs FLUX 3.1 Image generation with automatic or explicit dimensions and JPEG or PNG output. Poll the BFL region that accepted the job and honor cancellation. Remove the unavailable FLUX Pro, Canny and Depth routes.
+  
+  Fix remote media downloads on Node versions that request an array of resolved addresses, so generated images can be saved to the Library.
+  
+  Add FLUX 3.1 as an image editor. Edit up to four saved reference images into one PNG or JPEG using the existing approval and Library workflows.
+  
+  Raise the default image-editing input limit to 16,822,272 pixels per image so a 4096 × 4096 result can be edited again. Deployments can set a lower limit with `ai.images.editing.maxInputPixels`.
+  
+  Keep internal run and approval recovery images out of the Media Library so editing a saved image does not list extra copies of the original.
+- 151bd12: Add Ollama Cloud as an optional chat provider with its own model catalog and credentials. Operators can offer hosted and local Ollama models side by side.
+- c3087a0: Add OpenCode Console as an optional chat provider. GAIA discovers eligible workspace models and keeps the gateway and model vendor visible when selecting a route.
+- 6c07394: Support painted selections on static FLUX 3.1 and OpenAI image edits. Clients can discover compatible editors, attach a selection to an image edit or conversation Run, and display the selected area on the original sent image after reloading a conversation.
+- b878d82: Refresh the Cerebras, NVIDIA, Mistral and OpenRouter catalogs, discover models on current Foundry Local runtimes, and read visible Mistral text from segmented replies. Select a new model for saved settings pointing to retired routes, including the former Lambda hosted inference endpoint.
+
+### Patch Changes
+
+- b878d82: Use an example host for the iOS callback in the OAuth discovery documentation.
+- 586961d: Fix SQLite code review workers failing to renew active leases or mark published reviews as complete.
+
 ## 6.0.1
 
 ### Patch Changes
