@@ -6,11 +6,14 @@ RTC integration. It is used by GAIA's React frontend and shared auth UI.
 
 ## Use
 
+The example uses the Docker Quickstart API at `http://localhost:3000/api/v1`.
+For local development with Yarn, set `endpoint` to `http://localhost:3001/api/v1`.
+
 ```ts
 import { GaiaFrameworkClient } from "@gaia-framework/browser-sdk";
 
 const gaia = new GaiaFrameworkClient({
-  endpoint: "http://localhost:3001/api/v1",
+  endpoint: "http://localhost:3000/api/v1",
   auth: { session: { mode: "cookies", clientId: "gaia-web" } },
 });
 

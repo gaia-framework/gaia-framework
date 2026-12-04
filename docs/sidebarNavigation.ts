@@ -128,7 +128,7 @@ const sidebarLabels: Record<string, string> = {
 // The four run modes follow the decision guide, followed by platform-specific and shared references.
 const deploymentOrder = [
   'deployment/run-gaia',
-  'getting-started/quickstart',
+  'getting-started/setup',
   'deployment/overriding-containers',
   'deployment/container-images',
   'Single-host Compose',
@@ -207,7 +207,7 @@ export const sidebarItemsGenerator: SidebarGenerator = async args => {
     const children = groupTopics(item).map(organize);
 
     if (item.label === 'Deployment') {
-      children.push({ type: 'ref', id: 'getting-started/quickstart', label: 'Develop locally with Yarn' });
+      children.push({ type: 'ref', id: 'getting-started/setup', label: 'Develop locally with Yarn' });
       const position = (child: SidebarItem) => {
         const key = child.type === 'doc' || child.type === 'ref' ? child.id : displayedLabel(child);
         const index = deploymentOrder.indexOf(key);

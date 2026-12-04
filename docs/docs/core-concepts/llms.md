@@ -29,7 +29,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 
 ## Hosted and local model selection
 
-Enable the provider in the backend configuration, then select an enabled model from `GET /api/v1/models?type=llm`. The following routes are available in the bundled catalog.
+Enable the provider in the backend configuration, then select an enabled model from `GET /api/v1/models?type=llm`. For local inference, [choose a model server address the backend can reach](#local-models). The following routes are available in the bundled catalog.
 
 | Provider | Credential or endpoint | Available models |
 | --- | --- | --- |
@@ -655,6 +655,13 @@ and [Azure content streaming
 guide](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/content-streaming).
 
 ## Local Models
+
+Use the model server's address as seen by the GAIA backend. With Yarn and the model server on the same host, use `localhost` and the server's listening port. With the [Docker Quickstart](../getting-started/quickstart.md#self-host-with-docker-compose), `localhost` points inside the backend container. Set the provider endpoint in `~/.gaia/self-hosted/backend.env` according to where the model runs.
+
+- **Model server on the same Compose network.** Use its service name and container port. For example, set `OLLAMA_BASE_URL=http://ollama:11434` for a service named `ollama`. The two containers can communicate on the private network without publishing the model port.
+- **Model server on the Docker host.** Use a host address reachable from the container. On Docker Desktop, for example, set `LMSTUDIO_BASE_URL=http://host.docker.internal:1234` for LM Studio listening on port 1234. For Foundry Local, set `FOUNDRY_LOCAL_ENDPOINT` using the port reported by the running service. Configure the model server to accept connections from the backend.
+
+Enable the provider in the same file with `OLLAMA_LLM_PROVIDER_ENABLED=true`, `LMSTUDIO_LLM_PROVIDER_ENABLED=true` or `FOUNDRY_LOCAL_LLM_PROVIDER_ENABLED=true`, depending on which server you run. Then run `dc up -d --no-build --wait` in the Quickstart shell and check for your model in GAIA's model picker.
 
 GAIA uses the protocol that best preserves each local server's agent semantics:
 

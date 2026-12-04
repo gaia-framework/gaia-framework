@@ -16,7 +16,7 @@ docker build --build-arg BASE_IMAGE=gaia-self-hosted-base:local -t gaia-backend:
 docker build -t gaia-frontend:local -f apps/frontend/Dockerfile .
 ```
 
-Use the base Compose file at `infra/compose/self-hosted/compose.yaml` as a checklist for runtime settings. Supply the backend secrets, database and Redis addresses, writable data volume, production configuration mount and health check. Give the frontend a backend upstream it can resolve, its public API origin and its server name. The installation's `.env` supplies Compose variables; passing that file alone to a container will not translate them into GAIA settings. Your supervisor owns readiness, restart and backups. For development from source see the [Yarn quickstart](../getting-started/quickstart.md).
+Use the base Compose file at `infra/compose/self-hosted/compose.yaml` as a checklist for runtime settings. Supply the backend secrets, database and Redis addresses, writable data volume, production configuration mount and health check. Give the frontend a backend upstream it can resolve, its public API origin and its server name. The installation's `.env` supplies Compose variables; passing that file alone to a container will not translate them into GAIA settings. Your supervisor owns readiness, restart and backups. To develop from source, follow the [Yarn setup guide](../getting-started/setup.md).
 
 Start the backend after its configured dependencies are ready. Verify `/health/ready`, then open the frontend through its intended origin, sign in and reload. For an application-owned backend, use its image, entrypoint and migrations. [Application-owned backend setup](./run-gaia.md#run-a-backend-that-you-own) · [Authentication setup](./authentication-setup.md)
 
@@ -54,14 +54,15 @@ for the application user. Do not put credentials in image layers.
 
 A backend that registers its own tools, routes or providers can serve the stock chat client. Deploy a compatible chat image directly. To offer the Admin UI, deploy the admin frontend image separately with its own hostname and the same backend. Configure the backend to allow the intended browser origins and sign-in redirects. Restrict access to the Admin site and verify sign-in with an authorized account.
 
-Once a GAIA release publishes the frontend images, pull the versions named in that release. GHCR is the primary registry and Docker Hub mirrors the same digests. Set `GAIA_VERSION` to its published image tag. During private preview, load the compatible images supplied to you and use their local tags instead.
+Choose a [published platform version](./container-images.md). The commands below pull from GHCR. To use its Docker Hub mirror, set `GAIA_REGISTRY=docker.io/gaiaframework` in the same shell before running them. Both registries serve the same image digests.
 
 ```sh
+GAIA_VERSION=1.0.0
 docker pull "${GAIA_REGISTRY:-ghcr.io/gaia-framework}/frontend:${GAIA_VERSION:?Set GAIA_VERSION to the release tag}"
 docker pull "${GAIA_REGISTRY:-ghcr.io/gaia-framework}/admin-frontend:${GAIA_VERSION}"  # optional
 ```
 
-To pull from Docker Hub, set `GAIA_REGISTRY=docker.io/gaiaframework`. For a local installation using the example's Compose launcher, set `GAIA_FRONTEND_IMAGE` to the chat image you pulled and run the launcher. For a container deployment, the following example assumes your backend already runs on the Docker network named by `GAIA_NETWORK` and resolves there as `backend:3001`. It binds both UIs to loopback. Register the chat and Admin browser origins with backend authentication before signing in.
+For a local installation using the example's Compose launcher, set `GAIA_FRONTEND_IMAGE` to the chat image you pulled and run the launcher. For a container deployment, the following example assumes your backend already runs on the Docker network named by `GAIA_NETWORK` and resolves there as `backend:3001`. It binds both UIs to loopback. Register the chat and Admin browser origins with backend authentication before signing in.
 
 ```sh
 docker run -d --name gaia-chat --network "${GAIA_NETWORK:?Set GAIA_NETWORK to the backend network}" \

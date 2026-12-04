@@ -86,6 +86,12 @@ See the packable
 and its consumer in `examples/backend-app-starter`. For packages that also compose
 providers or routes, see [Framework plugins](../core-concepts/plugins.md).
 
+## Contribute a built-in tool
+
+If your tool would serve many installations, propose it for `@gaia-framework/backend-core`. For a substantial addition, discuss the use case in a feature request before implementing it. Submit the PR against `develop` with tests and a Changeset for the backend package. [Contributor guide](https://github.com/gaia-framework/gaia-framework/blob/main/CONTRIBUTING.md#before-you-start)
+
+The built-in weather tool is one example. Its `WeatherTool` class defines the functions, the backend registers it under `CoreTypes.ToolSymbol`, and operators enable `tools.capabilities.weather.enabled` in their backend configuration. [Weather implementation](https://github.com/gaia-framework/gaia-framework/tree/main/packages/backend-core/src/core/infrastructure/ai/tools/implementations/weather) · [Tool registrations](https://github.com/gaia-framework/gaia-framework/blob/main/packages/backend-core/src/core/infrastructure/di/index.ts) · [Stock configuration](https://github.com/gaia-framework/gaia-framework/blob/main/apps/backend/config.yaml)
+
 ## Approval Policy
 
 `approval.mode: "always"` gates the function every time. The model can propose the call, but GAIA

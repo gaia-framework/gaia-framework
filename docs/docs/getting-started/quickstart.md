@@ -1,26 +1,61 @@
 ---
-sidebar_position: 3
+sidebar_position: 1
 ---
 
 # Quickstart
 
-Use the self-hosted Compose stack to run GAIA on your machine, or use Yarn to develop from source. Each path sets up a backend, the chat web app and the first owner account.
+To try GAIA on your machine, start with the published Linux AMD64 containers below. To change the backend or web app, [develop from source with Yarn](#run-locally-with-yarn). Both paths give you a chat app and an owner account.
 
-For a stock installation on Linux AMD64, you can [run the published containers](../deployment/self-hosted.md#run-from-a-copy-with-prebuilt-images). If you already started the service, [find the owner password and choose your login methods](./first-sign-in.md).
+## Self-host with Docker Compose
+
+### 1. Initialize GAIA
+
+Install Git, Node.js 24 and Docker with Compose. From Bash or Zsh, run these commands for a new installation. Replace `you@example.com` with the email you’ll use for the owner account.
+
+```sh
+git clone --branch main --depth 1 https://github.com/gaia-framework/gaia-framework.git
+cd gaia-framework
+
+node infra/compose/self-hosted/init.mts you@example.com
+```
+
+The initializer enables email sign-in and writes a randomly generated password to `~/.gaia/self-hosted/backend.env`. Save the `INITIAL_OWNER_PASSWORD` value in your password manager. To choose your own, edit that entry before the first startup. Use at least 12 characters, at most 72 UTF-8 bytes, and no control characters. Email sign-in for the owner works without a mail server.
+
+### 2. Start the published containers
+
+The first two commands save the image selection for future starts. The last two load the `dc` Compose shortcut and start the backend, chat web app, PostgreSQL and Redis.
+
+```sh
+cp infra/compose/self-hosted/compose.release.yaml ~/.gaia/self-hosted/compose.override.yaml
+echo 'GAIA_IMAGE_VERSION=1.0.0' >> ~/.gaia/self-hosted/.env
+
+. ./infra/compose/self-hosted/compose.sh
+dc up -d --no-build --wait
+```
+
+For subsequent starts, run just the last two commands from the checkout. To build the images yourself, follow [Build from source](../deployment/self-hosted.md#build-from-source).
+
+### 3. Sign in
+
+Open [the chat app at localhost:3000](http://localhost:3000), choose email sign-in and use your owner email and password. Once sign-in succeeds, remove only `INITIAL_OWNER_EMAIL` and `INITIAL_OWNER_PASSWORD` from `backend.env`. Keep email sign-in enabled. GAIA stores the account in the database, so your saved password continues to work. To enable other login methods or recover an existing account, see [First sign-in](./first-sign-in.md).
+
+### Connect a model for your first chat
+
+Choose a provider you have access to. For example, to use OpenAI, add the following to the same private `backend.env` file. Replace the placeholder with your API key and choose a GAIA model ID your provider account can use.
+
+```dotenv
+OPENAI_LLM_PROVIDER_ENABLED=true
+OPENAI_API_KEY='<your OpenAI API key>'
+DEFAULT_MODEL=openai/gpt-6.2-sol
+```
+
+Run `dc up -d --no-build --wait` again to apply the environment changes, including removal of the bootstrap credentials. Open a new chat, select your model and send a message. See [Configuration](./configuration.md) for other providers.
 
 ## Run locally with Yarn
 
 1. Start with [system requirements and installation](./setup.md#1-system-requirements). You need Node 24 and the locked Yarn dependencies.
 2. In [environment configuration](./setup.md#4-environment-variables) and [authentication and startup](./setup.md#5-authentication-and-startup), configure the frontend, a persistent local database and the backend keys. Set `GAIA_AUTH_EMAIL_ENABLED=true`, `INITIAL_OWNER_EMAIL` and `INITIAL_OWNER_PASSWORD` in `apps/backend/.env` before starting the API.
 3. Complete the [startup checks](./setup.md#6-verify-startup). Sign in at `http://localhost:3000`, remove the two `INITIAL_OWNER_*` entries and restart the backend. Sign in again with the same owner.
-
-## Self-host with Docker Compose
-
-1. Follow [Self-host GAIA – First start](../deployment/self-hosted.md#first-start) from a dedicated checkout. Run the initializer with your email. It enables email sign-in and generates your owner password and server keys.
-2. Build and start the stack using the commands there. Check the services with `dc ps` and sign in at `http://localhost:3000` using the password from the installation's private `backend.env`.
-3. Save that password in your password manager. Remove only `INITIAL_OWNER_EMAIL` and `INITIAL_OWNER_PASSWORD` from `backend.env`, run `dc up -d --wait` and verify you can sign in again.
-
-Keep email sign-in enabled while the owner relies on it. The database records the owner on first startup. See [Initial Owner Bootstrap](../deployment/owner-bootstrap.md) for password requirements and recovery, and [Configuration](./configuration.md) to connect a model for your first chat.
 
 ## Root development Compose
 
