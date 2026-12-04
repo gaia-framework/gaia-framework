@@ -27,9 +27,7 @@ Combined workers respect the same hostMode.
 | `codeReview.appProfile` | `codeReview` | Dedicated GitHub App profile. It never falls back to the interactive App. |
 | `codeReview.oidc.issuer` | GitHub Actions issuer | Required HTTPS JWT issuer. GAIA derives `/.well-known/jwks` from this exact configured issuer. |
 | `codeReview.oidc.audience` | `gaia-code-review` | Audience requested by the reusable workflow. |
-| `codeReview.oidc.approvedWorkflows` | none | Exact reusable workflow ref/SHA pairs. Every ref must end in the same immutable SHA; wildcard and cross-pair matching are rejected. |
-| `codeReview.oidc.approvedWorkflowRef` | none | Deprecated single-workflow compatibility ref. |
-| `codeReview.oidc.approvedWorkflowSha` | none | Deprecated single-workflow compatibility SHA. |
+| `codeReview.oidc.approvedWorkflows` | none | One `ref` per reusable workflow, with its full commit SHA after `@`. GAIA checks the workflow ref and commit in GitHub's signed token against this pin. |
 | `codeReview.oidc.clockToleranceSeconds` | `30` | Bounded clock skew for signed token times. |
 | `codeReview.worker.hostMode` | `inline` | `inline`, `dedicated-worker`, or `disabled`. |
 | `codeReview.worker.pollIntervalMs` | `2000` | Queue poll interval. |
@@ -81,7 +79,7 @@ The `testing.failAfterCheckCreation` and `testing.failAfterReviewCreation` switc
 - Startup profile error: configure appId, webhookSecret, and exactly one private-key source.
 - Public health is `502` while local health is `200`: add an exact reverse-proxy `/health` route to the backend instead of letting the frontend catch it, validate the proxy configuration, reload it, and recheck local, proxy, and public URLs.
 - Missing App webhook after a successful browser save: verify the hook through the App API and inspect the saved form's nested deletion flag. Follow [GitHub App setup](./code-review-github-app-setup) to repair the current registration. Workflow dispatch remains available while Check-action delivery is unavailable; do not replace the App or rotate its credentials without an explicit operator decision.
-- OIDC 401: verify issuer, audience, the exact reusable-workflow pair, and the signed `pull_request_target` or `workflow_dispatch` event.
+- OIDC 401: verify issuer, audience, and the signed `pull_request_target` or `workflow_dispatch` event. Compare the caller's complete `uses:` value with the backend's approved workflow ref, including the commit after `@`.
 - Missing repository: confirm the dedicated App is active and selected for the repository.
 - Missing lifecycle updates: verify the App webhook is Active; installation lifecycle deliveries are automatic for GitHub Apps. Then use **Sync installations** to reconcile current state.
 - Queued review: verify worker hostMode and process role.

@@ -11,7 +11,7 @@ Model/source-controlled data includes PR text, paths, patches, source, comments,
 | Threat | Control |
 | --- | --- |
 | Workflow replay | Hashed jti and run-attempt uniqueness |
-| Workflow substitution | Exact allowlisted workflow ref/SHA pairs with no wildcard or cross-pair matching |
+| Workflow substitution | Both signed claims (`job_workflow_ref` and `job_workflow_sha`) must match one configured workflow pinned to a full commit SHA. |
 | Repository spoofing | Numeric signed identity plus live App reload |
 | Fork credential theft | No checkout/execution; restricted App token |
 | Source prompt injection | Source is untrusted evidence; no global tools |
