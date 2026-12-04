@@ -167,6 +167,9 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
             <Form.Group className="mb-3">
               <Form.Label>Model</Form.Label>
               <Form.Select value={convoModel} onChange={handleModelChange}>
+                {convoModel && !uniqueModels.includes(convoModel) && (
+                  <option value={convoModel} disabled>{convoModel}</option>
+                )}
                 {uniqueModels.map((model, index) => (
                   <option key={`${model}-${index}`} value={model}>
                     {model}

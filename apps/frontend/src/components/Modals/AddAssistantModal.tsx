@@ -297,6 +297,9 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
             <Form.Group className="creation-modal-field" controlId={`${formId}-model`}>
               <Form.Label>Model</Form.Label>
               <Form.Select value={selectedAssistantModel} onChange={handleModelChange}>
+                {selectedAssistantModel && !models.includes(selectedAssistantModel) && (
+                  <option value={selectedAssistantModel} disabled>{selectedAssistantModel}</option>
+                )}
                 {models.map((model) => (
                   <option key={model} value={model}>
                     {model}

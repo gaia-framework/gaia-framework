@@ -78,6 +78,9 @@ const PersonalizationSettings = () => {
       <Form.Group controlId="personalization-default-model" className="mb-3">
         <Form.Label>Default model</Form.Label>
         <Form.Select value={selectedModel} onChange={handleModelChange}>
+          {selectedModel && !uniqueModels.includes(selectedModel) && (
+            <option value={selectedModel} disabled>{selectedModel}</option>
+          )}
           {uniqueModels.map((model, index) => (
             <option key={`${model}-${index}`} value={model}>
               {model}

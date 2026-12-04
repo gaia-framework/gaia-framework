@@ -168,17 +168,21 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   const isWaitingForResponse = isConversationWaiting(activeConversationId);
   const activePendingRun = activeConversationId ? pendingRuns.get(activeConversationId) : undefined;
   const isActiveRunCancelling = activePendingRun?.statusDetail === 'cancelling';
-  const selectedInputModel = currentAssistant?.model ?? currentConversation?.model ?? selectedModel;
+  const inputConversation = currentConversation?.id === activeConversationId
+    ? currentConversation : conversations.find(convo => convo.id === activeConversationId);
+  // Leave an unhydrated existing chat on its server-side model. The global preference applies to new chats.
+  const selectedInputModel = currentAssistant?.model ?? inputConversation?.model ?? (activeConversationId ? undefined : selectedModel);
   const reasoning = useModelReasoningEffort(
     modelCatalog.find(model => model.id === selectedInputModel),
-    currentConversation?.model === selectedInputModel ? currentConversation.settings?.reasoningEffort : undefined,
+    inputConversation?.model === selectedInputModel ? inputConversation?.settings?.reasoningEffort : undefined,
   );
 
   const getChatResponse = async (input: string, convoId: string, accepted: () => void, images?: SendRunChatMessageOptions['images'], imageMediaIds?: string[]): Promise<void> => {
     logger.log(`ConvoId when sending message: ${convoId}`);
 
-    const modelForConvo = conversations.find(convo => convo.id === convoId)?.model;
-    const modelToUse = currentAssistant?.model ?? modelForConvo ?? selectedModel;
+    // An omitted settings object makes the server inherit the conversation's old reasoning effort.
+    const overrideReasoning = reasoning.allowed.length > 0
+      || (selectedInputModel?.startsWith('ollama-cloud/') && inputConversation?.settings?.reasoningEffort !== undefined);
 
     logger.log(`Active conversation id: ${activeConversationId}`);
 
@@ -214,11 +218,11 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
       input,
       conversationId,
       {
-        model: modelToUse,
+        ...(selectedInputModel && { model: selectedInputModel }),
         ...(computerId ? { computerId } : {}),
         ...(resume?.conversationId === conversationId && resume.computerId === computerId ? { workspaceId: resume.workspaceId } : {}),
-        ...(reasoning.allowed.length > 0 && modelToUse === selectedInputModel
-          ? { settings: { ...currentConversation?.settings, reasoningEffort: reasoning.effort } }
+        ...(overrideReasoning
+          ? { settings: { ...inputConversation?.settings, reasoningEffort: reasoning.effort } }
           : {}),
         images,
         imageMediaIds,
@@ -525,22 +529,13 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
     logger.log(`Updating model for conversation ${activeConversationId} to ${newModel}`);
 
-    const previousModel = currentConversation?.model ?? selectedModel;
-    const title = currentConversation?.title || '';
-    const conversationInstructions = currentConversation?.instructions;
-
     setIsUpdatingConversationModel(true);
-    updateConversation(activeConversationId, title, newModel, conversationInstructions);
-
     try {
-      await conversationService.updateConversation(
-        activeConversationId,
-        title,
-        conversationInstructions,
-        newModel
-      );
+      await conversationService.updateConversationModel(activeConversationId, newModel);
+      if (inputConversation) {
+        updateConversation(activeConversationId, inputConversation.title, newModel, inputConversation.instructions);
+      }
     } catch (error) {
-      updateConversation(activeConversationId, title, previousModel, conversationInstructions);
       logger.error(`Failed to update model for conversation ${activeConversationId}:`, error);
       toast.error('Failed to update the conversation model.');
     } finally {

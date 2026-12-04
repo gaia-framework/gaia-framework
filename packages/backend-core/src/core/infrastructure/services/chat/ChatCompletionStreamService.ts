@@ -388,6 +388,7 @@ export class ChatCompletionStreamService {
     baseMessageCount = 0,
     priorToolTurns: readonly ChatCompletionCanonicalToolTurn[] = [],
   ): Promise<ChatCompletionToolTurnResult<TProviderMessage>> {
+    const turnReasoning = codec.preserveToolCallReasoning ? state.currentReasoningBlock : undefined;
     this.completeReasoningBlock(state, allReasoningSummaries);
 
     for (const call of state.toolCalls) {
@@ -407,6 +408,7 @@ export class ChatCompletionStreamService {
             message: {
               role: "assistant",
               content: state.fullContent || null,
+              ...(turnReasoning ? { reasoning: turnReasoning } : {}),
               tool_calls: state.toolCalls.map(call => ({
                 id: call.id,
                 type: "function",

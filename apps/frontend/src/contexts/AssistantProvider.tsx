@@ -37,7 +37,7 @@ export const AssistantProvider: React.FC<ProviderProps> = ({ children }) => {
     }
 
     return (
-      currentConversation?.assistantId ??
+      (currentConversation?.id === activeConversationId ? currentConversation?.assistantId : undefined) ??
       conversations.find((conversation) => conversation.id === activeConversationId)?.assistantId ??
       null
     );

@@ -340,6 +340,9 @@ ai:
         apiKey: dev-only-nvidia-placeholder
       ollama:
         enabled: false
+      ollama-cloud:
+        enabled: ${OLLAMA_CLOUD_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${OLLAMA_API_KEY:-""}
       openrouter:
         enabled: false
         apiKey: dev-only-openrouter-placeholder

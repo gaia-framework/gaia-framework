@@ -77,6 +77,9 @@ export interface LLMProvider {
   /** Lists available models supported by the provider. */
   getModels(): Promise<Array<LLMInfo>>;
 
+  /** Loads execution limits and settings for a single catalog-confirmed model. */
+  getModelDetails?(model: string): Promise<Pick<LLMInfo, "maxContextLength" | "maxOutputTokens" | "defaultSettings" | "supportedReasoningEfforts">>;
+
   /** Validates whether the given model identifier is supported. */
   isValidModel(model: string): Promise<boolean>;
 

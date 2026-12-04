@@ -124,4 +124,18 @@ describe('GenerationSettingsMenu', () => {
     expect(onModelChange).not.toHaveBeenCalled();
     expect(onEffortChange).toHaveBeenCalledWith('high');
   });
+
+  it('distinguishes local and hosted copies of the same model tag', async () => {
+    const user = userEvent.setup();
+    const onModelChange = vi.fn();
+    const models = ['ollama/shared', 'ollama-cloud/shared'];
+    render(<GenerationSettingsMenu models={models} modelCatalog={[]} selectedModel={models[0]}
+      allowedEfforts={[]} modelSelectionDisabled={false} effortSelectionDisabled={false}
+      modelLocked={false} onModelChange={onModelChange} onEffortChange={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: /shared.*Ollama \(local\)/ }));
+    expect(screen.getByRole('group', { name: 'Ollama (local)' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Ollama Cloud' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: /ollama-cloud\/shared/ }));
+    expect(onModelChange).toHaveBeenCalledWith('ollama-cloud/shared');
+  });
 });

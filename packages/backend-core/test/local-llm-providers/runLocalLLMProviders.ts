@@ -5,7 +5,8 @@ import { OpenAIChatMessageMapper } from "../../src/core/infrastructure/mappers/c
 import { DefaultChatMessageTransformer } from "../../src/core/infrastructure/transformers/default/DefaultChatMessageTransformer.js";
 import { LocalLLMChatProviderService } from "../../src/core/infrastructure/ai/llm/providers/local/LocalLLMChatProviderService.js";
 import { OllamaService } from "../../src/core/infrastructure/ai/llm/providers/ollama/OllamaService.js";
-import { OllamaLLMProvider } from "../../src/core/infrastructure/ai/llm/providers/ollama/OllamaLLMProvider.js";
+import { OllamaLLMProvider, OllamaCloudLLMProvider } from "../../src/core/infrastructure/ai/llm/providers/ollama/OllamaLLMProvider.js";
+import { OllamaCloudService } from "../../src/core/infrastructure/ai/llm/providers/ollama/OllamaCloudService.js";
 import { LMStudioService } from "../../src/core/infrastructure/ai/llm/providers/lmstudio/LMStudioService.js";
 import { LMStudioLLMProvider } from "../../src/core/infrastructure/ai/llm/providers/lmstudio/LMStudioLLMProvider.js";
 import { ToolProcessor } from "../../src/core/infrastructure/ai/tools/processing/ToolProcessor.js";
@@ -22,6 +23,8 @@ const LMSTUDIO_MODEL = process.env.LMSTUDIO_LIVE_TEST_MODEL
   ?? "lmstudio/google/gemma-4-12b";
 const ONE_PIXEL_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const GREEN_SQUARE_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKElEQVR4nO3NQQkAAAgAsesfymym8CEM9l9NtwQCgUAgEAgEAsGXYAGaIPgf4XTO5QAAAABJRU5ErkJggg==";
 
 const logger = {
   info: (message: string) => console.log(`[local-llm] ${message}`),
@@ -39,6 +42,11 @@ const values: Record<string, unknown> = {
   "ai.llm.providers.ollama.defaultContextLength": 4096,
   "ai.llm.providers.ollama.requestTimeoutMs": 120_000,
   "ai.llm.providers.ollama.maximumRetries": 1,
+  "ai.llm.providers.ollama-cloud.enabled": process.argv.includes("--ollama-cloud"),
+  "ai.llm.providers.ollama-cloud.apiKey": process.env.OLLAMA_API_KEY,
+  "ai.llm.providers.ollama-cloud.requestTimeoutMs": 60_000,
+  "ai.llm.providers.ollama-cloud.maximumRetries": 0,
+  "ai.llm.providers.ollama-cloud.defaultContextLength": 32_768,
   "ai.llm.providers.lmstudio.enabled": true,
   "ai.llm.providers.lmstudio.baseUrl":
     process.env.LMSTUDIO_BASE_URL ?? "http://localhost:1234",
@@ -63,15 +71,17 @@ const schemas = [{
 }];
 const toolProcessor = new ToolProcessor({
   getAllSchemas: () => schemas,
-  getSchemasForFunctionNames: (names: string[]) => {
+  getSchemasForReferences: (names: string[]) => {
     const requested = new Set(names);
     return schemas.filter((schema) => requested.has(schema.name));
   },
 } as any);
+let factLookups = 0;
 const toolExecutor = {
   execute: async ({ toolName, context }: any) => {
     assert.equal(toolName, "get_test_fact");
     assert.equal(context.userId, "local-live-user");
+    factLookups++;
     return { fact: 42 };
   },
 };
@@ -114,6 +124,14 @@ async function main(): Promise<void> {
     new OpenAIChatMessageMapper(),
     config as any,
   );
+  if (process.argv.includes("--ollama-cloud")) {
+    assert(process.env.OLLAMA_API_KEY, "Set OLLAMA_API_KEY for the cloud acceptance check");
+    const service = new OllamaCloudService(logger, config as never, toolProcessor);
+    const provider = new OllamaCloudLLMProvider(service, providerService, config as never);
+    const model = process.env.OLLAMA_CLOUD_LIVE_TEST_MODEL ?? "ollama-cloud/deepseek-v4.1-flash";
+    await exerciseCloud(provider, model);
+    return;
+  }
   const ollamaService = new OllamaService(
     logger,
     config as any,
@@ -151,6 +169,36 @@ async function main(): Promise<void> {
 
   for (const entry of providers) {
     await exerciseProvider(entry.provider, entry.model);
+  }
+}
+
+async function exerciseCloud(provider: OllamaCloudLLMProvider, model: string): Promise<void> {
+  const catalog = await provider.getModels();
+  const selected = catalog.find(entry => entry.id === model);
+  assert(selected?.supportsTools, "Select a cloud model with tool support");
+  const prompt = "Call get_test_fact exactly once. Reply with the fact it returns.";
+  const options = baseOptions(model, userMessage(prompt), {
+    tools: [{ name: "get_test_fact" }],
+    settings: { maxTokens: 1024, temperature: 0 },
+    requireCompleteOutput: true,
+  });
+  const response = textContent(await provider.getResponse(options));
+  assert.match(response, /\b42\b/);
+  assert.equal(factLookups, 1, "The completed request must execute the tool once");
+  let streamed = "";
+  for await (const event of provider.getResponseStream(options)) {
+    if (event.type === "message.delta" && "delta" in event) streamed += event.delta;
+  }
+  assert.match(streamed, /\b42\b/);
+  assert.equal(factLookups, 2, "The streamed request must execute the tool once");
+  console.log(`[ollama-cloud] passed completed and streamed tool rounds for ${model}`);
+  if (selected.inputModalities?.includes("image")) {
+    const vision = await provider.getResponse(baseOptions(model, [{ role: "user", content: [
+      { type: "text", text: "Reply with the name of the color filling this image." },
+      { type: "image", url: `data:image/png;base64,${GREEN_SQUARE_PNG}` },
+    ] }], { settings: { maxTokens: 512 } }));
+    assert.match(textContent(vision), /\bgreen\b/i);
+    console.log(`[ollama-cloud] passed image input for ${model}`);
   }
 }
 

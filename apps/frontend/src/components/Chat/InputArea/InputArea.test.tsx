@@ -124,7 +124,7 @@ describe('InputArea', () => {
 
     useServicesMock.mockReturnValue({
       conversationService: {
-        updateConversation: vi.fn(),
+        updateConversationModel: vi.fn(),
       },
       runChatService: {
         sendMessageWithRunStream: vi.fn(),
@@ -492,6 +492,53 @@ describe('InputArea', () => {
   });
 
   it.each([
+    { currentId: 'conversation-1', expectedModel: 'ollama/shared' },
+    { currentId: 'previous-chat', expectedModel: undefined },
+  ])('sends an existing chat without substituting the cloud default when its sidebar entry is absent ($currentId)', async ({ currentId, expectedModel }) => {
+    const local = 'ollama/shared';
+    const cloud = 'ollama-cloud/shared';
+    useModelsMock.mockReturnValue({ selectedModel: cloud, models: [local, cloud], setSelectedModel: vi.fn() });
+    const context = useConversationMock();
+    useConversationMock.mockReturnValue({
+      ...context, conversations: [], currentConversation: { ...context.currentConversation, id: currentId, model: local },
+    });
+    const send = useServicesMock().runChatService.sendMessageWithRunStream;
+    send.mockResolvedValue({ text: 'ok', finalStatus: 'completed' });
+    render(<InputArea />);
+    const trigger = screen.getByRole('button', { name: expectedModel ? /shared.*Ollama \(local\)/ : /Generation settings: Saved conversation model/ });
+    fireEvent.click(trigger);
+    expect(screen.getByRole('option', { name: /ollama-cloud\/shared/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.change(screen.getByPlaceholderText('Type your message'), { target: { value: 'hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0][1]).toBe('conversation-1');
+    expect(send.mock.calls[0][2].model).toBe(expectedModel);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: /ollama-cloud\/shared/ }));
+    await waitFor(() => expect(useServicesMock().conversationService.updateConversationModel)
+      .toHaveBeenCalledWith('conversation-1', cloud));
+  });
+
+  it('uses the cloud model default when an inherited effort is absent from the catalog', async () => {
+    const model = 'ollama-cloud/shared';
+    useModelsMock.mockReturnValue({
+      selectedModel: model, models: [model], setSelectedModel: vi.fn(), modelCatalog: [{ id: model }],
+    });
+    const context = useConversationMock();
+    const conversation = { ...context.currentConversation, model, settings: { temperature: 0.2, reasoningEffort: 'max' } };
+    useConversationMock.mockReturnValue({ ...context, currentConversation: conversation, conversations: [conversation] });
+    const send = useServicesMock().runChatService.sendMessageWithRunStream;
+    send.mockResolvedValue({ text: 'ok', finalStatus: 'completed' });
+
+    render(<InputArea />);
+    fireEvent.change(screen.getByPlaceholderText('Type your message'), { target: { value: 'hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    expect(send.mock.calls[0][2].settings).toEqual({ temperature: 0.2, reasoningEffort: undefined });
+  });
+
+  it.each([
     {
       name: 'sends the selected assistant tools instead of Settings tools',
       enabledTools: { search_docs: false, open_url: true },
@@ -596,7 +643,7 @@ describe('InputArea', () => {
       markConversationActivity: vi.fn(),
     });
     useServicesMock.mockReturnValue({
-      conversationService: { updateConversation: updateConversationService },
+      conversationService: { updateConversationModel: updateConversationService },
       runChatService: {
         sendMessageWithRunStream: vi.fn(),
         cancelRun: vi.fn(),
@@ -636,7 +683,7 @@ describe('InputArea', () => {
       markConversationActivity: vi.fn(),
     });
     useServicesMock.mockReturnValue({
-      conversationService: { updateConversation: updateConversationService },
+      conversationService: { updateConversationModel: updateConversationService },
       runChatService: {
         sendMessageWithRunStream: vi.fn(),
         cancelRun: vi.fn(),
@@ -650,8 +697,6 @@ describe('InputArea', () => {
     await waitFor(() => {
       expect(updateConversationService).toHaveBeenCalledWith(
         'conversation-1',
-        'Existing conversation',
-        'Existing instructions',
         'openai/gpt-5.6-sol',
       );
     });

@@ -17,14 +17,18 @@ export class EmptyChatCompletionResponseError extends InvalidChatCompletionRespo
 
 export type ChatContentPartsDecoder = (parts: unknown[]) => string | null;
 
-export function validateChatCompletionResponse(value: unknown, decodeParts?: ChatContentPartsDecoder): ChatCompletion {
+export function validateChatCompletionResponse(
+  value: unknown,
+  decodeParts?: ChatContentPartsDecoder,
+  { preserveToolCallReasoning = false }: { preserveToolCallReasoning?: boolean } = {},
+): ChatCompletion {
   const record = requireRecord(value);
   const choicesValue = record.choices;
   if (!Array.isArray(choicesValue) || choicesValue.length === 0) {
     throw new InvalidChatCompletionResponseError();
   }
 
-  const choices = choicesValue.map(choice => validateChoice(choice, decodeParts));
+  const choices = choicesValue.map(choice => validateChoice(choice, decodeParts, preserveToolCallReasoning));
   return {
     ...(typeof record.id === "string" ? { id: record.id } : {}),
     choices,
@@ -37,7 +41,11 @@ export function validateChatCompletionResponse(value: unknown, decodeParts?: Cha
   };
 }
 
-function validateChoice(value: unknown, decodeParts?: ChatContentPartsDecoder): ChatCompletionChoice {
+function validateChoice(
+  value: unknown,
+  decodeParts: ChatContentPartsDecoder | undefined,
+  preserveReasoning: boolean,
+): ChatCompletionChoice {
   const record = requireRecord(value);
   if (!Number.isInteger(record.index) || !isFinishReason(record.finish_reason)) {
     throw new InvalidChatCompletionResponseError();
@@ -47,11 +55,16 @@ function validateChoice(value: unknown, decodeParts?: ChatContentPartsDecoder): 
     finish_reason: record.finish_reason,
     index: record.index as number,
     logprobs: record.logprobs ?? null,
-    message: validateMessage(record.message, record.finish_reason, decodeParts),
+    message: validateMessage(record.message, record.finish_reason, decodeParts, preserveReasoning),
   };
 }
 
-function validateMessage(value: unknown, finishReason: ChatCompletionChoice["finish_reason"], decodeParts?: ChatContentPartsDecoder): ChatCompletionAssistantMessage {
+function validateMessage(
+  value: unknown,
+  finishReason: ChatCompletionChoice["finish_reason"],
+  decodeParts: ChatContentPartsDecoder | undefined,
+  preserveReasoning: boolean,
+): ChatCompletionAssistantMessage {
   const record = requireRecord(value);
   const content = Array.isArray(record.content) && decodeParts ? decodeParts(record.content) : record.content;
   if (record.role !== "assistant") {
@@ -78,6 +91,7 @@ function validateMessage(value: unknown, finishReason: ChatCompletionChoice["fin
   return {
     role: "assistant",
     content: typeof content === "string" ? content : null,
+    ...(preserveReasoning && typeof record.reasoning === "string" ? { reasoning: record.reasoning } : {}),
     ...(toolCalls ? { tool_calls: toolCalls } : {}),
   };
 }

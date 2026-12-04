@@ -651,6 +651,12 @@ ai:
         defaultContextLength: ${OLLAMA_DEFAULT_CONTEXT_LENGTH:-4096}
         requestTimeoutMs: ${OLLAMA_REQUEST_TIMEOUT_MS:-120000}
         maximumRetries: ${OLLAMA_MAXIMUM_RETRIES:-1}
+      ollama-cloud:
+        enabled: ${OLLAMA_CLOUD_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${OLLAMA_API_KEY:-""}
+        defaultContextLength: ${OLLAMA_CLOUD_DEFAULT_CONTEXT_LENGTH:-32768}
+        requestTimeoutMs: ${OLLAMA_CLOUD_REQUEST_TIMEOUT_MS:-120000}
+        maximumRetries: ${OLLAMA_CLOUD_MAXIMUM_RETRIES:-1}
       openrouter:
         enabled: ${OPENROUTER_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${OPENROUTER_API_KEY:-""}

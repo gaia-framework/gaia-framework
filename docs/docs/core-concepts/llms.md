@@ -21,6 +21,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - Mistral
 - Nvidia
 - Ollama
+- [Ollama Cloud](#ollama-cloud)
 - OpenAI
 - OpenRouter
 - xAI
@@ -36,6 +37,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | Cerebras | `CEREBRAS_API_KEY` | Qwen 3.8 27B and GPT-OSS 120B |
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
 | NVIDIA | `NVIDIA_API_KEY` | Nemotron 3.5 Lightning, Bolt and Super VL |
+| Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` selects an available free model. `openrouter/nvidia/nemotron-3.5-lightning:free` selects Lightning explicitly. Free routes are subject to provider availability and rate limits. |
 | Foundry Local | `FOUNDRY_LOCAL_ENDPOINT` | Start the Foundry Local web service, set its base URL (for example, `http://127.0.0.1:5272`), and load a model. GAIA offers the loaded model using the ID returned by that runtime. |
 
@@ -654,6 +656,54 @@ guide](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses)
 and [Azure content streaming
 guide](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/content-streaming).
 
+## Ollama Cloud
+
+Ollama Cloud runs inference at `ollama.com`. A self-hosted GAIA backend can use
+it without a local Ollama installation. Create an [Ollama API key](https://ollama.com/settings/keys)
+and set these variables in the backend environment (`apps/backend/.env` for the
+Framework checkout):
+
+```dotenv
+OLLAMA_CLOUD_LLM_PROVIDER_ENABLED=true
+OLLAMA_API_KEY=your-ollama-api-key
+```
+
+Restart the backend, open the model picker in a chat, choose **Ollama Cloud**,
+and select a model. GAIA fetches chat-capable entries from `/api/tags`.
+For API clients, use the qualified ID from the GAIA catalog, for example
+`ollama-cloud/deepseek-v4.1-flash`. GAIA sends the upstream model name to
+`https://ollama.com/v1/chat/completions` using the OpenAI SDK. The key stays
+on the backend. The organization or account that owns it pays for usage
+according to its Ollama plan.
+
+To offer local models alongside hosted ones, enable [local Ollama](#ollama)
+separately. The `ollama/` and `ollama-cloud/` prefixes select different
+backends even when both offer the same model tag. Select a hosted model only
+for conversations you want to send to Ollama Cloud. For inference entirely
+on your machine, choose an installed model on your local server. Ollama's own
+`:cloud` aliases can forward requests from that server to the cloud.
+
+GAIA reads detailed metadata for the selected hosted model from `/api/show`.
+When the catalog has no context length yet, GAIA uses
+`OLLAMA_CLOUD_DEFAULT_CONTEXT_LENGTH` (32,768 tokens by default).
+Tool calling, image inputs and thinking depend on the selected model. For a
+vision model, upload JPEG, PNG or WebP images. GAIA sends their bytes as
+base64 data URLs. Convert AVIF to a supported format before uploading it.
+Use a provider with structured-output support for features that require a JSON
+response format. [Ollama Cloud model names](https://docs.ollama.com/cloud/models)
+· [OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility)
+· [Structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+
+To verify tool calling against your account, run the following from the repo
+root. It uses the backend environment file and makes live requests, exercising
+both a completed and a streamed tool round. If the model supports vision, it
+also identifies the color of a small test image. Set `OLLAMA_CLOUD_LIVE_TEST_MODEL`
+to test a different tool-capable, fully qualified model ID.
+
+```sh
+yarn workspace @gaia-framework/backend-core test:local-llm-providers --ollama-cloud
+```
+
 ## Local Models
 
 GAIA uses the protocol that best preserves each local server's agent semantics:
@@ -705,6 +755,13 @@ For a running model, the catalog reports its allocated context from `/api/ps`.
 For an unloaded model, GAIA uses the lower of the model's theoretical maximum
 and `OLLAMA_DEFAULT_CONTEXT_LENGTH`. This avoids advertising context that the
 current local allocation cannot actually serve.
+
+If GAIA reports that the prompt exceeds the context window on a new chat,
+check the model's allocated `CONTEXT` with `ollama ps`. GAIA budgets space
+for instructions, tools, and the reply before sending the prompt. Increase
+the context in Ollama's settings or set `OLLAMA_CONTEXT_LENGTH` on the Ollama
+server, then set `OLLAMA_DEFAULT_CONTEXT_LENGTH` on the GAIA backend to match.
+Choose a window that the model and host memory can support. [Ollama context length](https://docs.ollama.com/context-length)
 
 GAIA rejects image or tool requests before inference when the selected Ollama
 model does not advertise the corresponding capability.
