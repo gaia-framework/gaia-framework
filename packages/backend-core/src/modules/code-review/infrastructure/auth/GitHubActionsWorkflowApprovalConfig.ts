@@ -58,8 +58,8 @@ function parseConfiguredWorkflow(value: unknown, index: number): ApprovedGitHubA
     throw new Error(`Code review approved workflow ${index + 1} must be an object`);
   }
   const workflow = value as ConfiguredWorkflow;
-  if (typeof workflow.ref !== "string" || typeof workflow.sha !== "string") {
-    throw new Error(`Code review approved workflow ${index + 1} requires string ref and sha properties`);
+  if (typeof workflow.ref !== "string" || (workflow.sha !== undefined && typeof workflow.sha !== "string")) {
+    throw new Error(`Code review approved workflow ${index + 1} requires a string ref and an optional string sha`);
   }
   return parseOptionalWorkflow(workflow.ref, workflow.sha, `approved workflow ${index + 1}`);
 }
@@ -70,12 +70,13 @@ function parseOptionalWorkflow(
   label: string,
 ): ApprovedGitHubActionsWorkflow | undefined {
   const ref = typeof rawRef === "string" ? rawRef.trim() : "";
-  const sha = typeof rawSha === "string" ? rawSha.trim().toLowerCase() : "";
-  if (!ref && !sha) return undefined;
-  if (!ref || !sha) throw new Error(`Code review ${label} requires both ref and sha`);
+  const explicitSha = typeof rawSha === "string" ? rawSha.trim().toLowerCase() : "";
+  if (!ref && !explicitSha) return undefined;
+  if (!ref) throw new Error(`Code review ${label} requires a ref when sha is set`);
   const match = WORKFLOW_REF_PATTERN.exec(ref);
   if (!match) throw new Error(`Code review ${label} ref must pin a reusable workflow to a 40-character SHA`);
-  if (match[1].toLowerCase() !== sha) {
+  const sha = match[1].toLowerCase();
+  if (explicitSha && explicitSha !== sha) {
     throw new Error(`Code review ${label} ref and sha must pin the same commit`);
   }
   return Object.freeze({ ref: normalizeApprovedGitHubActionsWorkflowRef(ref), sha });

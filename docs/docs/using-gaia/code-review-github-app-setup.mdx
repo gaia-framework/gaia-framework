@@ -60,7 +60,9 @@ Docker and Kubernetes should mount a read-only secret and use privateKeyPath.
 
 ## OIDC pin
 
-Call every reusable workflow by a full 40-character commit SHA and configure exact accepted pairs:
+Choose a [GAIA Code Review Action release](https://github.com/gaia-framework/gaia-code-review-action/releases). Copy its `CODE_REVIEW_APPROVED_WORKFLOW_REF=...` line to your backend environment and download the matching `gaia-code-review.yml` from the release assets. GAIA takes the expected commit from the full ref and matches both the workflow path and commit against GitHub's signed identity token.
+
+If you configure the backend through YAML, use the same full ref under `approvedWorkflows`. For example, the published v0.1.0 workflow uses this pin:
 
 ~~~yaml
 codeReview:
@@ -68,16 +70,11 @@ codeReview:
     audience: gaia-code-review
     approvedWorkflows:
       - ref: gaia-framework/gaia-code-review-action/.github/workflows/review.yml@0b13ae6de6974e4d7a301c3ce2902f39feb3d718
-        sha: 0b13ae6de6974e4d7a301c3ce2902f39feb3d718
 ~~~
 
-Each ref must end in the same SHA carried by its pair. Branches, tags, pair mixing, and wildcards are rejected. The legacy singular ref/SHA keys remain accepted for one-workflow deployments.
+Each ref must end in a full 40-character commit SHA. To approve another distribution, add its own full ref to the list or use `CODE_REVIEW_ADDITIONAL_APPROVED_WORKFLOW_REF` in the stock configuration. An existing explicit `sha` must still match its ref. On older backend versions, keep `CODE_REVIEW_APPROVED_WORKFLOW_SHA` set to the commit after `@` until you have upgraded the backend.
 
-The [downloadable caller](/examples/gaia-code-review.yml) uses the organization workflow pinned above. If you update the pin or use your own distribution, copy the caller's complete `uses` value into `ref` and the commit after `@` into `sha`. GitHub treats each repository as a separate workflow identity even when the source is identical.
-
-While the action repository is private, the calling repository needs access through the organization's Actions sharing settings. Public repositories can use this caller once the action repository is public. Your GitHub App credentials and model credentials stay on your GAIA backend.
-
-The reusable workflow pins a separate immutable action commit. The action is authored in TypeScript but ships a committed Rollup-generated `dist/index.js` artifact for the Node 24 runner. When releasing action changes, publish the implementation/bundle commit first, then publish the reusable-workflow commit that pins it, and finally rotate this OIDC allowlist to the reusable-workflow commit.
+Repositories using the same released workflow can share a backend pin. The reusable workflow runs the bundled action at its own commit. Your GitHub App credentials and model credentials stay on your backend.
 
 Subscribe the dedicated App webhook to **Check run**. Installation and installation-repository lifecycle events arrive automatically. Completed GAIA Checks publish a `gaia_rereview` requested action; GitHub also emits `rerequested` for its standard Check rerun control. Both events use the same signed, idempotent application path. The event authenticates the persisted source Check, after which GAIA independently loads the current pull-request revision. Verify the public webhook URL reaches the healthy backend before relying on these controls; `workflow_dispatch` remains the fallback during webhook outages.
 
@@ -98,8 +95,8 @@ Installation records belong to the App profile and provider installation, not a 
 
 GAIA ships the caller as an optional download. A fresh clone or fork runs no reviewer. To review your own repository, enable `codeReview.enabled` on your backend, configure the dedicated App and OIDC pin above, and save the repository binding with your chosen model. Keep the provider credentials on that backend. Its operator pays for model usage. See [worker operations](./code-review-operations).
 
-1. [Download the caller workflow](/examples/gaia-code-review.yml) or copy `docs/static/examples/gaia-code-review.yml` from the framework checkout. Save it as `.github/workflows/gaia-code-review.yml` in the repository you want reviewed. The caller must have [access to the pinned reusable workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#access-to-reusable-workflows) and its bundled action. GitHub can reject an inaccessible private workflow even when its job would be skipped.
-2. Commit the caller to your repository’s default branch. Its `branches` filter selects which PR target branches to review. For manual dispatch, the caller must also be present on the ref you select. Enable Actions for the repository and enable the workflow if it was previously disabled.
+1. Save the release's caller file as `.github/workflows/gaia-code-review.yml` in each repository you want reviewed. For the original v0.1.0 release, use the [v0.1.0 caller from these docs](/examples/gaia-code-review.yml). Its `uses:` value matches the example pin above. The caller must have [access to the pinned reusable workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#access-to-reusable-workflows) and its bundled action.
+2. Commit the caller to your repository’s default branch. The release caller covers all PR target branches by default. The example v0.1.0 caller in these docs filters to `develop` and `main`. Adjust `branches` if you use different targets. For manual dispatch, the caller must also be present on the ref you select. Enable Actions for the repository and enable the workflow if it was previously disabled.
 3. In **Settings → Secrets and variables → Actions → Variables**, set these repository variables. Set the enable flag last.
 
 | Repository variable | Example value | Purpose |
@@ -122,3 +119,12 @@ gh workflow run gaia-code-review.yml --repo OWNER/REPOSITORY --ref develop -f pu
 ~~~
 
 Replace the repository, branch and PR number with your own values. Verify both the dispatch response and a completed **GAIA Code Review** Check with a published grouped review on the current PR head, then exercise **Re-review** separately. Follow [Validate dispatch and completed review](./code-review-operations#validate-dispatch-and-completed-review) for the acceptance steps.
+
+## Upgrade the workflow
+
+Publishing a new action release leaves existing callers on their pinned version. When you choose to upgrade:
+
+1. Copy the new release's ref to your backend configuration. If you still set an explicit SHA, update it to match the new ref in the same change, or remove it after upgrading to a backend that supports ref-only pins.
+2. Restart or redeploy the backend and update the `uses:` line in each participating repo to the value in the new release's caller. Preserve any custom triggers.
+
+Coordinate the change across instances and repositories. GAIA accepts one commit per workflow path at a time and rejects dispatches with a different pin. Ordinary PRs and pushes require no configuration change.

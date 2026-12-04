@@ -1729,7 +1729,7 @@ const CodeReviewSchema = z.object({
     approvedWorkflowSha: z.string().optional(),
     approvedWorkflows: z.array(z.object({
       ref: z.string(),
-      sha: z.string(),
+      sha: z.string().optional(),
     }).strict()).max(20).optional(),
     clockToleranceSeconds: zNum.pipe(z.number().int().nonnegative().max(300)).default(30),
   }).passthrough().prefault({}),

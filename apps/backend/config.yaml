@@ -655,8 +655,8 @@ codeReview:
     # GitHub Actions OIDC issuer and audience expected by the trigger endpoint.
     issuer: ${CODE_REVIEW_OIDC_ISSUER:-https://token.actions.githubusercontent.com}
     audience: ${CODE_REVIEW_OIDC_AUDIENCE:-gaia-code-review}
-    # Every pair must pin one reviewed reusable workflow to the same immutable commit SHA.
-    # The two environment-backed slots cover the canonical organization workflow and a private mirror.
+    # Pin each reusable workflow as owner/repo/.github/workflows/file.yml@<40-character commit SHA>.
+    # The second slot is optional. An explicit SHA from an existing deployment must match its ref.
     approvedWorkflows:
       - ref: ${CODE_REVIEW_APPROVED_WORKFLOW_REF:-""}
         sha: ${CODE_REVIEW_APPROVED_WORKFLOW_SHA:-""}

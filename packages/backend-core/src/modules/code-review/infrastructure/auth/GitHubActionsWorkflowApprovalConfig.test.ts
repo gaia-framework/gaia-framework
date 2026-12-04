@@ -1,9 +1,31 @@
 import { expect } from "chai";
 import sinon from "sinon";
 import { ConfigService } from "@gaia-framework/config";
+import { createConfigService } from "../../../../config/config.js";
 import { resolveApprovedGitHubActionsWorkflows } from "./GitHubActionsWorkflowApprovalConfig.js";
 
 describe("GitHubActionsWorkflowApprovalConfig", () => {
+  it("derives each SHA from its pinned ref for both optional environment slots and legacy settings", () => {
+    const sha = "a".repeat(40);
+    const mirrorSha = "b".repeat(40);
+    const legacySha = "c".repeat(40);
+    const ref = `gaia-framework/action/.github/workflows/review.yml@${sha}`;
+    const mirrorRef = `mirror/action/.github/workflows/review.yml@${mirrorSha}`;
+    const legacyRef = `legacy/action/.github/workflows/review.yml@${legacySha}`;
+    const config = createConfigService({
+      codeReview: { oidc: {
+        approvedWorkflows: [{ ref }, { ref: mirrorRef, sha: "" }],
+        approvedWorkflowRef: legacyRef,
+      } },
+    });
+
+    expect(resolveApprovedGitHubActionsWorkflows(config)).to.deep.equal([
+      { ref, sha },
+      { ref: mirrorRef, sha: mirrorSha },
+      { ref: legacyRef, sha: legacySha },
+    ]);
+  });
+
   it("combines configured workflows with the legacy pair and ignores empty environment slots", () => {
     const config = sinon.createStubInstance(ConfigService);
     const firstSha = "a".repeat(40);
@@ -23,6 +45,8 @@ describe("GitHubActionsWorkflowApprovalConfig", () => {
   });
 
   it("rejects partial, mutable, mismatched, and conflicting workflow entries", () => {
+    expectConfigurationError([{ ref: "owner/action/.github/workflows/review.yml@v1" }]);
+    expectConfigurationError([{ ref: "owner/action/.github/workflows/review.yml@abcdef0" }]);
     expectConfigurationError([{ ref: "owner/action/.github/workflows/review.yml@main", sha: "a".repeat(40) }]);
     expectConfigurationError([{ ref: "", sha: "a".repeat(40) }]);
     expectConfigurationError([{
