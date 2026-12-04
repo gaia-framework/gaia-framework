@@ -88,6 +88,12 @@ Set `tools.capabilities.support.enabled` to `true` in your app’s configuration
 
 Have a tool that would be useful across GAIA installations? You can [propose it as a built-in tool](CONTRIBUTING.md#before-you-start) for `@gaia-framework/backend-core` so other operators can enable it.
 
+## Connect a computer with a Local Agent
+
+A Local Agent lets GAIA dispatch actions to a Windows, macOS or Linux computer you connect. For example, ask GAIA to list the files in a project folder on your laptop. The agent runs the action on that computer within its configured permissions and returns the result to chat.
+
+Follow the [Local Agent setup](docs/docs/using-gaia/local-agent.mdx#starting-the-agent) to enable the backend tool and start the agent with the GAIA CLI. Open **Connected Devices** in the web app to see the computer. For a headless Linux host, Raspberry Pi or Arduino, choose the runtime that matches the job. [Kali Linux setup](docs/docs/using-gaia/linux-agent.mdx#kali-linux-setup) · [Choose a device runtime](docs/docs/using-gaia/device-runtimes.mdx#choose-a-runtime)
+
 ## Build and operate an application
 
 | Task | Where to start |
