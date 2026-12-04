@@ -305,8 +305,8 @@ describe("OpenCode inference", () => {
       const events: string[] = [];
       const stream = async () => {
         for await (const event of provider.getResponseStream(request)) {
-          events.push(event.type);
-          if (event.type === "message.delta" && "delta" in event) deltas.push(event.delta);
+          if (event.type) events.push(event.type);
+          if (event.type === "message.delta" && "delta" in event && typeof event.delta === "string") deltas.push(event.delta);
         }
       };
       if (accepted) {
@@ -314,7 +314,8 @@ describe("OpenCode inference", () => {
         assert("content" in response && response.content.some(item => item.type === "text" && item.text === object));
         await stream();
         assert.deepEqual(deltas, [object]);
-        assert(events.includes("message.completed") && events.indexOf("message.reasoning_text.delta") < events.indexOf("message.delta"));
+        assert(events.includes("message.completed") && events.includes("message.reasoning_text.delta"));
+        assert(events.indexOf("message.reasoning_text.delta") < events.indexOf("message.delta"));
       } else {
         await assert.rejects(provider.getResponse(request), LLMResponseIncompleteError);
         await assert.rejects(stream(), LLMResponseIncompleteError);
@@ -325,6 +326,30 @@ describe("OpenCode inference", () => {
     assert.equal(fetch.callCount, 16);
     assert.equal(onModelUsage.callCount, 6);
     assert.equal(execute.callCount, 0);
+  });
+
+  it("preserves tool preambles, interleaved calls and their results before a prompted JSON answer", async () => {
+    const { provider, catalog, execute } = fixture();
+    catalog.getModelInfo.withArgs(model.id).resolves({ ...model, inference: { ...model.inference, structuredOutput: false } });
+    const fetch = sinon.stub(globalThis, "fetch").callsFake(async (_url, init) => {
+      const messages = JSON.parse(String(init?.body)).messages;
+      const assistant = messages.find((item: { role: string }) => item.role === "assistant");
+      if (!assistant) return sse(
+        choice({ content: "Checking both.", reasoning_content: "Need two results.", tool_calls: [{ ...toolCall, index: 1, id: "b" }] }, null, true),
+        choice({ tool_calls: [{ ...toolCall, index: 0, id: "a" }] }, "tool_calls", true),
+      );
+      assert.equal(assistant.content, "Checking both.");
+      assert.equal(assistant.reasoning_content, "Need two results.");
+      assert.deepEqual(assistant.tool_calls.map((call: { id: string }) => call.id).sort(), ["a", "b"]);
+      assert.deepEqual(messages.filter((item: { role: string }) => item.role === "tool")
+        .map((item: { tool_call_id: string }) => item.tool_call_id).sort(), ["a", "b"]);
+      return sse(choice({ content: "```json\n{}\n```" }, "stop", true));
+    });
+    const events = await collect(provider.getResponseStream({ ...options, outputFormat: "json_object" }));
+    assert.deepEqual(events.flatMap(event => event.type === "message.delta" && "delta" in event ? [event.delta] : []), ["Checking both.", "{}"]);
+    assert(events.some(event => event.type === "message.completed"));
+    assert.equal(fetch.callCount, 2);
+    assert.equal(execute.callCount, 2);
   });
 
   it("applies the advertised token field, image formats and structured output contract", async () => {
@@ -463,9 +488,12 @@ describe("OpenCode inference", () => {
     });
     for (const cancel of [true, false]) {
       const controller = new AbortController();
-      const stream = await service.stream([], model, { ...options, abortSignal: controller.signal });
+      const streamedModel = cancel ? { ...model, inference: { ...model.inference, structuredOutput: false } } : model;
+      const stream = await service.stream([], streamedModel, { ...options, outputFormat: "json_object", abortSignal: controller.signal });
       const iterator = stream[Symbol.asyncIterator]();
-      assert.equal((await iterator.next()).done, false);
+      const first = await iterator.next();
+      assert.equal(first.done, false);
+      if (cancel) assert.equal(first.value?.choices[0].delta.content, undefined);
       const next = iterator.next();
       if (cancel) controller.abort();
       await assert.rejects(next, { code: cancel ? "operation_cancelled" : "provider_timeout" });
