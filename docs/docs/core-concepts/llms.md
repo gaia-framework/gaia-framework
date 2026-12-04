@@ -23,6 +23,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - Ollama
 - [Ollama Cloud](#ollama-cloud)
 - OpenAI
+- [OpenCode](#opencode)
 - OpenRouter
 - xAI
 
@@ -38,6 +39,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
 | NVIDIA | `NVIDIA_API_KEY` | Nemotron 3.5 Lightning, Bolt and Super VL |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
+| OpenCode | `OPENCODE_API_KEY` | Paid chat models available to the key's OpenCode Console workspace |
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` selects an available free model. `openrouter/nvidia/nemotron-3.5-lightning:free` selects Lightning explicitly. Free routes are subject to provider availability and rate limits. |
 | Foundry Local | `FOUNDRY_LOCAL_ENDPOINT` | Start the Foundry Local web service, set its base URL (for example, `http://127.0.0.1:5272`), and load a model. GAIA offers the loaded model using the ID returned by that runtime. |
 
@@ -46,6 +48,29 @@ For a local model with verified calculator approvals, select Qwen 2.5 14B Instru
 Test both decisions on the model and runtime you plan to deploy. Qwen 2.5 0.5B and Phi-4 Mini generated text in the same environment, but neither reliably completed both tool decisions.
 
 Lambda announced the wind-down of its hosted inference API, and the shared endpoint GAIA used no longer resolves. GAIA no longer registers its Lambda Labs adapter. Older configuration files with a Lambda Labs entry still load. Before upgrading, resolve any pending approvals on models being removed while their upstream routes are still available. If a chat, Assistant or backend default references a retired route, select an available model explicitly. [Lambda inference](https://lambda.com/inference)
+
+## OpenCode
+
+To use OpenCode as a model gateway, create a personal or service-account API key in the workspace that will pay for requests. A restricted key needs **Models › Request** to list and call the workspace’s models. Set the following variables on the GAIA backend (in `apps/backend/.env` for the stock app), then restart it. [OpenCode API key permissions](https://opencode.ai/docs/console/api/#permissions)
+
+```dotenv
+OPENCODE_LLM_PROVIDER_ENABLED=true
+OPENCODE_API_KEY=your-workspace-api-key
+```
+
+In a chat, open the model picker, select **OpenCode**, and choose a model. For example, `opencode/deepseek/deepseek-v4.1-flash` sends the upstream ID `deepseek-v4.1-flash` to OpenCode. GAIA keeps the entire upstream route after the vendor prefix, even when the route itself contains a vendor name. Use the exact ID from `GET /api/v1/models?type=llm` when configuring an assistant or calling the GAIA API.
+
+GAIA lists paid text-chat models from the workspace's authenticated OpenCode Models catalog. OpenCode reserves its free chat tier for its own client. Go subscriptions and custom provider connections have separate endpoints. GAIA sends requests through the OpenAI Chat Completions endpoint. OpenCode translates them for text models whose native API is Anthropic Messages, Gemini, or OpenAI Responses. [Model catalog](https://opencode.ai/docs/console/api/models/) · [Model endpoints and translation](https://opencode.ai/docs/console/models/#endpoints) · [Inference and billing](https://opencode.ai/docs/console/api/inference/)
+
+Tool calls, reasoning settings, and image input depend on the selected model. GAIA can request a strict JSON schema when the model advertises structured output. For a task that only needs a JSON object, such as citation review, GAIA can also ask the model for JSON in the prompt and validate the returned object before using it.
+
+GAIA uses the smaller of the catalog's context and input limits when both are present, then reserves space for output. The default output allowance is the smallest of 4,096 tokens, the model's output limit, and one quarter of that window.
+
+To test tool calling with your own key, run the following from the repository root. It makes billed requests, tests both buffered and streamed tool calls, and sends a small PNG when the selected model supports vision. Set `OPENCODE_LIVE_TEST_MODEL` to use a different tool-capable OpenCode route.
+
+```sh
+yarn workspace @gaia-framework/backend-core test:local-llm-providers --opencode
+```
 
 ## Tool calling on Cohere and Cloudflare
 

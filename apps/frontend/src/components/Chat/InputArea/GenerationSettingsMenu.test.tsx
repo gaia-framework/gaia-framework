@@ -125,6 +125,19 @@ describe('GenerationSettingsMenu', () => {
     expect(onEffortChange).toHaveBeenCalledWith('high');
   });
 
+  it('keeps the OpenCode route when selecting a hosted model with the same name as a direct model', async () => {
+    const user = userEvent.setup();
+    const onModelChange = vi.fn();
+    const models = ['deepseek/deepseek-v4.1-flash', 'opencode/deepseek/deepseek-v4.1-flash'];
+    render(<GenerationSettingsMenu models={models} modelCatalog={[]} selectedModel={models[1]}
+      allowedEfforts={[]} modelSelectionDisabled={false} effortSelectionDisabled={false}
+      modelLocked={false} onModelChange={onModelChange} onEffortChange={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: /deepseek-v4.1-flash.*OpenCode/ }));
+    expect(screen.getByRole('group', { name: 'OpenCode' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: /opencode\/deepseek\/deepseek-v4\.1-flash/ }));
+    expect(onModelChange).toHaveBeenCalledWith(models[1]);
+  });
+
   it('distinguishes local and hosted copies of the same model tag', async () => {
     const user = userEvent.setup();
     const onModelChange = vi.fn();

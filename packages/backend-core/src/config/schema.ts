@@ -1976,6 +1976,14 @@ const LlmProvidersSchema = z.object({
     path: ["apiKey"],
     message: "An API key is required when Ollama Cloud is enabled",
   }).optional(),
+  opencode: Enabled.extend({
+    apiKey: z.string().trim().default(""),
+    requestTimeoutMs: LocalProviderRequestTimeout.default(120_000),
+    maximumRetries: LocalProviderRetries.default(1),
+  }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"],
+    message: "An API key is required when OpenCode is enabled",
+  }).optional(),
   openrouter: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   xai: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
 }).passthrough();

@@ -383,7 +383,7 @@ A child approval belongs to the actual child `runId`, `conversationId` and `appr
 
 The built-in adapters declaring tool-capable coordination include OpenAI, Azure,
 Anthropic, Google, Groq, Meta, DeepSeek, Cerebras, Foundry Local,
-Mistral, NVIDIA, OpenRouter, xAI, Ollama, Ollama Cloud and LM Studio. The selected
+Mistral, NVIDIA, OpenCode, OpenRouter, xAI, Ollama, Ollama Cloud and LM Studio. The selected
 model and transport still determine tool/content support; Groq's legacy LLaVA path
 does not support coordination. DeepSeek now forwards function schemas through the
 shared checkpointed chat path. Cohere Command models and the tool-enabled Cloudflare routes also use the shared tool-call path. Cloudflare routes marked text-only can run assignments with an empty tool selection.

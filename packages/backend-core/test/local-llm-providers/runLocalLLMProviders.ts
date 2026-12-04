@@ -7,6 +7,9 @@ import { LocalLLMChatProviderService } from "../../src/core/infrastructure/ai/ll
 import { OllamaService } from "../../src/core/infrastructure/ai/llm/providers/ollama/OllamaService.js";
 import { OllamaLLMProvider, OllamaCloudLLMProvider } from "../../src/core/infrastructure/ai/llm/providers/ollama/OllamaLLMProvider.js";
 import { OllamaCloudService } from "../../src/core/infrastructure/ai/llm/providers/ollama/OllamaCloudService.js";
+import { OpenCodeCatalog } from "../../src/core/infrastructure/ai/llm/providers/opencode/OpenCodeCatalog.js";
+import { OpenCodeLLMProvider } from "../../src/core/infrastructure/ai/llm/providers/opencode/OpenCodeLLMProvider.js";
+import { OpenCodeService } from "../../src/core/infrastructure/ai/llm/providers/opencode/OpenCodeService.js";
 import { LMStudioService } from "../../src/core/infrastructure/ai/llm/providers/lmstudio/LMStudioService.js";
 import { LMStudioLLMProvider } from "../../src/core/infrastructure/ai/llm/providers/lmstudio/LMStudioLLMProvider.js";
 import { ToolProcessor } from "../../src/core/infrastructure/ai/tools/processing/ToolProcessor.js";
@@ -35,6 +38,10 @@ const logger = {
 
 const values: Record<string, unknown> = {
   "ai.llm.options.maxToolCallIterations": 5,
+  "ai.llm.providers.opencode.enabled": process.argv.includes("--opencode"),
+  "ai.llm.providers.opencode.apiKey": process.env.OPENCODE_API_KEY,
+  "ai.llm.providers.opencode.requestTimeoutMs": 60_000,
+  "ai.llm.providers.opencode.maximumRetries": 0,
   "ai.llm.providers.ollama.enabled": true,
   "ai.llm.providers.ollama.baseUrl":
     process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
@@ -56,6 +63,7 @@ const values: Record<string, unknown> = {
   "ai.llm.providers.lmstudio.maximumRetries": 1,
 };
 const config = {
+  getOptionalBoolean: (key: string) => typeof values[key] === "boolean" ? values[key] : undefined,
   getBoolean: (key: string) => Boolean(values[key]),
   getString: (key: string) => String(values[key]),
   getOptionalString: (key: string) => {
@@ -124,6 +132,15 @@ async function main(): Promise<void> {
     new OpenAIChatMessageMapper(),
     config as any,
   );
+  if (process.argv.includes("--opencode")) {
+    assert(process.env.OPENCODE_API_KEY, "Set OPENCODE_API_KEY for the OpenCode acceptance check");
+    const catalog = new OpenCodeCatalog(config as never);
+    const service = new OpenCodeService(config as never, catalog, toolProcessor);
+    const provider = new OpenCodeLLMProvider(catalog, service, providerService);
+    const model = process.env.OPENCODE_LIVE_TEST_MODEL ?? "opencode/deepseek/deepseek-v4.1-flash";
+    await exerciseCloud(provider, model);
+    return;
+  }
   if (process.argv.includes("--ollama-cloud")) {
     assert(process.env.OLLAMA_API_KEY, "Set OLLAMA_API_KEY for the cloud acceptance check");
     const service = new OllamaCloudService(logger, config as never, toolProcessor);
@@ -172,14 +189,15 @@ async function main(): Promise<void> {
   }
 }
 
-async function exerciseCloud(provider: OllamaCloudLLMProvider, model: string): Promise<void> {
+async function exerciseCloud(provider: LLMProvider, model: string): Promise<void> {
+  assert(provider.getResponseStream, `${provider.id} must support streaming for the cloud-provider acceptance suite`);
   const catalog = await provider.getModels();
   const selected = catalog.find(entry => entry.id === model);
   assert(selected?.supportsTools, "Select a cloud model with tool support");
   const prompt = "Call get_test_fact exactly once. Reply with the fact it returns.";
   const options = baseOptions(model, userMessage(prompt), {
     tools: [{ name: "get_test_fact" }],
-    settings: { maxTokens: 1024, temperature: 0 },
+    settings: { maxTokens: 1024 },
     requireCompleteOutput: true,
   });
   const response = textContent(await provider.getResponse(options));
@@ -191,14 +209,14 @@ async function exerciseCloud(provider: OllamaCloudLLMProvider, model: string): P
   }
   assert.match(streamed, /\b42\b/);
   assert.equal(factLookups, 2, "The streamed request must execute the tool once");
-  console.log(`[ollama-cloud] passed completed and streamed tool rounds for ${model}`);
+  console.log(`[${provider.id}] passed completed and streamed tool rounds for ${model}`);
   if (selected.inputModalities?.includes("image")) {
     const vision = await provider.getResponse(baseOptions(model, [{ role: "user", content: [
       { type: "text", text: "Reply with the name of the color filling this image." },
       { type: "image", url: `data:image/png;base64,${GREEN_SQUARE_PNG}` },
     ] }], { settings: { maxTokens: 512 } }));
     assert.match(textContent(vision), /\bgreen\b/i);
-    console.log(`[ollama-cloud] passed image input for ${model}`);
+    console.log(`[${provider.id}] passed image input for ${model}`);
   }
 }
 

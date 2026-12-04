@@ -46,9 +46,10 @@ const fallbackModelName = (model: string): string => (
   model.split('/').filter(Boolean).at(-1) ?? model
 );
 
-const ollamaProviderLabel = (model: string): string | undefined => {
+const routeLabel = (model: string): string | undefined => {
   if (model.startsWith('ollama/')) return 'Ollama (local)';
   if (model.startsWith('ollama-cloud/')) return 'Ollama Cloud';
+  if (model.startsWith('opencode/')) return 'OpenCode';
   return undefined;
 };
 
@@ -97,7 +98,7 @@ const GenerationSettingsMenu = ({
     const metadata = catalogById.get(id);
     return {
       id,
-      provider: ollamaProviderLabel(id) ?? (metadata?.provider || fallbackProviderName(id)),
+      provider: routeLabel(id) ?? (metadata?.provider || fallbackProviderName(id)),
       displayName: metadata?.displayName || metadata?.providerModel || fallbackModelName(id),
       detail: id,
     };
@@ -106,8 +107,8 @@ const GenerationSettingsMenu = ({
   const selectedModelName = selectedMetadata?.displayName
     || selectedMetadata?.providerModel
     || (selectedModel ? fallbackModelName(selectedModel) : 'Saved conversation model');
-  const selectedOllamaProvider = selectedModel && ollamaProviderLabel(selectedModel);
-  const selectedModelLabel = selectedOllamaProvider ? `${selectedModelName} · ${selectedOllamaProvider}` : selectedModelName;
+  const selectedProvider = selectedModel && routeLabel(selectedModel);
+  const selectedModelLabel = selectedProvider ? `${selectedModelName} · ${selectedProvider}` : selectedModelName;
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filteredChoices = normalizedQuery
     ? modelChoices.filter(choice => (

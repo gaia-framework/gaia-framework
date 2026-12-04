@@ -108,6 +108,18 @@ describe('ModelsProvider', () => {
     expect(screen.getByTestId('selected-model')).toHaveTextContent(saved ?? backendDefault);
   });
 
+  it.each([
+    { saved: 'opencode/deepseek/shared', available: 'deepseek/shared' },
+    { saved: 'lmstudio/shared', available: 'opencode/deepseek/shared' },
+  ])('preserves the explicitly selected route when the available gateway changes', async ({ saved, available }) => {
+    localStorage.setItem('defaultModel', saved);
+    fetchModelCatalog.mockResolvedValueOnce({ defaultModel: available, models: [{ id: available }] });
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('available-models')).toHaveTextContent(available));
+    expect(screen.getByTestId('selected-model')).toHaveTextContent(saved);
+    expect(localStorage.getItem('defaultModel')).toBe(saved);
+  });
+
   it('uses GPT-6.2 Sol when the model catalog cannot be loaded', async () => {
     fetchModelCatalog.mockRejectedValueOnce(new Error('offline'));
     renderProvider();

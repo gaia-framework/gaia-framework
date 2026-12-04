@@ -11,7 +11,7 @@ Enable the providers you want on your backend. Hosted services need credentials.
 
 | Capability | Built-in providers |
 | --- | --- |
-| [Hosted chat](docs/docs/core-concepts/llms.md) | Anthropic, Azure Foundry, Cerebras, Cloudflare Workers AI, Cohere, DeepSeek, Google Gemini, Groq, Meta, Mistral, NVIDIA, Ollama Cloud, OpenAI, OpenRouter, xAI |
+| [Hosted chat](docs/docs/core-concepts/llms.md) | Anthropic, Azure Foundry, Cerebras, Cloudflare Workers AI, Cohere, DeepSeek, Google Gemini, Groq, Meta, Mistral, NVIDIA, Ollama Cloud, OpenAI, OpenCode, OpenRouter, xAI |
 | [Local chat](docs/docs/core-concepts/llms.md#local-models) | Foundry Local, LM Studio, Ollama |
 | [Realtime voice](docs/docs/core-concepts/realtime.md#models) | Azure OpenAI, Google Gemini Live, OpenAI, xAI. OpenAI also supports [GPT-Live](docs/docs/core-concepts/live.md). |
 | [Speech to text](docs/docs/using-gaia/transcription.md#supported-workflows) | Azure, ElevenLabs, Google, Groq, Meta, OpenAI |
