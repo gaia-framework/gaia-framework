@@ -290,6 +290,14 @@ describe("ModelServiceImpl", () => {
   });
 
   describe("resolveModel", () => {
+    it("keeps an unavailable OpenCode or local selection from switching providers", async () => {
+      setProviderId(providerMock1, "opencode");
+      sandbox.stub(modelService, "getDefaultModel").returns("opencode/deepseek/shared");
+      providerMock1.isValidModel.resolves(false);
+      await rejects(modelService.resolveModel("opencode/deepseek/removed"), { code: "run_model_unavailable" });
+      await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
+    });
+
     it("keeps an unavailable Ollama selection from executing on the other provider", async () => {
       setProviderId(providerMock1, "ollama");
       setProviderId(providerMock2, "ollama-cloud");

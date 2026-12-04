@@ -330,6 +330,8 @@ const CoreTypes = {
   LMStudioService: Symbol.for('LMStudioService'),
   OllamaService: Symbol.for('OllamaService'),
   OllamaCloudService: Symbol.for('OllamaCloudService'),
+  OpenCodeCatalog: Symbol.for('OpenCodeCatalog'),
+  OpenCodeService: Symbol.for('OpenCodeService'),
   AzureContainerInstanceService: Symbol.for('AzureContainerInstanceService'),
   FileShareService: Symbol.for('FileShareService'),
   BlobStorageService: Symbol.for('BlobStorageService'),

@@ -1288,6 +1288,23 @@ describe("BackendConfigSchema", () => {
     expect(providers?.["ollama-cloud"]?.defaultContextLength).to.equal(32_768);
   });
 
+  it("requires a workspace key only when OpenCode is enabled and bounds provider settings", () => {
+    const config = (opencode: Record<string, unknown>) => BackendConfigSchema.parse({
+      database: { type: "sqlite", sqlite: { filename: ":memory:" } },
+      cache: { redis: { enabled: false } },
+      ai: { llm: { providers: { opencode } } },
+    }).ai?.llm?.providers?.opencode;
+
+    expect(config({ enabled: false })).to.deep.equal({
+      enabled: false, apiKey: "", maximumRetries: 1, requestTimeoutMs: 120_000,
+    });
+    expect(() => config({ enabled: true, apiKey: " " })).to.throw("An API key is required");
+    expect(config({ enabled: true, apiKey: " workspace-key " })?.apiKey).to.equal("workspace-key");
+    expect(() => config({ baseUrl: "https://other.test" })).to.throw(ZodError);
+    expect(() => config({ maximumRetries: 4 })).to.throw(ZodError);
+    expect(() => config({ requestTimeoutMs: 0 })).to.throw(ZodError);
+  });
+
   it("accepts explicit run orchestration control settings", () => {
     const parsed = BackendConfigSchema.parse({
       database: {

@@ -10,20 +10,21 @@ interface ModelsProviderProps {
 
 const FALLBACK_MODEL = "openai/gpt-6.2-sol";
 
-const isOllamaSelection = (model: string) => model.startsWith("ollama/") || model.startsWith("ollama-cloud/");
+const isOpenCodeOrOllamaCloud = (model: string) => model.startsWith("opencode/") || model.startsWith("ollama-cloud/");
+const keepExplicitRoute = (model: string) => model.startsWith("ollama/") || isOpenCodeOrOllamaCloud(model);
 
 const resolveCatalogSelection = (
   modelIds: string[],
   savedModel: string | null,
   backendDefault: string | undefined,
 ): string | null => {
-  if (savedModel && (modelIds.includes(savedModel) || isOllamaSelection(savedModel))) {
+  if (savedModel && (modelIds.includes(savedModel) || keepExplicitRoute(savedModel))) {
     return savedModel;
   }
 
-  const fallback = backendDefault && (modelIds.includes(backendDefault) || isOllamaSelection(backendDefault))
+  const fallback = backendDefault && (modelIds.includes(backendDefault) || keepExplicitRoute(backendDefault))
     ? backendDefault : modelIds[0] ?? null;
-  if (fallback?.startsWith("ollama-cloud/")) {
+  if (fallback && isOpenCodeOrOllamaCloud(fallback)) {
     const localModel = [savedModel, backendDefault].find(model => model?.startsWith("lmstudio/") || model?.startsWith("foundry-local/"));
     if (localModel) return localModel;
   }

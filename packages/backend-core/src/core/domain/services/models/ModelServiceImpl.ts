@@ -110,9 +110,9 @@ export default class ModelServiceImpl implements ModelService {
         return model;
       }
 
-      const wouldSendLocalModelToCloud = defaultModel.startsWith("ollama-cloud/")
+      const wouldSendLocalModelToCloud = (defaultModel.startsWith("ollama-cloud/") || defaultModel.startsWith("opencode/"))
         && (model.startsWith("lmstudio/") || model.startsWith("foundry-local/"));
-      if (model.startsWith("ollama/") || model.startsWith("ollama-cloud/") || wouldSendLocalModelToCloud) {
+      if (model.startsWith("ollama/") || model.startsWith("ollama-cloud/") || model.startsWith("opencode/") || wouldSendLocalModelToCloud) {
         throw new AppError(422, `Selected model is unavailable: ${model}`, { code: "run_model_unavailable" });
       }
     }

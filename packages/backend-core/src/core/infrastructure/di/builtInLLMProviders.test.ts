@@ -36,6 +36,23 @@ describe('built-in language model registration', () => {
     assert.equal(container.get(CoreTypes.LLMProvider), providers[0]);
   });
 
+  it('registers OpenCode independently and routes catalog-qualified model IDs', async () => {
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptionalBoolean.withArgs('ai.llm.providers.opencode.enabled').returns(true);
+    const model = 'opencode/vendor/model-v2';
+    const getModelInfo = sinon.stub().withArgs(model).resolves({ providerModel: 'model-v2' });
+    const container = new Container();
+    container.bind(CoreTypes.OpenCodeCatalog).toConstantValue({ getModelInfo });
+    container.bind(CoreTypes.OpenCodeService).toConstantValue({});
+    container.bind(CoreTypes.LocalLLMChatProviderService).toConstantValue({});
+    registerBuiltInLLMProviders(container, config);
+    const providers = container.getAll<LLMProvider>(CoreTypes.LLMProvider);
+    assert.deepEqual(providers.map(provider => provider.id), ['opencode']);
+    const registry = new LLMProviderRegistryImpl(() => providers);
+    assert.equal(await registry.getLlmProviderForModel(model), providers[0]);
+    sinon.assert.calledOnceWithExactly(getModelInfo, model);
+  });
+
   it('routes the same upstream tag to independently enabled local and cloud services', async () => {
     const config = sinon.createStubInstance(ConfigService);
     const container = new Container();
