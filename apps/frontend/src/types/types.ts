@@ -107,7 +107,7 @@ export interface Settings {
   realtimeUseSelectedTools?: boolean;
   realtimeProvider?: string;
   realtimeVoice?: string;
-  realtimeCallDisplayMode?: 'modal' | 'inline';
+  realtimeCallDisplayMode: 'modal' | 'inline';
 }
 
 export interface Tool {

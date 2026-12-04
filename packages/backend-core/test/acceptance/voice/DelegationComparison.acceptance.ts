@@ -241,7 +241,7 @@ const fiveTacos = /^(?:(?:five|5) (?:total |regular )?tacos?\b|(?:four|4) (?:tac
           await context.setCookie({ name: pair.slice(0, i), value: pair.slice(i + 1), domain: '127.0.0.1', path: '/' });
         }
         await page.evaluateOnNewDocument(microphone);
-        const settings = { realtimeUseSelectedTools: true, enabledTools: Object.fromEntries(tools.map(t => [t.name, true])) };
+        const settings = { realtimeCallDisplayMode: 'modal', realtimeUseSelectedTools: true, enabledTools: Object.fromEntries(tools.map(t => [t.name, true])) };
         await page.evaluateOnNewDocument('window._env_={VITE_API_BASE_URL:' + JSON.stringify(fixture.base) + '};localStorage.setItem("userSettings",' + JSON.stringify(JSON.stringify(settings)) + ');');
         await page.evaluateOnNewDocument(`window.WebSocket=class extends WebSocket{constructor(...args){super(...args);this.addEventListener('message',e=>{if(typeof e.data==='string' && e.data.includes('voice.session.ready'))window.closeTestVoice=()=>this.close(4001,'Benchmark reconnect');});}};`);
         const cdp = await page.createCDPSession();

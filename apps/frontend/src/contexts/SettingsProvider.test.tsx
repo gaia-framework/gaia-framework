@@ -11,6 +11,18 @@ function Probe() {
 describe('SettingsProvider', () => {
   beforeEach(() => localStorage.clear());
 
+  it.each([
+    [undefined, 'inline'],
+    [{ theme: 'light' }, 'inline'],
+    [{ realtimeCallDisplayMode: null }, 'inline'],
+    [{ realtimeCallDisplayMode: 'modal' }, 'modal'],
+    [{ realtimeCallDisplayMode: 'inline' }, 'inline'],
+  ] as const)('resolves the voice call display for saved settings %j to %s', (saved, expected) => {
+    if (saved) localStorage.setItem('userSettings', JSON.stringify(saved));
+    render(<SettingsProvider><Probe /></SettingsProvider>);
+    expect(JSON.parse(screen.getByTestId('settings').textContent!)).toHaveProperty('realtimeCallDisplayMode', expected);
+  });
+
   it.each([undefined, { theme: 'light', showToolInvocations: false }])('enables Run status and duration for new and existing settings: %j', saved => {
     if (saved) localStorage.setItem('userSettings', JSON.stringify(saved));
 

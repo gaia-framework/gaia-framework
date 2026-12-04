@@ -121,14 +121,14 @@ const PersonalizationSettings = () => {
             <Form.Label>Call Display</Form.Label>
             <Form.Select
               aria-label="Call display"
-              value={settings.realtimeCallDisplayMode ?? 'modal'}
+              value={settings.realtimeCallDisplayMode}
               onChange={(event) => setSettings(prev => ({
                 ...prev,
                 realtimeCallDisplayMode: event.target.value === 'inline' ? 'inline' : 'modal',
               }))}
             >
-              <option value="modal">Modal window</option>
               <option value="inline">Conversation header</option>
+              <option value="modal">Modal window</option>
             </Form.Select>
           </Form.Group>
           <Form.Group controlId="personalization-voice-provider" className="realtime-settings-field">
