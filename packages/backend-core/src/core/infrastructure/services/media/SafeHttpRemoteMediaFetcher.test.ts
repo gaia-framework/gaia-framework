@@ -30,6 +30,25 @@ describe("SafeHttpRemoteMediaFetcher", () => {
 
   afterEach(() => sandbox.restore());
 
+  it("stops waiting for DNS on cancellation without starting the download", async () => {
+    const controller = new AbortController();
+    let finishLookup!: (addresses: Array<{ address: string; family: 4 }>) => void;
+    const lookup = new Promise<Array<{ address: string; family: 4 }>>(resolve => { finishLookup = resolve; });
+    const request = sandbox.stub<Parameters<RemoteMediaRequestExecutor>, ReturnType<RemoteMediaRequestExecutor>>();
+    const pending = new SafeHttpRemoteMediaFetcher(logger, () => lookup, request)
+      .fetch("https://media.example/image.png", {
+        timeoutMs: 1000, defaultMimeType: "image/png", maximumBytes: 1024, abortSignal: controller.signal,
+      });
+    controller.abort(new Error("Edit cancelled"));
+    try {
+      await expect(pending).to.be.rejectedWith("Edit cancelled");
+    } finally {
+      finishLookup([{ address: "8.8.8.8", family: 4 }]);
+    }
+    sinon.assert.notCalled(request);
+    sinon.assert.notCalled(logger.warn);
+  });
+
   it("propagates caller cancellation to an in-flight download", async () => {
     const controller = new AbortController();
     const fetcher = new SafeHttpRemoteMediaFetcher(logger, async () => [{ address: "8.8.8.8", family: 4 }],
@@ -51,6 +70,16 @@ describe("SafeHttpRemoteMediaFetcher", () => {
     lookup("media.example", {}, callback);
     expect(callback.firstCall.args).to.deep.equal([null, [address]]);
     expect(callback.secondCall.args).to.deep.equal([null, address.address, 4]);
+  });
+
+  it("closes the request when the declared download size exceeds the limit", async () => {
+    const request = sandbox.stub<Parameters<RemoteMediaRequestExecutor>, ReturnType<RemoteMediaRequestExecutor>>();
+    request.resolves(fakeResponse(200, { "content-length": "1025" }));
+    const source = new SafeHttpRemoteMediaFetcher(logger, async () => [{ address: "8.8.8.8", family: 4 }], request);
+    await expect(source.fetch("https://media.example/image.png", {
+      timeoutMs: 1000, defaultMimeType: "image/png", maximumBytes: 1024,
+    })).to.be.rejectedWith("Remote media could not be fetched");
+    expect(request.firstCall.args[2].aborted).to.equal(true);
   });
 
   for (const url of [

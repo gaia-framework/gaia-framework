@@ -255,6 +255,21 @@ describe("DefaultContentMediaService", () => {
     })).to.be.rejectedWith("request cancelled");
   });
 
+  it("passes cancellation to the remote download before validating or registering the image", async () => {
+    const controller = new AbortController();
+    remoteMediaFetcher.fetch.callsFake(async (_url, options) => {
+      expect(options.abortSignal).to.equal(controller.signal);
+      controller.abort(new Error('generation cancelled'));
+      // Fetch can finish in the same turn as cancellation.
+      return { buffer: Buffer.from('received'), mimeType: 'image/png' };
+    });
+    await expect(service.storeContentMedia([{ type: 'image', url: 'https://provider.example/result.png' }], {
+      ...context, abortSignal: controller.signal,
+    })).to.be.rejectedWith('generation cancelled');
+    sinon.assert.notCalled(mediaFormatPolicy.validate);
+    sinon.assert.notCalled(mediaUploadService.store);
+  });
+
   it("accepts an existing media ID only when it is owned and type-compatible", async () => {
     const result = await service.storeContentMedia([{ type: "image", mediaId: "media-1" }], context);
 

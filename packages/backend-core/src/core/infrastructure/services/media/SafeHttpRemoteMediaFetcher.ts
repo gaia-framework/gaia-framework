@@ -4,6 +4,7 @@ import { request as requestHttps } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 import { inject, injectable, unmanaged } from "inversify";
 import ipaddr from "ipaddr.js";
+import { waitForSharedPromise } from "../../../../shared/runtime/waitForSharedPromise.js";
 import type {
   RemoteMediaFetcher,
   RemoteMediaFetchOptions,
@@ -79,6 +80,7 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
     try {
       return await this.fetchWithRedirects(url, options, signal, 0);
     } catch (cause) {
+      abortController.abort();
       options.abortSignal?.throwIfAborted();
       this.loggerService.warn("[RemoteMediaFetcher] Remote media could not be fetched", {
         category: "remote_media_unavailable",
@@ -96,7 +98,7 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
     redirectCount: number,
   ): Promise<RemoteMediaFetchResult> {
     const url = this.parseUrl(rawUrl);
-    const address = await this.resolvePublicAddress(url.hostname);
+    const address = await waitForSharedPromise(this.resolvePublicAddress(url.hostname), signal);
     signal.throwIfAborted();
     const response = await this.requestExecutor(url, address, signal);
 
