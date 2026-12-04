@@ -626,13 +626,16 @@ describe('InputArea', () => {
       .toHaveBeenCalledWith('conversation-1', cloud));
   });
 
-  it('uses the cloud model default when an inherited effort is absent from the catalog', async () => {
-    const model = 'ollama-cloud/shared';
+  it.each([
+    { model: 'ollama-cloud/shared', otherSettings: { temperature: 0.2 } },
+    { model: 'opencode/deepseek/shared', otherSettings: { temperature: 0.2 } },
+    { model: 'opencode/deepseek/shared', otherSettings: {} },
+  ])('clears an unsupported effort for $model and keeps $otherSettings', async ({ model, otherSettings }) => {
     useModelsMock.mockReturnValue({
       selectedModel: model, models: [model], setSelectedModel: vi.fn(), modelCatalog: [{ id: model }],
     });
     const context = useConversationMock();
-    const conversation = { ...context.currentConversation, model, settings: { temperature: 0.2, reasoningEffort: 'max' } };
+    const conversation = { ...context.currentConversation, model, settings: { ...otherSettings, reasoningEffort: 'max' } };
     useConversationMock.mockReturnValue({ ...context, currentConversation: conversation, conversations: [conversation] });
     const send = useServicesMock().runChatService.sendMessageWithRunStream;
     send.mockResolvedValue({ text: 'ok', finalStatus: 'completed' });
@@ -641,7 +644,7 @@ describe('InputArea', () => {
     fireEvent.change(screen.getByPlaceholderText('Type your message'), { target: { value: 'hello' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     await waitFor(() => expect(send).toHaveBeenCalled());
-    expect(send.mock.calls[0][2].settings).toEqual({ temperature: 0.2, reasoningEffort: undefined });
+    expect(send.mock.calls[0][2].settings).toStrictEqual({ ...otherSettings, reasoningEffort: undefined });
   });
 
   it.each([

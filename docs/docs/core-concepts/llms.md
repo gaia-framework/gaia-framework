@@ -51,16 +51,20 @@ Lambda announced the wind-down of its hosted inference API, and the shared endpo
 
 ## OpenCode
 
-To use OpenCode as a model gateway, create a personal or service-account API key in the workspace that will pay for requests. Grant the key access to the models you want to use. Set these variables on the GAIA backend (in `apps/backend/.env` for the stock app), then restart it:
+To use OpenCode as a model gateway, create a personal or service-account API key in the workspace that will pay for requests. A restricted key needs **Models › Request** to list and call the workspace’s models. Set the following variables on the GAIA backend (in `apps/backend/.env` for the stock app), then restart it. [OpenCode API key permissions](https://opencode.ai/docs/console/api/#permissions)
 
 ```dotenv
 OPENCODE_LLM_PROVIDER_ENABLED=true
 OPENCODE_API_KEY=your-workspace-api-key
 ```
 
-In a chat, open the model picker, select **OpenCode**, and choose a model. For example, `opencode/deepseek/deepseek-v4.1-flash` sends the upstream ID `deepseek-v4.1-flash` to OpenCode. The GAIA ID includes the original model vendor when the catalog supplies it. Use the exact ID from `GET /api/v1/models?type=llm` when configuring an assistant or calling the GAIA API.
+In a chat, open the model picker, select **OpenCode**, and choose a model. For example, `opencode/deepseek/deepseek-v4.1-flash` sends the upstream ID `deepseek-v4.1-flash` to OpenCode. GAIA keeps the entire upstream route after the vendor prefix, even when the route itself contains a vendor name. Use the exact ID from `GET /api/v1/models?type=llm` when configuring an assistant or calling the GAIA API.
 
-GAIA uses the workspace's authenticated OpenCode Models catalog. The picker lists chat models that external clients can call. OpenCode reserves its free chat tier for its own client. Go subscriptions and custom provider connections have separate endpoints. Tools, reasoning controls and image input depend on the selected model. [OpenCode API keys](https://opencode.ai/docs/console/api/) · [Model catalog](https://opencode.ai/docs/console/api/models/) · [Inference and billing](https://opencode.ai/docs/console/api/inference/)
+GAIA lists paid text-chat models from the workspace's authenticated OpenCode Models catalog. OpenCode reserves its free chat tier for its own client. Go subscriptions and custom provider connections have separate endpoints. GAIA sends requests through the OpenAI Chat Completions endpoint. OpenCode translates them for text models whose native API is Anthropic Messages, Gemini, or OpenAI Responses. [Model catalog](https://opencode.ai/docs/console/api/models/) · [Model endpoints and translation](https://opencode.ai/docs/console/models/#endpoints) · [Inference and billing](https://opencode.ai/docs/console/api/inference/)
+
+Tool calls, reasoning settings, and image input depend on the selected model. GAIA can request a strict JSON schema when the model advertises structured output. For a task that only needs a JSON object, such as citation review, GAIA can also ask the model for JSON in the prompt and validate the returned object before using it.
+
+GAIA uses the smaller of the catalog's context and input limits when both are present, then reserves space for output. The default output allowance is the smallest of 4,096 tokens, the model's output limit, and one quarter of that window.
 
 To test tool calling with your own key, run the following from the repository root. It makes billed requests, tests both buffered and streamed tool calls, and sends a small PNG when the selected model supports vision. Set `OPENCODE_LIVE_TEST_MODEL` to use a different tool-capable OpenCode route.
 

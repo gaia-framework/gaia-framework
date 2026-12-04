@@ -25,6 +25,9 @@ import { OpenCodeCatalog, type OpenCodeModelInfo } from "./OpenCodeCatalog.js";
 const BASE_URL = "https://opencode.ai/inference/openai/v1";
 const CONFIG = "ai.llm.providers.opencode";
 type ResponseFormat = ChatCompletionCreateParamsNonStreaming["response_format"];
+type ReportedCall = { id: string; name: string };
+type StreamCall = ReportedCall & { slot: number };
+const jsonInstruction = "Return the final answer as one valid JSON object, without Markdown or surrounding text.";
 const count = z.number().int().nonnegative();
 const consoleUsage = z.object({ opencode: z.object({ tokens: z.object({
   input: count, output: count, cache_read: count, cache_write_5m: count, cache_write_1h: count, reasoning: count,
@@ -75,17 +78,21 @@ export class OpenCodeService implements LocalLLMChatAdapter {
   }
 
   async complete(messages: readonly ChatCompletionMessageParam[], model: OpenCodeModelInfo, options: LLMResponseOptions) {
-    const params = this.requestBody(messages, model, options);
+    const { params, outputFormat } = this.buildRequest(messages, model, options);
     const request = this.requestOptions(options);
     try {
       const result = await this.getClient().chat.completions.create(params, request);
       request.signal.throwIfAborted();
       const choice = result.choices[0];
-      if (!choice || (!choice.message?.content && !choice.message?.tool_calls?.length)
-        || (options.requireCompleteOutput && choice.finish_reason !== "stop" && choice.finish_reason !== "tool_calls"))
+      if (!choice || (!choice.message?.content && !choice.message?.tool_calls?.length))
         throw new LLMResponseIncompleteError("OpenCode returned an incomplete chat completion");
-      if (params.response_format && !choice.message.tool_calls?.length) {
-        validateJsonOutput(choice.message.content, params.response_format);
+      const calls = (choice.message.tool_calls ?? []).map(call => {
+        if (call.type !== "function") throw rejected("OpenCode returned an unsupported tool call.");
+        return { id: call.id, name: call.function.name };
+      });
+      validateTurn(choice.finish_reason, calls, offeredFunctions(params), Boolean(outputFormat || options.requireCompleteOutput));
+      if (outputFormat && choice.finish_reason === "stop") {
+        choice.message.content = validateJsonOutput(choice.message.content, outputFormat, !params.response_format);
       }
       const reasoning = readNormalizedReasoning(choice.message);
       if (reasoning) Object.assign(choice.message, { reasoning });
@@ -95,11 +102,12 @@ export class OpenCodeService implements LocalLLMChatAdapter {
   }
 
   async stream(messages: readonly ChatCompletionMessageParam[], model: OpenCodeModelInfo, options: LLMResponseOptions): Promise<AsyncIterable<OpenAICompatibleChatCompletionChunk>> {
-    const params = this.requestBody(messages, model, options);
+    const { params, outputFormat } = this.buildRequest(messages, model, options);
     const request = this.requestOptions(options);
     try {
       const stream = await this.getClient().chat.completions.create({ ...params, stream: true, stream_options: { include_usage: true } }, request);
-      return readStream(stream, request.signal, params.response_format);
+      const promptJson = outputFormat?.type === "json_object" && !params.response_format;
+      return readStream(stream, request.signal, outputFormat, offeredFunctions(params), options.requireCompleteOutput === true, promptJson);
     } catch (error) { throw serviceFailure(error, request.signal); }
   }
 
@@ -109,7 +117,7 @@ export class OpenCodeService implements LocalLLMChatAdapter {
     return { ...modelRequestOptions(signal, options.toolExecutionContext), signal };
   }
 
-  private requestBody(messages: readonly ChatCompletionMessageParam[], model: OpenCodeModelInfo, options: LLMResponseOptions): ChatCompletionCreateParamsNonStreaming {
+  private buildRequest(messages: readonly ChatCompletionMessageParam[], model: OpenCodeModelInfo, options: LLMResponseOptions) {
     const settings = { ...model.defaultSettings, ...options.settings };
     this.validateSettings(model, settings);
     const tools = this.toolProcessor.toTools(options.tools);
@@ -123,22 +131,29 @@ export class OpenCodeService implements LocalLLMChatAdapter {
       const field = model.inference.reasoningField;
       return field ? { ...base, [field]: reasoning ?? reasoning_content ?? "" } : base;
     });
+    const outputFormat = this.responseFormat(model, options);
+    if (outputFormat && !model.inference.structuredOutput) {
+      wireMessages.unshift({ role: "system", content: jsonInstruction });
+    }
     const outputCap = delegatedOutputCap(settings.maxTokens, options.toolExecutionContext);
-    return {
+    const params: ChatCompletionCreateParamsNonStreaming = {
       model: model.providerModel, messages: wireMessages, stream: false,
       [model.inference.maxTokensField ?? "max_completion_tokens"]: outputCap,
       temperature: settings.temperature, top_p: settings.topP,
       frequency_penalty: settings.frequencyPenalty, presence_penalty: settings.presencePenalty,
       reasoning_effort: settings.reasoningEffort,
       tools: tools.length ? tools as OpenAI.Chat.ChatCompletionTool[] : undefined,
-      response_format: this.responseFormat(model, options),
+      response_format: model.inference.structuredOutput ? outputFormat : undefined,
     };
+    return { params, outputFormat };
   }
 
   private responseFormat(model: OpenCodeModelInfo, options: LLMResponseOptions): ChatCompletionCreateParamsNonStreaming["response_format"] {
     if (!options.outputFormat && !options.outputSchema) return undefined;
-    if (!model.inference.structuredOutput) throw rejected("The selected OpenCode model does not support structured output.");
-    if (options.outputSchema) return { type: "json_schema", json_schema: { ...options.outputSchema, strict: true } };
+    if (options.outputSchema) {
+      if (!model.inference.structuredOutput) throw rejected("The selected OpenCode model does not support JSON Schema output.");
+      return { type: "json_schema", json_schema: { ...options.outputSchema, strict: true } };
+    }
     return { type: "json_object" };
   }
 
@@ -174,23 +189,80 @@ function validateImage(model: OpenCodeModelInfo, url: string): void {
   }
 }
 
-async function* readStream(stream: AsyncIterable<ChatCompletionChunk>, signal: AbortSignal, format: ResponseFormat) {
+function offeredFunctions(params: ChatCompletionCreateParamsNonStreaming): Set<string> {
+  return new Set(params.tools?.flatMap(tool => tool.type === "function" ? [tool.function.name] : []));
+}
+
+function validateTurn(finish: string | null | undefined, calls: ReportedCall[], offered: ReadonlySet<string>, strict: boolean): void {
+  const ids = new Set<string>();
+  for (const call of calls) {
+    if (!offered.has(call.name)) throw rejected("OpenCode requested a tool that was not offered for this turn.");
+    if (!call.id || ids.has(call.id)) throw rejected("OpenCode returned an invalid tool call ID.");
+    ids.add(call.id);
+  }
+  if (finish === "tool_calls" && calls.length > 0) return;
+  if (!calls.length && (finish === "stop" || (!strict && (finish === "length" || finish === "content_filter")))) return;
+  throw new LLMResponseIncompleteError("OpenCode returned an incomplete or inconsistent finish reason");
+}
+
+function recordToolDelta(calls: Map<number, StreamCall>, delta: ChatCompletionChunk.Choice.Delta.ToolCall, offered: ReadonlySet<string>): void {
+  if (!offered.size) throw rejected("OpenCode requested a tool that was not offered for this turn.");
+  const index = delta.index;
+  if (!Number.isSafeInteger(index) || index < 0) {
+    throw rejected("OpenCode returned an invalid tool call index.");
+  }
+  // Parallel calls can arrive out of order. Keep the shared coordinator's array dense and bind fragments by provider index.
+  const call = calls.get(index) ?? { id: "", name: "", slot: calls.size };
+  if (delta.id) call.id = delta.id;
+  if (delta.function?.name) {
+    // Some gateways split names across deltas. The shared decoder expects the current name.
+    call.name += delta.function.name;
+    if (![...offered].some(candidate => candidate.startsWith(call.name))) {
+      throw rejected("OpenCode requested a tool that was not offered for this turn.");
+    }
+    delta.function.name = call.name;
+  }
+  calls.set(index, call);
+  delta.index = call.slot;
+}
+
+async function* readStream(stream: AsyncIterable<ChatCompletionChunk>, signal: AbortSignal, format: ResponseFormat,
+  offered: ReadonlySet<string>, requireComplete: boolean, promptJson: boolean) {
   try {
-    let terminal = false;
-    let hasTools = false;
+    let terminal: string | undefined;
+    const calls = new Map<number, StreamCall>();
     const text: string[] = [];
     for await (const chunk of stream) {
+      signal.throwIfAborted();
       if (!hasFunctionTools(chunk)) throw createAIExecutionFailure("provider_request_rejected");
       const choice = chunk.choices[0];
-      terminal ||= Boolean(choice?.finish_reason);
-      hasTools ||= Boolean(choice?.delta.tool_calls?.length);
-      if (format && choice?.delta.content) text.push(choice.delta.content);
+      if (terminal && (choice?.finish_reason || choice?.delta.content || choice?.delta.tool_calls?.length || readNormalizedReasoning(choice?.delta))) {
+        throw new LLMResponseIncompleteError("OpenCode sent more response data after the finish reason");
+      }
+      for (const delta of choice?.delta.tool_calls ?? []) recordToolDelta(calls, delta, offered);
+      if (choice?.finish_reason) {
+        if ([...calls.keys()].some(index => index >= calls.size)) throw rejected("OpenCode returned incomplete tool call indices.");
+        validateTurn(choice.finish_reason, [...calls.values()], offered, Boolean(format || requireComplete));
+        terminal = choice.finish_reason;
+      }
+      if (format && choice?.delta.content) {
+        text.push(choice.delta.content);
+        if (promptJson) delete choice.delta.content;
+      }
+      if (promptJson && format && choice?.finish_reason) {
+        const content = terminal === "stop" ? validateJsonOutput(text.join(""), format, true) : text.join("");
+        if (content) {
+          // Deliver the validated answer (or an intermediate tool-turn preamble) before the stop frame.
+          yield { choices: [{ index: choice.index, delta: { content }, finish_reason: null }] };
+          signal.throwIfAborted();
+        }
+      }
       if (chunk.usage) chunk.usage = normalizeUsage(chunk.usage);
       yield chunk;
     }
     signal.throwIfAborted();
     if (!terminal) throw new LLMResponseIncompleteError("OpenCode stream ended without a finish reason");
-    if (format && !hasTools) validateJsonOutput(text.join(""), format);
+    if (format && !promptJson && terminal === "stop") validateJsonOutput(text.join(""), format);
   } catch (error) { throw serviceFailure(error, signal); }
 }
 
@@ -198,17 +270,21 @@ function hasFunctionTools(chunk: ChatCompletionChunk): chunk is ChatCompletionCh
   return chunk.choices.every(choice => choice.delta.tool_calls?.every(call => call.type === undefined || call.type === "function") !== false);
 }
 
-function validateJsonOutput(text: string | null, format: NonNullable<ResponseFormat>): void {
+function validateJsonOutput(text: string | null, format: NonNullable<ResponseFormat>, promptJson = false): string {
   try {
-    const json: unknown = JSON.parse(text ?? "");
+    const raw = text ?? "";
+    // A prompt-based response may wrap its entire JSON object in one Markdown fence.
+    const fence = promptJson ? /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(raw.trim()) : undefined;
+    const content = fence ? fence[1] : raw;
+    const json: unknown = JSON.parse(content);
     if (format.type === "json_schema" && format.json_schema.schema) {
       const schema = format.json_schema.schema;
       const dialect = String(schema.$schema ?? "").replace(/#$/, "");
       const Validator = dialect.endsWith("/2020-12/schema") ? Ajv2020 : dialect.endsWith("/2019-09/schema") ? Ajv2019 : Ajv;
       // Response schemas belong to this request. An invalid gateway response must not complete the Run.
       const validate = new Validator({ strict: false, logger: false, ownProperties: true, formats: fullFormats }).compile(schema);
-      if (!("$async" in validate) && validate(json)) return;
-    } else if (json !== null && typeof json === "object" && !Array.isArray(json)) return;
+      if (!("$async" in validate) && validate(json)) return content;
+    } else if (json !== null && typeof json === "object" && !Array.isArray(json)) return content;
   } catch { /* Report a bounded failure, excluding provider text. */ }
   throw new LLMResponseIncompleteError("OpenCode returned invalid structured output");
 }

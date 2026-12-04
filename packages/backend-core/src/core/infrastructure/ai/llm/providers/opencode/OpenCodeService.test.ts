@@ -119,10 +119,14 @@ describe("OpenCode inference", () => {
         assert.equal(body.max_tokens, undefined);
         assert.equal(body.tools[0].function.name, "get_fact");
         if (body.messages.length === 1) {
-          const action = { role: "assistant", content: null, reasoning_content: "Need the fact.",
-            tool_calls: [{ ...toolCall, ...(streamed ? { index: 0 } : {}) }] };
-          const reply = choice(action, "tool_calls", streamed);
-          return streamed ? sse(reply, { choices: [], usage: cachedUsage }) : Response.json({ ...reply, usage: cachedUsage });
+          if (streamed) return sse(
+            choice({ role: "assistant", reasoning_content: "Need the fact.",
+              tool_calls: [{ index: 0, id: "call1", type: "function", function: { name: "get_", arguments: "{" } }] }, null, true),
+            choice({ tool_calls: [{ index: 0, function: { name: "fact", arguments: "}" } }] }, "tool_calls", true),
+            { choices: [], usage: cachedUsage },
+          );
+          const reply = choice({ role: "assistant", content: null, reasoning_content: "Need the fact.", tool_calls: [toolCall] }, "tool_calls", false);
+          return Response.json({ ...reply, usage: cachedUsage });
         }
         assert.equal(body.messages.length, 3);
         assert.equal(body.messages[1].reasoning_content, "Need the fact.");
@@ -150,6 +154,46 @@ describe("OpenCode inference", () => {
       assert.equal(beforeModelContinuation.callCount, 1);
       assert.deepEqual(onModelUsage.args.map(([value]) => [value.inputTokens, value.outputTokens, value.cachedInputTokens, value.reasoningOutputTokens]),
         [[18, 3, 5, 2], [10, 3, undefined, undefined]]);
+    });
+
+    it(`rejects unoffered tools before ${streamed ? "streaming" : "buffered"} dispatch`, async () => {
+      const { provider, execute } = fixture();
+      const fetch = sinon.stub(globalThis, "fetch");
+      for (const [tools, name] of [[[], "get_fact"], [options.tools!, "other_fixture_tool"]] as const) {
+        const call = { ...toolCall, function: { name, arguments: "{}" }, ...(streamed ? { index: 0 } : {}) };
+        fetch.callsFake(async () => {
+          const reply = choice({ role: "assistant", content: null, tool_calls: [call] }, "tool_calls", streamed);
+          return streamed ? sse(reply) : Response.json(reply);
+        });
+        const request = { ...options, tools: [...tools], outputFormat: "json_object" as const };
+        if (streamed) {
+          const events = await collect(provider.getResponseStream(request));
+          assert(events.some(event => event.type === "error" && "code" in event && event.code === "provider_request_rejected"));
+          assert(!events.some(event => event.type === "message.completed"));
+        } else {
+          await assert.rejects(provider.getResponse(request), { code: "provider_request_rejected" });
+        }
+        assert.equal(execute.callCount, 0);
+      }
+      assert.equal(fetch.callCount, 2);
+    });
+
+    it(`rejects inconsistent ${streamed ? "streaming" : "buffered"} finishes before completing a structured response`, async () => {
+      const { provider, execute } = fixture();
+      const fetch = sinon.stub(globalThis, "fetch");
+      for (const [finish, hasCall] of [["stop", true], ["length", true], ["tool_calls", false], ["length", false]] as const) {
+        fetch.callsFake(async () => {
+          const response = { role: "assistant", content: hasCall ? "partial" : "{}",
+            ...(hasCall && { tool_calls: [{ ...toolCall, ...(streamed && { index: 0 }) }] }) };
+          const reply = choice(response, finish, streamed);
+          return streamed ? sse(reply) : Response.json(reply);
+        });
+        const request = { ...options, outputFormat: "json_object" as const, requireCompleteOutput: false };
+        const response = streamed ? collect(provider.getResponseStream(request)) : provider.getResponse(request);
+        await assert.rejects(response, LLMResponseIncompleteError);
+      }
+      assert.equal(execute.callCount, 0);
+      assert.equal(fetch.callCount, 4);
     });
 
     it(`restores a durable ${streamed ? "streaming" : "buffered"} approval with reasoning after a worker restart`, async () => {
@@ -230,9 +274,57 @@ describe("OpenCode inference", () => {
     { code: "provider_request_rejected" });
     await assert.rejects(service.complete([], { ...model, supportsTools: false }, options), { code: "provider_request_rejected" });
     await assert.rejects(service.stream([], { ...model, inference: { ...model.inference, structuredOutput: false } },
-      { ...options, outputFormat: "json_object" }), { code: "provider_request_rejected" });
+      { ...options, outputSchema: { name: "answer", schema: { type: "object" } } }), { code: "provider_request_rejected" });
     await assert.rejects(provider.getResponse({ ...options, model: "opencode/unknown" }), { code: "provider_model_unavailable" });
     assert.equal(fetch.callCount, 0);
+  });
+
+  it("requests and validates JSON objects for routes without native structured output", async () => {
+    const { provider, catalog, execute } = fixture();
+    catalog.getModelInfo.withArgs(model.id).resolves({ ...model, inference: { ...model.inference, structuredOutput: false } });
+    const fetch = sinon.stub(globalThis, "fetch");
+    const onModelUsage = sinon.stub().resolves();
+    const request = { ...options, tools: [], outputFormat: "json_object" as const, instructions: "Review the supplied evidence.",
+      toolExecutionContext: { userId: "user", onModelUsage } };
+    const object = '{"conclusion":"ok"}';
+    const fence = "```json\n" + object + "\n```";
+    for (const [content, accepted] of [[object, true], [fence, true], ["```\r\n" + object + "\r\n```", true],
+      ["[]", false], ["invalid", false], ["Answer: " + fence, false], [fence + "\nDone.", false],
+      [fence + "\n" + fence, false]] as const) {
+      fetch.callsFake(async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        assert(!("response_format" in body));
+        assert(body.messages.some((item: { role: string; content: string }) => item.role === "system" && item.content.includes("one valid JSON object")));
+        assert(body.messages.some((item: { content: string }) => item.content === request.instructions));
+        if (body.stream) return sse(choice({ reasoning_content: "Checking." }, null, true),
+          choice({ content: content.slice(0, 6) }, null, true), choice({ content: content.slice(6) }, "stop", true),
+          { choices: [], usage });
+        return Response.json({ ...choice({ role: "assistant", content }, "stop", false), usage });
+      });
+      const deltas: string[] = [];
+      const events: string[] = [];
+      const stream = async () => {
+        for await (const event of provider.getResponseStream(request)) {
+          events.push(event.type);
+          if (event.type === "message.delta" && "delta" in event) deltas.push(event.delta);
+        }
+      };
+      if (accepted) {
+        const response = await provider.getResponse(request);
+        assert("content" in response && response.content.some(item => item.type === "text" && item.text === object));
+        await stream();
+        assert.deepEqual(deltas, [object]);
+        assert(events.includes("message.completed") && events.indexOf("message.reasoning_text.delta") < events.indexOf("message.delta"));
+      } else {
+        await assert.rejects(provider.getResponse(request), LLMResponseIncompleteError);
+        await assert.rejects(stream(), LLMResponseIncompleteError);
+        assert.deepEqual(deltas, []);
+        assert(!events.includes("message.completed"));
+      }
+    }
+    assert.equal(fetch.callCount, 16);
+    assert.equal(onModelUsage.callCount, 6);
+    assert.equal(execute.callCount, 0);
   });
 
   it("applies the advertised token field, image formats and structured output contract", async () => {
@@ -347,6 +439,11 @@ describe("OpenCode inference", () => {
     await assert.rejects(collect(await service.stream([], model, structured)), LLMResponseIncompleteError);
     fetch.callsFake(async () => Response.json(choice({ content: "[]" }, "stop", false)));
     await assert.rejects(service.complete([], model, structured), LLMResponseIncompleteError);
+    const fenced = "```json\n{}\n```";
+    fetch.callsFake(async () => Response.json(choice({ role: "assistant", content: fenced }, "stop", false)));
+    await assert.rejects(service.complete([], model, structured), LLMResponseIncompleteError);
+    fetch.callsFake(async () => sse(choice({ content: fenced }, "stop", true)));
+    await assert.rejects(collect(await service.stream([], model, structured)), LLMResponseIncompleteError);
     fetch.callsFake(async () => Response.json(choice({ role: "assistant", content: "half" }, "length", false)));
     await assert.rejects(service.complete([], model, options), LLMResponseIncompleteError);
   });

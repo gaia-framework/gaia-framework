@@ -47,11 +47,12 @@ export interface OpenCodeModelInfo extends LLMInfo {
   };
 }
 
-function mapModel(row: z.infer<typeof chatModel>, routes: ReadonlySet<string>): OpenCodeModelInfo {
-  const vendor = row.canonical_id?.includes("/") ? row.canonical_id.split("/")[0] : undefined;
-  const qualified = vendor && modelId.safeParse(vendor).success && !row.id.includes("/") ? vendor + "/" + row.id : row.id;
-  // A gateway can publish both a short alias and an explicitly qualified route.
-  const route = qualified !== row.id && routes.has(qualified) ? row.id : qualified;
+function mapModel(row: z.infer<typeof chatModel>): OpenCodeModelInfo {
+  const canonical = modelId.safeParse(row.canonical_id);
+  const vendorSource = canonical.success && canonical.data.includes("/") ? canonical.data : row.id;
+  const vendor = vendorSource.includes("/") ? vendorSource.split("/", 1)[0] : undefined;
+  // Including the entire raw ID keeps a qualified route distinct from a short alias on every refresh.
+  const route = vendor ? vendor + "/" + row.id : row.id;
   const capabilities = row.capabilities;
   const supportsReasoning = capabilities?.reasoning?.supported === true;
   const efforts = capabilities?.reasoning?.effort?.filter((effort): effort is ReasoningEffort => knownEfforts.has(effort as ReasoningEffort));
@@ -123,19 +124,15 @@ export class OpenCodeCatalog {
         throw classifyAIExecutionFailure({ status: response.status });
       }
       const { data } = z.object({ data: z.array(z.unknown()) }).parse(await response.json());
-      const rows = data.flatMap(item => {
-        const result = chatModel.safeParse(item);
-        if (!result.success) return [];
-        const row = result.data;
-        if (!row.modalities.input.includes("text") || !row.modalities.output.includes("text")) return [];
-        // OpenCode restricts free-tier chat to its own clients, including free models without a "-free" suffix.
-        if (row.id.endsWith("-free") || (row.cost.text.input.price === 0 && row.cost.text.output.price === 0)) return [];
-        return [row];
-      });
-      const routes = new Set(rows.map(row => row.id));
       const models = new Map<string, OpenCodeModelInfo>();
-      for (const row of rows) {
-        const model = mapModel(row, routes);
+      for (const item of data) {
+        const result = chatModel.safeParse(item);
+        if (!result.success) continue;
+        const row = result.data;
+        if (!row.modalities.input.includes("text") || !row.modalities.output.includes("text")) continue;
+        // OpenCode restricts free-tier chat to its own clients, including free models without a "-free" suffix.
+        if (row.id.endsWith("-free") || (row.cost.text.input.price === 0 && row.cost.text.output.price === 0)) continue;
+        const model = mapModel(row);
         models.set(model.id, model);
       }
       this.cached = { models, expiresAt: Date.now() + CACHE_MS };

@@ -44,7 +44,7 @@ describe("OpenCodeCatalog", () => {
         { ...base, id: "image-only", modalities: { input: ["image/png"], output: ["text"] } }] });
     });
     const [models, same] = await Promise.all([catalog.getModels(), catalog.getModels()]);
-    assert.deepEqual(models.map(model => model.id), ["opencode/vendor/example-v2", "opencode/vendor/alternate", "opencode/vendor/path", "opencode/anonymous"]);
+    assert.deepEqual(models.map(model => model.id), ["opencode/vendor/example-v2", "opencode/vendor/alternate", "opencode/vendor/vendor/path", "opencode/anonymous"]);
     assert.deepEqual(same, models);
     assert.equal(models[0].providerModel, "example-v2");
     assert.deepEqual(models[0].inputModalities, ["text", "image"]);
@@ -65,14 +65,49 @@ describe("OpenCodeCatalog", () => {
     sinon.assert.calledOnce(fetch);
   });
 
-  it("preserves a short alias if its generated qualified ID is itself a real gateway route", async () => {
+  it("keeps saved IDs bound to the same raw route across catalog additions and removals", async () => {
+    const clock = sinon.useFakeTimers({ toFake: ["Date"] });
+    const { catalog } = setup();
+    const short = { ...base, id: "alias" };
+    const qualified = { ...base, id: "vendor/alias" };
+    const shortId = "opencode/vendor/alias";
+    const qualifiedId = "opencode/vendor/vendor/alias";
+    let data = [short];
+    sinon.stub(globalThis, "fetch").callsFake(async () => Response.json({ data }));
+    assert.equal((await catalog.getModelInfo(shortId))?.providerModel, short.id);
+
+    data = [qualified, short];
+    clock.tick(60_001);
+    assert.deepEqual((await catalog.getModels()).map(model => [model.id, model.providerModel]), [
+      [qualifiedId, qualified.id], [shortId, short.id],
+    ]);
+
+    data = [qualified];
+    clock.tick(60_001);
+    assert.equal(await catalog.getModelInfo(shortId), undefined);
+    assert.equal((await catalog.getModelInfo(qualifiedId))?.providerModel, qualified.id);
+
+    data = [short];
+    clock.tick(60_001);
+    assert.equal(await catalog.getModelInfo(qualifiedId), undefined);
+    assert.equal((await catalog.getModelInfo(shortId))?.providerModel, short.id);
+  });
+
+  it("uses only valid canonical vendors and preserves every raw route segment", async () => {
     const { catalog } = setup();
     sinon.stub(globalThis, "fetch").resolves(Response.json({ data: [
-      { ...base, id: "alias" }, { ...base, id: "vendor/alias" },
+      { ...base, id: "upstream/family/model", canonical_id: "catalog-vendor/model" },
+      { ...base, id: "upstream/model", canonical_id: null },
+      { ...base, id: "upstream/alternate", canonical_id: "../model" },
+      { ...base, id: "short", canonical_id: "vendor//model" },
+      { ...base, id: "another", canonical_id: "unqualified" },
     ] }));
-    const models = await catalog.getModels();
-    assert.deepEqual(models.map(({ id, providerModel }) => [id, providerModel]), [
-      ["opencode/alias", "alias"], ["opencode/vendor/alias", "vendor/alias"],
+    assert.deepEqual((await catalog.getModels()).map(model => model.id), [
+      "opencode/catalog-vendor/upstream/family/model",
+      "opencode/upstream/upstream/model",
+      "opencode/upstream/upstream/alternate",
+      "opencode/short",
+      "opencode/another",
     ]);
   });
 

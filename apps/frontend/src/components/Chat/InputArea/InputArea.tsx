@@ -193,8 +193,9 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     logger.log(`ConvoId when sending message: ${convoId}`);
 
     // An omitted settings object makes the server inherit the conversation's old reasoning effort.
+    const validatesReasoningEffort = selectedInputModel?.startsWith('ollama-cloud/') || selectedInputModel?.startsWith('opencode/');
     const overrideReasoning = reasoning.allowed.length > 0
-      || (selectedInputModel?.startsWith('ollama-cloud/') && inputConversation?.settings?.reasoningEffort !== undefined);
+      || (validatesReasoningEffort && inputConversation?.settings?.reasoningEffort !== undefined);
 
     logger.log(`Active conversation id: ${activeConversationId}`);
 
