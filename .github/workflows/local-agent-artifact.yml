@@ -1,13 +1,13 @@
 name: Local Agent Artifact
 
 permissions:
-  contents: write
+  contents: read
 
 on:
   workflow_dispatch:
   push:
     tags:
-      - 'v*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
     branches:
       - main
       - develop
@@ -19,6 +19,8 @@ on:
       - 'packages/device-runtime-core/**'
       - 'packages/local-agent/**'
       - '.github/workflows/local-agent-artifact.yml'
+      - 'scripts/release/check-container-ref.sh'
+      - 'scripts/release/sign-windows-local-agent.ps1'
       - '.yarn/**'
       - '.yarnrc.yml'
       - 'package.json'
@@ -27,11 +29,31 @@ on:
 
 jobs:
   build-local-agent-win-x64:
+    if: >-
+      !github.event.deleted &&
+      (github.ref_type == 'branch' ||
+       (github.ref_type == 'tag' && startsWith(github.ref_name, 'v') &&
+        github.repository == 'gaia-framework/gaia-framework' && !github.event.repository.fork &&
+        vars.PUBLISH_WINDOWS_LOCAL_AGENT == 'true'))
     runs-on: windows-latest
+    outputs:
+      release_revision: ${{ steps.verify-tag.outputs.revision }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+          persist-credentials: false
+
+      - name: Verify the stable release tag before signing
+        id: verify-tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          revision=$(git rev-parse HEAD)
+          bash scripts/release/check-container-ref.sh stable "$GITHUB_REF" "$revision"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js 24.x
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -54,34 +76,20 @@ jobs:
       - name: Build local agent executable
         run: yarn workspace @gaia-framework/local-agent-app sea:build
 
-      - name: Sign local agent executable
+      - name: Sign and verify the release executable
+        if: github.ref_type == 'tag'
         shell: pwsh
         env:
           WINDOWS_CODESIGN_CERT_BASE64: ${{ secrets.WINDOWS_CODESIGN_CERT_BASE64 }}
           WINDOWS_CODESIGN_CERT_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_CERT_PASSWORD }}
-        run: |
-          $exe = "apps/local-agent/dist/sea/gaia-local-agent.exe"
-          $isRelease = "${{ startsWith(github.ref, 'refs/tags/') }}" -eq "true"
-          if (-not $env:WINDOWS_CODESIGN_CERT_BASE64 -or -not $env:WINDOWS_CODESIGN_CERT_PASSWORD) {
-            if ($isRelease) {
-              Write-Error "Official local-agent release artifacts must be code signed. Configure WINDOWS_CODESIGN_CERT_BASE64 and WINDOWS_CODESIGN_CERT_PASSWORD."
-              exit 1
-            }
-
-            Write-Warning "Code signing secrets are not configured; publishing unsigned local-agent artifact for development/CI handoff."
-            exit 0
-          }
-
-          $certPath = Join-Path $env:RUNNER_TEMP "gaia-codesign.pfx"
-          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CODESIGN_CERT_BASE64))
-          & signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $certPath /p $env:WINDOWS_CODESIGN_CERT_PASSWORD $exe
+        run: ./scripts/release/sign-windows-local-agent.ps1 -Executable apps/local-agent/dist/sea/gaia-local-agent.exe
 
       - name: Package local agent artifact
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}"
+          $version = $env:GITHUB_REF_NAME
           if (-not $version -or $version -eq "main" -or $version -eq "develop") {
-            $version = "${{ github.sha }}"
+            $version = $env:GITHUB_SHA
           }
           $version = $version -replace '[\\/:*?"<>|]', '-'
 
@@ -98,8 +106,35 @@ jobs:
           path: dist-upload/*.zip
           if-no-files-found: error
 
-      - name: Publish release asset
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+  publish-release-asset:
+    needs: build-local-agent-win-x64
+    if: github.ref_type == 'tag' && vars.PUBLISH_WINDOWS_LOCAL_AGENT == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the verified Windows ZIP
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          files: dist-upload/*.zip
+          name: gaia-local-agent-win-x64
+
+      - name: Attach the ZIP to the existing stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REVISION: ${{ needs.build-local-agent-win-x64.outputs.release_revision }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF" --jq .sha)" = "$REVISION"
+          gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease,assets > "$RUNNER_TEMP/release.json"
+          jq -e '.isDraft == false and .isPrerelease == false' "$RUNNER_TEMP/release.json"
+
+          zip="gaia-local-agent-${GITHUB_REF_NAME}-win-x64.zip"
+          if jq -e --arg name "$zip" '.assets[] | select(.name == $name)' "$RUNNER_TEMP/release.json" > /dev/null; then
+            gh release download "$GITHUB_REF_NAME" --pattern "$zip" --output "$RUNNER_TEMP/existing.zip"
+            cmp "$zip" "$RUNNER_TEMP/existing.zip"
+          else
+            gh release upload "$GITHUB_REF_NAME" "$zip"
+          fi

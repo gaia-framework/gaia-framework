@@ -90,17 +90,11 @@ Desktop hosts that own auth refresh, such as WinUI, may supervise helper restart
 
 ## Release Artifact Workflow
 
-The repository workflow `.github/workflows/local-agent-artifact.yml` builds the Windows SEA executable on `windows-latest`, packages it as:
+For development, open the [Local Agent Artifact workflow](https://github.com/gaia-framework/gaia-framework/actions/workflows/local-agent-artifact.yml), select a successful branch build, and download `gaia-local-agent-win-x64` under **Artifacts**. Relevant pushes to `main` and `develop` build this unsigned development ZIP. Maintainers can also select **Run workflow** and choose a branch. Branch builds require no signing credentials.
 
-```text
-gaia-local-agent-{tag-or-sha}-win-x64.zip
-```
+For distribution, use `gaia-local-agent-{tag}-win-x64.zip` from the corresponding [Framework release](https://github.com/gaia-framework/gaia-framework/releases). Publishing this asset is opt-in for stable platform releases in `gaia-framework/gaia-framework`. To enable it for a future release, maintainers configure the Actions secrets `WINDOWS_CODESIGN_CERT_BASE64` (base64-encoded publisher PFX) and `WINDOWS_CODESIGN_CERT_PASSWORD`, then set the repository variable `PUBLISH_WINDOWS_LOCAL_AGENT` to `true`. The release workflow requires a signed and timestamped executable before attaching the ZIP.
 
-Every workflow run uploads the zip as a GitHub Actions artifact. Tag builds also publish the same zip as a GitHub Release asset. Code signing is optional for development and branch CI artifacts: when `WINDOWS_CODESIGN_CERT_BASE64` and `WINDOWS_CODESIGN_CERT_PASSWORD` are missing, the workflow publishes an unsigned artifact for local testing. Official tag/release assets are different: they must be signed, and the workflow fails fast if those signing secrets are not configured.
-
-Open-source contributors do not need a `.pfx` certificate to build or test the local-agent executable locally. Anyone redistributing their own Windows build should sign with their own code-signing certificate; private keys and `.pfx` files should never be committed to this repository.
-
-The WinUI desktop repository consumes versioned release assets instead of committing the executable. Local development can use the generated `apps/local-agent/dist/sea/gaia-local-agent.exe` copied into the WinUI repo's ignored artifact folder.
+If a release has no Windows ZIP, developers can [build the executable locally](#single-executable-build) from that tag or use an unsigned branch artifact for testing. The WinUI app can load the local `apps/local-agent/dist/sea/gaia-local-agent.exe` from its ignored artifact folder.
 
 ### SEA script typecheck
 
