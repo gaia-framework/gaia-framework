@@ -9,7 +9,7 @@ Start with a working [single-host installation](./self-hosted.md). Add only the 
 
 ## Remote MCP tools
 
-The backend can run remote MCP connections in-process or send them to a private gateway. The [MCP gateway guide](./mcp-gateway.md#self-hosted-compose) shows the optional Compose file, image selection, service identities and verification. Personal server registration has its own opt-in.
+To try a shared server in the backend, [mount the Microsoft Learn example with Docker Compose](../core-concepts/mcp.md#docker-quickstart). For a separate service that handles remote tool connections, the [MCP gateway guide](./mcp-gateway.md#self-hosted-compose) covers the optional Compose file, image selection, service identities and verification. Personal server registration has its own opt-in.
 
 ## Devices over WebSocket
 

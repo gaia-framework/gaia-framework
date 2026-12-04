@@ -13,6 +13,26 @@ EmbeddingRequest(text, resolvedSpace, purpose, abortSignal)
   -> EmbeddingResult[] in that exact space
 ```
 
+## Register the adapter in your backend
+
+Export a configured `EmbeddingModelProvider` instance from your application's
+`providers.ts`. Give it a unique provider ID and register it before starting the backend.
+
+```ts
+import { createGaiaBackend } from "@gaia-framework/backend-core";
+import { embeddingProvider } from "./providers.js";
+
+const backend = createGaiaBackend().addEmbeddingModelProvider(embeddingProvider);
+await backend.start();
+```
+
+Registration makes the enabled adapter's models available to the model catalog. Knowledge
+and memory also validate their [embedding profiles](../core-concepts/embeddings.md#profiles)
+against the framework's supported models, dimensions and modalities. Using a new model ID in
+those profiles requires corresponding framework support.
+
+## Implement the adapter
+
 Do not select defaults, dimensions, task types, transformations, or fallback models inside a
 provider adapter. Add model metadata with `defaultDimension`, `supportedDimensions`, `modalities`,
 and supported document/query purposes. The deprecated `dimension` and `name` aliases exist only for

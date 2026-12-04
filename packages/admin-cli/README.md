@@ -2,15 +2,29 @@
 
 `gaia-admin` is GAIA's management-plane command line. Installing it grants no authority: every command uses browser PKCE login, and protected mutations satisfy the backend's configured assurance policy.
 
-This package is currently built from the GAIA monorepo and is not published by CI. From the
-repository root:
+## Install from npm
+
+With Node.js 24 or later, install the administrator CLI and check that the `gaia-admin` command is available.
+
+```sh
+npm install --global @gaia-framework/admin-cli
+gaia-admin --help
+```
+
+Follow the [administrator first-login guide](https://docs.gaiaframework.com/docs/using-gaia/admin-cli/#configure-and-sign-in) to select your installation's API URL and sign in as an owner or administrator.
+
+## Run from a checkout
+
+From the GAIA repository root, build the CLI and run its entrypoint.
 
 ```bash
 yarn build:admin-cli
 node packages/admin-cli/build/cli.js --help
 ```
 
-To expose the `gaia-admin` binary locally, run `yarn link` from `packages/admin-cli` after building.
+Use `node packages/admin-cli/build/cli.js` in place of `gaia-admin` when running from the checkout.
+
+## Credentials
 
 Administrator refresh credentials are stored in the operating-system credential vault when available. Otherwise the CLI is session-only. Generated credentials are shown only in an interactive terminal or written to a new protected file with `--secret-file`.
 

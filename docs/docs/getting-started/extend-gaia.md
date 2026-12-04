@@ -1,9 +1,11 @@
 ---
 title: Extend GAIA with your first tool
-sidebar_position: 5
+sidebar_position: 6
 ---
 
-Build an application around `@gaia-framework/backend-core` when you want GAIA to call your code. In this walkthrough a read-only tool returns your application's support hours. The API hosts the handler and the stock chat frontend can display its result.
+In this walkthrough you add a read-only tool to your own backend that returns your team's support hours. The handler stays in your application repository, which can be private. The stock GAIA chat frontend can use it as soon as you deploy your backend and enable the tool.
+
+To reuse the same tool in several apps, you can [export it from a package](../guides/add-new-tool.md#tools-from-a-package). If it belongs in the stock backend, you can [propose a built-in tool](../guides/add-new-tool.md#contribute-a-built-in-tool) for other GAIA operators to enable.
 
 ## Start in your own repository
 
@@ -101,6 +103,8 @@ Prepare your private `.env` for local development:
 2. Copy [`apps/backend/src/commands/auth-keys.ts`](https://github.com/gaia-framework/gaia-framework/blob/HEAD/apps/backend/src/commands/auth-keys.ts) to a private directory. From there, run `node auth-keys.ts generate --output-dir ./keys`. It uses only Node's built-in modules. Copy the five settings from `keys/auth-runtime-secrets.json` into `.env`, preserving the public key map as JSON text. [Authentication key setup](../deployment/authentication-setup.md#2-generate-authorization-secrets)
 3. Set `TOOL_APPROVALS_PROVIDER_CONTINUATION_ENCRYPTION_KEY` to a separate random 32-byte value encoded as 64 hex characters. Keep these keys stable across starts.
 
+The starter leaves chat providers disabled. To test the tool in chat with OpenAI, merge the [OpenAI configuration example](../core-concepts/config.md#configuration-reference) into your `config.local.yaml`, set `OPENAI_API_KEY` in `.env`, and choose a tool-capable model your account can use. You can also configure a [different model provider](../core-concepts/llms.md).
+
 ```sh
 npm run build
 npm start
@@ -108,7 +112,9 @@ npm start
 
 In a second terminal, run `curl -f http://localhost:3001/health/ready`. A successful response verifies backend startup without making a model call.
 
-To verify the tool itself, configure a [tool-capable model](../core-concepts/llms.md), restart the backend, and connect the chat UI. Sign in, enable `get_support_hours` in **Settings → Tools**, and ask “Use the support hours tool to tell me when the team is available.” Open the tool result in the conversation. It should contain `Monday to Friday, 09:00–17:00 Eastern.`
+To try the tool locally, keep your backend running. In a Framework checkout, set `VITE_API_BASE_URL=http://localhost:3001` and `VITE_GAIA_AUTH_EMAIL_ENABLED=true` in `apps/frontend/.env`. After [installing the workspace dependencies](./setup.md), run `yarn build:frontend`, then `yarn start:frontend` from the Framework root to start just the chat UI.
+
+Open `http://localhost:3000`, sign in with your owner account, choose your model, and enable `get_support_hours` in **Settings → Tools**. Ask “Use the support hours tool to tell me when the team is available.” Open the tool result in the conversation. It should contain `Monday to Friday, 09:00–17:00 Eastern.`
 
 ## Run your app with the stock UIs
 

@@ -1,5 +1,6 @@
 ---
-sidebar_position: 1
+sidebar_position: 3
+sidebar_label: Develop locally with Yarn
 ---
 
 # Setup
@@ -20,19 +21,6 @@ Install the following tools:
 - **Docker** for the container-based setup or optional services
 - **ffmpeg** (required for backend audio processing tools)
 - **yt-dlp** (required for YouTube audio fallback when a video has no usable captions)
-
-### Install Node.js and Yarn
-
-Install Node 24 for your operating system, matching `.nvmrc`, then enable Corepack:
-
-```bash
-corepack enable
-yarn --version
-```
-
-The Yarn version must be `4.12.0`. If Corepack is unavailable, replace `yarn` in
-these instructions with `node .yarn/releases/yarn-4.12.0.cjs`. Do not install Yarn
-Classic globally for this repository.
 
 ### Install ffmpeg
 
@@ -83,7 +71,18 @@ cd gaia-framework
 
 ## 3. Install Project Dependencies
 
-From the project root, install all dependencies:
+### Install Node.js and Yarn
+
+Install Node 24 for your operating system, matching the checkout’s `.nvmrc`. From the repository root, enable Corepack and check that Yarn prints `4.12.0`.
+
+```bash
+corepack enable
+yarn --version
+```
+
+If Corepack is unavailable, run `node .yarn/releases/yarn-4.12.0.cjs --version`. Use `node .yarn/releases/yarn-4.12.0.cjs` in place of `yarn` for the remaining commands.
+
+Install the workspace dependencies from the same directory.
 
 ```bash
 yarn install --immutable

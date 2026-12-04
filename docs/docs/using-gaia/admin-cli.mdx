@@ -47,16 +47,17 @@ contains no Admin command group. The removed `gaia admin` command has no compati
 
 ## Configure And Sign In
 
-Profiles keep Admin endpoints and refresh credentials separate from regular CLI profiles:
+Profiles keep Admin endpoints and refresh credentials separate from regular CLI profiles. For the [Docker Quickstart](../getting-started/quickstart.md#self-host-with-docker-compose), use `http://localhost:3000/api/v1`. For a hosted installation, use its public API root as in this example.
 
 ```bash
-gaia-admin --profile production config set --api-url https://api.example.com/v1 --default
+gaia-admin --profile production config set --api-url https://api.example.com/api/v1 --default
 gaia-admin --profile production config get
 gaia-admin config list
 gaia-admin --profile production auth login
 gaia-admin --profile production auth status
-gaia-admin --profile production auth logout
 ```
+
+When you finish administering this installation, sign out with `gaia-admin --profile production auth logout`.
 
 `GAIA_API_URL` is the preferred complete API-root environment variable and overrides a stored URL.
 `GAIA_PROFILE` selects a profile when `--profile` is absent. `API_BASE_URL` and `API_BASE_PATH` are
