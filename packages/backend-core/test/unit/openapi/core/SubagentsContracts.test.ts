@@ -70,13 +70,10 @@ describe('Subagent HTTP contracts', () => {
     ] as const) for (const method of methods) {
       assert.deepEqual(paths[path]?.[method]?.security, method === 'get' ? readSecurity : writeSecurity);
     }
-    const legacyHeader = paths['/api/v1/runs']?.post?.parameters?.find(
-      parameter => 'name' in parameter && parameter.name === 'X-GAIA-Capabilities',
-    );
-    assert(legacyHeader && 'in' in legacyHeader);
-    assert.equal(legacyHeader.in, 'header');
-    assert.equal(legacyHeader.required, false);
-    assert.equal(legacyHeader.deprecated, true);
+    const createRun = paths['/api/v1/runs']?.post;
+    assert(createRun);
+    assert(!createRun.parameters?.some(parameter => 'in' in parameter
+      && parameter.in === 'header' && parameter.name.toLowerCase() === 'x-gaia-capabilities'));
 
     assert(JSON.stringify(paths['/api/v1/runs']?.get?.parameters).includes('hasSubagents'));
   });

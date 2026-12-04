@@ -125,10 +125,14 @@ for (const profile of ['standalone', 'distributed'] as const)
         tools: [],
         providerStreamingEnabled: true,
         content: [{ type: 'text', text: 'An ordinary follow-up for the history filter.' }],
-      }, 'POST', { 'X-GAIA-Capabilities': 'subagents' });
+      });
 
       assert.equal(ordinary.status, 202);
       assert.equal((await waitForRun(String(ordinary.value.runId))).status, 'completed');
+      const ordinaryWorkers = await fixture.request(`/runs/${ordinary.value.runId}/subagents`);
+
+      assert.equal(ordinaryWorkers.status, 200);
+      assert.deepEqual(ordinaryWorkers.value.subagents, []);
       const delegatedHistory = await fixture.request(`/runs?conversationId=${conversationId}&hasSubagents=true`);
 
       assert.equal(delegatedHistory.status, 200);
