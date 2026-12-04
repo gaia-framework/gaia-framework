@@ -22,6 +22,7 @@ export default function PaintedAreaActions({ image, editors, defaultEditor, disa
   const area = image.paintedArea;
   const editor = area ? editors.find(option => option.id === area.model)
     : editors.find(option => option.id === defaultEditor) ?? editors[0];
+  const selectionHint = editor?.provider === 'openai' ? 'GPT Image may change unpainted areas.' : undefined;
   const canOpen = !!editor && !disabled;
   useEffect(() => {
     if (!canOpen) setOpen(false);
@@ -47,20 +48,19 @@ export default function PaintedAreaActions({ image, editors, defaultEditor, disa
           {editors.map(option => <option key={option.id} value={option.id}>{option.displayName}</option>)}
         </select></label>}
     </div>}
-    {area && editor && editor.provider === 'openai' && <small className="image-edit-mask-hint">
-      OpenAI may also change details outside your selection.
-    </small>}
+    {area && selectionHint && <small className="image-edit-mask-hint">{selectionHint}</small>}
     {area && !editor && <span role="status">Your selection needs a compatible image editor.</span>}
     {open && editor && !disabled && <LoadOriginal sourceId={image.mediaId} initialMask={area?.png} maxInputPixels={maxInputPixels}
-      onCancel={() => setOpen(false)} onApply={png => {
+      selectionHint={selectionHint} onCancel={() => setOpen(false)} onApply={png => {
         onChange(image.mediaId, { png, model: editor.id });
         setOpen(false);
       }} />}
   </div>;
 }
 
-function LoadOriginal({ sourceId, initialMask, onCancel, onApply, maxInputPixels }: {
+function LoadOriginal({ sourceId, initialMask, onCancel, onApply, maxInputPixels, selectionHint }: {
   sourceId: string; initialMask?: Blob; maxInputPixels?: number; onCancel: () => void; onApply: (mask: Blob) => void;
+  selectionHint?: string;
 }) {
   const { mediaService } = useServices();
   const [url, setUrl] = useState('');
@@ -85,6 +85,6 @@ function LoadOriginal({ sourceId, initialMask, onCancel, onApply, maxInputPixels
     <button type="button" className="image-edit-selection__clear" onClick={onCancel}>{failed ? 'Close' : 'Cancel'}</button>
   </div>;
   return url ? <Suspense fallback={loading}>
-    <ImageMaskEditor sourceUrl={url} initialMask={initialMask} maxInputPixels={maxInputPixels} onApply={onApply} onCancel={onCancel} />
+    <ImageMaskEditor sourceUrl={url} initialMask={initialMask} maxInputPixels={maxInputPixels} selectionHint={selectionHint} onApply={onApply} onCancel={onCancel} />
   </Suspense> : loading;
 }

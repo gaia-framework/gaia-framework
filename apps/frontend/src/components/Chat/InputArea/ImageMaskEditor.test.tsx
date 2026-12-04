@@ -7,6 +7,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('includes the model hint in the dialog description when provided', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const props = { sourceUrl: '/source.png', onApply: vi.fn(), onCancel: vi.fn() };
+  const hint = 'GPT Image may change unpainted areas.';
+  const view = render(<ImageMaskEditor {...props} selectionHint={hint} />);
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription(`Brush over the area to edit. ${hint}`);
+  view.rerender(<ImageMaskEditor {...props} />);
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Brush over each area to change, including any reflections.');
+});
+
 it('keeps a pointer stroke intact if Space is pressed before the pointer is released', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   const drawing = { clearRect: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(),

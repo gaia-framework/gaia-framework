@@ -5,9 +5,10 @@ import PaintedAreaActions from './PaintedAreaActions';
 const { downloadImage } = vi.hoisted(() => ({ downloadImage: vi.fn() }));
 const mediaService = { downloadImage };
 vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService }) }));
-vi.mock('./ImageMaskEditor', () => ({ default: ({ initialMask, sourceUrl, onApply, onCancel }: {
-  initialMask?: Blob; sourceUrl: string; onApply: (png: Blob) => void; onCancel: () => void;
+vi.mock('./ImageMaskEditor', () => ({ default: ({ initialMask, sourceUrl, selectionHint, onApply, onCancel }: {
+  initialMask?: Blob; sourceUrl: string; selectionHint?: string; onApply: (png: Blob) => void; onCancel: () => void;
 }) => <div role="dialog" aria-label="Paint test" data-original={sourceUrl}>
+  {selectionHint && <span>{selectionHint}</span>}
   {initialMask && <span>Previous selection</span>}
   <button onClick={() => onApply(new Blob(['changed'], { type: 'image/png' }))}>Keep selection</button>
   <button onClick={onCancel}>Cancel painting</button>
@@ -21,9 +22,9 @@ describe('painted area actions', () => {
   it('explains how OpenAI uses the selection when reviewing a painted edit', () => {
     const area = { png: new Blob(['mask'], { type: 'image/png' }), model: 'openai' };
     const view = render(<PaintedAreaActions image={{ ...source, paintedArea: area }} editors={editors} onChange={vi.fn()} />);
-    expect(screen.getByText(/OpenAI may also change details outside/i)).toBeVisible();
+    expect(screen.getByText('GPT Image may change unpainted areas.')).toBeVisible();
     view.rerender(<PaintedAreaActions image={{ ...source, paintedArea: { ...area, model: 'bfl' } }} editors={editors} onChange={vi.fn()} />);
-    expect(screen.queryByText(/outside your selection/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/unpainted areas/i)).not.toBeInTheDocument();
   });
 
   it('loads the authenticated original only on demand, preserves cancel, and keeps the chosen editor with the mask', async () => {
@@ -38,6 +39,7 @@ describe('painted area actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit selection' }));
     expect(await screen.findByRole('dialog')).toHaveAttribute('data-original', 'blob:original');
     expect(screen.getByText('Previous selection')).toBeVisible();
+    expect(screen.queryByText(/unpainted areas/i)).not.toBeInTheDocument();
     expect(downloadImage).toHaveBeenCalledWith('first', expect.any(AbortSignal));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel painting' }));
     expect(revoke).toHaveBeenCalledWith('blob:original');
@@ -46,6 +48,7 @@ describe('painted area actions', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Select area' }));
     await screen.findByRole('dialog');
+    expect(screen.getByText('GPT Image may change unpainted areas.')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Keep selection' }));
     expect(onChange).toHaveBeenCalledExactlyOnceWith('first', { model: 'openai', png: expect.any(Blob) });
     const paintedArea = onChange.mock.calls[0][1];
