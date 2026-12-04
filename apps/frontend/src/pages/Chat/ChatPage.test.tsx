@@ -2150,6 +2150,16 @@ describe('Saved image optimistic history reconciliation', () => {
     expect(merged[1]).toEqual({ ...fetched, renderKey: 'optimistic-user' });
   });
 
+  it('reconciles a sent selection by mask identity across URL rotation and distinguishes edits to different areas', () => {
+    const row = (maskMediaId: string, maskUrl: string) => ({ role: 'user',
+      content: [{ ...source('saved-image', '/original.png'), editSelection: { maskMediaId, maskUrl } }] });
+    const local = { ...row('area', 'data:image/png;base64,cGFpbnQ='), renderKey: 'local-selection' };
+    const saved = { ...row('area', '/signed-mask'), id: 'saved', sequence: 1 };
+    expect(mergeFetchedMessages([saved], [local])).toEqual([{ ...saved, renderKey: local.renderKey }]);
+    const anotherEdit = { ...row('different-area', '/other-mask'), id: 'other', sequence: 1 };
+    expect(mergeFetchedMessages([anotherEdit], [local])).toHaveLength(2);
+  });
+
   it('does not merge different media IDs even with identical prompt and delivery URL', () => {
     const local = { role: 'user', content: [{ type: 'text' as const, text: 'Edit it' }, source('image-a', '/same.png')] };
     const fetched = { id: 'user-b', role: 'user', content: [{ type: 'text' as const, text: 'Edit it' }, source('image-b', '/same.png')] };

@@ -3,8 +3,16 @@ export const imageEditSizePattern = /^(auto|\d{1,5}x\d{1,5})$/;
 export type ImageEditSize = typeof imageEditSizes[number] | `${number}x${number}`;
 import type { ImageOutputOptions, ImageOutputCapabilities } from './ImageOutputOptions.js';
 
+export interface ImageEditSelection {
+  readonly model: string;
+  readonly maskMediaId: string;
+  readonly maskSourceMediaId: string;
+}
+
 export interface ImageEditRequest extends ImageOutputOptions {
   inputMediaIds: string[];
+  maskMediaId?: string;
+  maskSourceMediaId?: string;
   prompt: string;
   model?: string;
   numberOfImages?: number;
@@ -20,6 +28,7 @@ export interface ImageEditModelInfo {
   inputFormats: readonly string[];
   maxInputImages: number;
   maxOutputImages: number;
+  supportsMask?: boolean;
   capabilities?: ImageOutputCapabilities;
 }
 

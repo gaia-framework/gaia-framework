@@ -6,7 +6,8 @@ import { ImageEditingError, imageEditSizes, type ImageEditModelInfo } from '../.
 import type { ImageEditingProvider, ImageEditBytes } from '../../../../domain/ports/ai/images/ImageEditingProvider.js';
 import { boundedImageFetch, decodeImageOutput } from '../ImageOutputBytes.js';
 import { openAIEditModels, openAIImageCapabilities, openAIImageOutputParams } from '../openai/OpenAIImageModels.js';
-import { validateImageEditOptions } from '../../../../domain/services/media/ImageEditPolicy.js';
+import { resolvePaintedEditSize, validateImageEditOptions } from '../../../../domain/services/media/ImageEditPolicy.js';
+import { prepareOpenAIMaskedEdit } from './OpenAIImageEditMask.js';
 
 const definitions = {
   openai: { id: 'openai/gpt-image-2', model: 'gpt-image-2', displayName: 'GPT Image 2',
@@ -35,6 +36,7 @@ export class OpenAICompatibleImageEditingProvider implements ImageEditingProvide
     return models.map(model => ({ id: `${this.provider}/${model}`, provider: this.provider,
       displayName: this.provider === 'meta' ? definition.displayName : (editorDisplayNames[model] ?? model),
       sizes: imageEditSizes, sizeBehavior: this.provider === 'meta' ? 'aspect_ratio' : 'dimensions',
+      ...(this.provider === 'openai' ? { supportsMask: true } : {}),
       capabilities: this.provider === 'openai' ? openAIImageCapabilities(model) : { outputFormats: ['png'] },
       inputFormats: ['image/png', 'image/jpeg', 'image/webp'], maxInputImages: 4, maxOutputImages: 4 }));
   }
@@ -50,16 +52,22 @@ export class OpenAICompatibleImageEditingProvider implements ImageEditingProvide
       || !Number.isInteger(input.numberOfImages) || input.numberOfImages < 1 || input.numberOfImages > 4) {
       throw new ImageEditingError('image_edit_invalid_request', 'Unsupported image editing size or image count.');
     }
+    if (input.mask && (!model.supportsMask || input.outputFormat === 'gif')) {
+      throw new ImageEditingError('image_edit_invalid_request', 'The selected editor and output format must support painted masks.');
+    }
     input.abortSignal.throwIfAborted();
     const client = new OpenAI({ apiKey: this.config.getOptionalString(`${definition.config}.apiKey`)!.trim(),
       baseURL: definition.baseURL, maxRetries: 0, timeout: 180_000, logLevel: 'off',
       fetch: this.provider === 'meta' ? metaImageEditFetch : boundedImageEditFetch });
     try {
-      const images = await Promise.all(input.images.map((image, index) => toFile(image.data,
+      const masked = input.mask ? await prepareOpenAIMaskedEdit(input.images[0], input.mask, input.abortSignal) : undefined;
+      const references = masked ? [masked.target, ...input.images.slice(1)] : input.images;
+      const images = await Promise.all(references.map((image, index) => toFile(image.data,
         `reference-${index}.${image.mimeType === 'image/jpeg' ? 'jpg' : image.mimeType.split('/')[1]}`,
         { type: image.mimeType })));
       const request = { model: model.id.split('/')[1], image: images.length === 1 ? images[0] : images, prompt: input.prompt,
-        n: input.numberOfImages, size: input.size,
+        ...(masked ? { mask: await toFile(masked.mask, 'mask.png', { type: 'image/png' }) } : {}),
+        n: input.numberOfImages, size: masked ? resolvePaintedEditSize(input.size, model, masked) : input.size,
         ...(this.provider === 'meta' ? { response_format: 'b64_json' as const, output_format: 'png' as const } : openAIImageOutputParams(input)) };
       // The installed SDK predates some documented GPT Image quality and animation fields.
       const response = await client.images.edit(request as OpenAI.Images.ImageEditParamsNonStreaming, { signal: input.abortSignal });

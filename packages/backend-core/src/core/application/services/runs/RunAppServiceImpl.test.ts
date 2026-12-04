@@ -1,4 +1,5 @@
 import type { PendingRunApproval } from '../../../domain/models/runs/RunApproval.js';
+import { ImageEditingError } from '../../../domain/models/images/ImageEditing.js';
 import nodeMocksHttp from 'node-mocks-http';
 import { RunsController } from '../../../infrastructure/api/v1/controllers/runs/RunsController.js';
 import type { AuthenticatedRequest } from '../../../../shared/types/authTypes.js';
@@ -104,9 +105,13 @@ describe("RunAppServiceImpl", () => {
   let continuations: sinon.SinonStubbedInstance<RunContinuationRepository>;
   let executionApprovals: sinon.SinonStubbedInstance<RunApprovalService>;
   let processingLeases: sinon.SinonStubbedInstance<RunProcessingLeaseService>;
+  let validateMaskSelection: sinon.SinonStub;
+  let resolveEditTools: sinon.SinonStub;
 
   beforeEach(() => {
     sandbox = sinon.createSandbox();
+    validateMaskSelection = sandbox.stub().resolves();
+    resolveEditTools = sandbox.stub().resolves([{ name: 'edit_image' }]);
     processingLeases = {
       tryAcquire: sandbox.stub().resolves(true),
       release: sandbox.stub().resolves(),
@@ -310,8 +315,9 @@ describe("RunAppServiceImpl", () => {
       undefined,
       undefined,
       personalContextScopes,
-      undefined,
+      { resolveForUser: resolveEditTools },
       computers,
+      { validateMaskSelection, edit: sandbox.stub(), getCapabilities: sandbox.stub(), uploadMask: sandbox.stub() },
     );
 
     modelService.resolveModel.resolves("gpt-5.4");
@@ -838,6 +844,63 @@ describe("RunAppServiceImpl", () => {
     expect(input.execution?.maxDurationMs).to.be.null;
     expect(input.execution?.deadlineAt).to.be.undefined;
     expect(input.execution?.budget?.deadlineAt).to.be.null;
+  });
+
+  describe('painted edit admission', () => {
+    const source = '11111111-1111-4111-8111-111111111111';
+    const mask = '22222222-2222-4222-8222-222222222222';
+    const selection = { maskSourceMediaId: source, maskMediaId: mask, model: 'bfl/flux-3.1-image' };
+    const input = { userId: 'user-1', conversationId: 'conversation-1', content: [{ type: 'image' as const, mediaId: source }],
+      imageEditSelection: selection, tools: [{ name: 'generate_image' }, { name: 'imageEditing' }] };
+    const info: LLMInfo = { id: 'openai/chat', provider: 'openai', displayName: 'Chat', providerModel: 'chat', type: 'llm', supportsTools: true };
+    const provider: LLMProvider = { id: 'openai', isValidModel: async () => true, getModels: async () => [info],
+      getResponse: async () => ({ role: 'assistant', content: [] }) };
+    beforeEach(() => {
+      executionProviders.getLlmProviderForModel.resolves(provider);
+      modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves(info);
+      runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+      runOrchestrator.dispatchRun.resolves({});
+    });
+
+    it('snapshots the selected editor and mask, and limits the Run to the authorized edit tool', async () => {
+      const mutable = { ...selection };
+      const result = service.createRun({ ...input, imageEditSelection: mutable });
+      mutable.model = 'another/editor';
+      await result;
+      const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
+      expect(snapshot.imageEditSelection).to.deep.equal(selection);
+      expect(runRepository.saveWithTrigger.firstCall.args[1].content).to.deep.equal([
+        { type: 'image', mediaId: source, editMaskMediaId: mask },
+      ]);
+      expect(snapshot.trimmedMessageHistory.at(-1)?.content).to.deep.equal([{ type: 'image', mediaId: source }]);
+      expect(Object.isFrozen(snapshot.imageEditSelection)).to.equal(true);
+      expect(snapshot.tools).to.deep.equal([{ name: 'edit_image' }]);
+      expect(snapshot.subagentCoordination).to.be.undefined;
+      sinon.assert.calledOnceWithExactly(validateMaskSelection, 'user-1', selection);
+      sinon.assert.calledOnceWithExactly(resolveEditTools, 'user-1', [{ name: 'imageEditing' }], undefined, PERSONAL_CONTEXT_SCOPE);
+    });
+
+    it('rejects a mismatched first source, a mask attachment, a native route, and an unavailable tool before persisting anything', async () => {
+      const differentImage = { type: 'image' as const, mediaId: '33333333-3333-4333-8333-333333333333' };
+      await expect(service.createRun({ ...input, content: [differentImage, ...input.content] })).to.be.rejectedWith('first attached image');
+      await expect(service.createRun({ ...input, content: [...input.content, { type: 'image', mediaId: mask }] })).to.be.rejectedWith('first attached image');
+      executionProviders.getLlmProviderForModel.resolves({ ...provider, id: 'google', supportsConversationalImageEditing: () => true });
+      await expect(service.createRun(input)).to.be.rejectedWith('approved image editing tools');
+      executionProviders.getLlmProviderForModel.resolves(provider);
+      resolveEditTools.resolves([]);
+      await expect(service.createRun({ ...input, tools: [] })).to.be.rejectedWith('Enable the image editing tool');
+      sinon.assert.notCalled(validateMaskSelection);
+      sinon.assert.notCalled(contentMediaService.storeContentMedia);
+      sinon.assert.notCalled(runRepository.saveWithTrigger);
+    });
+
+    it('rejects stale or unowned mask bindings before storing the trigger or dispatching', async () => {
+      validateMaskSelection.rejects(new ImageEditingError('image_edit_invalid_mask', 'Invalid selection', 404));
+      await expect(service.createRun(input)).to.be.rejectedWith(AppError).and.eventually.have.property('code', 'image_edit_invalid_mask');
+      sinon.assert.notCalled(contentMediaService.storeContentMedia);
+      sinon.assert.notCalled(runRepository.saveWithTrigger);
+      sinon.assert.notCalled(runOrchestrator.dispatchRun);
+    });
   });
 
   it('rejects explicit legacy execution before storing request media or a Run', async () => {

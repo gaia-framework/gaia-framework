@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { HttpApiContract } from '../../../../../../../shared/http/openapi/HttpApiContract.js';
 import { ImageGenerationRequestSchema } from '../../../requests/images/ImageGenerationRequestSchema.js';
-import { ImageEditRequestSchema } from '../../../requests/images/ImageEditRequestSchema.js';
+import { ImageEditMaskUploadSchema, ImageEditRequestSchema } from '../../../requests/images/ImageEditRequestSchema.js';
 import { imageOutputCapabilitiesSchema } from '../../../requests/images/ImageOutputOptionsSchema.js';
 import {
   errorResponses,
@@ -70,6 +70,7 @@ export const imagesHttpContract: HttpApiContract = {
                   inputFormats: z.array(z.string()),
                   maxInputImages: z.number(),
                   maxOutputImages: z.number(),
+                  supportsMask: z.boolean().optional(),
                   capabilities: imageOutputCapabilitiesSchema.optional(),
                 }),
               ),
@@ -88,12 +89,20 @@ export const imagesHttpContract: HttpApiContract = {
         },
       }),
     },
+    '/edits/masks': {
+      post: mediaOperation('uploadImageEditMask', 'Save a painted region for an owned source image', {
+        tags: ['Images'], security: userWriteSecurity,
+        description: 'Provide a single-frame opaque grayscale PNG with the displayed dimensions of the source. White selects pixels to change, black protects them, and intermediate gray softens the boundary. The stored selection is private to the user, unlisted in the Library, and bound to the source. The response ID can be reused for retries.',
+        requestBody: jsonBody(ImageEditMaskUploadSchema),
+        responses: { 200: jsonResponse(z.object({ mediaId: z.string() })), ...errorResponses([400, 401, 403, 404, 413, 422, 429, 502, 503, 504]) },
+      }),
+    },
     '/edits': {
       post: mediaOperation('editImages', 'Edit existing media images', {
         tags: ['Images'],
         security: userWriteSecurity,
         description:
-          'Mounted only when the image editing controller is registered. Idempotency-Key must contain 1–200 letters, digits, underscores, periods, colons or hyphens. Identical retries reuse the operation; conflicting payloads fail, and removed replay outputs return 410. Configured input/output limits and model-specific options are advertised by capabilities.',
+          'Mounted only when the image editing controller is registered. Idempotency-Key must contain 1–200 letters, digits, underscores, periods, colons or hyphens. Identical retries reuse the operation; conflicting payloads fail, and removed replay outputs return 410. For a painted edit, supply maskMediaId from a selection uploaded for the first entry in inputMediaIds, and choose an editor advertising supportsMask with a static output format. Configured input/output limits and model-specific options are advertised by capabilities.',
         parameters: [headerParameter('Idempotency-Key', z.string().min(1).max(200).regex(/^[a-zA-Z0-9_.:-]+$/), 'Client-generated idempotency key.', true)],
         requestBody: jsonBody(imageEditHttpRequest, {
           inputMediaIds: ['media-image-1'],

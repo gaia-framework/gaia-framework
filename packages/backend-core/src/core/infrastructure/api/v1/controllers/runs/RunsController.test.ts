@@ -172,6 +172,24 @@ describe('RunsController', () => {
     expect(runAppService.createRun.firstCall.args[0].computerId).to.equal('d539ad18-1d13-4efe-b480-abd0a7cd217e');
   });
 
+  it('forwards a complete painted selection and rejects partial or extra fields', async () => {
+    req.userId = 'owner';
+    const source = '1dba9446-42bb-41d4-be88-bb4df9d0a51a';
+    const selection = { maskMediaId: '2f9fd7c9-dc47-459c-8105-9dac720fd207', maskSourceMediaId: source, model: 'bfl/flux-3.1-image' };
+    const body = { conversationId: 'chat', content: [{ type: 'image', mediaId: source }] };
+    runAppService.createRun.resolves({ runId: 'run', conversationId: 'chat', triggerMessageId: 'trigger', status: 'queued' });
+    req.body = { ...body, imageEditSelection: selection };
+    await controller.createRun(req as AuthenticatedRequest, res);
+    expect(res.statusCode).to.equal(202);
+    sinon.assert.calledOnceWithExactly(runAppService.createRun, { ...req.body, userId: 'owner' });
+    for (const invalid of [{ ...selection, model: '' }, { ...selection, maskMediaId: undefined }, { ...selection, userId: 'other' }]) {
+      req.body = { ...body, imageEditSelection: invalid };
+      await controller.createRun(req as AuthenticatedRequest, res);
+      expect(res.statusCode).to.equal(400);
+    }
+    sinon.assert.calledOnce(runAppService.createRun);
+  });
+
   it('returns the safe recovery conflict without accepting budget overrides', async () => {
     req.userId = 'user-1';
     req.params = { runId: 'run-1' };

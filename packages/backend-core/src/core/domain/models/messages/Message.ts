@@ -54,6 +54,8 @@ export interface ToolInvocationContentItem {
 export interface ImageContentItem {
   type: 'image';
   mediaId: string;
+  /** Trusted display annotation on the originating user message. */
+  editMaskMediaId?: string;
   contentItemId?: string;
 }
 
@@ -81,9 +83,16 @@ export interface FileContentItem {
   contentItemId?: string;
 }
 
+export interface ImageEditSelectionPreview {
+  maskMediaId: string;
+  maskUrl: string;
+  maskUrlExpiresAt: string;
+}
+
 export interface ResolvedImageContentItem {
   type: 'image';
   url: string;
+  editSelection?: ImageEditSelectionPreview;
   mediaId?: string;
   urlExpiresAt?: string;
   contentItemId?: string;

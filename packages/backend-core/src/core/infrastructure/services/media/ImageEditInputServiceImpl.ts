@@ -53,6 +53,7 @@ export class ImageEditInputServiceImpl implements ImageEditInputService {
       const decoder = sharp(data, { limitInputPixels: limits.maxInputPixels, animated: true });
       const info = await decoder.metadata().catch(() => { throw invalidFormat(); });
       if (!info.format || !['png', 'jpeg', 'webp'].includes(info.format) || (info.pages ?? 1) !== 1
+        || (info.format === 'png' && hasPngAnimation(data))
         || item.mimeType !== `image/${info.format}`) throw invalidFormat();
       await decoder.stats().catch(() => { throw invalidFormat(); });
       signal.throwIfAborted();
@@ -60,6 +61,51 @@ export class ImageEditInputServiceImpl implements ImageEditInputService {
     }
     return images;
   }
+
+  async prepareMask(source: Media, dataUrl: string, limits: ImageEditLimits, signal: AbortSignal): Promise<Buffer> {
+    const prefix = 'data:image/png;base64,';
+    if (!dataUrl.startsWith(prefix) || dataUrl.length > prefix.length + 4 * Math.ceil(limits.maxInputBytes / 3)) throw invalidMask();
+    const encoded = dataUrl.slice(prefix.length);
+    const bytes = Buffer.from(encoded, 'base64');
+    if (!bytes.length || bytes.length > limits.maxInputBytes || bytes.toString('base64') !== encoded) throw invalidMask();
+    const [base] = await this.read([source], limits, signal);
+    try {
+      const options = { limitInputPixels: limits.maxInputPixels, failOn: 'warning' as const };
+      const { autoOrient } = await sharp(base.data, options).metadata();
+      const decoder = sharp(bytes, options);
+      const meta = await decoder.metadata();
+      if (meta.format !== 'png' || (meta.pages ?? 1) !== 1 || hasPngAnimation(bytes) || (meta.orientation ?? 1) !== 1
+        || meta.width !== autoOrient.width || meta.height !== autoOrient.height) throw invalidMask();
+
+      // A canvas PNG may encode grayscale using RGB(A). Check the pixels before dropping color/alpha.
+      const pixels = await decoder.toColourspace('srgb').ensureAlpha().raw().toBuffer();
+      let painted = false;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const value = pixels[i];
+        if (value !== pixels[i + 1] || value !== pixels[i + 2] || pixels[i + 3] !== 255) throw invalidMask();
+        if (value > 0) painted = true;
+      }
+      if (!painted) throw invalidMask();
+      const mask = await sharp(pixels, { raw: { width: meta.width, height: meta.height, channels: 4 } })
+        .removeAlpha().toColourspace('b-w').png().toBuffer();
+      if (mask.length > limits.maxInputBytes || mask.length + source.fileSize > limits.maxTotalInputBytes) throw invalidMask();
+      signal.throwIfAborted();
+      return mask;
+    } catch {
+      signal.throwIfAborted();
+      throw invalidMask();
+    }
+  }
+}
+
+function hasPngAnimation(bytes: Buffer): boolean {
+  // libvips reports only the default frame of APNGs. Their acTL chunk precedes the first IDAT.
+  for (let offset = 8; offset + 12 <= bytes.length; offset += 12 + bytes.readUInt32BE(offset)) {
+    const type = bytes.toString('ascii', offset + 4, offset + 8);
+    if (type === 'acTL') return true;
+    if (type === 'IDAT') return false;
+  }
+  return false;
 }
 
 function parseStored(value: unknown): unknown {
@@ -69,3 +115,4 @@ function parseStored(value: unknown): unknown {
 }
 function unavailable() { return new ImageEditingError('image_edit_source_unavailable', 'An image is unavailable or outside this request’s authorized image selection.', 404); }
 function invalidFormat() { return new ImageEditingError('image_edit_invalid_image', 'Image editing requires a valid, non-animated PNG, JPEG, or WebP within the pixel limit.'); }
+function invalidMask() { return new ImageEditingError('image_edit_invalid_mask', 'Paint a region using an opaque grayscale PNG matching the source image dimensions and configured image limits.'); }

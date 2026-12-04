@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { WorkspaceToolPreparationPending } from '../../../../../shared/infrastructure/persistence/WorkspaceToolClaimGate.js';
 import type { ContextScope } from '../../../../domain/models/projects/ContextScope.js';
 import { RunRecoveryRequiredError } from '../../../../domain/errors/RunRecoveryRequiredError.js';
+import { bindImageEditSelection } from '../../../../domain/services/media/ImageEditPolicy.js';
 import { RunContextManagementError } from '../../../../domain/errors/RunContextManagementError.js';
 import { isOperationCancelledError } from '../../../../domain/errors/OperationCancelledError.js';
 import type { RunExecutionAuthority } from '../../../../domain/models/runs/RunExecutionSettings.js';
@@ -196,9 +197,11 @@ export class DefaultRunApprovalService implements RunApprovalService {
     const durableSubagents = input.subagentCoordination === true || input.subagentBudget === true;
     const session = input.executionSession;
 
-    await this.assertBatchSnapshot(input);
+    const snapshot = await this.assertBatchSnapshot(input);
+    const calls = input.toolCalls.map(call => call.toolName === 'edit_image'
+      ? { ...call, toolArguments: bindImageEditSelection(call.toolArguments, snapshot?.input.imageEditSelection) } : call);
 
-    const policies = input.toolCalls.map(call =>
+    const policies = calls.map(call =>
       resolveToolApprovalPolicy(this.configService, this.toolRegistry, call.toolName, call.toolArguments, input.contextScope)
     );
     const hasMandatoryCall = policies.some(policy => policy?.mandatory);
@@ -210,7 +213,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
     const willCheckpoint = Boolean(session) || durableVoice || durableSubagents
       || policies.some(policy => policy?.mode === 'always');
 
-    const toolCalls = await Promise.all(input.toolCalls.map(async (toolCall, index): Promise<RunToolCallCheckpoint> => {
+    const toolCalls = await Promise.all(calls.map(async (toolCall, index): Promise<RunToolCallCheckpoint> => {
       const policy = policies[index];
       const preparedArguments = willCheckpoint
         ? await this.prepareToolArguments(toolCall.toolName, toolCall.toolArguments, input.userId)
@@ -254,7 +257,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
         toolArgumentsHash,
         ...(session ? { toolArgumentsStoredHash: this.hashToolArguments(toolArguments) } : {}),
         approvalRequired,
-        ...(preparedArguments !== toolCall.toolArguments ? { argumentsPrepared: true as const } : {}),
+        ...(preparedArguments !== input.toolCalls[index].toolArguments ? { argumentsPrepared: true as const } : {}),
         approvalStatus: approvalRequired ? 'pending' : 'not_required',
         executionStatus: 'pending',
         summary,
@@ -372,17 +375,20 @@ export class DefaultRunApprovalService implements RunApprovalService {
     }
   }
 
-  private async assertBatchSnapshot(input: ToolApprovalBatchEvaluationInput): Promise<void> {
+  private async assertBatchSnapshot(input: ToolApprovalBatchEvaluationInput) {
+    const editsImage = input.toolCalls.some(call => call.toolName === 'edit_image');
+    if (!editsImage && !input.subagentCoordination && !input.subagentBudget && !input.executionSession && !input.voiceTaskCoordination) return;
+    const snapshot = await this.snapshots?.getByRunId(input.runId);
+    if (editsImage && snapshot && (snapshot.input.userId !== input.userId || snapshot.input.runId !== input.runId)) {
+      throw new RunRecoveryRequiredError();
+    }
     if (input.subagentCoordination || input.subagentBudget) {
-      const snapshot = await this.snapshots?.getByRunId(input.runId);
       if ((!snapshot?.input.subagentCoordination && !snapshot?.input.subagentBudget)
         || snapshot.input.runId !== input.runId || snapshot.input.userId !== input.userId)
         throw new Error('Subagent continuation requires an owned Run snapshot');
     }
 
     if (input.executionSession) {
-      const snapshot = await this.snapshots?.getByRunId(input.runId);
-
       if (!snapshot?.input.execution?.durable || snapshot.input.userId !== input.userId
         || input.executionSession.authority.runId !== input.runId || input.baseMessageCount !== 0) {
         throw new RunRecoveryRequiredError();
@@ -390,12 +396,10 @@ export class DefaultRunApprovalService implements RunApprovalService {
     }
 
     if (input.voiceTaskCoordination === true) {
-
-      const snapshot = await this.snapshots?.getByRunId(input.runId);
-
       if (!snapshot?.input.voice || snapshot.input.runId !== input.runId || snapshot.input.userId !== input.userId)
         throw new Error('Voice continuation requires an owned voice Run snapshot');
     }
+    return snapshot;
   }
 
   private async getExistingBatchEvaluation(

@@ -6,6 +6,7 @@ import type { ImageEditingAppService } from '../../../../../application/services
 import { ConfigService } from '@gaia-framework/config';
 import { ImageEditingError } from '../../../../../domain/models/images/ImageEditing.js';
 import { imageOutputToolProperties } from './ImageOutputToolProperties.js';
+import { bindImageEditSelection } from '../../../../../domain/services/media/ImageEditPolicy.js';
 
 @injectable()
 export class ImageEditingTool extends BaseTool {
@@ -29,13 +30,20 @@ export class ImageEditingTool extends BaseTool {
         numberOfImages: { type: 'integer', minimum: 1, maximum: 4 },
         size: { type: 'string', description: 'auto, 1024x1024, 1536x1024, or 1024x1536. FLUX 3.1 defaults to the first image’s dimensions and accepts exact sizes from 250000 to 16822272 pixels with aspect ratios up to 8:1. OpenAI GPT Image 2/2.5/2.6 static output additionally supports custom sizes: multiples of 16, edges <=3840, aspect ratio <=3:1, 655360 to 8294400 pixels. GIF uses auto or a listed preset. Meta uses preset aspect ratios.' },
       }, required: ['inputMediaIds', 'prompt'], additionalProperties: false } },
-    approval: { mode: 'always', approvalCategory: 'external_action', summary: 'Send the selected images to the image editor and save new edited images' },
+    approval: { mode: 'always', approvalCategory: 'external_action', summary: 'Send the selected images to the image editor and save new edited images',
+      mandatoryWhen: args => typeof args === 'object' && args !== null && 'maskMediaId' in args },
     handler: (args, userId, conversationId, context) => {
       if (!context?.runId || !context.invocation || !context.conversation?.workingContext
         || context.userId !== userId || context.conversation.id !== conversationId) {
         throw new ImageEditingError('image_edit_context_required', 'Image editing requires a scoped GAIA Run.', 403);
       }
-      return this.editing.edit(userId, args, {
+      const selection = context.imageEditSelection;
+      if (selection && (!context.authorizeDispatch || args?.maskMediaId !== selection.maskMediaId
+        || args?.maskSourceMediaId !== selection.maskSourceMediaId || args?.model !== selection.model)) {
+        throw new ImageEditingError('image_edit_approval_required', 'Approve the selected image, painted region and editor before sending.', 403);
+      }
+      return this.editing.edit(userId, bindImageEditSelection(args, selection), {
+        ...(selection ? { authorizeDispatch: context.authorizeDispatch } : {}),
         idempotencyKey: `${context.runId}:${context.invocation.providerToolCallId}`,
         abortSignal: context.abortSignal,
         scope: { runId: context.runId, conversationId: context.conversation.id,

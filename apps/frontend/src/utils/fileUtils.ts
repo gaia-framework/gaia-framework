@@ -1,6 +1,6 @@
 import type { Base64File } from '../types';
 
-export const convertFileToBase64 = (file: File): Promise<Base64File> => {
+export const convertFileToBase64 = (file: Blob): Promise<Base64File> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.readAsDataURL(file);

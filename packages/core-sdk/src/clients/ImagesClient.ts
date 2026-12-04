@@ -7,6 +7,19 @@ import type { EditImageParams, EditImageResponse, ImageEditingCapabilities } fro
 export class ImagesClient {
   constructor(private readonly transport: Transport) {}
 
+  /** Upload an unlisted PNG selection for a saved source. White pixels mark the region to edit. */
+  async uploadEditMask(maskSourceMediaId: string, dataUrl: string, options?: RequestOptions): Promise<{ mediaId: string }> {
+    const response = await this.transport.request('/images/edits/masks', {
+      method: 'POST', signal: options?.signal, body: JSON.stringify({ maskSourceMediaId, dataUrl }),
+      headers: { ...options?.headers, 'Content-Type': 'application/json' },
+    }, options?.token);
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({})) as { code?: string; error?: string };
+      throw Object.assign(new Error(failure.error ?? 'Unable to upload the painted selection'), { code: failure.code, status: response.status });
+    }
+    return response.json();
+  }
+
   /** Reuse the same idempotencyKey when retrying one logical edit; a different edit needs a new key. */
   async editImage(params: EditImageParams, options: RequestOptions & { idempotencyKey: string }): Promise<EditImageResponse> {
     if (!options.idempotencyKey?.trim()) throw new Error('Image editing requires an idempotency key');

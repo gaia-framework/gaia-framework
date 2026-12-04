@@ -17,6 +17,8 @@ describe('Image editing provider protocol', () => {
       ['openai/gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst'],
     ]);
     expect(fixture('meta').adapter.getModels()[0]).to.include({ id: 'meta/muse-image-1.0', displayName: 'Muse Image 1.0' });
+    expect(fixture('openai').adapter.getModels().every(model => model.supportsMask === true)).to.equal(true);
+    expect(fixture('meta').adapter.getModels()[0].supportsMask).to.be.undefined;
   });
   function fixture(provider: 'openai' | 'meta') {
     const config = sandbox.createStubInstance(ConfigService);
@@ -42,6 +44,8 @@ describe('Image editing provider protocol', () => {
       const [url, request] = requests[0].args;
       expect(String(url)).to.equal(name === 'meta' ? 'https://api.meta.ai/v1/images/edits' : 'https://api.openai.com/v1/images/edits');
       const form = request!.body as FormData;
+      expect(form.has('mask')).to.equal(false);
+      expect(form.get('size')).to.equal('auto');
       expect(form.get('model')).to.equal(model.split('/')[1]);
       expect(form.get('output_format')).to.equal('png');
       expect(form.get('response_format')).to.equal(name === 'meta' ? 'b64_json' : null);
@@ -51,6 +55,66 @@ describe('Image editing provider protocol', () => {
       for (const key of ['previous_response_id', 'file_id', 'store', 'input_fidelity']) expect(form.has(key)).to.equal(false);
     });
   }
+  it('sends an oriented first source and an inverse-alpha mask without changing supplemental references', async () => {
+    const target = await sharp({ create: { width: 1, height: 3, channels: 3, background: 'red' } })
+      .withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    const mask = await sharp(Buffer.from([0, 128, 255]), { raw: { width: 3, height: 1, channels: 1 } }).png().toBuffer();
+    const reference = await png();
+    const fetch = sandbox.stub(globalThis, 'fetch').callsFake(async url => String(url) === 'data:,'
+      ? new Response('') : Response.json({ data: [{ b64_json: reference.toString('base64') }] }));
+    const { adapter, model } = fixture('openai');
+    await adapter.editImages({ model, images: [{ mimeType: 'image/jpeg', data: target }, { mimeType: 'image/png', data: reference }],
+      mask: { mimeType: 'image/png', data: mask }, prompt: 'Paint the selected area blue', size: 'auto', numberOfImages: 1,
+      abortSignal: new AbortController().signal });
+    const requests = fetch.getCalls().filter(call => String(call.args[0]) !== 'data:,');
+    expect(requests).to.have.length(1);
+    const form = requests[0].args[1]!.body as FormData;
+    expect(form.get('size')).to.equal('auto'); // A 3×1 target is below this editor’s output limit.
+    const [first, second] = form.getAll('image[]') as File[];
+    expect(first.type).to.equal('image/png');
+    expect(await sharp(Buffer.from(await first.arrayBuffer())).metadata()).to.include({ width: 3, height: 1, format: 'png' });
+    expect(Buffer.from(await second.arrayBuffer())).to.deep.equal(reference);
+    const selection = form.get('mask') as File;
+    expect(selection.type).to.equal('image/png');
+    const decoder = sharp(Buffer.from(await selection.arrayBuffer()));
+    expect(await decoder.metadata()).to.include({ width: 3, height: 1, hasAlpha: true });
+    expect([...await decoder.extractChannel('alpha').raw().toBuffer()]).to.deep.equal([255, 127, 0]);
+  });
+
+  it('sends exact source dimensions for automatic painted edits and preserves an explicitly requested output size', async () => {
+    const model = 'openai/gpt-image-2.6-flare';
+    const { adapter } = fixture('openai');
+    const smallOutput = await png();
+    const sizes: string[] = [];
+    sandbox.stub(globalThis, 'fetch').callsFake(async (url, init) => {
+      if (String(url) === 'data:,') return new Response('');
+      sizes.push(String((init!.body as FormData).get('size')));
+      return Response.json({ data: [{ b64_json: smallOutput.toString('base64') }] });
+    });
+    for (const [width, height, requested] of [[1024, 1024, 'auto'], [768, 1024, 'auto'], [768, 1024, '1536x1024']] as const) {
+      const raw = sharp({ create: { width: height, height: width, channels: 3, background: 'blue' } });
+      const target = await raw.withMetadata({ orientation: 6 }).jpeg().toBuffer();
+      const mask = await sharp({ create: { width, height, channels: 3, background: 'white' } }).png().toBuffer();
+      await adapter.editImages({ model, images: [{ mimeType: 'image/jpeg', data: target }], mask: { mimeType: 'image/png', data: mask },
+        prompt: 'Paint the selection', size: requested, numberOfImages: 1, abortSignal: new AbortController().signal });
+    }
+    expect(sizes).to.deep.equal(['1024x1024', '768x1024', '1536x1024']);
+  });
+
+  it('rejects unsupported masked edits and mismatched dimensions before submission', async () => {
+    const network = sandbox.stub(globalThis, 'fetch');
+    const bytes = await png();
+    const selection = { data: await sharp({ create: { width: 4, height: 4, channels: 3, background: 'white' } }).png().toBuffer(),
+      mimeType: 'image/png' };
+    const input = { images: [{ data: bytes, mimeType: 'image/png' }], mask: selection, prompt: 'Edit the selection',
+      numberOfImages: 1, size: 'auto' as const, abortSignal: new AbortController().signal };
+    const meta = fixture('meta');
+    await reject(meta.adapter.editImages({ ...input, model: meta.model }), 'image_edit_invalid_request');
+    const openai = fixture('openai');
+    await reject(openai.adapter.editImages({ ...input, model: openai.model }), 'image_edit_invalid_request');
+    await reject(openai.adapter.editImages({ ...input, model: 'openai/gpt-image-2.6-sunburst', outputFormat: 'gif' }), 'image_edit_invalid_request');
+    sinon.assert.notCalled(network);
+  });
   it('fails closed for a Nano Banana model and missing credentials without network access', async () => {
     const fetchStub = sandbox.stub(globalThis, 'fetch');
     const { adapter, config, model } = fixture('meta');

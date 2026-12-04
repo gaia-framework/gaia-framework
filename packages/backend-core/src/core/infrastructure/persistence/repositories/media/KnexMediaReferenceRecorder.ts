@@ -187,6 +187,19 @@ export class KnexMediaReferenceRecorder implements MediaReferenceRecorder {
     const references: MediaReferenceCandidate[] = [];
     this.visit(value, '$', '$', references);
 
+    if (ownerType === 'message' && Array.isArray(value)) {
+      value.forEach((item, index) => {
+        if (item?.type === 'image' && typeof item.editMaskMediaId === 'string') {
+          references.push(this.referenceCandidate(item.editMaskMediaId, `$[${index}].editMaskMediaId`));
+        }
+      });
+    }
+    if (ownerType === 'run_snapshot' && value && typeof value === 'object' && 'imageEditSelection' in value) {
+      const selection = value.imageEditSelection;
+      if (selection && typeof selection === 'object' && 'maskMediaId' in selection && typeof selection.maskMediaId === 'string') {
+        references.push(this.referenceCandidate(selection.maskMediaId, '$.imageEditSelection.maskMediaId'));
+      }
+    }
     if (ownerType === 'connected_device_event') {
       this.collectConnectedDeviceEventReferences(value, references);
     }

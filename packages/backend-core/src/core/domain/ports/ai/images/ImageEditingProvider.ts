@@ -7,6 +7,8 @@ export interface ImageEditingProvider {
   editImages(input: ImageOutputOptions & {
     model: string;
     images: ImageEditBytes[];
+    /** Validated opaque grayscale PNG aligned with the first source. White selects pixels to edit. */
+    mask?: ImageEditBytes;
     prompt: string;
     numberOfImages: number;
     size: ImageEditSize;

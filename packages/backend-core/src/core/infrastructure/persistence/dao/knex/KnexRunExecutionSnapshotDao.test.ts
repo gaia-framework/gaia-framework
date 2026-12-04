@@ -66,6 +66,30 @@ describe('KnexRunExecutionSnapshotDao recovery eligibility', () => {
 
   afterEach(async () => { await db.destroy(); });
 
+  it('pins the painted mask separately from the source until the Run snapshot is deleted', async () => {
+    await db.schema.createTable('media', table => {
+      table.string('id').primary(); table.string('status'); table.string('origin'); table.timestamp('listedAt');
+      table.string('referenceState'); table.timestamp('updatedAt');
+    });
+    await db.schema.createTable('media_references', table => {
+      table.string('mediaId'); table.string('ownerType'); table.string('ownerId'); table.string('contentPath'); table.string('contentPathHash');
+      table.unique(['mediaId', 'ownerType', 'ownerId', 'contentPathHash']);
+    });
+    await db('media').insert(['source', 'mask'].map(id => ({ id, status: 'ready', origin: 'tool_output', referenceState: 'pending_reference' })));
+    const imageEditSelection = { model: 'bfl/flux-3.1-image', maskMediaId: 'mask', maskSourceMediaId: 'source' };
+    const input = { runId: 'run', userId: 'owner', conversationId: 'chat', triggerMessageId: 'message', instructions: '', model: 'chat',
+      imageEditSelection, trimmedMessageHistory: [{ id: 'message', role: 'user' as const, content: [{ type: 'image' as const, mediaId: 'source' }] }] };
+    await dao.save('run', input);
+    const refs = db('media_references').where({ ownerId: 'run', ownerType: 'run_snapshot' });
+    assert.deepEqual(new Set(await refs.clone().pluck('mediaId')), new Set(['source', 'mask']));
+    assert.equal((await refs.clone().where({ mediaId: 'mask' }).first()).contentPath, '$.imageEditSelection.maskMediaId');
+    assert.deepEqual((await dao.getByRunId('run'))?.input.imageEditSelection, imageEditSelection);
+    await assert.rejects(dao.save('run', { ...input, imageEditSelection: { ...imageEditSelection, maskMediaId: 'missing' } }));
+    assert.deepEqual((await dao.getByRunId('run'))?.input.imageEditSelection, imageEditSelection);
+    await dao.deleteByRunId('run');
+    assert.deepEqual(await refs.clone().pluck('mediaId'), []);
+  });
+
   async function insertRun(id: string, overrides: Partial<Run> = {}, snapshot = true) {
     const run = { id, userId: 'owner', conversationId: `conversation-${id}`, triggerMessageId: `trigger-${id}`,
       status: 'running', engineType: 'native', createdAt: now, updatedAt: now, ...overrides };

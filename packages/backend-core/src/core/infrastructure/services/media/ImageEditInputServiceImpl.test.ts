@@ -66,6 +66,54 @@ describe('Image edit source authorization and decoding', () => {
     await assert.rejects(f.service.read([f.record], defaultImageEditLimits, AbortSignal.abort()));
   });
 
+  it('normalizes an opaque RGB canvas mask to grayscale, preserving black, feathered and white pixels', async () => {
+    const f = await fixture(3, 1);
+    const bytes = await sharp(Buffer.from([0,0,0,255, 127,127,127,255, 255,255,255,255]),
+      { raw: { width: 3, height: 1, channels: 4 } }).png().toBuffer();
+    const mask = await f.service.prepareMask(f.record, 'data:image/png;base64,' + bytes.toString('base64'),
+      defaultImageEditLimits, new AbortController().signal);
+    const info = await sharp(mask).metadata();
+    assert.equal(info.channels, 1);
+    assert.deepEqual(await sharp(mask).greyscale().raw().toBuffer(), Buffer.from([0, 127, 255]));
+  });
+
+  it('matches the displayed dimensions of an EXIF-rotated source', async () => {
+    const f = await fixture();
+    const source = await sharp({ create: { width: 3, height: 2, channels: 3, background: 'blue' } })
+      .withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    const record = { ...f.record, mimeType: 'image/jpeg', fileSize: source.length, contentHash: createHash('sha256').update(source).digest('hex') };
+    f.storage.getObject.resolves(source);
+    const makeMask = async (width: number, height: number) => 'data:image/png;base64,' +
+      (await sharp({ create: { width, height, channels: 3, background: 'white' } }).png().toBuffer()).toString('base64');
+    await f.service.prepareMask(record, await makeMask(2, 3), defaultImageEditLimits, new AbortController().signal);
+    await assert.rejects(f.service.prepareMask(record, await makeMask(3, 2), defaultImageEditLimits, new AbortController().signal),
+      { code: 'image_edit_invalid_mask' });
+  });
+
+  // An 8×8 two-frame APNG whose default frame is opaque white.
+  const animated = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAABAAAAAQBPJcTWAAAACGFjVEz/////AAAAABOQ4IYAAAAaZmNUTAAAAAAAAAAIAAAACAAAAAAAAAAAAAEAAQAA/htVgwAAAA9JREFUeJxj+I8DMAwtCQC6Hr9BMJMK/AAAABpmY1RMAAAAAQAAAAEAAAABAAAAAAAAAAAAAQABAADNWTXlAAAAEGZkQVQAAAACeJxj+P//PwAF/gL+bdlpoAAAAABJRU5ErkJggg==';
+  it('rejects animated PNG source images even when the decoder reports only the default frame', async () => {
+    const f = await fixture();
+    const data = Buffer.from(animated.slice('data:image/png;base64,'.length), 'base64');
+    const source = { ...f.record, fileSize: data.length, contentHash: createHash('sha256').update(data).digest('hex') };
+    f.storage.getObject.resolves(data);
+    await assert.rejects(f.service.read([source], defaultImageEditLimits, new AbortController().signal), { code: 'image_edit_invalid_image' });
+  });
+
+  it('rejects empty, colored, transparent, malformed, over-budget and differently sized selections', async () => {
+    const f = await fixture();
+    const signal = new AbortController().signal;
+    const png = async (color: string, width = 8) => 'data:image/png;base64,' +
+      (await sharp({ create: { width, height: 8, channels: 4, background: color } }).png().toBuffer()).toString('base64');
+    for (const bad of [animated, await png('red'), await png('black'), await png('rgba(255,255,255,0.5)'),
+      await png('white', 7), 'data:image/png;base64,!!', 'data:image/png;base64,aGVsbG8=']) {
+      await assert.rejects(f.service.prepareMask(f.record, bad, defaultImageEditLimits, signal), { code: 'image_edit_invalid_mask' });
+    }
+    const white = await png('white');
+    await assert.rejects(f.service.prepareMask(f.record, white, { ...defaultImageEditLimits, maxInputBytes: 4 }, signal), { code: 'image_edit_invalid_mask' });
+    await assert.rejects(f.service.prepareMask(f.record, white, { ...defaultImageEditLimits, maxTotalInputBytes: f.record.fileSize }, signal), { code: 'image_edit_invalid_mask' });
+  });
+
   it('accepts a 4096-square PNG by default and respects a lower deployment pixel limit', async () => {
     const { data, record, service } = await fixture(4096, 4096);
     const signal = new AbortController().signal;

@@ -2,6 +2,7 @@ import type { VoiceCorrectedToolAnswer, VoiceFirstToolProposal } from '../voice/
 import type { ContextScope } from '../projects/ContextScope.js';
 import type { ResolvedRunExecutionSettings } from '../runs/RunExecutionSettings.js';
 import type { RunExecutionSession } from '../../services/runs/RunExecutionSession.js';
+import type { ImageEditSelection } from '../images/ImageEditing.js';
 import type { ModelRequestUsage } from '../runs/ModelRequestUsage.js';
 
 /** String entries describe revisioned receipts. Answer entries describe a projection of the completed invocation. */
@@ -16,6 +17,7 @@ export interface ToolWorkingContext {
 }
 
 export interface ToolExecutionContext {
+  readonly imageEditSelection?: ImageEditSelection;
   readonly contextScope?: ContextScope;
   /** Images on the triggering user message, before provider projection or continuation. */
   readonly triggerImageIds?: readonly string[];
