@@ -114,13 +114,14 @@
 }
 
 .message.assistant .reasoning-container {
-  max-width: min(94%, 820px);
+  max-width: min(100%, 820px);
   margin: 0;
 }
 
 .message.assistant .reasoning-toggle-btn {
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
   gap: 0.15rem;
   padding: 0.12rem 0.28rem;
   margin: 0 0 0.22rem -0.28rem;

@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Message, { type MessageContentAnnotation } from './Message';
 import type { ChatMessage } from '../../../types';
@@ -1310,6 +1312,22 @@ describe('Message', () => {
       'tool-invocation-block',
       'message-content-item message-content-item--text markdown',
     ]);
+  });
+
+  it('keeps the reasoning toggle on one line above a one-character answer', () => {
+    const messageStyles = readFileSync(resolve('src/components/Chat/Messages/Message.css'), 'utf8');
+    render(<>
+      <style>{messageStyles}</style>
+      <Message message={{ role: 'assistant', content: [
+        { type: 'reasoning_text', text: 'Counted.' },
+        { type: 'text', text: '7' },
+      ] }} />
+    </>);
+
+    const toggle = screen.getByRole('button', { name: 'Show Reasoning' });
+    expect(getComputedStyle(toggle).whiteSpace).toBe('nowrap');
+    fireEvent.click(toggle);
+    expect(getComputedStyle(screen.getByRole('button', { name: 'Hide Reasoning' })).whiteSpace).toBe('nowrap');
   });
 
   it('allows multiple reasoning blocks to stay open at once', () => {
