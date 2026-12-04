@@ -9,6 +9,7 @@ import type { ObjectStorageService } from '../../../domain/ports/services/storag
 import type { Media } from '../../../domain/models/media/Media.js';
 import { ImageEditingError, type ImageEditLimits } from '../../../domain/models/images/ImageEditing.js';
 import { collectImageReferences } from '../../../domain/services/media/ImageReferencePolicy.js';
+import { hasPngAnimation } from './PngAnimation.js';
 
 @injectable()
 export class ImageEditInputServiceImpl implements ImageEditInputService {
@@ -96,16 +97,6 @@ export class ImageEditInputServiceImpl implements ImageEditInputService {
       throw invalidMask();
     }
   }
-}
-
-function hasPngAnimation(bytes: Buffer): boolean {
-  // libvips reports only the default frame of APNGs. Their acTL chunk precedes the first IDAT.
-  for (let offset = 8; offset + 12 <= bytes.length; offset += 12 + bytes.readUInt32BE(offset)) {
-    const type = bytes.toString('ascii', offset + 4, offset + 8);
-    if (type === 'acTL') return true;
-    if (type === 'IDAT') return false;
-  }
-  return false;
 }
 
 function parseStored(value: unknown): unknown {

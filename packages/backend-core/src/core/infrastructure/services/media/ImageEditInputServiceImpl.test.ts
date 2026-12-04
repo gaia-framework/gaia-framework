@@ -8,6 +8,7 @@ import { MediaRepositoryImpl } from '../../persistence/repositories/media/MediaR
 import { ObjectStorageServiceAdapter } from '../storage/ObjectStorageServiceAdapter.js';
 import { defaultImageEditLimits } from '../../../domain/models/images/ImageEditing.js';
 import type { Media } from '../../../domain/models/media/Media.js';
+import { animatedPngBase64 } from '../../ai/images/AnimatedPngFixture.test-support.js';
 
 describe('Image edit source authorization and decoding', () => {
   const sandbox = sinon.createSandbox();
@@ -90,11 +91,9 @@ describe('Image edit source authorization and decoding', () => {
       { code: 'image_edit_invalid_mask' });
   });
 
-  // An 8×8 two-frame APNG whose default frame is opaque white.
-  const animated = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAABAAAAAQBPJcTWAAAACGFjVEz/////AAAAABOQ4IYAAAAaZmNUTAAAAAAAAAAIAAAACAAAAAAAAAAAAAEAAQAA/htVgwAAAA9JREFUeJxj+I8DMAwtCQC6Hr9BMJMK/AAAABpmY1RMAAAAAQAAAAEAAAABAAAAAAAAAAAAAQABAADNWTXlAAAAEGZkQVQAAAACeJxj+P//PwAF/gL+bdlpoAAAAABJRU5ErkJggg==';
   it('rejects animated PNG source images even when the decoder reports only the default frame', async () => {
     const f = await fixture();
-    const data = Buffer.from(animated.slice('data:image/png;base64,'.length), 'base64');
+    const data = Buffer.from(animatedPngBase64, 'base64');
     const source = { ...f.record, fileSize: data.length, contentHash: createHash('sha256').update(data).digest('hex') };
     f.storage.getObject.resolves(data);
     await assert.rejects(f.service.read([source], defaultImageEditLimits, new AbortController().signal), { code: 'image_edit_invalid_image' });
@@ -105,7 +104,7 @@ describe('Image edit source authorization and decoding', () => {
     const signal = new AbortController().signal;
     const png = async (color: string, width = 8) => 'data:image/png;base64,' +
       (await sharp({ create: { width, height: 8, channels: 4, background: color } }).png().toBuffer()).toString('base64');
-    for (const bad of [animated, await png('red'), await png('black'), await png('rgba(255,255,255,0.5)'),
+    for (const bad of ['data:image/png;base64,' + animatedPngBase64, await png('red'), await png('black'), await png('rgba(255,255,255,0.5)'),
       await png('white', 7), 'data:image/png;base64,!!', 'data:image/png;base64,aGVsbG8=']) {
       await assert.rejects(f.service.prepareMask(f.record, bad, defaultImageEditLimits, signal), { code: 'image_edit_invalid_mask' });
     }
