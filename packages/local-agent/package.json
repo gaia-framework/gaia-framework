@@ -1,7 +1,7 @@
 {
   "name": "@gaia-framework/local-agent",
   "license": "MIT",
-  "version": "1.5.7-rc.0",
+  "version": "1.5.7",
   "description": "Reusable GAIA local agent device runtime",
   "author": "GAIA Framework",
   "keywords": [
