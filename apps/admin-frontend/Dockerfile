@@ -1,14 +1,14 @@
 # Stage 1: Build the React App
 # Only manifest bytes cross this stage boundary. Source-only changes may rerun
 # this cheap collection, but do not invalidate dependency installation layers.
-FROM node:24.22.1-bookworm-slim AS workspace-manifests
+FROM node:24.23.0-bookworm-slim AS workspace-manifests
 WORKDIR /source
 RUN --mount=type=bind,source=.,target=/source \
     mkdir /manifests && \
     find packages apps -mindepth 2 -maxdepth 2 -name package.json -exec cp --parents {} /manifests \; && \
     find examples -name package.json -exec cp --parents {} /manifests \;
 
-FROM node:24.22.1-alpine AS builder
+FROM node:24.23.0-alpine AS builder
 WORKDIR /app
 
 # ARGs for dashboard environment variables

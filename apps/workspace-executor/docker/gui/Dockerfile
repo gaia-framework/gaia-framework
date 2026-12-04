@@ -1,6 +1,6 @@
 # Only manifest bytes cross this stage boundary. Source-only changes may rerun
 # this cheap collection, but do not invalidate dependency installation layers.
-FROM node:24.22.1-bookworm-slim AS workspace-manifests
+FROM node:24.23.0-bookworm-slim AS workspace-manifests
 WORKDIR /source
 RUN --mount=type=bind,source=.,target=/source \
     mkdir /manifests && \
