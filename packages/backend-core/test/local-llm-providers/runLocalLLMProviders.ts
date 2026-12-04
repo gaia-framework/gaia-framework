@@ -190,6 +190,7 @@ async function main(): Promise<void> {
 }
 
 async function exerciseCloud(provider: LLMProvider, model: string): Promise<void> {
+  assert(provider.getResponseStream, `${provider.id} must support streaming for the cloud-provider acceptance suite`);
   const catalog = await provider.getModels();
   const selected = catalog.find(entry => entry.id === model);
   assert(selected?.supportsTools, "Select a cloud model with tool support");
