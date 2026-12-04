@@ -151,17 +151,19 @@ jobs:
     permissions:
       actions: write
       contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.release.outputs.tag }}
 
     steps:
       # Tags created with GITHUB_TOKEN do not trigger push workflows.
-      - name: Run the existing platform and Windows builds on the stable tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.release.outputs.tag }}
-        run: |
-          gh workflow run main.yml --ref "$TAG"
-          gh workflow run local-agent-artifact.yml --ref "$TAG"
+      - name: Run the platform build on the stable tag
+        run: gh workflow run main.yml --ref "$TAG"
+
+      - name: Dispatch signed Windows Local Agent publication
+        if: vars.PUBLISH_WINDOWS_LOCAL_AGENT == 'true'
+        run: gh workflow run local-agent-artifact.yml --ref "$TAG"
 
   publish-containers:
     needs: release
