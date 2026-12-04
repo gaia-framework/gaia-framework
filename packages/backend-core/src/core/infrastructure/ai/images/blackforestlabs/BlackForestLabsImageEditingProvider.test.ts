@@ -12,9 +12,9 @@ describe('BlackForestLabsImageEditingProvider', () => {
   const pollingUrl = 'https://api.us2.bfl.ai/v1/get_result?id=edit';
   const sample = 'https://delivery.us2.bfl.ai/example.png';
   const sandbox = sinon.createSandbox();
-  const cfg = sinon.createStubInstance(ConfigService);
-  const download = sinon.stub<Parameters<RemoteMediaFetcher['fetch']>, ReturnType<RemoteMediaFetcher['fetch']>>();
-  const provider = new BlackForestLabsImageEditingProvider(cfg, { fetch: download });
+  let cfg: sinon.SinonStubbedInstance<ConfigService>;
+  let download: sinon.SinonStub<Parameters<RemoteMediaFetcher['fetch']>, ReturnType<RemoteMediaFetcher['fetch']>>;
+  let provider: BlackForestLabsImageEditingProvider;
   let png: Buffer, jpeg: Buffer;
   let input: Parameters<ImageEditingProvider['editImages']>[0];
 
@@ -25,10 +25,12 @@ describe('BlackForestLabsImageEditingProvider', () => {
   });
 
   beforeEach(() => {
+    cfg = sandbox.createStubInstance(ConfigService);
     cfg.getOptionalBoolean.withArgs('ai.images.providers.blackforestlabs.enabled').returns(true);
     cfg.getOptionalString.withArgs('ai.images.providers.blackforestlabs.apiKey').returns('key');
-    download.reset();
+    download = sandbox.stub();
     download.resolves({ buffer: png, mimeType: 'application/octet-stream' });
+    provider = new BlackForestLabsImageEditingProvider(cfg, { fetch: download });
     input = { model, images: [{ mimeType: 'image/png', data: png }], prompt: 'Turn the house blue',
       numberOfImages: 1, size: 'auto', abortSignal: new AbortController().signal };
   });

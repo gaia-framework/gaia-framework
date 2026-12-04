@@ -8,9 +8,12 @@ describe("Black Forest Labs image generation", () => {
   const model = "bfl/flux-3.1-image";
   const polling = "https://api.eu2.bfl.ai/v1/get_result?id=test";
   const sample = "https://delivery.eu2.bfl.ai/output/test.png";
-  const config = sinon.createStubInstance(ConfigService);
-  config.getString.withArgs("ai.images.providers.blackforestlabs.apiKey").returns("test-key");
-  const provider = new BlackForestLabsImageGenerationProvider(config);
+  let provider: BlackForestLabsImageGenerationProvider;
+  beforeEach(() => {
+    const config = sandbox.createStubInstance(ConfigService);
+    config.getString.withArgs("ai.images.providers.blackforestlabs.apiKey").returns("test-key");
+    provider = new BlackForestLabsImageGenerationProvider(config);
+  });
   afterEach(() => sandbox.restore());
 
   it("advertises supported models and hides retired endpoints", () => {
