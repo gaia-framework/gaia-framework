@@ -72,7 +72,7 @@ codeReview:
       - ref: gaia-framework/gaia-code-review-action/.github/workflows/review.yml@0b13ae6de6974e4d7a301c3ce2902f39feb3d718
 ~~~
 
-Each ref must end in a full 40-character commit SHA. To approve another distribution, add its own full ref to the list or use `CODE_REVIEW_ADDITIONAL_APPROVED_WORKFLOW_REF` in the stock configuration. An existing explicit `sha` must still match its ref. On older backend versions, keep `CODE_REVIEW_APPROVED_WORKFLOW_SHA` set to the commit after `@` until you have upgraded the backend.
+To approve another distribution, add its own pinned ref to the list or set `CODE_REVIEW_ADDITIONAL_APPROVED_WORKFLOW_REF` in the stock configuration.
 
 Repositories using the same released workflow can share a backend pin. The reusable workflow runs the bundled action at its own commit. Your GitHub App credentials and model credentials stay on your backend.
 
@@ -124,7 +124,7 @@ Replace the repository, branch and PR number with your own values. Verify both t
 
 Publishing a new action release leaves existing callers on their pinned version. When you choose to upgrade:
 
-1. Copy the new release's ref to your backend configuration. If you still set an explicit SHA, update it to match the new ref in the same change, or remove it after upgrading to a backend that supports ref-only pins.
+1. Copy the new release's ref to your backend configuration.
 2. Restart or redeploy the backend and update the `uses:` line in each participating repo to the value in the new release's caller. Preserve any custom triggers.
 
 Coordinate the change across instances and repositories. GAIA accepts one commit per workflow path at a time and rejects dispatches with a different pin. Ordinary PRs and pushes require no configuration change.

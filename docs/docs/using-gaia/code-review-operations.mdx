@@ -27,9 +27,7 @@ Combined workers respect the same hostMode.
 | `codeReview.appProfile` | `codeReview` | Dedicated GitHub App profile. It never falls back to the interactive App. |
 | `codeReview.oidc.issuer` | GitHub Actions issuer | Required HTTPS JWT issuer. GAIA derives `/.well-known/jwks` from this exact configured issuer. |
 | `codeReview.oidc.audience` | `gaia-code-review` | Audience requested by the reusable workflow. |
-| `codeReview.oidc.approvedWorkflows` | none | One `ref` per reusable workflow, with its full commit SHA after `@`. If supplied for compatibility, `sha` must match that commit. |
-| `codeReview.oidc.approvedWorkflowRef` | none | Deprecated single-workflow compatibility ref. |
-| `codeReview.oidc.approvedWorkflowSha` | none | Deprecated single-workflow compatibility SHA. |
+| `codeReview.oidc.approvedWorkflows` | none | One `ref` per reusable workflow, with its full commit SHA after `@`. GAIA checks the workflow ref and commit in GitHub's signed token against this pin. |
 | `codeReview.oidc.clockToleranceSeconds` | `30` | Bounded clock skew for signed token times. |
 | `codeReview.worker.hostMode` | `inline` | `inline`, `dedicated-worker`, or `disabled`. |
 | `codeReview.worker.pollIntervalMs` | `2000` | Queue poll interval. |

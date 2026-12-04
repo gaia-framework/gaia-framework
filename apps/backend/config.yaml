@@ -656,12 +656,10 @@ codeReview:
     issuer: ${CODE_REVIEW_OIDC_ISSUER:-https://token.actions.githubusercontent.com}
     audience: ${CODE_REVIEW_OIDC_AUDIENCE:-gaia-code-review}
     # Pin each reusable workflow as owner/repo/.github/workflows/file.yml@<40-character commit SHA>.
-    # The second slot is optional. An explicit SHA from an existing deployment must match its ref.
+    # Set the second ref to approve an additional workflow, such as a private mirror.
     approvedWorkflows:
       - ref: ${CODE_REVIEW_APPROVED_WORKFLOW_REF:-""}
-        sha: ${CODE_REVIEW_APPROVED_WORKFLOW_SHA:-""}
       - ref: ${CODE_REVIEW_ADDITIONAL_APPROVED_WORKFLOW_REF:-""}
-        sha: ${CODE_REVIEW_ADDITIONAL_APPROVED_WORKFLOW_SHA:-""}
     clockToleranceSeconds: ${CODE_REVIEW_OIDC_CLOCK_TOLERANCE_SECONDS:-30}
   worker:
     # inline, dedicated-worker, or disabled.
