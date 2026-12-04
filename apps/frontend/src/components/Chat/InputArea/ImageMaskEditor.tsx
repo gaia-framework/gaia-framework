@@ -16,6 +16,7 @@ import './ImageMaskEditor.css';
 
 interface Props {
   sourceUrl: string;
+  selectionHint?: string;
   initialMask?: Blob;
   maxInputPixels?: number;
   onApply: (mask: Blob) => void;
@@ -25,7 +26,7 @@ interface Props {
 const midpoint = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const span = (a: Point, b: Point) => Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
 
-export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels, onApply, onCancel }: Props) {
+export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels, selectionHint, onApply, onCancel }: Props) {
   const title = useId();
   const help = useId();
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
@@ -236,8 +237,9 @@ export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels
   }
 
   return <Modal open onClose={onCancel} className="image-mask-modal">
-    <div role="dialog" aria-modal="true" aria-labelledby={title} className="image-mask-dialog" tabIndex={-1}>
-      <header><div><h2 id={title}>{initialMask ? 'Edit selection' : 'Select area'}</h2><p>Brush over each area to change, including any reflections.</p></div>
+    <div role="dialog" aria-modal="true" aria-labelledby={title} aria-describedby={`${title}-description`} className="image-mask-dialog" tabIndex={-1}>
+      <header><div><h2 id={title}>{initialMask ? 'Edit selection' : 'Select area'}</h2>
+        <p id={`${title}-description`}>{selectionHint ? `Brush over the area to edit. ${selectionHint}` : 'Brush over each area to change, including any reflections.'}</p></div>
         <button type="button" className="mask-icon" aria-label="Close" onClick={onCancel}><Close /></button></header>
       <div className="mask-controls" role="group" aria-label="Selection controls">
         <div className="mask-tools" role="group" aria-label="Canvas tools">{(['brush', 'erase', 'pan'] as const).map(mode => {
