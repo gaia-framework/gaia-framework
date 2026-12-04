@@ -49,6 +49,44 @@ import { cohereModelInfo } from '../../../infrastructure/ai/llm/providers/cohere
 import { groqModelInfo } from '../../../infrastructure/ai/llm/providers/groq/GroqConfig.js';
 
 describe("LLMExecutionServiceImpl", () => {
+  describe('painted image edit execution', () => {
+    const imageEditSelection = { maskMediaId: 'mask', maskSourceMediaId: 'source', model: 'bfl/flux-3.1-image' };
+    const model: LLMInfo = { id: 'openai/chat', provider: 'openai', providerModel: 'chat', displayName: 'Chat', type: 'llm', supportsTools: true };
+    function fixture() {
+      const getResponse = sinon.stub().resolves({ role: 'assistant', content: [{ type: 'text', text: 'Done' }] });
+      const provider: LLMProvider = { id: 'openai', getResponse, getModels: async () => [model], isValidModel: async () => true };
+      const providers = sinon.createStubInstance(LLMProviderRegistryImpl);
+      providers.getLlmProviderForModel.resolves(provider);
+      const resolveForUser = sinon.stub().resolves([{ name: 'edit_image' }, { name: 'generate_image' }]);
+      const service = new LLMExecutionServiceImpl(providers, sinon.createStubInstance(WinstonLoggerService),
+        undefined, undefined, undefined, { resolveForUser }, undefined, personalContextScopes);
+      async function execute() {
+        const request: LLMExecutionRequest = { userId: 'user', conversationId: 'chat', runId: 'run', model: model.id,
+          messages: [], tools: [{ name: 'edit_image' }, { name: 'generate_image' }], imageEditSelection };
+        for await (const _event of service.executeEvents(request)) { /* Drain the provider turn. */ }
+      }
+      return { execute, getResponse, resolveForUser, provider };
+    }
+    it('offers only edit_image and forwards a frozen selection in trusted tool context', async () => {
+      const f = fixture();
+      await f.execute();
+      const options = f.getResponse.firstCall.args[0] as LLMResponseOptions;
+      expect(options.tools).to.deep.equal([{ name: 'edit_image' }]);
+      expect(options.toolExecutionContext?.selectedFunctionNames).to.deep.equal(['edit_image']);
+      expect(options.toolExecutionContext?.imageEditSelection).to.deep.equal(imageEditSelection);
+      expect(Object.isFrozen(options.toolExecutionContext?.imageEditSelection)).to.equal(true);
+    });
+    it('refuses a recovered masked Run when its tool disappears or its chat route changes to native image editing', async () => {
+      const f = fixture();
+      f.resolveForUser.resolves([]);
+      await assert.rejects(f.execute);
+      f.resolveForUser.resolves([{ name: 'edit_image' }]);
+      f.provider.supportsConversationalImageEditing = () => true;
+      await assert.rejects(f.execute);
+      sinon.assert.notCalled(f.getResponse);
+    });
+  });
+
   describe('resource revisions for ordinary voice Runs', () => {
     function fixture() {
       const providers = sinon.createStubInstance(LLMProviderRegistryImpl);

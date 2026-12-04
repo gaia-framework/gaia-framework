@@ -173,6 +173,13 @@ updates:
     open-pull-requests-limit: 0
     versioning-strategy: increase
     groups:
+      # Keep blocked transitive fixes independent of the general security PR.
+      tar-security:
+        applies-to: security-updates
+        patterns: ["tar"]
+      tinypool-security:
+        applies-to: security-updates
+        patterns: ["tinypool"]
       npm-security:
         applies-to: security-updates
         patterns: ["*"]

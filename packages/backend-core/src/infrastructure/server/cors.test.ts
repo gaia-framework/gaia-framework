@@ -20,7 +20,7 @@ describe('createCorsOptions', () => {
     const options = createCorsOptions(logger, configService);
 
     expect(options.allowedHeaders).to.include('X-GAIA-Client');
-    expect(options.allowedHeaders).to.include('X-GAIA-Capabilities');
+    expect(options.allowedHeaders).not.to.include('X-GAIA-Capabilities');
     expect(options.allowedHeaders).to.include('X-GAIA-CSRF');
     expect(options.allowedHeaders).to.include('Idempotency-Key');
     expect(options.allowedHeaders).to.include('X-Passkey-Verification-Token');

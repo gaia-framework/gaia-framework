@@ -2,7 +2,18 @@
 
 ## Running the CLI
 
-### Locally
+### Install from npm
+
+With Node.js 24 or later, install the CLI and check that the `gaia` command is available.
+
+```sh
+npm install --global @gaia-framework/cli
+gaia --help
+```
+
+Follow the [CLI first-login guide](https://docs.gaiaframework.com/docs/using-gaia/cli/#configure-the-cli-environment) to select your installation's API URL and sign in.
+
+### Run from a checkout
 
 From the repository root, install the locked dependencies and build the CLI with
 its workspace dependencies:
@@ -43,8 +54,6 @@ into the container; self-hosting keys and device credentials are separate.
 `gaia` is the user execution-plane CLI for authentication, chat, Runs, Conversations, Assistants,
 media, local-agent operation, and profiles. Administrator commands are
 shipped separately as `gaia-admin`; installing either binary grants no backend authority.
-
-These CLI packages are currently built from source and are not published by CI.
 
 ## Commands
 

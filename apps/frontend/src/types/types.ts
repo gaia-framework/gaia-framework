@@ -19,6 +19,13 @@ export type PendingMessageMediaContentItem = Extract<MessageContentInput, { url:
   mediaId?: never;
 };
 
+/** The composer already has the uploaded PNG before history supplies its signed delivery URL. */
+export interface SentImageEditSelection {
+  maskMediaId: string;
+  maskUrl: string;
+  maskUrlExpiresAt?: string;
+}
+
 /** Saved image identity is available before optional delivery-expiration metadata arrives. */
 export type OptimisticSavedImageContentItem = {
   type: 'image';
@@ -26,6 +33,7 @@ export type OptimisticSavedImageContentItem = {
   mediaId: string;
   url: string;
   urlExpiresAt?: string;
+  editSelection?: SentImageEditSelection;
 };
 
 export type ChatContentItem = MessageContentItem | PendingMessageMediaContentItem | OptimisticSavedImageContentItem;
@@ -79,6 +87,7 @@ export interface Image {
   data: string;
   mediaId?: string;
   urlExpiresAt?: string;
+  editSelection?: SentImageEditSelection;
 }
 
 export type SetLoading = (loading: boolean) => void;
@@ -98,7 +107,7 @@ export interface Settings {
   realtimeUseSelectedTools?: boolean;
   realtimeProvider?: string;
   realtimeVoice?: string;
-  realtimeCallDisplayMode?: 'modal' | 'inline';
+  realtimeCallDisplayMode: 'modal' | 'inline';
 }
 
 export interface Tool {

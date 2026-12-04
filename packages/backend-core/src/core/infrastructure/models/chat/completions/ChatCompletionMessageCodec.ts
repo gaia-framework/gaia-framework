@@ -9,6 +9,7 @@ export interface ChatCompletionToolResult {
 }
 
 export interface ChatCompletionMessageCodec<TProviderMessage> {
+  readonly preserveToolCallReasoning?: boolean;
   createUserMessage(content: string): TProviderMessage;
   createAssistantToolCallMessage(
     message: ChatCompletionAssistantMessage,

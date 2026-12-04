@@ -1,5 +1,6 @@
 import { externalProviderUsesToolCoordinator, registerExternalRunProvider } from './ProviderRunTurn.js';
 import type { LLMProvider } from "../../ports/ai/llm/LLMProvider.js";
+import type { LLMInfo } from "../../models/llms/LLMInfo.js";
 
 const builtInApprovalAwareProviderIds = new Set([
   "openai",
@@ -10,7 +11,7 @@ const builtInApprovalAwareProviderIds = new Set([
   "deepseek", "cohere", "cloudflare",
   "meta",
   "cerebras", "foundry-local", "mistral",
-  "nvidia", "openrouter", "xai", "lmstudio", "ollama",
+  "nvidia", "opencode", "openrouter", "xai", "lmstudio", "ollama", "ollama-cloud",
 ]);
 
 export function markFactoryProviderApprovalAware(provider: LLMProvider, codecVersion = 1): LLMProvider {
@@ -19,6 +20,11 @@ export function markFactoryProviderApprovalAware(provider: LLMProvider, codecVer
 
 export function hasToolCoordinator(provider: LLMProvider): boolean {
   return externalProviderUsesToolCoordinator(provider) ?? builtInApprovalAwareProviderIds.has(provider.id);
+}
+
+export function supportsPaintedImageEditing(provider: LLMProvider, model: string, info: LLMInfo | undefined): boolean {
+  return info?.supportsTools === true && !info.supportsConversationalImageEditing
+    && !provider.supportsConversationalImageEditing?.(model) && hasToolCoordinator(provider);
 }
 
 export function supportsSubagentCoordination(provider: LLMProvider, model: string): boolean {

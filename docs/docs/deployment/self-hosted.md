@@ -4,15 +4,19 @@ title: Self-host GAIA with Docker Compose
 
 # Self-host GAIA with Docker Compose
 
+For a new installation using the published Linux AMD64 images, follow the [Docker Compose quickstart](../getting-started/quickstart.md#self-host-with-docker-compose). It walks you through startup, owner sign-in and your first chat.
+
 Run one GAIA installation on a Linux host or a Mac with a Linux container engine. React and the API share one browser origin. Nginx is the only service with a published port, bound to loopback. One combined backend runs the API and workers. PostgreSQL 18 with pgvector, Redis and uploaded originals use separate Docker volumes. Keep this installation to one backend replica. For separate API and worker replicas see [multi-instance deployment](./multi-instance.md).
 
 This is the single-host Compose path in [Choose how to run GAIA](./run-gaia.md). Once the local installation works, [back up and test a restore](./self-hosted-backup.md). Continue to the [Cloudflare guide](./mac-cloudflare.md) if you want public access.
 
 ## First start
 
-For a fresh installation, start here. The initializer creates this installation's keys and owner credentials. Compose runs the backend, React frontend, PostgreSQL and Redis together. If you are developing GAIA with Yarn, follow the [local quickstart](../getting-started/quickstart.md) instead.
+Use the [standalone recipe](#run-from-a-copy-with-prebuilt-images) if you have only the Compose files. To run the backend and web app in development terminals, follow [Develop from source with Yarn](../getting-started/setup.md).
 
-Install Git, Node.js 24 and Docker with the Compose plugin. On Linux AMD64 you can [run exact release images](#run-from-a-copy-with-prebuilt-images) with the recipe on the repository’s `main` branch. To build the apps yourself, check out the source revision you intend to run and allow enough free disk and memory for a backend build. From the checkout root, in Bash or Zsh:
+### Build from source
+
+To build your own container images, install Git, Node.js 24 and Docker with the Compose plugin. Check out the revision you want to run and allow enough free disk and memory for a backend build. From the checkout root, in Bash or Zsh:
 
 ```sh
 node infra/compose/self-hosted/init.mts you@example.com
@@ -45,7 +49,7 @@ If you used the `v1.0.0` initializer with a restrictive umask and the backend re
 | Location | Purpose |
 | --- | --- |
 | `infra/compose/self-hosted/` in the checkout | Reusable recipe, initialization script and public defaults. |
-| `~/.gaia/self-hosted/.env` | Compose interpolation, installation directory, origins, port and database credentials. |
+| `~/.gaia/self-hosted/.env` | Compose settings, including the published image version, installation directory, origins, port and database credentials. |
 | `~/.gaia/self-hosted/backend.env` | GAIA signing and encryption keys, initial owner and backend-only provider settings. |
 | `~/.gaia/self-hosted/config.production.local.yaml` | Read-only mount over the backend's production YAML override. Use it for structured settings and keep secrets in the env file. |
 | `~/.gaia/self-hosted/compose.override.yaml` | Optional Docker services, volumes and container settings for this installation. |
@@ -67,21 +71,25 @@ If your platform already manages containers, follow [Run your own containers](./
 
 Copy the entire `infra/compose/self-hosted/` directory, including hidden files such as `.env.example`. The folder contains the runtime Compose files, initializer, license, database setup, Nginx configuration and optional service files. You can give the copy any name. Keep credentials and host overrides in a separate private directory.
 
-Install Node.js 24 and Docker with the Compose plugin. On Linux AMD64 the stock images are publicly downloadable. From the copied recipe directory, initialize the private install and select matching [release images](./container-images.md). You can use `docker.io/gaiaframework` in place of `ghcr.io/gaia-framework`.
+Install Node.js 24 and Docker with the Compose plugin. From the copied recipe directory, initialize a new installation with your owner email. Save the generated password from `~/.gaia/self-hosted/backend.env`, or set your own there before starting GAIA.
 
 ```sh
 node ./init.mts you@example.com
-. ./compose.sh
-export GAIA_BACKEND_IMAGE=ghcr.io/gaia-framework/backend:1.0.0
-export GAIA_FRONTEND_IMAGE=ghcr.io/gaia-framework/frontend:1.0.0
-docker pull "$GAIA_BACKEND_IMAGE"
-docker pull "$GAIA_FRONTEND_IMAGE"
-dc config --quiet
-dc up -d --no-build --wait
-dc ps
 ```
 
-Open `http://localhost:3000` and [sign in as the initial owner](../getting-started/first-sign-in.md). Run the initializer only for a new installation. For subsequent starts, reuse the same image settings, private directory and Compose project name. To persist the image choices, set them in the private `.env`. These pulls also work from a full checkout using the initializer and helper under `infra/compose/self-hosted/`. The `--no-build` option tells Compose to run the selected images even when the source overlay is present.
+For a new installation, enable the [release images](./container-images.md) and save the version once. If you already customized `compose.override.yaml`, merge the release file’s backend and frontend settings into your existing override before starting the stack.
+
+```sh
+if [ ! -e ~/.gaia/self-hosted/compose.override.yaml ]; then
+  cp ./compose.release.yaml ~/.gaia/self-hosted/compose.override.yaml
+fi
+grep -q '^GAIA_IMAGE_VERSION=' ~/.gaia/self-hosted/.env || echo 'GAIA_IMAGE_VERSION=1.0.0' >> ~/.gaia/self-hosted/.env
+
+. ./compose.sh
+dc up -d --no-build --wait
+```
+
+Open [the chat app at localhost:3000](http://localhost:3000) and [sign in as the initial owner](../getting-started/first-sign-in.md). For later starts, return to the same recipe directory and run the last two commands. Compose reads the saved image version and downloads any missing images. To pull from Docker Hub, set `GAIA_REGISTRY=docker.io/gaiaframework` in the installation's private `.env`.
 
 For a custom backend, set `GAIA_BACKEND_CONFIG_TARGET` to the config path inside its image (for example, `/app/config.production.local.yaml`). It must listen on port 3001 and support the GAIA API and readiness endpoint. If the app runs migrations separately, start `db` and `redis`, run its migration command, then start the full stack. Give concurrent installations distinct project names, private directories and loopback ports.
 
@@ -91,7 +99,7 @@ For WebSocket devices, LAN MQTT, standard GAIA bots and managed or self-hosted L
 
 If you already run a service, configure its reachable address and credentials in the backend settings. To run it alongside GAIA, add it to `compose.override.yaml` in your private installation directory. For bind mounts from that directory, use `${GAIA_HOST_DIR}/filename`. Compose resolves relative paths against the base recipe in the checkout.
 
-For example, to enable GAIA's knowledge graph with a private Neo4j instance, add `NEO4J_PASSWORD` with a strong generated password to the installation's `.env`. Save the following as `compose.override.yaml` beside it:
+For example, to enable GAIA's knowledge graph with a private Neo4j instance, add `NEO4J_PASSWORD` with a strong generated password to the installation's `.env`. Merge the following services and volume into `compose.override.yaml` beside it, keeping your image selections and other settings.
 
 ```yaml
 services:
@@ -145,7 +153,12 @@ On macOS with Docker Desktop, enable **Start Docker Desktop when you sign in to 
 
 From the checkout root, run `. ./infra/compose/self-hosted/compose.sh` in each new shell. Use `dc ps` to check service health, `dc logs --tail 100 backend` to read startup logs, `dc stop` to pause GAIA and `dc up -d --wait` to resume.
 
-Before upgrading, [back up your installation](./self-hosted-backup.md). Check out the new release, repeat the three image builds in [First start](#first-start), then run `dc up -d --wait`. For a PostgreSQL major version change, follow the [database upgrade guide](./postgresql.md).
+Before upgrading, [back up your installation](./self-hosted-backup.md).
+
+- **Published images (Quickstart).** In `~/.gaia/self-hosted/.env`, change the existing `GAIA_IMAGE_VERSION` to the new release version (without the `v` prefix). Run `dc up -d --no-build --wait` to pull any missing images and wait for the services to become healthy.
+- **Images built from source.** Check out the new release, repeat the three image builds in [Build from source](#build-from-source), then run `dc up -d --wait`.
+
+For a PostgreSQL major version change, follow the [database upgrade guide](./postgresql.md).
 
 ### Measure host resources
 

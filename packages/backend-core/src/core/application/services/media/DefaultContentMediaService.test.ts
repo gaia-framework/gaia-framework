@@ -5,6 +5,7 @@ import { ConfigService } from "@gaia-framework/config";
 import { ContentMediaStorageError } from "../../../domain/errors/ContentMediaStorageError.js";
 import { InvalidMediaFormatError } from "../../../domain/errors/InvalidMediaFormatError.js";
 import type { Media } from "../../../domain/models/media/Media.js";
+import { MessageMapper } from "../../mappers/messages/MessageMapper.js";
 import type { MediaRepository } from "../../../domain/ports/repositories/media/MediaRepository.js";
 import type { ObjectStorageService } from "../../../domain/ports/services/storage/ObjectStorageService.js";
 import type { LoggerService } from "../../../domain/ports/services/LoggerService.js";
@@ -124,6 +125,62 @@ describe("DefaultContentMediaService", () => {
   });
 
   afterEach(() => sandbox.restore());
+
+  describe('painted user image delivery', () => {
+    const source = storedMedia();
+    const mask = storedMedia({ id: 'mask', listedAt: null, origin: 'tool_output',
+      metadata: { kind: 'image_edit_mask', sourceMediaId: source.id, sourceContentHash: source.contentHash } });
+    const image = { type: 'image' as const, mediaId: source.id, editMaskMediaId: mask.id };
+
+    it('resolves the source and its private selection once for delivery and only the source for model input', async () => {
+      mediaRepository.findByIdsForUser.resolves([source, mask]);
+      deliveryService.createDeliveryUrl.withArgs(mask).resolves({ url: 'https://delivery.example/mask', expiresAt: new Date(0) });
+      const content = await service.resolveContentMedia([image], 'delivery', source.userId);
+      const dto = MessageMapper.toDto({ role: 'user', content });
+      expect(dto.content).to.have.length(1);
+      expect(dto.content[0]).to.deep.include({ type: 'image', mediaId: source.id,
+        editSelection: { maskMediaId: mask.id, maskUrl: 'https://delivery.example/mask', maskUrlExpiresAt: new Date(0).toISOString() } });
+      expect(MessageMapper.toDto({ role: 'assistant', content }).content[0]).not.to.have.property('editSelection');
+      sinon.assert.calledWithExactly(mediaRepository.findByIdsForUser, [source.id, mask.id], source.userId);
+
+      const modelInput = await service.resolveContentMedia([image], 'model_input', source.userId);
+      sinon.assert.calledWithExactly(mediaRepository.findByIdsForUser, [source.id], source.userId);
+      expect(modelInput).to.have.length(1);
+      expect(modelInput[0]).not.to.have.any.keys('editSelection', 'editMaskMediaId');
+      sinon.assert.calledOnce(objectStorage.getObject);
+    });
+
+    it('preserves the source without disclosing an unavailable, unrelated or unowned mask', async () => {
+      for (const rows of [[source], [source, { ...mask, userId: 'other' }],
+        [source, { ...mask, metadata: { ...mask.metadata, sourceContentHash: 'stale' } }]]) {
+        mediaRepository.findByIdsForUser.resolves(rows);
+        const [resolved] = await service.resolveContentMedia([image], 'delivery', source.userId);
+        expect(resolved).to.have.property('mediaId', source.id);
+        expect(resolved).not.to.have.property('editSelection');
+      }
+      mediaRepository.findByIds.resolves([source, mask]);
+      expect((await service.resolveContentMedia([image], 'delivery'))[0]).not.to.have.property('editSelection');
+      mediaRepository.findByIdsForUser.resolves([source, mask]);
+      deliveryService.createDeliveryUrl.withArgs(mask).rejects(new Error('temporary'));
+      const [resolved] = await service.resolveContentMedia([image], 'delivery', source.userId);
+      expect(resolved).to.have.property('mediaId', source.id);
+      expect(resolved).not.to.have.property('editSelection');
+    });
+
+    it('discards selection annotations supplied through ordinary incoming message content', async () => {
+      expect(await service.storeContentMedia([image], context)).to.deep.equal([{ type: 'image', mediaId: source.id }]);
+    });
+
+    it('rejects an internal mask supplied as an ordinary attachment and omits legacy standalone masks from model input', async () => {
+      const standalone = { type: 'image' as const, mediaId: mask.id };
+      mediaRepository.findByIdForUser.withArgs(mask.id, source.userId).resolves(mask);
+      await expect(service.storeContentMedia([standalone], context)).to.be.rejectedWith('Attach the original image');
+      mediaRepository.findByIdsForUser.resolves([source, mask]);
+      const inputs = await service.resolveContentMedia([image, standalone], 'model_input', source.userId);
+      expect(inputs.map(item => 'mediaId' in item ? item.mediaId : null)).to.deep.equal([source.id]);
+      sinon.assert.calledOnce(objectStorage.getObject);
+    });
+  });
 
   it("stores required media as an owned canonical media ID", async () => {
     const result = await service.storeContentMedia([
@@ -253,6 +310,21 @@ describe("DefaultContentMediaService", () => {
       ...context,
       abortSignal: abortController.signal,
     })).to.be.rejectedWith("request cancelled");
+  });
+
+  it("passes cancellation to the remote download before validating or registering the image", async () => {
+    const controller = new AbortController();
+    remoteMediaFetcher.fetch.callsFake(async (_url, options) => {
+      expect(options.abortSignal).to.equal(controller.signal);
+      controller.abort(new Error('generation cancelled'));
+      // Fetch can finish in the same turn as cancellation.
+      return { buffer: Buffer.from('received'), mimeType: 'image/png' };
+    });
+    await expect(service.storeContentMedia([{ type: 'image', url: 'https://provider.example/result.png' }], {
+      ...context, abortSignal: controller.signal,
+    })).to.be.rejectedWith('generation cancelled');
+    sinon.assert.notCalled(mediaFormatPolicy.validate);
+    sinon.assert.notCalled(mediaUploadService.store);
   });
 
   it("accepts an existing media ID only when it is owned and type-compatible", async () => {

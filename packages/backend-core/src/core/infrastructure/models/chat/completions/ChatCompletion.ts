@@ -50,6 +50,7 @@ export interface ChatCompletionUsage {
 export interface ChatCompletionAssistantMessage {
   role: 'assistant';
   content: string | null;
+  reasoning?: string;
   tool_calls?: ChatCompletionMessageToolCall[];
   providerMetadata?: unknown;
 }

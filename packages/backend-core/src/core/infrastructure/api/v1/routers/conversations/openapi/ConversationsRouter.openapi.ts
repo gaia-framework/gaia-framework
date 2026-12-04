@@ -298,7 +298,7 @@ export const conversationsContract: HttpApiContract = {
         operationId: 'addConversationMessage',
         summary: 'Persist a user message',
         description:
-          'Persists a message without starting a Run. Content media requires exactly one of url or mediaId for each media item.',
+          'Persists a message without starting a Run. Content media requires exactly one of url or mediaId for each media item. For a painted edit, use Run creation with the original image and a separate imageEditSelection.',
         tags: ['Conversations'],
         security: writeSecurity,
         requestBody: jsonBody(AddMessageRequestSchema.extend({ content: z.array(MessageInputHttpSchema) }), {
@@ -310,6 +310,9 @@ export const conversationsContract: HttpApiContract = {
           ...messageErrors,
           404: jsonResponse(z.union([MessageResponseSchema, AppErrorSchema]), 'Conversation absent at the controller check, or inaccessible to the authenticated owner at the application recheck', { message: 'Conversation not found' }),
           409: managedConversationConflict,
+          422: jsonResponse(AppErrorSchema, 'Invalid attachment data or an internal edit mask supplied as a standalone image', {
+            error: 'Attach the original image and supply its painted selection separately.', code: 'image_edit_invalid_mask', status: 422,
+          }),
         },
       },
     },

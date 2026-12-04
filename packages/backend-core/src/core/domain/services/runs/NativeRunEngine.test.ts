@@ -1814,6 +1814,22 @@ describe("NativeRunEngine", () => {
     });
   }
 
+  for (const target of ['trigger-photo', 'other-photo']) {
+    it(`only forwards the painted selection if its first triggering image is still bound (${target})`, async () => {
+      const { input } = workspaceAttachmentFixture();
+      input.trimmedMessageHistory = [{ id: input.triggerMessageId, role: 'user', content: [{ type: 'image', mediaId: 'trigger-photo' }] }];
+      const imageEditSelection = { maskMediaId: 'saved-mask', maskSourceMediaId: target, model: 'bfl/flux-3.1-image' };
+      const start = engine.startRun({ ...input, imageEditSelection });
+      if (target === 'trigger-photo') {
+        await start;
+        expect(chatService.executeEvents.firstCall.args[0].imageEditSelection).to.deep.equal(imageEditSelection);
+      } else {
+        await expect(start).to.be.rejectedWith('The model provider rejected this request.');
+        sinon.assert.notCalled(chatService.executeEvents);
+      }
+    });
+  }
+
   it('awaits explicit attachment under the execution authority before opening the provider', async () => {
     const { run, input, attach, createSession } = workspaceAttachmentFixture();
     const entered = createDeferred<void>();

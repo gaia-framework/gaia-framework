@@ -1,5 +1,6 @@
 import {
   GaiaFrameworkClient,
+  type CreateRunParams,
   type RunRecoveryResponse,
   type RunDto,
   type PendingRunApproval,
@@ -38,6 +39,7 @@ export interface SendRunChatMessageOptions {
   model?: string;
   images?: Array<{ type: string; data: string }>;
   imageMediaIds?: string[];
+  imageEditSelection?: CreateRunParams['imageEditSelection'];
   instructions?: string;
   tools?: string[];
   providerStreamingEnabled?: boolean;
@@ -225,7 +227,8 @@ export class RunChatService {
   ): Promise<RunChatStreamResponse> {
     const run = await this.client.runs.createRun({
       conversationId,
-      content: this.buildContent(userMessage, options.images, options.imageMediaIds),
+      content: this.buildContent(userMessage, options.images, options.imageMediaIds, Boolean(options.imageEditSelection)),
+      ...(options.imageEditSelection ? { imageEditSelection: options.imageEditSelection } : {}),
       ...(options.computerId ? { computerId: options.computerId, execution: { durable: true },
         ...(options.workspaceId ? { workspaceIds: [options.workspaceId] } : {}) } : {}),
       ...(options.model ? { model: options.model } : {}),
@@ -941,18 +944,14 @@ export class RunChatService {
   private buildContent(
     userMessage: string,
     images?: Array<{ type: string; data: string }>,
-    imageMediaIds?: string[]
+    imageMediaIds?: string[],
+    savedImagesFirst = false,
   ): MessageContentInput[] {
+    const uploads = (images ?? []).map(image => ({ type: 'image' as const, url: image.data }));
+    const saved = [...new Set(imageMediaIds ?? [])].map(mediaId => ({ type: 'image' as const, mediaId }));
     return [
-      {
-        type: 'text',
-        text: userMessage,
-      },
-      ...(images || []).map((image) => ({
-        type: 'image' as const,
-        url: image.data,
-      })),
-      ...[...new Set(imageMediaIds ?? [])].map(mediaId => ({ type: 'image' as const, mediaId })),
+      { type: 'text', text: userMessage },
+      ...(savedImagesFirst ? [...saved, ...uploads] : [...uploads, ...saved]),
     ];
   }
 

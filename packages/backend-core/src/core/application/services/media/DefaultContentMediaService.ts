@@ -4,8 +4,10 @@ import type { ConfigService } from "@gaia-framework/config";
 import { ContentMediaStorageError } from "../../../domain/errors/ContentMediaStorageError.js";
 import { InvalidMediaFormatError } from "../../../domain/errors/InvalidMediaFormatError.js";
 import type { Media, MediaOrigin, MediaType } from "../../../domain/models/media/Media.js";
+import { isEditMaskForSource } from "../../../domain/services/media/ImageEditPolicy.js";
 import type {
   ContentItem,
+  ImageEditSelectionPreview,
   LLMInputContentItem,
   MediaContentItem,
   MessageContentInput,
@@ -88,7 +90,11 @@ export class DefaultContentMediaService implements ContentMediaService {
     purpose: ContentMediaResolutionPurpose,
     userId?: string,
   ): Promise<LLMInputContentItem[]> {
-    const mediaIds = content.flatMap(item => this.isCanonicalMediaItem(item) ? [item.mediaId] : []);
+    const mediaIds = content.flatMap(item => {
+      if (!this.isCanonicalMediaItem(item)) return [];
+      return purpose === 'delivery' && userId && item.type === 'image' && item.editMaskMediaId
+        ? [item.mediaId, item.editMaskMediaId] : [item.mediaId];
+    });
     const mediaRows = userId === undefined
       ? await this.mediaRepository.findByIds(mediaIds)
       : await this.mediaRepository.findByIdsForUser(mediaIds, userId);
@@ -269,8 +275,16 @@ export class DefaultContentMediaService implements ContentMediaService {
     index: number,
   ): Promise<ContentItem> {
     if (this.isCanonicalMediaItem(item)) {
-      await this.requireOwnedMedia(item.mediaId, context.userId, item.type);
+      const media = await this.requireOwnedMedia(item.mediaId, context.userId, item.type);
+      if (media.metadata?.kind === 'image_edit_mask') {
+        throw new AppError(422, 'Attach the original image and supply its painted selection separately.', { code: 'image_edit_invalid_mask' });
+      }
 
+      // A client submitting media cannot copy a trusted selection annotation from another message.
+      if (item.type === 'image' && item.editMaskMediaId !== undefined) {
+        const { editMaskMediaId: _editMaskMediaId, ...source } = item;
+        return source;
+      }
       return item;
     }
     if (this.isResolvedMediaItem(item)) {
@@ -311,7 +325,8 @@ export class DefaultContentMediaService implements ContentMediaService {
     this.requireStorage(context);
 
     try {
-      const { buffer, mimeType: declaredMimeType } = await this.readBinaryMedia(input, defaultMimeType);
+      const { buffer, mimeType: declaredMimeType } = await this.readBinaryMedia(input, defaultMimeType, context.abortSignal);
+      context.abortSignal?.throwIfAborted();
       const format = await this.mediaFormatPolicy.validate(type, declaredMimeType, buffer);
       const contentHash = this.hashBuffer(buffer);
       const now = new Date();
@@ -375,10 +390,15 @@ export class DefaultContentMediaService implements ContentMediaService {
         if (!media || media.status !== "ready" || media.type !== item.type) {
           throw new ContentMediaStorageError("Stored media is unavailable");
         }
-        if (purpose === 'model_input' && media.type === 'image' && media.mimeType === 'image/gif')
+        if (purpose === 'model_input' && media.type === 'image' && (media.mimeType === 'image/gif' || media.metadata?.kind === 'image_edit_mask'))
           return null;
 
-        return { ...await this.resolveMedia(media, purpose), contentItemId: item.contentItemId };
+        const resolved = { ...await this.resolveMedia(media, purpose), contentItemId: item.contentItemId };
+        if (purpose === 'delivery' && userId && item.type === 'image' && item.editMaskMediaId && resolved.type === 'image') {
+          const editSelection = await this.resolveSelectionPreview(media, mediaById.get(item.editMaskMediaId));
+          if (editSelection) resolved.editSelection = editSelection;
+        }
+        return resolved;
       }
 
       if (item.type !== "tool_invocation")
@@ -399,6 +419,17 @@ export class DefaultContentMediaService implements ContentMediaService {
       });
 
       return this.isCanonicalMediaItem(item) ? null : item;
+    }
+  }
+
+  private async resolveSelectionPreview(source: Media, mask?: Media): Promise<ImageEditSelectionPreview | undefined> {
+    if (!isEditMaskForSource(mask, source)) return undefined;
+    try {
+      const { url, expiresAt } = await this.mediaDeliveryService.createDeliveryUrl(mask);
+      return { maskMediaId: mask.id, maskUrl: url, maskUrlExpiresAt: expiresAt.toISOString() };
+    } catch {
+      this.loggerService.warn('[ContentMediaService] Painted selection preview is unavailable');
+      return undefined;
     }
   }
 
@@ -510,7 +541,8 @@ export class DefaultContentMediaService implements ContentMediaService {
     return segments.join("/");
   }
 
-  private async readBinaryMedia(value: string | Uint8Array, defaultMimeType: string) {
+  private async readBinaryMedia(value: string | Uint8Array, defaultMimeType: string, abortSignal?: AbortSignal) {
+    abortSignal?.throwIfAborted();
     if (value instanceof Uint8Array) {
       const buffer = Buffer.from(value);
       this.assertInputMediaSize(buffer.length);
@@ -527,21 +559,19 @@ export class DefaultContentMediaService implements ContentMediaService {
       return { buffer, mimeType: parsed.mimeType };
     }
 
-    if (/^https?:\/\//i.test(value))
-      return this.fetchBinaryMedia(value, defaultMimeType);
+    if (/^https?:\/\//i.test(value)) {
+      return this.remoteMediaFetcher.fetch(value, {
+        defaultMimeType,
+        maximumBytes: this.maximumInputMediaBytes(),
+        timeoutMs: this.configService.getOptionalNumber("objectStorage.mediaFetchTimeoutMs") ?? 30_000,
+        abortSignal,
+      });
+    }
 
     const buffer = this.decodeBase64(value);
     this.assertInputMediaSize(buffer.length);
 
     return { buffer, mimeType: defaultMimeType };
-  }
-
-  private async fetchBinaryMedia(value: string, defaultMimeType: string) {
-    return this.remoteMediaFetcher.fetch(value, {
-      defaultMimeType,
-      maximumBytes: this.maximumInputMediaBytes(),
-      timeoutMs: this.configService.getOptionalNumber("objectStorage.mediaFetchTimeoutMs") ?? 30_000,
-    });
   }
 
   private assertInputMediaSize(sizeBytes: number): void {

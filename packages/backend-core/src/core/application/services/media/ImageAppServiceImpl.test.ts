@@ -35,12 +35,13 @@ describe("ImageAppServiceImpl", () => {
     } as sinon.SinonStubbedInstance<MediaDeliveryService>;
     const service = new ImageAppServiceImpl(imageService, logger, contentMedia, repository, delivery);
 
-    const result = await service.generateImages("user-1", "A cat");
+    const signal = new AbortController().signal;
+    const result = await service.generateImages("user-1", "A cat", undefined, undefined, { abortSignal: signal });
 
     expect(result.urls).to.deep.equal(["https://delivery.example/media-1"]);
     expect(result.media[0]).to.include({ id: "media-1", type: "image" });
     sinon.assert.calledOnceWithMatch(contentMedia.storeContentMedia, sinon.match.array, {
-      userId: "user-1", origin: "generated", listed: true,
+      userId: "user-1", origin: "generated", listed: true, abortSignal: sinon.match.same(signal),
     });
     sandbox.restore();
   });

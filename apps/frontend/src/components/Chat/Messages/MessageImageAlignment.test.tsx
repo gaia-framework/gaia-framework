@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MemoryRouter } from 'react-router-dom';
@@ -94,6 +94,53 @@ describe('Native assistant image presentation', () => {
     expect(getComputedStyle(gallery).alignSelf).toBe('flex-end');
     expect(getComputedStyle(gallery).paddingInline).not.toBe('16px');
     expect(screen.queryByRole('button', { name: 'Use for edit' })).not.toBeInTheDocument();
+  });
+
+  it.each(['light', 'dark'])('shows a sent selection on its original image and full-size preview in %s mode', async theme => {
+    const source = { type: 'image' as const, mediaId: 'source', url: '/source.png' };
+    const optimistic = { maskMediaId: 'mask', maskUrl: 'data:image/png;base64,cGFpbnQ=' };
+    const signed = { ...optimistic, maskUrl: '/signed-mask.png', maskUrlExpiresAt: '2026-12-04T00:00:00Z' };
+    const unrelated = { ...source, mediaId: 'other', url: '/other.png', editSelection: { ...signed, maskMediaId: 'other-mask' } };
+    const resolve = vi.fn().mockResolvedValue('blob:owned-mask');
+    const chat = (selection: typeof optimistic, persisted = false) => <MemoryRouter><div className={`App ${theme}`}>
+      <MessageList onRefreshMediaUrl={resolve} messages={[
+        { role: 'user', renderKey: 'sent', ...(persisted ? { id: 'saved', sequence: 1 } : {}),
+          content: [{ ...source, editSelection: selection }, unrelated] },
+        { role: 'assistant', content: [unrelated] },
+      ]} />
+    </div></MemoryRouter>;
+    const view = render(chat(optimistic));
+    const original = screen.getByRole('button', { name: 'Open attachment 1 with painted selection' });
+    const overlay = () => original.querySelector<HTMLElement>('.painted-selection-overlay');
+    expect(overlay()?.style.maskImage).toContain(optimistic.maskUrl);
+    expect(view.container.querySelectorAll('.painted-selection-overlay')).toHaveLength(1);
+    expect(resolve).not.toHaveBeenCalled();
+    view.rerender(chat(signed, true));
+    await waitFor(() => expect(overlay()?.style.maskImage).toContain('blob:owned-mask'));
+    expect(resolve.mock.calls.map(([id]) => id)).toEqual(['mask']);
+    expect(within(original).getByRole('img')).toHaveAttribute('src', '/source.png');
+    fireEvent.click(original);
+    const dialog = screen.getByRole('dialog', { name: 'Image preview' });
+    const full = within(dialog).getByRole('img');
+    const toggle = within(dialog).getByRole('checkbox', { name: 'Show painted selection' });
+    expect(full).toHaveAttribute('src', '/source.png');
+    expect(dialog.querySelector<HTMLElement>('.painted-selection-overlay')?.style.maskImage).toContain('blob:owned-mask');
+    fireEvent.click(toggle);
+    expect(dialog.querySelector('.painted-selection-overlay')).toBeNull();
+    expect(full).toHaveAttribute('src', '/source.png');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close image preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open attachment 2' }));
+    expect(screen.queryByRole('checkbox', { name: 'Show painted selection' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the original available when an owned selection cannot be read', async () => {
+    const resolve = vi.fn().mockRejectedValue(new Error('Unavailable'));
+    const view = render(<MessageList onRefreshMediaUrl={resolve} messages={[{ role: 'user', content: [
+      { type: 'image', mediaId: 'source', url: '/source.png', editSelection: { maskMediaId: 'mask', maskUrl: '/expired' } },
+    ] }]} />);
+    expect(await screen.findByText('Selection preview unavailable')).toBeVisible();
+    expect(screen.getByRole('img')).toHaveAttribute('src', '/source.png');
+    expect(view.container.querySelector('.painted-selection-overlay')).toBeNull();
   });
 
   it('inherits the compact caption inset instead of adding a second mobile inset', () => {

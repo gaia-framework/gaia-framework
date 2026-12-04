@@ -4,6 +4,7 @@
     { "route": "/docs/core-concepts/database2", "redirect": "/docs/core-concepts/database/", "statusCode": 301 }
   ],
   "mimeTypes": {
+    ".md": "text/markdown; charset=utf-8",
     ".yaml": "application/yaml",
     ".yml": "application/yaml"
   },

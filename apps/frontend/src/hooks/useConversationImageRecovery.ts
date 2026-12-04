@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useServices } from './useServices';
 
 /** Failed storage embeds use GAIA's private delivery endpoint, with URLs scoped to this view. */
@@ -7,7 +7,8 @@ export function useConversationImageRecovery(conversationId?: string | null) {
   const lifetime = useRef<AbortController | undefined>(undefined);
   const urls = useRef(new Map<string, string>());
   const pending = useRef(new Map<string, Promise<string | undefined>>());
-  useEffect(() => {
+  // A cached transcript may request its first image as soon as its child effects mount.
+  useLayoutEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
     const currentUrls = urls.current;

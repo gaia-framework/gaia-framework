@@ -381,6 +381,9 @@ import { LMStudioService } from '../ai/llm/providers/lmstudio/LMStudioService.js
 import { MistralService } from '../ai/llm/providers/mistral/MistralService.js';
 import { NvidiaService } from '../ai/llm/providers/nvidia/NvidiaService.js';
 import { OllamaService } from '../ai/llm/providers/ollama/OllamaService.js';
+import { OllamaCloudService } from '../ai/llm/providers/ollama/OllamaCloudService.js';
+import { OpenCodeCatalog } from '../ai/llm/providers/opencode/OpenCodeCatalog.js';
+import { OpenCodeService } from '../ai/llm/providers/opencode/OpenCodeService.js';
 import { OpenAIResponsesApiService } from '../ai/llm/providers/openai/responses/OpenAIResponsesApiService.js';
 import { OpenAIChatCompletionsService } from '../ai/llm/providers/openai/chat-completions/OpenAIChatCompletionsService.js';
 import { LocalLLMChatProviderService } from '../ai/llm/providers/local/LocalLLMChatProviderService.js';
@@ -449,6 +452,7 @@ import { RealtimeConversationContextServiceImpl } from '../../application/servic
 import { RealtimeWorkingContextRegistry } from '../../application/services/realtime/RealtimeWorkingContextRegistry.js';
 import { VoiceAppServiceImpl } from '../../application/services/media/VoiceAppServiceImpl.js';
 import { BlackForestLabsImageGenerationProvider } from '../ai/images/blackforestlabs/BlackForestLabsImageGenerationProvider.js';
+import { BlackForestLabsImageEditingProvider } from '../ai/images/blackforestlabs/BlackForestLabsImageEditingProvider.js';
 import { OpenAIImageGenerationProvider } from '../ai/images/openai/OpenAIImageGenerationProvider.js';
 import { GoogleAIImageGenerationProvider } from '../ai/images/google/GoogleAIImageGenerationProvider.js';
 import { ResponsesApiStreamService } from '../services/chat/ResponsesApiStreamService.js';
@@ -649,6 +653,9 @@ export function registerCore(container: Container) {
   container.bind<AzureModelRouter>(CoreTypes.AzureModelRouter).to(AzureModelRouter).inSingletonScope();
   container.bind<NvidiaService>(CoreTypes.NvidiaService).to(NvidiaService).inSingletonScope();
   container.bind<OllamaService>(CoreTypes.OllamaService).to(OllamaService).inSingletonScope();
+  container.bind<OllamaCloudService>(CoreTypes.OllamaCloudService).to(OllamaCloudService).inSingletonScope();
+  container.bind<OpenCodeCatalog>(CoreTypes.OpenCodeCatalog).to(OpenCodeCatalog).inSingletonScope();
+  container.bind<OpenCodeService>(CoreTypes.OpenCodeService).to(OpenCodeService).inSingletonScope();
   container.bind<LMStudioService>(CoreTypes.LMStudioService).to(LMStudioService).inSingletonScope();
   container.bind<GroqService>(CoreTypes.GroqService).to(GroqService).inSingletonScope();
   container.bind<GoogleAIService>(CoreTypes.GoogleAIService).to(GoogleAIService).inSingletonScope();
@@ -760,6 +767,7 @@ export function registerCore(container: Container) {
   container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(MetaImageGenerationProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProvider).to(OpenAIImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProvider).to(MetaImageEditingProvider).inSingletonScope();
+  container.bind(CoreTypes.ImageEditingProvider).to(BlackForestLabsImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProviderFactory).to(ImageEditingProviderFactoryImpl).inSingletonScope();
   container.bind(CoreTypes.ImageEditingAppService).to(ImageEditingAppServiceImpl).inSingletonScope();
   container.bind(CoreTypes.ImageEditInputService).to(ImageEditInputServiceImpl).inSingletonScope();

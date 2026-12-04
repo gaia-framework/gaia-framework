@@ -9,21 +9,16 @@ import type { ConfigService } from "@gaia-framework/config";
 import CoreTypes from "../../../../di/types.js";
 import { BaseLLMProvider } from "../../base/BaseLLMProvider.js";
 import { LocalLLMChatProviderService } from "../local/LocalLLMChatProviderService.js";
+import { OllamaCloudService } from "./OllamaCloudService.js";
 import { OllamaService } from "./OllamaService.js";
 
-@injectable()
-export class OllamaLLMProvider extends BaseLLMProvider {
-  readonly id = "ollama";
+abstract class OllamaProvider<Service extends OllamaService | OllamaCloudService> extends BaseLLMProvider {
   supportsBoundedSubagentExecution = (_model: string) => true;
 
-
-
-  constructor(
-    @inject(CoreTypes.OllamaService)
-    private readonly ollamaService: OllamaService,
-    @inject(CoreTypes.LocalLLMChatProviderService)
+  protected constructor(
+    readonly id: "ollama" | "ollama-cloud",
+    protected readonly ollamaService: Service,
     private readonly chatProviderService: LocalLLMChatProviderService,
-    @inject(CoreTypes.ConfigService)
     private readonly configService: ConfigService,
   ) {
     super();
@@ -49,12 +44,45 @@ export class OllamaLLMProvider extends BaseLLMProvider {
   }
 
   async getModels(): Promise<LLMInfo[]> {
-    if (!this.configService.getBoolean("ai.llm.providers.ollama.enabled")) return [];
+    if (!this.configService.getBoolean(`ai.llm.providers.${this.id}.enabled`)) return [];
     return this.ollamaService.getModels();
   }
 
   async isValidModel(model: string): Promise<boolean> {
-    return this.configService.getBoolean("ai.llm.providers.ollama.enabled")
+    return this.configService.getBoolean(`ai.llm.providers.${this.id}.enabled`)
       && this.ollamaService.isValidModel(model);
+  }
+}
+
+@injectable()
+export class OllamaLLMProvider extends OllamaProvider<OllamaService> {
+  constructor(
+    @inject(CoreTypes.OllamaService) service: OllamaService,
+    @inject(CoreTypes.LocalLLMChatProviderService) chat: LocalLLMChatProviderService,
+    @inject(CoreTypes.ConfigService) config: ConfigService,
+  ) {
+    super("ollama", service, chat, config);
+  }
+}
+
+@injectable()
+export class OllamaCloudLLMProvider extends OllamaProvider<OllamaCloudService> {
+  constructor(
+    @inject(CoreTypes.OllamaCloudService) service: OllamaCloudService,
+    @inject(CoreTypes.LocalLLMChatProviderService) chat: LocalLLMChatProviderService,
+    @inject(CoreTypes.ConfigService) config: ConfigService,
+  ) {
+    super("ollama-cloud", service, chat, config);
+  }
+
+  getModelDetails(model: string): Promise<LLMInfo> {
+    return this.ollamaService.getModelInfo(model);
+  }
+
+  async validateSettings(model: string, settings?: LLMResponseOptions["settings"]): Promise<void> {
+    if (settings?.reasoningEffort) {
+      const modelInfo = await this.getModelDetails(model);
+      this.ollamaService.validateSettings(modelInfo, settings);
+    }
   }
 }

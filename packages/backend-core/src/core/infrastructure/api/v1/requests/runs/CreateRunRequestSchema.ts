@@ -24,6 +24,11 @@ export const RunExecutionSettingsSchema = z.object({
 
 export const CreateRunRequestSchema = z.object({
   conversationId: z.string().min(1),
+  imageEditSelection: z.object({
+    model: z.string().min(1).max(200),
+    maskMediaId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+    maskSourceMediaId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  }).strict().describe('Apply a saved painted selection to the first image attachment through the selected editor and tool approval.').optional(),
   content: z.array(ContentItemSchema).min(1),
   instructions: z.string().nullable().optional(),
   tools: z.array(ToolReferenceSchema).nullable().optional(),

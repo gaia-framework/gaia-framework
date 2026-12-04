@@ -2,6 +2,7 @@ export interface RemoteMediaFetchOptions {
   readonly defaultMimeType: string;
   readonly maximumBytes: number;
   readonly timeoutMs: number;
+  readonly abortSignal?: AbortSignal;
 }
 
 export interface RemoteMediaFetchResult {

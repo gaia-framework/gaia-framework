@@ -88,6 +88,8 @@ export interface RunDto {
 }
 
 export interface CreateRunParams {
+  /** Apply a saved painted mask to the first image in this message using the selected editor. */
+  imageEditSelection?: { readonly model: string; readonly maskMediaId: string; readonly maskSourceMediaId: string };
   conversationId: string;
   content: MessageContentInput[];
   model?: string;
@@ -389,6 +391,7 @@ export class RunsClient {
     const body = {
       conversationId: params.conversationId,
       content: params.content,
+      ...(params.imageEditSelection ? { imageEditSelection: params.imageEditSelection } : {}),
       ...(params.model ? { model: params.model } : {}),
       ...(params.instructions ? { instructions: params.instructions } : {}),
       ...(params.tools ? { tools: params.tools } : {}),

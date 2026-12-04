@@ -25,6 +25,7 @@ import type { ResolvedRunExecutionSettings } from '../../../domain/models/runs/R
 import type { RunExecutionPolicy } from './ResolveRunExecutionSettings.js';
 import { captureRunExecutionSettings } from './CaptureRunExecutionSettings.js';
 import type { LLMProviderRegistry } from '../../../domain/ports/ai/llm/LLMProviderRegistry.js';
+import type { LLMProvider } from '../../../domain/ports/ai/llm/LLMProvider.js';
 import type { RunContinuationRepository } from '../../../domain/ports/repositories/runs/RunContinuationRepository.js';
 import type { RunExecutionStatusDto } from '../../dtos/runs/RunExecutionStatusDto.js';
 import { overlayLiveRunRecovery } from '../../../domain/services/runs/OverlayLiveRunRecovery.js';
@@ -60,6 +61,10 @@ import { LLMSettings } from "../../../domain/models/llms/LLMSettings.js";
 import { MessageContextService } from "../../../domain/services/chat/MessageContextService.js";
 import { projectConversationHistory } from '../../../domain/services/chat/ConversationHistoryProjection.js';
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
+import type { ImageEditingAppService } from '../media/ImageEditingAppService.js';
+import { ImageEditingError, type ImageEditSelection } from '../../../domain/models/images/ImageEditing.js';
+import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
+import { supportsPaintedImageEditing } from '../../../domain/services/runs/RunToolApprovalProviderCapability.js';
 import { ModelService } from "../../../domain/services/models/ModelService.js";
 import { PromptsAppService } from "../prompts/PromptsAppService.js";
 import { ConversationContextService } from "../../../domain/services/index.js";
@@ -93,6 +98,16 @@ import {
 } from "../../../domain/errors/AIExecutionFailure.js";
 
 type VoiceRunAdmission = { admission: CreateVoiceRunRequest; trigger: Message; repair?: boolean };
+
+function attachSelectionToTrigger(message: Message, selection?: ImageEditSelection): Message {
+  if (!selection) return message;
+  const index = message.content.findIndex(item => item.type === 'image');
+  const image = message.content[index];
+  if (image?.type !== 'image' || image.mediaId !== selection.maskSourceMediaId) {
+    throw new AppError(422, 'The painted selection must match the first attached image.', { code: 'image_edit_mask_source_mismatch' });
+  }
+  return { ...message, content: message.content.map((item, i) => i === index ? { ...image, editMaskMediaId: selection.maskMediaId } : item) };
+}
 
 function matchVoiceProposal(voice: VoiceRunAdmission | undefined, runId: string, trigger: Message,
   context: Parameters<typeof voicePlanningContextHash>[0]) {
@@ -153,13 +168,15 @@ export class RunAppServiceImpl implements RunAppService {
     @inject(CoreTypes.SubagentRepository) @optional() private readonly sharedBudgets?: SubagentRepository,
     @inject(CoreTypes.ToolInvocationRepository) @optional() private readonly recordedInvocations?: ToolInvocationRepository,
     @inject(CoreTypes.ContextScopeResolver) private readonly scopes?: ContextScopeResolver,
-    @inject(CoreTypes.ToolAvailabilityService) @optional() private readonly voiceToolAvailability?: ToolAvailabilityService,
+    @inject(CoreTypes.ToolAvailabilityService) @optional() private readonly toolAvailability?: ToolAvailabilityService,
     @inject(SharedTypes.ComputerAppService) @optional() private readonly computers?: ComputerAppService,
+    @inject(CoreTypes.ImageEditingAppService) @optional() private readonly imageEditing?: ImageEditingAppService,
   ) {}
 
 
   async createRun(dto: CreateRunRequestDto) {
-    return this.createRunFromInput(dto);
+    return this.createRunFromInput(dto.imageEditSelection
+      ? { ...dto, imageEditSelection: Object.freeze({ ...dto.imageEditSelection }) } : dto);
   }
 
   private async savedVoiceInput(
@@ -189,7 +206,7 @@ export class RunAppServiceImpl implements RunAppService {
   }
 
   async decideFirstTool(input: CreateVoiceRunRequest, speech: string, evidenceId: string, signal: AbortSignal) {
-    if (this.executionConfig?.get('voiceMedia.singleDecisionTools') !== true || !this.toolCatalog?.schemas || !this.voiceToolAvailability
+    if (this.executionConfig?.get('voiceMedia.singleDecisionTools') !== true || !this.toolCatalog?.schemas || !this.toolAvailability
       || !this.runRepository.saveWithVoiceProposal || !this.voiceGuard?.assertProposalCurrent)
       return undefined;
 
@@ -217,7 +234,7 @@ export class RunAppServiceImpl implements RunAppService {
     if (context.subagentCoordination || context.tools?.length === 0) return undefined;
 
     signal.throwIfAborted();
-    const allowed = await this.voiceToolAvailability.resolveForUser(input.userId, context.tools, undefined, context.contextScope);
+    const allowed = await this.toolAvailability.resolveForUser(input.userId, context.tools, undefined, context.contextScope);
     const names = [...new Set(allowed.map(tool => tool.name))];
     const schemas = this.toolCatalog.schemas(names);
     const registered = new Set(schemas.map(schema => schema.name));
@@ -403,7 +420,9 @@ export class RunAppServiceImpl implements RunAppService {
         updatedAt: now,
       };
 
-      const savedTriggerMessage = await timeStep('saveRunWithTrigger', () => this.saveAdmissionTrigger(run, internalMessage, voice));
+      // The mask belongs to the displayed user attachment, independent of the Run's execution snapshot.
+      const displayMessage = attachSelectionToTrigger(internalMessage, dto.imageEditSelection);
+      const savedTriggerMessage = await timeStep('saveRunWithTrigger', () => this.saveAdmissionTrigger(run, displayMessage, voice));
 
       await timeStep(
         "invalidateConversationContext",
@@ -449,6 +468,7 @@ export class RunAppServiceImpl implements RunAppService {
       });
       const startRunInput = {
         ...(firstToolProposal ? { firstToolProposal } : {}),
+        ...(dto.imageEditSelection ? { imageEditSelection: dto.imageEditSelection } : {}),
         runId,
         userId: dto.userId,
         conversationId: dto.conversationId,
@@ -1423,9 +1443,7 @@ export class RunAppServiceImpl implements RunAppService {
         messageHistoryPromise,
       ]);
 
-      if (execution?.durable) {
-        await this.validateRunModelRoute(model);
-      }
+      const provider = execution?.durable || dto.imageEditSelection ? await this.validateRunModelRoute(model) : undefined;
 
       // 3. Settings
       const inheritedSettings: LLMSettings | undefined = dto.settings
@@ -1450,10 +1468,14 @@ export class RunAppServiceImpl implements RunAppService {
         )) : undefined;
 
       instructions = applyVoiceRunScope(instructions, voice?.admission, reconciliation?.evidence);
-      const delegationEnabled = (!voice || voice.admission.supportsSubagents === true)
+      const delegationEnabled = !dto.imageEditSelection && (!voice || voice.admission.supportsSubagents === true)
         && (this.subagentPolicy?.isEnabled(conversation, assistant)
           ?? (conversation.delegation?.enabled ?? assistant?.delegation?.enabled ?? false));
-      const selectedTools = this.resolveTools(dto.tools, conversation.tools, assistant?.tools);
+      let selectedTools = this.resolveTools(dto.tools, conversation.tools, assistant?.tools);
+      if (dto.imageEditSelection) {
+        selectedTools = await this.resolvePaintedEditTools(dto, provider, model, contextScope, selectedTools);
+        instructions = [instructions, 'Use edit_image on the painted area of the first attached image. Omit the optional model argument; GAIA applies the editor selected by the user.'].filter(Boolean).join('\n');
+      }
       const tools = delegationEnabled
         ? [...(selectedTools ?? [...(this.toolCatalog?.names() ?? [])].map(name => ({ name })))
           .filter(tool => !isSubagentTool(tool.name)), ...SUBAGENT_TOOL_NAMES.map(name => ({ name }))]
@@ -1542,11 +1564,39 @@ export class RunAppServiceImpl implements RunAppService {
     }
   }
 
-  private async validateRunModelRoute(model: string): Promise<void> {
+  private async resolvePaintedEditTools(
+    dto: CreateRunRequestDto, provider: LLMProvider | undefined, model: string, scope: ContextScope, tools: ToolReference[] | undefined,
+  ): Promise<ToolReference[]> {
+    const selection = dto.imageEditSelection!;
+    const firstSource = dto.content.find(item => item.type === 'image');
+    if (firstSource?.mediaId !== selection.maskSourceMediaId
+      || dto.content.some(item => item.type === 'image' && item.mediaId === selection.maskMediaId)) {
+      throw new AppError(422, 'The painted selection must match the first attached image.', { code: 'image_edit_mask_source_mismatch' });
+    }
+    const info = await this.modelService.getModelInfo?.(model);
+    if (!provider || !supportsPaintedImageEditing(provider, model, info)) {
+      throw new AppError(422, 'Choose a chat model that supports approved image editing tools.', { code: 'image_edit_mask_route_unsupported' });
+    }
+    const selected = tools?.filter(tool => isImageEditingToolName(tool.name)) ?? [{ name: 'edit_image' }];
+    const allowed = await this.toolAvailability?.resolveForUser(dto.userId, selected, undefined, scope);
+    if (!allowed?.some(tool => tool.name === 'edit_image')) {
+      throw new AppError(422, 'Enable the image editing tool for this chat.', { code: 'image_edit_tool_unavailable' });
+    }
+    if (!this.imageEditing) throw new AppError(503, 'Image editing is unavailable.', { code: 'image_edit_unavailable' });
+    try {
+      await this.imageEditing.validateMaskSelection(dto.userId, selection);
+    } catch (error) {
+      if (error instanceof ImageEditingError) throw new AppError(error.statusCode, error.message, { code: error.code });
+      throw error;
+    }
+    return [{ name: 'edit_image' }];
+  }
+
+  private async validateRunModelRoute(model: string): Promise<LLMProvider> {
     if (!this.executionProviders) {
       throw new AppError(503, 'The Run model registry is unavailable.', { code: 'run_model_registry_unavailable' });
     }
-    await this.executionProviders.getLlmProviderForModel(model);
+    return this.executionProviders.getLlmProviderForModel(model);
   }
 
   private resolveExecutionSettings(dto: CreateRunRequestDto, now: number): ResolvedRunExecutionSettings {

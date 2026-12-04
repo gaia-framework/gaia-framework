@@ -7,6 +7,7 @@ import { ConfigService } from "@gaia-framework/config";
 import { getRoutableProviderModels } from '../runs/ProviderRunTurn.js';
 import { LLMProvider } from "../../ports/ai/llm/LLMProvider.js";
 import type { LLMSettings } from "../../models/llms/LLMSettings.js";
+import { AppError } from "../../../../shared/types/errorTypes.js";
 
 const MODEL_CATALOG_TTL_MS = 300_000;
 const UNKNOWN_MODEL_CONTEXT_LENGTH = 32_768;
@@ -83,7 +84,18 @@ export default class ModelServiceImpl implements ModelService {
   }
 
   async getModelInfo(model: string): Promise<LLMInfo | undefined> {
-    return (await this.getModelsForSelection(model)).find(candidate => candidate.id === model);
+    const entry = (await this.getModelsForSelection(model)).find(candidate => candidate.id === model);
+    const provider = this.findProviderForModel(model);
+    if (!entry || !provider?.getModelDetails) return entry;
+
+    const details = await provider.getModelDetails(model);
+    return {
+      ...entry,
+      maxContextLength: details.maxContextLength ?? entry.maxContextLength,
+      maxOutputTokens: details.maxOutputTokens ?? entry.maxOutputTokens,
+      defaultSettings: details.defaultSettings ?? entry.defaultSettings,
+      supportedReasoningEfforts: details.supportedReasoningEfforts ?? entry.supportedReasoningEfforts,
+    };
   }
 
   async validateSettings(model: string, settings?: LLMSettings): Promise<void> {
@@ -91,67 +103,37 @@ export default class ModelServiceImpl implements ModelService {
   }
 
   async resolveModel(model?: string | null): Promise<string> {
-    let currentModel = this.getDefaultModel();
-
+    const defaultModel = this.getDefaultModel();
     if (model) {
-      const cachedModels = this.modelCatalogCache?.models;
-
-      if (!cachedModels) {
-        const targetedProvider = this.findProviderForModel(model);
-
-        if (!targetedProvider) {
-          if (this.getProviderQualifier(model)) {
-            this.loggerService.info(`Using default model for request: ${currentModel}`);
-
-            return currentModel;
-          }
-
-          const validModel = await this.isValidModel(model);
-
-          if (validModel) {
-            this.loggerService.info(`Using provided model for request: ${model}`);
-
-            return model;
-          }
-
-          this.loggerService.info(`Using default model for request: ${currentModel}`);
-
-          return currentModel;
-        }
-
-        const validModel = await targetedProvider.isValidModel(model);
-
-        if (validModel) {
-          this.loggerService.info(`Using provided model for request: ${model}`);
-
-          return model;
-        }
-
-        this.loggerService.info(`Using default model for request: ${currentModel}`);
-
-        return currentModel;
+      if (await this.canResolveModel(model)) {
+        this.loggerService.info(`Using provided model for request: ${model}`);
+        return model;
       }
 
-      const validModel = cachedModels.some(obj => obj.id === model);
-
-      if (validModel) {
-        this.loggerService.info(`Using provided model for request: ${model}`);
-
-        return model;
+      const wouldSendLocalModelToCloud = (defaultModel.startsWith("ollama-cloud/") || defaultModel.startsWith("opencode/"))
+        && (model.startsWith("lmstudio/") || model.startsWith("foundry-local/"));
+      if (model.startsWith("ollama/") || model.startsWith("ollama-cloud/") || model.startsWith("opencode/") || wouldSendLocalModelToCloud) {
+        throw new AppError(422, `Selected model is unavailable: ${model}`, { code: "run_model_unavailable" });
       }
     }
 
-    this.loggerService.info(`Using default model for request: ${currentModel}`);
+    this.loggerService.info(`Using default model for request: ${defaultModel}`);
+    return defaultModel;
+  }
 
-    return currentModel;
+  private async canResolveModel(model: string): Promise<boolean> {
+    if (this.modelCatalogCache && this.modelCatalogCache.expiresAt > Date.now()) {
+      return this.modelCatalogCache.models.some(item => item.id === model);
+    }
+    if (!this.getProviderQualifier(model)) return this.isValidModel(model);
+    return await this.findProviderForModel(model)?.isValidModel(model) ?? false;
   }
 
   async getMaxTokensForModel(
     model: string,
     requestedMaxOutputTokens?: number,
   ): Promise<number> {
-    const models = await this.getModelsForSelection(model);
-    const modelInfo = models.find(obj => obj.id === model);
+    const modelInfo = await this.getModelInfo(model);
 
     if (!modelInfo) {
       throw new Error(`Model ${model} not found`);

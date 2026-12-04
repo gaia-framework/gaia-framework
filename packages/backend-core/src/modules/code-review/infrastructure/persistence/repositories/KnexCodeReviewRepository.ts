@@ -518,7 +518,7 @@ export class KnexCodeReviewRepository implements CodeReviewRepository {
   async heartbeat(reviewId: string, leaseToken: string, leaseExpiresAt: Date): Promise<boolean> {
     const updated = await this.knex("code_reviews")
       .where({ id: reviewId, leaseToken })
-      .andWhere("leaseExpiresAt", ">", this.knex.fn.now())
+      .andWhere("leaseExpiresAt", ">", databaseLeaseTime(this.knex))
       .update({
         leaseExpiresAt,
         updatedAt: this.knex.fn.now(),
@@ -911,7 +911,7 @@ export class KnexCodeReviewRepository implements CodeReviewRepository {
   async complete(reviewId: string, leaseToken: string, reviewUrl?: string): Promise<boolean> {
     const updated = await this.knex("code_reviews")
       .where({ id: reviewId, leaseToken, status: "publishing" })
-      .andWhere("leaseExpiresAt", ">", this.knex.fn.now())
+      .andWhere("leaseExpiresAt", ">", databaseLeaseTime(this.knex))
       .update({
         status: "completed",
         coverageStatus: "complete",
@@ -1353,6 +1353,12 @@ function mapReport(row: CodeReviewRow): CodeReviewReport | undefined {
 
 function isPostgres(knex: Knex | Knex.Transaction): boolean {
   return String(knex.client.config.client).includes("pg");
+}
+
+function databaseLeaseTime(knex: Knex): Knex.Raw {
+  // Knex stores SQLite lease dates as Unix epoch milliseconds.
+  if (knex.client.dialect === "sqlite3") return knex.raw("round(unixepoch('subsec') * 1000)");
+  return knex.fn.now();
 }
 
 async function requireReviewLease(

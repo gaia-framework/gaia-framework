@@ -8,7 +8,7 @@ import './GenerationSettingsMenu.css';
 interface GenerationSettingsMenuProps {
   models: readonly string[];
   modelCatalog: readonly LLMInfo[];
-  selectedModel: string;
+  selectedModel?: string;
   selectedEffort?: string;
   allowedEfforts: readonly string[];
   modelSelectionDisabled: boolean;
@@ -45,6 +45,13 @@ export const formatReasoningEffortLabel = (effort: string): string => (
 const fallbackModelName = (model: string): string => (
   model.split('/').filter(Boolean).at(-1) ?? model
 );
+
+const routeLabel = (model: string): string | undefined => {
+  if (model.startsWith('ollama/')) return 'Ollama (local)';
+  if (model.startsWith('ollama-cloud/')) return 'Ollama Cloud';
+  if (model.startsWith('opencode/')) return 'OpenCode';
+  return undefined;
+};
 
 const fallbackProviderName = (model: string): string => {
   const provider = model.split('/').filter(Boolean)[0];
@@ -91,15 +98,17 @@ const GenerationSettingsMenu = ({
     const metadata = catalogById.get(id);
     return {
       id,
-      provider: metadata?.provider || fallbackProviderName(id),
+      provider: routeLabel(id) ?? (metadata?.provider || fallbackProviderName(id)),
       displayName: metadata?.displayName || metadata?.providerModel || fallbackModelName(id),
       detail: id,
     };
   }), [catalogById, models]);
-  const selectedMetadata = catalogById.get(selectedModel);
-  const selectedModelLabel = selectedMetadata?.displayName
+  const selectedMetadata = selectedModel ? catalogById.get(selectedModel) : undefined;
+  const selectedModelName = selectedMetadata?.displayName
     || selectedMetadata?.providerModel
-    || fallbackModelName(selectedModel);
+    || (selectedModel ? fallbackModelName(selectedModel) : 'Saved conversation model');
+  const selectedProvider = selectedModel && routeLabel(selectedModel);
+  const selectedModelLabel = selectedProvider ? `${selectedModelName} · ${selectedProvider}` : selectedModelName;
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filteredChoices = normalizedQuery
     ? modelChoices.filter(choice => (

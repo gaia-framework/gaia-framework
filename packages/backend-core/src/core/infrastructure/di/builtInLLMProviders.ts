@@ -15,8 +15,9 @@ import { LMStudioLLMProvider } from '../ai/llm/providers/lmstudio/LMStudioLLMPro
 import { MetaLLMProvider } from '../ai/llm/providers/meta/MetaLLMProvider.js';
 import { MistralLLMProvider } from '../ai/llm/providers/mistral/MistralLLMProvider.js';
 import { NvidiaLLMProvider } from '../ai/llm/providers/nvidia/NvidiaLLMProvider.js';
-import { OllamaLLMProvider } from '../ai/llm/providers/ollama/OllamaLLMProvider.js';
+import { OllamaCloudLLMProvider, OllamaLLMProvider } from '../ai/llm/providers/ollama/OllamaLLMProvider.js';
 import { OpenAILLMProvider } from '../ai/llm/providers/openai/OpenAILLMProvider.js';
+import { OpenCodeLLMProvider } from '../ai/llm/providers/opencode/OpenCodeLLMProvider.js';
 import { OpenRouterLLMProvider } from '../ai/llm/providers/openrouter/OpenRouterLLMProvider.js';
 import { XAILLMProvider } from '../ai/llm/providers/xai/XAILLMProvider.js';
 
@@ -28,6 +29,8 @@ const builtInProviders = {
   azure: AzureLLMProvider,
   lmstudio: LMStudioLLMProvider,
   ollama: OllamaLLMProvider,
+  'ollama-cloud': OllamaCloudLLMProvider,
+  opencode: OpenCodeLLMProvider,
   groq: GroqLLMProvider,
   nvidia: NvidiaLLMProvider,
   cloudflare: CloudflareLLMProvider,

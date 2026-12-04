@@ -1,0 +1,11 @@
+.painted-selection-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: .55;
+  mask-mode: luminance;
+  mask-size: var(--selection-fit, cover);
+  mask-position: center;
+  mask-repeat: no-repeat;
+}

@@ -78,6 +78,9 @@ const PersonalizationSettings = () => {
       <Form.Group controlId="personalization-default-model" className="mb-3">
         <Form.Label>Default model</Form.Label>
         <Form.Select value={selectedModel} onChange={handleModelChange}>
+          {selectedModel && !uniqueModels.includes(selectedModel) && (
+            <option value={selectedModel} disabled>{selectedModel}</option>
+          )}
           {uniqueModels.map((model, index) => (
             <option key={`${model}-${index}`} value={model}>
               {model}
@@ -118,14 +121,14 @@ const PersonalizationSettings = () => {
             <Form.Label>Call Display</Form.Label>
             <Form.Select
               aria-label="Call display"
-              value={settings.realtimeCallDisplayMode ?? 'modal'}
+              value={settings.realtimeCallDisplayMode}
               onChange={(event) => setSettings(prev => ({
                 ...prev,
                 realtimeCallDisplayMode: event.target.value === 'inline' ? 'inline' : 'modal',
               }))}
             >
-              <option value="modal">Modal window</option>
               <option value="inline">Conversation header</option>
+              <option value="modal">Modal window</option>
             </Form.Select>
           </Form.Group>
           <Form.Group controlId="personalization-voice-provider" className="realtime-settings-field">

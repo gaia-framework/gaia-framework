@@ -1,3 +1,5 @@
+import { defaultImageEditLimits, imageEditSizes } from '../../../../../../../domain/models/images/ImageEditing.js';
+
 const time = '2026-10-23T12:00:00.000Z';
 export const mediaExample = {
   id: 'media-example',
@@ -86,32 +88,29 @@ export const mediaSuccessExamples: Record<string, unknown> = {
   generateImages: { images: [mediaExample.signedUrl], media: [mediaExample] },
   getImageEditCapabilities: {
     enabled: true,
-    defaultModel: 'openai/image',
+    defaultModel: 'bfl/flux-3.1-image',
     models: [
       {
-        id: 'openai/image',
-        provider: 'openai',
-        displayName: 'Image edit',
-        sizes: ['1024x1024'],
+        id: 'bfl/flux-3.1-image',
+        provider: 'bfl',
+        displayName: 'FLUX 3.1 Image',
+        sizes: imageEditSizes,
         sizeBehavior: 'dimensions',
-        inputFormats: ['image/png'],
+        inputFormats: ['image/jpeg', 'image/png', 'image/webp'],
         maxInputImages: 4,
-        maxOutputImages: 4,
+        maxOutputImages: 1,
+        supportsMask: true,
+        capabilities: { outputFormats: ['jpeg', 'png'], customSize: {
+          multiple: 1, maxEdge: 11600, minPixels: 250000, maxPixels: 16822272, maxAspectRatio: 8,
+        } },
       },
     ],
-    limits: {
-      maxInputImages: 4,
-      maxOutputImages: 4,
-      maxInputBytes: 10485760,
-      maxTotalInputBytes: 26214400,
-      maxInputPixels: 16000000,
-      timeoutMs: 180000,
-      concurrency: 2,
-    },
+    limits: defaultImageEditLimits,
   },
+  uploadImageEditMask: { mediaId: 'media-edit-mask-example' },
   editImages: {
     operationId: 'image-edit-example',
-    model: 'openai/image',
+    model: 'bfl/flux-3.1-image',
     images: [{ type: 'image', mediaId: 'media-edited-example' }],
   },
   generateVideo: {
@@ -196,6 +195,10 @@ export const mediaSuccessExamples: Record<string, unknown> = {
   cancelVoiceRequest: { status: 'accepted', request: { ...requestExample, state: 'cancelled', revision: 2 } },
 };
 export const mediaRequestExamples: Record<string, unknown> = {
+  uploadImageEditMask: {
+    maskSourceMediaId: 'media-one-pixel-example',
+    dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAACklEQVQImWP4DwABAQEADeY2wwAAAABJRU5ErkJggg==',
+  },
   recognizeSpeech: { file: '(WAV audio file)', languages: '["en"]', stream: 'false' },
   cloneSpeechVoice: {
     description: 'Warm narration voice',

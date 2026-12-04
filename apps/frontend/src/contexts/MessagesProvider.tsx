@@ -1028,7 +1028,9 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
 
     if (images) {
       newContent.push(...images.map((image): MessageContentItem => image.mediaId
-        ? { type: 'image', url: getImageSrc(image), mediaId: image.mediaId, ...(image.urlExpiresAt ? { urlExpiresAt: image.urlExpiresAt } : {}) }
+        ? { type: 'image', url: getImageSrc(image), mediaId: image.mediaId,
+            ...(image.urlExpiresAt ? { urlExpiresAt: image.urlExpiresAt } : {}),
+            ...(image.editSelection ? { editSelection: image.editSelection } : {}) }
         : { type: 'image', url: getImageSrc(image) }));
     }
 

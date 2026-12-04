@@ -38,7 +38,7 @@ export class ImageGenerationToolService {
       params.abortSignal?.throwIfAborted();
       const stored = await this.contentMediaService.storeContentMedia(
         generated.map(url => ({ type: "image", url }) satisfies ResolvedImageContentItem),
-        { userId, scope: "tool-generated-images", origin: "generated", listed: true },
+        { userId, scope: "tool-generated-images", origin: "generated", listed: true, abortSignal: params.abortSignal },
       );
       const images = await Promise.all(stored.map(async item => {
         if (item.type !== "image") throw new Error("Generated image was not registered");

@@ -1,9 +1,10 @@
 import { lookup } from "node:dns/promises";
 import { request as requestHttp } from "node:http";
 import { request as requestHttps } from "node:https";
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 import { inject, injectable, unmanaged } from "inversify";
 import ipaddr from "ipaddr.js";
+import { waitForSharedPromise } from "../../../../shared/runtime/waitForSharedPromise.js";
 import type {
   RemoteMediaFetcher,
   RemoteMediaFetchOptions,
@@ -70,11 +71,17 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
   ) {}
 
   async fetch(url: string, options: RemoteMediaFetchOptions): Promise<RemoteMediaFetchResult> {
+    options.abortSignal?.throwIfAborted();
     const abortController = new AbortController();
+    const signal = options.abortSignal
+      ? AbortSignal.any([options.abortSignal, abortController.signal])
+      : abortController.signal;
     const timeout = setTimeout(() => abortController.abort(), options.timeoutMs);
     try {
-      return await this.fetchWithRedirects(url, options, abortController.signal, 0);
+      return await this.fetchWithRedirects(url, options, signal, 0);
     } catch (cause) {
+      abortController.abort();
+      options.abortSignal?.throwIfAborted();
       this.loggerService.warn("[RemoteMediaFetcher] Remote media could not be fetched", {
         category: "remote_media_unavailable",
       });
@@ -91,7 +98,8 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
     redirectCount: number,
   ): Promise<RemoteMediaFetchResult> {
     const url = this.parseUrl(rawUrl);
-    const address = await this.resolvePublicAddress(url.hostname);
+    const address = await waitForSharedPromise(this.resolvePublicAddress(url.hostname), signal);
+    signal.throwIfAborted();
     const response = await this.requestExecutor(url, address, signal);
 
     if (this.isRedirect(response.statusCode)) {
@@ -166,6 +174,13 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
   }
 }
 
+export function pinnedMediaLookup(address: ResolvedAddress): LookupFunction {
+  return (_hostname, options, callback) => {
+    if (options.all) callback(null, [address]);
+    else callback(null, address.address, address.family);
+  };
+}
+
 function executePinnedRequest(
   url: URL,
   address: ResolvedAddress,
@@ -175,7 +190,7 @@ function executePinnedRequest(
   return new Promise<import("node:http").IncomingMessage>((resolve, reject) => {
     const outgoing = request(url, {
       signal,
-      lookup: (_hostname, _options, callback) => callback(null, address.address, address.family),
+      lookup: pinnedMediaLookup(address),
       headers: { accept: "image/*,audio/*,video/*,application/pdf,application/octet-stream;q=0.8" },
     }, resolve);
     outgoing.once("error", reject);

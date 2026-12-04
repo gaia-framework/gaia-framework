@@ -32,7 +32,7 @@ export class ImageAppServiceImpl implements ImageAppService {
     options?.abortSignal?.throwIfAborted();
     const stored = await this.contentMediaService.storeContentMedia(
       generated.map(url => ({ type: "image", url }) satisfies ResolvedImageContentItem),
-      { userId, scope: "generated-images", origin: "generated", listed: true },
+      { userId, scope: "generated-images", origin: "generated", listed: true, abortSignal: options?.abortSignal },
     );
     const modelUsed = model || this.imageService.getDefaultModel();
     const media = await Promise.all(stored.map(async item => {

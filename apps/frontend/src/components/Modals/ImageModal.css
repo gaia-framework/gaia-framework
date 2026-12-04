@@ -32,6 +32,41 @@
   border-radius: 0.75rem;
 }
 
+.image-modal-content--painted {
+  --selection-fit: contain;
+  width: fit-content;
+  height: fit-content;
+  max-width: min(100%, 90rem);
+  border-radius: .75rem;
+}
+
+.image-modal-content--painted .modal-image {
+  max-height: calc(100dvh - 5rem);
+}
+
+.image-modal-selection-toggle {
+  position: fixed;
+  inset-block-start: 1rem;
+  inset-inline-start: 1rem;
+  z-index: 2001;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.75rem;
+  padding: .3rem .75rem;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: .5rem;
+  background: rgb(24 24 24 / 90%);
+  color: white;
+  font-size: .875rem;
+  cursor: pointer;
+}
+
+.image-modal-selection-toggle:focus-within {
+  outline: 2px solid #71c7ff;
+  outline-offset: 2px;
+}
+
 .image-modal-close {
   position: fixed;
   top: 1rem;
@@ -71,8 +106,12 @@
     padding: 1rem;
   }
 
-  .image-modal-content {
+  .image-modal-content:not(.image-modal-content--painted) {
     width: 100%;
     height: calc(100dvh - 2rem);
+  }
+
+  .image-modal-content--painted .modal-image {
+    max-height: calc(100dvh - 2rem);
   }
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { animatedGifFixture } from './AnimatedGifFixture.test-support.js';
-import { decodeImageOutput, boundedImageFetch } from './ImageOutputBytes.js';
+import { animatedPngBase64 } from './AnimatedPngFixture.test-support.js';
+import { decodeImageOutput, boundedImageFetch, validateImageOutputBytes } from './ImageOutputBytes.js';
 
 describe('Bounded image output validation', () => {
   const invalid = () => new Error('Invalid output');
@@ -16,6 +17,11 @@ describe('Bounded image output validation', () => {
       assert.equal((await sharp(output.data).metadata()).hasAlpha, true);
     }
     await assert.rejects(decodeImageOutput(bytes.subarray(0, Math.floor(bytes.length / 2)).toString('base64'), format, invalid));
+  });
+  it('rejects animated PNGs returned as static images in binary and base64 responses', async () => {
+    const bytes = Buffer.from(animatedPngBase64, 'base64');
+    await assert.rejects(validateImageOutputBytes(bytes, 'png', invalid), /Invalid output/);
+    await assert.rejects(decodeImageOutput(animatedPngBase64, 'png', invalid), /Invalid output/);
   });
   it('validates every animated GIF frame while preserving the original bytes', async () => {
     const bytes = await animatedGifFixture([80, 120]);

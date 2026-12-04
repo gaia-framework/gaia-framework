@@ -1,5 +1,6 @@
 import sharp, { type Metadata, type Sharp } from 'sharp';
 import type { ImageEditBytes } from '../../../domain/ports/ai/images/ImageEditingProvider.js';
+import { hasPngAnimation } from '../../services/media/PngAnimation.js';
 
 export const imageMimeTypes = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' } as const;
 
@@ -11,15 +12,21 @@ export async function decodeImageOutput(encoded: string | undefined, format: key
 
   const data = Buffer.from(encoded, 'base64');
 
-  if (!data.length || data.length > 20_000_000 || data.toString('base64') !== encoded) {
+  if (data.toString('base64') !== encoded) {
     throw invalid();
   }
 
+  return validateImageOutputBytes(data, format, invalid);
+}
+
+export async function validateImageOutputBytes(data: Buffer, format: keyof typeof imageMimeTypes,
+  invalid: () => Error, maxStaticPixels = 16_000_000): Promise<ImageEditBytes> {
+  if (!data.length || data.length > 20_000_000) throw invalid();
   try {
     const animated = format === 'gif';
     const decoder = sharp(data, {
       animated,
-      limitInputPixels: animated ? 64_000_000 : 16_000_000,
+      limitInputPixels: animated ? 64_000_000 : maxStaticPixels,
       failOn: 'warning',
     });
     const metadata = await decoder.metadata();
@@ -31,7 +38,7 @@ export async function decodeImageOutput(encoded: string | undefined, format: key
     if (animated) {
       await validateAnimation(decoder, metadata, invalid);
     } else {
-      if ((metadata.pages ?? 1) !== 1) {
+      if ((metadata.pages ?? 1) !== 1 || (format === 'png' && hasPngAnimation(data))) {
         throw invalid();
       }
 

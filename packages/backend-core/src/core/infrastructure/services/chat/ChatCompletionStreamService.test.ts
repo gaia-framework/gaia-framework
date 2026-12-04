@@ -580,6 +580,23 @@ describe("ChatCompletionStreamService", () => {
     expect(events.at(-1)).to.deep.include({ type: "message.completed" });
   });
 
+  it("returns the full reasoning from a streamed tool turn to an opted-in provider", async () => {
+    const service = new ChatCompletionStreamService(
+      { execute: sinon.stub().resolves({ value: 42 }) } as never, loggerStub(), toolProcessorStub() as never,
+    );
+    async function* initialStream() {
+      yield { choices: [{ delta: { reasoning: "Use " } }] };
+      yield { choices: [{ delta: { reasoning: "lookup." } }] };
+      yield* toolCallStream("call-1");
+    }
+    const next = sinon.stub().resolves(streamOf({ choices: [{ delta: { content: "42" }, finish_reason: "stop" }] }));
+    const codec = createOpenAICompatibleMessageCodec<Record<string, unknown>>({ preserveToolCallReasoning: true });
+    const events = await collect(service.getResponseStream(next, initialStream(), [], "ollama-cloud/test",
+      [], codec, testDecoder, "user-1", undefined));
+    expect(events.at(-1)).to.deep.include({ type: "message.completed" });
+    expect(next.firstCall.args[0][0]).to.include({ role: "assistant", reasoning: "Use lookup." });
+  });
+
   it("rejects a subsequent streamed tool request before executing it", async () => {
     const execute = sinon.stub().resolves({ ok: true });
     const service = new ChatCompletionStreamService(

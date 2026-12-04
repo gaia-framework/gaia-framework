@@ -2,6 +2,7 @@ import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 import {sidebarItemsGenerator} from './sidebarNavigation';
+import pageMarkdown from './plugins/pageMarkdown';
 
 const config: Config = {
   title: 'GAIA Framework',
@@ -11,6 +12,7 @@ const config: Config = {
   url: 'https://docs.gaiaframework.com',
   baseUrl: '/',
   staticDirectories: ['static', 'generated'],
+  plugins: [pageMarkdown],
 
   organizationName: 'gaia-framework',
   projectName: 'gaia-framework',

@@ -213,16 +213,6 @@ export const runsContract: HttpApiContract = {
           'HTTP returns a 202 receipt. Observe progress through the separate SSE endpoint; stream/providerStreamingEnabled configure provider behavior. Media inputs require exactly one of url or mediaId. All available task Run models use checkpointed execution. An unavailable model returns 422 run_model_unavailable. Optional execution settings choose round/duration limits, shared usage budgets and context management; the deprecated durable:true alias is accepted and durable:false is rejected with 422; null disables a limit, while omission inherits backend policy. Backend policy can reject unsupported execution settings with 422 run_execution_policy_rejected. workspaceIds optionally attaches up to 20 distinct owned workspaces. Execution settings are retained across worker restarts and recovery. Subagent tools follow server policy and the delegation settings of the conversation or its assistant.',
         tags: ['Runs'],
         security: writeSecurity,
-        parameters: [
-          {
-            name: 'X-GAIA-Capabilities',
-            in: 'header',
-            required: false,
-            deprecated: true,
-            schema: { type: 'string' },
-            description: 'Older SDKs send this header. The server ignores it. Configure subagent delegation on the conversation or its assistant.',
-          },
-        ],
         requestBody: jsonBody(CreateRunHttpRequestSchema, durableRunRequestExample),
         responses: {
           202: jsonResponse(CreateRunResponseSchema, 'Queued Run receipt', {

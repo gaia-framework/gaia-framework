@@ -1,5 +1,27 @@
 # @gaia-framework/core-sdk
 
+## 2.11.0
+
+### Minor Changes
+
+- b878d82: Expose the current administrator session's credential verification requirement before a bot-service key is created.
+- b878d82: Use Gemini 4 Live by default for Google voice calls and add Gemini 4 Live Translate. Applications that explicitly select `gemini-3.1-flash-live-preview` or `gemini-2.5-flash-native-audio-preview-12-2025` must switch to `gemini-4-live` or omit the model. Gemini 3.8 Live and Gemini 3.8 Live Extended Thinking remain available. Gemini voice pauses approval-gated tools for the signed-in caller to approve or reject in GAIA. Expose available translation providers, models, and target languages through the Speech API and SDK. Remove the deprecated Gemini 4 Argon chat model from the Google catalog. Applications that select Argon should switch to Gemini 4 Carbon or Neon.
+- 6c07394: Support painted selections on static FLUX 3.1 and OpenAI image edits. Clients can discover compatible editors, attach a selection to an image edit or conversation Run, and display the selected area on the original sent image after reloading a conversation.
+- b878d82: Replace GPT-Live-1 with GPT-Live-1.1 and its 38 voices. Clients that explicitly request the old ID must select `openai:gpt-live-1.1` for new calls. Calls started on the retired model remain readable in history and require a new call to resume speaking. Media workers can optionally enable WebRTC standby. Live session snapshots expose a saved caption's conversation sequence so clients can order captions and tool results after reconnecting.
+  
+  Verified tool receipts use the selected call voice and require access to `gpt-transcribe`. Voices such as Halo use a second GPT Live session briefly while the receipt is rendered.
+
+## 2.11.0-rc.0
+
+### Minor Changes
+
+- b878d82: Expose the current administrator session's credential verification requirement before a bot-service key is created.
+- b878d82: Use Gemini 4 Live by default for Google voice calls and add Gemini 4 Live Translate. Applications that explicitly select `gemini-3.1-flash-live-preview` or `gemini-2.5-flash-native-audio-preview-12-2025` must switch to `gemini-4-live` or omit the model. Gemini 3.8 Live and Gemini 3.8 Live Extended Thinking remain available. Gemini voice pauses approval-gated tools for the signed-in caller to approve or reject in GAIA. Expose available translation providers, models, and target languages through the Speech API and SDK. Remove the deprecated Gemini 4 Argon chat model from the Google catalog. Applications that select Argon should switch to Gemini 4 Carbon or Neon.
+- 6c07394: Support painted selections on static FLUX 3.1 and OpenAI image edits. Clients can discover compatible editors, attach a selection to an image edit or conversation Run, and display the selected area on the original sent image after reloading a conversation.
+- b878d82: Replace GPT-Live-1 with GPT-Live-1.1 and its 38 voices. Clients that explicitly request the old ID must select `openai:gpt-live-1.1` for new calls. Calls started on the retired model remain readable in history and require a new call to resume speaking. Media workers can optionally enable WebRTC standby. Live session snapshots expose a saved caption's conversation sequence so clients can order captions and tool results after reconnecting.
+  
+  Verified tool receipts use the selected call voice and require access to `gpt-transcribe`. Voices such as Halo use a second GPT Live session briefly while the receipt is rendered.
+
 ## 2.10.0
 
 ### Minor Changes

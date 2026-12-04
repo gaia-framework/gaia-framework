@@ -38,17 +38,20 @@ import {
 } from "../../../../models/chat/completions/OpenAICompatibleChatCompletionProtocol.js";
 
 const localChatCodec = createOpenAICompatibleMessageCodec<ChatCompletionMessageParam>();
+const reasoningChatCodec = createOpenAICompatibleMessageCodec<ChatCompletionMessageParam>({ preserveToolCallReasoning: true });
+function messageCodec(adapter: LocalLLMChatAdapter) {
+  return adapter.preserveToolCallReasoning ? reasoningChatCodec : localChatCodec;
+}
 const localStreamDecoder = createOpenAICompatibleStreamDecoder<
   OpenAICompatibleChatCompletionChunk
 >();
 
 /**
- * Provider adapters normalize their native wire protocol into the internal chat
- * shapes consumed by GAIA's existing trusted tool loop. These are not wire-level
- * OpenAI Chat Completions requests.
+ * Adapters own their inference protocol and share GAIA's trusted tool loop.
  */
 export interface LocalLLMChatAdapter {
   readonly providerId: string;
+  readonly preserveToolCallReasoning?: boolean;
   getModelInfo(model: string): Promise<LLMInfo>;
   validateRequest(modelInfo: LLMInfo, options: LLMResponseOptions): Promise<void>;
   complete(
@@ -97,7 +100,7 @@ export class LocalLLMChatProviderService {
         options,
         modelInfo,
         request: completionRequest,
-        codec: localChatCodec,
+        codec: messageCodec(adapter),
         service: this.chatCompletionService,
         toMessage: message => this.toMessage(message, options.conversationId ?? undefined),
       });
@@ -131,7 +134,7 @@ export class LocalLLMChatProviderService {
       const responses = await this.chatCompletionService.handleToolCompletionResponse(
         completion,
         options.model,
-        localChatCodec,
+        messageCodec(adapter),
         options.userId,
         options.conversationId,
         options.abortSignal,
@@ -169,7 +172,7 @@ export class LocalLLMChatProviderService {
         options,
         modelInfo,
         request: this.createCompletionRequest(adapter, modelInfo, options),
-        codec: localChatCodec,
+        codec: messageCodec(adapter),
         toolDefinitions: this.chatCompletionService.getToolDefinitions(options.tools)
       })
       : undefined;
@@ -182,7 +185,7 @@ export class LocalLLMChatProviderService {
       messages,
       options.model,
       options.tools,
-      localChatCodec,
+      messageCodec(adapter),
       localStreamDecoder,
       options.userId,
       options.conversationId,
@@ -214,7 +217,7 @@ export class LocalLLMChatProviderService {
         messages,
         options,
         modelInfo,
-        codec: localChatCodec,
+        codec: messageCodec(adapter),
         request: this.createCompletionRequest(adapter, modelInfo, options),
         service: this.chatCompletionService,
         toMessage: message => this.toMessage(message, options.conversationId ?? undefined)
@@ -315,7 +318,7 @@ export class LocalLLMChatProviderService {
       const responses = await this.chatCompletionService.handleToolCompletionResponse(
         completion,
         options.model,
-        localChatCodec,
+        messageCodec(adapter),
         options.userId,
         options.conversationId,
         options.abortSignal,
@@ -385,6 +388,8 @@ export class LocalLLMChatProviderService {
         settings,
         abortSignal,
       }),
+      undefined,
+      adapter,
     );
   }
 

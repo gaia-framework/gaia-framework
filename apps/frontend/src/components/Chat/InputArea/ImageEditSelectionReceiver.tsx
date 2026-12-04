@@ -2,8 +2,10 @@ import { useEffect } from 'react';
 import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useServices } from '../../../hooks/useServices';
+import { isImageEditInputType } from '../../../utils/imageUtils';
 
-export interface SelectedImageReference { mediaId: string; url: string; urlExpiresAt?: string }
+export interface PaintedArea { png: Blob; model: string }
+export interface SelectedImageReference { mediaId: string; url: string; urlExpiresAt?: string; paintedArea?: PaintedArea }
 
 export default function ImageEditSelectionReceiver({ onSelect }: { onSelect: (image: SelectedImageReference) => void }) {
   return useInRouterContext() ? <Receiver onSelect={onSelect} /> : null;
@@ -25,7 +27,7 @@ function Receiver({ onSelect }: { onSelect: (image: SelectedImageReference) => v
     };
     void mediaService.getMedia(mediaId).then(media => {
       if (!active) return;
-      if (media.type !== 'image' || !['image/png', 'image/jpeg', 'image/webp'].includes(media.mimeType)) {
+      if (media.type !== 'image' || !isImageEditInputType(media.mimeType)) {
         toast.error('Select a saved PNG, JPEG, or WebP image.');
       } else onSelect({ mediaId: media.id, url: media.signedUrl,
         ...(media.signedUrlExpiresAt ? { urlExpiresAt: media.signedUrlExpiresAt } : {}) });

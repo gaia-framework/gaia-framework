@@ -340,6 +340,14 @@ ai:
         apiKey: dev-only-nvidia-placeholder
       ollama:
         enabled: false
+      ollama-cloud:
+        enabled: ${OLLAMA_CLOUD_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${OLLAMA_API_KEY:-""}
+      opencode:
+        enabled: ${OPENCODE_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${OPENCODE_API_KEY:-""}
+        requestTimeoutMs: ${OPENCODE_REQUEST_TIMEOUT_MS:-120000}
+        maximumRetries: ${OPENCODE_MAXIMUM_RETRIES:-1}
       openrouter:
         enabled: false
         apiKey: dev-only-openrouter-placeholder

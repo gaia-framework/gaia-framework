@@ -4,7 +4,10 @@ import { LLMSettings } from "../../../domain/models/llms/LLMSettings.js";
 import { PromptDto } from "../prompts/PromptDto.js";
 import type { RunExecutionSettings } from '../../../domain/models/runs/RunExecutionSettings.js';
 
+import type { ImageEditSelection } from '../../../domain/models/images/ImageEditing.js';
+
 export interface CreateRunRequestDto {
+  readonly imageEditSelection?: ImageEditSelection;
   userId: string;
   conversationId: string;
   content: MessageContentInput[];

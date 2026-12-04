@@ -448,9 +448,14 @@ export class NativeRunEngine implements RunEngine {
       }
 
       const trigger = input.trimmedMessageHistory.find(message => message.id === input.triggerMessageId && message.role === 'user');
+      const triggerImageIds = trigger?.content.flatMap(item => item.type === 'image' ? [item.mediaId] : []);
+      if (input.imageEditSelection && triggerImageIds?.[0] !== input.imageEditSelection.maskSourceMediaId) {
+        throw classifyStoredAIExecutionFailure('provider_request_rejected');
+      }
       for await (const event of this.llmExecutionService.executeEvents({
-        triggerImageIds: trigger?.content.flatMap(item => item.type === 'image' ? [item.mediaId] : []),
+        triggerImageIds,
         contextScope: input.contextScope,
+        ...(input.imageEditSelection ? { imageEditSelection: input.imageEditSelection } : {}),
         subagentCoordination: input.subagentCoordination,
         subagentBudget: input.subagentBudget,
         execution: input.execution,

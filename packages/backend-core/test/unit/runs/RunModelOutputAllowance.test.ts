@@ -9,7 +9,8 @@ import { captureRunExecutionSettings } from '../../../src/core/application/servi
 import { RunExecutionSessionFactoryImpl } from '../../../src/core/application/services/runs/RunExecutionSessionFactoryImpl.js';
 import { AesGcmRunApprovalContinuationProtector } from '../../../src/core/infrastructure/services/runs/approval/AesGcmRunApprovalContinuationProtector.js';
 import { OllamaService } from '../../../src/core/infrastructure/ai/llm/providers/ollama/OllamaService.js';
-import { OllamaLLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/ollama/OllamaLLMProvider.js';
+import { OllamaCloudService } from '../../../src/core/infrastructure/ai/llm/providers/ollama/OllamaCloudService.js';
+import { OllamaCloudLLMProvider, OllamaLLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/ollama/OllamaLLMProvider.js';
 import { LMStudioService } from '../../../src/core/infrastructure/ai/llm/providers/lmstudio/LMStudioService.js';
 import { LMStudioLLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/lmstudio/LMStudioLLMProvider.js';
 import { LocalLLMChatProviderService } from '../../../src/core/infrastructure/ai/llm/providers/local/LocalLLMChatProviderService.js';
@@ -27,10 +28,10 @@ describe('Run model output allowance', () => {
 
   const settingsCases: Array<LLMSettings | undefined> = [undefined, Object.freeze({ temperature: 0.3 }), Object.freeze({ maxTokens: 1024, temperature: 0.2 })];
 
-  for (const providerId of ['ollama', 'lmstudio'] as const) {
+  for (const providerId of ['ollama', 'lmstudio', 'ollama-cloud'] as const) {
     for (const streaming of [false, true]) {
       it(`does not retry accounted ${providerId} generation when streaming=${streaming}`, async () => {
-        const f = await localFixture(providerId, { nativeTransport: true });
+        const f = await providerFixture(providerId, { nativeTransport: true });
         const events: string[] = [];
         const consume = async () => {
           for await (const _event of f.service.executeEvents({
@@ -51,7 +52,8 @@ describe('Run model output allowance', () => {
         if (streaming) {
           await consume();
           assert(events.includes('error'));
-        } else await assert.rejects(consume(), /local model request failed/);
+        } else await assert.rejects(consume(), providerId === 'ollama-cloud'
+          ? { category: 'provider_unavailable' } : /local model request failed/);
 
         assert.equal(f.physicalRequests.length, 1);
         sinon.assert.calledOnce(f.coordinator.reserveModelRequest);
@@ -60,7 +62,7 @@ describe('Run model output allowance', () => {
     }
 
     it(`charges one ${providerId} summary and keeps failed usage conservative without retry`, async () => {
-      const f = await localFixture(providerId, { nativeTransport: true, contextLength: 16384 });
+      const f = await providerFixture(providerId, { nativeTransport: true, contextLength: 16384 });
       const messages = Array.from({ length: 6 }, (_, index) => ({
         role: index % 2 ? 'assistant' as const : 'user' as const,
         content: [{ type: 'text' as const, text: index < 2 ? 'x'.repeat(5500) : 'Recent exchange' }]
@@ -87,12 +89,12 @@ describe('Run model output allowance', () => {
       assert(summaryCap >= 128 && summaryCap <= 2048);
       const body = f.physicalRequests[0];
 
-      assert.equal(providerId === 'ollama' ? body.options.num_predict : body.max_output_tokens, summaryCap);
+      assert.equal(body.options?.num_predict ?? body.max_output_tokens ?? body.max_tokens, summaryCap);
       sinon.assert.notCalled(f.coordinator.settleModelRequest);
     });
 
     it(`retains configured ${providerId} retries for unaccounted requests`, async () => {
-      const f = await localFixture(providerId, { nativeTransport: true, succeedOnRetry: true });
+      const f = await providerFixture(providerId, { nativeTransport: true, succeedOnRetry: true });
 
       for await (const _event of f.service.executeEvents({
         model: `${providerId}/small-model`,
@@ -109,7 +111,7 @@ describe('Run model output allowance', () => {
 
     for (const settings of settingsCases) {
       it(`uses ${providerId} model defaults before admission with ${JSON.stringify(settings)}`, async () => {
-        const f = await localFixture(providerId);
+        const f = await providerFixture(providerId);
         const original = settings && { ...settings };
         const expected = settings?.maxTokens ?? 2048;
         const events = [];
@@ -140,7 +142,7 @@ describe('Run model output allowance', () => {
   }
 });
 
-async function localFixture(providerId: 'ollama' | 'lmstudio', options: {
+async function providerFixture(providerId: 'ollama' | 'lmstudio' | 'ollama-cloud', options: {
   nativeTransport?: boolean; contextLength?: number; succeedOnRetry?: boolean;
 } = {}) {
   const logger = sinon.createStubInstance(WinstonLoggerService);
@@ -149,23 +151,32 @@ async function localFixture(providerId: 'ollama' | 'lmstudio', options: {
   tools.toTools.returns([]);
   tools.getSchemasForTools.returns([]);
   const contextLength = options.contextLength ?? 4096;
-  const physicalRequests: Array<{ options: { num_predict: number }; max_output_tokens: number }> = [];
+  const physicalRequests: Array<{ options?: { num_predict: number }; max_output_tokens?: number; max_tokens?: number }> = [];
   const config = {
     getString: () => 'http://local-model.invalid',
     getNumber: (key: string) => key.endsWith('defaultContextLength') ? contextLength : key.endsWith('maximumRetries') ? 1 : 1000,
     getBoolean: () => true,
     getOptionalNumber: () => undefined,
-    getOptionalString: (key: string) => key === 'toolApprovals.providerContinuationEncryptionKey' ? 'ab'.repeat(32) : undefined,
+    getOptionalString: (key: string) => {
+      if (key === 'ai.llm.providers.ollama-cloud.apiKey') return 'test-cloud-key';
+      if (key === 'toolApprovals.providerContinuationEncryptionKey') return 'ab'.repeat(32);
+    },
     getOptional: (key: string) => key === 'ai.llm.options.execution' ? { context: { mode: 'auto' } } : undefined,
   };
-  // Only model discovery uses fetch, and every response is synthetic in memory.
+  // Both discovery and model responses are fixtures, including requests issued by the cloud SDK.
   sinon.stub(globalThis, 'fetch').callsFake(async (input, init) => {
     const pathname = new URL(String(input)).pathname;
 
-    if (pathname === '/api/chat' || pathname === '/v1/responses') {
+    if (pathname === '/api/chat' || pathname === '/v1/responses' || pathname === '/v1/chat/completions') {
       physicalRequests.push(JSON.parse(String(init?.body)));
 
       if (!options.succeedOnRetry || physicalRequests.length === 1) return new Response(null, { status: 503 });
+
+      if (providerId === 'ollama-cloud') return json({
+        id: 'result', object: 'chat.completion', created: 0, model: 'small-model',
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'Done' } }],
+        usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
+      });
 
       return providerId === 'ollama'
         ? json({
@@ -182,11 +193,14 @@ async function localFixture(providerId: 'ollama' | 'lmstudio', options: {
         });
     }
 
-    if (pathname === '/api/tags') return json({ models: [{ name: 'small-model' }] });
+    if (pathname === '/api/tags') return json({ models: [{ name: 'small-model', capabilities: ['completion'] }] });
 
     if (pathname === '/api/ps') return json({ models: [{ name: 'small-model', context_length: contextLength }] });
 
-    if (pathname === '/api/show') return json({ capabilities: ['completion'], model_info: { 'llama.context_length': contextLength * 2 } });
+    if (pathname === '/api/show') return json({
+      capabilities: ['completion'],
+      model_info: { 'llama.context_length': providerId === 'ollama-cloud' ? contextLength : contextLength * 2 },
+    });
 
     if (pathname === '/api/v1/models') return json({
       models: [{
@@ -199,7 +213,8 @@ async function localFixture(providerId: 'ollama' | 'lmstudio', options: {
 
     throw new Error(`Unexpected external request: ${pathname}`);
   });
-  const adapter = providerId === 'ollama'
+  const adapter = providerId === 'ollama-cloud' ? new OllamaCloudService(logger, config as never, tools)
+    : providerId === 'ollama'
     ? new OllamaService(logger, config as never, tools, {} as never)
     : new LMStudioService(logger, config as never, tools);
   const complete = sinon.stub(adapter, 'complete').resolves({
@@ -221,13 +236,14 @@ async function localFixture(providerId: 'ollama' | 'lmstudio', options: {
   const local = new LocalLLMChatProviderService(new ChatCompletionService(logger, {} as never, tools),
     new ChatCompletionStreamService({} as never, logger, tools), {} as never,
     new DefaultChatMessageTransformer(), new OpenAIChatMessageMapper(), config as never);
-  const provider = adapter instanceof OllamaService
+  const provider = adapter instanceof OllamaCloudService ? new OllamaCloudLLMProvider(adapter, local, config as never)
+    : adapter instanceof OllamaService
     ? new OllamaLLMProvider(adapter, local, config as never)
     : new LMStudioLLMProvider(adapter, local, config as never);
   const [model] = await provider.getModels();
 
   assert.equal(model.maxContextLength, contextLength);
-  assert.equal(model.defaultSettings?.maxTokens, providerId === 'ollama' ? 2048 : Math.min(4096, contextLength / 2));
+  assert.equal(model.defaultSettings?.maxTokens, providerId === 'lmstudio' ? Math.min(4096, contextLength / 2) : 2048);
   const execution = captureRunExecutionSettings(undefined, config as never);
   let state: RunContinuationState | null = null;
   const factory = new RunExecutionSessionFactoryImpl({

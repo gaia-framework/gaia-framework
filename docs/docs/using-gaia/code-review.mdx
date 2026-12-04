@@ -29,7 +29,7 @@ Code review never creates a chat conversation, loads memories or personal prompt
 
 1. A repository calls the reusable workflow from `pull_request_target`, pinned to an immutable commit. A trusted `workflow_dispatch` caller may request a manual rerun.
 2. The workflow requests GitHub OIDC for audience gaia-code-review.
-3. GAIA verifies signature, issuer, audience, times, jti, repository and owner IDs, run identity, `job_workflow_ref`, and `job_workflow_sha` against one exact approved pair.
+3. GAIA verifies the token's signature, issuer, audience, timestamps, jti, repository and owner IDs, and run identity. Both `job_workflow_ref` and `job_workflow_sha` must match the same approved workflow ref and its pinned commit.
 4. The body supplies only PR number and event action. GAIA reloads current PR state through the dedicated App.
 5. GAIA resolves the enabled repository binding and active installation, then mints a token restricted to that repository and minimum permissions.
 6. Canonical identity combines repository ID, PR number, base/head/merge-base SHAs, effective policy hash, and generation.

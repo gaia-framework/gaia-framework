@@ -35,6 +35,8 @@ export class MessageMapper {
         return {
           type: item.type,
           mediaId: item.mediaId,
+          ...(message.role === 'user' && item.type === 'image' && item.editSelection
+            ? { editSelection: item.editSelection } : {}),
           url: typeof item.url === 'string' ? item.url : Buffer.from(item.url).toString('base64'),
           urlExpiresAt: item.urlExpiresAt,
           ...(item.contentItemId ? { contentItemId: item.contentItemId } : {}),

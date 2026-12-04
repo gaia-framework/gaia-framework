@@ -13,6 +13,9 @@ function parseSavedSettings(savedSettings: string): Partial<Settings> {
     const settings = { ...parsedSettings } as Record<string, unknown>;
     delete settings.selectedModel;
     delete settings.instructions;
+    if (settings.realtimeCallDisplayMode !== 'modal' && settings.realtimeCallDisplayMode !== 'inline') {
+      delete settings.realtimeCallDisplayMode;
+    }
     return settings as Partial<Settings>;
   } catch {
     return {};
@@ -35,7 +38,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode; }> = ({ chi
     realtimeUseSelectedTools: false,
     realtimeProvider: '',
     realtimeVoice: '',
-    realtimeCallDisplayMode: 'modal',
+    realtimeCallDisplayMode: 'inline',
   };
 
   const [settings, setSettings] = useState<Settings>(() => {

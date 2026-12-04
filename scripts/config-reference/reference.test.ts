@@ -97,6 +97,11 @@ test('generated reference preserves literal bindings and distinguishes condition
   const rows: Setting[] = JSON.parse(readFileSync(new URL('../../docs/static/config-reference.json', import.meta.url), 'utf8'));
   const fields = new Map(rows.map(row => [row.path, row]));
   assert.equal(fields.size, rows.length);
+  assert.deepEqual(fields.get('codeReview.oidc.approvedWorkflows')?.stock, [
+    { ref: '${CODE_REVIEW_APPROVED_WORKFLOW_REF:-""}' },
+    { ref: '${CODE_REVIEW_ADDITIONAL_APPROVED_WORKFLOW_REF:-""}' },
+  ]);
+  assert.equal(fields.has('codeReview.oidc.approvedWorkflows[].sha'), false);
   const iterations = fields.get('ai.llm.options.maxToolCallIterations');
   assert.equal(iterations?.core, 10);
   assert.equal(iterations?.stock, '${GAIA_MAX_TOOL_CALL_ITERATIONS:-100}');
@@ -112,6 +117,8 @@ test('generated reference preserves literal bindings and distinguishes condition
   assert.equal(fields.get(pool + '.architecture')?.core, 'linux/amd64');
   assert.equal(fields.get(pool + '.admission.maxActive')?.core, 8);
   for (const [path, trigger] of [
+    ['ai.llm.providers.ollama-cloud.apiKey', 'ai.llm.providers.ollama-cloud.enabled = true — An API key is required'],
+    ['ai.llm.providers.opencode.apiKey', 'ai.llm.providers.opencode.enabled = true — An API key is required'],
     [pool, 'workspace-execution.profiles.*.provider = "kubernetes"'],
     ['workspace-execution.profiles', 'Kubernetes workspaces require durable execution and HTTPS/WSS callbacks'],
     [pool + '.sandbox', 'The Kata runtime requires signed in-guest policies and a process limit'],

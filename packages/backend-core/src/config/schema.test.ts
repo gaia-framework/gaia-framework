@@ -78,6 +78,27 @@ describe("BackendConfigSchema", () => {
       .to.equal('azure/custom-chat');
   });
 
+  it('allows FLUX 3.1 as an explicit editor and preserves the default editor', () => {
+    const base = { database: { type: 'sqlite', sqlite: { filename: ':memory:' } } };
+    const editor = (defaultModel?: string) =>
+      BackendConfigSchema.parse({ ...base, ai: { images: { editing: { defaultModel } } } }).ai?.images?.editing?.defaultModel;
+
+    expect(editor()).to.equal('openai/gpt-image-2.5-sunburst');
+    expect(editor('bfl/flux-3.1-image')).to.equal('bfl/flux-3.1-image');
+    expect(() => editor('bfl/flux-2-pro')).to.throw(ZodError);
+  });
+
+  it('defaults to the full FLUX edit pixel ceiling and preserves lower deployment limits', () => {
+    const base = { database: { type: 'sqlite', sqlite: { filename: ':memory:' } } };
+    const pixels = (maxInputPixels?: number) =>
+      BackendConfigSchema.parse({ ...base, ai: { images: { editing: { maxInputPixels } } } }).ai?.images?.editing?.maxInputPixels;
+
+    expect(pixels()).to.equal(16_822_272);
+    expect(pixels(16_822_272)).to.equal(16_822_272);
+    expect(pixels(16_000_000)).to.equal(16_000_000);
+    expect(() => pixels(16_822_273)).to.throw(ZodError);
+  });
+
   it('retains task-wide execution budgets including explicit zero and unlimited settings', () => {
     const base = {
       database: { type: 'sqlite', sqlite: { filename: ':memory:' } },
@@ -1247,6 +1268,41 @@ describe("BackendConfigSchema", () => {
         },
       },
     })).to.throw(ZodError);
+  });
+
+  it("validates Ollama Cloud independently of the self-hosted server and token", () => {
+    const config = (cloud: Record<string, unknown>) => BackendConfigSchema.parse({
+      database: { type: "sqlite", sqlite: { filename: ":memory:" } },
+      cache: { redis: { enabled: false } },
+      ai: { llm: { providers: {
+        ollama: { enabled: true, authToken: "local-token" },
+        "ollama-cloud": cloud,
+      } } },
+    });
+
+    expect(config({ enabled: false }).ai?.llm?.providers?.["ollama-cloud"]?.apiKey).to.equal("");
+    expect(() => config({ enabled: true, apiKey: "  " })).to.throw("An API key is required");
+    expect(() => config({ enabled: true, apiKey: "cloud-key", baseUrl: "https://other.test" })).to.throw(ZodError);
+    const providers = config({ enabled: true, apiKey: "cloud-key" }).ai?.llm?.providers;
+    expect(providers?.ollama?.defaultContextLength).to.equal(4096);
+    expect(providers?.["ollama-cloud"]?.defaultContextLength).to.equal(32_768);
+  });
+
+  it("requires a workspace key only when OpenCode is enabled and bounds provider settings", () => {
+    const config = (opencode: Record<string, unknown>) => BackendConfigSchema.parse({
+      database: { type: "sqlite", sqlite: { filename: ":memory:" } },
+      cache: { redis: { enabled: false } },
+      ai: { llm: { providers: { opencode } } },
+    }).ai?.llm?.providers?.opencode;
+
+    expect(config({ enabled: false })).to.deep.equal({
+      enabled: false, apiKey: "", maximumRetries: 1, requestTimeoutMs: 120_000,
+    });
+    expect(() => config({ enabled: true, apiKey: " " })).to.throw("An API key is required");
+    expect(config({ enabled: true, apiKey: " workspace-key " })?.apiKey).to.equal("workspace-key");
+    expect(() => config({ baseUrl: "https://other.test" })).to.throw(ZodError);
+    expect(() => config({ maximumRetries: 4 })).to.throw(ZodError);
+    expect(() => config({ requestTimeoutMs: 0 })).to.throw(ZodError);
   });
 
   it("accepts explicit run orchestration control settings", () => {

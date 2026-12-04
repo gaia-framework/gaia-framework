@@ -1,14 +1,25 @@
-export type AcceptanceProvider = 'openai' | 'meta' | 'google';
+const credentialNames = {
+    openai: 'OPENAI_API_KEY',
+    meta: 'META_API_KEY',
+    google: 'GOOGLE_AI_API_KEY',
+    bfl: 'BLACKFORESTLABS_API_KEY',
+} as const;
 
-interface ProviderCredentials {
-    OPENAI_API_KEY?: string;
-    META_API_KEY?: string;
-    GOOGLE_AI_API_KEY?: string;
+export type AcceptanceProvider = keyof typeof credentialNames;
+type ProviderCredentials = Partial<Record<(typeof credentialNames)[AcceptanceProvider], string>>;
+
+const defaultImageProviders = ['openai', 'meta', 'google'] as const;
+
+export function selectImageAcceptanceProviders(selection?: string): readonly AcceptanceProvider[] {
+    if (selection === undefined) return defaultImageProviders;
+    const supported = [...defaultImageProviders, 'bfl'] as const;
+    const provider = supported.find(name => name === selection);
+    if (!provider) throw new Error('GAIA_IMAGE_ACCEPTANCE_PROVIDER must be openai, meta, google or bfl');
+    return [provider];
 }
 
 export function providerCredential(provider: AcceptanceProvider, credentials: ProviderCredentials): string {
-    const value = provider === 'openai' ? credentials.OPENAI_API_KEY
-        : provider === 'meta' ? credentials.META_API_KEY : credentials.GOOGLE_AI_API_KEY;
+    const value = credentials[credentialNames[provider]];
     if (!value?.trim())
         throw new Error(`Opt-in ${provider} acceptance requires explicit provider credentials`);
     return value.trim();

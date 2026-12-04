@@ -26,7 +26,8 @@ import { usePromptInstructions } from '../../../hooks/usePromptInstructions';
 import { getSavedMessageMetadata, retainIntermediateContent } from '../../../utils/runMessageUtils';
 import type { MessageContentItem } from '../../../types';
 import { useModelReasoningEffort } from '../../../hooks/useModelReasoningEffort';
-import ImageEditSelectionReceiver, { type SelectedImageReference } from './ImageEditSelectionReceiver';
+import { paintedEditFileIssue } from '../../../utils/imageUtils';
+import ImageEditSelectionReceiver, { type PaintedArea, type SelectedImageReference } from './ImageEditSelectionReceiver';
 import { retainToolContent } from '../../../utils/toolPresentation';
 import { VoiceConversationHistory } from '../Voice/VoiceConversationHistory';
 import { ConversationSubagentsButton } from '../Subagents/ConversationSubagentsButton';
@@ -99,6 +100,11 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     }
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, [entry]);
+  const updatePaintedArea = (sourceId: string, area?: PaintedArea) => {
+    const { images, submitting } = entry.get();
+    if (submitting || images[0]?.mediaId !== sourceId) return;
+    entry.update({ images: [{ ...images[0], paintedArea: area }, ...images.slice(1)] });
+  };
   const { selectedModel, setSelectedModel, models, modelCatalog = [] } = useModels();
   const {
     addStreamingAssistantMessage,
@@ -132,7 +138,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   }, [entry]);
   const [isUpdatingConversationModel, setIsUpdatingConversationModel] = useState(false);
   const { pendingInstructions, setPendingInstructions } = usePromptInstructions();
-  const { conversationService, runChatService, computersService } = useServices();
+  const { conversationService, runChatService, computersService, imageService } = useServices();
   const selectedComputer = useSelectedComputer(computersService, computerOwner, computerId);
   const computerUnavailable = Boolean(computerId) && selectedComputer?.status !== 'ready';
   const computerUnavailableMessage = computerStatusMessages[selectedComputer?.status ?? 'unavailable'];
@@ -168,17 +174,28 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   const isWaitingForResponse = isConversationWaiting(activeConversationId);
   const activePendingRun = activeConversationId ? pendingRuns.get(activeConversationId) : undefined;
   const isActiveRunCancelling = activePendingRun?.statusDetail === 'cancelling';
-  const selectedInputModel = currentAssistant?.model ?? currentConversation?.model ?? selectedModel;
+  const inputConversation = currentConversation?.id === activeConversationId
+    ? currentConversation : conversations.find(convo => convo.id === activeConversationId);
+  // Leave an unhydrated existing chat on its server-side model. The global preference applies to new chats.
+  const selectedInputModel = currentAssistant?.model ?? inputConversation?.model ?? (activeConversationId ? undefined : selectedModel);
+  const inputModel = modelCatalog.find(model => model.id === selectedInputModel);
+  const editingEnabled = allowsResolvedTool(runToolNames, 'edit_image');
+  const selectionUpload = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => selectionUpload.current?.abort(),
+    [entry, imageService, computerOwner, selectedInputModel, editingEnabled, voiceInput.active]);
   const reasoning = useModelReasoningEffort(
-    modelCatalog.find(model => model.id === selectedInputModel),
-    currentConversation?.model === selectedInputModel ? currentConversation.settings?.reasoningEffort : undefined,
+    inputModel,
+    inputConversation?.model === selectedInputModel ? inputConversation?.settings?.reasoningEffort : undefined,
   );
 
-  const getChatResponse = async (input: string, convoId: string, accepted: () => void, images?: SendRunChatMessageOptions['images'], imageMediaIds?: string[]): Promise<void> => {
+  const getChatResponse = async (input: string, convoId: string, accepted: () => void, images?: SendRunChatMessageOptions['images'],
+    imageMediaIds?: string[], imageEditSelection?: SendRunChatMessageOptions['imageEditSelection']): Promise<void> => {
     logger.log(`ConvoId when sending message: ${convoId}`);
 
-    const modelForConvo = conversations.find(convo => convo.id === convoId)?.model;
-    const modelToUse = currentAssistant?.model ?? modelForConvo ?? selectedModel;
+    // An omitted settings object makes the server inherit the conversation's old reasoning effort.
+    const validatesReasoningEffort = selectedInputModel?.startsWith('ollama-cloud/') || selectedInputModel?.startsWith('opencode/');
+    const overrideReasoning = reasoning.allowed.length > 0
+      || (validatesReasoningEffort && inputConversation?.settings?.reasoningEffort !== undefined);
 
     logger.log(`Active conversation id: ${activeConversationId}`);
 
@@ -214,14 +231,15 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
       input,
       conversationId,
       {
-        model: modelToUse,
+        ...(selectedInputModel && { model: selectedInputModel }),
         ...(computerId ? { computerId } : {}),
         ...(resume?.conversationId === conversationId && resume.computerId === computerId ? { workspaceId: resume.workspaceId } : {}),
-        ...(reasoning.allowed.length > 0 && modelToUse === selectedInputModel
-          ? { settings: { ...currentConversation?.settings, reasoningEffort: reasoning.effort } }
+        ...(overrideReasoning
+          ? { settings: { ...inputConversation?.settings, reasoningEffort: reasoning.effort } }
           : {}),
         images,
         imageMediaIds,
+        ...(imageEditSelection ? { imageEditSelection } : {}),
         tools: runToolNames,
         providerStreamingEnabled: settings.streamingEnabled,
       },
@@ -428,6 +446,31 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     const mediaIds = imageReferences.map(image => image.mediaId);
     entry.update({ submitting: true });
     try {
+      let painted: Awaited<ReturnType<typeof imageService.preparePaintedSelection>> | undefined;
+      const base = submitted.images[0];
+      if (base?.paintedArea) {
+        const fileIssue = paintedEditFileIssue(submitted.files, true);
+        if (fileIssue) {
+          toast.error(fileIssue);
+          return;
+        }
+        if (voiceInput.active || inputModel?.supportsTools !== true || inputModel.supportsConversationalImageEditing || !editingEnabled) {
+          toast.error('Choose a chat model with Image Editing enabled or remove the painted selection.');
+          return;
+        }
+        const controller = new AbortController();
+        selectionUpload.current = controller;
+        try {
+          painted = await imageService.preparePaintedSelection(base.mediaId, base.paintedArea.png,
+            base.paintedArea.model, submitted.images.length + submitted.files.length, controller.signal);
+        } catch {
+          if (!controller.signal.aborted) toast.error('Could not prepare the painted selection. Your draft was kept. Check the image editor and try again.');
+          return;
+        } finally {
+          if (selectionUpload.current === controller) selectionUpload.current = null;
+        }
+        if (controller.signal.aborted || visibleDraft.current !== entry || !canSendFromSelection()) return;
+      }
       if (voiceInput.active) {
         if (await voiceInput.send(input, selectedFiles, mediaIds)) entry.removeSubmitted(submitted);
         return;
@@ -448,16 +491,20 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
         if (!canSendFromSelection()) return;
       }
 
-      const images = selectedFiles.map(file => ({ type: 'base64', data: file.data }));
-      addUserMessage(input, conversationId, [...images, ...imageReferences.map(image => ({ type: 'url', data: image.url,
-        mediaId: image.mediaId, urlExpiresAt: image.urlExpiresAt }))], { renderKey: crypto.randomUUID() });
+      const images = selectedFiles.map(file => ({ type: file.type, data: `data:${file.type};base64,${file.data}` }));
+      const saved = imageReferences.map((image, index) => ({ type: 'url', data: image.url,
+        mediaId: image.mediaId, urlExpiresAt: image.urlExpiresAt,
+        ...(index === 0 && painted?.selection.maskSourceMediaId === image.mediaId ? { editSelection: painted.preview } : {}),
+      }));
+      addUserMessage(input, conversationId, painted ? [...saved, ...images] : [...images, ...saved],
+        { renderKey: crypto.randomUUID() });
       markConversationActivity(conversationId, 'user_message');
       await getChatResponse(input, conversationId, () => {
         if (accepted) return;
         accepted = true;
         target.removeSubmitted(targetSubmission);
         target.update({ submitting: false });
-      }, images, mediaIds);
+      }, images, mediaIds, painted?.selection);
     } catch (error) {
       if (!store.active) return;
       logger.error('Error sending message:', error);
@@ -525,22 +572,13 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
     logger.log(`Updating model for conversation ${activeConversationId} to ${newModel}`);
 
-    const previousModel = currentConversation?.model ?? selectedModel;
-    const title = currentConversation?.title || '';
-    const conversationInstructions = currentConversation?.instructions;
-
     setIsUpdatingConversationModel(true);
-    updateConversation(activeConversationId, title, newModel, conversationInstructions);
-
     try {
-      await conversationService.updateConversation(
-        activeConversationId,
-        title,
-        conversationInstructions,
-        newModel
-      );
+      await conversationService.updateConversationModel(activeConversationId, newModel);
+      if (inputConversation) {
+        updateConversation(activeConversationId, inputConversation.title, newModel, inputConversation.instructions);
+      }
     } catch (error) {
-      updateConversation(activeConversationId, title, previousModel, conversationInstructions);
       logger.error(`Failed to update model for conversation ${activeConversationId}:`, error);
       toast.error('Failed to update the conversation model.');
     } finally {
@@ -555,9 +593,9 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
         <AssistantDraftChip assistant={currentAssistant} hasConversation={Boolean(activeConversationId)}
           onClear={resetActiveAssistant} />
 
-        <ComposerAttachments files={selectedFiles} images={imageReferences}
-          model={modelCatalog.find(model => model.id === selectedInputModel)}
-          editingEnabled={allowsResolvedTool(runToolNames, 'edit_image')} onRemoveFile={removeFile}
+        <ComposerAttachments key={key} files={selectedFiles} images={imageReferences} model={inputModel}
+          editingEnabled={editingEnabled} allowPainting={!voiceInput.active} onRemoveFile={removeFile}
+          onPaintedAreaChange={updatePaintedArea} busy={draft.submitting}
           onRemoveImage={mediaId => entry.update({ images: entry.get().images.filter(item => item.mediaId !== mediaId) })} />
 
         <div className="textarea-row">

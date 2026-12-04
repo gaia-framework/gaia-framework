@@ -73,8 +73,9 @@ export interface OpenAICompatibleToolCallDelta {
 
 export function createOpenAICompatibleMessageCodec<
   TProviderMessage,
->(): ChatCompletionMessageCodec<TProviderMessage> {
+>(options: { preserveToolCallReasoning?: boolean } = {}): ChatCompletionMessageCodec<TProviderMessage> {
   return {
+    preserveToolCallReasoning: options.preserveToolCallReasoning,
     createUserMessage: (content) => ({
       role: "user",
       content,
@@ -83,6 +84,8 @@ export function createOpenAICompatibleMessageCodec<
       role: "assistant",
       content: message.content,
       tool_calls: message.tool_calls,
+      ...(options.preserveToolCallReasoning && typeof message.reasoning === "string"
+        ? { reasoning: message.reasoning } : {}),
     }) as TProviderMessage,
     createToolResultMessage: (result) => ({
       role: "tool",

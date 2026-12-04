@@ -6,6 +6,7 @@ import { KnowledgeConfigSchema } from './KnowledgeConfig.js';
 import { VoiceMediaConfig } from './VoiceMediaConfig.js';
 import { DesktopStreamingConfig, desktopRoomConnection } from './DesktopStreamingConfig.js';
 import { ASSURANCE_LEVELS, ASSURANCE_PRINCIPAL_CLASSES } from '../core/domain/models/Assurance.js';
+import { defaultImageEditLimits } from '../core/domain/models/images/ImageEditing.js';
 import { WorkspaceMachineProfileSchema, WorkspaceMachinesSchema } from './WorkspaceMachinesConfig.js';
 import { AzureHostedComputersSchema, hostedSizePolicies } from './AzureHostedComputersConfig.js';
 
@@ -1725,14 +1726,11 @@ const CodeReviewSchema = z.object({
   oidc: z.object({
     issuer: z.string().default("https://token.actions.githubusercontent.com"),
     audience: z.string().default("gaia-code-review"),
-    approvedWorkflowRef: z.string().optional(),
-    approvedWorkflowSha: z.string().optional(),
     approvedWorkflows: z.array(z.object({
       ref: z.string(),
-      sha: z.string(),
     }).strict()).max(20).optional(),
     clockToleranceSeconds: zNum.pipe(z.number().int().nonnegative().max(300)).default(30),
-  }).passthrough().prefault({}),
+  }).strict().prefault({}),
   worker: z.object({
     hostMode: z.enum(["inline", "dedicated-worker", "disabled"]).default("inline"),
     pollIntervalMs: CodeReviewPositiveInteger.default(2_000),
@@ -1969,6 +1967,23 @@ const LlmProvidersSchema = z.object({
     requestTimeoutMs: LocalProviderRequestTimeout.default(120_000),
     maximumRetries: LocalProviderRetries.default(1),
   }).passthrough().optional(),
+  "ollama-cloud": Enabled.extend({
+    apiKey: z.string().trim().default(""),
+    defaultContextLength: LocalProviderContextLength.default(32_768),
+    requestTimeoutMs: LocalProviderRequestTimeout.default(120_000),
+    maximumRetries: LocalProviderRetries.default(1),
+  }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"],
+    message: "An API key is required when Ollama Cloud is enabled",
+  }).optional(),
+  opencode: Enabled.extend({
+    apiKey: z.string().trim().default(""),
+    requestTimeoutMs: LocalProviderRequestTimeout.default(120_000),
+    maximumRetries: LocalProviderRetries.default(1),
+  }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"],
+    message: "An API key is required when OpenCode is enabled",
+  }).optional(),
   openrouter: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   xai: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
 }).passthrough();
@@ -2069,13 +2084,13 @@ const AiSchema = z.object({
     editing: z.object({
       enabled: zBool.default(false),
       defaultModel: z.enum(['openai/gpt-image-2', 'openai/gpt-image-2.5-flare', 'openai/gpt-image-2.5-sunburst',
-        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0'])
+        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image'])
         .default('openai/gpt-image-2.5-sunburst'),
       maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxInputBytes: zNum.pipe(z.number().int().min(1024).max(10_485_760)).default(10_485_760),
       maxTotalInputBytes: zNum.pipe(z.number().int().min(1024).max(26_214_400)).default(26_214_400),
-      maxInputPixels: zNum.pipe(z.number().int().min(1).max(16_000_000)).default(16_000_000),
+      maxInputPixels: zNum.pipe(z.number().int().min(1).max(defaultImageEditLimits.maxInputPixels)).default(defaultImageEditLimits.maxInputPixels),
       timeoutMs: zNum.pipe(z.number().int().min(1000).max(180_000)).default(180_000),
       concurrency: zNum.pipe(z.number().int().min(1).max(2)).default(2),
     }).optional(),

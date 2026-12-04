@@ -10,6 +10,11 @@ import { OpenAILLMProvider } from "../../../infrastructure/ai/llm/providers/open
 import { AzureLLMProvider } from "../../../infrastructure/ai/llm/providers/azure/AzureLLMProvider.js";
 import { ConfigService } from "@gaia-framework/config";
 import { getGoogleModelProfile } from "../../../infrastructure/ai/llm/providers/google/GoogleConfig.js";
+import { OllamaCloudService } from "../../../infrastructure/ai/llm/providers/ollama/OllamaCloudService.js";
+import { OllamaCloudLLMProvider } from "../../../infrastructure/ai/llm/providers/ollama/OllamaLLMProvider.js";
+import { LocalLLMChatProviderService } from "../../../infrastructure/ai/llm/providers/local/LocalLLMChatProviderService.js";
+import { ToolProcessor } from "../../../infrastructure/ai/tools/processing/ToolProcessor.js";
+import { MessageContextService } from "../chat/MessageContextService.js";
 
 describe("ModelServiceImpl", () => {
   let loggerMock: sinon.SinonStubbedInstance<LoggerService>;
@@ -285,6 +290,34 @@ describe("ModelServiceImpl", () => {
   });
 
   describe("resolveModel", () => {
+    it("keeps an unavailable OpenCode or local selection from switching providers", async () => {
+      setProviderId(providerMock1, "opencode");
+      sandbox.stub(modelService, "getDefaultModel").returns("opencode/deepseek/shared");
+      providerMock1.isValidModel.resolves(false);
+      await rejects(modelService.resolveModel("opencode/deepseek/removed"), { code: "run_model_unavailable" });
+      await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
+    });
+
+    it("keeps an unavailable Ollama selection from executing on the other provider", async () => {
+      setProviderId(providerMock1, "ollama");
+      setProviderId(providerMock2, "ollama-cloud");
+      sandbox.stub(modelService, "getDefaultModel").returns("ollama-cloud/shared");
+      providerMock1.isValidModel.resolves(false);
+      await rejects(modelService.resolveModel("ollama/shared"), { code: "run_model_unavailable" });
+      await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
+      await rejects(modelService.resolveModel("foundry-local/offline"), { code: "run_model_unavailable" });
+      sinon.assert.notCalled(providerMock2.isValidModel);
+      sinon.assert.notCalled(providerMock2.getModels);
+
+      providerMock1.getModels.resolves([]);
+      providerMock2.getModels.resolves([{
+        id: "ollama-cloud/shared", provider: "ollama-cloud", providerModel: "shared", displayName: "shared", type: "llm",
+      }]);
+      await modelService.getModels();
+      await rejects(modelService.resolveModel("ollama/shared"), { code: "run_model_unavailable" });
+      expect(await modelService.resolveModel("ollama-cloud/shared")).to.equal("ollama-cloud/shared");
+    });
+
     it("should validate a provided model against the targeted provider when the catalog cache is cold", async () => {
       sandbox.stub(modelService, "getDefaultModel").returns("default-llm-model");
       setProviderId(providerMock1, "openai");
@@ -391,6 +424,37 @@ describe("ModelServiceImpl", () => {
   });
 
   describe("getMaxTokensForModel", () => {
+    it("admits the first long cloud message using selected metadata after a tags-only catalog read", async () => {
+      const prefix = "ai.llm.providers.ollama-cloud";
+      configMock.getBoolean.withArgs(prefix + ".enabled").returns(true);
+      configMock.getOptionalString.withArgs(prefix + ".apiKey").returns("test-key");
+      configMock.getNumber.withArgs(prefix + ".requestTimeoutMs").returns(2000);
+      configMock.getNumber.withArgs(prefix + ".defaultContextLength").returns(32_768);
+      const fetch = sandbox.stub(globalThis, "fetch").callsFake(async (url, init) => {
+        if (String(url) === "https://ollama.com/api/tags") {
+          return Response.json({ models: [{ name: "large", digest: "digest", capabilities: ["completion", "thinking"] }] });
+        }
+        expect(String(url)).to.equal("https://ollama.com/api/show");
+        expect(JSON.parse(String(init?.body))).to.deep.equal({ model: "large" });
+        return Response.json({ model_info: { "model.context_length": 131_072 }, thinking: { values: ["high"] } });
+      });
+      const cloud = new OllamaCloudService(loggerMock, configMock, sandbox.createStubInstance(ToolProcessor));
+      const provider = new OllamaCloudLLMProvider(cloud, sandbox.createStubInstance(LocalLLMChatProviderService), configMock);
+      const models = new ModelServiceImpl([provider], loggerMock, configMock);
+      const [listed] = await models.getModels();
+      expect(listed.maxContextLength).to.equal(32_768);
+      expect(await models.getModelInfo("ollama-cloud/unlisted")).to.be.undefined;
+      sinon.assert.calledOnce(fetch);
+
+      const context = new MessageContextService(loggerMock, models, { countInputTokens: () => 0 });
+      const text = " hello".repeat(40_000);
+      const history = await context.trimToContextLimit("user", [{ role: "user", content: [{ type: "text", text }] }], "", listed.id);
+      expect(history[0].content).to.deep.equal([{ type: "text", text }]);
+      expect(await models.getMaxTokensForModel(listed.id, 2048)).to.equal(129_024);
+      expect((await models.getModelInfo(listed.id))?.supportedReasoningEfforts).to.deep.equal(["high"]);
+      sinon.assert.calledTwice(fetch);
+    });
+
     it("reserves Carbon's default and requested output within its unified context", async () => {
       const profile = getGoogleModelProfile("google/gemini-4-carbon")!;
       setProviderId(providerMock1, "google");

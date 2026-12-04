@@ -7,7 +7,10 @@ import { RunApprovalCheckpoint } from "../../models/runs/RunApproval.js";
 import type { ResolvedRunExecutionSettings } from '../../models/runs/RunExecutionSettings.js';
 import type { RunExecutionSession } from '../../services/runs/RunExecutionSession.js';
 
+import type { ImageEditSelection } from '../../models/images/ImageEditing.js';
+
 export interface LLMExecutionRequest {
+  readonly imageEditSelection?: ImageEditSelection;
   contextScope?: ContextScope;
   subagentCoordination?: true;
   subagentBudget?: true;

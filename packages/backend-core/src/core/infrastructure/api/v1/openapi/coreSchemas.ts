@@ -117,6 +117,7 @@ export const PendingApprovalSchema = z
   })
   .meta({ id: 'CorePendingRunApproval' });
 const ContentIdentity = { contentItemId: z.string().optional() };
+const DeliveredMedia = { ...ContentIdentity, mediaId: z.string(), url: z.string(), urlExpiresAt: z.string() };
 export const MessageContentSchema = z
   .union([
     z.object({ ...ContentIdentity, type: z.enum(['text', 'reasoning_text', 'intermediate_text']), text: z.string() }),
@@ -142,18 +143,17 @@ export const MessageContentSchema = z
       pendingApproval: PendingApprovalSchema.optional(),
     }),
     z.object({
-      ...ContentIdentity,
+      ...DeliveredMedia,
       type: z.enum(['image', 'audio', 'video', 'document']),
-      mediaId: z.string(),
-      url: z.string(),
-      urlExpiresAt: z.string(),
+      editSelection: z.object({
+        maskMediaId: z.string().uuid(),
+        maskUrl: z.string(),
+        maskUrlExpiresAt: z.string().datetime(),
+      }).optional().describe('On the original user image of a painted edit, a signed preview of the saved selection.'),
     }),
     z.object({
-      ...ContentIdentity,
+      ...DeliveredMedia,
       type: z.literal('file'),
-      mediaId: z.string(),
-      url: z.string(),
-      urlExpiresAt: z.string(),
       fileName: z.string(),
       mimeType: z.string(),
       fileSize: z.number(),

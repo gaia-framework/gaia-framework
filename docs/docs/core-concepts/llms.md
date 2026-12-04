@@ -21,7 +21,9 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - Mistral
 - Nvidia
 - Ollama
+- [Ollama Cloud](#ollama-cloud)
 - OpenAI
+- [OpenCode](#opencode)
 - OpenRouter
 - xAI
 
@@ -29,13 +31,15 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 
 ## Hosted and local model selection
 
-Enable the provider in the backend configuration, then select an enabled model from `GET /api/v1/models?type=llm`. The following routes are available in the bundled catalog.
+Enable the provider in the backend configuration, then select an enabled model from `GET /api/v1/models?type=llm`. For local inference, [choose a model server address the backend can reach](#local-models). The following routes are available in the bundled catalog.
 
 | Provider | Credential or endpoint | Available models |
 | --- | --- | --- |
 | Cerebras | `CEREBRAS_API_KEY` | Qwen 3.8 27B and GPT-OSS 120B |
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
 | NVIDIA | `NVIDIA_API_KEY` | Nemotron 3.5 Lightning, Bolt and Super VL |
+| Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
+| OpenCode | `OPENCODE_API_KEY` | Paid chat models available to the key's OpenCode Console workspace |
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` selects an available free model. `openrouter/nvidia/nemotron-3.5-lightning:free` selects Lightning explicitly. Free routes are subject to provider availability and rate limits. |
 | Foundry Local | `FOUNDRY_LOCAL_ENDPOINT` | Start the Foundry Local web service, set its base URL (for example, `http://127.0.0.1:5272`), and load a model. GAIA offers the loaded model using the ID returned by that runtime. |
 
@@ -44,6 +48,29 @@ For a local model with verified calculator approvals, select Qwen 2.5 14B Instru
 Test both decisions on the model and runtime you plan to deploy. Qwen 2.5 0.5B and Phi-4 Mini generated text in the same environment, but neither reliably completed both tool decisions.
 
 Lambda announced the wind-down of its hosted inference API, and the shared endpoint GAIA used no longer resolves. GAIA no longer registers its Lambda Labs adapter. Older configuration files with a Lambda Labs entry still load. Before upgrading, resolve any pending approvals on models being removed while their upstream routes are still available. If a chat, Assistant or backend default references a retired route, select an available model explicitly. [Lambda inference](https://lambda.com/inference)
+
+## OpenCode
+
+To use OpenCode as a model gateway, create a personal or service-account API key in the workspace that will pay for requests. A restricted key needs **Models › Request** to list and call the workspace’s models. Set the following variables on the GAIA backend (in `apps/backend/.env` for the stock app), then restart it. [OpenCode API key permissions](https://opencode.ai/docs/console/api/#permissions)
+
+```dotenv
+OPENCODE_LLM_PROVIDER_ENABLED=true
+OPENCODE_API_KEY=your-workspace-api-key
+```
+
+In a chat, open the model picker, select **OpenCode**, and choose a model. For example, `opencode/deepseek/deepseek-v4.1-flash` sends the upstream ID `deepseek-v4.1-flash` to OpenCode. GAIA keeps the entire upstream route after the vendor prefix, even when the route itself contains a vendor name. Use the exact ID from `GET /api/v1/models?type=llm` when configuring an assistant or calling the GAIA API.
+
+GAIA lists paid text-chat models from the workspace's authenticated OpenCode Models catalog. OpenCode reserves its free chat tier for its own client. Go subscriptions and custom provider connections have separate endpoints. GAIA sends requests through the OpenAI Chat Completions endpoint. OpenCode translates them for text models whose native API is Anthropic Messages, Gemini, or OpenAI Responses. [Model catalog](https://opencode.ai/docs/console/api/models/) · [Model endpoints and translation](https://opencode.ai/docs/console/models/#endpoints) · [Inference and billing](https://opencode.ai/docs/console/api/inference/)
+
+Tool calls, reasoning settings, and image input depend on the selected model. GAIA can request a strict JSON schema when the model advertises structured output. For a task that only needs a JSON object, such as citation review, GAIA can also ask the model for JSON in the prompt and validate the returned object before using it.
+
+GAIA uses the smaller of the catalog's context and input limits when both are present, then reserves space for output. The default output allowance is the smallest of 4,096 tokens, the model's output limit, and one quarter of that window.
+
+To test tool calling with your own key, run the following from the repository root. It makes billed requests, tests both buffered and streamed tool calls, and sends a small PNG when the selected model supports vision. Set `OPENCODE_LIVE_TEST_MODEL` to use a different tool-capable OpenCode route.
+
+```sh
+yarn workspace @gaia-framework/backend-core test:local-llm-providers --opencode
+```
 
 ## Tool calling on Cohere and Cloudflare
 
@@ -654,7 +681,62 @@ guide](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses)
 and [Azure content streaming
 guide](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/content-streaming).
 
+## Ollama Cloud
+
+Ollama Cloud runs inference at `ollama.com`. A self-hosted GAIA backend can use
+it without a local Ollama installation. Create an [Ollama API key](https://ollama.com/settings/keys)
+and set these variables in the backend environment (`apps/backend/.env` for the
+Framework checkout):
+
+```dotenv
+OLLAMA_CLOUD_LLM_PROVIDER_ENABLED=true
+OLLAMA_API_KEY=your-ollama-api-key
+```
+
+Restart the backend, open the model picker in a chat, choose **Ollama Cloud**,
+and select a model. GAIA fetches chat-capable entries from `/api/tags`.
+For API clients, use the qualified ID from the GAIA catalog, for example
+`ollama-cloud/deepseek-v4.1-flash`. GAIA sends the upstream model name to
+`https://ollama.com/v1/chat/completions` using the OpenAI SDK. The key stays
+on the backend. The organization or account that owns it pays for usage
+according to its Ollama plan.
+
+To offer local models alongside hosted ones, enable [local Ollama](#ollama)
+separately. The `ollama/` and `ollama-cloud/` prefixes select different
+backends even when both offer the same model tag. Select a hosted model only
+for conversations you want to send to Ollama Cloud. For inference entirely
+on your machine, choose an installed model on your local server. Ollama's own
+`:cloud` aliases can forward requests from that server to the cloud.
+
+GAIA reads detailed metadata for the selected hosted model from `/api/show`.
+When the catalog has no context length yet, GAIA uses
+`OLLAMA_CLOUD_DEFAULT_CONTEXT_LENGTH` (32,768 tokens by default).
+Tool calling, image inputs and thinking depend on the selected model. For a
+vision model, upload JPEG, PNG or WebP images. GAIA sends their bytes as
+base64 data URLs. Convert AVIF to a supported format before uploading it.
+Use a provider with structured-output support for features that require a JSON
+response format. [Ollama Cloud model names](https://docs.ollama.com/cloud/models)
+· [OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility)
+· [Structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+
+To verify tool calling against your account, run the following from the repo
+root. It uses the backend environment file and makes live requests, exercising
+both a completed and a streamed tool round. If the model supports vision, it
+also identifies the color of a small test image. Set `OLLAMA_CLOUD_LIVE_TEST_MODEL`
+to test a different tool-capable, fully qualified model ID.
+
+```sh
+yarn workspace @gaia-framework/backend-core test:local-llm-providers --ollama-cloud
+```
+
 ## Local Models
+
+Use the model server's address as seen by the GAIA backend. With Yarn and the model server on the same host, use `localhost` and the server's listening port. With the [Docker Quickstart](../getting-started/quickstart.md#self-host-with-docker-compose), `localhost` points inside the backend container. Set the provider endpoint in `~/.gaia/self-hosted/backend.env` according to where the model runs.
+
+- **Model server on the same Compose network.** Use its service name and container port. For example, set `OLLAMA_BASE_URL=http://ollama:11434` for a service named `ollama`. The two containers can communicate on the private network without publishing the model port.
+- **Model server on the Docker host.** Use a host address reachable from the container. On Docker Desktop, for example, set `LMSTUDIO_BASE_URL=http://host.docker.internal:1234` for LM Studio listening on port 1234. For Foundry Local, set `FOUNDRY_LOCAL_ENDPOINT` using the port reported by the running service. Configure the model server to accept connections from the backend.
+
+Enable the provider in the same file with `OLLAMA_LLM_PROVIDER_ENABLED=true`, `LMSTUDIO_LLM_PROVIDER_ENABLED=true` or `FOUNDRY_LOCAL_LLM_PROVIDER_ENABLED=true`, depending on which server you run. Then run `dc up -d --no-build --wait` in the Quickstart shell and check for your model in GAIA's model picker.
 
 GAIA uses the protocol that best preserves each local server's agent semantics:
 
@@ -705,6 +787,13 @@ For a running model, the catalog reports its allocated context from `/api/ps`.
 For an unloaded model, GAIA uses the lower of the model's theoretical maximum
 and `OLLAMA_DEFAULT_CONTEXT_LENGTH`. This avoids advertising context that the
 current local allocation cannot actually serve.
+
+If GAIA reports that the prompt exceeds the context window on a new chat,
+check the model's allocated `CONTEXT` with `ollama ps`. GAIA budgets space
+for instructions, tools, and the reply before sending the prompt. Increase
+the context in Ollama's settings or set `OLLAMA_CONTEXT_LENGTH` on the Ollama
+server, then set `OLLAMA_DEFAULT_CONTEXT_LENGTH` on the GAIA backend to match.
+Choose a window that the model and host memory can support. [Ollama context length](https://docs.ollama.com/context-length)
 
 GAIA rejects image or tool requests before inference when the selected Ollama
 model does not advertise the corresponding capability.

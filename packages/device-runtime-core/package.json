@@ -1,7 +1,7 @@
 {
   "name": "@gaia-framework/device-runtime-core",
   "license": "MIT",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Reusable GAIA connected-device runtime primitives",
   "author": "GAIA Framework",
   "keywords": [
@@ -39,8 +39,8 @@
   ],
   "type": "module",
   "peerDependencies": {
-    "@gaia-framework/action-executor-core": ">=1.2.1",
-    "@gaia-framework/local-agent": ">=1.5.6",
+    "@gaia-framework/action-executor-core": ">=1.2.2",
+    "@gaia-framework/local-agent": ">=1.5.7",
     "serialport": "^13.0.0"
   },
   "peerDependenciesMeta": {
