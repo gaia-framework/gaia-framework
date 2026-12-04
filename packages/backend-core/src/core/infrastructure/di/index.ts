@@ -449,6 +449,7 @@ import { RealtimeConversationContextServiceImpl } from '../../application/servic
 import { RealtimeWorkingContextRegistry } from '../../application/services/realtime/RealtimeWorkingContextRegistry.js';
 import { VoiceAppServiceImpl } from '../../application/services/media/VoiceAppServiceImpl.js';
 import { BlackForestLabsImageGenerationProvider } from '../ai/images/blackforestlabs/BlackForestLabsImageGenerationProvider.js';
+import { BlackForestLabsImageEditingProvider } from '../ai/images/blackforestlabs/BlackForestLabsImageEditingProvider.js';
 import { OpenAIImageGenerationProvider } from '../ai/images/openai/OpenAIImageGenerationProvider.js';
 import { GoogleAIImageGenerationProvider } from '../ai/images/google/GoogleAIImageGenerationProvider.js';
 import { ResponsesApiStreamService } from '../services/chat/ResponsesApiStreamService.js';
@@ -760,6 +761,7 @@ export function registerCore(container: Container) {
   container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(MetaImageGenerationProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProvider).to(OpenAIImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProvider).to(MetaImageEditingProvider).inSingletonScope();
+  container.bind(CoreTypes.ImageEditingProvider).to(BlackForestLabsImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProviderFactory).to(ImageEditingProviderFactoryImpl).inSingletonScope();
   container.bind(CoreTypes.ImageEditingAppService).to(ImageEditingAppServiceImpl).inSingletonScope();
   container.bind(CoreTypes.ImageEditInputService).to(ImageEditInputServiceImpl).inSingletonScope();

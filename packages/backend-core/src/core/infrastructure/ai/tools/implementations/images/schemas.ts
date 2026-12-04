@@ -4,14 +4,14 @@ import { imageOutputToolProperties } from './ImageOutputToolProperties.js';
 export const imageGenerationToolSchemas = defineFunctionToolSchemas({
   generate_image: {
     "name": "generate_image",
-    "description": "Generate an image from a prompt",
+    "description": "Generate an image from a prompt. GAIA displays the result automatically. Omit Markdown image embeds and attachment links for the generated image in your reply.",
     "parameters": {
       "type": "object",
       "properties": {
         ...imageOutputToolProperties,
         "model": {
           "type": "string",
-          "description": "Optional provider-qualified image model. OpenAI GPT Image 2.6 Flare/Sunburst support static images and GIF animation; GPT Image 2.5 Flare/Sunburst, GPT Image 2, and Muse Image remain available. Omit to use the configured generation default."
+          "description": "Optional provider-qualified image model. Black Forest Labs FLUX 3.1 Image (bfl/flux-3.1-image) generates a single JPEG or PNG. OpenAI GPT Image 2.6 Flare/Sunburst support static images and GIF animation; GPT Image 2.5 Flare/Sunburst, GPT Image 2, and Muse Image remain available. Omit to use the configured generation default."
         },
         "prompt": {
           "type": "string",
@@ -23,7 +23,7 @@ export const imageGenerationToolSchemas = defineFunctionToolSchemas({
         },
         "size": {
           "type": "string",
-          "description": "auto or a supported WIDTHxHEIGHT. GPT Image 2/2.5/2.6 static output allows multiples of 16, edges <=3840, aspect ratio <=3:1, and 655360 to 8294400 pixels. GIF uses auto or a listed preset size. Other models use their preset sizes.",
+          "description": "auto or a supported WIDTHxHEIGHT. FLUX 3.1 supports 250000 to 16822272 pixels and aspect ratios up to 8:1. GPT Image 2/2.5/2.6 static output allows multiples of 16, edges <=3840, aspect ratio <=3:1, and 655360 to 8294400 pixels. GIF uses auto or a listed preset size. Other models use their preset sizes.",
         }
       },
       "required": ["prompt"],

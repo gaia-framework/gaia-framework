@@ -5,6 +5,8 @@ import { ImageEditingAppServiceImpl } from './ImageEditingAppServiceImpl.js';
 import { ImageEditInputServiceImpl } from '../../../infrastructure/services/media/ImageEditInputServiceImpl.js';
 import { ImageEditingProviderFactoryImpl } from '../../../infrastructure/ai/images/editing/ImageEditingProviderFactoryImpl.js';
 import { OpenAIImageEditingProvider } from '../../../infrastructure/ai/images/editing/OpenAICompatibleImageEditingProvider.js';
+import { BlackForestLabsImageEditingProvider } from '../../../infrastructure/ai/images/blackforestlabs/BlackForestLabsImageEditingProvider.js';
+import sharp from 'sharp';
 import { KnexImageEditOperationRepository } from '../../../infrastructure/persistence/repositories/media/KnexImageEditOperationRepository.js';
 import { MediaUploadServiceImpl } from './MediaUploadServiceImpl.js';
 import { MediaAppServiceImpl } from './MediaAppServiceImpl.js';
@@ -39,6 +41,34 @@ describe('Image editing application safety', () => {
   }
   const request = { inputMediaIds: ['source'], prompt: 'Make it blue' };
   const execution = { idempotencyKey: 'key', scope: { runId: 'run', conversationId: 'conversation', messageIds: ['message'] } };
+  it('preserves FLUX reference order and replays a two-reference JPEG edit without a second submission', async () => {
+    const f = fixture();
+    const makeImage = (color: string) => sharp({ create: { width: 512, height: 512, channels: 3, background: color } });
+    const primary = await makeImage('red').jpeg().toBuffer();
+    const reference = await makeImage('blue').png().toBuffer();
+    const edited = await makeImage('blue').jpeg().toBuffer();
+    const network = sandbox.stub(globalThis, 'fetch');
+    network.onFirstCall().resolves(Response.json({ polling_url: 'https://api.us2.bfl.ai/v1/get_result?id=fixture' }));
+    network.onSecondCall().resolves(Response.json({ status: 'Ready', result: { sample: 'https://delivery.bfl.ai/fixture.jpg' } }));
+    const download = sandbox.stub().resolves({ buffer: edited, mimeType: 'image/jpeg' });
+    f.config.getOptionalString.withArgs('ai.images.providers.blackforestlabs.apiKey').returns('fixture-key');
+    f.providers.getProvider.returns(new BlackForestLabsImageEditingProvider(f.config, { fetch: download }));
+    f.inputs.authorize.callsFake(async (_user, ids) => ids.map(fixtureMedia));
+    f.inputs.read.resolves([{ data: primary, mimeType: 'image/jpeg' }, { data: reference, mimeType: 'image/png' }]);
+    const edit = { ...request, inputMediaIds: ['source', 'reference'], model: 'bfl/flux-3.1-image',
+      size: '512x512' as const, outputFormat: 'jpeg' as const };
+    const result = await f.service.edit('owner', edit, execution);
+    const submitted = JSON.parse(String(network.firstCall.args[1]?.body));
+    assert.deepEqual(submitted.images, [`data:image/jpeg;base64,${primary.toString('base64')}`, `data:image/png;base64,${reference.toString('base64')}`]);
+    assert.equal(submitted.output_format, 'jpeg');
+    sinon.assert.calledOnceWithMatch(f.uploads.store, { buffer: edited, mimeType: 'image/jpeg', displayFileName: 'edited-1.jpg' });
+    f.operations.find.resolves({ ...f.operations.claim.firstCall.args[0], status: 'completed', result });
+    assert.deepEqual(await f.service.edit('owner', edit, execution), result);
+    await assert.rejects(f.service.edit('owner', { ...edit, inputMediaIds: ['reference', 'source'] }, execution), { code: 'image_edit_key_conflict' });
+    sinon.assert.calledTwice(network); // One submission and one poll.
+    sinon.assert.calledOnce(download);
+    sinon.assert.calledOnce(f.uploads.store);
+  });
   it('preserves old default fingerprints and rejects changed output controls before any repeated effects', async () => {
     const f = fixture();
     const result = await f.service.edit('owner', request, execution);

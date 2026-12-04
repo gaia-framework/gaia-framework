@@ -6,6 +6,8 @@ import { resolveRunExecutionSettings } from '../../../src/core/application/servi
 import { RunContextManagementError } from '../../../src/core/domain/errors/RunContextManagementError.js';
 import { RunContextContentUnsupportedError } from '../../../src/core/domain/errors/RunContextContentUnsupportedError.js';
 import assert from 'node:assert/strict';
+import sinon from 'sinon';
+import type { ContentMediaContext } from '../../../src/core/domain/ports/services/media/ContentMediaService.js';
 import { RunExecutionSessionFactoryImpl } from '../../../src/core/application/services/runs/RunExecutionSessionFactoryImpl.js';
 import { AesGcmRunApprovalContinuationProtector } from '../../../src/core/infrastructure/services/runs/approval/AesGcmRunApprovalContinuationProtector.js';
 import type { RunContinuationState } from '../../../src/core/domain/models/runs/RunContinuationState.js';
@@ -30,6 +32,7 @@ function fixture(mediaArchive?: ConstructorParameters<typeof RunExecutionSession
   let state: RunContinuationState | null = null;
   let encryptionKey = 'ab'.repeat(32);
   let checkpoint: RunApprovalCheckpoint | null = null;
+  const storeStructuredMedia = sinon.spy(async (value: unknown, _context: ContentMediaContext) => value);
   const factory = new RunExecutionSessionFactoryImpl({
     get: async () => state && structuredClone(state),
     save: async value => {
@@ -39,7 +42,7 @@ function fixture(mediaArchive?: ConstructorParameters<typeof RunExecutionSession
     },
   }, { getActiveCheckpointForRun: async () => checkpoint } as never,
     new AesGcmRunApprovalContinuationProtector({ getOptionalString: () => encryptionKey } as never), {
-      storeStructuredMedia: async (value: unknown) => value,
+      storeStructuredMedia,
       resolveStructuredMedia: async (value: unknown) => value,
     } as never, undefined, mediaArchive);
   const adapter = {
@@ -52,6 +55,7 @@ function fixture(mediaArchive?: ConstructorParameters<typeof RunExecutionSession
   return {
     factory,
     adapter,
+    storeStructuredMedia,
     changeKey: (value: string) => {
       encryptionKey = value;
     },
@@ -112,6 +116,9 @@ describe('Durable working context', () => {
     const prepared = await session.prepareRequest(binding, media, unsupported);
 
     assert.deepEqual(prepared, media);
+    sinon.assert.calledWithMatch(f.storeStructuredMedia, media, {
+      userId: input.userId, runId: input.authority.runId, scope: 'execution/working-context', listed: false,
+    });
     assert.equal(f.state().contextCountingSkips, 1);
     assert.equal(f.state().compactions, 0);
     const restored = await f.factory.create(compatible);

@@ -1314,7 +1314,7 @@ ai:
       maxOutputImages: 4
       maxInputBytes: 10485760
       maxTotalInputBytes: 26214400
-      maxInputPixels: 16000000
+      maxInputPixels: 16822272
       timeoutMs: 180000
       concurrency: 2
     providers:

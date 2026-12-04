@@ -63,7 +63,7 @@ export function validateImageOutputOptions(options: ImageOutputOptions, capabili
 
 export function validateImageSize(size: string, sizes: readonly string[], custom?: ImageOutputCapabilities['customSize']): void {
   if (sizes.includes(size)) return;
-  const match = /^(\d{1,4})x(\d{1,4})$/.exec(size);
+  const match = /^(\d{1,5})x(\d{1,5})$/.exec(size);
   if (!custom || !match) throw new ImageOutputValidationError('The selected image model does not support this size.');
   const width = Number(match[1]), height = Number(match[2]);
   if (!width || !height || width % custom.multiple || height % custom.multiple

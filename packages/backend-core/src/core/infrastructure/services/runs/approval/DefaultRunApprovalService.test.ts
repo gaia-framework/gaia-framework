@@ -1149,6 +1149,28 @@ describe("DefaultRunApprovalService", () => {
     sinon.assert.notCalled(toolRegistry.getAllSchemas);
   });
 
+  it('retains image references in a durable checkpoint without listing the snapshot in Library', async () => {
+    const { snapshot, snapshots } = snapshotFixture();
+    snapshot.input.execution = { durable: true, maxToolCallRounds: null };
+    const { runId, userId } = snapshot.input;
+    const { service, repository, contentMediaService } = makeService(undefined, undefined, snapshots);
+    const media = [{ type: 'input_image', image_url: 'data:image/png;base64,AQID' }];
+    const reference = [{ type: 'input_image', mediaId: 'stored-image' }];
+    contentMediaService.storeStructuredMedia.withArgs(media).resolves(reference);
+
+    await service.evaluateToolCallBatch({
+      runId, userId, baseSnapshotRunId: runId, baseMessageCount: 0,
+      provider: 'openai_responses', continuationDelta: media,
+      executionSession: { authority: { runId, ownerId: 'worker' }, toolRoundBudget: { consumed: 0 } } as never,
+      toolCalls: [{ providerCallId: 'call', toolName: 'requires_approval', toolArguments: {} }],
+    });
+
+    sinon.assert.calledWithMatch(contentMediaService.storeStructuredMedia, media, {
+      userId, runId, scope: 'execution/continuation', listed: false,
+    });
+    expect(repository.createApprovalWithCheckpoint.firstCall.args[0].mediaReferences).to.deep.equal(reference);
+  });
+
   it("encrypts Anthropic provider continuation before persistence", async () => {
     const continuationProtector = {
       protect: sinon.stub().returns([{ kind: "protected_provider_continuation", ciphertext: "ciphertext" }]),

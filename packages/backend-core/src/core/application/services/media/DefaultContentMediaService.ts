@@ -311,7 +311,8 @@ export class DefaultContentMediaService implements ContentMediaService {
     this.requireStorage(context);
 
     try {
-      const { buffer, mimeType: declaredMimeType } = await this.readBinaryMedia(input, defaultMimeType);
+      const { buffer, mimeType: declaredMimeType } = await this.readBinaryMedia(input, defaultMimeType, context.abortSignal);
+      context.abortSignal?.throwIfAborted();
       const format = await this.mediaFormatPolicy.validate(type, declaredMimeType, buffer);
       const contentHash = this.hashBuffer(buffer);
       const now = new Date();
@@ -510,7 +511,8 @@ export class DefaultContentMediaService implements ContentMediaService {
     return segments.join("/");
   }
 
-  private async readBinaryMedia(value: string | Uint8Array, defaultMimeType: string) {
+  private async readBinaryMedia(value: string | Uint8Array, defaultMimeType: string, abortSignal?: AbortSignal) {
+    abortSignal?.throwIfAborted();
     if (value instanceof Uint8Array) {
       const buffer = Buffer.from(value);
       this.assertInputMediaSize(buffer.length);
@@ -527,21 +529,19 @@ export class DefaultContentMediaService implements ContentMediaService {
       return { buffer, mimeType: parsed.mimeType };
     }
 
-    if (/^https?:\/\//i.test(value))
-      return this.fetchBinaryMedia(value, defaultMimeType);
+    if (/^https?:\/\//i.test(value)) {
+      return this.remoteMediaFetcher.fetch(value, {
+        defaultMimeType,
+        maximumBytes: this.maximumInputMediaBytes(),
+        timeoutMs: this.configService.getOptionalNumber("objectStorage.mediaFetchTimeoutMs") ?? 30_000,
+        abortSignal,
+      });
+    }
 
     const buffer = this.decodeBase64(value);
     this.assertInputMediaSize(buffer.length);
 
     return { buffer, mimeType: defaultMimeType };
-  }
-
-  private async fetchBinaryMedia(value: string, defaultMimeType: string) {
-    return this.remoteMediaFetcher.fetch(value, {
-      defaultMimeType,
-      maximumBytes: this.maximumInputMediaBytes(),
-      timeoutMs: this.configService.getOptionalNumber("objectStorage.mediaFetchTimeoutMs") ?? 30_000,
-    });
   }
 
   private assertInputMediaSize(sizeBytes: number): void {

@@ -166,7 +166,9 @@ function MarkdownLink({ href, children, ...anchorProps }: MarkdownLinkProps) {
   );
 }
 
-const markdownUrlTransform = (url: string) => attachmentMediaId(url) ? url : defaultUrlTransform(url);
+// MarkdownLink resolves attachment IDs using the message's authorized files.
+const markdownUrlTransform = (url: string, key: string) =>
+  key === 'href' && attachmentMediaId(url) ? url : defaultUrlTransform(url);
 
 type MarkdownLinkProps = React.AnchorHTMLAttributes<HTMLAnchorElement> & ExtraProps;
 
@@ -211,6 +213,7 @@ function MessageMarkdownBlock({ text, renderLink }: Readonly<{
       remarkRehypeOptions={{ clobberPrefix: prefix }}
       rehypePlugins={[[scopeFootnoteLabel, `${prefix}footnote-label`]]}
       urlTransform={markdownUrlTransform}
+      allowElement={node => node.tagName !== 'img' || Boolean(node.properties.src)}
       components={{
         code: CodeBlock,
         a: renderLink,

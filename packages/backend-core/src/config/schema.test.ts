@@ -78,6 +78,27 @@ describe("BackendConfigSchema", () => {
       .to.equal('azure/custom-chat');
   });
 
+  it('allows FLUX 3.1 as an explicit editor and preserves the default editor', () => {
+    const base = { database: { type: 'sqlite', sqlite: { filename: ':memory:' } } };
+    const editor = (defaultModel?: string) =>
+      BackendConfigSchema.parse({ ...base, ai: { images: { editing: { defaultModel } } } }).ai?.images?.editing?.defaultModel;
+
+    expect(editor()).to.equal('openai/gpt-image-2.5-sunburst');
+    expect(editor('bfl/flux-3.1-image')).to.equal('bfl/flux-3.1-image');
+    expect(() => editor('bfl/flux-2-pro')).to.throw(ZodError);
+  });
+
+  it('defaults to the full FLUX edit pixel ceiling and preserves lower deployment limits', () => {
+    const base = { database: { type: 'sqlite', sqlite: { filename: ':memory:' } } };
+    const pixels = (maxInputPixels?: number) =>
+      BackendConfigSchema.parse({ ...base, ai: { images: { editing: { maxInputPixels } } } }).ai?.images?.editing?.maxInputPixels;
+
+    expect(pixels()).to.equal(16_822_272);
+    expect(pixels(16_822_272)).to.equal(16_822_272);
+    expect(pixels(16_000_000)).to.equal(16_000_000);
+    expect(() => pixels(16_822_273)).to.throw(ZodError);
+  });
+
   it('retains task-wide execution budgets including explicit zero and unlimited settings', () => {
     const base = {
       database: { type: 'sqlite', sqlite: { filename: ':memory:' } },

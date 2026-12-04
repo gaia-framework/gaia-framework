@@ -57,6 +57,21 @@ describe('Image generation tool controls and cancellation', () => {
     sinon.assert.notCalled(f.error);
   });
 
+  it('preserves Run cancellation while the generated image is being saved', async () => {
+    const f = fixture();
+    const controller = new AbortController();
+    f.storeContentMedia.callsFake(async (_content, context) => {
+      assert.equal(context.abortSignal, controller.signal);
+      controller.abort();
+      context.abortSignal.throwIfAborted();
+    });
+
+    await assert.rejects(f.service.generateImage({ prompt: 'test', abortSignal: controller.signal }, 'owner'),
+      { code: 'operation_cancelled' });
+    sinon.assert.calledOnce(f.generateImages);
+    sinon.assert.notCalled(f.error);
+  });
+
   it('preserves cancellation after the provider resolves, without storing outputs or logging a failure payload', async () => {
     const f = fixture(), control = new AbortController();
     f.generateImages.callsFake(async () => { control.abort(); return ['data:image/png;base64,fixture']; });
