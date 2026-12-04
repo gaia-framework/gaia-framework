@@ -1,5 +1,11 @@
 # @gaia-framework/action-executor-core
 
+## 1.2.2-rc.0
+
+### Patch Changes
+
+- 5447134: Update `ws` to 8.23.0 to prevent unbounded memory use when handling WebSocket pings.
+
 ## 1.2.1
 
 ### Patch Changes
