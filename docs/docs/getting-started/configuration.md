@@ -209,6 +209,21 @@ the complete lifecycle, passkey policy, distributed behavior, and recovery proce
 
 ## Optional
 
+### Generate images with Black Forest Labs
+
+Set these variables in the backend environment and restart the backend:
+
+```dotenv
+BLACKFORESTLABS_PROVIDER_ENABLED=true
+BLACKFORESTLABS_API_KEY=<your BFL API key>
+IMAGE_GENERATION_DEFAULT_MODEL=bfl/flux-3.1-image
+IMAGE_GENERATION_TOOL_ENABLED=true
+```
+
+In the web app, open **Settings → Tools**, enable **generate_image**, and ask GAIA to generate an image. The tool uses the configured image model and saves the result to your Library.
+
+API clients can select `bfl/flux-3.1-image` on individual generation requests. The model produces one JPEG or PNG and chooses dimensions automatically when you omit `size`. To request an exact size, pass a value such as `1536x1024`. See the [BFL image model guide](https://docs.bfl.ai/flux_3_1/flux31_image_overview).
+
 ### Realtime Connected-Device Media
 
 Continuous connected-device video is disabled by default and uses a separate WebRTC media plane.

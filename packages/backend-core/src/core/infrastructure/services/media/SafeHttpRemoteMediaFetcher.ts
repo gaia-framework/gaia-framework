@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { request as requestHttp } from "node:http";
 import { request as requestHttps } from "node:https";
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 import { inject, injectable, unmanaged } from "inversify";
 import ipaddr from "ipaddr.js";
 import type {
@@ -166,6 +166,13 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
   }
 }
 
+export function pinnedMediaLookup(address: ResolvedAddress): LookupFunction {
+  return (_hostname, options, callback) => {
+    if (options.all) callback(null, [address]);
+    else callback(null, address.address, address.family);
+  };
+}
+
 function executePinnedRequest(
   url: URL,
   address: ResolvedAddress,
@@ -175,7 +182,7 @@ function executePinnedRequest(
   return new Promise<import("node:http").IncomingMessage>((resolve, reject) => {
     const outgoing = request(url, {
       signal,
-      lookup: (_hostname, _options, callback) => callback(null, address.address, address.family),
+      lookup: pinnedMediaLookup(address),
       headers: { accept: "image/*,audio/*,video/*,application/pdf,application/octet-stream;q=0.8" },
     }, resolve);
     outgoing.once("error", reject);

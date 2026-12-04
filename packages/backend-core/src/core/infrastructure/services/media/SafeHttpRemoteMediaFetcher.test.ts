@@ -4,6 +4,7 @@ import sinon from "sinon";
 import type { LoggerService } from "../../../domain/ports/services/LoggerService.js";
 import {
   assertPublicMediaAddress,
+  pinnedMediaLookup,
   SafeHttpRemoteMediaFetcher,
   type RemoteMediaRequestExecutor,
 } from "./SafeHttpRemoteMediaFetcher.js";
@@ -28,6 +29,16 @@ describe("SafeHttpRemoteMediaFetcher", () => {
   });
 
   afterEach(() => sandbox.restore());
+
+  it("returns the pinned address in the format requested by Node's socket lookup", () => {
+    const address = { address: "8.8.8.8", family: 4 } as const;
+    const lookup = pinnedMediaLookup(address);
+    const callback = sinon.spy();
+    lookup("media.example", { all: true }, callback);
+    lookup("media.example", {}, callback);
+    expect(callback.firstCall.args).to.deep.equal([null, [address]]);
+    expect(callback.secondCall.args).to.deep.equal([null, address.address, 4]);
+  });
 
   for (const url of [
     "http://127.0.0.1/media.png",

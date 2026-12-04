@@ -159,6 +159,24 @@ describe('Message Markdown', () => {
     expect(screen.getByText('missing').closest('a')).toBeNull();
   });
 
+  it('shows the tool image once when the assistant echoes an attachment image reference', () => {
+    const text = 'Done. ![Duplicate lake](attachment://58b8d061-50b9-49dd-a967-0e050a5cd8bc) ![Map](https://example.com/map.png)';
+    const { container } = render(<Message message={{ ...message(text), content: [
+      { type: 'tool_invocation', toolInvocationId: 'result', toolId: 'imageGeneration', functionName: 'generate_image',
+        status: 'completed', displayResult: { value: { images: [{ type: 'image', mediaId: 'saved', url: '/lake.jpg' }] }, redactions: [], collapsed: [] } },
+      { type: 'text', text },
+    ] }} />);
+    expect(Array.from(container.querySelectorAll('img'), img => img.getAttribute('src'))).toEqual(['/lake.jpg', 'https://example.com/map.png']);
+    expect(screen.queryByText('Duplicate lake')).not.toBeInTheDocument();
+    expect(screen.getByText('Done.')).toBeVisible();
+  });
+
+  it('keeps surrounding prose without issuing an image request for an internal attachment ID', () => {
+    render(<Message message={message('An alpine lake. ![Lake](attachment://58b8d061-50b9-49dd-a967-0e050a5cd8bc)')} />);
+    expect(screen.getByText('An alpine lake.')).toBeVisible();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
   it('renders GFM tables and read-only task lists with clickable cell citations', () => {
     render(<Message message={message(
       `| Source | Purpose |\n| :--- | ---: |\n| ${sourceUrl} | \`Documentation\` |\n\n- [x] Retrieved\n- [ ] Reviewed`,
