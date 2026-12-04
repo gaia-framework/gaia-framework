@@ -1,5 +1,6 @@
 import sharp, { type Metadata, type Sharp } from 'sharp';
 import type { ImageEditBytes } from '../../../domain/ports/ai/images/ImageEditingProvider.js';
+import { hasPngAnimation } from '../../services/media/PngAnimation.js';
 
 export const imageMimeTypes = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' } as const;
 
@@ -37,7 +38,7 @@ export async function validateImageOutputBytes(data: Buffer, format: keyof typeo
     if (animated) {
       await validateAnimation(decoder, metadata, invalid);
     } else {
-      if ((metadata.pages ?? 1) !== 1) {
+      if ((metadata.pages ?? 1) !== 1 || (format === 'png' && hasPngAnimation(data))) {
         throw invalid();
       }
 

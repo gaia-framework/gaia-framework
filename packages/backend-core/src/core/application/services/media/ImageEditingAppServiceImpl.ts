@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { inject, injectable } from 'inversify';
 import CoreTypes from '../../../infrastructure/di/types.js';
 import { ConfigService } from '@gaia-framework/config';
-import { defaultImageEditLimits, ImageEditingError, type ImageEditLimits, type ImageEditRequest, type ImageEditResult } from '../../../domain/models/images/ImageEditing.js';
+import { defaultImageEditLimits, ImageEditingError, type ImageEditLimits, type ImageEditRequest, type ImageEditResult, type ImageEditSelection } from '../../../domain/models/images/ImageEditing.js';
+import type { Media } from '../../../domain/models/media/Media.js';
 import type { ImageEditingProviderFactory, ImageEditBytes } from '../../../domain/ports/ai/images/ImageEditingProvider.js';
 import type { ImageEditOperationRepository } from '../../../domain/ports/repositories/media/ImageEditOperationRepository.js';
 import type { ImageEditingAppService, ImageEditInputService } from './ImageEditingAppService.js';
@@ -10,7 +11,7 @@ import type { MediaUploadService } from './MediaUploadService.js';
 import type { MediaAppService } from './MediaAppService.js';
 import type { MediaRepository } from '../../../domain/ports/repositories/media/MediaRepository.js';
 import type { LoggerService } from '../../../domain/ports/services/LoggerService.js';
-import { validateImageEditRequest, validateImageEditOptions } from '../../../domain/services/media/ImageEditPolicy.js';
+import { isEditMaskForSource, validateImageEditRequest, validateImageEditOptions } from '../../../domain/services/media/ImageEditPolicy.js';
 import { imageOutputFingerprint } from '../../../domain/models/images/ImageOutputOptions.js';
 
 @injectable()
@@ -35,6 +36,47 @@ export class ImageEditingAppServiceImpl implements ImageEditingAppService {
       models: enabled ? this.providers.getModels() : [], limits };
   }
 
+  async uploadMask(userId: string, sourceId: string, dataUrl: string, signal: AbortSignal) {
+    if (!userId) throw new ImageEditingError('image_edit_unauthorized', 'Authentication is required.', 401);
+    const { enabled, limits, models } = this.getCapabilities();
+    if (!enabled || !models.some(model => model.supportsMask)) throw new ImageEditingError('image_edit_mask_unsupported', 'No configured editor supports painted selections.', 503);
+    if (this.active >= limits.concurrency) throw new ImageEditingError('image_edit_busy', 'Image editing is busy; try again later.', 429);
+    const timeout = AbortSignal.timeout(limits.timeoutMs);
+    const deadline = AbortSignal.any([signal, timeout]);
+    this.active++;
+    try {
+      deadline.throwIfAborted();
+      const [source] = await this.inputs.authorize(userId, [sourceId]);
+      if (source.metadata?.kind === 'image_edit_mask') throw invalidSelection();
+      const bytes = await this.inputs.prepareMask(source, dataUrl, limits, deadline);
+      const contentHash = hash(bytes);
+      const mask = await this.uploads.store({ userId, type: 'image', mimeType: 'image/png', buffer: bytes, contentHash,
+        extension: 'png', path: `image-edit-masks/${userId}/${source.id}/${source.contentHash}`, fileName: contentHash,
+        origin: 'tool_output', referenceState: 'pending_reference', listedAt: null, abortSignal: deadline,
+        metadata: { kind: 'image_edit_mask', sourceMediaId: source.id, sourceContentHash: source.contentHash } });
+      return { mediaId: mask.id };
+    } catch (error) {
+      if (deadline.aborted) throw new ImageEditingError(timeout.aborted ? 'image_edit_timeout' : 'image_edit_cancelled',
+        'The painted selection upload stopped before completion.', timeout.aborted ? 504 : 499);
+      throw error;
+    } finally { this.active--; }
+  }
+
+  async validateMaskSelection(userId: string, selection: ImageEditSelection): Promise<void> {
+    const { enabled, models } = this.getCapabilities();
+    if (!enabled || !models.some(model => model.id === selection.model && model.supportsMask)) {
+      throw new ImageEditingError('image_edit_mask_unsupported', 'The selected image editor does not support painted selections.');
+    }
+    const [source] = await this.inputs.authorize(userId, [selection.maskSourceMediaId]);
+    await this.resolveMask(userId, source, selection.maskMediaId);
+  }
+
+  private async resolveMask(userId: string, source: Media, maskId: string) {
+    const mask = await this.media.findByIdForUser(maskId, userId);
+    if (!isEditMaskForSource(mask, source)) throw invalidSelection();
+    return mask;
+  }
+
   async edit(userId: string, request: ImageEditRequest, execution: Parameters<ImageEditingAppService['edit']>[2]): Promise<ImageEditResult> {
     const capabilities = this.getCapabilities();
     if (!userId) throw new ImageEditingError('image_edit_unauthorized', 'Authentication is required.', 401);
@@ -53,23 +95,28 @@ export class ImageEditingAppServiceImpl implements ImageEditingAppService {
     signal.throwIfAborted();
     await this.operations.recoverExpired();
     const sources = await this.inputs.authorize(userId, normalized.inputMediaIds, execution.scope);
+    if (sources.some(source => source.metadata?.kind === 'image_edit_mask')) throw invalidSelection();
+    // A mask ID identifies immutable bytes. Completed edits outlive the temporary mask itself.
     const fingerprint = hash(JSON.stringify({ model, prompt: request.prompt, count: normalized.numberOfImages,
       size: normalized.size, sources: sources.map(source => [source.id, source.contentHash]), scope: execution.scope?.conversationId ?? null,
-      output: imageOutputFingerprint(request) }));
+      output: imageOutputFingerprint(request), ...(request.maskMediaId ? { mask: request.maskMediaId } : {}) }));
     // Replaying a known operation does not start an editor or consume an edit slot.
     const existing = await this.operations.find(id, userId);
     if (existing) return this.replay(userId, fingerprint, existing);
     if (this.active >= capabilities.limits.concurrency) throw new ImageEditingError('image_edit_busy', 'Image editing is busy; retry this request later with the same idempotency key.', 429);
     this.active++;
     try {
-      const claim = await this.operations.claim({ id, userId, fingerprint, sourceIds: request.inputMediaIds,
+      const mask = request.maskMediaId ? await this.resolveMask(userId, sources[0], request.maskMediaId) : undefined;
+      const claim = await this.operations.claim({ id, userId, fingerprint, sourceIds: mask ? [...request.inputMediaIds, mask.id] : request.inputMediaIds,
         expiresAt: Date.now() + capabilities.limits.timeoutMs + 30_000 });
       if (!claim.claimed) return await this.replay(userId, fingerprint, claim.operation);
       const storedIds: string[] = [];
       let publicationAttempted = false;
       try {
-        const images = await this.inputs.read(sources, capabilities.limits, signal);
-        const outputs = await provider.editImages({ ...normalized, images, abortSignal: signal });
+        const inputs = await this.inputs.read(mask ? [...sources, mask] : sources, capabilities.limits, signal);
+        await execution.authorizeDispatch?.();
+        const outputs = await provider.editImages({ ...normalized, images: mask ? inputs.slice(0, -1) : inputs,
+          ...(mask ? { mask: inputs.at(-1)! } : {}), abortSignal: signal });
         signal.throwIfAborted();
         if (outputs.length !== normalized.numberOfImages) throw new ImageEditingError('image_edit_invalid_output', 'The provider returned an incomplete image edit.', 502);
         for (const [index, output] of outputs.entries()) {
@@ -120,3 +167,4 @@ export class ImageEditingAppServiceImpl implements ImageEditingAppService {
 }
 
 function hash(value: string | Buffer) { return createHash('sha256').update(value).digest('hex'); }
+function invalidSelection() { return new ImageEditingError('image_edit_invalid_mask', 'This painted selection is unavailable for the selected source image.', 422); }

@@ -1,4 +1,5 @@
 import { ConfigService } from '@gaia-framework/config';
+import sharp from 'sharp';
 import { inject, injectable } from 'inversify';
 import { ImageEditingError, type ImageEditModelInfo } from '../../../../domain/models/images/ImageEditing.js';
 import type { ImageEditingProvider, ImageEditBytes } from '../../../../domain/ports/ai/images/ImageEditingProvider.js';
@@ -11,7 +12,7 @@ import { BlackForestLabsRequestError, flux31, flux31Capabilities, requestBflImag
 const configPath = 'ai.images.providers.blackforestlabs';
 const model: ImageEditModelInfo = {
   id: `bfl/${flux31}`, displayName: 'FLUX 3.1 Image', provider: 'bfl',
-  sizes: flux31Capabilities.sizes, sizeBehavior: 'dimensions',
+  sizes: flux31Capabilities.sizes, sizeBehavior: 'dimensions', supportsMask: true,
   inputFormats: ['image/jpeg', 'image/png', 'image/webp'], maxInputImages: 4, maxOutputImages: 1,
   capabilities: { outputFormats: flux31Capabilities.outputFormats, customSize: flux31Capabilities.customSize },
 };
@@ -44,13 +45,18 @@ export class BlackForestLabsImageEditingProvider implements ImageEditingProvider
     if (input.images.some(image => !model.inputFormats.includes(image.mimeType) || !image.data.length || image.data.length > 20_000_000)) {
       throw new ImageEditingError('image_edit_invalid_request', 'FLUX 3.1 accepts JPEG, PNG and WebP references up to 20 MB each.');
     }
+    if (input.mask && (input.mask.mimeType !== 'image/png' || !input.mask.data.length || input.mask.data.length > 20_000_000)) {
+      throw new ImageEditingError('image_edit_invalid_request', 'FLUX 3.1 requires a PNG mask up to 20 MB.');
+    }
     const { abortSignal } = input;
     abortSignal.throwIfAborted();
+    const references = input.mask ? [await orientMaskTarget(input.images[0], abortSignal), ...input.images.slice(1)] : input.images;
     const outputFormat = input.outputFormat ?? 'png';
     const [width, height] = input.size.split('x').map(Number);
     const body = {
       prompt: input.prompt,
-      images: input.images.map(image => `data:${image.mimeType};base64,${image.data.toString('base64')}`),
+      images: references.map(image => `data:${image.mimeType};base64,${image.data.toString('base64')}`),
+      ...(input.mask ? { mask: `data:image/png;base64,${input.mask.data.toString('base64')}` } : {}),
       ...(input.size === 'auto' ? { aspect_ratio: 'match_first_image', resolution: 'match_first_image' } : { width, height }),
       output_format: outputFormat,
     };
@@ -76,6 +82,22 @@ export class BlackForestLabsImageEditingProvider implements ImageEditingProvider
       throw invalidOutput();
     }
   }
+}
+
+/** Keep the first source in the same display orientation as its painted pixels. */
+async function orientMaskTarget(target: ImageEditBytes, signal: AbortSignal): Promise<ImageEditBytes> {
+  try {
+    const decoder = sharp(target.data, { failOn: 'warning' });
+    const { orientation } = await decoder.metadata();
+    signal.throwIfAborted();
+    if (!orientation || orientation === 1) return target;
+    const data = await decoder.autoOrient().png().toBuffer();
+    signal.throwIfAborted();
+    if (data.length <= 20_000_000) return { data, mimeType: 'image/png' };
+  } catch {
+    signal.throwIfAborted();
+  }
+  throw new ImageEditingError('image_edit_invalid_request', 'The oriented image must fit the FLUX 3.1 20 MB source limit.');
 }
 
 function editRequestFailure(error: unknown): ImageEditingError {

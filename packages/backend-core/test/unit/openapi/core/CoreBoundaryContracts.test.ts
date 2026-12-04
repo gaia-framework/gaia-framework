@@ -253,6 +253,42 @@ describe('Core HTTP boundary normalization and middleware contracts', () => {
     sinon.assert.calledOnceWithExactly(messages.getMessages, 'conversation-1', {}, 'user-1');
   });
 
+  it('describes and delivers the painted preview only on its original user image', async () => {
+    const conversations = sandbox.createStubInstance(ConversationServiceImpl);
+    conversations.getConversationById.resolves({ id: 'conversation-1', title: 'Edit', userId: 'owner', model: 'model' });
+    const messages = sandbox.createStubInstance(MessageAppServiceImpl);
+    const expiresAt = '2026-12-03T20:00:00.000Z';
+    const image = { type: 'image' as const, mediaId: 'source', url: 'https://media.example/source', urlExpiresAt: expiresAt };
+    const editSelection = { maskMediaId: '11111111-1111-4111-8111-111111111111',
+      maskUrl: 'https://media.example/mask', maskUrlExpiresAt: expiresAt };
+    messages.getMessages.resolves([
+      MessageMapper.toDto({ role: 'user', content: [{ ...image, editSelection }, image] }),
+      MessageMapper.toDto({ role: 'assistant', content: [image] }),
+    ]);
+    const controller = new MessagesController(messages, conversations, sandbox.createStubInstance(WinstonLoggerService));
+    const response = nodeMocksHttp.createResponse();
+    await controller.getMessages(nodeMocksHttp.createRequest({ userId: 'owner', params: { conversationId: 'conversation-1' } }) as never, response);
+    assert.equal(response.statusCode, 200);
+    const body = response._getJSONData();
+    assert.deepEqual(body[0].content, [{ ...image, editSelection }, image]);
+    assert.deepEqual(body[1].content, [image]);
+    assertResponse('/api/v1/conversations/{conversationId}/messages', 'get', 200, body);
+  });
+
+  it('describes the 422 response for a standalone internal mask on a user message', async () => {
+    const conversations = sandbox.createStubInstance(ConversationServiceImpl);
+    conversations.getConversationById.resolves({ id: 'conversation-1', title: 'Edit', userId: 'owner', model: 'model' });
+    const messages = sandbox.createStubInstance(MessageAppServiceImpl);
+    messages.saveMessage.rejects(new AppError(422, 'Attach the original image and supply its painted selection separately.', { code: 'image_edit_invalid_mask' }));
+    const controller = new MessagesController(messages, conversations, sandbox.createStubInstance(WinstonLoggerService));
+    const response = nodeMocksHttp.createResponse();
+    await controller.addMessage(nodeMocksHttp.createRequest({ userId: 'owner', params: { conversationId: 'conversation-1' },
+      body: { content: [{ type: 'image', mediaId: '11111111-1111-4111-8111-111111111111' }] } }) as never, response);
+    assert.equal(response.statusCode, 422);
+    assert.equal(response._getJSONData().code, 'image_edit_invalid_mask');
+    assertResponse('/api/v1/conversations/{conversationId}/messages', 'post', 422, response._getJSONData());
+  });
+
   it('describes serialized managed-conversation conflicts and mutation ownership misses', async () => {
     const application = sandbox.createStubInstance(ConversationAppServiceImpl);
     const logger = sandbox.createStubInstance(WinstonLoggerService);

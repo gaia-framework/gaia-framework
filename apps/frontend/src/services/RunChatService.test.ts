@@ -545,6 +545,19 @@ describe('RunChatService', () => {
     });
   }
 
+  it('binds the mask to the first saved source and keeps its bytes out of ordinary Run content', async () => {
+    const createRun = vi.fn().mockResolvedValue({ runId: 'r', conversationId: 'c' });
+    const streamRunEvents = vi.fn().mockResolvedValue({ terminalEvent: 'run.cancelled' });
+    const service = new RunChatService({ runs: { createRun, streamRunEvents } } as any);
+    const imageEditSelection = { model: 'bfl/editor', maskMediaId: 'mask', maskSourceMediaId: 'source' };
+    await service.sendMessageWithRunStream('Change the sky', 'c', { imageEditSelection,
+      images: [{ type: 'base64', data: 'data:image/png;base64,reference' }], imageMediaIds: ['source', 'extra'] });
+    expect(createRun).toHaveBeenCalledWith({ conversationId: 'c', imageEditSelection, content: [
+      { type: 'text', text: 'Change the sky' }, { type: 'image', mediaId: 'source' }, { type: 'image', mediaId: 'extra' },
+      { type: 'image', url: 'data:image/png;base64,reference' },
+    ] });
+  });
+
   const pendingApproval = {
     approvalRequestId: 'approval-1',
     checkpointId: 'checkpoint-1',

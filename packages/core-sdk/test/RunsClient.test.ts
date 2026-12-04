@@ -8,6 +8,21 @@ const createClient = (response: Response) => new RunsClient({
   request: async () => response,
 } satisfies Transport);
 
+test('Run creation sends the painted selection separately and omits it for ordinary chat', async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const client = new RunsClient({ request: async (_path, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ runId: 'run' });
+  } });
+  const content = [{ type: 'image' as const, mediaId: 'source' }];
+  const imageEditSelection = { model: 'bfl/flux-3.1-image', maskSourceMediaId: 'source', maskMediaId: 'mask' };
+  await client.createRun({ conversationId: 'chat', content, imageEditSelection });
+  await client.createRun({ conversationId: 'chat', content });
+  assert.deepEqual(bodies[0].imageEditSelection, imageEditSelection);
+  assert.deepEqual(bodies[0].content, content);
+  assert.equal('imageEditSelection' in bodies[1], false);
+});
+
 test('Run listings opt into active filtering without changing default requests', async () => {
   const paths: string[] = [];
   const client = new RunsClient({

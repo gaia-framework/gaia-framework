@@ -195,7 +195,14 @@
   gap: 6px;
 }
 
+.sent-image-selection-caption {
+  font-size: .75rem;
+  line-height: 1.35;
+  color: inherit;
+}
+
 .gallery-image-button {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
@@ -227,6 +234,11 @@
 
 .image-only-message-container .image-wrapper {
   width: min(240px, 60vw);
+  height: auto;
+}
+
+.image-only-message-container .gallery-image-button {
+  --selection-fit: contain;
   height: auto;
 }
 

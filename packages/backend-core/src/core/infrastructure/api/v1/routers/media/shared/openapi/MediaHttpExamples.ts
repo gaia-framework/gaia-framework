@@ -99,6 +99,7 @@ export const mediaSuccessExamples: Record<string, unknown> = {
         inputFormats: ['image/jpeg', 'image/png', 'image/webp'],
         maxInputImages: 4,
         maxOutputImages: 1,
+        supportsMask: true,
         capabilities: { outputFormats: ['jpeg', 'png'], customSize: {
           multiple: 1, maxEdge: 11600, minPixels: 250000, maxPixels: 16822272, maxAspectRatio: 8,
         } },
@@ -106,6 +107,7 @@ export const mediaSuccessExamples: Record<string, unknown> = {
     ],
     limits: defaultImageEditLimits,
   },
+  uploadImageEditMask: { mediaId: 'media-edit-mask-example' },
   editImages: {
     operationId: 'image-edit-example',
     model: 'bfl/flux-3.1-image',
@@ -193,6 +195,10 @@ export const mediaSuccessExamples: Record<string, unknown> = {
   cancelVoiceRequest: { status: 'accepted', request: { ...requestExample, state: 'cancelled', revision: 2 } },
 };
 export const mediaRequestExamples: Record<string, unknown> = {
+  uploadImageEditMask: {
+    maskSourceMediaId: 'media-one-pixel-example',
+    dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAACklEQVQImWP4DwABAQEADeY2wwAAAABJRU5ErkJggg==',
+  },
   recognizeSpeech: { file: '(WAV audio file)', languages: '["en"]', stream: 'false' },
   cloneSpeechVoice: {
     description: 'Warm narration voice',

@@ -41,6 +41,82 @@ describe('Image editing application safety', () => {
   }
   const request = { inputMediaIds: ['source'], prompt: 'Make it blue' };
   const execution = { idempotencyKey: 'key', scope: { runId: 'run', conversationId: 'conversation', messageIds: ['message'] } };
+  const selection = { model: 'openai/gpt-image-2', maskMediaId: 'mask', maskSourceMediaId: 'source' };
+  const maskMedia = { ...fixtureMedia('mask'), metadata: { kind: 'image_edit_mask', sourceMediaId: 'source', sourceContentHash: 'a'.repeat(64) } };
+  it('stores a private unlisted mask bound to the owned original, and validates that binding on Run admission', async () => {
+    const f = fixture();
+    f.providers.getModels.returns(f.provider.getModels());
+    f.inputs.prepareMask.resolves(Buffer.from('canonical-mask'));
+    f.uploads.store.resolves(maskMedia);
+    f.media.findByIdForUser.withArgs('mask', 'owner').resolves(maskMedia);
+    assert.deepEqual(await f.service.uploadMask('owner', 'source', 'data:image/png;base64,...', new AbortController().signal), { mediaId: 'mask' });
+    sinon.assert.calledOnceWithMatch(f.uploads.store, { userId: 'owner', origin: 'tool_output', listedAt: null,
+      referenceState: 'pending_reference', metadata: maskMedia.metadata, buffer: Buffer.from('canonical-mask') });
+    await f.service.validateMaskSelection('owner', selection);
+    await assert.rejects(f.service.validateMaskSelection('other', selection), { code: 'image_edit_invalid_mask' });
+    await assert.rejects(f.service.validateMaskSelection('owner', { ...selection, model: 'unsupported' }), { code: 'image_edit_mask_unsupported' });
+    sinon.assert.notCalled(f.provider.editImages);
+  });
+  it('includes the exact saved mask in the operation and replays only identical masked edits', async () => {
+    const f = fixture();
+    f.media.findByIdForUser.withArgs('mask', 'owner').resolves(maskMedia);
+    f.media.findByIdForUser.withArgs('replacement', 'owner').resolves({ ...maskMedia, id: 'replacement', contentHash: 'b'.repeat(64) });
+    const original = { data: Buffer.from('original'), mimeType: 'image/png' };
+    const painted = { data: Buffer.from('painted'), mimeType: 'image/png' };
+    f.inputs.read.resolves([original, painted]);
+    const edit = { ...request, maskMediaId: selection.maskMediaId, model: selection.model };
+    const result = await f.service.edit('owner', edit, execution);
+    sinon.assert.calledOnceWithMatch(f.provider.editImages, { images: [original], mask: painted });
+    const claim = f.operations.claim.firstCall.args[0];
+    assert.deepEqual(claim.sourceIds, ['source', 'mask']);
+    f.operations.find.resolves({ ...claim, status: 'completed', result });
+    assert.deepEqual(await f.service.edit('owner', edit, execution), result);
+    for (const changed of [request, { ...edit, maskMediaId: 'replacement' }]) {
+      await assert.rejects(f.service.edit('owner', changed, execution), { code: 'image_edit_key_conflict' });
+    }
+    sinon.assert.calledOnce(f.provider.editImages);
+  });
+  it('replays a completed edit after mask cleanup while rechecking the owned source and saved outputs', async () => {
+    const f = fixture();
+    const edit = { ...request, maskMediaId: 'mask' };
+    f.media.findByIdForUser.withArgs('mask', 'owner').onFirstCall().resolves(maskMedia);
+    f.inputs.read.resolves([ { mimeType: 'image/png', data: Buffer.from('source') }, { mimeType: 'image/png', data: Buffer.from('mask') } ]);
+    const result = await f.service.edit('owner', edit, execution);
+    f.operations.find.withArgs(result.operationId, 'owner').resolves({
+      ...f.operations.claim.firstCall.args[0], status: 'completed', result,
+    });
+    assert.deepEqual(await f.service.edit('owner', edit, execution), result);
+    sinon.assert.calledOnce(f.media.findByIdForUser);
+    await assert.rejects(f.service.edit('owner', { ...edit, maskMediaId: 'other-mask' }, execution),
+      { code: 'image_edit_key_conflict' });
+    await assert.rejects(f.service.edit('owner', edit, { ...execution, idempotencyKey: 'new-operation' }),
+      { code: 'image_edit_invalid_mask' });
+    f.media.findByIdsForUser.resolves([]);
+    await assert.rejects(f.service.edit('owner', edit, execution), { code: 'image_edit_result_unavailable' });
+    f.inputs.authorize.rejects(new Error('Source no longer available to this user'));
+    await assert.rejects(f.service.edit('owner', edit, execution), /Source no longer available/);
+    sinon.assert.calledOnce(f.operations.claim);
+    sinon.assert.calledOnce(f.provider.editImages);
+  });
+  it('rejects unrelated, unbound, changed-source, and unsupported selections before an operation or provider call', async () => {
+    const f = fixture();
+    const edit = { ...request, ...selection };
+    for (const bad of [{ ...edit, inputMediaIds: ['other', 'source'] }, { ...edit, maskMediaId: undefined },
+      { ...edit, inputMediaIds: ['source', 'mask'] }]) {
+      await assert.rejects(f.service.edit('owner', bad, execution), { code: 'image_edit_invalid_mask' });
+    }
+    for (const bad of [fixtureMedia('mask'), { ...maskMedia, status: 'deletion_pending' as const },
+      { ...maskMedia, metadata: { ...maskMedia.metadata, sourceMediaId: 'other' } },
+      { ...maskMedia, metadata: { ...maskMedia.metadata, sourceContentHash: 'stale' } }]) {
+      f.media.findByIdForUser.resolves(bad);
+      await assert.rejects(f.service.edit('owner', edit, execution), { code: 'image_edit_invalid_mask' });
+    }
+    await assert.rejects(f.service.edit('owner', { ...edit, outputFormat: 'gif' }, execution), { code: 'image_edit_mask_unsupported' });
+    f.inputs.authorize.resolves([maskMedia]);
+    await assert.rejects(f.service.edit('owner', request, execution), { code: 'image_edit_invalid_mask' });
+    sinon.assert.notCalled(f.operations.claim);
+    sinon.assert.notCalled(f.provider.editImages);
+  });
   it('preserves FLUX reference order and replays a two-reference JPEG edit without a second submission', async () => {
     const f = fixture();
     const makeImage = (color: string) => sharp({ create: { width: 512, height: 512, channels: 3, background: color } });

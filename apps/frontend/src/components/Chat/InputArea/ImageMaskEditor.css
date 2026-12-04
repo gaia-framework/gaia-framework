@@ -1,0 +1,75 @@
+.image-mask-modal { display: grid; place-items: center; padding: 1rem; }
+.image-mask-modal .MuiBackdrop-root { background: rgb(0 0 0 / .65); backdrop-filter: blur(2px); }
+.image-mask-dialog {
+  display: flex; flex-direction: column; width: min(100%, 64rem); height: min(88dvh, 52rem);
+  overflow: hidden; border: 1px solid var(--gaia-dialog-border); border-radius: 1rem;
+  background: var(--gaia-dialog-surface); color: var(--gaia-dialog-text);
+  box-shadow: 0 1.5rem 5rem rgb(0 0 0 / .32);
+}
+.image-mask-dialog header, .image-mask-dialog footer { display: flex; align-items: center; gap: .65rem; padding: .85rem 1.15rem; }
+.image-mask-dialog header { justify-content: space-between; border-bottom: 1px solid var(--gaia-dialog-border); }
+.image-mask-dialog header h2 { font-size: 1.2rem; font-weight: 700; margin: 0; }
+.image-mask-dialog header p { font-size: .9rem; margin: .2rem 0 0; color: var(--gaia-dialog-muted); }
+.image-mask-dialog footer { justify-content: flex-end; border-top: 1px solid var(--gaia-dialog-border); }
+.mask-controls, .mask-tools, .mask-size, .mask-zoom, .mask-review { display: flex; align-items: center; }
+.mask-controls { flex-wrap: wrap; gap: .4rem .8rem; padding: .45rem 1rem; border-bottom: 1px solid var(--gaia-dialog-border); }
+.mask-tools { gap: .125rem; padding: .125rem; border-radius: .65rem; background: var(--gaia-dialog-field); }
+.mask-controls button, .image-mask-dialog header button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 2.45rem; padding: .3rem .6rem;
+  border: 1px solid transparent; border-radius: .55rem; color: inherit; background: transparent; font-size: .875rem;
+}
+.mask-controls button:hover:enabled, .image-mask-dialog header button:hover { background: var(--gaia-dialog-hover); }
+.mask-tools button[aria-pressed="true"] {
+  color: var(--gaia-dialog-primary);
+  background: color-mix(in srgb, var(--gaia-dialog-primary) 12%, var(--gaia-dialog-field));
+  border-color: var(--gaia-dialog-primary);
+}
+.image-mask-dialog :is(button, input):focus-visible { outline: 2px solid var(--gaia-dialog-primary); outline-offset: 2px; }
+.image-mask-dialog button { touch-action: manipulation; }
+.mask-controls button:disabled { opacity: .4; }
+.mask-controls .mask-icon, .image-mask-dialog header .mask-icon { width: 2.45rem; padding: 0; }
+.mask-controls svg, .image-mask-dialog header svg { font-size: 1.2rem; }
+.mask-size { gap: .45rem; margin: 0; font-size: .85rem; }
+.mask-size input { width: 6rem; min-width: 0; min-height: 2.45rem; accent-color: var(--gaia-dialog-primary); }
+.mask-size:has(input:disabled) { opacity: .5; }
+.mask-size output, .mask-fit { min-width: 2ch; font-variant-numeric: tabular-nums; }
+.mask-zoom { margin-inline-start: auto; }
+.mask-stage {
+  position: relative; flex: 1 1 auto; overflow: hidden; min-height: 0; isolation: isolate;
+  touch-action: none; user-select: none; background: color-mix(in srgb, var(--gaia-dialog-field) 95%, #000);
+}
+.mask-stage--cursor { cursor: none; }
+.mask-stage--pan { cursor: grab; }
+.mask-stage--panning { cursor: grabbing; }
+.mask-stage:focus-visible { outline: 2px solid var(--gaia-dialog-primary); outline-offset: -2px; }
+.mask-image { position: absolute; pointer-events: none; }
+.mask-image img, .mask-image canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
+.mask-image canvas { opacity: .55; }
+.mask-cursor { position: absolute; transform: translate(-50%, -50%); border: 1px solid white; border-radius: 50%; box-shadow: 0 0 0 1px #333; pointer-events: none; }
+.mask-loading { position: absolute; inset: 0; display: grid; place-content: center; color: var(--gaia-dialog-text); }
+.mask-error { margin: 0; padding: .5rem 1rem; color: var(--bs-danger-text-emphasis); }
+@media (max-width: 640px), (max-height: 520px) and (max-width: 960px) {
+  .image-mask-modal { padding: 0; }
+  .image-mask-dialog {
+    width: 100%; height: 100dvh; border: 0; border-radius: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  .image-mask-dialog header, .image-mask-dialog footer { padding-inline: .8rem; }
+  .image-mask-dialog footer { padding-bottom: max(.8rem, env(safe-area-inset-bottom)); }
+  .mask-controls button, .image-mask-dialog header button, .image-mask-dialog footer button { min-height: 44px; }
+  .mask-controls .mask-icon, .mask-fit, .image-mask-dialog header .mask-icon { min-width: 44px; }
+}
+@media (max-width: 640px) {
+  .mask-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .25rem; padding: .3rem .5rem; }
+  .mask-tools { grid-row: 1; grid-column: 1 / -1; justify-self: start; }
+  .mask-review { grid-row: 1; grid-column: 2; justify-self: end; }
+  .mask-size { grid-row: 2; grid-column: 1; }
+  .mask-size input { max-width: 6rem; flex: 1; }
+  .mask-zoom { grid-row: 2; grid-column: 2; }
+  .mask-controls .mask-tools button { min-width: 44px; padding-inline: .4rem; }
+}
+@media (max-height: 520px) and (max-width: 960px) {
+  .image-mask-dialog header, .image-mask-dialog footer { padding-block: .25rem; }
+  .image-mask-dialog footer { padding-bottom: max(.25rem, env(safe-area-inset-bottom)); }
+  .mask-controls { gap: .125rem .375rem; padding-block: .125rem; }
+}

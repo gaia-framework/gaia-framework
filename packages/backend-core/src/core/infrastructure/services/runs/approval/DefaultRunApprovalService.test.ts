@@ -16,6 +16,9 @@ import { encodeSubagentJoinObservation, readSubagentCompletion, readSubagentJoin
 import { RunToolResultTool } from '../../../ai/tools/implementations/run-results/RunToolResultTool.js';
 import { MemoryTool } from '../../../ai/tools/implementations/memories/MemoryTool.js';
 import { MemoryToolService } from '../../../ai/tools/implementations/memories/MemoryToolService.js';
+import { ImageEditingTool } from '../../../ai/tools/implementations/images/ImageEditingTool.js';
+import { ImageEditingAppServiceImpl } from '../../../../application/services/media/ImageEditingAppServiceImpl.js';
+import { ConfigService } from '@gaia-framework/config';
 
 const makeConfigService = () => ({
   getOptional: sinon.stub().callsFake((key: string) => {
@@ -714,6 +717,44 @@ describe("DefaultRunApprovalService", () => {
 
     return { snapshot, snapshots };
   }
+
+  it('requires approval for the persisted source, mask and model even when ordinary tool approvals are disabled', async () => {
+    const { snapshot, snapshots } = snapshotFixture();
+    const selection = { maskMediaId: 'mask', maskSourceMediaId: 'source', model: 'bfl/flux-3.1-image' };
+    snapshots.getByRunId.resolves({ ...snapshot, input: { ...snapshot.input, voice: undefined, imageEditSelection: selection } });
+    const { service, repository, configService, toolRegistry } = makeService(undefined, undefined, snapshots);
+    const editing = sinon.createStubInstance(ImageEditingAppServiceImpl);
+    editing.getCapabilities.returns({ enabled: true, defaultModel: selection.model, models: [], limits: {} as never });
+    const tool = new ImageEditingTool(editing, sinon.createStubInstance(ConfigService));
+    toolRegistry.getApprovalPolicyForFunction.withArgs('edit_image').returns(tool.getApprovalPolicy().edit_image);
+    configService.getOptional.withArgs('toolApprovals.enabled').returns(false);
+    const args = { inputMediaIds: ['source'], prompt: 'Make the door blue' };
+    const call = { ...voiceBatch, voiceTaskCoordination: undefined, toolCallId: 'edit', toolName: 'edit_image', toolArguments: args };
+    const evaluation = await service.evaluateToolCall(call);
+    assert.equal(evaluation.kind, 'approval_required');
+    const bound = { ...args, ...selection };
+    assert.deepEqual(evaluation.checkpoint.toolCalls[0].toolArguments, bound);
+    assert.equal(evaluation.checkpoint.toolCalls[0].argumentsPrepared, true);
+    assert.equal(evaluation.approvalRequest.gatedToolCalls[0].toolArgumentsHash, service.hashToolArguments(bound));
+    assert.notEqual(evaluation.approvalRequest.gatedToolCalls[0].toolArgumentsHash, service.hashToolArguments(args));
+    for (const bad of [{ ...args, model: 'different' }, { ...args, maskMediaId: 'other' }, { ...args, inputMediaIds: ['other'] }]) {
+      await assert.rejects(service.evaluateToolCall({ ...call, toolArguments: bad }), { code: 'image_edit_selection_mismatch' });
+    }
+    sinon.assert.calledOnce(repository.createApprovalWithCheckpoint);
+    snapshots.getByRunId.resolves(snapshot);
+    await assert.rejects(service.evaluateToolCall({ ...call, toolArguments: bound }), { code: 'image_edit_selection_mismatch' });
+    assert.deepEqual(await service.evaluateToolCall(call), { kind: 'allow' });
+
+    const context = { userId: 'owner', runId: 'run', imageEditSelection: selection,
+      conversation: { id: 'conversation', workingContext: { messageIds: ['trigger'] } },
+      invocation: { providerToolCallId: 'edit', functionName: 'edit_image' } };
+    await assert.rejects(tool.handle('edit_image', bound, 'owner', 'conversation', context), { code: 'image_edit_approval_required' });
+    const approvedContext = { ...context, authorizeDispatch: sinon.stub().resolves() };
+    await assert.rejects(tool.handle('edit_image', { ...bound, maskMediaId: 'substitute' }, 'owner', 'conversation', approvedContext),
+      { code: 'image_edit_approval_required' });
+    await tool.handle('edit_image', bound, 'owner', 'conversation', approvedContext);
+    sinon.assert.calledOnceWithMatch(editing.edit, 'owner', bound, { authorizeDispatch: approvedContext.authorizeDispatch });
+  });
 
   it('durably parks a first completion for REST-created workers without granting an approval or inventing tool calls', async () => {
     const { snapshot, snapshots } = snapshotFixture();

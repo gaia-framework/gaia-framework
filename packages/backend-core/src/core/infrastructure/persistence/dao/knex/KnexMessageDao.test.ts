@@ -94,6 +94,21 @@ describe('KnexMessageDao', () => {
     expect(await knexClient('media_references')).to.have.length(0);
   });
 
+  it('keeps the selected mask attached to its source for the life of the user message', async () => {
+    await useRealMediaReferences();
+    const source = await knexClient('media').first();
+    const maskId = '33333333-3333-4333-8333-333333333333';
+    await knexClient('media').insert({ ...source, id: maskId, key: 'mask.png', contentHash: 'b'.repeat(64), listedAt: null });
+    const content = [{ type: 'image' as const, mediaId: source.id, editMaskMediaId: maskId }];
+    const saved = await dao.save({ id: '22222222-2222-4222-8222-222222222222', role: 'user', conversationId: 'conversation-1', content });
+    expect((await dao.getMessage(saved.id!))?.content).to.deep.equal(content);
+    const refs = knexClient('media_references').where({ ownerType: 'message', ownerId: saved.id });
+    expect(await refs.clone().pluck('mediaId')).to.have.members([source.id, maskId]);
+    expect(await knexClient('media').where({ id: maskId }).first()).to.include({ listedAt: null, referenceState: 'referenced' });
+    await dao.updateContent(saved.id!, []);
+    expect(await refs.clone()).to.have.length(0);
+  });
+
   it('rolls back both the new message and media attachment if recall persistence fails', async () => {
     await useRealMediaReferences({ markDirty: async () => { throw new Error('recall unavailable'); } });
     let failure: unknown;

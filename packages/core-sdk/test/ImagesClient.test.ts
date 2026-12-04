@@ -2,6 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ImagesClient } from '../src/clients/ImagesClient.js';
 
+test('uploads the selection separately and sends the optional IDs on the subsequent edit', async () => {
+  const signal = new AbortController().signal;
+  const dataUrl = 'data:image/png;base64,fixture';
+  const seen: unknown[] = [];
+  const client = new ImagesClient({ request: async (path, init, token) => {
+    assert.equal(init.signal, signal);
+    assert.equal(token, 'owner');
+    seen.push([path, JSON.parse(String(init.body))]);
+    return Response.json({ mediaId: 'mask' });
+  } });
+  const { mediaId } = await client.uploadEditMask('source', dataUrl, { signal, token: 'owner' });
+  const edit = { inputMediaIds: ['source'], prompt: 'Paint this area', maskMediaId: mediaId };
+  await client.editImage(edit, { signal, token: 'owner', idempotencyKey: 'operation' });
+  assert.deepEqual(seen, [['/images/edits/masks', { maskSourceMediaId: 'source', dataUrl }], ['/images/edits', edit]]);
+});
+
 test('editing sends canonical ordered IDs, idempotency and cancellation without any provider references', async () => {
   const signal = new AbortController().signal;
   const input = { inputMediaIds: ['source-b', 'source-a'], prompt: 'Make it blue', model: 'openai/gpt-image-2' };

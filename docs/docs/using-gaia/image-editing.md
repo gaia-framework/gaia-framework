@@ -54,6 +54,32 @@ new images are saved in Library and completed tool results. A later Run can reus
 including an image created by another provider. Very old references trimmed out of the current Run
 must be attached again. GAIA does not infer source IDs from arbitrary URLs or assistant prose.
 
+### Select an area to edit
+
+Attach a saved image with **Use for edit**, then choose **Select area** beside its thumbnail.
+Paint over the part you want to change. Use **Erase** or **Undo** to refine the selection.
+
+![The Select area dialog with a patch of boathouse siding highlighted in blue.](./images/painted-selection.webp)
+
+Point at a detail and scroll up to zoom in or down to zoom out. Ctrl + scroll works too.
+Hold the right mouse button and drag to pan while using **Brush** or **Erase**. You can also choose **Pan** and drag with the left button.
+Toggle the eye button to compare the selection with the original.
+On a touch screen, use two fingers to zoom and pan.
+With the canvas focused, arrow keys move the brush, Shift moves it farther, and Space paints.
+
+Choose **Use selection** to return to your draft. You can choose the image editor for this selection,
+describe the edit, and send the message. The sent image shows the area you selected.
+Open the sent image and toggle **Show painted selection** to compare it with the original.
+For example, to turn a boathouse and its reflection navy blue, brush over both the siding and its reflection in the lake.
+You can reopen or remove the selection before sending. The selection belongs to the first source
+image. Additional references can guide the edit. The normal tool approval flow still applies.
+
+FLUX 3.1 preserves pixels outside the painted region when the output matches the source.
+OpenAI GPT Image models use the selected area as guidance and may also change details elsewhere in the image.
+Painted edits use static output. The editor lists available models based on server capabilities.
+See [BFL painted masks](https://docs.bfl.ai/flux_3_1/flux31_image_edit#painted-masks) and
+[OpenAI masked image edits](https://developers.openai.com/api/docs/guides/image-generation#edit-an-image-using-a-mask).
+
 ## Configuration and permission
 
 The feature and tool are independently disabled in tracked configuration. Enabling image generation
@@ -133,6 +159,29 @@ const result = await client.images.editImage({
 // Resolve returned media IDs through the existing Media client for delivery/download.
 ```
 
+For a painted region, first upload an opaque, single-frame grayscale PNG with the source image's displayed dimensions.
+White pixels select the area to edit, black pixels protect it and gray values soften the edge. Choose an editor whose
+`supportsMask` capability is `true` and select a static output format.
+
+```ts
+const source = savedImage.mediaId;
+const { mediaId: maskMediaId } = await client.images.uploadEditMask(source, maskPngDataUrl);
+const result = await client.images.editImage({
+  inputMediaIds: [source],
+  prompt: 'Replace the painted door with a blue door.',
+  model: 'bfl/flux-3.1-image',
+  maskMediaId,
+}, { idempotencyKey: crypto.randomUUID() });
+```
+
+The upload uses `POST /api/v1/images/edits/masks` with `{ maskSourceMediaId, dataUrl }` and returns `{ mediaId }`.
+GAIA stores masks privately outside the Library and checks source ownership and content on each edit. For a chat Run,
+attach the source as the first image in the triggering message and supply `imageEditSelection: { model, maskSourceMediaId, maskMediaId }`
+on the Run request. The stored selection and exact tool arguments are bound to the approval.
+When reading the conversation, the original user image includes an optional `editSelection` with
+`maskMediaId`, `maskUrl`, and `maskUrlExpiresAt`. The mask is retained with the message. Clients can
+fetch the original mask bytes through the authenticated image download, including after its display URL expires.
+
 Reuse the **same** key and request when checking/retrying the same logical edit. A completed duplicate
 returns the saved result without another provider call. Changed input with the same key is a 409
 conflict. In-progress or uncertain operations return 409 without re-execution. Deleted/unavailable
@@ -152,7 +201,7 @@ Presets are `auto`, `1024x1024` (square), `1536x1024` (landscape), and `1024x153
 GPT Image 2, 2.5 and static 2.6 output also accept capability-validated custom dimensions. OpenAI
 editors support PNG, JPEG and WebP with model-specific quality/background/compression controls.
 GPT Image 2.6 can additionally produce a validated animated GIF from still references when the
-account has preview access. Original encoded bytes, alpha and content types are preserved. Meta
+account has preview access. For masked OpenAI edits, GAIA prepares a matching PNG source and alpha mask. Meta
 remains PNG-only; its sizes request an
 **aspect ratio**, not guaranteed pixel dimensions. All output is decoded and validated;
 missing, filtered, malformed or incomplete counts fail instead of being presented as complete.
@@ -166,7 +215,7 @@ See [BFL instruction edits](https://docs.bfl.ai/flux_3_1/flux31_image_edit).
 
 For OpenAI and Meta, GAIA sends saved bytes as provider-specific multipart image edits. Meta needs repeated `image` fields;
 the OpenAI SDK's multiple-image `image[]` fields are normalized only for Meta. No Files API upload,
-`generation_id`, provider image-continuation reference, provider-URL source, mask, painting control
+`generation_id`, provider image-continuation reference, provider-URL source
 or incremental-preview contract is added. See [OpenAI image edits](https://developers.openai.com/api/reference/resources/images/methods/edit)
 and [Meta image generation/editing](https://dev.meta.ai/docs/image-generation).
 
