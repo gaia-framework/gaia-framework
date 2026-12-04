@@ -1726,14 +1726,11 @@ const CodeReviewSchema = z.object({
   oidc: z.object({
     issuer: z.string().default("https://token.actions.githubusercontent.com"),
     audience: z.string().default("gaia-code-review"),
-    approvedWorkflowRef: z.string().optional(),
-    approvedWorkflowSha: z.string().optional(),
     approvedWorkflows: z.array(z.object({
       ref: z.string(),
-      sha: z.string(),
     }).strict()).max(20).optional(),
     clockToleranceSeconds: zNum.pipe(z.number().int().nonnegative().max(300)).default(30),
-  }).passthrough().prefault({}),
+  }).strict().prefault({}),
   worker: z.object({
     hostMode: z.enum(["inline", "dedicated-worker", "disabled"]).default("inline"),
     pollIntervalMs: CodeReviewPositiveInteger.default(2_000),
