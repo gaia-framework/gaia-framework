@@ -1,5 +1,5 @@
 ---
-sidebar_position: 4
+sidebar_position: 2
 title: First sign-in and login methods
 ---
 
@@ -11,7 +11,7 @@ On a new database, the API creates the **initial owner** from the bootstrap emai
 
 | How you start the backend | Where the first credentials come from |
 | --- | --- |
-| [Single-host Compose](../deployment/self-hosted.md#first-start), using source builds or published images | Run `node infra/compose/self-hosted/init.mts you@example.com` once. The initializer generates a unique `INITIAL_OWNER_PASSWORD` in the installation’s private `backend.env`, normally `~/.gaia/self-hosted/backend.env`. If you supplied a custom host directory, look there. |
+| [Single-host Compose](./quickstart.md#self-host-with-docker-compose), using source builds or published images | Run `node infra/compose/self-hosted/init.mts you@example.com` once. Use the generated `INITIAL_OWNER_PASSWORD` in `~/.gaia/self-hosted/backend.env`, or edit that value to choose your own password before the first backend startup. If you supplied a custom host directory, look for `backend.env` there. |
 | [Yarn from a checkout](./setup.md#5-authentication-and-startup) | Set `INITIAL_OWNER_EMAIL`, `INITIAL_OWNER_PASSWORD` and `GAIA_AUTH_EMAIL_ENABLED=true` in `apps/backend/.env` before starting the API. Choose your own strong password. |
 | [Repository-root development Compose](./quickstart.md#root-development-compose) | Set `GAIA_COMPOSE_INITIAL_OWNER_EMAIL` and `GAIA_COMPOSE_INITIAL_OWNER_PASSWORD` in the root `.env` or shell. Compose passes these to the API as `INITIAL_OWNER_EMAIL` and `INITIAL_OWNER_PASSWORD`. Enable `GAIA_AUTH_EMAIL_ENABLED=true` in `apps/backend/.env`. |
 | [Your own containers](../deployment/overriding-containers.md), [Kubernetes](../deployment/kubernetes.md) or a managed host | Supply `INITIAL_OWNER_EMAIL`, `INITIAL_OWNER_PASSWORD` and `GAIA_AUTH_EMAIL_ENABLED=true` to the **API** process through its deployment configuration. Keep the password in a secret. Apply migrations and configure the [server’s authorization keys](../deployment/authentication-setup.md#2-generate-authorization-secrets) before startup. |

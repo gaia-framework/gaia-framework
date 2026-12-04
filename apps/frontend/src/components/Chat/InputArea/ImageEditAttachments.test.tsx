@@ -10,7 +10,7 @@ vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ imageServic
 const spark = { id: 'meta/muse-spark-1.3', providerModel: 'muse-spark-1.3', displayName: 'Muse Spark 1.3', type: 'llm', provider: 'meta', supportsTools: true } satisfies LLMInfo;
 const images = [{ mediaId: 'saved', url: '/saved.png' }];
 const props = { images, onRemove: vi.fn(), model: spark, editingEnabled: false };
-const capabilities = { enabled: true, models: [{ id: 'openai/gpt-image-2' }] };
+const capabilities = { enabled: true, limits: { maxInputImages: 4 }, models: [{ id: 'openai/gpt-image-2' }] };
 
 describe('Image edit attachments', () => {
   beforeEach(() => {
@@ -46,6 +46,20 @@ describe('Image edit attachments', () => {
     expect(screen.getByText(/Muse Spark 1.3 can request an edit/)).toBeVisible();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Saved attachment 1' })).toBeVisible();
+  });
+
+  it.each([[4, 1], [1, 4]])('bounds all attached references by both the server (%i) and the editor (%i)', async (serverLimit, editorLimit) => {
+    getEditingCapabilities.mockResolvedValue({ ...capabilities, limits: { maxInputImages: serverLimit }, defaultModel: 'paint', models: [
+      { id: 'paint', displayName: 'Paint', supportsMask: true, maxInputImages: editorLimit },
+      { id: 'ordinary', displayName: 'Ordinary edit', maxInputImages: 4 },
+    ] });
+    const { rerender } = render(<ImageEditAttachments {...props} editingEnabled onPaintedAreaChange={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: 'Select area' })).toBeVisible();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByText('Image Editing is on')).not.toBeInTheDocument();
+    rerender(<ImageEditAttachments {...props} editingEnabled additionalFiles={[{ type: 'image/jpeg' }]} onPaintedAreaChange={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Select area' })).not.toBeInTheDocument();
+    expect(screen.getByText('Image Editing is on')).toBeVisible();
   });
 
   it.each(['disabled', 'empty', 'unregistered'])('does not claim editing is ready when the server is %s', async reason => {

@@ -2,11 +2,13 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, useSyncExtern
 import Message, { type MessageContentAnnotation } from './Message';
 import { SubagentsPanel, type SubagentPanelNavigation } from '../Subagents/SubagentsPanel';
 import UseImageForEditButton from './UseImageForEditButton';
+import PaintedSelectionOverlay from './PaintedSelectionOverlay';
 import TypingIndicator from './TypingIndicator';
 import ToolApprovalMessage from '../Tools/ToolApprovalMessage';
 import type {
   ChatContentItem as MessageContentItem,
   ChatMessage,
+  SentImageEditSelection,
   RealtimeApprovalSession,
   RunFailureNotice as RunFailureNoticeModel,
 } from '../../../types';
@@ -71,7 +73,13 @@ const isImageContentItem = (item: MessageContentItem): item is MessageContentIte
   item.type === 'image' && typeof item.url === 'string'
 );
 
-const needsPrivateImageDelivery = (image: MessageContentItem & { type: 'image'; url: string }) => {
+type GalleryImage = MessageContentItem & { type: 'image'; url: string };
+
+function sentSelection(message: ChatMessage, image: GalleryImage | undefined, index: number): SentImageEditSelection | undefined {
+  return message.role === 'user' && index === 0 && image?.mediaId && 'editSelection' in image ? image.editSelection : undefined;
+}
+
+const needsPrivateImageDelivery = (image: GalleryImage) => {
   if (!image.mediaId || !/^https?:/i.test(image.url)) return false;
 
   let url: URL;
@@ -284,7 +292,9 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
   }).map(({ sessionId, request }) => <VoicePendingRequestCard key={request.id} sessionId={sessionId} request={request}
     changed={onVoiceRequestsChanged ?? (() => {})} questionInCaption={!!messageId && request.question?.messageId === messageId} />);
   const presentedVoiceResults = useSyncExternalStore(voiceTaskPresentation.subscribe, voiceTaskPresentation.getSnapshot);
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [selectedImage, setSelectedImage] = useState<{
+    src: string; crossOrigin?: 'anonymous'; selection?: SentImageEditSelection;
+  } | null>(null);
   const [loadingImages, setLoadingImages] = useState<Record<string, boolean>>({});
   const [loadedImages, setLoadedImages] = useState<Set<string>>(new Set());
   const [refreshedMediaUrls, setRefreshedMediaUrls] = useState<Record<string, string>>({});
@@ -308,8 +318,15 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
     if (!onRefreshMediaUrl) return;
 
     let cancelled = false;
-    const ids = new Set(messages.flatMap(message => message.content.filter(isImageContentItem)
-      .filter(image => needsPrivateImageDelivery(image)).map(image => image.mediaId!)));
+    const ids = new Set<string>();
+    for (const message of messages) {
+      const images = message.content.filter(isImageContentItem);
+      for (const image of images) {
+        if (image.mediaId && needsPrivateImageDelivery(image)) ids.add(image.mediaId);
+      }
+      const selection = sentSelection(message, images[0], 0);
+      if (selection && !selection.maskUrl.startsWith('data:image/png;')) ids.add(selection.maskMediaId);
+    }
 
     for (const mediaId of ids) {
       if (refreshedMediaUrls[mediaId] || unavailablePreviews.has(mediaId)) continue;
@@ -415,8 +432,10 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
     };
   }, [messages, loadedImages, loadingImages, handleImageError, handleImageLoad]);
 
-  const handleImageClick = (imageSrc: string) => {
-    setSelectedImage(imageSrc);
+  const getMaskUrl = (selection?: SentImageEditSelection) => {
+    if (!selection) return undefined;
+    if (!onRefreshMediaUrl || selection.maskUrl.startsWith('data:image/png;')) return selection.maskUrl;
+    return refreshedMediaUrls[selection.maskMediaId];
   };
 
   const handleCloseModal = () => {
@@ -533,6 +552,8 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
               const source = image.mediaId ? refreshedMediaUrls[image.mediaId] : undefined;
               const imageUrl = source ? normalizeImageUrl(source) : privateDelivery ? undefined : normalizeImageUrl(image.url);
               const previewUnavailable = Boolean(privateDelivery && image.mediaId && unavailablePreviews.has(image.mediaId));
+              const selection = sentSelection(message, image, imgIndex);
+              const maskUrl = getMaskUrl(selection);
 
               return (
                 <div key={imgKey} className="image-selection">
@@ -545,8 +566,8 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
                     {previewUnavailable && <small role="status">Image preview unavailable.</small>}
                     {imageUrl && (
                       <button type="button" className="gallery-image-button"
-                        aria-label={`Open attachment ${imgIndex + 1}`}
-                        onClick={() => handleImageClick(imageUrl)}>
+                        aria-label={`Open attachment ${imgIndex + 1}${selection ? ' with painted selection' : ''}`}
+                        onClick={() => setSelectedImage({ src: imageUrl, crossOrigin: image.mediaId ? 'anonymous' : undefined, selection })}>
                         <img
                           crossOrigin={image.mediaId ? 'anonymous' : undefined}
                           src={imageUrl}
@@ -555,9 +576,13 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
                           onError={() => handleImageError(imgKey, imageUrl, image.mediaId)}
                           className="gallery-image"
                         />
+                        {maskUrl && <PaintedSelectionOverlay maskUrl={maskUrl} />}
                       </button>
                     )}
                   </div>
+                  {selection && <small className="sent-image-selection-caption">
+                    {unavailablePreviews.has(selection.maskMediaId) ? 'Selection preview unavailable' : 'Painted selection'}
+                  </small>}
                   {message.role === 'assistant' && canUseImageForEdit(image) && <UseImageForEditButton mediaId={image.mediaId} />}
                 </div>
               );
@@ -629,12 +654,14 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
       )}
       {displayTypingIndicator && !typingStatus && typingMessageIndex < 0 && <TypingIndicator />}
       {selectedImage && (
-        <ImageModal show={!!selectedImage} onClose={handleCloseModal} imageSrc={selectedImage}
-          crossOrigin={messages.some(message => message.content.some(item => item.type === 'image' && item.mediaId
-            && (item.url === selectedImage || refreshedMediaUrls[item.mediaId] === selectedImage))) ? 'anonymous' : undefined} />
+        <ImageModal show onClose={handleCloseModal} imageSrc={selectedImage.src}
+          crossOrigin={selectedImage.crossOrigin} maskUrl={getMaskUrl(selectedImage.selection)} />
       )}
     </>
   );
 };
 
-export default React.memo(MessageList);
+export default React.memo(function ConversationMessageList(props: MessageListProps) {
+  // Revoked private media URLs and an open preview belong to the previous conversation.
+  return <MessageList key={props.conversationId} {...props} />;
+});

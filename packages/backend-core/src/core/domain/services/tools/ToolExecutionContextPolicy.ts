@@ -5,6 +5,7 @@ import type {
 } from "../../models/tools/ToolExecutionContext.js";
 
 export interface CreateToolExecutionContextInput {
+  readonly imageEditSelection?: ToolExecutionContext['imageEditSelection'];
   readonly contextScope?: NonNullable<ToolExecutionContext['contextScope']>;
   readonly selectedFunctionNames?: readonly string[];
 
@@ -86,6 +87,7 @@ export function createToolExecutionContext(
   return Object.freeze({
     userId,
     ...(input.contextScope ? { contextScope: Object.freeze({ ...input.contextScope }) } : {}),
+    ...(input.imageEditSelection ? { imageEditSelection: Object.freeze({ ...input.imageEditSelection }) } : {}),
     ...(input.triggerImageIds ? { triggerImageIds: Object.freeze([...input.triggerImageIds]) } : {}),
     ...(input.selectedFunctionNames ? { selectedFunctionNames: Object.freeze([...input.selectedFunctionNames]) } : {}),
 

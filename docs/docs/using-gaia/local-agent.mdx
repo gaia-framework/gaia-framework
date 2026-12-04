@@ -167,13 +167,17 @@ Device-code login is not part of this version.
 
 ## Starting The Agent
 
-The usual user path is the CLI:
+To call the agent from chat on the stock backend, set `LOCAL_AGENT_TOOL_ENABLED=true` in the [backend environment for your installation](../getting-started/configuration.md) and restart the backend. For the Docker Quickstart, edit `~/.gaia/self-hosted/backend.env` and run `dc up -d --no-build --wait` in the Quickstart shell.
+
+On the computer you want to connect, [install the CLI and sign in](./cli.mdx#configure-the-cli-environment) to a GAIA URL reachable from that computer. Start the agent in the folder you want to share:
 
 ```bash
 gaia agent start
 ```
 
 When `--session-id` is omitted, the CLI creates a pending session for the authenticated CLI user, prints the session ID, verifies ownership, and connects. This is safe because the local runtime still receives only the scoped WebSocket token.
+
+For a read-only first session, start with `gaia agent start --deny-write --deny-shell --deny-gui`. In chat, enable `local_agent_list_files` in **Settings → Tools** and ask GAIA to list the files in that folder on the connected computer.
 
 To connect to an existing AI-created session, pass the ID explicitly:
 

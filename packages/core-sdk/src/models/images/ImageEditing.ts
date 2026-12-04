@@ -2,6 +2,8 @@ import type { ImageOutputOptions, ImageOutputCapabilities } from './ImageOutputO
 export type ImageEditSize = 'auto' | `${number}x${number}`;
 export interface EditImageParams extends ImageOutputOptions {
   inputMediaIds: string[];
+  /** Persisted painted selection for the first image in inputMediaIds. */
+  maskMediaId?: string;
   prompt: string;
   model?: string;
   numberOfImages?: number;
@@ -17,7 +19,7 @@ export interface ImageEditingCapabilities {
   defaultModel: string;
   models: Array<{ id: string; provider: string; displayName: string; sizes: ImageEditSize[];
     sizeBehavior: 'dimensions' | 'aspect_ratio'; inputFormats: string[]; maxInputImages: number; maxOutputImages: number;
-    capabilities?: ImageOutputCapabilities }>;
+    supportsMask?: boolean; capabilities?: ImageOutputCapabilities }>;
   limits: { maxInputImages: number; maxOutputImages: number; maxInputBytes: number; maxTotalInputBytes: number;
     maxInputPixels: number; timeoutMs: number; concurrency: number };
 }

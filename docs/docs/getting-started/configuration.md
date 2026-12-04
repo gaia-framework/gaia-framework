@@ -1,10 +1,15 @@
 ---
-sidebar_position: 2
+sidebar_position: 4
 ---
 
 # Configuration
 
-Browse [all backend configuration settings](../core-concepts/configuration-reference.mdx), or start with the [minimal OpenAI configuration](../core-concepts/config.md#configuration-reference).
+| How you run GAIA | Where to set backend credentials and provider options |
+| --- | --- |
+| Self-hosted Compose | Edit `~/.gaia/self-hosted/backend.env` (or `backend.env` in your custom installation directory). For a working example, [connect a model for your first chat](./quickstart.md#connect-a-model-for-your-first-chat). |
+| From source with Yarn | Edit `apps/backend/.env` and restart the backend. See [local environment setup](./setup.md#4-environment-variables). |
+
+For the repository-root development Compose stack, follow its [separate environment instructions](./quickstart.md#root-development-compose). Browse the [configuration reference](../core-concepts/configuration-reference.mdx) for individual settings.
 
 Meta uses independent opt-in switches for LLM, images and transcription, sharing `META_API_KEY`.
 See [Meta models](../using-gaia/meta-providers.md) for paths, limits and data-handling distinctions.
@@ -160,16 +165,11 @@ changing the default.
 
 ### Configure The Initial Owner
 
-Before configuring the owner, generate and install the ES256 access-token key ring plus the
-refresh-token and CSRF HMAC keys. Follow [Authentication Setup](../deployment/authentication-setup.md)
-for the complete API, worker, browser, native-client, and secret-manager procedure.
-
-Before the first API start, define credentials for the initial `owner`. This is a one-time,
-database-authoritative bootstrap, not a recurring startup check.
+The self-hosted Compose initializer creates the signing keys and writes the owner credentials to the installation's private `backend.env`. Follow [first sign-in](./first-sign-in.md#find-or-set-the-owner-password) to use the generated password or choose your own before starting the backend.
 
 #### Step 1: Set environment variables
 
-Add the following variables to your `apps/backend/.env` file:
+When running from source with Yarn, [generate the signing keys and secrets](./setup.md#5-authentication-and-startup) and set these values in `apps/backend/.env` before the first API start. For other deployments, see [Authentication Setup](../deployment/authentication-setup.md).
 
 ```env
 INITIAL_OWNER_EMAIL=you@example.com
@@ -190,15 +190,7 @@ even if every owner is later removed.
 
 #### Step 3: Remove sensitive credentials
 
-After the backend has successfully initialized the owner user, you should remove these values from your local `.env` file or production environment:
-
-```env
-INITIAL_OWNER_EMAIL=
-INITIAL_OWNER_PASSWORD=
-```
-
-Remove both values from local environment files, cloud settings, secret managers, and Kubernetes
-Secrets after bootstrap. A sealed API ignores stale values and logs one process-local warning.
+After the first successful sign-in, remove only `INITIAL_OWNER_EMAIL` and `INITIAL_OWNER_PASSWORD` from the file or deployment secrets that supply them. Keep email sign-in enabled while the owner uses it. Restart the Yarn backend, or recreate the self-hosted Compose services with `dc up -d --no-build --wait`, and sign in again. The account persists in the database.
 
 GAIA prevents normal operations from removing the final active owner with a usable primary sign-in
 method. If out-of-band work still removes all owner authority, stop the APIs and use the explicit

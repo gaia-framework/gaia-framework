@@ -5,6 +5,7 @@ import { Message } from "../../models/messages/Message.js";
 import { ToolReference } from "../../models/tools/ToolReference.js";
 import type { Conversation } from "../../models/conversation/Conversation.js";
 import type { WebRetrievalPolicy } from "../../models/web/WebCapture.js";
+import type { ImageEditSelection } from '../../models/images/ImageEditing.js';
 import type { RunTraceIdentity } from '../../ports/services/runs/RunTraceContext.js';
 import type { ResolvedRunExecutionSettings } from '../../models/runs/RunExecutionSettings.js';
 
@@ -17,6 +18,7 @@ export interface RunExecutionControl {
 }
 
 export interface StartRunInput {
+  readonly imageEditSelection?: ImageEditSelection;
   contextScope?: ContextScope;
   subagentBudgetReservation?: {
     model: string;

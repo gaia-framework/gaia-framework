@@ -25,7 +25,7 @@ import {
 import { classifyAIExecutionFailure, createAIExecutionFailure } from "../../errors/AIExecutionFailure.js";
 import type { RunApprovalService } from "../runs/RunApprovalService.js";
 import { prepareProviderRunTurn, assertExternalTurnResumed, externalProviderUsesToolCoordinator } from '../runs/ProviderRunTurn.js';
-import { hasToolCoordinator, supportsSubagentCoordination } from "../runs/RunToolApprovalProviderCapability.js";
+import { hasToolCoordinator, supportsPaintedImageEditing, supportsSubagentCoordination } from "../runs/RunToolApprovalProviderCapability.js";
 import type { SubagentRunCoordinator } from '../../ports/services/runs/SubagentRunCoordinator.js';
 import { isImageEditingToolName } from '../media/ImageReferencePolicy.js';
 import type { ToolAvailabilityService } from '../../ports/services/tools/ToolAvailabilityService.js';
@@ -242,6 +242,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
       abortSignal: request.abortSignal,
       workingContext: resolveToolWorkingContext(messages, request.conversationId),
       triggerImageIds: request.triggerImageIds,
+      imageEditSelection: request.imageEditSelection,
     });
 
     if (!deferReservation) await reserveModelRequest?.();
@@ -263,6 +264,9 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
   }
 
   private async resolveExecutionTools(request: LLMExecutionRequest, provider: LLMProvider, model: LLMInfo | undefined) {
+    if (request.imageEditSelection && !supportsPaintedImageEditing(provider, request.model, model)) {
+      throw createAIExecutionFailure('provider_request_rejected');
+    }
     // Preserve native image routes when catalog metadata is temporarily unavailable.
     const modelSupportsTools = !model && provider.supportsConversationalImageEditing?.(request.model)
       ? false : model?.supportsTools;
@@ -272,7 +276,8 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     if (request.subagentCoordination && modelSupportsTools === false)
       throw createAIExecutionFailure('provider_request_rejected');
 
-    this.assertDurableToolApprovalSupport(provider, modelSupportsTools, tools, request.voiceTaskCoordination === true || request.subagentCoordination === true);
+    this.assertDurableToolApprovalSupport(provider, modelSupportsTools, tools,
+      !!request.imageEditSelection || request.voiceTaskCoordination === true || request.subagentCoordination === true);
     this.assertSubagentProviderSupport(provider, request.model, tools, request.subagentCoordination, request.subagentBudget);
     return tools;
   }
@@ -315,6 +320,12 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
 
   private async getProviderTools(request: LLMExecutionRequest, provider: LLMProvider, modelSupportsTools?: boolean): Promise<LLMResponseOptions['tools']> {
     const nativeImageEditing = provider.supportsConversationalImageEditing?.(request.model) === true;
+    if (request.imageEditSelection) {
+      if (!request.tools?.some(tool => tool.name === 'edit_image')) throw createAIExecutionFailure('provider_request_rejected');
+      const editTools = await this.toolAvailability?.resolveForUser(request.userId, [{ name: 'edit_image' }], undefined, request.contextScope);
+      if (!editTools?.some(tool => tool.name === 'edit_image')) throw createAIExecutionFailure('provider_request_rejected');
+      return [{ name: 'edit_image' }];
+    }
     const requestedTools = nativeImageEditing
       ? request.tools?.filter(tool => !isImageEditingToolName(tool.name))
       : request.tools;
@@ -909,9 +920,9 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     provider: LLMProvider,
     modelSupportsTools: boolean | undefined,
     tools: readonly { name: string }[] | null | undefined,
-    requiresVoiceContinuation = false,
+    requiresToolContinuation = false,
   ): void {
-    if (!requiresVoiceContinuation && !this.runApprovalService?.requiresApproval(tools)) {
+    if (!requiresToolContinuation && !this.runApprovalService?.requiresApproval(tools)) {
       return;
     }
 

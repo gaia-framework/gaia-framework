@@ -8,6 +8,25 @@ Speech providers are infrastructure adapters behind provider-neutral Core ports.
 transcription provider implements `SpeechToTextProvider`; dedicated live transcription implements
 `LiveTranscriptionProvider`. Conversational voice and translation implement separate Realtime contracts.
 
+## Register the adapters in your backend
+
+The example imports two configured instances from the application's `providers.ts`.
+`speechToTextProvider` implements `SpeechToTextProvider` for transcription, and
+`textToSpeechProvider` implements `TextToSpeechProvider` for synthesis. Include only
+the registrations your application uses.
+
+```ts
+import { createGaiaBackend } from "@gaia-framework/backend-core";
+import { speechToTextProvider, textToSpeechProvider } from "./providers.js";
+
+const backend = createGaiaBackend()
+  .addSpeechToTextProvider(speechToTextProvider)
+  .addTextToSpeechProvider(textToSpeechProvider);
+await backend.start();
+```
+
+## Implement file transcription
+
 For uploaded-file recognition:
 
 1. Accept `Buffer`, optional provider model, and optional `SpeechRecognitionOptions`.

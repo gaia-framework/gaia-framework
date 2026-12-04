@@ -49,6 +49,7 @@ describe('BlackForestLabsImageEditingProvider', () => {
     assert.equal(info.id, model);
     assert.equal(info.maxInputImages, 4);
     assert.equal(info.maxOutputImages, 1);
+    assert.equal(info.supportsMask, true);
     assert.deepEqual(info.capabilities?.outputFormats, ['jpeg', 'png']);
     cfg.getOptionalString.withArgs('ai.images.providers.blackforestlabs.apiKey').returns('  ');
     assert.deepEqual(provider.getModels(), []);
@@ -73,6 +74,32 @@ describe('BlackForestLabsImageEditingProvider', () => {
     assert.equal(download.firstCall.args[1].maximumBytes, 20_000_000);
   });
 
+  it('keeps the painted selection separate from the ordered target and references', async () => {
+    const network = readyJob();
+    const mask = await sharp(Buffer.from([0, 255, 127, 0]), { raw: { width: 2, height: 2, channels: 1 } }).png().toBuffer();
+    await provider.editImages({ ...input, images: [input.images[0], { mimeType: 'image/jpeg', data: jpeg }],
+      mask: { mimeType: 'image/png', data: mask } });
+    const body = JSON.parse(String(network.firstCall.args[1]?.body));
+    assert.deepEqual(body.images, [`data:image/png;base64,${png.toString('base64')}`, `data:image/jpeg;base64,${jpeg.toString('base64')}`]);
+    assert.equal(body.mask, `data:image/png;base64,${mask.toString('base64')}`);
+    assert.equal(body.resolution, 'match_first_image');
+    assert.equal(body.aspect_ratio, 'match_first_image');
+    assert.equal(body.prompt, input.prompt);
+  });
+
+  it('orients a masked JPEG to the display dimensions and leaves other references unchanged', async () => {
+    const network = readyJob();
+    const rotated = await sharp({ create: { width: 1, height: 3, channels: 3, background: 'red' } })
+      .withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    const mask = await sharp(Buffer.from([0, 255, 0]), { raw: { width: 3, height: 1, channels: 1 } }).png().toBuffer();
+    await provider.editImages({ ...input, images: [{ mimeType: 'image/jpeg', data: rotated }, input.images[0]],
+      mask: { mimeType: 'image/png', data: mask } });
+    const body = JSON.parse(String(network.firstCall.args[1]?.body));
+    const oriented = await sharp(Buffer.from(body.images[0].split(',')[1], 'base64')).metadata();
+    assert.deepEqual([oriented.format, oriented.width, oriented.height, oriented.orientation], ['png', 3, 1, undefined]);
+    assert.equal(body.images[1], `data:image/png;base64,${png.toString('base64')}`);
+  });
+
   it('sends exact dimensions and returns a validated JPEG', async () => {
     const network = readyJob();
     download.resolves({ buffer: jpeg, mimeType: 'application/octet-stream' });
@@ -91,6 +118,7 @@ describe('BlackForestLabsImageEditingProvider', () => {
     for (const override of [
       { images: [] }, { images: Array(5).fill(input.images[0]) }, { numberOfImages: 2 }, { size: '16x16' as const },
       { outputFormat: 'gif' as const }, { background: 'transparent' as const },
+      { mask: { data: jpeg, mimeType: 'image/jpeg' } },
       { images: [{ data: png, mimeType: 'image/gif' }] }, { images: [{ data: Buffer.alloc(20_000_001), mimeType: 'image/png' }] },
     ]) {
       await assert.rejects(provider.editImages({ ...input, ...override }), hasCode('image_edit_invalid_request'));

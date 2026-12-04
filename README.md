@@ -4,6 +4,21 @@ GAIA is a self-hosted framework for building assistants that use language models
 
 [GAIA website](https://gaiaframework.ai/) · [Developer documentation](https://docs.gaiaframework.com/docs/intro/) · [HTTP API reference](https://docs.gaiaframework.com/api-reference/) · [Platform releases](https://github.com/gaia-framework/gaia-framework/releases)
 
+<details>
+<summary>Supported chat, realtime voice and speech providers</summary>
+
+Enable the providers you want on your backend. Hosted services need credentials. For local models, use a running model server that the backend can reach from its host or Docker network.
+
+| Capability | Built-in providers |
+| --- | --- |
+| [Hosted chat](docs/docs/core-concepts/llms.md) | Anthropic, Azure Foundry, Cerebras, Cloudflare Workers AI, Cohere, DeepSeek, Google Gemini, Groq, Meta, Mistral, NVIDIA, Ollama Cloud, OpenAI, OpenRouter, xAI |
+| [Local chat](docs/docs/core-concepts/llms.md#local-models) | Foundry Local, LM Studio, Ollama |
+| [Realtime voice](docs/docs/core-concepts/realtime.md#models) | Azure OpenAI, Google Gemini Live, OpenAI, xAI. OpenAI also supports [GPT-Live](docs/docs/core-concepts/live.md). |
+| [Speech to text](docs/docs/using-gaia/transcription.md#supported-workflows) | Azure, ElevenLabs, Google, Groq, Meta, OpenAI |
+| [Text to speech](docs/docs/using-gaia/speech.mdx#text-to-speech) | Amazon Polly, Azure, Deepgram, ElevenLabs, Google, OpenAI |
+
+</details>
+
 <a href="docs/web-demo.md">
   <img src="docs/static/img/web-demo-cover.jpg" width="800" alt="GAIA web chat with a five-minute rehearsal plan and the full navigation sidebar"><br>
   Watch the web walkthrough (1:20)
@@ -11,24 +26,73 @@ GAIA is a self-hosted framework for building assistants that use language models
 
 ## Getting started
 
-To run the stock backend and chat web app, use the published Linux AMD64 containers. Install Git, Node.js 24 and Docker with Compose. From Bash or Zsh, replace `you@example.com` with the address you will use to sign in as the owner.
+To try GAIA, run the published Linux AMD64 containers and open the chat app in your browser. To work on the backend or web app, follow [Develop from source with Yarn](docs/docs/getting-started/setup.md).
+
+### 1. Initialize GAIA
+
+You’ll need Git, Node.js 24 and Docker with Compose. In Bash or Zsh, replace `you@example.com` with the email you’ll use to sign in.
 
 ```sh
 git clone --branch main --depth 1 https://github.com/gaia-framework/gaia-framework.git
 cd gaia-framework
+
 node infra/compose/self-hosted/init.mts you@example.com
+```
+
+The initializer enables email sign-in and generates your owner password. In `~/.gaia/self-hosted/backend.env`, copy the value of `INITIAL_OWNER_PASSWORD` between the quotes into your password manager. To choose your own, replace that value with a strong password before starting GAIA.
+
+### 2. Start the published containers
+
+For this new installation, save the release version and start the stack. Docker downloads the images on the first run.
+
+```sh
+cp infra/compose/self-hosted/compose.release.yaml ~/.gaia/self-hosted/compose.override.yaml
+echo 'GAIA_IMAGE_VERSION=1.0.0' >> ~/.gaia/self-hosted/.env
+
 . ./infra/compose/self-hosted/compose.sh
-export GAIA_BACKEND_IMAGE=ghcr.io/gaia-framework/backend:1.0.0
-export GAIA_FRONTEND_IMAGE=ghcr.io/gaia-framework/frontend:1.0.0
-docker pull "$GAIA_BACKEND_IMAGE"
-docker pull "$GAIA_FRONTEND_IMAGE"
-dc config --quiet
 dc up -d --no-build --wait
 ```
 
-Open [the chat app](http://localhost:3000), choose email sign-in and enter the email you gave the initializer. Your generated password is the `INITIAL_OWNER_PASSWORD` value in `~/.gaia/self-hosted/backend.env`. Save it in your password manager, remove both `INITIAL_OWNER_*` entries from that file, then run `dc up -d --no-build --wait` again. Keep the two image selections in the installation’s private `.env` for future shells. Configure a model provider before sending your first message. [First sign-in and other login methods](https://docs.gaiaframework.com/docs/getting-started/first-sign-in/) · [Self-hosting, source builds and backups](docs/docs/deployment/self-hosted.md).
+### 3. Sign in and send your first message
 
-For development with Yarn, follow [set up the monorepo](docs/docs/getting-started/setup.md). To build an application outside this repository, [add your first tool](docs/docs/getting-started/extend-gaia.md) or start from the [example app](https://github.com/gaia-framework/gaia-example-app).
+Open [the chat app at localhost:3000](http://localhost:3000), choose email sign-in and use your owner email and password. After signing in, remove only `INITIAL_OWNER_EMAIL` and `INITIAL_OWNER_PASSWORD` from `backend.env`. Your account is saved in the database.
+
+Before sending a message, [connect a model provider](docs/docs/getting-started/quickstart.md#connect-a-model-for-your-first-chat). Run `dc up -d --no-build --wait` again to apply your changes, then select your model in chat.
+
+For other sign-in options or deployment instructions, see the [first sign-in guide](https://docs.gaiaframework.com/docs/getting-started/first-sign-in/) and [self-hosting guide](docs/docs/deployment/self-hosted.md).
+
+## Add your own tool
+
+Keep tools specific to your team in your own backend app. For example, register a function that GAIA can call when someone asks “When is support open?”
+
+```ts
+import { startGaiaBackend } from "@gaia-framework/backend-core";
+
+await startGaiaBackend({
+  tools: [{
+    id: "support",
+    description: "Support team information",
+    functions: [{
+      schema: {
+        name: "get_support_hours",
+        description: "Look up the support team's office hours.",
+        parameters: { type: "object", properties: {} },
+      },
+      handler: () => "Monday to Friday, 09:00–17:00 Eastern.",
+    }],
+  }],
+});
+```
+
+Set `tools.capabilities.support.enabled` to `true` in your app’s configuration. The [first-tool walkthrough](docs/docs/getting-started/extend-gaia.md) covers setup, enabling the function in chat and checking its answer. For a complete backend application, see [gaia-example-app](https://github.com/gaia-framework/gaia-example-app).
+
+Have a tool that would be useful across GAIA installations? You can [propose it as a built-in tool](CONTRIBUTING.md#before-you-start) for `@gaia-framework/backend-core` so other operators can enable it.
+
+## Connect a computer with a Local Agent
+
+A Local Agent lets GAIA dispatch actions to a Windows, macOS or Linux computer you connect. For example, ask GAIA to list the files in a project folder on your laptop. The agent runs the action on that computer within its configured permissions and returns the result to chat.
+
+Follow the [Local Agent setup](docs/docs/using-gaia/local-agent.mdx#starting-the-agent) to enable the backend tool and start the agent with the GAIA CLI. Open **Connected Devices** in the web app to see the computer. For a headless Linux host, Raspberry Pi or Arduino, choose the runtime that matches the job. [Kali Linux setup](docs/docs/using-gaia/linux-agent.mdx#kali-linux-setup) · [Choose a device runtime](docs/docs/using-gaia/device-runtimes.mdx#choose-a-runtime)
 
 ## Build and operate an application
 

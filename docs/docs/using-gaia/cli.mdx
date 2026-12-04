@@ -24,18 +24,15 @@ Use `node packages/cli/build/cli.js` in place of `gaia` when running from source
 
 ### Configure the CLI environment
 
-1. Run `gaia auth login` for browser-based OAuth login, or use `gaia login --api-key {yourKeyHere}` for compatible personal-key automation.
-2. Prefer `GAIA_API_URL` as the complete API root, such as `https://api.example.com/v1`.
-
-Named profiles isolate endpoints and credentials:
+If you followed the [Docker Quickstart](../getting-started/quickstart.md#self-host-with-docker-compose), save its API URL before signing in. The first command makes `self-hosted` your default profile. The second opens your browser for sign-in, and the third shows your sign-in status.
 
 ```bash
-gaia --profile production config set --api-url https://api.example.com/v1 --default
-gaia --profile production auth login
-gaia --profile production auth status
+gaia --profile self-hosted config set --api-url http://localhost:3000/api/v1 --default
+gaia auth login
+gaia auth status
 ```
 
-`API_BASE_URL` and `API_BASE_PATH` remain compatibility inputs. `GAIA_API_URL` takes precedence.
+For [local development with Yarn](../getting-started/setup.md), use `http://localhost:3001/api/v1`. For a hosted installation, use its full public API root. Each profile keeps its own endpoint and credentials. If set, `GAIA_API_URL` overrides the saved endpoint. `API_BASE_URL` and `API_BASE_PATH` remain compatibility inputs.
 
 ## Commands
 
@@ -71,8 +68,8 @@ fixed `cli` scope.
 Configure the complete API root for the active profile:
 
 ```bash
-gaia config set --api-url http://localhost:3001/api/v1
-gaia --profile production config set --api-url https://api.example.com/v1 --default
+gaia --profile development config set --api-url http://localhost:3001/api/v1
+gaia --profile production config set --api-url https://api.example.com/api/v1 --default
 gaia config get
 gaia config list
 ```

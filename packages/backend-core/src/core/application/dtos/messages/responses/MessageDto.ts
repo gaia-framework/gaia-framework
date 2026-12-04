@@ -1,4 +1,4 @@
-import type { MessageRole, MessageVoiceMetadata, ToolInvocationDisplayValue, ToolInvocationStatus } from "../../../../domain/models/messages/Message.js";
+import type { ImageEditSelectionPreview, MessageRole, MessageVoiceMetadata, ToolInvocationDisplayValue, ToolInvocationStatus } from "../../../../domain/models/messages/Message.js";
 import type { PendingRunApproval } from "../../../../domain/models/runs/RunApproval.js";
 import type { MessageWebSources } from '../../../../domain/models/messages/MessageWebSources.js';
 
@@ -28,6 +28,7 @@ export interface ToolInvocationContentItemDto {
 
 export interface ImageContentItemDto {
   type: 'image';
+  editSelection?: ImageEditSelectionPreview;
   mediaId: string;
   url: string;
   urlExpiresAt: string;

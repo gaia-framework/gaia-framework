@@ -122,11 +122,27 @@ describe('Media application results match HTTP contracts', () => {
       { inputMediaIds: ['source'], prompt: 'Make it blue' }, { inputMediaIds: ['source'], prompt: '  Make it blue  ' },
       { inputMediaIds: ['source'], prompt: ' \t\n' }, { inputMediaIds: [''], prompt: 'Blue' },
       { inputMediaIds: ['source', 'source'], prompt: 'Blue' }, { inputMediaIds: ['invalid/id'], prompt: 'Blue' },
+      { inputMediaIds: ['source'], prompt: 'Blue', maskMediaId: 'mask' }, { inputMediaIds: ['source'], prompt: 'Blue', maskMediaId: '../invalid' },
     ]) {
       let accepted = true;
       try { validateImageEditRequest(sample, defaultImageEditLimits); } catch { accepted = false; }
       assert.equal(validate(sample), accepted, JSON.stringify(sample));
     }
+  });
+
+  it('accepts only authenticated, source-bound mask uploads and returns the documented media ID', async () => {
+    const application = sandbox.createStubInstance(ImageEditingAppServiceImpl);
+    application.uploadMask.resolves({ mediaId: 'mask' });
+    const controller = new ImageEditingController(application);
+    const body = { maskSourceMediaId: 'source', dataUrl: 'data:image/png;base64,YQ==' };
+    for (const [userId, input, status] of [[undefined, body, 401], ['owner', { ...body, maskSourceMediaId: '../other' }, 400],
+      ['owner', body, 200]] as const) {
+      const response = createResponse<Response>({ eventEmitter: EventEmitter });
+      await controller.uploadMask(createRequest({ userId, body: input }), response);
+      assert.equal(response.statusCode, status);
+      assertResponse(imagesHttpContract, '/edits/masks', response);
+    }
+    sinon.assert.calledOnceWithMatch(application.uploadMask, 'owner', 'source', body.dataUrl);
   });
 
   it('returns the documented 410 when a completed image edit replay output was removed', async () => {

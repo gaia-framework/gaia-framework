@@ -114,6 +114,7 @@ const normalizeMessageContent = (content: unknown) => {
     // Delivery signatures rotate; only canonical media identity participates in reconciliation.
     url: item.mediaId ? '' : item.url ?? '',
     ...(item.mediaId ? { mediaId: item.mediaId } : {}),
+    ...(item.type === 'image' && item.editSelection ? { maskMediaId: item.editSelection.maskMediaId } : {}),
     toolInvocationId: item.toolInvocationId ?? '',
     toolId: item.toolId ?? '',
     functionName: item.functionName ?? '',

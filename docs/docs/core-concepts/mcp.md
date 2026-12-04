@@ -10,9 +10,9 @@ GAIA uses the **Model Context Protocol (MCP)** to discover and call tools provid
 
 The MCP servers page is available at `/integrations/mcp`. The Integrations catalog also contains GAIA’s built-in providers such as Google and GitHub. For personal GitHub access, use the built-in GitHub integration.
 
-### Try a shared read-only server
+## Try a shared read-only server
 
-Copy `.gaia/mcp.example.yaml` to `.gaia/mcp.yaml` in the backend checkout, then set these variables and restart GAIA.
+The example connects GAIA directly to Microsoft Learn using its public documentation endpoint. Enable shared remote tools in the backend environment. For Yarn, edit `apps/backend/.env`. For the [Docker Quickstart](../getting-started/quickstart.md#self-host-with-docker-compose), edit `backend.env` in your installation directory (default `~/.gaia/self-hosted`).
 
 ```dotenv
 MCP_ENABLED=true
@@ -20,7 +20,46 @@ MCP_ENABLE_REMOTE=true
 MCP_TOOL_ENABLED=true
 ```
 
-Both templates contain only Microsoft Learn. It connects in-process by default. Enable its search function in GAIA’s tool settings and ask a documentation question. This path requires no gateway, provider account or user-added server policy.
+**With Yarn**, copy `.gaia/mcp.example.yaml` to `.gaia/mcp.yaml` at the checkout root and restart the backend. If you already have an MCP config, add the template’s `microsoft-learn` server to it.
+
+### Docker Quickstart
+
+The backend runs in a container, so it needs a mount to read your MCP file. From the checkout root, copy the public template to your installation directory. If `mcp.yaml` already exists there, merge the `microsoft-learn` entry into it instead.
+
+```sh
+install -m 644 .gaia/mcp.example.yaml ~/.gaia/self-hosted/mcp.yaml
+```
+
+In the installation’s `compose.override.yaml`, add the following mount under `services.backend.volumes`. Keep the existing image settings and other mounts.
+
+```yaml
+services:
+  backend:
+    volumes:
+      - type: bind
+        source: ${GAIA_HOST_DIR}/mcp.yaml
+        target: /app/apps/backend/mcp.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+In the same `backend.env` as the three switches above, set the path **inside the container**.
+
+```dotenv
+GAIA_MCP_CONFIG_PATH=/app/apps/backend/mcp.yaml
+```
+
+From the checkout root, apply the change with the Quickstart’s Compose helper.
+
+```sh
+. ./infra/compose/self-hosted/compose.sh
+dc up -d --no-build --wait
+```
+
+### Try the search tool
+
+In the chat app, open **Settings → Tools**, enable `mcp_microsoft_learn__microsoft_docs_search` and ask GAIA to search Microsoft Learn for a topic. Open the tool result to see the matching documentation. This shared example requires no Microsoft account or separate MCP gateway.
 
 ## Execution modes
 

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import InputArea from './InputArea';
 import { MemoryRouter } from 'react-router-dom';
-import { ComposerDraftProvider } from '../../../contexts/ComposerDrafts';
+import { ComposerDraftProvider, useComposerDraft } from '../../../contexts/ComposerDrafts';
 import { voiceCallCoordinator } from '../../../services/voice/VoiceCallCoordinator';
 
 vi.mock('../Voice/VoiceConversationHistory', () => ({ VoiceConversationHistory: () => null }));
@@ -256,6 +256,112 @@ describe('InputArea', () => {
     useConversationMock.mockReturnValue(original);
     view.rerender(<InputArea />);
     expect(field).toHaveValue('First draft');
+  });
+
+  it('keeps the painted selection in its own draft across a failed upload and a switch during retry', async () => {
+    const original = useConversationMock();
+    const services = useServicesMock();
+    const editor = { id: 'test/paint', displayName: 'Painter', supportsMask: true, maxInputImages: 4 };
+    const png = new Blob(['painted pixels'], { type: 'image/png' });
+    const selection = { model: editor.id, maskMediaId: 'mask-1', maskSourceMediaId: 'source-1' };
+    const preview = { maskMediaId: 'mask-1', maskUrl: 'data:image/png;base64,cGFpbnQ=' };
+    const prepare = vi.fn().mockRejectedValueOnce(new Error('offline'));
+    const send = services.runChatService.sendMessageWithRunStream;
+    send.mockImplementation(async (_prompt: string, _id: string, _opts: unknown, handlers: RunChatStreamHandlers) => {
+      await handlers.onRunCreated?.('paint-run', 'conversation-1');
+      return { runId: 'paint-run', finalStatus: 'completed', text: 'Done', content: [] };
+    });
+    useSettingsMock.mockReturnValue({ settings: { enabledTools: { edit_image: true } } });
+    useModelsMock.mockReturnValue({ ...useModelsMock(), modelCatalog: [{ id: original.currentConversation.model, supportsTools: true }] });
+    useServicesMock.mockReturnValue({ ...services,
+      toolService: { listTools: vi.fn().mockResolvedValue([{ functions: [{ name: 'edit_image' }] }]) },
+      imageService: { preparePaintedSelection: prepare,
+          getEditingCapabilities: vi.fn().mockResolvedValue({ enabled: true, limits: { maxInputImages: 4 }, models: [editor] }) },
+    });
+    function DraftFixture() {
+      const { entry } = useComposerDraft('chat:conversation-1');
+      return <><button onClick={() => entry.update({ text: 'Change the roof', files: [{ type: 'image/jpeg', data: '/9j/test' }], images: [
+        { mediaId: 'source-1', url: '/source.png', paintedArea: { model: editor.id, png } },
+      ] })}>Prepare draft</button><InputArea /></>;
+    }
+    const app = <ComposerDraftProvider><DraftFixture /></ComposerDraftProvider>;
+    const view = render(app);
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(prepare).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: 'Edit selection' })).toBeEnabled();
+    expect(send).not.toHaveBeenCalled();
+    const toolSettings = useSettingsMock();
+    useSettingsMock.mockReturnValue({ settings: { enabledTools: {} } });
+    view.rerender(<ComposerDraftProvider><DraftFixture /></ComposerDraftProvider>);
+    expect(screen.queryByRole('button', { name: 'Edit selection' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear selection' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    useSettingsMock.mockReturnValue(toolSettings);
+    view.rerender(<ComposerDraftProvider><DraftFixture /></ComposerDraftProvider>);
+    let finishUpload!: (result: { selection: typeof selection; preview: typeof preview }) => void;
+    prepare.mockImplementationOnce(() => new Promise(resolve => { finishUpload = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    useConversationMock.mockReturnValue({ ...original, activeConversationId: 'other-chat' });
+    view.rerender(<ComposerDraftProvider><DraftFixture /></ComposerDraftProvider>);
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Type your message')).toHaveValue('');
+    expect(prepare.mock.calls[1][4].aborted).toBe(true);
+    await act(async () => { finishUpload({ selection, preview }); });
+    expect(send).not.toHaveBeenCalled();
+    useConversationMock.mockReturnValue(original);
+    view.rerender(<ComposerDraftProvider><DraftFixture /></ComposerDraftProvider>);
+    expect(screen.getByPlaceholderText('Type your message')).toHaveValue('Change the roof');
+    expect(await screen.findByRole('button', { name: 'Edit selection' })).toBeEnabled();
+    prepare.mockResolvedValueOnce({ selection, preview });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    const jpegReference = { type: 'image/jpeg', data: 'data:image/jpeg;base64,/9j/test' };
+    expect(prepare).toHaveBeenLastCalledWith('source-1', png, editor.id, 2, expect.any(AbortSignal));
+    expect(send.mock.calls[0][2]).toMatchObject({ imageEditSelection: selection, imageMediaIds: ['source-1'], images: [jpegReference] });
+    expect(useMessagesMock().addUserMessage).toHaveBeenCalledWith('Change the roof', 'conversation-1',
+      [expect.objectContaining({ mediaId: 'source-1', editSelection: preview }), jpegReference], expect.any(Object));
+    await waitFor(() => expect(screen.queryByText('1 image selected')).not.toBeInTheDocument());
+  });
+
+  it.each(['image/gif', 'image/avif'])('retains the draft and prevents a painted Run with a %s reference, then permits ordinary chat', async type => {
+    const services = useServicesMock();
+    const prepare = vi.fn();
+    const model = useConversationMock().currentConversation.model;
+    useModelsMock.mockReturnValue({ ...useModelsMock(), modelCatalog: [{ id: model, supportsTools: true }] });
+    useSettingsMock.mockReturnValue({ settings: { enabledTools: { edit_image: true } } });
+    useServicesMock.mockReturnValue({ ...services,
+      toolService: { listTools: vi.fn().mockResolvedValue([{ functions: [{ name: 'edit_image' }] }]) },
+      imageService: { preparePaintedSelection: prepare, getEditingCapabilities: vi.fn().mockResolvedValue({
+        enabled: true, limits: { maxInputImages: 4 }, models: [{ id: 'editor', supportsMask: true, maxInputImages: 4 }],
+      }) },
+    });
+    const send = services.runChatService.sendMessageWithRunStream;
+    send.mockResolvedValue({ runId: 'run', finalStatus: 'completed', text: 'Done', content: [] });
+    const draftText = 'Use this reference';
+    function Fixture() {
+      const { entry } = useComposerDraft('chat:conversation-1');
+      return <><button onClick={() => entry.update({ text: draftText, files: [{ type, data: 'dGVzdA==' }],
+        images: [{ mediaId: 'source', url: '/source.png', paintedArea: { model: 'editor', png: new Blob(['mask']) } }] })}>
+        Prepare draft</button><InputArea /></>;
+    }
+    render(<ComposerDraftProvider><Fixture /></ComposerDraftProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare draft' }));
+    await screen.findByText(/Remove incompatible files or clear the selection/);
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(prepare).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText('Type your message')).toHaveValue(draftText);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    expect(await screen.findByText(/You can still send these attachments in chat/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Select area/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0][2]).toMatchObject({ imageMediaIds: ['source'], images: [{ type, data: `data:${type};base64,dGVzdA==` }] });
+    expect(send.mock.calls[0][2]).not.toHaveProperty('imageEditSelection');
+    expect(prepare).not.toHaveBeenCalled();
   });
 
   it('does not navigate away from another project when New Chat finishes creating in the background', async () => {

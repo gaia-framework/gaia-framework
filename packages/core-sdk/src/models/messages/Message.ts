@@ -39,6 +39,8 @@ export type MessageMediaInput = MessageMediaInputBase & (
 
 export interface MessageMediaContentItem {
   type: MessageMediaType;
+  /** Present on the source image of a painted user edit. The mask URL expires like the source URL. */
+  editSelection?: { maskMediaId: string; maskUrl: string; maskUrlExpiresAt: string };
   contentItemId?: string;
   mediaId: string;
   url: string;

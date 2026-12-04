@@ -6,11 +6,14 @@ It does not start backend-core or expose the user's machine as a Local Agent.
 
 ## Use
 
+The example uses the Docker Quickstart API at `http://localhost:3000/api/v1`.
+For local development with Yarn, set `GAIA_API_URL=http://localhost:3001/api/v1` in your script's environment.
+
 ```ts
 import { GaiaFrameworkClient } from "@gaia-framework/node-sdk";
 
 const gaia = new GaiaFrameworkClient({
-  endpoint: process.env.GAIA_API_URL ?? "http://localhost:3001/api/v1",
+  endpoint: process.env.GAIA_API_URL ?? "http://localhost:3000/api/v1",
   auth: { credential: { getAccessToken: () => process.env.GAIA_ACCESS_TOKEN } },
 });
 
