@@ -1270,6 +1270,24 @@ describe("BackendConfigSchema", () => {
     })).to.throw(ZodError);
   });
 
+  it("validates Ollama Cloud independently of the self-hosted server and token", () => {
+    const config = (cloud: Record<string, unknown>) => BackendConfigSchema.parse({
+      database: { type: "sqlite", sqlite: { filename: ":memory:" } },
+      cache: { redis: { enabled: false } },
+      ai: { llm: { providers: {
+        ollama: { enabled: true, authToken: "local-token" },
+        "ollama-cloud": cloud,
+      } } },
+    });
+
+    expect(config({ enabled: false }).ai?.llm?.providers?.["ollama-cloud"]?.apiKey).to.equal("");
+    expect(() => config({ enabled: true, apiKey: "  " })).to.throw("An API key is required");
+    expect(() => config({ enabled: true, apiKey: "cloud-key", baseUrl: "https://other.test" })).to.throw(ZodError);
+    const providers = config({ enabled: true, apiKey: "cloud-key" }).ai?.llm?.providers;
+    expect(providers?.ollama?.defaultContextLength).to.equal(4096);
+    expect(providers?.["ollama-cloud"]?.defaultContextLength).to.equal(32_768);
+  });
+
   it("accepts explicit run orchestration control settings", () => {
     const parsed = BackendConfigSchema.parse({
       database: {

@@ -329,6 +329,7 @@ const CoreTypes = {
   ChatCompletionService: Symbol.for('ChatCompletionService'),
   LMStudioService: Symbol.for('LMStudioService'),
   OllamaService: Symbol.for('OllamaService'),
+  OllamaCloudService: Symbol.for('OllamaCloudService'),
   AzureContainerInstanceService: Symbol.for('AzureContainerInstanceService'),
   FileShareService: Symbol.for('FileShareService'),
   BlobStorageService: Symbol.for('BlobStorageService'),

@@ -80,6 +80,12 @@ When adding a provider, keep the adapter focused on provider-specific behavior:
 - normalize provider streaming events into GAIA run events when streaming is supported
 - format provider-specific tool outputs or continuation payloads when approval/resume support requires it
 
+When listing models is inexpensive but fetching execution limits requires a
+separate request, implement the optional `getModelDetails(model)` hook.
+GAIA checks catalog membership before calling it and uses the selected model's
+limits when budgeting the first prompt. Ollama Cloud uses this pattern to list
+chat models in one request and look up the selected model's context window.
+
 Do not make provider adapters responsible for durable run orchestration, conversation-history selection, context trimming, or client display settings.
 
 ## Run execution and restart

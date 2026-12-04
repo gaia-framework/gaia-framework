@@ -5,10 +5,11 @@ import { ModelsProvider } from './ModelsProvider';
 import { ServicesContext } from './ServicesContext';
 
 const Probe = () => {
-  const { selectedModel, setSelectedModel } = useModels();
+  const { models, selectedModel, setSelectedModel } = useModels();
   return (
     <>
       <div data-testid="selected-model">{selectedModel}</div>
+      <div data-testid="available-models">{models.join(',')}</div>
       <button type="button" onClick={() => setSelectedModel('openai/gpt-5.6-terra')}>Select Terra</button>
     </>
   );
@@ -91,6 +92,20 @@ describe('ModelsProvider', () => {
       expect(screen.getByTestId('selected-model')).toHaveTextContent('openai/gpt-5.6-terra');
     });
     expect(localStorage.getItem('defaultModel')).toBe('openai/gpt-5.6-terra');
+  });
+
+  it.each([
+    { saved: 'ollama/shared', backendDefault: 'ollama-cloud/shared' },
+    { saved: null, backendDefault: 'ollama/shared' },
+    { saved: 'lmstudio/shared', backendDefault: 'ollama-cloud/shared' },
+    { saved: null, backendDefault: 'foundry-local/shared' },
+  ])('keeps the selected local route when only Ollama Cloud is available', async ({ saved, backendDefault }) => {
+    if (saved) localStorage.setItem('defaultModel', saved);
+    fetchModelCatalog.mockResolvedValueOnce({ defaultModel: backendDefault, models: [{ id: 'ollama-cloud/shared' }] });
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('available-models')).toHaveTextContent('ollama-cloud/shared'));
+    expect(localStorage.getItem('defaultModel')).toBe(saved ?? backendDefault);
+    expect(screen.getByTestId('selected-model')).toHaveTextContent(saved ?? backendDefault);
   });
 
   it('uses GPT-6.2 Sol when the model catalog cannot be loaded', async () => {

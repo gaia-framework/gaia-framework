@@ -580,6 +580,7 @@ The current built-in provider support is:
 | Azure Chat Completions / Messages | Portable summary through the selected transport | A supported model route and known model window; media counting depends on the adapter |
 | DeepSeek, Cerebras, Foundry Local, Mistral, NVIDIA, OpenRouter and xAI | Shared portable chat summary | A known model window or operator-supplied limit; selected model and transport must support the requested tools and content |
 | Ollama and LM Studio | Portable summary through the local chat adapter | Local model metadata/output limits and a valid context budget; model-specific tool support still applies |
+| Ollama Cloud | Portable summary through Chat Completions | A hosted chat model and a valid context budget. Tool and image support follow the selected model. |
 | Meta | Portable summary through its Responses-compatible adapter | A known model window and compatible endpoint/model capabilities |
 | Cohere and Cloudflare | Checkpointed text and portable summary; tool-enabled models use the shared Chat Completions coordinator | Tool availability follows the selected model. An approval resumes with the original call ID and the stored decision |
 

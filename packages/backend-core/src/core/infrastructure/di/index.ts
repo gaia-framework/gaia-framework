@@ -381,6 +381,7 @@ import { LMStudioService } from '../ai/llm/providers/lmstudio/LMStudioService.js
 import { MistralService } from '../ai/llm/providers/mistral/MistralService.js';
 import { NvidiaService } from '../ai/llm/providers/nvidia/NvidiaService.js';
 import { OllamaService } from '../ai/llm/providers/ollama/OllamaService.js';
+import { OllamaCloudService } from '../ai/llm/providers/ollama/OllamaCloudService.js';
 import { OpenAIResponsesApiService } from '../ai/llm/providers/openai/responses/OpenAIResponsesApiService.js';
 import { OpenAIChatCompletionsService } from '../ai/llm/providers/openai/chat-completions/OpenAIChatCompletionsService.js';
 import { LocalLLMChatProviderService } from '../ai/llm/providers/local/LocalLLMChatProviderService.js';
@@ -650,6 +651,7 @@ export function registerCore(container: Container) {
   container.bind<AzureModelRouter>(CoreTypes.AzureModelRouter).to(AzureModelRouter).inSingletonScope();
   container.bind<NvidiaService>(CoreTypes.NvidiaService).to(NvidiaService).inSingletonScope();
   container.bind<OllamaService>(CoreTypes.OllamaService).to(OllamaService).inSingletonScope();
+  container.bind<OllamaCloudService>(CoreTypes.OllamaCloudService).to(OllamaCloudService).inSingletonScope();
   container.bind<LMStudioService>(CoreTypes.LMStudioService).to(LMStudioService).inSingletonScope();
   container.bind<GroqService>(CoreTypes.GroqService).to(GroqService).inSingletonScope();
   container.bind<GoogleAIService>(CoreTypes.GoogleAIService).to(GoogleAIService).inSingletonScope();
