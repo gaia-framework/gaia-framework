@@ -815,7 +815,9 @@ lms server start --port 1234
 ```
 
 On a minimal Debian or Ubuntu install, add `libatomic1` if the `llmster`
-installer reports that `libatomic` is missing, then rerun the installer.
+installer reports that `libatomic` is missing, then rerun the installer. If
+the model runtime reports a missing `libgomp.so.1`, install `libgomp1` and retry
+the model request.
 
 For GAIA running directly on the same host, add these settings to
 `apps/backend/.env`. Use the server's scheme, host, and port as the base URL.
