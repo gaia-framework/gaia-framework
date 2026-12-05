@@ -5,6 +5,7 @@ export interface ConversationContextService {
     userId: string,
     conversationId: string,
     voiceTrigger?: Message,
+    includeEarlierVideo?: boolean,
   ): Promise<Message[]>;
   invalidate(userId: string, conversationId: string): Promise<void>;
 }

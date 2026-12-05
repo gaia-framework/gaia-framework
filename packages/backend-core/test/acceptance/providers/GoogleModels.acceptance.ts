@@ -50,6 +50,7 @@ const marker = 'ORCHID724';
         const apiKey = providerCredential('google', process.env);
 
         config.getString.returns(apiKey);
+        config.getOptionalString.withArgs('ai.llm.providers.google.apiKey').returns(apiKey);
         tools.getSchemasForTools.callsFake(selectedTools => selectedTools?.length ? [{
           name: 'echo_marker',
           description: 'Return the synthetic acceptance marker.',

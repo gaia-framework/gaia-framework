@@ -52,6 +52,15 @@ describe("BasicChatMessageMapper", () => {
       expect(result.role).to.equal(BasicRoles.System);
     });
 
+    it("keeps the whole visible turn for providers that accept a single text string", () => {
+      for (const role of ['user', 'assistant'] as const) {
+        const result = mapper.convertFromMessage({ role, content: [
+          { type: 'text', text: 'Earlier context' }, { type: 'text', text: 'Red, blue' },
+        ] });
+        expect(result.content).to.equal('Earlier context\n\nRed, blue');
+      }
+    });
+
     it("rejects user images instead of silently dropping them", () => {
       expect(() => mapper.convertFromMessage({
         role: "user",

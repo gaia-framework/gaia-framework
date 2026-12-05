@@ -27,6 +27,7 @@ function textModel(
   options: {
     readonly thinkingLevels?: GoogleModelProfile["supportedThinkingLevels"];
     readonly supportsSamplingParameters?: boolean;
+    readonly agenticVideo?: boolean;
   } = {},
 ): GoogleModelProfile {
   return {
@@ -41,7 +42,8 @@ function textModel(
       supportsReasoning: true,
       maxContextLength: 1_048_576,
       maxOutputTokens: 65_536,
-      inputModalities: ["text", "image"],
+      ...(options.agenticVideo && { supportsAgenticVideo: true }),
+      inputModalities: ["text", "image", "video"],
       outputModalities: ["text"],
     },
     kind: "text",
@@ -98,6 +100,7 @@ function gemini4Model(
 ): GoogleModelProfile {
   const profile = textModel(providerModel, displayName, {
     supportsSamplingParameters: false,
+    agenticVideo: true,
     thinkingLevels,
   });
 
@@ -115,16 +118,19 @@ function gemini4Model(
 
 export const googleModelProfiles: readonly GoogleModelProfile[] = [
   textModel("gemini-3.8-flash", "Gemini 3.8 Flash", {
+    agenticVideo: true,
     supportsSamplingParameters: false,
   }),
   textModel("gemini-3.7-flash", "Gemini 3.7 Flash"),
   textModel("gemini-3.6-flash", "Gemini 3.6 Flash", {
+    agenticVideo: true,
     thinkingLevels: ["minimal", "low", "medium", "high"],
   }),
   textModel("gemini-3.5-flash", "Gemini 3.5 Flash", {
     thinkingLevels: ["minimal", "low", "medium", "high"],
   }),
   textModel("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite", {
+    agenticVideo: true,
     thinkingLevels: ["minimal", "low", "medium", "high"],
   }),
   textModel("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite", {

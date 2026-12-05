@@ -634,7 +634,7 @@ function createService(
         },
       ]),
     } as never,
-    { getString: sinon.stub().returns("test-key") } as never,
+    { getOptionalString: sinon.stub().returns("test-key") } as never,
   );
 
   (

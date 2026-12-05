@@ -2,6 +2,8 @@ import type { Container } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
 import type { LLMProvider } from '../../domain/ports/ai/llm/LLMProvider.js';
 import CoreTypes from './types.js';
+import { HuggingFaceLLMProvider } from '../ai/llm/providers/huggingface/HuggingFaceLLMProvider.js';
+import { AlibabaLLMProvider } from '../ai/llm/providers/alibaba/AlibabaLLMProvider.js';
 import { AnthropicLLMProvider } from '../ai/llm/providers/anthropic/AnthropicLLMProvider.js';
 import { AzureLLMProvider } from '../ai/llm/providers/azure/AzureLLMProvider.js';
 import { CerebrasLLMProvider } from '../ai/llm/providers/cerebras/CerebrasLLMProvider.js';
@@ -19,13 +21,17 @@ import { OllamaCloudLLMProvider, OllamaLLMProvider } from '../ai/llm/providers/o
 import { OpenAILLMProvider } from '../ai/llm/providers/openai/OpenAILLMProvider.js';
 import { OpenCodeLLMProvider } from '../ai/llm/providers/opencode/OpenCodeLLMProvider.js';
 import { OpenRouterLLMProvider } from '../ai/llm/providers/openrouter/OpenRouterLLMProvider.js';
+import { TogetherLLMProvider } from '../ai/llm/providers/togetherai/TogetherLLMProvider.js';
 import { XAILLMProvider } from '../ai/llm/providers/xai/XAILLMProvider.js';
+
+import { BedrockLLMProvider } from '../ai/llm/providers/bedrock/BedrockLLMProvider.js';
 
 const builtInProviders = {
   openai: OpenAILLMProvider,
   meta: MetaLLMProvider,
   anthropic: AnthropicLLMProvider,
   google: GoogleLLMProvider,
+  vertex: GoogleLLMProvider,
   azure: AzureLLMProvider,
   lmstudio: LMStudioLLMProvider,
   ollama: OllamaLLMProvider,
@@ -38,17 +44,31 @@ const builtInProviders = {
   cohere: CohereLLMProvider,
   mistral: MistralLLMProvider,
   cerebras: CerebrasLLMProvider,
+  amazon: BedrockLLMProvider,
   openrouter: OpenRouterLLMProvider,
+  togetherai: TogetherLLMProvider,
   xai: XAILLMProvider,
   'foundry-local': FoundryLocalLLMProvider,
+  alibaba: AlibabaLLMProvider,
+  huggingface: HuggingFaceLLMProvider,
 } as const;
 
 export const builtInLLMProviderIds = Object.keys(builtInProviders);
 
 export function registerBuiltInLLMProviders(container: Container, config: ConfigService): void {
   for (const [id, Provider] of Object.entries(builtInProviders)) {
-    if (config.getOptionalBoolean(`ai.llm.providers.${id}.enabled`)) {
-      container.bind<LLMProvider>(CoreTypes.LLMProvider).to(Provider).inSingletonScope();
+    if (!config.getOptionalBoolean(`ai.llm.providers.${id}.enabled`)) continue;
+    const binding = container.bind<LLMProvider>(CoreTypes.LLMProvider);
+    if (Provider === GoogleLLMProvider) {
+      binding.toDynamicValue(ctx => new GoogleLLMProvider(
+        ctx.get(CoreTypes.ToolExecutor), ctx.get(CoreTypes.LoggerService),
+        ctx.get(id === 'vertex' ? CoreTypes.VertexAIService : CoreTypes.GoogleAIService),
+        ctx.get(CoreTypes.GeminiChatMessageTransformer), ctx.get(CoreTypes.GeminiChatMessageMapper),
+        config, ctx.get(CoreTypes.ToolInvocationService), ctx.get(CoreTypes.RunApprovalService),
+        ctx.get(CoreTypes.RunApprovalContinuationProtector, { optional: true }),
+      )).inSingletonScope();
+    } else {
+      binding.to(Provider).inSingletonScope();
     }
   }
 }

@@ -4,16 +4,18 @@ title: Nano Banana 2.1
 
 # Nano Banana 2.1
 
-GAIA supports `gemini-nano-banana-2.1` through its existing Google `generateContent`
-adapters. No Interactions migration or default-model change is included.
+GAIA supports Nano Banana 2.1 for image generation and conversational editing through the Gemini Developer API and Vertex AI.
 
-| Workflow | GAIA model ID |
-| --- | --- |
-| Chat generation and native conversational editing | `google/gemini-nano-banana-2.1` |
-| Images API and `generate_image` | `google/nano-banana-2.1` |
+| Workflow | Gemini Developer API | Vertex AI |
+| --- | --- | --- |
+| Chat generation and native conversational editing | `google/gemini-nano-banana-2.1` | `vertex/gemini-nano-banana-2.1` |
+| Images API and `generate_image` | `google/nano-banana-2.1` | `vertex/nano-banana-2.1` |
 
-Enable the existing Google LLM/image providers and configure `GOOGLE_AI_API_KEY`
-server-side. For the generation tool, enable `IMAGE_GENERATION_TOOL_ENABLED` and
+For the Gemini Developer API, configure `GOOGLE_AI_API_KEY` on the backend and enable `GOOGLE_LLM_PROVIDER_ENABLED` for chat or `GOOGLE_IMAGES_PROVIDER_ENABLED` for the Images API.
+
+For Vertex AI, configure the backend's Google Cloud identity and project. Nano Banana 2.1 uses the `global` endpoint. Enable `VERTEX_LLM_PROVIDER_ENABLED` with `VERTEX_LOCATION=global` for chat. For the Images API, enable `VERTEX_IMAGES_PROVIDER_ENABLED` and use `VERTEX_IMAGES_LOCATION=global` if your main Vertex location differs. [Vertex AI setup](./google-vertex-ai.md)
+
+For the generation tool, enable `IMAGE_GENERATION_TOOL_ENABLED` and
 select Image Generation / `generate_image` in tool settings or the assistant's tool policy.
 Native Nano Banana chat editing requires no `edit_image` function; this model does not
 support custom function calling. Global tool preferences must not redirect native editing.

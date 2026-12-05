@@ -222,6 +222,7 @@ function findCheckpointCall(invocation: ToolInvocation, checkpoints: RunApproval
 function checkpointProvider(provider: string): string {
   switch (provider) {
     case 'google': return 'google_generate_content';
+    case 'vertex': return 'vertex_generate_content';
     case 'anthropic':
     case 'azure_anthropic': return 'anthropic_messages';
     default: return provider;

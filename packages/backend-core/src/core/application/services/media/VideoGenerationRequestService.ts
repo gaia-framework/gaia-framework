@@ -6,7 +6,7 @@ import {
   normalizeVideoModel,
   validateVideoOptions,
   VideoGenerationFailure,
-  OMNI_VIDEO_MODEL,
+  isOmniVideoModel,
   OMNI_VIDEO_DEADLINE_MS,
   throwIfVideoAborted,
   type VideoGenerationOptions,
@@ -27,7 +27,7 @@ export class VideoGenerationRequestService {
     const normalized = normalizeVideoModel(model);
     validateVideoOptions(normalized, options);
 
-    if (normalized === OMNI_VIDEO_MODEL) {
+    if (isOmniVideoModel(normalized)) {
       const deadline = AbortSignal.timeout(OMNI_VIDEO_DEADLINE_MS);
       context = {
         ...context,

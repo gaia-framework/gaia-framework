@@ -542,22 +542,24 @@ describe('WSAdapter delegated session authority', () => {
     });
   }
 
-  it('rejects untrusted Google voice browser origins before upgrading', () => {
-    adapter.setup();
-    const socket = { write: sinon.stub(), destroy: sinon.stub() };
-    server.emit('upgrade', { url: '/realtime?platform=google', headers: { origin: 'https://untrusted.example' } }, socket, Buffer.alloc(0));
+  for (const platform of ['google', 'vertex']) {
+    it(`rejects untrusted ${platform} voice browser origins before upgrading`, () => {
+      adapter.setup();
+      const socket = { write: sinon.stub(), destroy: sinon.stub() };
+      server.emit('upgrade', { url: `/realtime?platform=${platform}`, headers: { origin: 'https://untrusted.example' } }, socket, Buffer.alloc(0));
 
-    sinon.assert.calledWith(socket.write, sinon.match('403 Forbidden'));
-    sinon.assert.calledOnce(socket.destroy);
-  });
+      sinon.assert.calledWith(socket.write, sinon.match('403 Forbidden'));
+      sinon.assert.calledOnce(socket.destroy);
+    });
 
-  it('requires an origin or authorization header for Google voice upgrades', () => {
-    adapter.setup();
-    const socket = { write: sinon.stub(), destroy: sinon.stub() };
-    server.emit('upgrade', { url: '/realtime?platform=google', headers: { cookie: 'opaque' } }, socket, Buffer.alloc(0));
+    it(`requires an origin or authorization header for ${platform} voice upgrades`, () => {
+      adapter.setup();
+      const socket = { write: sinon.stub(), destroy: sinon.stub() };
+      server.emit('upgrade', { url: `/realtime?platform=${platform}`, headers: { cookie: 'opaque' } }, socket, Buffer.alloc(0));
 
-    sinon.assert.calledOnce(socket.destroy);
-  });
+      sinon.assert.calledOnce(socket.destroy);
+    });
+  }
 
   it('releases string frame byte accounting after dispatch', async () => {
     const websocket = Object.assign(new EventEmitter(), { readyState: 1, resume: sinon.stub() });

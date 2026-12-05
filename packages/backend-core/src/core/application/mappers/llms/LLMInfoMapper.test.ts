@@ -63,6 +63,15 @@ describe("LLMInfoMapper", () => {
   });
 
   describe("round-trip mapping", () => {
+    it("round-trips video and unknown input modalities", () => {
+      const model: LLMInfo = { ...domainObj, inputModalities: ["text", "video", "future-input"],
+        supportsAgenticVideo: true };
+      const dto = LLMInfoMapper.toDto(model);
+      expect(dto.inputModalities).to.deep.equal(model.inputModalities);
+      expect(dto.supportsAgenticVideo).to.equal(true);
+      expect(LLMInfoMapper.toDomain(dto)).to.deep.equal(model);
+    });
+
     for (const value of [true, false, undefined]) {
       it(`preserves the optional native image-editing capability (${value}) through the API`, () => {
         const model = { ...domainObj, ...(value !== undefined && { supportsConversationalImageEditing: value }) };

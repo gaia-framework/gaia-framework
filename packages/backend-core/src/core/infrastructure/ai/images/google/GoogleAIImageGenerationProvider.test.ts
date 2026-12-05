@@ -36,6 +36,29 @@ describe("GoogleAIImageGenerationProvider", () => {
     });
   }
 
+  it("scopes the Vertex aliases and rejects a Developer model passed to the Vertex client", async () => {
+    const vertex = new GoogleAIImageGenerationProvider({ getOptionalString: () => "global" } as never, "vertex");
+    const generateContent = sinon.stub().resolves(imageResponse("fixture", "image/png"));
+    replaceClient(vertex, generateContent);
+    expect(vertex.getModels().every(model => model.id.startsWith("vertex/") && model.provider === "Vertex AI")).to.equal(true);
+    await vertex.generateImages({ prompt: "A triangle", model: "vertex/nano-banana-2-lite" });
+    expect(generateContent.firstCall.args[0].model).to.equal("gemini-3.1-flash-lite-image");
+    await rejects(vertex.generateImages({ prompt: "A triangle", model: "google/nano-banana-2-lite" }));
+    sinon.assert.calledOnce(generateContent);
+  });
+
+  it("uses the configured image location for listing and direct generation", async () => {
+    const values: Record<string, string> = {
+      "ai.vertex.project": "smoke", "ai.vertex.location": "global", "ai.images.providers.vertex.location": "eu",
+    };
+    const vertex = new GoogleAIImageGenerationProvider({ getOptionalString: (key: string) => values[key] } as never, "vertex");
+    const generateContent = sinon.stub();
+    replaceClient(vertex, generateContent);
+    expect(vertex.getModels().map(model => model.id)).to.deep.equal(["vertex/nano-banana-2"]);
+    await rejects(vertex.generateImages({ prompt: "A triangle", model: "gemini-nano-banana-2.1" }));
+    sinon.assert.notCalled(generateContent);
+  });
+
   it("retains Nano Banana 2 as the Google provider default", async () => {
     const provider = createProvider();
     const generateContent = sinon.stub().resolves(imageResponse("fixture", "image/png"));
@@ -44,6 +67,18 @@ describe("GoogleAIImageGenerationProvider", () => {
     await provider.generateImages({ prompt: "Synthetic fixture" });
 
     expect(generateContent.firstCall.args[0].model).to.equal("gemini-3.1-flash-image");
+  });
+
+  it("cancels before a paid submission and forwards cancellation to the SDK", async () => {
+    const provider = createProvider();
+    const generateContent = sinon.stub().resolves(imageResponse("fixture", "image/png"));
+    replaceClient(provider, generateContent);
+    const controller = new AbortController();
+    await provider.generateImages({ prompt: "A triangle", abortSignal: controller.signal });
+    expect(generateContent.firstCall.args[0].config.abortSignal).to.equal(controller.signal);
+    controller.abort();
+    await rejects(provider.generateImages({ prompt: "A triangle", abortSignal: controller.signal }));
+    sinon.assert.calledOnce(generateContent);
   });
 
   it("rejects empty Nano Banana 2.1 output rather than substituting another model", async () => {

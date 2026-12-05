@@ -1,17 +1,17 @@
 import { EventEmitter } from 'node:events';
 import { ConfigService } from '@gaia-framework/config';
 import type { LiveServerContent, Transcription } from '@google/genai';
-import { inject, injectable } from 'inversify';
+import { inject, injectable, injectFromBase } from 'inversify';
 import type WebSocket from 'ws';
 import type { RealtimeTranslationSessionConfig } from '../../../../../../domain/models/speech/RealtimeTranslationSessionConfig.js';
 import type { RealtimeTranslationProvider } from '../../../../../../domain/ports/speech/RealtimeTranslationProvider.js';
 import { AppError } from '../../../../../../../shared/types/errorTypes.js';
 import type { WebSocketErrorPayload, WebSocketResponsePayload } from '../../../../../../../shared/types/WebSocketEventPayload.js';
 import CoreTypes from '../../../../../di/types.js';
-import { googleLiveAudioFrame, openGoogleLiveSocket } from './GoogleLiveSocket.js';
+import { googleLiveAudioFrame, googleLiveModel, openGoogleLiveSocket } from './GoogleLiveSocket.js';
 import { GoogleRealtimeSession } from './GoogleRealtimeSession.js';
 
-const MODEL = 'gemini-4-live-translate';
+import { googleSpeechConnection } from '../../../../speech/GoogleSpeechConnection.js';
 // Supported target codes from Google's Live Translation language table.
 const LANGUAGE_CODES = [
   'af', 'ak', 'sq', 'am', 'ar', 'hy', 'az', 'eu', 'be', 'bn', 'bg', 'my', 'ca', 'zh-Hans', 'zh-Hant',
@@ -25,7 +25,8 @@ const languages = LANGUAGE_CODES.map(code => ({ code, label: languageNames.of(co
 
 @injectable()
 export class GoogleRealtimeTranslationProvider extends EventEmitter implements RealtimeTranslationProvider {
-  readonly id = 'google';
+  readonly id: 'google' | 'vertex' = 'google';
+  protected readonly model = { id: 'gemini-4-live-translate', label: 'Gemini 4 Live Translate' };
   private readonly sessions = new Map<string, GoogleRealtimeSession>();
 
   constructor(@inject(CoreTypes.ConfigService) private readonly config: ConfigService) {
@@ -35,8 +36,8 @@ export class GoogleRealtimeTranslationProvider extends EventEmitter implements R
   capability() {
     return {
       id: this.id,
-      configured: !!this.config.getOptionalString('ai.llm.providers.google.apiKey')?.trim(),
-      models: [{ id: MODEL, label: 'Gemini 4 Live Translate' }],
+      configured: !!googleSpeechConnection(this.config, this.id, 'translation'),
+      models: [this.model],
       targetLanguages: languages,
       supportsNoiseReduction: false,
     };
@@ -55,8 +56,10 @@ export class GoogleRealtimeTranslationProvider extends EventEmitter implements R
   }
 
   async openTranslationConnectionIfNotExists(connectionId: string, config: RealtimeTranslationSessionConfig): Promise<WebSocket> {
-    const model = config.model?.trim() || MODEL;
-    if (model !== MODEL) throw new AppError(400, 'Unsupported Google realtime translation model.');
+    const connection = this.id === 'vertex' ? googleSpeechConnection(this.config, this.id, 'translation') : undefined;
+    if (this.id === 'vertex' && !connection) throw new AppError(503, 'Vertex speech is not configured.');
+    const model = config.model?.trim() || this.model.id;
+    if (model !== this.model.id) throw new AppError(400, 'Unsupported Google realtime translation model.');
     if (!LANGUAGE_CODES.includes(config.targetLanguage)) throw new AppError(400, 'Unsupported Google translation target language.');
     if (config.noiseReductionEnabled) throw new AppError(400, 'Google Live Translate manages noise reduction automatically.');
     if (config.sourceLanguage && config.sourceLanguage !== 'auto') {
@@ -68,7 +71,7 @@ export class GoogleRealtimeTranslationProvider extends EventEmitter implements R
 
     const session = new GoogleRealtimeSession({
       setup: {
-        model: `models/${model}`,
+        model: googleLiveModel(model, connection),
         inputAudioTranscription: {},
         outputAudioTranscription: {},
         generationConfig: {
@@ -92,7 +95,7 @@ export class GoogleRealtimeTranslationProvider extends EventEmitter implements R
   }
 
   protected createSocket(): WebSocket {
-    return openGoogleLiveSocket(this.config);
+    return openGoogleLiveSocket(this.config, this.id, 'translation');
   }
 
   async sendTranslationAudio(audio: Uint8Array, connectionId: string): Promise<void> {
@@ -134,4 +137,11 @@ export class GoogleRealtimeTranslationProvider extends EventEmitter implements R
       this.emit('response', { connectionId, data: { type: `${type}.done` } });
     }
   }
+}
+
+@injectable()
+@injectFromBase()
+export class VertexRealtimeTranslationProvider extends GoogleRealtimeTranslationProvider {
+  override readonly id = 'vertex' as const;
+  protected override readonly model = { id: 'gemini-3.5-live-translate-preview', label: 'Gemini 3.5 Live Translate (preview)' };
 }

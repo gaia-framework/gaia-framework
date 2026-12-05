@@ -1,6 +1,8 @@
-import { GoogleGenAI } from '@google/genai';
+import { AudioTranscriptionConfigMode, type GenerateContentResponse } from '@google/genai';
+import { createGoogleGenAiClient } from '../../google/GoogleGenAiConnection.js';
+import { googleSpeechConnection } from '../GoogleSpeechConnection.js';
 import { randomUUID } from 'node:crypto';
-import { inject, injectable } from 'inversify';
+import { inject, injectable, injectFromBase } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
 import { SpeechRecognitionOptions, SpeechToTextProvider } from '../../../../domain/ports/speech/SpeechToTextProvider.js';
@@ -14,21 +16,22 @@ const model = { id: 'google/gemini-3.5-transcribe', providerModel: 'gemini-3.5-t
 
 @injectable()
 export class GoogleSpeechToTextProvider implements SpeechToTextProvider {
-  readonly id = 'google';
+  readonly id: 'google' | 'vertex' = 'google';
+  private get model() { return { ...model, provider: this.id, id: `${this.id}/${model.providerModel}` }; }
   constructor(
     @inject(CoreTypes.ConfigService) private readonly config: ConfigService,
     @inject(CoreTypes.LoggerService) private readonly logger: LoggerService,
   ) {}
 
   private isConfigured(): boolean {
-    return !!this.config.getOptionalString('ai.llm.providers.google.apiKey')?.trim();
+    return !!googleSpeechConnection(this.config, this.id);
   }
 
-  getModels() { return this.isConfigured() ? [model] : []; }
+  getModels() { return this.isConfigured() ? [this.model] : []; }
 
   getTranscriptionCapabilities(): TranscriptionProviderCapability {
     return { id: this.id, configured: this.isConfigured(), access: 'unverified', models: [{
-      ...model, modes: ['file'], settings: [...googleTranscriptionSettings, 'diarization', 'timestamps'],
+      ...this.model, modes: ['file'], settings: [...googleTranscriptionSettings, 'diarization', 'timestamps'],
       languageHintMode: 'multiple', languageHintFormat: 'bcp47', maxKeywords: 1000,
       diarizationRequiresTimestamps: true,
       annotationExcludesKeywords: true, timestampGranularity: 'word',
@@ -45,14 +48,36 @@ export class GoogleSpeechToTextProvider implements SpeechToTextProvider {
     const selected = resolveTranscriptionModel(this.getTranscriptionCapabilities().models, modelId, model.providerModel);
     validateTranscriptionContext(options, selected);
     if (!audio.length || audio.length > Math.min(26_214_400, this.config.getOptionalNumber('ai.speech.transcription.maxUploadBytes') ?? 26_214_400)) throw transcriptionRejection('Audio exceeds the Google upload limit or is empty.');
-    const apiKey = this.config.getOptionalString('ai.llm.providers.google.apiKey')?.trim();
-    if (!apiKey) throw transcriptionFailure(503);
+    const connection = googleSpeechConnection(this.config, this.id);
+    if (!connection) throw transcriptionFailure(503);
     const file = transcriptionFile(audio, options);
     if (!/^audio\/(wav|x-wav|mpeg|mp3|aiff|aac|ogg|flac|m4a|mp4|opus|webm)$/.test(file.type)) throw transcriptionRejection('Unsupported Google transcription audio type.');
     const mimeType = file.type.replace('audio/x-wav', 'audio/wav').replace('audio/mp4', 'audio/m4a');
-    // Per-upload httpOptions can prepend the API version twice in genai 2.21.0.
-    const client = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta', timeout: 120_000 } });
     const signal = transcriptionSignal(options);
+    // Configure the HTTP version on the client; per-upload options can duplicate it in the URL.
+    const client = createGoogleGenAiClient(connection, { httpOptions: { apiVersion: connection.kind === 'vertex' ? 'v1' : 'v1beta', timeout: 120_000 } });
+    if (connection.kind === 'vertex') {
+      try {
+        signal.throwIfAborted();
+        const response = await client.models.generateContent({
+          model: selected.providerModel,
+          contents: [{ role: 'user', parts: [{ inlineData: { data: audio.toString('base64'), mimeType } }] }],
+          config: {
+            abortSignal: signal,
+            audioTranscriptionConfig: {
+              mode: options.mode === 'smart' ? AudioTranscriptionConfigMode.SMART : AudioTranscriptionConfigMode.VERBATIM,
+              languageCodes: options.languages?.map(value => Intl.getCanonicalLocales(value)[0]),
+              customVocabulary: options.keywords,
+              wordTimestamp: options.timestamps,
+              diarization: options.diarization,
+            },
+          },
+        });
+        return requireRequestedAnnotations(parseVertexTranscription(response), options);
+      } catch (error) {
+        throw normalizeTranscriptionFailure(error, signal);
+      }
+    }
     const name = `files/gaia-${randomUUID().replaceAll('-', '')}`;
     if (signal.aborted) throw normalizeTranscriptionFailure(signal.reason, signal);
     try {
@@ -65,10 +90,7 @@ export class GoogleSpeechToTextProvider implements SpeechToTextProvider {
         generation_config: { transcription_config: googleFileTranscriptionConfig(options) },
       }, { signal, timeout: 120_000, maxRetries: 0 });
       if (response.model && response.model !== selected.providerModel) throw transcriptionFailure(502);
-      const result = parseGoogleTranscription(response);
-      if (result.text && options.timestamps && !result.words?.some(word => word.startSeconds !== undefined)) throw transcriptionFailure(502);
-      if (result.text && options.diarization && !result.words?.some(word => word.speaker !== undefined)) throw transcriptionFailure(502);
-      return result;
+      return requireRequestedAnnotations(parseGoogleTranscription(response), options);
     } catch (error) {
       throw normalizeTranscriptionFailure(error, signal);
     } finally {
@@ -78,6 +100,30 @@ export class GoogleSpeechToTextProvider implements SpeechToTextProvider {
       });
     }
   }
+}
+
+@injectable()
+@injectFromBase()
+export class VertexSpeechToTextProvider extends GoogleSpeechToTextProvider {
+  override readonly id = 'vertex' as const;
+}
+
+function requireRequestedAnnotations(result: TranscriptionResult, options: SpeechRecognitionOptions): TranscriptionResult {
+  if (result.text && options.timestamps && !result.words?.some(word => word.startSeconds !== undefined)) throw transcriptionFailure(502);
+  if (result.text && options.diarization && !result.words?.some(word => word.speaker !== undefined)) throw transcriptionFailure(502);
+  return result;
+}
+
+export function parseVertexTranscription(response: GenerateContentResponse): TranscriptionResult {
+  const parts = response.candidates?.[0]?.content?.parts;
+  if (!parts?.some(part => typeof part.text === 'string' || part.audioTranscription)) throw transcriptionFailure(502);
+  const transcripts = parts.flatMap(part => part.audioTranscription ? [part.audioTranscription] : []);
+  const text = parts.map(part => part.text ?? '').join('') || transcripts.map(entry => entry.text ?? '').join(' ');
+  if (text.length > 4_194_304) throw transcriptionFailure(502);
+  const words = transcripts.flatMap(entry => (entry.words ?? []).map(word => parseWord({
+    text: word.word, start_offset: word.startOffset, end_offset: word.endOffset, speaker: entry.speakerLabel,
+  })));
+  return { text, ...(words.length && { words }) };
 }
 
 export function googleFileTranscriptionConfig(options: SpeechRecognitionOptions) {

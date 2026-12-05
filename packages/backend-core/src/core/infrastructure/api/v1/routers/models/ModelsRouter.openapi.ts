@@ -2,15 +2,15 @@ import { z } from 'zod';
 import type { HttpApiContract } from '../../../../../../shared/http/openapi/HttpApiContract.js';
 import {
   errorResponses,
-  jsonResponse,
   queryParameter,
   readSecurity,
 } from '../../../../../../shared/http/openapi/contractHelpers.js';
 import { LLMSettingsSchema } from '../../requests/chat/LLMSettingsSchema.js';
 import { imageOutputCapabilitiesSchema } from '../../requests/images/ImageOutputOptionsSchema.js';
+import { legacyInputModalities, modelCatalogMediaType } from './catalogRepresentation.js';
 
 const baseModel = { id: z.string(), providerModel: z.string(), displayName: z.string(), provider: z.string() };
-export const ModelInfoSchema = z
+const modelInfoSchema = (expanded: boolean) => z
   .discriminatedUnion('type', [
     z.object({
       ...baseModel,
@@ -24,7 +24,12 @@ export const ModelInfoSchema = z
         .optional(),
       maxContextLength: z.number().optional(),
       maxOutputTokens: z.number().optional(),
-      inputModalities: z.array(z.enum(['text', 'image', 'audio'])).optional(),
+      ...(expanded && {
+        supportsAgenticVideo: z.boolean().optional().describe('Supports model-directed inspection of the video timeline.'),
+      }),
+      inputModalities: z.array(expanded
+        ? z.string().describe('Input modality name. Ignore unrecognized values.')
+        : z.enum(legacyInputModalities)).optional(),
       outputModalities: z.array(z.enum(['text', 'image', 'audio'])).optional(),
       defaultSettings: LLMSettingsSchema.optional(),
       disabled: z.boolean().optional(),
@@ -69,9 +74,12 @@ export const ModelInfoSchema = z
     }),
     z.object({ ...baseModel, type: z.literal('speech_to_text') }),
     z.object({ ...baseModel, type: z.literal('text_to_speech'), supportsInstructions: z.boolean().optional() }),
-  ])
-  .meta({ id: 'CoreModelInfo' });
+  ]);
+export const ModelInfoSchema = modelInfoSchema(false).meta({ id: 'CoreModelInfo' });
 export const ModelsResponseSchema = z.object({ models: z.array(ModelInfoSchema), defaultModel: z.string() });
+const expandedCatalogSchema = ModelsResponseSchema.extend({
+  models: z.array(modelInfoSchema(true)),
+});
 
 export const modelsContract: HttpApiContract = {
   router: 'ModelsRouter',
@@ -82,25 +90,50 @@ export const modelsContract: HttpApiContract = {
       get: {
         operationId: 'listModels',
         summary: 'List configured models',
+        description: 'Request application/vnd.gaia.model-catalog+json for extensible LLM input modality names, including video. The default application/json representation retains the original v1 input modalities.',
         tags: ['Models'],
         security: readSecurity,
         parameters: [
           queryParameter('type', z.enum(['llm', 'embedding', 'image', 'video', 'speech_to_text', 'text_to_speech'])),
         ],
         responses: {
-          200: jsonResponse(ModelsResponseSchema, 'Models and default model identifier', {
-            models: [
-              {
-                id: 'configured-model',
-                providerModel: 'provider-model',
-                displayName: 'Configured model',
-                provider: 'openai',
-                type: 'llm',
-                supportsTools: true,
+          200: {
+            description: 'Models and default model identifier',
+            headers: {
+              Vary: { schema: { type: 'string' }, description: 'Catalog responses vary by the Accept header.', example: 'Accept' },
+            },
+            content: {
+              'application/json': {
+                schema: ModelsResponseSchema,
+                example: {
+                  models: [{
+                    id: 'configured-model',
+                    providerModel: 'provider-model',
+                    displayName: 'Configured model',
+                    provider: 'openai',
+                    type: 'llm',
+                    supportsTools: true,
+                  }],
+                  defaultModel: 'configured-model',
+                },
               },
-            ],
-            defaultModel: 'configured-model',
-          }),
+              [modelCatalogMediaType]: {
+                schema: expandedCatalogSchema,
+                example: {
+                  models: [{
+                    id: 'google/gemini-3.8-flash',
+                    providerModel: 'gemini-3.8-flash',
+                    displayName: 'Gemini 3.8 Flash',
+                    provider: 'google',
+                    type: 'llm',
+                    inputModalities: ['text', 'image', 'video'],
+                    supportsAgenticVideo: true,
+                  }],
+                  defaultModel: 'google/gemini-3.8-flash',
+                },
+              },
+            },
+          },
           ...errorResponses(400, 401, 403, 429, 500),
         },
       },

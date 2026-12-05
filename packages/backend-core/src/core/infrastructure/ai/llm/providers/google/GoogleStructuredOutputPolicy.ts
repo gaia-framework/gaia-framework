@@ -2,6 +2,7 @@ import type { GenerateContentConfig } from '@google/genai';
 import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 import { createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
 import { getGoogleModelProfile } from './GoogleConfig.js';
+import { supportsVertexStructuredOutput } from './VertexChatProfiles.js';
 
 // Configured text profiles explicitly listed in Google's structured-output model table.
 const STRUCTURED_MODELS = new Set([
@@ -11,6 +12,7 @@ const STRUCTURED_MODELS = new Set([
 ]);
 
 export function supportsGoogleStructuredOutput(model: string): boolean {
+  if (model.startsWith('vertex/')) return supportsVertexStructuredOutput(model);
   const profile = getGoogleModelProfile(model);
 
   return profile !== undefined && STRUCTURED_MODELS.has(profile.info.providerModel);

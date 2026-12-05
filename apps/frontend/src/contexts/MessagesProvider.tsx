@@ -1031,7 +1031,7 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
         ? { type: 'image', url: getImageSrc(image), mediaId: image.mediaId,
             ...(image.urlExpiresAt ? { urlExpiresAt: image.urlExpiresAt } : {}),
             ...(image.editSelection ? { editSelection: image.editSelection } : {}) }
-        : { type: 'image', url: getImageSrc(image) }));
+        : image.type === 'video/mp4' ? { type: 'video', url: image.data } : { type: 'image', url: getImageSrc(image) }));
     }
 
     setMessages(prevMessages => {

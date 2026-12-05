@@ -73,8 +73,8 @@ import { TranscriptionAppService } from '../../application/services/media/Transc
 import { LiveTranscriptionAppService } from '../../application/services/media/LiveTranscriptionAppService.js';
 import { LiveTranscriptionProvider } from '../../domain/ports/speech/LiveTranscriptionProvider.js';
 import { OpenAILiveTranscriptionProvider } from '../ai/speech/stt/OpenAILiveTranscriptionProvider.js';
-import { GoogleLiveTranscriptionProvider } from '../ai/speech/stt/GoogleLiveTranscriptionProvider.js';
-import { GoogleSpeechToTextProvider } from '../ai/speech/stt/GoogleSpeechToTextProvider.js';
+import { GoogleLiveTranscriptionProvider, VertexLiveTranscriptionProvider } from '../ai/speech/stt/GoogleLiveTranscriptionProvider.js';
+import { GoogleSpeechToTextProvider, VertexSpeechToTextProvider } from '../ai/speech/stt/GoogleSpeechToTextProvider.js';
 import { MetaImageGenerationProvider } from '../ai/images/meta/MetaImageGenerationProvider.js';
 import { OpenAIImageEditingProvider, MetaImageEditingProvider } from '../ai/images/editing/OpenAICompatibleImageEditingProvider.js';
 import { ImageEditingProviderFactoryImpl } from '../ai/images/editing/ImageEditingProviderFactoryImpl.js';
@@ -83,6 +83,8 @@ import { ImageEditInputServiceImpl } from '../services/media/ImageEditInputServi
 import { KnexImageEditOperationRepository } from '../persistence/repositories/media/KnexImageEditOperationRepository.js';
 import { ImageEditingController } from '../api/v1/controllers/media/ImageEditingController.js';
 import { ImageEditingTool } from '../ai/tools/implementations/images/ImageEditingTool.js';
+import { TogetherSpeechToTextProvider } from '../ai/speech/stt/TogetherSpeechToTextProvider.js';
+import { TogetherTextToSpeechProvider } from '../ai/speech/tts/TogetherTextToSpeechProvider.js';
 import { MetaSpeechToTextProvider } from '../ai/speech/stt/MetaSpeechToTextProvider.js';
 import { MetaLiveTranscriptionProvider } from '../ai/speech/stt/MetaLiveTranscriptionProvider.js';
 import { VoiceAppService } from '../../application/services/media/VoiceAppService.js';
@@ -197,7 +199,7 @@ import { DeepgramTextToSpeechProvider } from '../ai/speech/tts/DeepgramTextToSpe
 import { ElevenLabsTextToSpeechProvider } from '../ai/speech/tts/ElevenLabsTextToSpeechProvider.js';
 import { OpenAITextToSpeechProvider } from '../ai/speech/tts/OpenAITextToSpeechProvider.js';
 import { SpeechAudioInspectorImpl } from '../ai/speech/tts/SpeechAudioInspectorImpl.js';
-import { GoogleTextToSpeechProvider } from '../ai/speech/tts/google/GoogleTextToSpeechProvider.js';
+import { GoogleTextToSpeechProvider, VertexTextToSpeechProvider } from '../ai/speech/tts/google/GoogleTextToSpeechProvider.js';
 import { DefaultToolExecutor } from '../ai/tools/executors/DefaultToolExecutor.js';
 import { FunctionToolExecutor } from '../ai/tools/executors/FunctionToolExecutor.js';
 import { ToolExecutor } from '../ai/tools/base/ToolExecutor.js';
@@ -347,6 +349,8 @@ import { FilesystemBlobStorageService } from '../services/storage/filesystem/Fil
 import type { SignedBlobContentService } from '../../domain/ports/services/storage/SignedBlobContentService.js';
 import { MediaContentController } from '../api/v1/controllers/media/MediaContentController.js';
 import { MediaContentRouter } from '../api/v1/routers/media/library/MediaContentRouter.js';
+import { HappyHorseVideoProvider } from '../ai/videos/alibaba/HappyHorseVideoProvider.js';
+import { QwenImageGenerationProvider, QwenImageEditingProvider } from '../ai/images/alibaba/QwenImageProviders.js';
 import { AzureVideoGenerationProvider } from '../ai/videos/azure/AzureVideoGenerationProvider.js';
 import { VideoGenerationToolService } from '../ai/tools/implementations/videos/VideoGenerationToolService.js';
 import { VideoGenerationTool } from '../ai/tools/implementations/videos/VideoGenerationTool.js';
@@ -359,6 +363,7 @@ import { ConversationContextCache } from '../../domain/ports/cache/ConversationC
 import { ImageGenerationProviderFactory } from '../../domain/factories/images/ImageGenerationProviderFactory.js';
 import { ImageGenerationProviderFactoryImpl } from '../../domain/factories/images/ImageGenerationProviderFactoryImpl.js';
 import { VideoGenerationProvider } from '../../domain/ports/ai/videos/VideoGenerationProvider.js';
+import { TogetherVideoGenerationProvider } from '../ai/videos/togetherai/TogetherVideoGenerationProvider.js';
 import { GoogleVideoGenerationProvider } from '../ai/videos/google/GoogleVideoGenerationProvider.js';
 import { GoogleAIEmbeddingService } from '../ai/embedding/providers/google/GoogleAIEmbeddingService.js';
 import { PromptsRepository } from '../../domain/ports/repositories/prompts/PromptsRepository.js';
@@ -374,18 +379,21 @@ import { CloudflareService } from '../ai/llm/providers/cloudflare/CloudflareServ
 import { CohereService } from '../ai/llm/providers/cohere/CohereService.js';
 import { DeepSeekService } from '../ai/llm/providers/deepseek/DeepSeekService.js';
 import { GoogleAIService } from '../ai/llm/providers/google/GoogleAIService.js';
-import { GoogleRealtimeTranslationProvider } from '../ai/llm/providers/google/realtime/GoogleRealtimeTranslationProvider.js';
-import { GoogleRealtimeProvider } from '../ai/llm/providers/google/realtime/GoogleRealtimeProvider.js';
+import { GoogleRealtimeTranslationProvider, VertexRealtimeTranslationProvider } from '../ai/llm/providers/google/realtime/GoogleRealtimeTranslationProvider.js';
+import { GoogleRealtimeProvider, VertexRealtimeProvider } from '../ai/llm/providers/google/realtime/GoogleRealtimeProvider.js';
 import { GroqService } from '../ai/llm/providers/groq/GroqService.js';
 import { LMStudioService } from '../ai/llm/providers/lmstudio/LMStudioService.js';
 import { MistralService } from '../ai/llm/providers/mistral/MistralService.js';
 import { NvidiaService } from '../ai/llm/providers/nvidia/NvidiaService.js';
 import { OllamaService } from '../ai/llm/providers/ollama/OllamaService.js';
 import { OllamaCloudService } from '../ai/llm/providers/ollama/OllamaCloudService.js';
+import { TogetherCatalog } from '../ai/llm/providers/togetherai/TogetherCatalog.js';
 import { OpenCodeCatalog } from '../ai/llm/providers/opencode/OpenCodeCatalog.js';
 import { OpenCodeService } from '../ai/llm/providers/opencode/OpenCodeService.js';
 import { OpenAIResponsesApiService } from '../ai/llm/providers/openai/responses/OpenAIResponsesApiService.js';
 import { OpenAIChatCompletionsService } from '../ai/llm/providers/openai/chat-completions/OpenAIChatCompletionsService.js';
+import { BedrockCatalog } from '../ai/llm/providers/bedrock/BedrockCatalog.js';
+import { BedrockService } from '../ai/llm/providers/bedrock/BedrockService.js';
 import { LocalLLMChatProviderService } from '../ai/llm/providers/local/LocalLLMChatProviderService.js';
 import { OpenAIRealtimeProvider } from '../ai/llm/providers/openai/realtime/OpenAIRealtimeProvider.js';
 import { OpenAIRealtimeTranslationProvider } from '../ai/llm/providers/openai/realtime/OpenAIRealtimeTranslationProvider.js';
@@ -453,6 +461,7 @@ import { RealtimeWorkingContextRegistry } from '../../application/services/realt
 import { VoiceAppServiceImpl } from '../../application/services/media/VoiceAppServiceImpl.js';
 import { BlackForestLabsImageGenerationProvider } from '../ai/images/blackforestlabs/BlackForestLabsImageGenerationProvider.js';
 import { BlackForestLabsImageEditingProvider } from '../ai/images/blackforestlabs/BlackForestLabsImageEditingProvider.js';
+import { TogetherImageGenerationProvider } from '../ai/images/togetherai/TogetherImageGenerationProvider.js';
 import { OpenAIImageGenerationProvider } from '../ai/images/openai/OpenAIImageGenerationProvider.js';
 import { GoogleAIImageGenerationProvider } from '../ai/images/google/GoogleAIImageGenerationProvider.js';
 import { ResponsesApiStreamService } from '../services/chat/ResponsesApiStreamService.js';
@@ -646,6 +655,8 @@ export function registerCore(container: Container) {
   container.bind<EmbeddingGenerationRetentionMaintenanceTask>(CoreTypes.EmbeddingGenerationRetentionMaintenanceTask).to(EmbeddingGenerationRetentionMaintenanceTask).inSingletonScope();
   container.bind<AnthropicService>(CoreTypes.AnthropicService).to(AnthropicService).inSingletonScope();
   container.bind<OpenAIChatCompletionsService>(CoreTypes.OpenAIChatCompletionsService).to(OpenAIChatCompletionsService).inSingletonScope();
+  container.bind(BedrockCatalog).toSelf().inSingletonScope();
+  container.bind(BedrockService).toSelf().inSingletonScope();
   container.bind<LocalLLMChatProviderService>(CoreTypes.LocalLLMChatProviderService).to(LocalLLMChatProviderService).inSingletonScope();
   container.bind<AzureAnthropicService>(CoreTypes.AzureAnthropicService).to(AzureAnthropicService).inSingletonScope();
   container.bind<AzureAnthropicHandler>(CoreTypes.AzureAnthropicHandler).to(AzureAnthropicHandler).inSingletonScope();
@@ -654,11 +665,18 @@ export function registerCore(container: Container) {
   container.bind<NvidiaService>(CoreTypes.NvidiaService).to(NvidiaService).inSingletonScope();
   container.bind<OllamaService>(CoreTypes.OllamaService).to(OllamaService).inSingletonScope();
   container.bind<OllamaCloudService>(CoreTypes.OllamaCloudService).to(OllamaCloudService).inSingletonScope();
+  container.bind(TogetherCatalog).toSelf().inSingletonScope();
   container.bind<OpenCodeCatalog>(CoreTypes.OpenCodeCatalog).to(OpenCodeCatalog).inSingletonScope();
   container.bind<OpenCodeService>(CoreTypes.OpenCodeService).to(OpenCodeService).inSingletonScope();
   container.bind<LMStudioService>(CoreTypes.LMStudioService).to(LMStudioService).inSingletonScope();
   container.bind<GroqService>(CoreTypes.GroqService).to(GroqService).inSingletonScope();
   container.bind<GoogleAIService>(CoreTypes.GoogleAIService).to(GoogleAIService).inSingletonScope();
+  if (configService.getOptionalBoolean('ai.llm.providers.vertex.enabled')) {
+    container.bind<GoogleAIService>(CoreTypes.VertexAIService).toDynamicValue(context => new GoogleAIService(
+      context.get(CoreTypes.LoggerService), context.get(CoreTypes.ToolProcessor), configService,
+      context.get(CoreTypes.RedisClientManager, { optional: true }), 'vertex',
+    )).inSingletonScope();
+  }
   container.bind<CloudflareService>(CoreTypes.CloudflareService).to(CloudflareService).inSingletonScope();
   container.bind<DeepSeekService>(CoreTypes.DeepSeekService).to(DeepSeekService).inSingletonScope();
   container.bind<CohereService>(CoreTypes.CohereService).to(CohereService).inSingletonScope();
@@ -766,6 +784,8 @@ export function registerCore(container: Container) {
   container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(OpenAIImageGenerationProvider).inSingletonScope();
   container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(MetaImageGenerationProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProvider).to(OpenAIImageEditingProvider).inSingletonScope();
+  container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(QwenImageGenerationProvider).inSingletonScope();
+  container.bind(CoreTypes.ImageEditingProvider).to(QwenImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProvider).to(MetaImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProvider).to(BlackForestLabsImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProviderFactory).to(ImageEditingProviderFactoryImpl).inSingletonScope();
@@ -779,11 +799,30 @@ export function registerCore(container: Container) {
   }
   if (configService.getOptionalBoolean('ai.images.providers.google.enabled')
     ?? Boolean(configService.getOptionalString('ai.images.providers.google.apiKey')?.trim())) {
-    container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(GoogleAIImageGenerationProvider).inSingletonScope();
+    container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).toDynamicValue(() => new GoogleAIImageGenerationProvider(configService)).inSingletonScope();
+  }
+  if (configService.getOptionalBoolean('ai.images.providers.vertex.enabled')) {
+    container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).toDynamicValue(() => new GoogleAIImageGenerationProvider(configService, 'vertex')).inSingletonScope();
   }
 
-  container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(GoogleVideoGenerationProvider).inSingletonScope();
+  if (configService.getOptionalBoolean('ai.images.providers.togetherai.enabled')) {
+    container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(TogetherImageGenerationProvider).inSingletonScope();
+  }
+
+  const vertexVideosEnabled = configService.getOptionalBoolean('ai.videos.providers.vertex.enabled');
+  // Older configurations select Developer Veo implicitly. A Vertex-only deployment opts out of that route.
+  if (!vertexVideosEnabled || configService.getOptionalBoolean('ai.videos.providers.google.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).toDynamicValue(() => new GoogleVideoGenerationProvider(configService)).inSingletonScope();
+  }
+  if (vertexVideosEnabled) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).toDynamicValue(() => new GoogleVideoGenerationProvider(configService, 'vertex')).inSingletonScope();
+  }
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AzureVideoGenerationProvider).inSingletonScope();
+  container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(HappyHorseVideoProvider).inSingletonScope();
+
+  if (configService.getOptionalBoolean('ai.videos.providers.togetherai.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(TogetherVideoGenerationProvider).inSingletonScope();
+  }
 
   container.bind<OpenAISpeechToTextProvider>(CoreTypes.OpenAISpeechToTextService).to(OpenAISpeechToTextProvider).inSingletonScope();
   container.bind<GroqSpeechToTextProvider>(CoreTypes.GroqSpeechToTextService).to(GroqSpeechToTextProvider).inSingletonScope();
@@ -901,7 +940,10 @@ export function registerCore(container: Container) {
   // Embedding Service
   container.bind<EmbeddingModelProvider>(CoreTypes.EmbeddingModelProvider).to(OpenAIEmbeddingService).inSingletonScope();
   container.bind<EmbeddingModelProvider>(CoreTypes.EmbeddingModelProvider).to(CohereEmbeddingService).inSingletonScope();
-  container.bind<EmbeddingModelProvider>(CoreTypes.EmbeddingModelProvider).to(GoogleAIEmbeddingService).inSingletonScope();
+  container.bind<EmbeddingModelProvider>(CoreTypes.EmbeddingModelProvider).toDynamicValue(() => new GoogleAIEmbeddingService(configService)).inSingletonScope();
+  if (configService.getOptionalBoolean('ai.embeddings.providers.vertex.enabled')) {
+    container.bind<EmbeddingModelProvider>(CoreTypes.EmbeddingModelProvider).toDynamicValue(() => new GoogleAIEmbeddingService(configService, 'vertex')).inSingletonScope();
+  }
 
   container.bind<EmbeddingProviderRegistry>(CoreTypes.EmbeddingServiceRegistry).to(EmbeddingProviderRegistryImpl).inSingletonScope();
 
@@ -961,6 +1003,17 @@ export function registerCore(container: Container) {
   container.bind<LiveTranscriptionProvider>(CoreTypes.LiveTranscriptionProvider).to(OpenAILiveTranscriptionProvider).inSingletonScope();
   container.bind<LiveTranscriptionProvider>(CoreTypes.LiveTranscriptionProvider).to(GoogleLiveTranscriptionProvider).inSingletonScope();
   container.bind<SpeechToTextProvider>(CoreTypes.SpeechToTextProvider).to(GoogleSpeechToTextProvider).inSingletonScope();
+  if (configService.getOptionalBoolean('ai.speech.providers.vertex.enabled')) {
+    container.bind<LiveTranscriptionProvider>(CoreTypes.LiveTranscriptionProvider).to(VertexLiveTranscriptionProvider).inSingletonScope();
+    container.bind<SpeechToTextProvider>(CoreTypes.SpeechToTextProvider).to(VertexSpeechToTextProvider).inSingletonScope();
+    container.bind<TextToSpeechProvider>(CoreTypes.TextToSpeechProvider).to(VertexTextToSpeechProvider).inSingletonScope();
+    container.bind<RealtimeProvider>(CoreTypes.RealtimeProvider).to(VertexRealtimeProvider).inSingletonScope();
+    container.bind<RealtimeTranslationProvider>(CoreTypes.RealtimeTranslationProvider).to(VertexRealtimeTranslationProvider).inSingletonScope();
+  }
+  if (configService.getOptionalBoolean('ai.speech.providers.togetherai.enabled')) {
+    container.bind<SpeechToTextProvider>(CoreTypes.SpeechToTextProvider).to(TogetherSpeechToTextProvider).inSingletonScope();
+    container.bind<TextToSpeechProvider>(CoreTypes.TextToSpeechProvider).to(TogetherTextToSpeechProvider).inSingletonScope();
+  }
   container.bind<SpeechToTextProvider>(CoreTypes.SpeechToTextProvider).to(MetaSpeechToTextProvider).inSingletonScope();
   container.bind<LiveTranscriptionProvider>(CoreTypes.LiveTranscriptionProvider).to(MetaLiveTranscriptionProvider).inSingletonScope();
   container.bind<AssistantAppService>(CoreTypes.AssistantAppService).to(AssistantAppServiceImpl).inSingletonScope();

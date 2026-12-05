@@ -4,6 +4,8 @@ title: File and Live Transcription
 
 # File and live transcription
 
+Both **Google Gemini** and **Vertex AI** can transcribe audio. Choose Google Gemini to use your AI Studio key or Vertex AI to use the backend's Google Cloud identity. In either case, the client connects to GAIA. [Vertex AI speech and location settings](./google-vertex-ai.md#enable-individual-capabilities)
+
 Open **Speech → Transcription** (`/speech/transcription`) in the GAIA frontend. The Speech workspace
 also contains **Translation** (`/speech/translation`). Existing `/transcription` and `/translation`
 links redirect to the corresponding tool. File and Live tabs share provider-owned capabilities,
@@ -69,6 +71,7 @@ plus base64-encoded PCM16 in `realtime.translation.output_audio.delta`.
 | OpenAI `whisper-1` | Yes | No | No |
 | Azure `speech-to-text` | Yes | No | No |
 | Groq `whisper-large-v3` | Yes | No | No |
+| Together AI `openai/whisper-large-v3` | Yes | No | No |
 | ElevenLabs `scribe_v1` | Yes | No | No |
 | Google `gemini-3.5-transcribe` | Yes | Not advertised: incremental delivery unverified | No |
 | Google `gemini-3.5-transcribe-live` | No | No | Continuous partials, manual or server VAD |
@@ -181,8 +184,9 @@ With `stream=true`, output is SSE with these JSON payloads:
 A final result replaces accumulated deltas. Failure before headers is a sanitized HTTP error; failure
 after headers is `transcript.failure`. EOF without completion is incomplete, not success. Uploads
 default to 25 MiB; the effective limit is the smaller provider/configured limit. Prompt length is
-4096, keywords at most 100 (1,000 for Google; 100 characters each), languages at most 10 (one on legacy models).
-Google optionally returns speaker/word annotations; other adapters retain their text-only contract.
+4096, keyword limits vary by model (100 characters per hint), and the number of language hints
+depends on the model.
+Google and Azure MAI can return speaker and word annotations.
 SRT and VTT are not exposed.
 
 Browser/node SDKs expose `speech.transcriptionCapabilities()`, structured `speech.recognizeSpeech()`
@@ -197,6 +201,45 @@ for await (const event of client.speech.streamTranscription(audioFile, {
   // Render delta text, then replace it with event.result on completion.
 }
 ```
+
+## Azure MAI-Transcribe
+
+Azure Speech to Text is the default when a caller selects the Azure provider without a model.
+Enable the desired MAI models in the backend environment to make them available under **Speech → Transcription → File**.
+
+```dotenv
+AZURE_SPEECH_TO_TEXT_ENABLED=true
+AZURE_SPEECH_REGION=eastus
+AZURE_SPEECH_KEY=<speech-resource-key>
+AZURE_SPEECH_MAI_TRANSCRIBE_25_ENABLED=true
+AZURE_SPEECH_MAI_TRANSCRIBE_2_ENABLED=true
+```
+
+Both models can share a Speech resource in a [supported Azure region](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe#supported-regions-for-mai-transcribe-2-and-mai-transcribe-25).
+GAIA uses the regional endpoint by default. Set `ai.speech.providers.azure.speechToText.resourceName` in
+your local config if the shared resource uses its custom subdomain. To route a model to a separate
+Speech resource, configure its region and key together, with an optional custom resource name.
+
+```yaml
+ai:
+  speech:
+    providers:
+      azure:
+        speechToText:
+          mai:
+            transcribe25:
+              resource:
+                region: westus2
+                resourceName: example-speech-west
+                apiKey: ${MAI_WEST_SPEECH_KEY}
+```
+
+Use `transcribe2` for MAI-Transcribe-2. The API model IDs are `azure/mai-transcribe-2.5` and
+`azure/mai-transcribe-2`. Upload WAV, MP3, FLAC or Ogg Opus, or record audio in the File tab.
+GAIA converts WebM and MP4 browser recordings to WAV before sending them to Azure. Conversion
+supports up to ten minutes of audio and the converted file must fit the configured upload limit.
+Both models can detect the language or accept one language code and can return speaker labels and word timestamps.
+GAIA accepts up to 200 keyword hints on MAI-Transcribe-2 and 1,000 on MAI-Transcribe-2.5.
 
 ## Dedicated live transcription
 

@@ -70,6 +70,18 @@ test('the reference agrees with the defaults produced by parsing an empty app co
   for (const [key, value] of Object.entries(BackendConfigSchema.parse({}))) check(value, key);
 });
 
+test('every Vertex capability requires an explicit billing project and processing location', () => {
+  for (const capability of ['llm', 'embeddings', 'images', 'videos', 'speech']) {
+    const providers = { [capability]: { providers: { vertex: { enabled: true } } } };
+    const missing = BackendConfigSchema.safeParse({ ai: providers });
+    assert.equal(missing.success, false);
+    assert.deepEqual(missing.error?.issues.map(issue => issue.path.join('.')), ['ai.vertex.project', 'ai.vertex.location']);
+    assert.equal(BackendConfigSchema.safeParse({
+      ai: { ...providers, vertex: { project: 'example-project', location: 'us-central1' } },
+    }).success, true);
+  }
+});
+
 test('the bundled configuration cannot reintroduce a retired key as a documented setting', () => {
   const fields = schemaSettings(z.object({ clients: z.object({ old: z.never().optional() }) }));
   assert.throws(() => joinStock(fields, { clients: { old: true } }), /retired setting clients\.old/);
@@ -118,7 +130,9 @@ test('generated reference preserves literal bindings and distinguishes condition
   assert.equal(fields.get(pool + '.admission.maxActive')?.core, 8);
   for (const [path, trigger] of [
     ['ai.llm.providers.ollama-cloud.apiKey', 'ai.llm.providers.ollama-cloud.enabled = true — An API key is required'],
+    ['ai.llm.providers.amazon.apiKey', 'ai.llm.providers.amazon.enabled = true — An API key is required'],
     ['ai.llm.providers.opencode.apiKey', 'ai.llm.providers.opencode.enabled = true — An API key is required'],
+    ['ai.llm.providers.togetherai.apiKey', 'ai.llm.providers.togetherai.enabled = true — An API key is required'],
     [pool, 'workspace-execution.profiles.*.provider = "kubernetes"'],
     ['workspace-execution.profiles', 'Kubernetes workspaces require durable execution and HTTPS/WSS callbacks'],
     [pool + '.sandbox', 'The Kata runtime requires signed in-guest policies and a process limit'],

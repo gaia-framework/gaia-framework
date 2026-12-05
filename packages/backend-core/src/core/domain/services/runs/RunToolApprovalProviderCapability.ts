@@ -3,13 +3,15 @@ import type { LLMProvider } from "../../ports/ai/llm/LLMProvider.js";
 import type { LLMInfo } from "../../models/llms/LLMInfo.js";
 
 const builtInApprovalAwareProviderIds = new Set([
+  "togetherai",
+  "amazon",
   "openai",
   "azure",
   "anthropic",
-  "google",
+  "google", "vertex",
   "groq",
   "deepseek", "cohere", "cloudflare",
-  "meta",
+  "meta", "alibaba", "huggingface",
   "cerebras", "foundry-local", "mistral",
   "nvidia", "opencode", "openrouter", "xai", "lmstudio", "ollama", "ollama-cloud",
 ]);

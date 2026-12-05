@@ -3,17 +3,20 @@ import sinon from "sinon";
 import { ConfigService } from "@gaia-framework/config";
 import { SpeechRecognitionError } from "../../../../domain/errors/SpeechRecognitionError.js";
 import { WinstonLoggerService } from "../../../services/logging/WinstonLoggerService.js";
+import { FfmpegAudioProcessingService } from "../../../services/audio/FfmpegAudioProcessingService.js";
 import { AzureSpeechToTextProvider } from "./AzureSpeechToTextProvider.js";
 
 describe("AzureSpeechToTextProvider", () => {
   let sandbox: sinon.SinonSandbox;
   let config: sinon.SinonStubbedInstance<ConfigService>;
+  let audioService: sinon.SinonStubbedInstance<FfmpegAudioProcessingService>;
   let logger: sinon.SinonStubbedInstance<WinstonLoggerService>;
 
   beforeEach(() => {
     sandbox = sinon.createSandbox();
     config = sandbox.createStubInstance(ConfigService);
     logger = sandbox.createStubInstance(WinstonLoggerService);
+    audioService = sandbox.createStubInstance(FfmpegAudioProcessingService);
   });
 
   afterEach(() => sandbox.restore());
@@ -35,7 +38,7 @@ describe("AzureSpeechToTextProvider", () => {
       .returns(overrides.timeoutMs ?? 120_000);
     config.getOptionalNumber.withArgs("ai.speech.transcription.maxUploadBytes")
       .returns(overrides.maxInputBytes ?? 26_214_400);
-    return new AzureSpeechToTextProvider(logger, config);
+    return new AzureSpeechToTextProvider(logger, config, audioService);
   }
 
   it("hides its model and rejects requests when disabled", async () => {
@@ -83,6 +86,60 @@ describe("AzureSpeechToTextProvider", () => {
     expect(headers["Content-Length"]).to.equal(body.byteLength.toString());
     expect(body.toString("utf8")).to.include('name="audio"; filename="sample_recording.mp3"');
     expect(body.toString("utf8")).to.include("Content-Type: audio/mpeg\r\n\r\naudio\r\n--gaia-speech-");
+  });
+
+  for (const [key, model, selector, format] of [
+    ["transcribe25", "MAI-Transcribe-2.5", "azure/mai-transcribe-2.5", "audio/webm;codecs=opus"],
+    ["transcribe2", "MAI-Transcribe-2", "azure/mai-transcribe-2", "audio/mp4"],
+  ] as const) {
+    it("uses the configured resource and returns annotations for " + model, async () => {
+      const configPath = "ai.speech.providers.azure.speechToText.mai." + key;
+      config.getOptionalBoolean.withArgs(configPath + ".enabled").returns(true);
+      config.getOptional.withArgs(configPath + ".resource").returns({
+        region: "westus2", apiKey: "regional-secret", resourceName: "regional-speech",
+      });
+      audioService.toTranscriptionWav.resolves(Buffer.from("converted-wav"));
+      const provider = createProvider();
+      const fetch = sandbox.stub(globalThis, "fetch").resolves(new Response(JSON.stringify({
+        combinedPhrases: [{ text: "Hello." }],
+        phrases: [{ text: "Hello.", speaker: 0, locale: "en", offsetMilliseconds: 100, durationMilliseconds: 300,
+          words: [{ text: "Hello.", offsetMilliseconds: 100, durationMilliseconds: 200 }] }],
+      })));
+      expect(provider.getModels().map(entry => entry.id)).to.deep.equal(["azure/speech-to-text", selector]);
+      const result = await provider.transcribe(Buffer.from("recorded-audio"), selector, {
+        mimeType: format, mode: "smart", diarization: true, timestamps: true, keywords: ["GAIA"], languages: ["en"],
+      });
+      expect(result).to.deep.equal({
+        text: "Hello.", languages: [{ code: "en" }],
+        segments: [{ id: "0", text: "Hello.", speaker: "1", startSeconds: 0.1, endSeconds: 0.4 }],
+        words: [{ text: "Hello.", speaker: "1", startSeconds: 0.1, endSeconds: 0.3 }],
+      });
+      const [url, init] = fetch.firstCall.args as [string, RequestInit];
+      expect(url).to.equal("https://regional-speech.cognitiveservices.azure.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15");
+      expect(init.headers).to.include({ "Ocp-Apim-Subscription-Key": "regional-secret" });
+      const parts = await new Response(init.body, { headers: init.headers }).formData();
+      expect(await (parts.get("audio") as File).text()).to.equal("converted-wav");
+      expect(JSON.parse(String(parts.get("definition")))).to.deep.equal({
+        enhancedMode: { enabled: true, model, modelOptions: { transcribeStyle: "clean", timestamps: "word" } },
+        locales: ["en"], phraseList: { phrases: ["GAIA"] }, diarization: { enabled: true },
+      });
+    });
+  }
+
+  it("uses the shared regional resource and forwards supported audio as supplied", async () => {
+    config.getOptionalBoolean.withArgs("ai.speech.providers.azure.speechToText.mai.transcribe2.enabled").returns(true);
+    const provider = createProvider();
+    const fetch = sandbox.stub(globalThis, "fetch").resolves(new Response(JSON.stringify({
+      combinedPhrases: [{ text: "Hello." }],
+    })));
+    expect(await provider.recognizeSpeech(Buffer.from("flac-audio"), "MAI-Transcribe-2", {
+      fileName: "sample.flac", mimeType: "audio/flac",
+    })).to.equal("Hello.");
+    expect(audioService.toTranscriptionWav.called).to.equal(false);
+    const [url, init] = fetch.firstCall.args as [string, RequestInit];
+    expect(url).to.include("https://eastus.api.cognitive.microsoft.com/");
+    const parts = await new Response(init.body, { headers: init.headers }).formData();
+    expect(await (parts.get("audio") as File).text()).to.equal("flac-audio");
   });
 
   it("rejects unsupported model IDs before sending audio", async () => {

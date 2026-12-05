@@ -67,6 +67,7 @@ describe('Legacy provider physical request policy', () => {
     const bodies: Record<string, unknown>[] = [];
     const cancellation = new AbortController();
     const fetch = sandbox.stub(globalThis, 'fetch').callsFake(async (url, init) => {
+      if (String(url) === 'https://integrate.api.nvidia.com/v1/models') return Response.json({ data: [] });
       if (String(url).endsWith('/models/loaded')) return new Response(null, { status: 404 });
 
       if (String(url).endsWith('/openai/loadedmodels')) return Response.json(['fixture-model']);

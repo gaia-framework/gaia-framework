@@ -20,7 +20,13 @@ For text-only generation with Azure, specify the Azure model ID. GAIA's Azure ad
 to select Omni. The built-in HTTP default still refers to the retired Veo preview.
 Direct OpenAI video generation is no longer supported. Azure video generation remains separate.
 
+To ask questions about an existing MP4, see [Ask questions about a video](./gemini-video-understanding.md).
+
 ## Configuration and discovery
+
+To generate through Google Cloud, enable the Vertex video provider and select `vertex/gemini-omni-1.2-flash` or `vertex/veo-3.1-generate-001`. Select the project and processing location for each model before starting the backend. [Configure Google Gemini and Vertex AI](./google-vertex-ai.md#enable-individual-capabilities)
+
+With only Vertex video enabled, the HTTP API uses an available Vertex model when you omit `model`. The chat tool `generate_video` prefers Developer API Omni when enabled, then Vertex Omni. Specify the Veo model ID in the tool call to use Veo.
 
 Enable `ai.videos.providers.google.enabled` and configure its `apiKey` server-side.
 The supplied backend configuration maps these to `GOOGLE_VIDEOS_PROVIDER_ENABLED` and

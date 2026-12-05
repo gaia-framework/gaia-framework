@@ -10,6 +10,8 @@ import { VideoGenerationRequestService } from '../../../../../application/servic
 import {
   normalizeVideoModel,
   OMNI_VIDEO_MODEL,
+  VERTEX_OMNI_VIDEO_MODEL,
+  isOmniVideoModel,
   throwIfVideoAborted,
   type VideoGenerationOptions,
   VideoGenerationFailure,
@@ -53,7 +55,7 @@ export class VideoGenerationToolService {
     let signal: AbortSignal | undefined;
     try {
       const { service, selectedModel } = await this.selectModel(params.model);
-      const options = selectedModel === OMNI_VIDEO_MODEL
+      const options = isOmniVideoModel(selectedModel)
         ? this.withTriggerImage(params, context?.triggerImageIds, _context?.imageData)
         : params;
       const prepared = await this.requests.prepare(prompt, selectedModel, options, {
@@ -63,7 +65,7 @@ export class VideoGenerationToolService {
       signal = prepared.abortSignal;
       const bytes = await service.generateVideo({
         ...prepared,
-        input_reference: selectedModel === OMNI_VIDEO_MODEL ? input_reference : finalInputReference,
+        input_reference: isOmniVideoModel(selectedModel) ? input_reference : finalInputReference,
       });
       generated = true;
       throwIfVideoAborted(signal, true);
@@ -88,7 +90,8 @@ export class VideoGenerationToolService {
 
   private async selectModel(requestedModel?: string) {
     if (requestedModel === undefined) {
-      return { service: this.videoServiceRegistry.getDefaultProvider(), selectedModel: OMNI_VIDEO_MODEL };
+      const service = this.videoServiceRegistry.getDefaultProvider();
+      return { service, selectedModel: service.id === 'vertex' ? VERTEX_OMNI_VIDEO_MODEL : OMNI_VIDEO_MODEL };
     }
     const selectedModel = normalizeVideoModel(requestedModel);
     const service = await this.videoServiceRegistry.getProviderForModel(selectedModel);

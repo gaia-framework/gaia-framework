@@ -6,12 +6,13 @@ import StopRoundedIcon from '@mui/icons-material/StopRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { useLiveTranscription } from '../../hooks/useLiveTranscription';
-import { normalizedContext, TranscriptionContextControls, TranscriptActions, TranscriptPanel, formatTranscriptSegments } from './TranscriptionControls';
+import { normalizedContext, TranscriptionContextControls, TranscriptActions, TranscriptPanel, formatTranscriptSegments, transcriptionProviderName } from './TranscriptionControls';
 
 export function LiveTranscription({ capabilities }: { capabilities: TranscriptionCapabilities }) {
-  const models = capabilities.providers.filter(provider => provider.configured).flatMap(provider => provider.models.filter(model => model.modes.includes('live')));
+  const models = capabilities.providers.filter(provider => provider.configured).flatMap(provider => provider.models.filter(model => model.modes.includes('live')).map(model => ({ ...model, providerId: provider.id })));
   const [modelId, setModelId] = useState(() => models.find(model => model.id === localStorage.getItem('gaia.transcription.live.model'))?.id ?? capabilities.defaults.live ?? '');
   const model = models.find(candidate => candidate.id === modelId);
+  const gemini = model?.providerId === 'google' || model?.providerId === 'vertex';
   const [context, setContext] = useState<TranscriptionContext>({});
   const [delay, setDelay] = useState<TranscriptionDelay>('low');
   const [turnPreference, setTurn] = useState<'server_vad' | 'manual'>('server_vad');
@@ -27,7 +28,7 @@ export function LiveTranscription({ capabilities }: { capabilities: Transcriptio
     <header className="transcription-section-heading"><span className="transcription-eyebrow">LIVE TRANSCRIPTION</span><h2>Capture the moment</h2><p>Turn speech into text as your audio arrives.</p></header>
     <div className="transcription-controls transcription-live-controls">
       <Form.Group controlId="live-model" className="transcription-full-width"><Form.Label>Transcription model</Form.Label><Form.Select aria-describedby="live-model-help" value={modelId} disabled={live.active} onChange={event => { setModelId(event.target.value); localStorage.setItem('gaia.transcription.live.model', event.target.value); setContext({}); }}>
-        {models.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.id.startsWith('google/') ? 'Google · ' : candidate.id.startsWith('meta/') ? 'Meta · ' : 'OpenAI · '}{candidate.displayName}</option>)}
+        {models.map(candidate => <option key={candidate.id} value={candidate.id}>{transcriptionProviderName(candidate.providerId)} · {candidate.displayName}</option>)}
       </Form.Select><p id="live-model-help" className="transcription-helper">{model?.liveBehavior === 'committed-turn' ? 'Transcribes after each phrase ends. A pause can end it automatically, or you can select Commit turn. Text may then arrive progressively.' : modelId.startsWith('meta/') ? 'Shows replaceable partial text while you speak. Turns end automatically; Stop and finalize ends the session. Meta has no per-turn Commit.' : 'Shows partial text while you speak, before a turn ends. Commit turn finalizes a segment; Stop and finalize finishes the session.'}</p></Form.Group>
       {model?.delays && <Form.Group controlId="live-delay"><Form.Label>Transcription delay</Form.Label><Form.Select disabled={live.active} value={delay} onChange={event => setDelay(event.target.value as TranscriptionDelay)}>{model.delays.map(value => <option key={value}>{value}</option>)}</Form.Select></Form.Group>}
       <Form.Group controlId="live-turns" className="transcription-full-width"><Form.Label>Turn boundaries</Form.Label><Form.Select aria-describedby="live-turn-help" disabled={live.active} value={turn} onChange={event => setTurn(event.target.value as typeof turn)}>{(model?.turnDetections ?? ['manual']).map(value => <option key={value} value={value}>{value === 'server_vad' ? 'Automatic — when you pause' : 'Manual — use Commit turn'}</option>)}</Form.Select><p id="live-turn-help" className="transcription-helper">{turn === 'server_vad' ? 'Voice activity detection ends each phrase after a pause. No Commit button needed.' : 'A turn is a segment of your recording, not a chat reply. Commit ends that segment and keeps listening.'}</p></Form.Group>
@@ -42,7 +43,7 @@ export function LiveTranscription({ capabilities }: { capabilities: Transcriptio
         : 'Shows audio level, not speech detection. A low level alone does not mean your microphone is muted.'}</p>
     </div>
     <TranscriptionContextControls model={model} value={context} change={setContext} disabled={live.active} />
-    {modelId.startsWith('google/') && <div className="transcription-info"><InfoOutlinedIcon /><p>Stop keeps finalized speech and waits for unfinished segments. If no final transcript is confirmed within {capabilities.limits.finalizationMs / 1000} seconds, received text remains available to copy or download.</p></div>}
+    {gemini && <div className="transcription-info"><InfoOutlinedIcon /><p>Stop keeps finalized speech and waits for unfinished segments. If no final transcript is confirmed within {capabilities.limits.finalizationMs / 1000} seconds, received text remains available to copy or download.</p></div>}
     {model?.delays && <div className="transcription-info"><InfoOutlinedIcon /><p>Lower delay favors earlier text; higher delay gives the model more audio context. GPT Live Transcribe uses manual boundaries here. For automatic phrase endings, choose GPT Transcribe.</p></div>}
     <div className="transcription-run-actions">
       {!live.active && <Button disabled={!model || (source === 'replay' && !file)} onClick={() => void live.start({ model: modelId, ...normalizedContext(context), turnDetection: turn, ...(model?.delays && { delay }) }, source === 'replay' ? file : undefined)}><MicNoneOutlinedIcon />Start</Button>}
@@ -52,7 +53,7 @@ export function LiveTranscription({ capabilities }: { capabilities: Transcriptio
     </div>
     {live.error && <Alert variant="danger">{live.error}</Alert>}
     {live.active && live.elapsed * 1000 >= sessionMs - 30000 && <Alert variant="warning">Session limit approaching. Stop and finalize now to preserve the remaining speech.</Alert>}
-    <div className="transcription-limits"><span>{sessionMs / 60_000} min session</span><span>{capabilities.limits.idleMs / 1000}s idle limit</span><span>{capabilities.limits.finalizationMs / 1000}s finalization</span><span>PCM16 · Mono · 24 kHz{modelId.startsWith('google/') && ' → Google 16 kHz'}</span></div>
+    <div className="transcription-limits"><span>{sessionMs / 60_000} min session</span><span>{capabilities.limits.idleMs / 1000}s idle limit</span><span>{capabilities.limits.finalizationMs / 1000}s finalization</span><span>PCM16 · Mono · 24 kHz{gemini && ' → Google 16 kHz'}</span></div>
     </div>
     <div className="transcription-result-column">
       <div className="transcription-metrics"><div><span>Session time</span><strong>{Math.floor(live.elapsed / 60).toString().padStart(2, '0')}:{(live.elapsed % 60).toString().padStart(2, '0')}</strong></div><div><span>First text</span><strong>{live.latency === undefined ? '—' : `${(live.latency / 1000).toFixed(2)} s`}</strong></div><div><span>Finalized turns</span><strong>{live.items.filter(item => item.final).length}</strong></div></div>

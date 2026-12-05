@@ -250,6 +250,7 @@ function requireNonEmpty(
 }
 
 const Enabled = z.object({ enabled: zBool.optional() }).passthrough();
+const AlibabaWorkspaceProvider = Enabled.extend({ baseUrl: z.string().optional(), apiKey: z.string().optional() });
 
 const hasControlCharacters = (value: string) => Array.from(value).some(character => {
   const code = character.codePointAt(0) ?? 0;
@@ -1934,7 +1935,16 @@ const AzureLlmProviderSchema = Enabled.extend({
   return endpoint || apiKey ? { ...azure, project: { endpoint, apiKey, ...azure.project } } : azure;
 });
 
+const VertexLocation = z.union([z.literal(''), z.string().trim().regex(/^[a-z][a-z0-9-]{0,62}$/)]);
+const VertexBucket = z.union([z.literal(''), z.string().trim().regex(/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/)]);
+const VertexConnection = z.object({
+  project: z.union([z.literal(''), z.string().trim().regex(/^[a-z0-9][a-z0-9.:-]{0,127}$/)]).optional(),
+  location: VertexLocation.optional(),
+  stagingBucket: VertexBucket.optional(),
+}).strict();
+
 const LlmProvidersSchema = z.object({
+  vertex: Enabled.strict().optional(),
   meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   openai: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   anthropic: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
@@ -1959,6 +1969,8 @@ const LlmProvidersSchema = z.object({
     maximumRetries: LocalProviderRetries.default(1),
   }).passthrough().optional(),
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+  huggingface: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
+  alibaba: AlibabaWorkspaceProvider.optional(),
   nvidia: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   ollama: Enabled.extend({
     baseUrl: LocalProviderBaseUrl.default("http://localhost:11434"),
@@ -1976,6 +1988,17 @@ const LlmProvidersSchema = z.object({
     path: ["apiKey"],
     message: "An API key is required when Ollama Cloud is enabled",
   }).optional(),
+  togetherai: Enabled.extend({ apiKey: z.string().trim().default("") }).strict()
+    .refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+      path: ["apiKey"],
+      message: "An API key is required when Together AI is enabled",
+    }).optional(),
+  amazon: Enabled.extend({
+    region: z.string().regex(/^[a-z]{2}(?:-[a-z0-9]+)+-\d+$/).default("us-east-2"),
+    apiKey: z.string().trim().default(""),
+  }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"], message: "An API key is required when Amazon Bedrock is enabled",
+  }).optional(),
   opencode: Enabled.extend({
     apiKey: z.string().trim().default(""),
     requestTimeoutMs: LocalProviderRequestTimeout.default(120_000),
@@ -1988,7 +2011,18 @@ const LlmProvidersSchema = z.object({
   xai: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
 }).passthrough();
 
+const AzureSpeechResourceName = z.string().trim().regex(/^[a-z0-9][a-z0-9-]{1,62}$/);
+const AzureMaiTranscriptionModel = z.object({
+  enabled: zBool.default(false),
+  resource: z.object({
+    region: z.string().trim().regex(/^[a-z0-9-]{1,64}$/),
+    apiKey: z.string().trim().min(1),
+    resourceName: AzureSpeechResourceName.optional(),
+  }).optional(),
+});
+
 const AiSchema = z.object({
+  vertex: VertexConnection.optional(),
   llm: z.object({
     options: z.object({
       maxToolCallIterations: zNum.default(10),
@@ -2076,6 +2110,7 @@ const AiSchema = z.object({
       openai: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       cohere: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      vertex: Enabled.extend({ location: VertexLocation.optional() }).strict().optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
 
@@ -2084,7 +2119,7 @@ const AiSchema = z.object({
     editing: z.object({
       enabled: zBool.default(false),
       defaultModel: z.enum(['openai/gpt-image-2', 'openai/gpt-image-2.5-flare', 'openai/gpt-image-2.5-sunburst',
-        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image'])
+        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image', 'alibaba/qwen-image-3.0'])
         .default('openai/gpt-image-2.5-sunburst'),
       maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
@@ -2097,6 +2132,9 @@ const AiSchema = z.object({
     providers: z.object({
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      alibaba: AlibabaWorkspaceProvider.optional(),
+      togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
+      vertex: Enabled.extend({ location: VertexLocation.optional() }).strict().optional(),
       blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
@@ -2107,7 +2145,14 @@ const AiSchema = z.object({
 
   videos: z.object({
     providers: z.object({
+      togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      alibaba: AlibabaWorkspaceProvider.optional(),
+      vertex: Enabled.extend({
+        veoLocation: VertexLocation.optional(),
+        omniLocation: VertexLocation.optional(),
+        outputBucket: VertexBucket.optional(),
+      }).strict().optional(),
       azure: Enabled.extend({ endpoint: z.string().optional(), apiKey: z.string().optional() }).passthrough().optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
@@ -2141,9 +2186,11 @@ const AiSchema = z.object({
       }).optional(),
     }).passthrough().default({ maxUploadBytes: 26_214_400 }),
     providers: z.object({
+      togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       deepgram: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       elevenlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      vertex: Enabled.extend({ location: VertexLocation.optional(), realtimeLocation: VertexLocation.optional() }).strict().optional(),
       polly: z.object({
         accessKeyId: z.string().optional(),
         secretAccessKey: z.string().optional(),
@@ -2153,6 +2200,11 @@ const AiSchema = z.object({
         region: z.string().optional(),
         apiKey: z.string().optional(),
         speechToText: z.object({
+          resourceName: AzureSpeechResourceName.optional(),
+          mai: z.object({
+            transcribe25: AzureMaiTranscriptionModel.optional(),
+            transcribe2: AzureMaiTranscriptionModel.optional(),
+          }).optional(),
           enabled: zBool.default(false),
           requestTimeoutMs: zNum.pipe(z.number().int().min(1_000).max(600_000)).default(120_000),
         }).passthrough().default({ enabled: false, requestTimeoutMs: 120_000 }),
@@ -2272,6 +2324,11 @@ export const BackendConfigSchema = z.object({
     const runtime = cfg.runtime;
 
     validateVoiceHostingConfiguration(cfg, ctx);
+    if ((['llm', 'embeddings', 'images', 'videos', 'speech'] as const).some(kind => cfg.ai[kind]?.providers?.vertex?.enabled)) {
+      for (const field of ['project', 'location'] as const) {
+        if (!cfg.ai.vertex?.[field]) ctx.addIssue({ code: 'custom', path: ['ai', 'vertex', field], message: `Set ai.vertex.${field} when enabling a Vertex AI provider.` });
+      }
+    }
     const desktop = cfg['workspace-execution']?.desktopStreaming;
     const execution = cfg['workspace-execution'];
     if (Object.values(execution?.profiles ?? {}).some(profile => profile.enabled && profile.kubernetes)) {

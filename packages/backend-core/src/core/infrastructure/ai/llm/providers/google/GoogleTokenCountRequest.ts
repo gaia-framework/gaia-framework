@@ -12,7 +12,21 @@ export function buildGoogleTokenCountRequest(
   contents: readonly Content[],
   options: GoogleTokenCountOptions = {},
   signal?: AbortSignal,
+  provider: 'google' | 'vertex' = 'google',
 ): CountTokensParameters {
+  if (provider === 'vertex') {
+    return {
+      model, contents: [...contents],
+      config: {
+        abortSignal: signal,
+        systemInstruction: options.instructions || undefined,
+        tools: options.tools?.length ? [...options.tools] : undefined,
+        generationConfig: options.responseJsonSchema === undefined ? undefined : {
+          responseMimeType: 'application/json', responseJsonSchema: options.responseJsonSchema,
+        },
+      },
+    };
+  }
   const generateContentRequest = {
     model: model.startsWith('models/') ? model : `models/${model}`,
     contents: [...contents],

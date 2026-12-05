@@ -29,7 +29,7 @@ describe('Installed Interactions SDK wire contract', () => {
           workerUrl,
           size,
           maximumBytes,
-          apiKey: 'fixture-key',
+          connection: { kind: 'developer', apiKey: 'fixture-key' },
           params: { prompt: 'Synthetic marble' },
         },
         execArgv: ['--import', 'tsx'],
@@ -82,7 +82,7 @@ describe('Installed Interactions SDK wire contract', () => {
       'await import(workerData.workerUrl);',
     ].join('\n');
     const worker = new Worker(new URL('data:text/javascript,' + encodeURIComponent(source)), {
-      workerData: { workerUrl, apiKey: 'fixture-key', params: { prompt: 'Synthetic marble' } },
+      workerData: { workerUrl, connection: { kind: 'developer', apiKey: 'fixture-key' }, params: { prompt: 'Synthetic marble' } },
       execArgv: ['--import', 'tsx'],
     });
     let calls = 0;
@@ -108,6 +108,50 @@ describe('Installed Interactions SDK wire contract', () => {
       await worker.terminate();
     }
   });
+
+  for (const delivery of ['inline', 'uri']) {
+    it('routes the actual Vertex Omni SDK worker and validates ' + delivery + ' output', async function () {
+      this.timeout(10_000);
+      const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
+      const workerUrl = new URL('./OmniVideoWorker.' + extension, import.meta.url).href;
+      const sdk = createRequire(import.meta.url).resolve('@google/genai');
+      const source = [
+        "import { parentPort, workerData } from 'node:worker_threads';",
+        "import { createRequire } from 'node:module';",
+        "createRequire(workerData.sdk)('google-auth-library').GoogleAuth.prototype.getRequestHeaders = async () => new Headers({ authorization: 'Bearer synthetic' });",
+        'globalThis.fetch = async (input, init) => {',
+        '  const request = new Request(input, init);',
+        '  parentPort.postMessage({ url: request.url, auth: request.headers.get("authorization"), payload: await request.json() });',
+        "  const output = workerData.delivery === 'inline' ? { data: 'AQI=' } : { uri: 'https://generativelanguage.googleapis.com/v1beta/files/wrong-platform' };",
+        "  return Response.json({ status: 'completed', model: 'gemini-omni-1.2-flash', output_video: { mime_type: 'video/mp4', ...output } });",
+        '};',
+        'await import(workerData.workerUrl);',
+      ].join('\n');
+      const worker = new Worker(new URL('data:text/javascript,' + encodeURIComponent(source)), {
+        workerData: { sdk, workerUrl, delivery, connection: { kind: 'vertex', project: 'smoke', location: 'global' }, params: { prompt: 'Fixture' } },
+        execArgv: ['--import', 'tsx'],
+      });
+      const requests: Array<{ url: string; auth: string; payload: Record<string, unknown> }> = [];
+      try {
+        const result = await new Promise<{ bytes?: Uint8Array; failure?: { code: string } }>((resolve, reject) => {
+          worker.on('message', msg => {
+            if (msg.url) requests.push(msg);
+            else resolve(msg);
+          });
+          worker.once('error', reject);
+          worker.once('exit', () => reject(new Error('Fixture worker exited before completion')));
+        });
+        expect(requests).to.have.length(1);
+        expect(requests[0].url).to.equal('https://aiplatform.googleapis.com/v1beta1/projects/smoke/locations/global/interactions');
+        expect(requests[0].auth).to.equal('Bearer synthetic');
+        expect(requests[0].payload).to.include({ model: 'gemini-omni-1.2-flash', store: false });
+        if (delivery === 'inline') expect([...result.bytes!]).to.deep.equal([1, 2]);
+        else expect(result.failure?.code).to.equal('video_invalid_output');
+      } finally {
+        await worker.terminate();
+      }
+    });
+  }
 
   for (const status of [400, 429, 503]) {
     it(`serializes once without retrying HTTP ${status}`, async () => {

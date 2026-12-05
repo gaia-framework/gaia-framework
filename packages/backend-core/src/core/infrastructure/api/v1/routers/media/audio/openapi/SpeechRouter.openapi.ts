@@ -49,6 +49,7 @@ const modelCapability = z.object({
   maxSessionMs: z.number().optional(),
   diarizationRequiresTimestamps: z.boolean().optional(),
   annotationExcludesKeywords: z.boolean().optional(),
+  annotationsWithSmart: z.boolean().optional(),
   timestampGranularity: z.enum(['word', 'turn']).optional(),
   supportedLanguages: z.array(z.object({ code: z.string(), name: z.string() })).optional(),
   formats: z.array(z.string()),

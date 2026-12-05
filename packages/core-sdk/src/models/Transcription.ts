@@ -42,6 +42,7 @@ export interface TranscriptionModelCapability {
   maxSessionMs?: number;
   diarizationRequiresTimestamps?: boolean;
   annotationExcludesKeywords?: boolean;
+  annotationsWithSmart?: boolean;
   timestampGranularity?: "word" | "turn";
   supportedLanguages?: { code: string; name: string }[];
   formats: string[];

@@ -54,7 +54,7 @@ function validateTranscriptionMode(context: TranscriptionContext, model: Transcr
     if (context[setting] !== undefined && typeof context[setting] !== 'boolean') throw transcriptionRejection(`Invalid ${setting}.`);
   }
   if (!context.diarization && !context.timestamps) return;
-  if (context.mode === 'smart') throw transcriptionRejection('Smart transcription cannot include speaker labels or word timestamps.');
+  if (context.mode === 'smart' && !model.annotationsWithSmart) throw transcriptionRejection('Smart transcription cannot include speaker labels or word timestamps.');
   if (context.keywords?.length && model.annotationExcludesKeywords) throw transcriptionRejection('Custom vocabulary cannot be combined with speaker labels or word timestamps.');
 }
 

@@ -4,7 +4,7 @@ on:
   workflow_call:
   workflow_dispatch:
   push:
-    branches: [ main, develop, 'codex/**', feature/* ]
+    branches: [ main, develop, 'codex/**', 'feature/**', 'bugfix/**' ]
 
 permissions:
   contents: read

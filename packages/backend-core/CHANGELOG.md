@@ -1,5 +1,31 @@
 # @gaia-framework/backend-core
 
+## 7.1.0
+
+### Minor Changes
+
+- 1fc40ec: Add Alibaba Cloud Model Studio support for Qwen Responses chat, Qwen image generation and reference editing, and HappyHorse text-to-video.
+- a4fcd6a: Add an optional Amazon Bedrock chat provider with regional model discovery and streaming.
+- c821109: Support MAI-Transcribe-2.5 and MAI-Transcribe-2 for Azure file transcription, with optional per-model Speech resources, browser recording support, and speaker and word annotations.
+- 56af3e9: Support MP4 attachments in Gemini chat and expose video input in the model catalog. Conversations can switch to a text-only model and return to the original attachment. The SDK requests the expanded v1 model catalog, where clients can check `inputModalities` for `video` and ignore unfamiliar values.
+- a694a94: Add Hugging Face Inference Providers chat through the Responses API with provider-pinned discovery, tool calls and vision inputs.
+- 1d7a809: Discover NVIDIA hosted chat models and expose their vendor-qualified IDs in the model picker.
+- ce67d46: Add an optional Google Cloud Vertex AI route for Gemini alongside the existing Gemini Developer API provider. Vertex uses the deployment's Google Cloud identity, project and location.
+- c262b5b: Add opt-in Together AI serverless chat, image and video generation, file transcription and speech synthesis.
+
+## 7.1.0-rc.0
+
+### Minor Changes
+
+- 1fc40ec: Add Alibaba Cloud Model Studio support for Qwen Responses chat, Qwen image generation and reference editing, and HappyHorse text-to-video.
+- a4fcd6a: Add an optional Amazon Bedrock chat provider with regional model discovery and streaming.
+- c821109: Support MAI-Transcribe-2.5 and MAI-Transcribe-2 for Azure file transcription, with optional per-model Speech resources, browser recording support, and speaker and word annotations.
+- 56af3e9: Support MP4 attachments in Gemini chat and expose video input in the model catalog. Conversations can switch to a text-only model and return to the original attachment. The SDK requests the expanded v1 model catalog, where clients can check `inputModalities` for `video` and ignore unfamiliar values.
+- a694a94: Add Hugging Face Inference Providers chat through the Responses API with provider-pinned discovery, tool calls and vision inputs.
+- 1d7a809: Discover NVIDIA hosted chat models and expose their vendor-qualified IDs in the model picker.
+- ce67d46: Add an optional Google Cloud Vertex AI route for Gemini alongside the existing Gemini Developer API provider. Vertex uses the deployment's Google Cloud identity, project and location.
+- c262b5b: Add opt-in Together AI serverless chat, image and video generation, file transcription and speech synthesis.
+
 ## 7.0.0
 
 ### Major Changes

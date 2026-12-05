@@ -6,6 +6,22 @@ import { MessageServiceImpl } from "../messages/MessageServiceImpl.js";
 import { InMemoryConversationContextCache } from "../../../infrastructure/cache/InMemoryConversationContextCache.js";
 
 describe("ConversationContextServiceImpl", () => {
+  it("recalls only the previous user video when its message falls out of the chat window", async () => {
+    const messages = sinon.createStubInstance(MessageServiceImpl);
+    const cache = sinon.createStubInstance(InMemoryConversationContextCache);
+    const recent = [{ role: 'assistant' as const, sequence: 8, content: [{ type: 'text' as const, text: 'Recent finding' }] }];
+    const video = { type: 'video' as const, mediaId: 'clip' };
+    cache.get.resolves(recent);
+    messages.getMessages.resolves([{ role: 'user', sequence: 1, content: [{ type: 'text', text: 'Old instruction' }, video] }]);
+    const service = new ConversationContextServiceImpl(sinon.createStubInstance(WinstonLoggerService), messages, cache);
+    expect(await service.getRecentMessages('owner', 'chat')).to.deep.equal([
+      { role: 'user', sequence: 1, content: [video] }, ...recent,
+    ]);
+    sinon.assert.calledOnceWithExactly(messages.getMessages, 'chat', { earlierVideoOwnedBy: 'owner', beforeSequence: 8, limit: 1 });
+    expect(await service.getRecentMessages('owner', 'chat', undefined, false)).to.deep.equal(recent);
+    sinon.assert.calledOnce(messages.getMessages);
+  });
+
   it("returns cached canonical messages", async () => {
     const logger = sinon.createStubInstance(WinstonLoggerService);
     const messages = sinon.createStubInstance(MessageServiceImpl);

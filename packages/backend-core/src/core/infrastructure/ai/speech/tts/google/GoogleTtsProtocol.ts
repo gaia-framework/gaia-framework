@@ -59,11 +59,12 @@ export function googleTtsRequest(
   voice = 'Kore',
   model?: string,
   instructions?: string,
+  provider: 'google' | 'vertex' = 'google',
 ) {
   const selected =
     model === undefined
       ? googleTtsModels[0]
-      : googleTtsModels.find((item) => item.id === model || item.providerModel === model);
+      : googleTtsModels.find((item) => `${provider}/${item.providerModel}` === model || item.providerModel === model);
 
   if (
     !selected ||
@@ -125,9 +126,12 @@ export function parseGoogleTtsResponse(value: unknown, model: string): Buffer {
   if (audio.length > 1) throw new SpeechSynthesisError('invalid_output');
 
   const output = audio[0] ?? record(response.output_audio);
-  const data = output.data;
+  return decodeGoogleTtsAudio(output.data, output.mime_type);
+}
+
+export function decodeGoogleTtsAudio(data: unknown, mimeType: unknown): Buffer {
   if (
-    (output.mime_type !== undefined && output.mime_type !== 'audio/wav') ||
+    (mimeType !== undefined && mimeType !== 'audio/wav') ||
     typeof data !== 'string' ||
     !data.length ||
     data.length > Math.ceil(MAX_SYNTHESIS_AUDIO_BYTES / 3) * 4 ||

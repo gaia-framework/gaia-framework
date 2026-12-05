@@ -3,7 +3,7 @@ import type { RealtimeModelInfo } from '../../../../../../domain/models/speech/R
 
 export const GOOGLE_DEFAULT_REALTIME_MODEL = 'gemini-4-live';
 
-interface GoogleRealtimeModel extends RealtimeModelInfo {
+export interface GoogleRealtimeModel extends RealtimeModelInfo {
   functionBehavior: Behavior;
   thinkingLevel?: ThinkingLevel;
   waitsForIdle: boolean;
@@ -29,6 +29,11 @@ export const googleRealtimeModels: readonly GoogleRealtimeModel[] = [
     thinkingLevel: ThinkingLevel.LOW,
     waitsForIdle: true,
   },
+];
+
+// Vertex publishes its own model versions and preview identifiers.
+export const vertexRealtimeModels: readonly GoogleRealtimeModel[] = [
+  { id: 'gemini-3.8-live', displayName: 'Gemini 3.8 Live', functionBehavior: Behavior.BLOCKING, waitsForIdle: false },
 ];
 
 export const GOOGLE_REALTIME_VOICES = [

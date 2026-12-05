@@ -1188,6 +1188,11 @@ knowledge:
     #   apiKey: ${AZURE_DOCUMENT_INTELLIGENCE_KEY} # omit to use DefaultAzureCredential
 
 ai:
+  # Shared by the optional Vertex providers. Credentials come from Google ADC.
+  vertex:
+    project: ${VERTEX_PROJECT:-""}
+    location: ${VERTEX_LOCATION:-""}
+    stagingBucket: ${VERTEX_STAGING_BUCKET:-""}
   llm:
     options:
       maxToolCallIterations: ${GAIA_MAX_TOOL_CALL_ITERATIONS:-100}
@@ -1233,6 +1238,8 @@ ai:
       google:
         enabled: ${GOOGLE_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
+      vertex:
+        enabled: ${VERTEX_LLM_PROVIDER_ENABLED:-false}
       groq:
         enabled: ${GROQ_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${GROQ_API_KEY:-""}
@@ -1246,6 +1253,13 @@ ai:
       mistral:
         enabled: ${MISTRAL_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${MISTRALAI_API_KEY:-""}
+      huggingface:
+        enabled: ${HUGGINGFACE_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${HF_TOKEN:-""}
+      alibaba:
+        enabled: ${ALIBABA_CLOUD_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${ALIBABA_CLOUD_API_KEY:-""}
+        baseUrl: ${ALIBABA_CLOUD_API_URL:-""}
       nvidia:
         enabled: ${NVIDIA_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${NVIDIA_API_KEY:-""}
@@ -1262,6 +1276,13 @@ ai:
         defaultContextLength: ${OLLAMA_CLOUD_DEFAULT_CONTEXT_LENGTH:-32768}
         requestTimeoutMs: ${OLLAMA_CLOUD_REQUEST_TIMEOUT_MS:-120000}
         maximumRetries: ${OLLAMA_CLOUD_MAXIMUM_RETRIES:-1}
+      togetherai:
+        enabled: ${TOGETHERAI_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${TOGETHERAI_API_KEY:-""}
+      amazon:
+        enabled: ${BEDROCK_PROVIDER_ENABLED:-false}
+        region: ${BEDROCK_REGION:-us-east-2}
+        apiKey: ${AWS_BEARER_TOKEN_BEDROCK:-""}
       opencode:
         enabled: ${OPENCODE_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${OPENCODE_API_KEY:-""}
@@ -1310,6 +1331,9 @@ ai:
       google:
         enabled: ${GOOGLE_EMBEDDINGS_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
+      vertex:
+        enabled: ${VERTEX_EMBEDDINGS_PROVIDER_ENABLED:-false}
+        location: ${VERTEX_EMBEDDINGS_LOCATION:-""}
       cohere:
         enabled: ${COHERE_EMBEDDINGS_PROVIDER_ENABLED:-false}
         apiKey: ${COHERE_API_KEY:-""}
@@ -1327,12 +1351,22 @@ ai:
       timeoutMs: 180000
       concurrency: 2
     providers:
+      togetherai:
+        enabled: ${TOGETHERAI_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${TOGETHERAI_API_KEY:-""}
       meta:
         enabled: ${META_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${META_API_KEY:-""}
       google:
         enabled: ${GOOGLE_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
+      vertex:
+        enabled: ${VERTEX_IMAGES_PROVIDER_ENABLED:-false}
+        location: ${VERTEX_IMAGES_LOCATION:-""}
+      alibaba:
+        enabled: ${ALIBABA_CLOUD_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${ALIBABA_CLOUD_API_KEY:-""}
+        baseUrl: ${ALIBABA_CLOUD_API_URL:-""}
       blackforestlabs:
         enabled: ${BLACKFORESTLABS_PROVIDER_ENABLED:-false}
         apiKey: ${BLACKFORESTLABS_API_KEY:-""}
@@ -1342,9 +1376,21 @@ ai:
 
   videos:
     providers:
+      alibaba:
+        enabled: ${ALIBABA_CLOUD_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${ALIBABA_CLOUD_API_KEY:-""}
+        baseUrl: ${ALIBABA_CLOUD_API_URL:-""}
+      togetherai:
+        enabled: ${TOGETHERAI_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${TOGETHERAI_API_KEY:-""}
       google:
         enabled: ${GOOGLE_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
+      vertex:
+        enabled: ${VERTEX_VIDEOS_PROVIDER_ENABLED:-false}
+        veoLocation: ${VERTEX_VEO_LOCATION:-""}
+        outputBucket: ${VERTEX_VIDEO_OUTPUT_BUCKET:-""}
+        omniLocation: ${VERTEX_OMNI_LOCATION:-""}
       azure:
         enabled: ${AZURE_VIDEOS_PROVIDER_ENABLED:-false}
         endpoint: ${AZURE_FOUNDRY_PROJECT_ENDPOINT:-""}
@@ -1370,12 +1416,19 @@ ai:
     transcription:
       maxUploadBytes: ${SPEECH_TO_TEXT_MAX_UPLOAD_BYTES:-26214400}
     providers:
+      togetherai:
+        enabled: ${TOGETHERAI_SPEECH_PROVIDER_ENABLED:-false}
+        apiKey: ${TOGETHERAI_API_KEY:-""}
       meta:
         enabled: ${META_SPEECH_PROVIDER_ENABLED:-false}
         apiKey: ${META_API_KEY:-""}
       deepgram:
         enabled: ${DEEPGRAM_PROVIDER_ENABLED:-false}
         apiKey: ${DEEPGRAM_API_KEY:-""}
+      vertex:
+        enabled: ${VERTEX_SPEECH_PROVIDER_ENABLED:-false}
+        location: ${VERTEX_SPEECH_LOCATION:-""}
+        realtimeLocation: ${VERTEX_REALTIME_LOCATION:-""}
       elevenlabs:
         enabled: ${ELEVENLABS_PROVIDER_ENABLED:-false}
         apiKey: ${ELEVENLABS_API_KEY:-""}
@@ -1388,5 +1441,12 @@ ai:
         region: ${AZURE_SPEECH_REGION:-""}
         apiKey: ${AZURE_SPEECH_KEY:-""}
         speechToText:
+          # Optional resourceName uses the Azure Speech custom subdomain instead of the regional host.
+          # Each MAI model can override the shared region/key with a resource in a local config.
+          mai:
+            transcribe25:
+              enabled: ${AZURE_SPEECH_MAI_TRANSCRIBE_25_ENABLED:-false}
+            transcribe2:
+              enabled: ${AZURE_SPEECH_MAI_TRANSCRIBE_2_ENABLED:-false}
           enabled: ${AZURE_SPEECH_TO_TEXT_ENABLED:-false}
           requestTimeoutMs: ${AZURE_SPEECH_TO_TEXT_REQUEST_TIMEOUT_MS:-120000}

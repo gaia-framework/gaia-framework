@@ -1,4 +1,5 @@
 import { expect } from "chai";
+import { rejects } from "node:assert/strict";
 import sinon from "sinon";
 import type OpenAI from "openai";
 import type { CohereClient } from "cohere-ai";
@@ -51,6 +52,36 @@ describe("current embedding provider adapters", () => {
         expect(create.firstCall.args[0]).to.deep.equal({ model, input: "hello", dimensions: dimension, encoding_format: "float" });
       });
     }
+  }
+
+  it("isolates Vertex embedding spaces even when both platforms offer the same native model", async () => {
+    const service = new GoogleAIEmbeddingService(config({
+      "ai.vertex.project": "smoke", "ai.vertex.location": "global", "ai.embeddings.providers.vertex.enabled": true,
+    }), "vertex");
+    const embedContent = sinon.stub().resolves({ embeddings: [{ values: [1] }] });
+    Object.defineProperty(service, "client", { value: { models: { embedContent } } });
+    const [vertex] = await service.createEmbedding("hello", "gemini-embedding-001");
+    const developerSpace = space("google/gemini-embedding-001", 3072);
+    expect(vertex.model).to.equal("vertex/gemini-embedding-001");
+    expect(vertex.embeddingSpaceKey).not.to.equal(developerSpace.key);
+    expect(service.getEmbeddingModels().every(model => model.provider === "vertex")).to.equal(true);
+    await rejects(service.embed({ text: "hello", space: developerSpace, purpose: "document" }), { code: "embedding_configuration_error" });
+    expect(embedContent.calledOnce).to.equal(true);
+  });
+
+  for (const [location, available, unavailable] of [
+    ["eu", "gemini-embedding-2", "gemini-embedding-001"],
+    ["us-central1", "gemini-embedding-001", "gemini-embedding-2"],
+  ]) {
+    it(`uses the embedding location override for catalog and direct requests in ${location}`, async () => {
+      const service = new GoogleAIEmbeddingService(config({
+        "ai.vertex.project": "smoke", "ai.vertex.location": "global",
+        "ai.embeddings.providers.vertex.enabled": true, "ai.embeddings.providers.vertex.location": location,
+      }), "vertex");
+      expect(service.getEmbeddingModels().map(model => model.providerModel)).to.deep.equal([available]);
+      await rejects(service.createEmbedding("hello", unavailable), { code: "embedding_configuration_error" });
+      await rejects(service.embed({ text: "hello", purpose: "query", space: space("vertex/" + unavailable, 768) }), { code: "embedding_configuration_error" });
+    });
   }
 
   for (const model of ["gemini-embedding-001", "gemini-embedding-2"] as const) {

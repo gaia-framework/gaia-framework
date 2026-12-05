@@ -1,4 +1,4 @@
-import { inject, injectable } from 'inversify';
+import { inject, injectable, injectFromBase } from 'inversify';
 import WebSocket from 'ws';
 import { ConfigService } from '@gaia-framework/config';
 import { LiveTranscriptionProvider, LiveTranscriptionSession, ProviderTranscriptionEvent } from '../../../../domain/ports/speech/LiveTranscriptionProvider.js';
@@ -8,10 +8,13 @@ import { SpeechRecognitionError } from '../../../../domain/errors/SpeechRecognit
 import CoreTypes from '../../../di/types.js';
 import { transcriptionFailure } from './TranscriptionHttp.js';
 import { googleTranscriptionSettings } from './GoogleSpeechToTextProvider.js';
+import { googleLiveModel, openGoogleLiveSocket } from '../../llm/providers/google/realtime/GoogleLiveSocket.js';
+import { googleSpeechConnection } from '../GoogleSpeechConnection.js';
 import { TranscriptionPcmResampler } from './TranscriptionPcmResampler.js';
 
 @injectable()
 export class GoogleLiveTranscriptionProvider implements LiveTranscriptionProvider {
+  readonly id: 'google' | 'vertex' = 'google';
   constructor(@inject(CoreTypes.ConfigService) private readonly config: ConfigService) {}
   limits(): TranscriptionCapabilities['limits'] {
     return {
@@ -22,8 +25,8 @@ export class GoogleLiveTranscriptionProvider implements LiveTranscriptionProvide
     };
   }
   capability(): TranscriptionProviderCapability {
-    return { id: 'google', configured: !!this.config.getOptionalString('ai.llm.providers.google.apiKey')?.trim(), access: 'unverified', models: [{
-      id: 'google/gemini-3.5-transcribe-live', providerModel: 'gemini-3.5-transcribe-live', displayName: 'Gemini 3.5 Transcribe Live',
+    return { id: this.id, configured: !!googleSpeechConnection(this.config, this.id), access: 'unverified', models: [{
+      id: `${this.id}/gemini-3.5-transcribe-live`, providerModel: 'gemini-3.5-transcribe-live', displayName: 'Gemini 3.5 Transcribe Live',
       modes: ['live'], settings: [...googleTranscriptionSettings], languageHintMode: 'multiple', languageHintFormat: 'bcp47', maxKeywords: 1000,
       formats: ['pcm16le-24000-mono'], liveBehavior: 'continuous', turnDetections: ['server_vad', 'manual'], maxSessionMs: this.limits().sessionMs,
     }] };
@@ -33,25 +36,29 @@ export class GoogleLiveTranscriptionProvider implements LiveTranscriptionProvide
     validateTranscriptionContext(config, model);
     if (config.delay !== undefined) throw transcriptionRejection('Gemini transcription does not support delay settings.');
     if (config.turnDetection && !model.turnDetections?.includes(config.turnDetection)) throw transcriptionRejection('Unsupported turn detection.');
-    const apiKey = this.config.getOptionalString('ai.llm.providers.google.apiKey')?.trim();
-    if (!apiKey) throw transcriptionFailure(503);
+    const connection = googleSpeechConnection(this.config, this.id);
+    if (!connection) throw transcriptionFailure(503);
     if (signal.aborted) throw transcriptionFailure(408);
-    const socket = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent', {
-      headers: { 'x-goog-api-key': apiKey }, maxPayload: 1_048_576, handshakeTimeout: 10_000,
-    });
+    const socket = openGoogleLiveSocket(this.config, this.id, 'speech', 1_048_576);
     const session = new GoogleLiveTranscriptionSession(socket, emit, this.limits().finalizationMs);
     const abort = () => session.cancel();
     signal.addEventListener('abort', abort, { once: true });
     socket.once('close', () => signal.removeEventListener('abort', abort));
     if (signal.aborted) session.cancel();
-    await session.configure({ ...config, model: model.providerModel });
+    await session.configure({ ...config, model: model.providerModel }, googleLiveModel(model.providerModel, connection));
     return session;
   }
 }
 
-export function googleLiveTranscriptionSetup(config: LiveTranscriptionConfiguration) {
+@injectable()
+@injectFromBase()
+export class VertexLiveTranscriptionProvider extends GoogleLiveTranscriptionProvider {
+  override readonly id = 'vertex' as const;
+}
+
+export function googleLiveTranscriptionSetup(config: LiveTranscriptionConfiguration, resource = `models/${config.model}`) {
   return { setup: {
-    model: `models/${config.model}`, generationConfig: { responseModalities: ['TEXT'] },
+    model: resource, generationConfig: { responseModalities: ['TEXT'] },
     inputAudioTranscription: {
       ...(config.languages && { languageCodes: config.languages.map(value => Intl.getCanonicalLocales(value)[0]) }),
       ...(config.keywords?.length && { customVocabulary: config.keywords }),
@@ -109,7 +116,7 @@ export class GoogleLiveTranscriptionSession implements LiveTranscriptionSession 
     socket.on('close', () => { if (!this.closed) this.fail(transcriptionFailure(503)); });
   }
 
-  configure(config: LiveTranscriptionConfiguration): Promise<void> {
+  configure(config: LiveTranscriptionConfiguration, resource?: string): Promise<void> {
     if (this.closed) return Promise.reject(transcriptionFailure(408));
     this.manual = config.turnDetection === 'manual';
     return new Promise((resolve, reject) => {
@@ -117,7 +124,7 @@ export class GoogleLiveTranscriptionSession implements LiveTranscriptionSession 
       this.rejectReady = reject;
       this.setupTimer = setTimeout(() => this.fail(transcriptionFailure(504)), 10_000);
       this.socket.once('open', () => {
-        try { this.send(googleLiveTranscriptionSetup(config)); } catch { this.fail(transcriptionFailure(503)); }
+        try { this.send(googleLiveTranscriptionSetup(config, resource)); } catch { this.fail(transcriptionFailure(503)); }
       });
     });
   }
