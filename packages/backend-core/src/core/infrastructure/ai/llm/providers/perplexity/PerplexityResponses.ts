@@ -1,3 +1,4 @@
+import { toOpenAIResponsesInputItems } from '../openai/responses/OpenAIResponsesCheckpointCodec.js';
 import { z } from 'zod';
 import type { Responses } from 'openai/resources/responses/responses.js';
 import { createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
@@ -30,6 +31,23 @@ function safeLink(url: string) {
   try {
     return normalizePublicWebUrl(url).replaceAll('<', '%3C').replaceAll('>', '%3E');
   } catch { return undefined; }
+}
+
+// search_results is output-only in the Agent API. Preserve its source references
+// as conversation history when a function call needs a follow-up or approval.
+export function replayPerplexityOutput(output: Responses.ResponseOutputItem[]): Responses.ResponseInputItem[] {
+  return output.flatMap<Responses.ResponseInputItem>(item => {
+    if (item.type === 'function_call' || item.type === 'message' || item.type === 'reasoning') {
+      return toOpenAIResponsesInputItems([item]);
+    }
+    const search = searchItem.safeParse(item);
+    if (!search.success) return [];
+    const sources = search.data.results.flatMap(result => {
+      const url = safeLink(result.url);
+      return url ? [`[${result.id}] <${url}>`] : [];
+    });
+    return sources.length ? [{ role: 'assistant', content: 'Web search sources:\n' + sources.join('\n') }] : [];
+  });
 }
 
 function citationSuffix(output: Responses.ResponseOutputItem[], part: Responses.ResponseOutputText) {

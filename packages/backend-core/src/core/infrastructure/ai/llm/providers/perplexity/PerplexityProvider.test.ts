@@ -4,8 +4,9 @@ import { ConfigService } from '@gaia-framework/config';
 import { canUsePerplexityGrounding, perplexityConnection } from '../../../perplexity/PerplexityConnection.js';
 import { strict as assert } from 'node:assert';
 import type { Responses } from 'openai/resources/responses/responses.js';
+import { decodeOpenAIResponsesCheckpointItems } from '../openai/responses/OpenAIResponsesCheckpointCodec.js';
 import { parsePerplexityModels } from './PerplexityCatalog.js';
-import { perplexityRequest, perplexityStream, withPerplexityCitations } from './PerplexityResponses.js';
+import { perplexityRequest, perplexityStream, replayPerplexityOutput, withPerplexityCitations } from './PerplexityResponses.js';
 import { parsePerplexitySearch, PerplexitySearchTool } from '../../../tools/implementations/search/PerplexitySearchTool.js';
 
 describe('Perplexity Agent and Search APIs', () => {
@@ -60,6 +61,18 @@ describe('Perplexity Agent and Search APIs', () => {
     assert.match(text, /\[1\]\(<https:\/\/example.org\/docs>\)/);
     assert.match(text, /https:\/\/other.example.org\/doc/);
     assert.doesNotMatch(text, /unused|127\.0\.0\.1/);
+  });
+
+  it('preserves sources and the pending function call in a resumable approval', () => {
+    const call = { type: 'function_call', call_id: 'call_1', name: 'calculator', arguments: '{}' };
+    const items = [
+      { type: 'search_results', results: [{ id: 1, url: 'https://example.org/source' }] }, call,
+    ] as unknown as Responses.ResponseOutputItem[];
+    const replay = replayPerplexityOutput(items);
+    assert.deepEqual(replay, [
+      { role: 'assistant', content: 'Web search sources:\n[1] <https://example.org/source>' }, call,
+    ]);
+    assert.deepEqual(decodeOpenAIResponsesCheckpointItems(JSON.parse(JSON.stringify(replay))), replay);
   });
 
   it('emits citation links before stream completion and rejects a truncated stream', async () => {

@@ -1,6 +1,6 @@
 import { inject, injectable } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
-import { perplexityRequest, perplexityStream, withPerplexityCitations } from './PerplexityResponses.js';
+import { perplexityRequest, perplexityStream, replayPerplexityOutput, withPerplexityCitations } from './PerplexityResponses.js';
 import { perplexityConnection, canUsePerplexityGrounding } from '../../../perplexity/PerplexityConnection.js';
 import CoreTypes from '../../../../di/types.js';
 import { BaseLLMProvider } from '../../base/BaseLLMProvider.js';
@@ -58,6 +58,7 @@ export class PerplexityLLMProvider extends BaseLLMProvider {
       baseURL: connection.agentUrl,
       signal: options.abortSignal,
       maxRetries: 0,
+      replayOutput: replayPerplexityOutput,
       timeout: 120_000,
       logLevel: 'off',
       requestPolicy: (request, _settings, tools) => perplexityRequest(request,
