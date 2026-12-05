@@ -26,7 +26,10 @@ const PhotoGallery: React.FC<PhotoGalleryProps> = ({ images, onRemove }) => {
           <button type="button" className="remove-button" aria-label={`Remove attachment ${index + 1}`} onClick={() => onRemove(index)}>
             <CancelIcon />
           </button>
-          <button
+          {image.type === 'video/mp4'
+            ? <video className="gallery-image" controls preload="metadata" aria-label={`Video attachment ${index + 1}`}
+                src={`data:video/mp4;base64,${image.data}`} />
+            : <button
             type="button"
             className="gallery-preview"
             aria-label={`Preview attachment ${index + 1}`}
@@ -37,7 +40,7 @@ const PhotoGallery: React.FC<PhotoGalleryProps> = ({ images, onRemove }) => {
               alt={`Attachment ${index + 1}`}
               className="gallery-image"
             />
-          </button>
+          </button>}
         </div>
       ))}
       <ImageModal show={!!selectedImage} onClose={handleCloseModal} imageSrc={selectedImage || ''} />

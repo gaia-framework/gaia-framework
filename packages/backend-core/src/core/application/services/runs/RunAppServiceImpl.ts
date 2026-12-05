@@ -59,6 +59,7 @@ import type { VoiceSessionRepository } from '../../../domain/ports/repositories/
 import { LLMSettingsMapper } from "../../mappers/llms/LLMSettingsMapper.js";
 import { LLMSettings } from "../../../domain/models/llms/LLMSettings.js";
 import { MessageContextService } from "../../../domain/services/chat/MessageContextService.js";
+import { hasVideoInput, projectVideoHistory } from '../../../domain/services/chat/VideoInputPolicy.js';
 import { projectConversationHistory } from '../../../domain/services/chat/ConversationHistoryProjection.js';
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import type { ImageEditingAppService } from '../media/ImageEditingAppService.js';
@@ -706,7 +707,9 @@ export class RunAppServiceImpl implements RunAppService {
     const projected = execution?.durable
       ? await this.projectHistoricalMessages(run.conversationId, history.filter(message => message.id !== trigger.id), tools)
       : history.filter(message => message.id !== trigger.id);
-    const executionHistory = [...projected, trigger];
+    const acceptsVideo = info?.inputModalities?.includes('video') === true;
+    if (hasVideoInput(trigger) && !acceptsVideo) throw createAIExecutionFailure("unsupported_media_input");
+    const executionHistory = [...projectVideoHistory(projected, acceptsVideo), trigger];
     const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto'
       ? executionHistory : await this.messageContextService.trimToContextLimit(
       run.userId,
@@ -1422,6 +1425,8 @@ export class RunAppServiceImpl implements RunAppService {
       const instructionsPromise = this.resolveRunInstructions(dto, conversation, assistant, timeStep)
         .then(instructions => timeStep('composeMemoryInstructions', () =>
           this.memoryContextAppService.composeInstructions(dto.userId, instructions, contextScope)));
+      const voiceHistoryArgs: [trigger?: Message, includeEarlierVideo?: boolean] = voice
+        ? [voice.preview || voice.admission.firstToolProposal ? existingTrigger : undefined, false] : [];
       const messageHistoryPromise = dto.conversationId
         ? timeStep(
           "getRecentConversationMessages",
@@ -1430,7 +1435,7 @@ export class RunAppServiceImpl implements RunAppService {
             : this.conversationContextService.getRecentMessages(
               dto.userId,
               dto.conversationId,
-              ...(voice?.preview || voice?.admission.firstToolProposal ? [existingTrigger] : []),
+              ...voiceHistoryArgs,
             ),
         )
         : Promise.resolve([] as Message[]);
@@ -1444,6 +1449,13 @@ export class RunAppServiceImpl implements RunAppService {
       ]);
 
       const provider = execution?.durable || dto.imageEditSelection ? await this.validateRunModelRoute(model) : undefined;
+
+      const triggerHasVideo = hasVideoInput(existingTrigger ?? requestMessage);
+      const needsVideoCapability = triggerHasVideo || messageHistory.some(hasVideoInput);
+      const acceptsVideo = needsVideoCapability && (await this.modelService.getModelInfo?.(model))?.inputModalities?.includes('video') === true;
+      if (triggerHasVideo && !acceptsVideo) {
+        throw createAIExecutionFailure("unsupported_media_input");
+      }
 
       // 3. Settings
       const inheritedSettings: LLMSettings | undefined = dto.settings
@@ -1509,7 +1521,7 @@ export class RunAppServiceImpl implements RunAppService {
         ? await this.projectHistoricalMessages(dto.conversationId, historicalMessages, tools)
         : historicalMessages;
       const executionMessageHistory = [
-        ...projectedHistory,
+        ...projectVideoHistory(projectedHistory, acceptsVideo),
         internalMessage
       ];
 
@@ -1622,7 +1634,7 @@ export class RunAppServiceImpl implements RunAppService {
 
   private assertSupportedRunMediaInput(message: Message<MessageContentInput>): void {
     const unsupported = message.content.some(item => (
-      item.type === "audio" || item.type === "video" || item.type === "document"
+      item.type === "audio" || item.type === "document"
     ));
 
     if (unsupported) {

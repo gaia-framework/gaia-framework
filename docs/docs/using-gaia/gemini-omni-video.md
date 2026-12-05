@@ -20,6 +20,8 @@ For text-only generation with Azure, specify the Azure model ID. GAIA's Azure ad
 to select Omni. The built-in HTTP default still refers to the retired Veo preview.
 Direct OpenAI video generation is no longer supported. Azure video generation remains separate.
 
+To ask questions about an existing MP4, see [Ask questions about a video](./gemini-video-understanding.md).
+
 ## Configuration and discovery
 
 Enable `ai.videos.providers.google.enabled` and configure its `apiKey` server-side.

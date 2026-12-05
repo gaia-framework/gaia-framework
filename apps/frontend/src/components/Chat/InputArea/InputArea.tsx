@@ -1,9 +1,10 @@
 import { hasViewableWebSources } from '../../../utils/messageWebSources';
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import './InputArea.css';
 import { useQueuedRunMessage } from './useQueuedRunMessage';
 import HeadsetMicIcon from '@mui/icons-material/HeadsetMic';
+import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import { toast } from 'react-toastify';
 import { useMessages } from '../../../hooks/useMessages';
 import { useSettings } from '../../../hooks/useSettings';
@@ -179,6 +180,17 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   // Leave an unhydrated existing chat on its server-side model. The global preference applies to new chats.
   const selectedInputModel = currentAssistant?.model ?? inputConversation?.model ?? (activeConversationId ? undefined : selectedModel);
   const inputModel = modelCatalog.find(model => model.id === selectedInputModel);
+  const hasVideo = selectedFiles.some(file => file.type === 'video/mp4');
+  const videoIssueId = useId();
+  let videoIssue: string | undefined;
+  if (hasVideo && voiceInput.active) {
+    videoIssue = 'Voice mode can’t send video. Switch to a video-capable chat model or remove the video.';
+  } else if (hasVideo && !inputModel?.inputModalities?.includes('video')) {
+    videoIssue = 'This model can’t read video. Choose a video-capable model or remove the video.';
+  } else if (hasVideo && selectedFiles.reduce((bytes, file) => bytes + file.data.length, 0) > 24 * 1024 * 1024) {
+    // Leave space for the prompt and settings in the API's 25 MiB JSON request.
+    videoIssue = 'Use a shorter clip or remove attachments. A message with video can include up to 18 MiB of files.';
+  }
   const editingEnabled = allowsResolvedTool(runToolNames, 'edit_image');
   const selectionUpload = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => selectionUpload.current?.abort(),
@@ -431,7 +443,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
   const handleSendMessage = async () => {
     const submitted = entry.get();
-    if (switchingChats || submitted.submitting || submitted.reading) return;
+    if (videoIssue || switchingChats || submitted.submitting || submitted.reading) return;
     if (!voiceInput.active && (isWaitingForResponse || isUpdatingConversationModel || computerUnavailable || !input.trim())) return;
 
     const originalSelection = selectionRevision.current;
@@ -597,10 +609,17 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
           editingEnabled={editingEnabled} allowPainting={!voiceInput.active} onRemoveFile={removeFile}
           onPaintedAreaChange={updatePaintedArea} busy={draft.submitting}
           onRemoveImage={mediaId => entry.update({ images: entry.get().images.filter(item => item.mediaId !== mediaId) })} />
+        {videoIssue && (
+          <div id={videoIssueId} className="composer-attachment-warning" role="status">
+            <WarningAmberRoundedIcon aria-hidden="true" fontSize="inherit" />
+            <span>{videoIssue}</span>
+          </div>
+        )}
 
         <div className="textarea-row">
           <textarea
             ref={textareaRef}
+            aria-describedby={videoIssue ? videoIssueId : undefined}
             value={input}
             onChange={(e: ChangeEvent<HTMLTextAreaElement>) => entry.update({ text: e.target.value })}
             onKeyPress={(e: KeyboardEvent) => {
@@ -628,7 +647,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
           <input
             ref={fileInputRef}
             type="file"
-            accept={voiceInput.active ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,image/gif,image/avif'}
+            accept={voiceInput.active ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,image/gif,image/avif,video/mp4'}
             disabled={voiceInput.busy}
             multiple
             onChange={event => {
@@ -637,7 +656,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
             }}
             style={{ display: 'none' }}
           />
-          <button type="button" className="icon-button attach-button" aria-label="Attach images"
+          <button type="button" className="icon-button attach-button" aria-label={voiceInput.active ? "Attach images" : "Attach images or MP4 videos"}
             disabled={voiceInput.busy} onClick={() => fileInputRef.current?.click()}>+</button>
           <ComputerSelector key={selectionScope} conversationId={activeConversationId || undefined} value={computerId} ownerId={computerOwner} observation={selectedComputer} onChange={id => {
             clearResume();
@@ -691,7 +710,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
             <ComposerSendButton voiceInput={voiceInput} isWaitingForResponse={isWaitingForResponse}
               isStoppingRun={isStoppingRun} isActiveRunCancelling={isActiveRunCancelling}
               isUpdatingConversationModel={isUpdatingConversationModel || computerUnavailable || Boolean(followUp.queued)}
-              draftBusy={switchingChats || draft.submitting || draft.reading > 0} hasText={Boolean(input.trim())}
+              draftBusy={Boolean(videoIssue) || switchingChats || draft.submitting || draft.reading > 0} hasText={Boolean(input.trim())}
               hasAttachments={selectedFiles.length > 0 || imageReferences.length > 0}
               onSend={handleSendMessage} onStop={handleStopRun} />
           </div>

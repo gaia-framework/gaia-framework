@@ -44,6 +44,13 @@ describe("GoogleConfig", () => {
     ).to.equal(true);
   });
 
+  it("advertises agentic video only on supported chat models", () => {
+    expect(googleModelProfiles.filter(p => p.info.supportsAgenticVideo).map(p => p.info.providerModel)).to.have.members([
+      "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon",
+    ]);
+    expect(googleModelProfiles.every(p => p.info.inputModalities?.includes("video") === (p.kind === "text"))).to.equal(true);
+  });
+
   it("retires Argon from both native and qualified model selection", () => {
     expect(getGoogleModelProfile("gemini-4-argon")).to.be.undefined;
     expect(getGoogleModelProfile("google/gemini-4-argon")).to.be.undefined;
@@ -70,7 +77,7 @@ describe("GoogleConfig", () => {
       });
       expect(profile.info.supportedReasoningEfforts).to.deep.equal(efforts);
       expect(profile.info.defaultSettings).to.deep.equal({ maxTokens: 32_768 });
-      expect(profile.info.inputModalities).to.deep.equal(["text", "image"]);
+      expect(profile.info.inputModalities).to.deep.equal(["text", "image", "video"]);
       expect(profile.info.outputModalities).to.deep.equal(["text"]);
       expect(profile.info.supportsConversationalImageEditing).to.be.undefined;
       expect(profile.supportsNativeStreaming).to.equal(true);
@@ -119,7 +126,7 @@ describe("GoogleConfig", () => {
       supportsInstructions: true,
       supportsReasoning: true,
     });
-    expect(profile.info.inputModalities).to.deep.equal(["text", "image"]);
+    expect(profile.info.inputModalities).to.deep.equal(["text", "image", "video"]);
     expect(profile.info.outputModalities).to.deep.equal(["text"]);
     expect(profile.supportedThinkingLevels).to.deep.equal([
       "low",

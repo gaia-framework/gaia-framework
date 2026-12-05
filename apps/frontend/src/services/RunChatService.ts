@@ -947,7 +947,7 @@ export class RunChatService {
     imageMediaIds?: string[],
     savedImagesFirst = false,
   ): MessageContentInput[] {
-    const uploads = (images ?? []).map(image => ({ type: 'image' as const, url: image.data }));
+    const uploads = (images ?? []).map(image => ({ type: image.type === 'video/mp4' ? 'video' as const : 'image' as const, url: image.data }));
     const saved = [...new Set(imageMediaIds ?? [])].map(mediaId => ({ type: 'image' as const, mediaId }));
     return [
       { type: 'text', text: userMessage },
