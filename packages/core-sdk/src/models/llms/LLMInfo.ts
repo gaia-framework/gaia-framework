@@ -9,7 +9,8 @@ export interface LLMInfo extends BaseModelInfo {
   supportsConversationalImageEditing?: boolean;
   supportsReasoning?: boolean;
   supportedReasoningEfforts?: readonly ReasoningEffort[];
+  supportsVideoInput?: boolean;
   supportsAgenticVideo?: boolean;
-  inputModalities?: Array<"text" | "image" | "audio" | "video">;
+  inputModalities?: Array<"text" | "image" | "audio">;
   outputModalities?: Array<"text" | "image" | "audio">;
 }

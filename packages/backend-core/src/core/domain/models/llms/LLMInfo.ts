@@ -2,7 +2,6 @@ import { BaseModelInfo } from "../models/BaseModelInfo.js";
 import { LLMSettings, ReasoningEffort } from "./LLMSettings.js";
 
 export type ModelModality = 'text' | 'image' | 'audio';
-export type ModelInputModality = ModelModality | 'video';
 
 export interface LLMInfo extends BaseModelInfo {
   type: 'llm';
@@ -13,8 +12,9 @@ export interface LLMInfo extends BaseModelInfo {
   supportedReasoningEfforts?: readonly ReasoningEffort[];
   maxContextLength?: number;
   maxOutputTokens?: number;
+  supportsVideoInput?: boolean;
   supportsAgenticVideo?: boolean;
-  inputModalities?: ModelInputModality[];
+  inputModalities?: ModelModality[];
   outputModalities?: ModelModality[];
   defaultSettings?: LLMSettings;
   disabled?: boolean;
