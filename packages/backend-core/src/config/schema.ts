@@ -2129,7 +2129,8 @@ const AiSchema = z.object({
     editing: z.object({
       enabled: zBool.default(false),
       defaultModel: z.enum(['openai/gpt-image-2', 'openai/gpt-image-2.5-flare', 'openai/gpt-image-2.5-sunburst',
-        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image', 'alibaba/qwen-image-3.0'])
+        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image', 'alibaba/qwen-image-3.0',
+        'requesty/openai/gpt-image-2'])
         .default('openai/gpt-image-2.5-sunburst'),
       maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
@@ -2145,6 +2146,10 @@ const AiSchema = z.object({
       alibaba: AlibabaWorkspaceProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       vertex: Enabled.extend({ location: VertexLocation.optional() }).strict().optional(),
+      requesty: Enabled.extend({
+        apiKey: z.string().optional(),
+        apiUrl: z.url({ protocol: /^https$/ }).default("https://router.requesty.ai/v1"),
+      }).strict().optional(),
       blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),

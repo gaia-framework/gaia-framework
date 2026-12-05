@@ -47,6 +47,8 @@ For example: “Use `edit_image` with `meta/muse-image-1.0` on the attached imag
 and keep everything else unchanged.” For OpenAI, request `openai/gpt-image-2` instead. The chat model
 and the editing model are independent; Muse Image is **not** registered as a general chat model.
 
+For Requesty, enable the [Requesty image provider](../core-concepts/llms.md#requesty-images) and ask for `requesty/openai/gpt-image-2` when describing the edit. The editor receives the selected GAIA image and the edit instruction.
+
 For FLUX 3.1, choose **Use for edit** on a saved photo, then ask “Use FLUX 3.1 to paint the boathouse blue and keep the lake unchanged.” Approve the edit when prompted. When supplying multiple references, put the photo to edit first and describe how to use each additional image.
 
 Completed edit images appear with download and **Use for edit** controls. Originals remain unchanged;

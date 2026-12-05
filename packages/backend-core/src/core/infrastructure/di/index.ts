@@ -76,7 +76,8 @@ import { OpenAILiveTranscriptionProvider } from '../ai/speech/stt/OpenAILiveTran
 import { GoogleLiveTranscriptionProvider, VertexLiveTranscriptionProvider } from '../ai/speech/stt/GoogleLiveTranscriptionProvider.js';
 import { GoogleSpeechToTextProvider, VertexSpeechToTextProvider } from '../ai/speech/stt/GoogleSpeechToTextProvider.js';
 import { MetaImageGenerationProvider } from '../ai/images/meta/MetaImageGenerationProvider.js';
-import { OpenAIImageEditingProvider, MetaImageEditingProvider } from '../ai/images/editing/OpenAICompatibleImageEditingProvider.js';
+import { RequestyImageGenerationProvider } from '../ai/images/requesty/RequestyImageGenerationProvider.js';
+import { OpenAIImageEditingProvider, MetaImageEditingProvider, RequestyImageEditingProvider } from '../ai/images/editing/OpenAICompatibleImageEditingProvider.js';
 import { ImageEditingProviderFactoryImpl } from '../ai/images/editing/ImageEditingProviderFactoryImpl.js';
 import { ImageEditingAppServiceImpl } from '../../application/services/media/ImageEditingAppServiceImpl.js';
 import { ImageEditInputServiceImpl } from '../services/media/ImageEditInputServiceImpl.js';
@@ -804,6 +805,11 @@ export function registerCore(container: Container) {
   }
   if (configService.getOptionalBoolean('ai.images.providers.vertex.enabled')) {
     container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).toDynamicValue(() => new GoogleAIImageGenerationProvider(configService, 'vertex')).inSingletonScope();
+  }
+
+  if (configService.getOptionalBoolean('ai.images.providers.requesty.enabled')) {
+    container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(RequestyImageGenerationProvider).inSingletonScope();
+    container.bind(CoreTypes.ImageEditingProvider).to(RequestyImageEditingProvider).inSingletonScope();
   }
 
   if (configService.getOptionalBoolean('ai.images.providers.togetherai.enabled')) {
