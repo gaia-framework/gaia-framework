@@ -20,7 +20,7 @@ describe('Image edit attachments', () => {
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-  it.each(['Nano Banana 2 Lite', 'Nano Banana 2', 'Nano Banana 2.1'])(
+  it.each(['Nano Banana 2 Lite', 'Nano Banana 2', 'Nano Banana 2.1', 'Nano Banana Pro'])(
     'keeps %s native without querying tool editing even when enabled',
     name => {
       const model = { ...spark, id: name, displayName: name, supportsConversationalImageEditing: true };
