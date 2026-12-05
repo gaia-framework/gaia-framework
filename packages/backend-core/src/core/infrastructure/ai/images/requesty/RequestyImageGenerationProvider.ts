@@ -19,9 +19,11 @@ export class RequestyImageGenerationProvider implements ImageGenerationProvider 
   constructor(@inject(CoreTypes.ConfigService) private readonly config: ConfigService) {}
 
   private get apiKey() {
-    if (this.config.getOptionalBoolean(requestyImage.config + '.enabled')) {
-      return this.config.getOptionalString(requestyImage.config + '.apiKey')?.trim();
+    if (!this.config.getOptionalBoolean(requestyImage.config + '.enabled')) {
+      return undefined;
     }
+
+    return this.config.getOptionalString(requestyImage.config + '.apiKey')?.trim();
   }
 
   getModels(): ImageGenerationModelInfo[] {
