@@ -119,6 +119,7 @@ test('generated reference preserves literal bindings and distinguishes condition
   for (const [path, trigger] of [
     ['ai.llm.providers.ollama-cloud.apiKey', 'ai.llm.providers.ollama-cloud.enabled = true — An API key is required'],
     ['ai.llm.providers.opencode.apiKey', 'ai.llm.providers.opencode.enabled = true — An API key is required'],
+    ['ai.llm.providers.togetherai.apiKey', 'ai.llm.providers.togetherai.enabled = true — An API key is required'],
     [pool, 'workspace-execution.profiles.*.provider = "kubernetes"'],
     ['workspace-execution.profiles', 'Kubernetes workspaces require durable execution and HTTPS/WSS callbacks'],
     [pool + '.sandbox', 'The Kata runtime requires signed in-guest policies and a process limit'],

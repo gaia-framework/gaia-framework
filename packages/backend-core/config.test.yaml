@@ -657,6 +657,9 @@ ai:
         defaultContextLength: ${OLLAMA_CLOUD_DEFAULT_CONTEXT_LENGTH:-32768}
         requestTimeoutMs: ${OLLAMA_CLOUD_REQUEST_TIMEOUT_MS:-120000}
         maximumRetries: ${OLLAMA_CLOUD_MAXIMUM_RETRIES:-1}
+      togetherai:
+        enabled: ${TOGETHERAI_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${TOGETHERAI_API_KEY:-""}
       opencode:
         enabled: ${OPENCODE_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${OPENCODE_API_KEY:-""}
@@ -708,6 +711,9 @@ ai:
 
   images:
     providers:
+      togetherai:
+        enabled: ${TOGETHERAI_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${TOGETHERAI_API_KEY:-""}
       google:
         enabled: ${GOOGLE_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
@@ -717,6 +723,9 @@ ai:
 
   videos:
     providers:
+      togetherai:
+        enabled: ${TOGETHERAI_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${TOGETHERAI_API_KEY:-""}
       google:
         enabled: ${GOOGLE_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
@@ -730,6 +739,9 @@ ai:
     transcription:
       maxUploadBytes: ${SPEECH_TO_TEXT_MAX_UPLOAD_BYTES:-26214400}
     providers:
+      togetherai:
+        enabled: ${TOGETHERAI_SPEECH_PROVIDER_ENABLED:-false}
+        apiKey: ${TOGETHERAI_API_KEY:-""}
       deepgram:
         enabled: ${DEEPGRAM_PROVIDER_ENABLED:-false}
         apiKey: ${DEEPGRAM_API_KEY:-""}

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useServices } from "../hooks/useServices";
 import { ModelsContext } from "./ModelsContext";
 import logger from "../utils/logger";
+import { hostedModelRouteLabel } from "../utils/hostedModelRoute";
 import type { LLMInfo } from "@gaia-framework/browser-sdk";
 
 interface ModelsProviderProps {
@@ -10,8 +11,7 @@ interface ModelsProviderProps {
 
 const FALLBACK_MODEL = "openai/gpt-6.2-sol";
 
-const isOpenCodeOrOllamaCloud = (model: string) => model.startsWith("opencode/") || model.startsWith("ollama-cloud/");
-const keepExplicitRoute = (model: string) => model.startsWith("ollama/") || isOpenCodeOrOllamaCloud(model);
+const keepExplicitRoute = (model: string) => model.startsWith("ollama/") || Boolean(hostedModelRouteLabel(model));
 
 const resolveCatalogSelection = (
   modelIds: string[],
@@ -24,7 +24,7 @@ const resolveCatalogSelection = (
 
   const fallback = backendDefault && (modelIds.includes(backendDefault) || keepExplicitRoute(backendDefault))
     ? backendDefault : modelIds[0] ?? null;
-  if (fallback && isOpenCodeOrOllamaCloud(fallback)) {
+  if (hostedModelRouteLabel(fallback)) {
     const localModel = [savedModel, backendDefault].find(model => model?.startsWith("lmstudio/") || model?.startsWith("foundry-local/"));
     if (localModel) return localModel;
   }

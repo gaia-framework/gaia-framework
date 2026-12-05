@@ -69,6 +69,7 @@ plus base64-encoded PCM16 in `realtime.translation.output_audio.delta`.
 | OpenAI `whisper-1` | Yes | No | No |
 | Azure `speech-to-text` | Yes | No | No |
 | Groq `whisper-large-v3` | Yes | No | No |
+| Together AI `openai/whisper-large-v3` | Yes | No | No |
 | ElevenLabs `scribe_v1` | Yes | No | No |
 | Google `gemini-3.5-transcribe` | Yes | Not advertised: incremental delivery unverified | No |
 | Google `gemini-3.5-transcribe-live` | No | No | Continuous partials, manual or server VAD |
