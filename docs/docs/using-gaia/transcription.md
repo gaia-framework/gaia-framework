@@ -4,6 +4,8 @@ title: File and Live Transcription
 
 # File and live transcription
 
+Both **Google Gemini** and **Vertex AI** can transcribe audio. Choose Google Gemini to use your AI Studio key or Vertex AI to use the backend's Google Cloud identity. In either case, the client connects to GAIA. [Vertex AI speech and location settings](./google-vertex-ai.md#enable-individual-capabilities)
+
 Open **Speech → Transcription** (`/speech/transcription`) in the GAIA frontend. The Speech workspace
 also contains **Translation** (`/speech/translation`). Existing `/transcription` and `/translation`
 links redirect to the corresponding tool. File and Live tabs share provider-owned capabilities,

@@ -37,8 +37,9 @@ export class GoogleRealtimeToolApprovals {
     private readonly config: ConfigService,
     private readonly tools: ToolRegistry,
     private readonly publish: (callId: string, item: ToolInvocationContentItem) => void,
+    provider: 'google' | 'vertex' = 'google',
   ) {
-    this.display = new RealtimeToolInvocationBuilder('google', tools);
+    this.display = new RealtimeToolInvocationBuilder(provider, tools);
   }
 
   run(call: FunctionToolCall, context: ToolExecutionContext, execute: (args: object, signal?: AbortSignal) => Promise<unknown>): Promise<unknown> {

@@ -20,7 +20,7 @@ export function omniOutputByteLimit(storageLimit = OMNI_DEFAULT_STORAGE_LIMIT): 
   return Math.min(storageLimit, OMNI_VIDEO_LIMIT);
 }
 
-export function buildOmniRequest(params: GenerateVideoParams) {
+export function buildOmniRequest(params: GenerateVideoParams, model = OMNI_NATIVE_MODEL) {
   const references = params.references ?? [];
   const sources: string[] = [];
   const subjects: string[] = [];
@@ -53,7 +53,7 @@ export function buildOmniRequest(params: GenerateVideoParams) {
     : text;
 
   return {
-    model: OMNI_NATIVE_MODEL,
+    model,
     input,
     background: false,
     store: false,
@@ -74,14 +74,16 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-export function extractOmniVideo(value: unknown): { uri?: string; data?: string } {
+export function extractOmniVideo(value: unknown, expectedModel = OMNI_NATIVE_MODEL): { uri?: string; data?: string } {
   const response = record(value);
 
   if (response?.status !== 'completed') {
     throw invalidOutput();
   }
 
-  if (response.model !== undefined && response.model !== OMNI_NATIVE_MODEL) {
+  // Google transparently serves Developer API requests for Omni 1.1 using Omni 1.2.
+  const upgradedAlias = expectedModel === OMNI_NATIVE_MODEL && response.model === 'gemini-omni-1.2-flash';
+  if (response.model !== undefined && response.model !== expectedModel && !upgradedAlias) {
     throw invalidOutput();
   }
 
@@ -209,6 +211,14 @@ function invalidDelivery() {
     'The video provider returned invalid delivery data.',
     true,
   );
+}
+
+export async function boundedVideoJson(response: Response, limit: number): Promise<Response> {
+  const bytes = await readBoundedResponse(response, limit);
+  const headers = new Headers(response.headers);
+  headers.delete('content-encoding');
+  headers.set('content-length', String(bytes.length));
+  return new Response(Buffer.from(bytes), { status: response.status, statusText: response.statusText, headers });
 }
 
 export async function readBoundedResponse(response: Response, limit: number): Promise<Uint8Array> {

@@ -1,17 +1,18 @@
 import WebSocket, { Data } from "ws";
 import type { Behavior } from "@google/genai";
-import { googleLiveAudioFrame, openGoogleLiveSocket } from './GoogleLiveSocket.js';
+import { googleLiveAudioFrame, googleLiveModel, openGoogleLiveSocket } from './GoogleLiveSocket.js';
 import type { RealtimeToolApprovalDecisionInput } from '../../../../../../domain/ports/speech/RealtimeProvider.js';
 import { configuredToolApprovalPolicy } from '../../../../../services/runs/approval/resolveToolApprovalPolicy.js';
 import { GoogleRealtimeSession } from "./GoogleRealtimeSession.js";
 import { toGoogleFunctionDeclaration } from '../GoogleToolAdapter.js';
 import { AppError } from "../../../../../../../shared/types/errorTypes.js";
 import { BaseRealtimeProvider } from "../../../base/realtime/BaseRealtimeProvider.js";
-import { inject } from "inversify";
+import { inject, injectFromBase, injectable } from "inversify";
 import { EventDispatcher } from "../../../base/realtime/RealtimeEventDispatcher.js";
 import { DefaultToolExecutor } from "../../../../tools/executors/DefaultToolExecutor.js";
 import { GoogleRealtimeEventHandlerRegistry } from "./GoogleRealtimeEventHandlerREgistry.js";
 import { GoogleRealtimeEventHandlerMap } from "./GoogleRealtimeEventHandlerMap.js";
+import { directRealtimeToolSchemas } from '../../../../tools/registry/DirectRealtimeToolPolicy.js';
 import { ToolRegistry } from "../../../../tools/registry/ToolRegistry.js";
 import { FunctionToolSchema } from "../../../../../../domain/models/tools/schemas/FunctionToolSchema.js";
 import { ClientEvent, GoogleServerEnvelope, ServerEvent, SetupEvent } from "./types.js";
@@ -22,16 +23,18 @@ import { ConnectionContextService } from "../../../../../../domain/ports/service
 import { ConfigService } from "@gaia-framework/config";
 import { RealtimeSessionConfig } from "../../../../../../domain/models/speech/RealtimeSessionConfig.js";
 import { RealtimeModelInfo, RealtimeProviderInfo } from "../../../../../../domain/models/speech/RealtimeProviderInfo.js";
-import { GOOGLE_DEFAULT_REALTIME_MODEL, GOOGLE_REALTIME_VOICES, googleRealtimeModels } from "./GoogleRealtimeConfig.js";
+import { GOOGLE_REALTIME_VOICES, googleRealtimeModels, vertexRealtimeModels } from "./GoogleRealtimeConfig.js";
 import { GaiaPromptTemplates } from "../../../../../../domain/models/prompts/GaiaPromptTemplates.js";
 import { resolveRealtimeInstructions } from "../../../base/realtime/resolveRealtimeInstructions.js";
 import { RealtimeWorkingContextRegistry } from "../../../../../../application/services/realtime/RealtimeWorkingContextRegistry.js";
 import type { MessageAppService } from "../../../../../../application/services/messages/MessageAppService.js";
 import type { ConversationService } from "../../../../../../domain/services/conversations/ConversationService.js";
 import type { ContentMediaService } from "../../../../../../domain/ports/services/media/ContentMediaService.js";
+import { googleSpeechConnection } from '../../../../speech/GoogleSpeechConnection.js';
 
 export class GoogleRealtimeProvider extends BaseRealtimeProvider {
-  public readonly id = "google";
+  public readonly id: 'google' | 'vertex' = 'google';
+  protected readonly models = googleRealtimeModels;
   private readonly DEFAULT_VOICE = 'Aoede';
   private readonly openingSessions = new Map<string, Promise<WebSocket>>();
   private readonly openingAttempts = new Map<string, symbol>();
@@ -85,13 +88,15 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
   }
 
   public getModels(): RealtimeModelInfo[] {
-    return googleRealtimeModels.map(({ id, displayName }) => ({ id, displayName }));
+    if (!googleSpeechConnection(this.configService, this.id, 'realtime')) return [];
+    return this.models.map(({ id, displayName }) => ({ id, displayName }));
   }
   public getVoices(): RealtimeProviderInfo['voices'] {
     return GOOGLE_REALTIME_VOICES.map(voice => ({ ...voice }));
   }
   public getProviderInfo(): RealtimeProviderInfo {
-    return { name: this.id, enabled: true, defaultModel: GOOGLE_DEFAULT_REALTIME_MODEL, models: this.getModels(), defaultVoice: this.DEFAULT_VOICE, voices: this.getVoices() };
+    const models = this.getModels();
+    return { name: this.id, enabled: models.length > 0, defaultModel: this.models[0].id, models, defaultVoice: this.DEFAULT_VOICE, voices: this.getVoices() };
   }
 
   public openConnectionIfNotExists(connectionId: string, config?: RealtimeSessionConfig): Promise<WebSocket> {
@@ -121,8 +126,10 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
 
     if (existing) return existing.opened;
 
-    const model = config?.model?.trim() || GOOGLE_DEFAULT_REALTIME_MODEL;
-    const profile = googleRealtimeModels.find(item => item.id === model);
+    const connection = this.id === 'vertex' ? googleSpeechConnection(this.configService, this.id, 'realtime') : undefined;
+    if (this.id === 'vertex' && !connection) throw new AppError(503, 'Vertex realtime speech is unavailable in the configured location.');
+    const model = config?.model?.trim() || this.models[0].id;
+    const profile = this.models.find(item => item.id === model);
     if (!profile)
       throw new AppError(400, 'Unsupported Google realtime model.', { code: 'invalid_realtime_model' });
 
@@ -139,7 +146,7 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
     const setup: SetupEvent = {
       setup: {
         // Google's resource prefix belongs only to the upstream wire format.
-        model: `models/${model}`,
+        model: googleLiveModel(model, connection),
         generationConfig: {
           responseModalities: ['AUDIO'],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
@@ -153,7 +160,7 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
         contextWindowCompression: { slidingWindow: {} },
       }
     };
-    this.registry.configure(connectionId, schemas, waitsForIdle);
+    this.registry.configure(connectionId, schemas, waitsForIdle, this.id);
     const session = new GoogleRealtimeSession(setup, () => this.createSocket(), {
       event: event => { void this.dispatchEnvelope(event, connectionId); },
       ready: (socket, resumed) => {
@@ -183,7 +190,7 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
   }
 
   protected createSocket(): WebSocket {
-    return openGoogleLiveSocket(this.configService);
+    return openGoogleLiveSocket(this.configService, this.id);
   }
 
   public submitToolApprovalDecision(connectionId: string, input: RealtimeToolApprovalDecisionInput): Promise<void> {
@@ -259,4 +266,10 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
     this.workingContextRegistry.clear(connectionId);
   }
 }
-import { directRealtimeToolSchemas } from '../../../../tools/registry/DirectRealtimeToolPolicy.js';
+
+@injectable()
+@injectFromBase()
+export class VertexRealtimeProvider extends GoogleRealtimeProvider {
+  override readonly id = 'vertex' as const;
+  protected override readonly models = vertexRealtimeModels;
+}

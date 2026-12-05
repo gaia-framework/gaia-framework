@@ -1,3 +1,4 @@
+import type { GoogleGenAiConnection } from '../../../google/GoogleGenAiConnection.js';
 import { Worker } from 'node:worker_threads';
 import type { GenerateVideoParams } from '../../../../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import {
@@ -11,7 +12,7 @@ import { omniOutputByteLimit } from './OmniVideoProtocol.js';
 export class OmniVideoAdapter {
   constructor(
     private readonly executor?: (
-      apiKey: string,
+      connection: GoogleGenAiConnection,
       params: GenerateVideoParams,
       signal: AbortSignal,
       deadline: AbortSignal,
@@ -21,8 +22,8 @@ export class OmniVideoAdapter {
     private readonly storageLimit: () => number | undefined = () => undefined,
   ) {}
 
-  async generate(apiKey: string, params: GenerateVideoParams): Promise<Uint8Array> {
-    this.validateExecution(apiKey, params.userId);
+  async generate(connection: GoogleGenAiConnection, params: GenerateVideoParams): Promise<Uint8Array> {
+    this.validateExecution(connection, params.userId);
     const maximumBytes = omniOutputByteLimit(this.storageLimit());
     const deadline = AbortSignal.timeout(OMNI_VIDEO_DEADLINE_MS);
     const signal = params.abortSignal ? AbortSignal.any([params.abortSignal, deadline]) : deadline;
@@ -35,7 +36,7 @@ export class OmniVideoAdapter {
       executionStarted = true;
 
       const bytes = await (this.executor ?? this.request.bind(this))(
-        apiKey,
+        connection,
         params,
         signal,
         deadline,
@@ -53,7 +54,7 @@ export class OmniVideoAdapter {
     }
   }
 
-  private validateExecution(apiKey: string, user?: string): void {
+  private validateExecution(connection: GoogleGenAiConnection, user?: string): void {
     if (!user) {
       throw new VideoGenerationFailure(
         'video_auth_required',
@@ -62,7 +63,7 @@ export class OmniVideoAdapter {
       );
     }
 
-    if (!apiKey) {
+    if (connection.kind === 'developer' && !connection.apiKey) {
       throw new VideoGenerationFailure(
         'video_not_configured',
         503,
@@ -72,7 +73,7 @@ export class OmniVideoAdapter {
   }
 
   private request(
-    apiKey: string,
+    connection: GoogleGenAiConnection,
     params: GenerateVideoParams,
     signal: AbortSignal,
     _deadline: AbortSignal,
@@ -80,7 +81,7 @@ export class OmniVideoAdapter {
   ): Promise<Uint8Array> {
     const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
     const worker = new Worker(new URL(`./OmniVideoWorker.${extension}`, import.meta.url), {
-      workerData: { apiKey, params: { ...params, abortSignal: undefined }, maximumBytes },
+      workerData: { connection, params: { ...params, abortSignal: undefined }, maximumBytes },
     });
 
     return new Promise((resolve, reject) => {

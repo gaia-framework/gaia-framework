@@ -226,7 +226,7 @@ describe('delegated context request budget', () => {
     it(`makes one physical Google request on delegated ${streaming ? 'streaming' : 'buffered'} 503 failure`, async () => {
       const config = sandbox.createStubInstance(ConfigService);
 
-      config.getString.returns('test-key');
+      config.getOptionalString.withArgs('ai.llm.providers.google.apiKey').returns('test-key');
       const tools = sandbox.createStubInstance(ToolProcessor);
 
       tools.getSchemasForTools.returns([]);

@@ -1,4 +1,4 @@
-import { GenerateContentResponse, GoogleGenAI } from "@google/genai";
+import type { GenerateContentResponse, GoogleGenAI } from "@google/genai";
 import { inject, injectable } from "inversify";
 import { ConfigService } from "@gaia-framework/config";
 import { ImageGenerationModelInfo } from "../../../../domain/models/images/ImageGenerationModelInfo.js";
@@ -7,37 +7,43 @@ import {
   ImageGenerationProvider,
 } from "../../../../domain/ports/ai/images/ImageGenerationProvider.js";
 import CoreTypes from "../../../di/types.js";
+import { createGoogleGenAiClient, googleGenAiConnection } from "../../google/GoogleGenAiConnection.js";
 
 interface GoogleImageModel {
   readonly id: string;
   readonly providerModel: string;
   readonly displayName: string;
+  readonly vertexLocations: readonly string[];
 }
 
 const GOOGLE_IMAGE_MODELS: readonly GoogleImageModel[] = [
   {
-    id: "google/nano-banana-2-lite",
+    id: "nano-banana-2-lite",
     providerModel: "gemini-3.1-flash-lite-image",
     displayName: "Nano Banana 2 Lite",
+    vertexLocations: ["global"],
   },
   {
-    id: "google/nano-banana-2",
+    id: "nano-banana-2",
     providerModel: "gemini-3.1-flash-image",
     displayName: "Nano Banana 2",
+    vertexLocations: ["global", "us", "eu"],
   },
   {
-    id: "google/nano-banana-2.1",
+    id: "nano-banana-2.1",
     providerModel: "gemini-nano-banana-2.1",
     displayName: "Nano Banana 2.1",
+    vertexLocations: ["global"],
   },
   {
-    id: "google/nano-banana-pro",
+    id: "nano-banana-pro",
     providerModel: "gemini-3-pro-image",
     displayName: "Nano Banana Pro",
+    vertexLocations: ["global"],
   },
 ];
 
-const DEFAULT_GOOGLE_IMAGE_MODEL = "google/nano-banana-2";
+const DEFAULT_GOOGLE_IMAGE_MODEL = "nano-banana-2";
 
 const IMAGE_SIZE_CONFIG = {
   "1024x1024": { aspectRatio: "1:1", imageSize: "1K" },
@@ -47,20 +53,31 @@ const IMAGE_SIZE_CONFIG = {
 
 @injectable()
 export class GoogleAIImageGenerationProvider implements ImageGenerationProvider {
-  readonly id = "google";
-
   private readonly ai: GoogleGenAI;
+  private readonly availableModels: readonly GoogleImageModel[];
 
   constructor(
-    @inject(CoreTypes.ConfigService) private readonly configService: ConfigService,
+    @inject(CoreTypes.ConfigService) configService: ConfigService,
+    readonly id: "google" | "vertex" = "google",
   ) {
-    this.ai = new GoogleGenAI({
-      apiKey: this.configService.getString("ai.images.providers.google.apiKey"),
-    });
+    const connection = id === "vertex"
+      ? googleGenAiConnection(configService, id)
+      : { kind: "developer" as const, apiKey: configService.getString("ai.images.providers.google.apiKey") };
+    if (connection.kind === "vertex") {
+      const location = configService.getOptionalString("ai.images.providers.vertex.location")?.trim() || connection.location;
+      this.availableModels = GOOGLE_IMAGE_MODELS.filter(model => model.vertexLocations.includes(location));
+      this.ai = createGoogleGenAiClient({ ...connection, location });
+    } else {
+      this.availableModels = GOOGLE_IMAGE_MODELS;
+      this.ai = createGoogleGenAiClient(connection);
+    }
   }
 
   async generateImages(params: GenerateImageParams): Promise<string[]> {
-    const model = resolveImageModel(params.model ?? DEFAULT_GOOGLE_IMAGE_MODEL);
+    params.abortSignal?.throwIfAborted();
+    const selected = params.model ?? this.id + "/" + DEFAULT_GOOGLE_IMAGE_MODEL;
+    const model = this.availableModels.find(candidate => this.id + "/" + candidate.id === selected || candidate.providerModel === selected);
+    if (!model) throw new Error("Unsupported Google image generation model.");
     const imageCount = resolveImageCount(params.numberOfImages ?? 1);
     const imageConfig = resolveImageSize(params.size ?? "1024x1024");
 
@@ -72,6 +89,7 @@ export class GoogleAIImageGenerationProvider implements ImageGenerationProvider 
           automaticContinuation: false,
           responseModalities: ["IMAGE"],
           imageConfig,
+          ...(params.abortSignal && { abortSignal: params.abortSignal }),
         },
       })
     )));
@@ -80,24 +98,14 @@ export class GoogleAIImageGenerationProvider implements ImageGenerationProvider 
   }
 
   getModels(): ImageGenerationModelInfo[] {
-    return GOOGLE_IMAGE_MODELS.map(model => ({
-      id: model.id,
+    return this.availableModels.map(model => ({
+      id: this.id + "/" + model.id,
       providerModel: model.providerModel,
       displayName: model.displayName,
-      provider: "Google AI",
+      provider: this.id === "google" ? "Google AI" : "Vertex AI",
       type: "image",
     }));
   }
-}
-
-function resolveImageModel(model: string): GoogleImageModel {
-  const resolved = GOOGLE_IMAGE_MODELS.find(candidate => (
-    candidate.id === model || candidate.providerModel === model
-  ));
-  if (!resolved) {
-    throw new Error("Unsupported Google image generation model.");
-  }
-  return resolved;
 }
 
 function resolveImageCount(numberOfImages: number): number {

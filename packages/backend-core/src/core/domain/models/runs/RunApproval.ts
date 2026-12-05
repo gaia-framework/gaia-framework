@@ -29,6 +29,7 @@ export type RunApprovalCheckpointStatus = 'waiting' | 'approved' | 'rejected' | 
 export type BuiltInRunApprovalProvider =
   | 'openai_responses'
   | 'google_generate_content'
+  | 'vertex_generate_content'
   | 'anthropic_messages'
   | 'chat_completions';
 

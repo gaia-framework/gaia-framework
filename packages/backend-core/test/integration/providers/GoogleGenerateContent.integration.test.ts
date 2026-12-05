@@ -83,7 +83,7 @@ describe("Google GenerateContent installed-SDK transport", function() {
     const address = server.address() as AddressInfo;
     const config = sandbox.createStubInstance(ConfigService);
 
-    config.getString.returns("fixture-unused");
+    config.getOptionalString.withArgs("ai.llm.providers.google.apiKey").returns("fixture-unused");
     const tools = sandbox.createStubInstance(ToolProcessor);
 
     tools.getSchemasForTools.returns([]);

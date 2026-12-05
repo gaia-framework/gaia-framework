@@ -1935,7 +1935,16 @@ const AzureLlmProviderSchema = Enabled.extend({
   return endpoint || apiKey ? { ...azure, project: { endpoint, apiKey, ...azure.project } } : azure;
 });
 
+const VertexLocation = z.union([z.literal(''), z.string().trim().regex(/^[a-z][a-z0-9-]{0,62}$/)]);
+const VertexBucket = z.union([z.literal(''), z.string().trim().regex(/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/)]);
+const VertexConnection = z.object({
+  project: z.union([z.literal(''), z.string().trim().regex(/^[a-z0-9][a-z0-9.:-]{0,127}$/)]).optional(),
+  location: VertexLocation.optional(),
+  stagingBucket: VertexBucket.optional(),
+}).strict();
+
 const LlmProvidersSchema = z.object({
+  vertex: Enabled.strict().optional(),
   meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   openai: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   anthropic: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
@@ -2013,6 +2022,7 @@ const AzureMaiTranscriptionModel = z.object({
 });
 
 const AiSchema = z.object({
+  vertex: VertexConnection.optional(),
   llm: z.object({
     options: z.object({
       maxToolCallIterations: zNum.default(10),
@@ -2100,6 +2110,7 @@ const AiSchema = z.object({
       openai: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       cohere: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      vertex: Enabled.extend({ location: VertexLocation.optional() }).strict().optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
 
@@ -2123,6 +2134,7 @@ const AiSchema = z.object({
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       alibaba: AlibabaWorkspaceProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
+      vertex: Enabled.extend({ location: VertexLocation.optional() }).strict().optional(),
       blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
@@ -2136,6 +2148,11 @@ const AiSchema = z.object({
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       alibaba: AlibabaWorkspaceProvider.optional(),
+      vertex: Enabled.extend({
+        veoLocation: VertexLocation.optional(),
+        omniLocation: VertexLocation.optional(),
+        outputBucket: VertexBucket.optional(),
+      }).strict().optional(),
       azure: Enabled.extend({ endpoint: z.string().optional(), apiKey: z.string().optional() }).passthrough().optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
@@ -2173,6 +2190,7 @@ const AiSchema = z.object({
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       deepgram: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       elevenlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      vertex: Enabled.extend({ location: VertexLocation.optional(), realtimeLocation: VertexLocation.optional() }).strict().optional(),
       polly: z.object({
         accessKeyId: z.string().optional(),
         secretAccessKey: z.string().optional(),
@@ -2306,6 +2324,11 @@ export const BackendConfigSchema = z.object({
     const runtime = cfg.runtime;
 
     validateVoiceHostingConfiguration(cfg, ctx);
+    if ((['llm', 'embeddings', 'images', 'videos', 'speech'] as const).some(kind => cfg.ai[kind]?.providers?.vertex?.enabled)) {
+      for (const field of ['project', 'location'] as const) {
+        if (!cfg.ai.vertex?.[field]) ctx.addIssue({ code: 'custom', path: ['ai', 'vertex', field], message: `Set ai.vertex.${field} when enabling a Vertex AI provider.` });
+      }
+    }
     const desktop = cfg['workspace-execution']?.desktopStreaming;
     const execution = cfg['workspace-execution'];
     if (Object.values(execution?.profiles ?? {}).some(profile => profile.enabled && profile.kubernetes)) {

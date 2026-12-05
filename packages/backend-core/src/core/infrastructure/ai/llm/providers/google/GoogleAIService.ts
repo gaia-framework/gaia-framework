@@ -3,12 +3,16 @@ import {
   Content,
   GenerateContentConfig,
   GenerateContentResponse,
-  GoogleGenAI,
+  type GoogleGenAI,
   ThinkingLevel,
 } from "@google/genai";
+import { createGoogleGenAiClient, googleGenAiConnection } from '../../../google/GoogleGenAiConnection.js';
+import { googleChatRoute, type GoogleChatRoute } from './GoogleChatRoute.js';
+import { vertexChatProfiles } from './VertexChatProfiles.js';
+import { VertexChatVideo, vertexChatHttpOptions } from './VertexChatVideo.js';
 import { GoogleVideoFiles } from "./GoogleVideoFiles.js";
 import type { RedisClientManager } from "../../../../../../shared/cache/redis/RedisClientManager.js";
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable, optional, unmanaged } from "inversify";
 import { ConfigService } from "@gaia-framework/config";
 import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
 import { LLMSettings } from "../../../../../domain/models/llms/LLMSettings.js";
@@ -20,7 +24,7 @@ import {
   getGoogleModelProfile,
   GOOGLE_GEMINI4_DEFAULT_OUTPUT_TOKENS,
   GOOGLE_GEMINI4_MAX_OUTPUT_TOKENS,
-  googleModelInfo,
+  googleModelProfiles,
   GoogleModelProfile,
 } from "./GoogleConfig.js";
 import {
@@ -57,7 +61,9 @@ export interface GoogleGenerationOptions {
 @injectable()
 export class GoogleAIService {
   private readonly client: GoogleGenAI;
-  private readonly videos: GoogleVideoFiles;
+  private readonly videos: Pick<GoogleVideoFiles, 'dispatch'>;
+  private readonly profiles: readonly GoogleModelProfile[];
+  readonly route: GoogleChatRoute;
 
   constructor(
     @inject(CoreTypes.LoggerService)
@@ -65,12 +71,16 @@ export class GoogleAIService {
     @inject(CoreTypes.ToolProcessor)
     private readonly toolProcessor: ToolProcessor,
     @inject(CoreTypes.ConfigService)
-    private readonly configService: ConfigService,
+    configService: ConfigService,
     @inject(CoreTypes.RedisClientManager) @optional() redis?: RedisClientManager,
+    @unmanaged() provider: "google" | "vertex" = "google",
   ) {
-    const apiKey = this.configService.getString("ai.llm.providers.google.apiKey");
-    this.client = new GoogleGenAI({ apiKey });
-    this.videos = new GoogleVideoFiles(this.client.files, apiKey, redis);
+    const connection = googleGenAiConnection(configService, provider);
+    this.client = createGoogleGenAiClient(connection);
+    this.route = googleChatRoute(connection);
+    this.profiles = connection.kind === 'vertex' ? vertexChatProfiles(connection.location) : googleModelProfiles;
+    this.videos = connection.kind === 'vertex' ? new VertexChatVideo(connection)
+      : new GoogleVideoFiles(this.client.files, connection.apiKey, redis);
   }
 
   async getModelResponse(
@@ -140,11 +150,13 @@ export class GoogleAIService {
             responseJsonSchema: options.responseJsonSchema,
           },
           abortSignal ?? undefined,
+          this.route.provider,
         );
 
         request.config = { ...request.config, httpOptions: {
           ...request.config?.httpOptions, ...googleRequestRetryOptions(),
         } };
+        if (this.route.provider === 'vertex') request.config.httpOptions = vertexChatHttpOptions(request.config.httpOptions);
         return this.client.models.countTokens(request);
       });
 
@@ -160,24 +172,21 @@ export class GoogleAIService {
   }
 
   getModels(filter?: string): LLMInfo[] {
-    if (filter) {
-      return googleModelInfo.filter((model) =>
-        model.id.toLowerCase().startsWith(filter.toLowerCase()),
-      );
-    }
-    return [...googleModelInfo];
+    const models = this.profiles.map(profile => profile.info);
+    return filter ? models.filter(model => model.id.toLowerCase().startsWith(filter.toLowerCase())) : models;
   }
 
   getProfile(model: string): GoogleModelProfile | undefined {
-    return getGoogleModelProfile(model);
+    return this.route.provider === 'google' ? getGoogleModelProfile(model)
+      : this.profiles.find(profile => profile.info.id === model);
   }
 
   async isValidModel(model: string): Promise<boolean> {
-    return getGoogleModelProfile(model) !== undefined;
+    return this.getProfile(model) !== undefined;
   }
 
   private requireProfile(model: string): GoogleModelProfile {
-    const profile = getGoogleModelProfile(model);
+    const profile = this.getProfile(model);
 
     if (!profile) {
       throw new Error("Unsupported Google model.");
@@ -216,7 +225,9 @@ export class GoogleAIService {
         httpOptions: options.disableRetries || isAccountedModelRequest(options.toolExecutionContext) ? { retryOptions: { attempts: 1 } } : googleRequestRetryOptions()
       } : config;
 
-    return this.withPhysicalRequestReservations(generation, options);
+    const result = this.withPhysicalRequestReservations(generation, options);
+    if (this.route.provider === 'vertex') result.httpOptions = vertexChatHttpOptions(result.httpOptions);
+    return result;
   }
 
   private withPhysicalRequestReservations(config: GenerateContentConfig, options: GoogleGenerationOptions): GenerateContentConfig {

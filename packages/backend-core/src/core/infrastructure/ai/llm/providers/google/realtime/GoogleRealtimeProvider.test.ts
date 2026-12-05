@@ -5,7 +5,10 @@ import sinon from 'sinon';
 import { InteractionStatus } from '@google/genai';
 import WebSocket from 'ws';
 import { EventEmitter } from 'node:events';
-import { GoogleRealtimeProvider } from './GoogleRealtimeProvider.js';
+import { GoogleRealtimeProvider, VertexRealtimeProvider } from './GoogleRealtimeProvider.js';
+import { VoiceModelCatalogService } from '../../../../../../application/services/voice/session/VoiceModelCatalogService.js';
+import { SpeechProviderFactory } from '../../../../../../domain/factories/speech/SpeechProviderFactory.js';
+import { OpenAILiveProvider } from '../../openai/live/OpenAILiveProvider.js';
 import { DefaultToolExecutor } from '../../../../tools/executors/DefaultToolExecutor.js';
 import { ToolRegistry } from '../../../../tools/registry/ToolRegistry.js';
 import { ConfigService } from '@gaia-framework/config';
@@ -32,6 +35,7 @@ describe('GoogleRealtimeProvider', () => {
   let executor: sinon.SinonStubbedInstance<DefaultToolExecutor>;
   let messages: sinon.SinonStubbedInstance<MessageAppServiceImpl>;
   let config: sinon.SinonStubbedInstance<ConfigService>;
+  let dependencies: ConstructorParameters<typeof GoogleRealtimeProvider>;
   beforeEach(() => {
     const logger = { info: sandbox.stub(), debug: sandbox.stub(), warn: sandbox.stub(), error: sandbox.stub() } as unknown as LoggerService;
     tools = sandbox.createStubInstance(ToolRegistry);
@@ -45,10 +49,12 @@ describe('GoogleRealtimeProvider', () => {
     conversations.getConversation.resolves({ id: 'conversation' } as never);
     executor = sandbox.createStubInstance(DefaultToolExecutor);
     config = sandbox.createStubInstance(ConfigService);
+    config.getOptionalString.withArgs('ai.llm.providers.google.apiKey').returns('test-key');
     messages.updateMessageContent.callsFake(async (id, content) => ({ id, content } as never));
-    provider = new TestProvider(logger, executor, tools,
+    dependencies = [logger, executor, tools,
       { getUserId: () => 'owner', getConversationId: () => 'conversation' } as ConnectionContextService,
-      config, { defaultSystemMessage: 'Test', memoryMessagePrefix: '', conversationRecapInstructions: '' }, new RealtimeWorkingContextRegistry(), messages, conversations, sandbox.createStubInstance(DefaultContentMediaService));
+      config, { defaultSystemMessage: 'Test', memoryMessagePrefix: '', conversationRecapInstructions: '' }, new RealtimeWorkingContextRegistry(), messages, conversations, sandbox.createStubInstance(DefaultContentMediaService)];
+    provider = new TestProvider(...dependencies);
     socket = sandbox.createStubInstance(WebSocket);
     events = new EventEmitter();
     socket.on.callsFake(((event: string, listener: (...args: unknown[]) => void) => {
@@ -97,6 +103,24 @@ describe('GoogleRealtimeProvider', () => {
   const models = [
     'gemini-4-live', 'gemini-3.8-live', 'gemini-3.8-live-extended-thinking',
   ];
+
+  it('discovers only the configured Gemini route in Google-only and Vertex-only voice catalogs', () => {
+    const vertex = new VertexRealtimeProvider(...dependencies);
+    const factory = new SpeechProviderFactory([], [], [], [provider, vertex], []);
+    const catalog = new VoiceModelCatalogService(factory, new OpenAILiveProvider(config));
+    const configuredIds = () => catalog.list().filter(model => model.availability.configured).map(model => model.id);
+
+    expect(configuredIds()).to.deep.equal(models.map(id => `google:${id}`));
+    expect(vertex.getProviderInfo().enabled).to.be.false;
+
+    config.getOptionalString.withArgs('ai.llm.providers.google.apiKey').returns(' ');
+    config.getOptionalBoolean.withArgs('ai.speech.providers.vertex.enabled').returns(true);
+    config.getOptionalString.withArgs('ai.vertex.project').returns('test-project');
+    config.getOptionalString.withArgs('ai.vertex.location').returns('us');
+
+    expect(configuredIds()).to.deep.equal(['vertex:gemini-3.8-live']);
+    expect(provider.getProviderInfo().enabled).to.be.false;
+  });
 
   for (const model of [undefined, ...models]) {
     it(`serializes supported setup without substituting ${model ?? 'the default'}`, async () => {

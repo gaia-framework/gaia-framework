@@ -24,6 +24,24 @@ describe('transcription page controls', () => {
   const metaModel = { id: 'meta/muse-voice-transcribe-1.0', providerModel: 'muse-voice-transcribe-1.0', displayName: 'Muse Voice Transcribe', modes: ['file' as const, 'file-stream' as const, 'live' as const], settings: ['keywords' as const, 'languages' as const, 'diarization' as const, 'timestamps' as const], formats: ['wav'], timestampGranularity: 'turn' as const, turnDetections: ['server_vad' as const], supportedLanguages: [{ code: 'en', name: 'English' }] };
   beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.liveActive = false; mocks.liveStatus = 'Disconnected'; mocks.elapsed = 0; mocks.input = { level: 0, samples: 0, hasSignal: false }; });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  it('routes identically named Gemini Live models to the selected provider', async () => {
+    const model = 'gemini-3.5-transcribe-live';
+    const both: TranscriptionCapabilities = {
+      ...capabilities,
+      providers: ['google', 'vertex'].map(provider => ({
+        id: provider, configured: true, access: 'unverified',
+        models: [{ id: `${provider}/${model}`, providerModel: model, displayName: 'Gemini Live',
+          modes: ['live'], settings: [], formats: [], turnDetections: ['manual'] }],
+      })),
+      defaults: { live: `google/${model}` },
+    };
+    render(<LiveTranscription capabilities={both} />);
+    expect(screen.getByRole('option', { name: 'Google Gemini · Gemini Live' })).toHaveValue(`google/${model}`);
+    expect(screen.getByRole('option', { name: 'Vertex AI · Gemini Live' })).toHaveValue(`vertex/${model}`);
+    fireEvent.change(screen.getByLabelText('Transcription model'), { target: { value: `vertex/${model}` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ model: `vertex/${model}` }), undefined));
+  });
   it('allows Meta vocabulary with speaker/turn annotations and hides unsupported controls', () => {
     render(<TranscriptionContextControls model={metaModel} value={{ keywords: ['Gaia'], diarization: true, timestamps: true }} change={vi.fn()} disabled={false} />);
     expect(screen.getByLabelText('Keywords (comma-separated)')).toBeEnabled();

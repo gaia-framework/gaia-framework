@@ -819,6 +819,7 @@ function createProvider(
     { execute } as never,
     { error: sinon.stub(), warn: sinon.stub() } as never,
     {
+      route: { provider: 'google', checkpoint: 'google_generate_content' },
       canRetrieveContextMedia: sinon.stub().returns(false),
       getProfile: sinon.stub().returns({
         info: { providerModel: "gemini-test", supportsReasoning: true },

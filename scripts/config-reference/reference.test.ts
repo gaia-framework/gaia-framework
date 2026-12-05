@@ -70,6 +70,18 @@ test('the reference agrees with the defaults produced by parsing an empty app co
   for (const [key, value] of Object.entries(BackendConfigSchema.parse({}))) check(value, key);
 });
 
+test('every Vertex capability requires an explicit billing project and processing location', () => {
+  for (const capability of ['llm', 'embeddings', 'images', 'videos', 'speech']) {
+    const providers = { [capability]: { providers: { vertex: { enabled: true } } } };
+    const missing = BackendConfigSchema.safeParse({ ai: providers });
+    assert.equal(missing.success, false);
+    assert.deepEqual(missing.error?.issues.map(issue => issue.path.join('.')), ['ai.vertex.project', 'ai.vertex.location']);
+    assert.equal(BackendConfigSchema.safeParse({
+      ai: { ...providers, vertex: { project: 'example-project', location: 'us-central1' } },
+    }).success, true);
+  }
+});
+
 test('the bundled configuration cannot reintroduce a retired key as a documented setting', () => {
   const fields = schemaSettings(z.object({ clients: z.object({ old: z.never().optional() }) }));
   assert.throws(() => joinStock(fields, { clients: { old: true } }), /retired setting clients\.old/);

@@ -49,7 +49,9 @@ import {
 
 @injectable()
 export class GoogleLLMProvider extends BaseLLMProvider {
-  readonly id = "google";
+  get id(): "google" | "vertex" {
+    return this.googleService.route.provider;
+  }
 
   supportsBoundedSubagentExecution(model: string): boolean {
     const profile = this.googleService.getProfile(model);
@@ -120,6 +122,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
       options.abortSignal,
       options.model,
       this.continuationProtector,
+      this.googleService.route,
     );
 
     if (options.approvalResumeCheckpoint) {
@@ -143,6 +146,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
         prepareContext: this.contextPreparation(options, toolExecutionContext),
         maxIterations: this.configService.getNumber("ai.llm.options.maxToolCallIterations"),
         toolExecutionContext,
+        provider: this.id,
         toolExecutor: this.toolExecutor,
         toolInvocationService: this.toolInvocationService,
         loggerService: this.loggerService,
@@ -205,6 +209,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
       options.abortSignal,
       options.model,
       this.continuationProtector,
+      this.googleService.route,
     );
     let sequenceNumber = 1;
 
@@ -232,6 +237,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
         prepareContext: this.contextPreparation(options, toolExecutionContext),
         maxIterations: this.configService.getNumber("ai.llm.options.maxToolCallIterations"),
         toolExecutionContext,
+        provider: this.id,
         toolExecutor: this.toolExecutor,
         toolInvocationService: this.toolInvocationService,
         loggerService: this.loggerService,
@@ -272,7 +278,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
   }
 
   async getModels(): Promise<LLMInfo[]> {
-    if (!this.configService.getBoolean("ai.llm.providers.google.enabled")) return [];
+    if (!this.configService.getBoolean(`ai.llm.providers.${this.id}.enabled`)) return [];
     return this.googleService.getModels().filter(model => !model.disabled);
   }
 
@@ -326,7 +332,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
   }
 
   async isValidModel(model: string): Promise<boolean> {
-    return this.configService.getBoolean("ai.llm.providers.google.enabled")
+    return this.configService.getBoolean(`ai.llm.providers.${this.id}.enabled`)
       && this.googleService.isValidModel(model);
   }
 
@@ -385,8 +391,10 @@ export class GoogleLLMProvider extends BaseLLMProvider {
       },
     );
 
+    const route = this.googleService.route;
     return (items: readonly Content[]) => session.prepareRequest(
-      { provider: 'google_generate_content', model: options.model, codecVersion: 1 }, items, adapter,
+      { provider: route.checkpoint, model: options.model, codecVersion: 1,
+        ...(route.provider === 'vertex' && { transportIdentity: route.transportIdentity }) }, items, adapter,
     );
   }
 

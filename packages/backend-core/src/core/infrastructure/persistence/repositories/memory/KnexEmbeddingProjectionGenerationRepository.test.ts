@@ -132,58 +132,64 @@ describe("KnexEmbeddingProjectionGenerationRepository", () => {
     expect(Number(activatedEvents?.count)).to.equal(1);
   });
 
-  it("keeps equal-dimension models in distinct immutable spaces and supports rollback", async () => {
-    const openAi = createEmbeddingSpace(DEFAULT_EMBEDDING_PROFILE);
-    const first = await repository.ensureTarget({
-      feature: "memory",
-      scopeKey: "user-1",
-      space: openAi,
-      sourceSchemaVersion: 1,
-      chunkerVersion: 1,
-      projectionVersion: 1,
-    });
-    await repository.validateAndActivate({
-      feature: "memory",
-      scopeKey: "user-1",
-      generationId: first.buildingGeneration!.id,
-      requiredCount: 0,
-      readyCount: 0,
-      failedCount: 0,
-      selfRetrievalValidated: true,
-    });
+  for (const [originalModel, desiredModel] of [
+    [DEFAULT_EMBEDDING_PROFILE.model, "google/gemini-embedding-2"],
+    ["google/gemini-embedding-2", "vertex/gemini-embedding-2"],
+  ]) {
+    it(`preserves the ${originalModel} index during reindexing to ${desiredModel} and supports rollback`, async () => {
+      const original = createEmbeddingSpace({ ...DEFAULT_EMBEDDING_PROFILE, model: originalModel });
+      const first = await repository.ensureTarget({
+        feature: "memory",
+        scopeKey: "user-1",
+        space: original,
+        sourceSchemaVersion: 1,
+        chunkerVersion: 1,
+        projectionVersion: 1,
+      });
+      await repository.validateAndActivate({
+        feature: "memory",
+        scopeKey: "user-1",
+        generationId: first.buildingGeneration!.id,
+        requiredCount: 0,
+        readyCount: 0,
+        failedCount: 0,
+        selfRetrievalValidated: true,
+      });
 
-    const google = createEmbeddingSpace({
-      ...DEFAULT_EMBEDDING_PROFILE,
-      id: "googleTextRetrieval",
-      model: "google/gemini-embedding-2",
-    });
-    expect(google.dimension).to.equal(openAi.dimension);
-    expect(google.key).not.to.equal(openAi.key);
-    const replacement = await repository.ensureTarget({
-      feature: "memory",
-      scopeKey: "user-1",
-      space: google,
-      sourceSchemaVersion: 1,
-      chunkerVersion: 1,
-      projectionVersion: 1,
-    });
-    await repository.validateAndActivate({
-      feature: "memory",
-      scopeKey: "user-1",
-      generationId: replacement.buildingGeneration!.id,
-      requiredCount: 0,
-      readyCount: 0,
-      failedCount: 0,
-      selfRetrievalValidated: true,
-    });
+      const desired = createEmbeddingSpace({
+        ...DEFAULT_EMBEDDING_PROFILE,
+        model: desiredModel,
+      });
+      expect(desired.dimension).to.equal(original.dimension);
+      expect(desired.key).not.to.equal(original.key);
+      const replacement = await repository.ensureTarget({
+        feature: "memory",
+        scopeKey: "user-1",
+        space: desired,
+        sourceSchemaVersion: 1,
+        chunkerVersion: 1,
+        projectionVersion: 1,
+      });
+      expect(replacement.activeGeneration?.embeddingSpaceKey).to.equal(original.key);
+      expect(replacement.buildingGeneration?.embeddingSpaceKey).to.equal(desired.key);
+      await repository.validateAndActivate({
+        feature: "memory",
+        scopeKey: "user-1",
+        generationId: replacement.buildingGeneration!.id,
+        requiredCount: 0,
+        readyCount: 0,
+        failedCount: 0,
+        selfRetrievalValidated: true,
+      });
 
-    expect((await repository.getTarget("memory", "user-1"))?.activeGeneration?.embeddingSpaceKey).to.equal(google.key);
-    expect(await repository.rollback("memory", "user-1")).to.equal(true);
-    expect((await repository.getTarget("memory", "user-1"))?.activeGeneration?.embeddingSpaceKey).to.equal(openAi.key);
-    const rollbackEvents = await knex("embedding_projection_events").where({ eventType: "rolled_back" })
-      .count<{ count: string | number }[]>({ count: "*" }).first();
-    expect(Number(rollbackEvents?.count)).to.equal(1);
-  });
+      expect((await repository.getTarget("memory", "user-1"))?.activeGeneration?.embeddingSpaceKey).to.equal(desired.key);
+      expect(await repository.rollback("memory", "user-1")).to.equal(true);
+      expect((await repository.getTarget("memory", "user-1"))?.activeGeneration?.embeddingSpaceKey).to.equal(original.key);
+      const rollbackEvents = await knex("embedding_projection_events").where({ eventType: "rolled_back" })
+        .count<{ count: string | number }[]>({ count: "*" }).first();
+      expect(Number(rollbackEvents?.count)).to.equal(1);
+    });
+  }
 
   it("rejects a projection whose generation and embedding space do not match", async () => {
     const openAi = createEmbeddingSpace(DEFAULT_EMBEDDING_PROFILE);

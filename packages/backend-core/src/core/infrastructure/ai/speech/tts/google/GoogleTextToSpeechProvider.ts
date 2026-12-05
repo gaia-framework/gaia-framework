@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads';
-import { inject, injectable } from 'inversify';
+import { inject, injectable, injectFromBase } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import type { TextToSpeechProvider } from '../../../../../domain/ports/speech/TextToSpeechProvider.js';
 import type {
@@ -11,20 +11,24 @@ import {
   type SpeechSynthesisFailure,
 } from '../../../../../domain/errors/SpeechSynthesisError.js';
 import CoreTypes from '../../../../di/types.js';
+import { googleSpeechConnection } from '../../GoogleSpeechConnection.js';
+import type { GoogleGenAiConnection } from '../../../google/GoogleGenAiConnection.js';
 import { googleTtsModels, googleTtsRequest, googleTtsVoices } from './GoogleTtsProtocol.js';
 
 @injectable()
 export class GoogleTextToSpeechProvider implements TextToSpeechProvider {
-  readonly id = 'google';
+  readonly id: 'google' | 'vertex' = 'google';
 
   constructor(@inject(CoreTypes.ConfigService) private readonly config: ConfigService) {}
 
   private isConfigured(): boolean {
-    return !!this.config.getOptionalString('ai.llm.providers.google.apiKey')?.trim();
+    return !!googleSpeechConnection(this.config, this.id);
   }
 
   getModels() {
-    return this.isConfigured() ? googleTtsModels : [];
+    return this.isConfigured() ? googleTtsModels.map(model => ({
+      ...model, provider: this.id, id: `${this.id}/${model.providerModel}`,
+    })) : [];
   }
 
   async listVoices() {
@@ -59,20 +63,26 @@ export class GoogleTextToSpeechProvider implements TextToSpeechProvider {
     instructions?: string,
     options?: SpeechSynthesisOptions,
   ): Promise<SpeechSynthesisResult> {
-    const request = googleTtsRequest(text, voice, model, instructions);
-    const apiKey = this.config.getOptionalString('ai.llm.providers.google.apiKey')?.trim();
-    if (!apiKey) throw new SpeechSynthesisError('configuration');
+    const request = googleTtsRequest(text, voice, model, instructions, this.id);
+    const connection = googleSpeechConnection(this.config, this.id);
+    if (!connection) throw new SpeechSynthesisError('configuration');
 
     const timeout = AbortSignal.timeout(120_000);
     const signal = options?.abortSignal ? AbortSignal.any([options.abortSignal, timeout]) : timeout;
-    const audio = await runGoogleTtsWorker(apiKey, request, signal);
+    const audio = await runGoogleTtsWorker(connection, request, signal);
 
     return { audio, mimeType: 'audio/wav', extension: 'wav' };
   }
 }
 
+@injectable()
+@injectFromBase()
+export class VertexTextToSpeechProvider extends GoogleTextToSpeechProvider {
+  override readonly id = 'vertex' as const;
+}
+
 function runGoogleTtsWorker(
-  apiKey: string,
+  connection: GoogleGenAiConnection,
   request: ReturnType<typeof googleTtsRequest>,
   signal: AbortSignal,
 ): Promise<Buffer> {
@@ -80,7 +90,7 @@ function runGoogleTtsWorker(
 
   const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
   const worker = new Worker(new URL(`./GoogleTtsWorker.${extension}`, import.meta.url), {
-    workerData: { apiKey, request },
+    workerData: { connection, request },
   });
 
   return new Promise<Buffer>((resolve, reject) => {
