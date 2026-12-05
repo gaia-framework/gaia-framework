@@ -21,6 +21,8 @@ Enable the providers you want on your backend. Hosted services need credentials.
 | [Live speech translation](docs/docs/using-gaia/transcription.md#live-translation) | Google Gemini Live Translate, OpenAI GPT Realtime Translate |
 | [Text to speech](docs/docs/using-gaia/speech.mdx#text-to-speech) | Amazon Polly, Azure, Deepgram, ElevenLabs, Google, OpenAI, Together AI |
 
+Google chat, embeddings, image and video generation, speech, and Live audio are available through the Gemini Developer API and Vertex AI. Available models depend on the route and location. [Google provider setup](docs/docs/using-gaia/google-vertex-ai.md)
+
 </details>
 
 <a href="docs/web-demo.md">
