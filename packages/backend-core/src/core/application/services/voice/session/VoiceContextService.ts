@@ -39,7 +39,7 @@ export class VoiceContextService {
     const scope = await this.scopes!.resolve(userId, conversationId);
     // Authorization precedes every history read. The reasoning context remains owned by Run admission.
     const [messages, memory] = await Promise.all([
-      this.context.getRecentMessages(userId, conversationId),
+      this.context.getRecentMessages(userId, conversationId, undefined, false),
       this.memory.composeInstructions(userId, MEMORY_LABEL, scope),
     ]);
     const memoryItem: HistoryItem[] = memory === MEMORY_LABEL ? [] : [

@@ -12,6 +12,8 @@ export interface LLMInfo extends BaseModelInfo {
   supportedReasoningEfforts?: readonly ReasoningEffort[];
   maxContextLength?: number;
   maxOutputTokens?: number;
+  supportsVideoInput?: boolean;
+  supportsAgenticVideo?: boolean;
   inputModalities?: ModelModality[];
   outputModalities?: ModelModality[];
   defaultSettings?: LLMSettings;

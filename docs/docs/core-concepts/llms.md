@@ -259,6 +259,8 @@ Model visibility alone does not establish successful inference or a complete app
 
 ## Google Gemini
 
+To analyze an uploaded MP4 and ask follow-up questions, see [Ask questions about a video](../using-gaia/gemini-video-understanding.md).
+
 GAIA offers Gemini text models and Nano Banana conversational image models through its Google provider.
 Gemini Live, TTS, Omni, and specialized custom-tools endpoints use different runtime contracts and
 are not advertised as ordinary chat models. Enable the provider with:

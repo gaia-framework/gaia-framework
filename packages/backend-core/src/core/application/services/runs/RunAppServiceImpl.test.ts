@@ -2132,6 +2132,14 @@ describe("RunAppServiceImpl", () => {
     sinon.assert.notCalled(runRepository.saveWithTrigger);
   });
 
+  it('rejects video when the model has no declared video capability before storing the trigger', async () => {
+    await expect(service.createRun({ userId: 'user-1', conversationId: 'conversation-1',
+      content: [{ type: 'video', mediaId: '11111111-1111-4111-8111-111111111111' }],
+    })).to.be.rejected.and.eventually.have.property('code', 'unsupported_media_input');
+    sinon.assert.notCalled(contentMediaService.storeContentMedia);
+    sinon.assert.notCalled(runRepository.saveWithTrigger);
+  });
+
   it("externalizes trigger message images before saving a run", async () => {
     runIntakePolicy.evaluateInteractiveDispatch.resolves({
       action: "dispatch",
