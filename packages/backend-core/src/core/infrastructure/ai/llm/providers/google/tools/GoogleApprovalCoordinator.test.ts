@@ -1,12 +1,12 @@
 import { expect } from "chai";
 import sinon from "sinon";
-import type { RunApprovalCheckpoint } from "../../../../../domain/models/runs/RunApproval.js";
+import type { RunApprovalCheckpoint } from "../../../../../../domain/models/runs/RunApproval.js";
 import { GoogleApprovalCoordinator } from "./GoogleApprovalCoordinator.js";
-import type { RunExecutionSession } from '../../../../../domain/services/runs/RunExecutionSession.js';
-import { ToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
+import type { RunExecutionSession } from '../../../../../../domain/services/runs/RunExecutionSession.js';
+import { ToolRoundBudget } from '../../../../../../domain/services/runs/ToolRoundBudget.js';
 import assert from 'node:assert/strict';
-import { googleChatRoute } from './GoogleChatRoute.js';
-import { AesGcmRunApprovalContinuationProtector } from '../../../../services/runs/approval/AesGcmRunApprovalContinuationProtector.js';
+import { googleChatRoute } from '../GoogleChatRoute.js';
+import { AesGcmRunApprovalContinuationProtector } from '../../../../../services/runs/approval/AesGcmRunApprovalContinuationProtector.js';
 
 describe("GoogleApprovalCoordinator", () => {
   it('protects Vertex tool continuations across workers and rejects a changed project, location, model or backend before execution', async () => {

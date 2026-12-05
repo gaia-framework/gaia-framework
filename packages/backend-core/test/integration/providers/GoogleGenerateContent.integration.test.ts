@@ -9,7 +9,7 @@ import { ConfigService } from "@gaia-framework/config";
 import { ToolProcessor } from "../../../src/core/infrastructure/ai/tools/processing/ToolProcessor.js";
 import type { LoggerService } from "../../../src/core/domain/ports/services/LoggerService.js";
 import { GoogleAIService } from "../../../src/core/infrastructure/ai/llm/providers/google/GoogleAIService.js";
-import { streamGoogleBufferedToolLoop, streamGoogleNativeToolLoop } from "../../../src/core/infrastructure/ai/llm/providers/google/GoogleToolLoop.js";
+import { streamGoogleBufferedToolLoop, streamGoogleNativeToolLoop } from "../../../src/core/infrastructure/ai/llm/providers/google/tools/GoogleToolLoop.js";
 import { DefaultToolExecutor } from "../../../src/core/infrastructure/ai/tools/executors/DefaultToolExecutor.js";
 import { googleModelProfiles } from "../../../src/core/infrastructure/ai/llm/providers/google/GoogleConfig.js";
 import { GoogleAIImageGenerationProvider } from "../../../src/core/infrastructure/ai/images/google/GoogleAIImageGenerationProvider.js";

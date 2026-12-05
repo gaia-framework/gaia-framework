@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { FileState, MediaProcessing, type Content, type Files, type Part } from '@google/genai';
-import type { RedisClientManager } from '../../../../../../shared/cache/redis/RedisClientManager.js';
-import type { GoogleModelProfile } from './GoogleConfig.js';
+import type { RedisClientManager } from '../../../../../../../shared/cache/redis/RedisClientManager.js';
+import type { GoogleModelProfile } from '../GoogleConfig.js';
 
 interface FileReference {
   name: string;
