@@ -12,6 +12,7 @@ neither requires provider generation IDs or an external image registry.
 | Nano Banana Lite (`google/gemini-3.1-flash-lite-image`) | Native Google conversational images |
 | Nano Banana 2 (`google/gemini-3.1-flash-image`) | Native Google conversational images |
 | Nano Banana 2.1 (`google/gemini-nano-banana-2.1`) | Native Google conversational images |
+| Nano Banana Pro (`google/gemini-3-pro-image` or `vertex/gemini-3-pro-image`) | Native conversational images on Google AI or Vertex AI (global) |
 | A function-tool/approval-capable chat model, such as GPT 5.4 or Muse Spark 1.3 | Separately enabled and approved `edit_image` function |
 
 Nano Banana keeps its existing user/assistant image conversation. GAIA removes `edit_image` from its

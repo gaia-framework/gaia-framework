@@ -34,6 +34,7 @@ const locations: Readonly<Record<string, readonly string[]>> = {
   'gemini-3.1-flash-lite-image': ['global'],
   'gemini-3.1-flash-image': multiRegion,
   'gemini-nano-banana-2.1': ['global'],
+  'gemini-3-pro-image': ['global'],
 };
 
 export function vertexChatProfiles(location: string): GoogleModelProfile[] {

@@ -414,7 +414,7 @@ GOOGLE_AI_API_KEY=replace-with-your-key
 
 The text catalog includes Gemini 4 Neon, Hydrogen, Carbon, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, 3.5 Flash, 3.5 Flash Lite, 3.1 Flash Lite,
 3.1 Pro Preview, and 3 Flash Preview. The conversational image catalog includes Nano Banana 2
-Lite, Nano Banana 2, and Nano Banana 2.1 under their provider model IDs. Retired Gemini 2.x,
+Lite, Nano Banana 2, Nano Banana 2.1, and Nano Banana Pro under their provider model IDs. Retired Gemini 2.x,
 Gemma, Imagen, and shut-down preview entries are not retained as aliases. A saved unsupported model
 selection therefore follows GAIA's normal model-resolution policy rather than silently invoking a
 different Google model under the old name.
@@ -504,6 +504,11 @@ combined model catalog:
 | `google/nano-banana-2-lite` | `gemini-3.1-flash-lite-image` |
 | `google/nano-banana-2` | `gemini-3.1-flash-image` |
 | `google/nano-banana-2.1` | `gemini-nano-banana-2.1` |
+| `google/nano-banana-pro` | `gemini-3-pro-image` |
+
+On Vertex AI, use `vertex/nano-banana-pro` for standalone generation or
+`vertex/gemini-3-pro-image` for conversational editing. Both Pro routes require the `global`
+location. Nano Banana 2 is the default standalone model for both native providers.
 
 Standalone image requests support one to four ordered results and the configured 1:1, 3:2, and
 2:3 sizes. Conversational image editing should use the corresponding Gemini chat model. For those

@@ -181,6 +181,9 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   // Leave an unhydrated existing chat on its server-side model. The global preference applies to new chats.
   const selectedInputModel = currentAssistant?.model ?? inputConversation?.model ?? (activeConversationId ? undefined : selectedModel);
   const inputModel = modelCatalog.find(model => model.id === selectedInputModel);
+  // Personal tool preferences apply only when the selected native image model can call tools.
+  const nativeImagesOnly = inputModel?.supportsConversationalImageEditing && inputModel.supportsTools === false;
+  const chatTools = nativeImagesOnly && !activeAssistantId && !currentAssistant ? [] : runToolNames;
   const hasVideo = selectedFiles.some(file => file.type === 'video/mp4');
   const videoIssueId = useId();
   let videoIssue: string | undefined;
@@ -253,7 +256,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
         images,
         imageMediaIds,
         ...(imageEditSelection ? { imageEditSelection } : {}),
-        tools: runToolNames,
+        tools: chatTools,
         providerStreamingEnabled: settings.streamingEnabled,
       },
       {
@@ -532,7 +535,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
   const followUp = useQueuedRunMessage({
     scope: JSON.stringify([computerOwner, activeConversationId, computerId, resume?.workspaceId, activeAssistantId,
-      selectedInputModel, reasoning.effort, runToolNames]),
+      selectedInputModel, reasoning.effort, chatTools]),
     conversationId: activeConversationId, runId: activePendingRun?.runId, waiting: isWaitingForResponse,
     eligible: !!computerOwner && !!activeConversationId && !switchingChats && !draft.submitting && !draft.reading && !computerUnavailable && !isUpdatingConversationModel
       && !isActiveRunCancelling && !voiceInput.active && !selectedFiles.length && !imageReferences.length,

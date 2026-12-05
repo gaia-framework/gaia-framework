@@ -19,6 +19,7 @@ describe("GoogleConfig", () => {
         "google/gemini-3.1-flash-lite-image",
         "google/gemini-3.1-flash-image",
         "google/gemini-nano-banana-2.1",
+        "google/gemini-3-pro-image",
       ],
     );
     expect(
@@ -34,7 +35,7 @@ describe("GoogleConfig", () => {
     const images = googleModelProfiles.filter(
       (profile) => profile.kind === "image",
     );
-    expect(images).to.have.length(3);
+    expect(images).to.have.length(4);
     expect(
       images.every((profile) => !profile.supportsNativeStreaming),
     ).to.equal(true);
