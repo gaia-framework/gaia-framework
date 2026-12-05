@@ -92,7 +92,7 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
     }
   };
   const controlsDisabled = busy || recording || startingRecording;
-  const providerNames: Record<string, string> = { openai: 'OpenAI', azure: 'Azure Speech', groq: 'Groq', elevenlabs: 'ElevenLabs', google: 'Google Gemini', meta: 'Meta' };
+  const providerNames: Record<string, string> = { openai: 'OpenAI', azure: 'Azure Speech', groq: 'Groq', elevenlabs: 'ElevenLabs', google: 'Google Gemini', meta: 'Meta', togetherai: 'Together AI' };
   return <section aria-label="File transcription" className="transcription-workspace">
     <div className="transcription-panel transcription-setup">
     <header className="transcription-section-heading"><span className="transcription-eyebrow">FILE TRANSCRIPTION</span><h2>Start with your audio</h2><p>Upload a recording or capture a quick voice note.</p></header>
