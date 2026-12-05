@@ -36,7 +36,10 @@ The current provider catalog is:
 | --- | --- | --- |
 | OpenAI | `text-embedding-3-small`, `text-embedding-3-large` | Curated dimensions supported by the model |
 | Google | `gemini-embedding-001`, `gemini-embedding-2` | 768, 1536, 3072 |
+| Vertex AI | `gemini-embedding-001`, `gemini-embedding-2` (availability varies by location) | 768, 1536, 3072 |
 | Cohere | `embed-v4.0` through Embed v2 | 256, 512, 1024, 1536 |
+
+Select `google/` for the Gemini Developer API or `vertex/` for your Google Cloud project. Changing the provider creates a different embedding space even when the model name and dimensions match. Build and activate the new index before retiring the old one. [Vertex configuration](../using-gaia/google-vertex-ai.md#enable-individual-capabilities)
 
 Provider capabilities describe text, image, or multimodal support internally. The public ingestion
 API remains text-only. Private Media is not accepted until a separate Media ownership and lifecycle

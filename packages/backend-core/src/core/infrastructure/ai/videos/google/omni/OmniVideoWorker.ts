@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { GoogleGenAI } from '@google/genai';
+import { createGoogleGenAiClient, type GoogleGenAiConnection } from '../../../google/GoogleGenAiConnection.js';
 import type { GenerateVideoParams } from '../../../../../domain/ports/ai/videos/VideoGenerationProvider.js';
-import { OMNI_VIDEO_DEADLINE_MS } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
+import { OMNI_VIDEO_DEADLINE_MS, VERTEX_OMNI_VIDEO_MODEL, VideoGenerationFailure } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
 import { normalizeOmniFailure } from './OmniVideoFailure.js';
 import { awaitOmniFile, downloadOmniVideo } from './OmniVideoDelivery.js';
 import {
@@ -9,23 +9,32 @@ import {
   decodeOmniVideo,
   extractOmniVideo,
   OMNI_JSON_LIMIT,
+  OMNI_NATIVE_MODEL,
   omniOutputByteLimit,
-  readBoundedResponse,
+  boundedVideoJson,
   validateOmniDeliveryUrl,
 } from './OmniVideoProtocol.js';
 
-const input = workerData as { apiKey: string; params: GenerateVideoParams; maximumBytes?: number };
+const input = workerData as { connection: GoogleGenAiConnection; params: GenerateVideoParams; maximumBytes?: number };
 const maximumBytes = omniOutputByteLimit(input.maximumBytes);
 const deadline = AbortSignal.timeout(OMNI_VIDEO_DEADLINE_MS);
-const nativeFetch = globalThis.fetch;
+const connection = input.connection;
 
-// The SDK has no public per-client fetch hook. This override is confined to this request's worker.
-globalThis.fetch = async (resource, init) => {
+const boundedFetch: typeof fetch = async (resource, init) => {
   const url = resource instanceof Request ? resource.url : String(resource);
-  validateOmniDeliveryUrl(url);
+  if (connection.kind === 'developer') {
+    validateOmniDeliveryUrl(url);
+  } else {
+    const endpoint = new URL(url);
+    const hostname = connection.location === 'global' ? 'aiplatform.googleapis.com' : connection.location + '-aiplatform.googleapis.com';
+    const path = '/projects/' + connection.project + '/locations/' + connection.location + '/interactions';
+    if (endpoint.origin !== 'https://' + hostname || !endpoint.pathname.endsWith(path)) {
+      throw new VideoGenerationFailure('video_invalid_output', 502, 'Unexpected Vertex API endpoint.', true);
+    }
+  }
   const signal = init?.signal ?? (resource instanceof Request ? resource.signal : undefined);
 
-  const response = await nativeFetch(resource, {
+  const response = await fetch(resource, {
     ...init,
     redirect: 'error',
     signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
@@ -34,37 +43,29 @@ globalThis.fetch = async (resource, init) => {
     response.ok && new URL(url).pathname.endsWith('/interactions')
       ? Math.ceil(maximumBytes / 3) * 4 + OMNI_JSON_LIMIT
       : OMNI_JSON_LIMIT;
-  const bytes = await readBoundedResponse(response, limit);
-
-  const headers = new Headers(response.headers);
-  headers.delete('content-encoding');
-  headers.set('content-length', String(bytes.length));
-
-  return new Response(Buffer.from(bytes), {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+  return boundedVideoJson(response, limit);
 };
 
 async function run() {
-  const ai = new GoogleGenAI({
-    apiKey: input.apiKey,
-    httpOptions: { timeout: OMNI_VIDEO_DEADLINE_MS, retryOptions: { attempts: 1 } },
+  const ai = createGoogleGenAiClient(connection, {
+    httpOptions: { timeout: OMNI_VIDEO_DEADLINE_MS, retryOptions: { attempts: 1 }, fetch: boundedFetch },
   });
-
-  const response = await ai.interactions.create(buildOmniRequest(input.params), {
+  const model = connection.kind === 'vertex' ? VERTEX_OMNI_VIDEO_MODEL.split('/')[1] : OMNI_NATIVE_MODEL;
+  const response = await ai.interactions.create(buildOmniRequest(input.params, model), {
     timeout: OMNI_VIDEO_DEADLINE_MS,
     fetchOptions: { signal: deadline },
     maxRetries: 0,
   });
 
-  const video = extractOmniVideo(response);
+  const video = extractOmniVideo(response, model);
 
   if (video.data) {
     return decodeOmniVideo(video.data, maximumBytes);
   }
 
+  if (connection.kind === 'vertex') {
+    throw new VideoGenerationFailure('video_invalid_output', 502, 'Vertex did not return the requested inline video.', true);
+  }
   await awaitOmniFile(
     (name, signal) => ai.files.get({ name, config: { abortSignal: signal } }),
     video.uri!,
@@ -73,7 +74,7 @@ async function run() {
     maximumBytes,
   );
 
-  return downloadOmniVideo(video.uri!, input.apiKey, deadline, nativeFetch, maximumBytes);
+  return downloadOmniVideo(video.uri!, connection.apiKey, deadline, fetch, maximumBytes);
 }
 
 try {

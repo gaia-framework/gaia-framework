@@ -53,6 +53,25 @@ describe('Google full request token counting', () => {
     assert.deepEqual((requests[1].body.generateContentRequest as { contents: Content[] }).contents, contents);
   });
 
+  it('sends Vertex token counts with the full native envelope', async () => {
+    const requests: Record<string, unknown>[] = [];
+    const transport: typeof fetch = async (_input, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return Response.json({ totalTokens: 37 });
+    };
+    const client = new GoogleGenAI({ enterprise: true, apiKey: 'test-key', httpOptions: { fetch: transport } });
+    const schema = { type: 'object', properties: { label: { type: 'string' } } };
+    const contents: Content[] = [{ role: 'user', parts: [{ text: 'What is shown?' }] }];
+    const tools = [{ functionDeclarations: [{ name: 'inspect' }] }];
+    await client.models.countTokens(buildGoogleTokenCountRequest('gemini-3.5-flash-lite', contents, {
+      instructions: 'Describe the clip.', tools, responseJsonSchema: schema,
+    }, undefined, 'vertex'));
+    assert.deepEqual(requests[0], {
+      contents, systemInstruction: { role: 'user', parts: [{ text: 'Describe the clip.' }] },
+      tools, generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
+    });
+  });
+
   it('propagates cancellation and keeps summaries free of tool definitions', () => {
     const controller = new AbortController();
     const request = buildGoogleTokenCountRequest('models/gemini-3.5-flash', [

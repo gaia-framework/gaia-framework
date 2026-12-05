@@ -1188,6 +1188,11 @@ knowledge:
     #   apiKey: ${AZURE_DOCUMENT_INTELLIGENCE_KEY} # omit to use DefaultAzureCredential
 
 ai:
+  # Shared by the optional Vertex providers. Credentials come from Google ADC.
+  vertex:
+    project: ${VERTEX_PROJECT:-""}
+    location: ${VERTEX_LOCATION:-""}
+    stagingBucket: ${VERTEX_STAGING_BUCKET:-""}
   llm:
     options:
       maxToolCallIterations: ${GAIA_MAX_TOOL_CALL_ITERATIONS:-100}
@@ -1233,6 +1238,8 @@ ai:
       google:
         enabled: ${GOOGLE_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
+      vertex:
+        enabled: ${VERTEX_LLM_PROVIDER_ENABLED:-false}
       groq:
         enabled: ${GROQ_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${GROQ_API_KEY:-""}
@@ -1324,6 +1331,9 @@ ai:
       google:
         enabled: ${GOOGLE_EMBEDDINGS_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
+      vertex:
+        enabled: ${VERTEX_EMBEDDINGS_PROVIDER_ENABLED:-false}
+        location: ${VERTEX_EMBEDDINGS_LOCATION:-""}
       cohere:
         enabled: ${COHERE_EMBEDDINGS_PROVIDER_ENABLED:-false}
         apiKey: ${COHERE_API_KEY:-""}
@@ -1350,6 +1360,9 @@ ai:
       google:
         enabled: ${GOOGLE_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
+      vertex:
+        enabled: ${VERTEX_IMAGES_PROVIDER_ENABLED:-false}
+        location: ${VERTEX_IMAGES_LOCATION:-""}
       alibaba:
         enabled: ${ALIBABA_CLOUD_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${ALIBABA_CLOUD_API_KEY:-""}
@@ -1373,6 +1386,11 @@ ai:
       google:
         enabled: ${GOOGLE_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
+      vertex:
+        enabled: ${VERTEX_VIDEOS_PROVIDER_ENABLED:-false}
+        veoLocation: ${VERTEX_VEO_LOCATION:-""}
+        outputBucket: ${VERTEX_VIDEO_OUTPUT_BUCKET:-""}
+        omniLocation: ${VERTEX_OMNI_LOCATION:-""}
       azure:
         enabled: ${AZURE_VIDEOS_PROVIDER_ENABLED:-false}
         endpoint: ${AZURE_FOUNDRY_PROJECT_ENDPOINT:-""}
@@ -1407,6 +1425,10 @@ ai:
       deepgram:
         enabled: ${DEEPGRAM_PROVIDER_ENABLED:-false}
         apiKey: ${DEEPGRAM_API_KEY:-""}
+      vertex:
+        enabled: ${VERTEX_SPEECH_PROVIDER_ENABLED:-false}
+        location: ${VERTEX_SPEECH_LOCATION:-""}
+        realtimeLocation: ${VERTEX_REALTIME_LOCATION:-""}
       elevenlabs:
         enabled: ${ELEVENLABS_PROVIDER_ENABLED:-false}
         apiKey: ${ELEVENLABS_API_KEY:-""}

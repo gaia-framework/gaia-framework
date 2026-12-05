@@ -270,7 +270,8 @@ export class WSAdapter implements WebSocketAdapter {
         this.inputWss.handleUpgrade(request, socket, head, ws => { void this.openDesktopInput(ws, request); });
         return;
       }
-      const googleVoice = route === 'realtime' && getWebSocketQueryParam(requestUrl, 'platform') === 'google';
+      const platform = getWebSocketQueryParam(requestUrl, 'platform');
+      const googleVoice = route === 'realtime' && (platform === 'google' || platform === 'vertex');
 
       if (route === 'realtime/transcriptions' || route === 'live' || googleVoice) {
         const origin = request.headers.origin;

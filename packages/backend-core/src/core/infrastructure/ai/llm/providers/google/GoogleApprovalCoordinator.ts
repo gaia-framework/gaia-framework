@@ -13,6 +13,7 @@ import type { ToolInvocationService } from "../../../../../domain/services/tools
 import type { ToolInvocationContentItem } from "../../../../../domain/models/messages/Message.js";
 import type { DefaultToolExecutor } from "../../../tools/executors/DefaultToolExecutor.js";
 import { GEMINI_REPLAY_THOUGHT_SIGNATURE } from "../../../../mappers/chat/google/GeminiChatMessageMapper.js";
+import { developerChatRoute, type GoogleChatRoute } from './GoogleChatRoute.js';
 import { toGoogleJsonValue } from "./GoogleJsonValue.js";
 import { ApprovalCheckpointToolExecutionCoordinator } from "../../../../services/runs/approval/ApprovalCheckpointToolExecutionCoordinator.js";
 
@@ -39,12 +40,14 @@ export class GoogleApprovalCoordinator {
     private readonly abortSignal?: AbortSignal | null,
     private readonly model?: string,
     private readonly continuationProtector?: RunApprovalContinuationProtector,
+    private readonly route: GoogleChatRoute = developerChatRoute,
   ) {
     this.executionCoordinator = new ApprovalCheckpointToolExecutionCoordinator(
       runApprovalService,
       toolExecutor,
       abortSignal,
       toGoogleJsonValue,
+      route.provider,
     );
   }
 
@@ -58,7 +61,8 @@ export class GoogleApprovalCoordinator {
   }): Promise<ApprovalRequiredEvent | null> {
     const durable = Boolean(params.context.executionSession);
 
-    if (durable && (!this.model || !this.continuationProtector)) {
+    const protect = durable || this.route.provider === 'vertex';
+    if (protect && (!this.model || !this.continuationProtector)) {
       throw new Error('Durable Google continuation protection is unavailable.');
     }
 
@@ -71,14 +75,14 @@ export class GoogleApprovalCoordinator {
       voiceTaskCoordination: params.context.voiceTaskCoordination,
       runId: params.runId,
       userId: params.userId,
-      provider: "google_generate_content",
+      provider: this.route.checkpoint,
       baseSnapshotRunId: params.runId,
       baseMessageCount: params.baseMessageCount,
-      continuationProtection: durable ? this.binding : undefined,
+      continuationProtection: protect ? this.binding : undefined,
       continuationDelta: [
         {
           kind: "google_contents",
-          contents: toGoogleJsonValue((durable || params.context.subagentCoordination || params.context.subagentBudget)
+          contents: toGoogleJsonValue((protect || params.context.subagentCoordination || params.context.subagentBudget)
             ? params.continuationContents : params.continuationContents.map(sanitizeContentForCheckpoint)),
 
         }
@@ -122,7 +126,7 @@ export class GoogleApprovalCoordinator {
     checkpoint: RunApprovalCheckpoint,
     context: ToolExecutionContext,
   ): Promise<GoogleApprovalResolution> {
-    if (checkpoint.provider !== "google_generate_content") {
+    if (checkpoint.provider !== this.route.checkpoint) {
       throw new Error("Approval checkpoint does not belong to Google GenerateContent.");
     }
 
@@ -130,6 +134,7 @@ export class GoogleApprovalCoordinator {
     const isProtected = protectedPayload && typeof protectedPayload === 'object'
       && !Array.isArray(protectedPayload) && protectedPayload.kind === 'protected_provider_continuation';
 
+    if (this.route.provider === 'vertex' && !isProtected) throw new Error('Vertex continuation is missing its transport binding.');
     if (isProtected && (!this.continuationProtector || !this.model)) {
       throw new Error('Durable Google continuation protection is unavailable.');
     }
@@ -157,6 +162,7 @@ export class GoogleApprovalCoordinator {
   }
 
   private get binding() {
+    if (this.route.provider === 'vertex') return { version: 3, model: this.model!, codecVersion: 1, transportIdentity: this.route.transportIdentity } as const;
     return { version: 2, model: this.model!, codecVersion: 1 } as const;
   }
 
@@ -177,7 +183,7 @@ export class GoogleApprovalCoordinator {
       runId: context.runId!,
       userId: context.userId,
       conversationId: context.conversation?.id,
-      provider: "google",
+      provider: this.route.provider,
       providerToolCallId: call.providerCallId,
       functionName: call.toolName,
       rawArguments: call.toolArguments,

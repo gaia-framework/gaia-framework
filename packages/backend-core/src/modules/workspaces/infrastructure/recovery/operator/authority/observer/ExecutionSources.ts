@@ -208,7 +208,7 @@ function originalCheckpointEffect(row, originalVoiceClaims) {
 function originalCheckpointInvocationEffect(row, checkpoints, originalVoiceClaims) {
   requireFixed(row && typeof row.id==='string' && typeof row.runId==='string' && Array.isArray(checkpoints)
     && (row.providerRefs===null || Array.isArray(row.providerRefs)));
-  const provider=value=>value==='google'?'google_generate_content':['anthropic','azure_anthropic'].includes(value)?'anthropic_messages':value;
+  const provider=value=>value==='google'?'google_generate_content':value==='vertex'?'vertex_generate_content':['anthropic','azure_anthropic'].includes(value)?'anthropic_messages':value;
   const refs=row.providerRefs||[],matches=[];
   for(const checkpoint of checkpoints){
     if(checkpoint.runId!==row.runId)continue;

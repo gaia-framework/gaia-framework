@@ -5,6 +5,8 @@ and SDK. Set the server-side `GOOGLE_AI_API_KEY` already used by the Google prov
 No key belongs in a browser or native client. An unconfigured Google provider returns
 no voices without preventing other providers from loading.
 
+To synthesize through your Google Cloud project, enable Vertex speech and select provider `vertex` with `vertex/gemini-3.8-flash-lite-tts` or `vertex/gemini-3.8-flash-tts`. The backend uses Application Default Credentials. [Vertex AI speech configuration](./google-vertex-ai.md#enable-individual-capabilities)
+
 ## Models and voices
 
 Select provider `google`, then **Provider default** (Gemini 3.8 Flash-Lite TTS),

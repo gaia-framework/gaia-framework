@@ -114,7 +114,7 @@ providerSuite("Bounded provider text protocol", function () {
 
       try {
         const config = sandbox.createStubInstance(ConfigService);
-        config.getString.returns(apiKey);
+        config.getOptionalString.withArgs('ai.llm.providers.google.apiKey').returns(apiKey);
         const tools = sandbox.createStubInstance(ToolProcessor);
         tools.getSchemasForTools.returns([]);
         const logger = { info() {}, warn() {}, error() {}, debug() {} };

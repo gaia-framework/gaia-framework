@@ -30,7 +30,7 @@ describe('Compiled Google speech worker isolation', () => {
           workerData: {
             entry,
             request,
-            apiKey: 'fixture-never-sent',
+            connection: { kind: 'developer', apiKey: 'fixture-never-sent' },
             status,
             response:
               status === 200

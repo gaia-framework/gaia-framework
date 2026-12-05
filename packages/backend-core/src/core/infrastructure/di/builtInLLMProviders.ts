@@ -31,6 +31,7 @@ const builtInProviders = {
   meta: MetaLLMProvider,
   anthropic: AnthropicLLMProvider,
   google: GoogleLLMProvider,
+  vertex: GoogleLLMProvider,
   azure: AzureLLMProvider,
   lmstudio: LMStudioLLMProvider,
   ollama: OllamaLLMProvider,
@@ -56,8 +57,18 @@ export const builtInLLMProviderIds = Object.keys(builtInProviders);
 
 export function registerBuiltInLLMProviders(container: Container, config: ConfigService): void {
   for (const [id, Provider] of Object.entries(builtInProviders)) {
-    if (config.getOptionalBoolean(`ai.llm.providers.${id}.enabled`)) {
-      container.bind<LLMProvider>(CoreTypes.LLMProvider).to(Provider).inSingletonScope();
+    if (!config.getOptionalBoolean(`ai.llm.providers.${id}.enabled`)) continue;
+    const binding = container.bind<LLMProvider>(CoreTypes.LLMProvider);
+    if (Provider === GoogleLLMProvider) {
+      binding.toDynamicValue(ctx => new GoogleLLMProvider(
+        ctx.get(CoreTypes.ToolExecutor), ctx.get(CoreTypes.LoggerService),
+        ctx.get(id === 'vertex' ? CoreTypes.VertexAIService : CoreTypes.GoogleAIService),
+        ctx.get(CoreTypes.GeminiChatMessageTransformer), ctx.get(CoreTypes.GeminiChatMessageMapper),
+        config, ctx.get(CoreTypes.ToolInvocationService), ctx.get(CoreTypes.RunApprovalService),
+        ctx.get(CoreTypes.RunApprovalContinuationProtector, { optional: true }),
+      )).inSingletonScope();
+    } else {
+      binding.to(Provider).inSingletonScope();
     }
   }
 }

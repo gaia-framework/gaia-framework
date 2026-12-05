@@ -51,12 +51,13 @@ async function createVideoFixture(): Promise<Buffer> {
 }
 
 describe('Omni video execution boundaries', () => {
+  const developer = { kind: 'developer', apiKey: 'key' } as const;
   it('rejects invalid storage configuration before readiness or paid execution', async () => {
     const executor = sinon.stub().resolves(new Uint8Array());
     const readiness = sinon.stub().resolves();
     const adapter = new OmniVideoAdapter(executor, readiness, () => 0);
 
-    await rejects(adapter.generate('key', { prompt: 'A marble', userId: 'one' }), {
+    await rejects(adapter.generate(developer, { prompt: 'A marble', userId: 'one' }), {
       code: 'video_not_configured',
       status: 503,
       uncertain: false,
@@ -69,7 +70,7 @@ describe('Omni video execution boundaries', () => {
     const executor = sinon.stub().resolves(new Uint8Array(1025));
     const adapter = new OmniVideoAdapter(executor, sinon.stub().resolves(), () => 1024);
 
-    await rejects(adapter.generate('key', { prompt: 'A marble', userId: 'one' }), {
+    await rejects(adapter.generate(developer, { prompt: 'A marble', userId: 'one' }), {
       code: 'video_invalid_output',
       uncertain: true,
     });
@@ -86,7 +87,7 @@ describe('Omni video execution boundaries', () => {
     const executor = sinon.stub().rejects(expected);
     const adapter = new OmniVideoAdapter(executor, sinon.stub().resolves());
 
-    expect(await failure(adapter.generate('key', { prompt: 'A marble', userId: 'one' }))).to.equal(
+    expect(await failure(adapter.generate(developer, { prompt: 'A marble', userId: 'one' }))).to.equal(
       expected,
     );
     expect(executor.calledOnce).to.equal(true);
@@ -98,7 +99,7 @@ describe('Omni video execution boundaries', () => {
     const readiness = sinon.stub().rejects(expected);
     const adapter = new OmniVideoAdapter(executor, readiness);
 
-    expect(await failure(adapter.generate('key', { prompt: 'A marble', userId: 'one' }))).to.equal(
+    expect(await failure(adapter.generate(developer, { prompt: 'A marble', userId: 'one' }))).to.equal(
       expected,
     );
     expect(expected.uncertain).to.equal(false);
@@ -115,7 +116,7 @@ describe('Omni video execution boundaries', () => {
     const bytes = Buffer.concat([original, padding]);
     const adapter = new OmniVideoAdapter(async () => bytes);
 
-    expect(await adapter.generate('key', { prompt: 'A marble', userId: 'one' })).to.equal(bytes);
+    expect(await adapter.generate(developer, { prompt: 'A marble', userId: 'one' })).to.equal(bytes);
   });
 
   it('reports known cancellation during readiness without contacting the provider', async () => {
@@ -125,7 +126,7 @@ describe('Omni video execution boundaries', () => {
     const adapter = new OmniVideoAdapter(executor, readiness);
 
     await rejects(
-      adapter.generate('key', {
+      adapter.generate(developer, {
         prompt: 'A marble',
         userId: 'one',
         abortSignal: cancellation.signal,
@@ -145,7 +146,7 @@ describe('Omni video execution boundaries', () => {
     const adapter = new OmniVideoAdapter(executor, sinon.stub().resolves());
 
     await rejects(
-      adapter.generate('key', {
+      adapter.generate(developer, {
         prompt: 'A marble',
         userId: 'one',
         abortSignal: cancellation.signal,
@@ -160,7 +161,7 @@ describe('Omni video execution boundaries', () => {
     const executor = sinon.stub().rejects(expected);
     const adapter = new OmniVideoAdapter(executor, sinon.stub().resolves());
 
-    expect(await failure(adapter.generate('key', { prompt: 'A marble', userId: 'one' }))).to.equal(
+    expect(await failure(adapter.generate(developer, { prompt: 'A marble', userId: 'one' }))).to.equal(
       expected,
     );
     expect(executor.calledOnce).to.equal(true);
@@ -171,8 +172,8 @@ describe('Omni video execution boundaries', () => {
     const readiness = sinon.stub().resolves();
     const adapter = new OmniVideoAdapter(executor, readiness);
 
-    await rejects(adapter.generate('key', { prompt: 'A marble' }), { code: 'video_auth_required' });
-    await rejects(adapter.generate('', { prompt: 'A marble', userId: 'one' }), {
+    await rejects(adapter.generate(developer, { prompt: 'A marble' }), { code: 'video_auth_required' });
+    await rejects(adapter.generate({ kind: 'developer', apiKey: '' }, { prompt: 'A marble', userId: 'one' }), {
       code: 'video_not_configured',
     });
 
@@ -180,7 +181,7 @@ describe('Omni video execution boundaries', () => {
     cancellation.abort();
 
     await rejects(
-      adapter.generate('key', {
+      adapter.generate(developer, {
         prompt: 'A marble',
         userId: 'one',
         abortSignal: cancellation.signal,
@@ -200,7 +201,7 @@ describe('Omni video execution boundaries', () => {
       .callsFake(() => new Promise<Uint8Array>((resolve) => complete.push(() => resolve(bytes))));
     const adapter = new OmniVideoAdapter(executor, sinon.stub().resolves());
     const requests = ['one', 'one', 'one', 'two'].map((userId) =>
-      adapter.generate('key', { prompt: 'A marble', userId }),
+      adapter.generate(developer, { prompt: 'A marble', userId }),
     );
 
     // Every request enters its executor before any completes; there is no admission queue.
@@ -224,13 +225,13 @@ describe('Omni video execution boundaries', () => {
       .callsFake(() => new Promise<Uint8Array>((resolve) => complete.push(() => resolve(bytes))));
     const adapter = new OmniVideoAdapter(executor, sinon.stub().resolves());
     const cancelled = failure(
-      adapter.generate('key', {
+      adapter.generate(developer, {
         prompt: 'A marble',
         userId: 'one',
         abortSignal: cancellation.signal,
       }),
     );
-    const other = adapter.generate('key', { prompt: 'A marble', userId: 'one' });
+    const other = adapter.generate(developer, { prompt: 'A marble', userId: 'one' });
 
     await Promise.resolve();
     cancellation.abort();
@@ -246,7 +247,7 @@ describe('Omni video execution boundaries', () => {
       const executor = sinon.stub().resolves(bytes);
       const adapter = new OmniVideoAdapter(executor, sinon.stub().resolves());
 
-      await rejects(adapter.generate('key', { prompt: 'A marble', userId: 'one' }), {
+      await rejects(adapter.generate(developer, { prompt: 'A marble', userId: 'one' }), {
         code: 'video_invalid_output',
       });
       expect(executor.calledOnce).to.equal(true);

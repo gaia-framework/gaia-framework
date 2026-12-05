@@ -3,15 +3,25 @@ import { EmbeddingModelInfo, EmbeddingModelConfig } from "../../../../../domain/
 import { ConfigService } from "@gaia-framework/config";
 import { TextEmbeddingChunk } from "../../../../../domain/models/embeddings/TextEmbedding.js";
 import { EmbeddingModelProvider } from "../../../../../domain/ports/services/index.js";
-import { GoogleGenAI } from "@google/genai";
+import type { GoogleGenAI } from "@google/genai";
 import CoreTypes from "../../../../di/types.js";
 import { EmbeddingRequest, EmbeddingResult, createEmbeddingSpace, DEFAULT_EMBEDDING_PROFILE } from "../../../../../domain/models/embeddings/EmbeddingProfile.js";
 import { EmbeddingFailure } from "../../../../../domain/models/embeddings/EmbeddingFailure.js";
 import { mapEmbeddingProviderFailure } from "../../EmbeddingProviderFailureMapper.js";
+import { createGoogleGenAiClient, googleGenAiConnection } from "../../../google/GoogleGenAiConnection.js";
+
+// Google Cloud's embedding availability table lists regional endpoints for 001.
+// The global endpoint also serves this model. Embedding 2 uses global and the US/EU multi-regions.
+const VERTEX_EMBEDDING_001_LOCATIONS = new Set([
+  "global", "us-west1", "us-west4", "us-central1", "us-east1", "us-east4", "us-east5", "us-south1",
+  "northamerica-northeast1", "southamerica-east1", "europe-west2", "europe-west1", "europe-west4",
+  "europe-west6", "europe-west3", "europe-north1", "europe-central2", "europe-west8", "europe-southwest1",
+  "europe-west9", "asia-south1", "asia-southeast1", "asia-east2", "asia-east1", "asia-northeast1",
+  "australia-southeast1", "asia-northeast3", "me-west1", "me-central1", "me-central2",
+]);
 
 @injectable()
 export class GoogleAIEmbeddingService implements EmbeddingModelProvider {
-  readonly id: string = 'google';
   readonly enabled: boolean;
 
   private readonly client?: GoogleGenAI;
@@ -31,17 +41,29 @@ export class GoogleAIEmbeddingService implements EmbeddingModelProvider {
   ];
 
   constructor(
-    @inject(CoreTypes.ConfigService) private readonly configService: ConfigService
+    @inject(CoreTypes.ConfigService) configService: ConfigService,
+    readonly id: "google" | "vertex" = "google"
   ) {
-    this.enabled = this.configService.getOptionalBoolean("ai.embeddings.providers.google.enabled") ?? false;
-    const apiKey = this.configService.getOptionalString("ai.embeddings.providers.google.apiKey")?.trim();
-    this.client = this.enabled && apiKey ? new GoogleGenAI({ apiKey }) : undefined;
+    this.enabled = configService.getOptionalBoolean('ai.embeddings.providers.' + id + '.enabled') ?? false;
+    if (!this.enabled) return;
+    if (id === "vertex") {
+      const connection = googleGenAiConnection(configService, id);
+      if (connection.kind !== "vertex") throw new Error("Vertex embeddings require a Cloud project.");
+      const location = configService.getOptionalString("ai.embeddings.providers.vertex.location")?.trim() || connection.location;
+      this.client = createGoogleGenAiClient({ ...connection, location });
+      this.embeddingModels = this.embeddingModels.filter(model => model.name === "gemini-embedding-001"
+        ? VERTEX_EMBEDDING_001_LOCATIONS.has(location)
+        : ["global", "us", "eu"].includes(location));
+    } else {
+      const apiKey = configService.getOptionalString("ai.embeddings.providers.google.apiKey")?.trim();
+      if (apiKey) this.client = createGoogleGenAiClient({ kind: "developer", apiKey });
+    }
   }
 
   async embed(request: EmbeddingRequest): Promise<readonly EmbeddingResult[]> {
     if (!this.enabled) throw new EmbeddingFailure("embedding_configuration_error", "Google embeddings are not enabled.", false);
     if (!this.client) throw new EmbeddingFailure("embedding_configuration_error", "Google embeddings are not configured.", false);
-    if (!this.isValidModel(request.space.providerModel)) throw new EmbeddingFailure("embedding_configuration_error", "The configured Google embedding model is not supported.", false);
+    if (request.space.provider !== this.id || !this.isValidModel(request.space.providerModel)) throw new EmbeddingFailure("embedding_configuration_error", "The configured Google embedding model is not supported.", false);
     const isEmbedding2 = request.space.providerModel === "gemini-embedding-2";
     const text = isEmbedding2
       ? `${request.purpose === "query" ? request.space.queryProfile : request.space.documentProfile}: ${request.text}`
@@ -68,10 +90,11 @@ export class GoogleAIEmbeddingService implements EmbeddingModelProvider {
     text: string,
     model?: string,
   ): Promise<TextEmbeddingChunk[]> {
-    const defaultModel = "gemini-embedding-001";
-    const modelToUse = (model && this.embeddingModels.some(m => m.name === model)) ? model : defaultModel;
-    const modelInfo = this.embeddingModels.find(candidate => candidate.name === modelToUse)!;
-    const space = createEmbeddingSpace({ ...DEFAULT_EMBEDDING_PROFILE, model: `google/${modelToUse}`, dimension: modelInfo.defaultDimension });
+    const selected = this.embeddingModels.find(candidate => candidate.name === model);
+    const modelInfo = selected ?? (this.id === "google" || !model ? this.embeddingModels[0] : undefined);
+    if (!modelInfo) throw new EmbeddingFailure("embedding_configuration_error", "The requested embedding model is unavailable at this location.", false);
+    const modelToUse = modelInfo.name;
+    const space = createEmbeddingSpace({ ...DEFAULT_EMBEDDING_PROFILE, model: `${this.id}/${modelToUse}`, dimension: modelInfo.defaultDimension });
     const [result] = await this.embed({ text, space, purpose: "document" });
 
     const embeddingChunks = [
@@ -79,7 +102,7 @@ export class GoogleAIEmbeddingService implements EmbeddingModelProvider {
         chunkIndex: 0,
         text: text,
         embedding: [...result.embedding],
-        model: `google/${modelToUse}`,
+        model: `${this.id}/${modelToUse}`,
         dimension: space.dimension,
         embeddingSpaceKey: space.key,
       }
@@ -90,7 +113,7 @@ export class GoogleAIEmbeddingService implements EmbeddingModelProvider {
   getEmbeddingModels(): EmbeddingModelInfo[] {
     return this.embeddingModels.map((model) => {
       return {
-        id: `google/${model.name}`,
+        id: `${this.id}/${model.name}`,
         providerModel: model.name,
         displayName: model.name,
         defaultDimension: model.defaultDimension,
@@ -98,7 +121,7 @@ export class GoogleAIEmbeddingService implements EmbeddingModelProvider {
         modalities: model.modalities,
         supportedPurposes: ["document", "query"],
         dimension: model.defaultDimension,
-        provider: "google",
+        provider: this.id,
         type: 'embedding',
       }
     });

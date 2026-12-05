@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { fileTypeFromBuffer } from 'file-type';
 import type { GenerateVideoParams } from '../../../../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import {
+  isOmniVideoModel,
   throwIfVideoAborted,
   VideoGenerationFailure,
 } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
@@ -65,11 +66,11 @@ export function validateOmniMetadata(info: VideoProbeInfo, params: GenerateVideo
     throw invalidMp4();
   }
 
-  validateVideoTiming(video, info.format?.duration);
+  validateVideoTiming(video, info.format?.duration, params.model && isOmniVideoModel(params.model) ? 15 : 10);
   validateVideoGeometry(video, params);
 }
 
-function validateVideoTiming(video: VideoStreamProbe, formatDuration?: string): void {
+function validateVideoTiming(video: VideoStreamProbe, formatDuration: string | undefined, maxDuration: number): void {
   const duration = Number(video.duration ?? formatDuration);
   const [numerator, denominator] = (video.avg_frame_rate ?? '').split('/').map(Number);
   const rate = numerator / denominator;
@@ -78,7 +79,7 @@ function validateVideoTiming(video: VideoStreamProbe, formatDuration?: string): 
   if (
     !Number.isFinite(duration) ||
     duration < 2.8 ||
-    duration > 10.2 ||
+    duration > maxDuration + 0.2 ||
     !Number.isFinite(rate) ||
     Math.abs(rate - 24) > 0.5 ||
     !Number.isFinite(packets) ||

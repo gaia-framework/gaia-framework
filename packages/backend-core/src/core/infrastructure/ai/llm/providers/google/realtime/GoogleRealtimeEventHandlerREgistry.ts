@@ -38,7 +38,7 @@ interface GoogleHandlerState {
 export class GoogleRealtimeEventHandlerRegistry {
   private readonly states = new Map<string, GoogleHandlerState>();
 
-  configure(connectionId: string, schemas: readonly FunctionToolSchema[] = [], waitsForIdle = false): void {
+  configure(connectionId: string, schemas: readonly FunctionToolSchema[] = [], waitsForIdle = false, provider: 'google' | 'vertex' = 'google'): void {
     const transcript = new RealtimeTranscriptSession({
       connectionId, userId: this.connectionContextService.getUserId(connectionId),
       conversationId: this.connectionContextService.getConversationId(connectionId),
@@ -53,7 +53,7 @@ export class GoogleRealtimeEventHandlerRegistry {
       onUnavailable: () => this.loggerService.warn('Google realtime audio archive unavailable; streamed playback and transcript retained.'),
     });
     const approvals = new GoogleRealtimeToolApprovals(connectionId, this.connectionContextService.getUserId(connectionId), this.connectionContextService.getConversationId(connectionId),
-      this.config, this.tools, (id, item) => transcript.projectToolInvocation(id, item));
+      this.config, this.tools, (id, item) => transcript.projectToolInvocation(id, item), provider);
     this.states.set(connectionId, { approvals, contracts: new GoogleRealtimeToolContracts(schemas), waitsForIdle, calls: new Map(), cancelled: new Set(), responded: new Set(), signatures: new Map(), transcript, resultBytes: 0 });
   }
 

@@ -31,6 +31,7 @@ import { googleUsage } from '../../../../services/chat/ProviderRequestUsage.js';
 import { hasGooglePhysicalUsage, markGooglePhysicalUsage } from './GooglePhysicalRequestUsage.js';
 
 interface GoogleToolExecutionOptions {
+  readonly provider?: 'google' | 'vertex';
   readonly prepareContext?: (contents: readonly Content[]) => Promise<Content[]>;
   readonly maxIterations: number | null;
   readonly toolExecutionContext: ToolExecutionContext;
@@ -473,7 +474,7 @@ async function executeCall(
       toolArguments: JSON.stringify(call.args),
       context: options.toolExecutionContext,
       providerToolCallId: call.internalId,
-      invocationProvider: 'google',
+      invocationProvider: options.provider ?? 'google',
     });
 
     return { call, status: "completed", result };
@@ -562,7 +563,7 @@ async function recordInvocation(
     runId,
     userId: options.toolExecutionContext.userId,
     conversationId: options.toolExecutionContext.conversation?.id,
-    provider: "google",
+    provider: options.provider ?? "google",
     providerResponseId,
     providerOutputItemId: call.internalId,
     providerToolCallId: call.internalId,

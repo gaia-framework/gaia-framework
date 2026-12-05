@@ -302,6 +302,8 @@ Model visibility alone does not establish successful inference or a complete app
 
 ## Google Gemini
 
+GAIA can connect to Gemini through an AI Studio key or a Google Cloud project. To configure the second route and choose where each request runs, see [Google Gemini and Vertex AI](../using-gaia/google-vertex-ai.md).
+
 To analyze an uploaded MP4 and ask follow-up questions, see [Ask questions about a video](../using-gaia/gemini-video-understanding.md).
 
 GAIA offers Gemini text models and Nano Banana conversational image models through its Google provider.

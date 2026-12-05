@@ -648,7 +648,7 @@ describe("LLMExecutionServiceImpl", () => {
     const logger = sinon.createStubInstance(WinstonLoggerService);
     const coordinator = sinon.createStubInstance(SubagentRunCoordinatorImpl);
     const provider: LLMProvider = new GoogleLLMProvider({} as never, logger,
-      { getProfile: getGoogleModelProfile } as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+      { getProfile: getGoogleModelProfile, route: { provider: 'google', checkpoint: 'google_generate_content' } } as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     const getResponse = sinon.stub().resolves({ role: 'assistant', content: [{ type: 'image', mediaId: 'native-result' }] });
 
     provider.getResponse = getResponse;
@@ -1073,7 +1073,7 @@ describe("LLMExecutionServiceImpl", () => {
         const logger = sinon.createStubInstance(WinstonLoggerService);
         const coordinator = sinon.createStubInstance(SubagentRunCoordinatorImpl);
         const provider: LLMProvider = new GoogleLLMProvider({} as never, logger,
-          { getProfile: getGoogleModelProfile } as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+          { getProfile: getGoogleModelProfile, route: { provider: 'google', checkpoint: 'google_generate_content' } } as never, {} as never, {} as never, {} as never, {} as never, {} as never);
         const getResponse = sinon.stub().resolves({ role: 'assistant', content: [{ type: 'text', text: 'Ordinary result' }] });
 
         provider.getResponse = getResponse;

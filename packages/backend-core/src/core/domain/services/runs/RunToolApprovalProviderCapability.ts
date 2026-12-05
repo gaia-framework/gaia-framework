@@ -8,7 +8,7 @@ const builtInApprovalAwareProviderIds = new Set([
   "openai",
   "azure",
   "anthropic",
-  "google",
+  "google", "vertex",
   "groq",
   "deepseek", "cohere", "cloudflare",
   "meta", "alibaba", "huggingface",

@@ -360,6 +360,7 @@ const CoreTypes = {
   DeepSeekService: Symbol.for('DeepSeekService'),
   CloudflareService: Symbol.for('CloudflareService'),
   GoogleAIService: Symbol.for('GoogleAIService'),
+  VertexAIService: Symbol.for('VertexAIService'),
   DalleService: Symbol.for('DalleService'),
   AudioService: Symbol.for('AudioService'),
   OpenAISpeechToTextService: Symbol.for('OpenAIWhisperService'),

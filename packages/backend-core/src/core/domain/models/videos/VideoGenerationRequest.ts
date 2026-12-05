@@ -1,4 +1,10 @@
 export const OMNI_VIDEO_MODEL = 'google/gemini-omni-1.1-flash';
+export const VERTEX_OMNI_VIDEO_MODEL = 'vertex/gemini-omni-1.2-flash';
+
+export function isOmniVideoModel(model: string): boolean {
+  return model === OMNI_VIDEO_MODEL || model === VERTEX_OMNI_VIDEO_MODEL;
+}
+
 export const OMNI_VIDEO_DEADLINE_MS = 10 * 60 * 1000;
 
 export interface VideoReference {
@@ -61,7 +67,7 @@ export function validateVideoOptions(model: string, options: VideoGenerationOpti
     options.resolution !== undefined ||
     options.references !== undefined;
 
-  if (model !== OMNI_VIDEO_MODEL) {
+  if (!isOmniVideoModel(model)) {
     if (hasOptions) {
       throw invalidVideoOptions();
     }
