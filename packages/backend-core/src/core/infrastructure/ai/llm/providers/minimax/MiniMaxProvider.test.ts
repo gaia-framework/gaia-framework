@@ -174,7 +174,7 @@ describe('MiniMax Responses', () => {
               content: [{ type: 'output_text', text: 'done', annotations: [] }],
             }],
           },
-        } as Responses.ResponseCompletedEvent;
+        } as unknown as Responses.ResponseCompletedEvent;
       }
     }
     const completed = miniMaxStream(source(model), model);
