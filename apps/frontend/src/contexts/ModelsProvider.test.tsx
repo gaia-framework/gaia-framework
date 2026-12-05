@@ -110,6 +110,8 @@ describe('ModelsProvider', () => {
 
   it.each([
     { saved: 'opencode/deepseek/shared', available: 'deepseek/shared' },
+    { saved: 'togetherai/zai-org/shared', available: 'openai/shared' },
+    { saved: 'lmstudio/shared', available: 'togetherai/zai-org/shared' },
     { saved: 'lmstudio/shared', available: 'opencode/deepseek/shared' },
   ])('preserves the explicitly selected route when the available gateway changes', async ({ saved, available }) => {
     localStorage.setItem('defaultModel', saved);

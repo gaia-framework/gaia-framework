@@ -40,6 +40,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | NVIDIA | `NVIDIA_API_KEY` | Set `NVIDIA_LLM_PROVIDER_ENABLED=true` to discover supported hosted chat models from the [NVIDIA catalog](https://integrate.api.nvidia.com/v1/models). Select a model by its `nvidia/<vendor>/<model>` ID. Lightning, Bolt and Super VL also remain available during catalog outages. |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
 | OpenCode | `OPENCODE_API_KEY` | Paid chat models available to the key's OpenCode Console workspace |
+| Together AI | `TOGETHERAI_API_KEY` | GLM 5.2, GLM 5.3, GLM 5.3 Flash, DeepSeek V4.1 Flash and Kimi K3.1 Pro through the serverless Responses API |
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` selects an available free model. `openrouter/nvidia/nemotron-3.5-lightning:free` selects Lightning explicitly. Free routes are subject to provider availability and rate limits. |
 | Foundry Local | `FOUNDRY_LOCAL_ENDPOINT` | Start the Foundry Local web service, set its base URL (for example, `http://127.0.0.1:5272`), and load a model. GAIA offers the loaded model using the ID returned by that runtime. |
 
@@ -54,6 +55,16 @@ Lambda announced the wind-down of its hosted inference API, and the shared endpo
 GAIA reads the hosted model catalog every five minutes while NVIDIA is in use. An entry with chat model metadata (`llm` or `vlm`) and declared tool support can appear automatically. For entries that omit capability metadata, GAIA recognizes known chat model IDs. The picker excludes unrelated endpoints such as embeddings and classifiers. If a refresh fails, GAIA keeps the previous list and retries after 30 seconds.
 
 For example, use `nvidia/minimaxai/minimax-m3.1-flash` for MiniMax M3.1 Flash or `nvidia/nvidia/nemotron-3-ultra-550b-a55b` for Nemotron 3 Ultra. The first segment selects GAIA's provider. The remaining segments are the exact model ID sent to NVIDIA.
+
+## Together AI
+
+Set `TOGETHERAI_API_KEY` and `TOGETHERAI_LLM_PROVIDER_ENABLED=true` on the backend. GAIA checks the live catalog for the five serverless models Together documents for its Responses API. For example, select `togetherai/zai-org/GLM-5.3-Flash` in the model picker. The ID after `togetherai/` is the case-sensitive model ID at Together. GAIA sends conversation history with each request and runs its own function tools. [Together AI Responses API](https://docs.together.ai/docs/inference/responses-api)
+
+Enable image generation with `TOGETHERAI_IMAGES_PROVIDER_ENABLED=true`. FLUX.2 Dev and FLUX.1 Kontext Pro use Together's model-specific size controls. The Together organization must permit passthrough where its models require it. [Together AI image generation](https://docs.together.ai/docs/inference/images/overview)
+
+Enable video separately with `TOGETHERAI_VIDEOS_PROVIDER_ENABLED=true`. Select `togetherai/ByteDance/Seedance-1.0-lite` for a five-second text-to-video clip. The provider may keep processing a submitted job after GAIA stops waiting. [Together AI video generation](https://docs.together.ai/docs/inference/videos/overview)
+
+Set `TOGETHERAI_SPEECH_PROVIDER_ENABLED=true` for Whisper Large v3 file transcription and Kokoro WAV speech synthesis. Select Together AI for the specific speech operation. [Transcription](https://docs.together.ai/docs/inference/transcription/overview) · [Speech synthesis](https://docs.together.ai/docs/inference/text-to-speech/overview)
 
 ## OpenCode
 

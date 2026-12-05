@@ -1976,6 +1976,11 @@ const LlmProvidersSchema = z.object({
     path: ["apiKey"],
     message: "An API key is required when Ollama Cloud is enabled",
   }).optional(),
+  togetherai: Enabled.extend({ apiKey: z.string().trim().default("") }).strict()
+    .refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+      path: ["apiKey"],
+      message: "An API key is required when Together AI is enabled",
+    }).optional(),
   opencode: Enabled.extend({
     apiKey: z.string().trim().default(""),
     requestTimeoutMs: LocalProviderRequestTimeout.default(120_000),
@@ -2107,6 +2112,7 @@ const AiSchema = z.object({
     providers: z.object({
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
@@ -2117,6 +2123,7 @@ const AiSchema = z.object({
 
   videos: z.object({
     providers: z.object({
+      togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       azure: Enabled.extend({ endpoint: z.string().optional(), apiKey: z.string().optional() }).passthrough().optional(),
     }).passthrough().optional(),
@@ -2151,6 +2158,7 @@ const AiSchema = z.object({
       }).optional(),
     }).passthrough().default({ maxUploadBytes: 26_214_400 }),
     providers: z.object({
+      togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       deepgram: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       elevenlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),

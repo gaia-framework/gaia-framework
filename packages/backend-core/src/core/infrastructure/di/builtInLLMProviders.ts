@@ -19,6 +19,7 @@ import { OllamaCloudLLMProvider, OllamaLLMProvider } from '../ai/llm/providers/o
 import { OpenAILLMProvider } from '../ai/llm/providers/openai/OpenAILLMProvider.js';
 import { OpenCodeLLMProvider } from '../ai/llm/providers/opencode/OpenCodeLLMProvider.js';
 import { OpenRouterLLMProvider } from '../ai/llm/providers/openrouter/OpenRouterLLMProvider.js';
+import { TogetherLLMProvider } from '../ai/llm/providers/togetherai/TogetherLLMProvider.js';
 import { XAILLMProvider } from '../ai/llm/providers/xai/XAILLMProvider.js';
 
 const builtInProviders = {
@@ -39,6 +40,7 @@ const builtInProviders = {
   mistral: MistralLLMProvider,
   cerebras: CerebrasLLMProvider,
   openrouter: OpenRouterLLMProvider,
+  togetherai: TogetherLLMProvider,
   xai: XAILLMProvider,
   'foundry-local': FoundryLocalLLMProvider,
 } as const;
