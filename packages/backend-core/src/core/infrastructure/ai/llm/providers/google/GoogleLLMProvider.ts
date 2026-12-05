@@ -37,7 +37,7 @@ import { GeminiChatMessageTransformer } from "../../../../transformers/google/Ge
 import { BaseLLMProvider } from "../../base/BaseLLMProvider.js";
 import type { DefaultToolExecutor } from "../../../tools/executors/DefaultToolExecutor.js";
 import { GoogleAIService } from "./GoogleAIService.js";
-import { GoogleApprovalCoordinator } from "./GoogleApprovalCoordinator.js";
+import { GoogleApprovalCoordinator } from "./tools/GoogleApprovalCoordinator.js";
 import { classifyGoogleErrorForLogging, normalizeGoogleError } from "./GoogleErrorPolicy.js";
 import { googleStructuredOutputConfig, supportsGoogleStructuredOutput } from './GoogleStructuredOutputPolicy.js';
 import {
@@ -45,7 +45,7 @@ import {
   streamGoogleNativeToolLoop,
   type GoogleBufferedToolLoopOptions,
   type GoogleToolLoopUpdate,
-} from "./GoogleToolLoop.js";
+} from "./tools/GoogleToolLoop.js";
 
 @injectable()
 export class GoogleLLMProvider extends BaseLLMProvider {

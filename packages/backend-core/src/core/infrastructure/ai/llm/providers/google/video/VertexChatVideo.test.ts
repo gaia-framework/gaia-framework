@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { GoogleGenAI, MediaProcessing, type Content } from '@google/genai';
 import { GoogleAuth, OAuth2Client } from 'google-auth-library';
 import sinon from 'sinon';
-import { getGoogleModelProfile } from './GoogleConfig.js';
-import { googleChatRoute } from './GoogleChatRoute.js';
-import { vertexChatProfiles } from './VertexChatProfiles.js';
+import { getGoogleModelProfile } from '../GoogleConfig.js';
+import { googleChatRoute } from '../GoogleChatRoute.js';
+import { vertexChatProfiles } from '../VertexChatProfiles.js';
 import { VertexChatVideo, VertexVideoStaging, boundedVertexChatFetch } from './VertexChatVideo.js';
-import { buildGoogleTokenCountRequest } from './GoogleTokenCountRequest.js';
-import { GoogleAIService } from './GoogleAIService.js';
+import { buildGoogleTokenCountRequest } from '../GoogleTokenCountRequest.js';
+import { GoogleAIService } from '../GoogleAIService.js';
 
 describe('Vertex chat and private video transport', () => {
   const connection = { kind: 'vertex', project: 'fixture', location: 'global' } as const;

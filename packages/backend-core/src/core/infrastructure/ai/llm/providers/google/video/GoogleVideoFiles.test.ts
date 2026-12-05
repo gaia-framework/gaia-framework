@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { FileState, MediaProcessing, type Content, type Files } from '@google/genai';
 import sinon from 'sinon';
 import { GoogleVideoFiles } from './GoogleVideoFiles.js';
-import { getGoogleModelProfile } from './GoogleConfig.js';
+import { getGoogleModelProfile } from '../GoogleConfig.js';
 
 describe('Google video files', () => {
   const profile = getGoogleModelProfile('gemini-3.8-flash')!;
