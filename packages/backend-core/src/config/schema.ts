@@ -1574,6 +1574,10 @@ const IntegrationsSchema = z.object({
 
   news: NewsIntegrationsSchema.optional(),
 
+  perplexity: z.object({
+    apiKey: z.string().trim().default(""),
+    apiUrl: z.url({ protocol: /^https$/ }).default("https://api.perplexity.ai"),
+  }).strict().optional(),
   tavily: z.object({
     apiKey: z.string().optional(),
     requestTimeoutMs: zNum.pipe(z.number().int().min(1_000).max(120_000)).default(30_000),
@@ -1988,6 +1992,7 @@ const LlmProvidersSchema = z.object({
     path: ["apiKey"],
     message: "An API key is required when Ollama Cloud is enabled",
   }).optional(),
+  perplexity: Enabled.strict().optional(),
   togetherai: Enabled.extend({ apiKey: z.string().trim().default("") }).strict()
     .refine(provider => !provider.enabled || Boolean(provider.apiKey), {
       path: ["apiKey"],
@@ -2818,6 +2823,11 @@ export const BackendConfigSchema = z.object({
     }
 
     const integrations = (cfg as any).integrations;
+
+    if (cfg.ai?.llm?.providers?.perplexity?.enabled || cfg.tools?.capabilities?.perplexity?.enabled) {
+      requireNonEmpty(ctx, ["integrations", "perplexity", "apiKey"], integrations?.perplexity?.apiKey,
+        "Required when ai.llm.providers.perplexity.enabled or tools.capabilities.perplexity.enabled is true");
+    }
 
     if (cfg.tools?.capabilities?.tavily?.enabled === true) {
       requireNonEmpty(

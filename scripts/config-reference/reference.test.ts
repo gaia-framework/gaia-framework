@@ -154,6 +154,8 @@ test('generated reference preserves literal bindings and distinguishes condition
     ['knowledge.extraction.azure', 'knowledge.extraction.provider = "azure"'],
     ['cache.redis.enabled', 'runtime.deploymentMode = "distributed"'],
     ['auth.webauthn.rpId', 'auth.webauthn.enabled = true'],
+    ['integrations.perplexity.apiKey', 'tools.capabilities.*.enabled = true'],
+    ['integrations.perplexity.apiKey', 'ai.llm.providers.perplexity.enabled = true'],
     ['email.host', 'email.enabled = true'],
     ['ai.llm.providers.openai.apiKey', 'nodeEnv = "production"'],
   ]) {

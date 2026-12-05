@@ -130,7 +130,8 @@ interface OpenAIResponsesApiFlowOptions {
   validateResponse?: (response: Responses.Response) => void;
   requestPolicy?: (
     request: Responses.ResponseCreateParamsNonStreaming,
-    settings?: LLMSettings | null
+    settings?: LLMSettings | null,
+    selectedTools?: readonly ToolReference[] | null,
   ) => Responses.ResponseCreateParamsNonStreaming;
 }
 
@@ -748,7 +749,7 @@ export class OpenAIResponsesApiService {
     return {
       client,
       modelToUse,
-      createParams: options?.requestPolicy ? options.requestPolicy(createParams, params.settings) : createParams,
+      createParams: options?.requestPolicy ? options.requestPolicy(createParams, params.settings, params.tools) : createParams,
     };
   }
 
@@ -818,7 +819,7 @@ export class OpenAIResponsesApiService {
       ...maxOutputTokenParams,
     };
 
-    const outgoing = options?.requestPolicy ? options.requestPolicy(request, params.settings) : request;
+    const outgoing = options?.requestPolicy ? options.requestPolicy(request, params.settings, params.tools) : request;
     const createParams = {
       ...(params.ordinaryVoiceReceiptTurn?.offer(outgoing) ?? outgoing),
       stream: true as const

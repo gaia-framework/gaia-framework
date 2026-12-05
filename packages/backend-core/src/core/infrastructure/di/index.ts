@@ -232,6 +232,7 @@ import type { RuntimeOutputPublisher } from '../../domain/ports/services/runtime
 import { RuntimeExecutorTool } from '../ai/tools/implementations/runtime/RuntimeExecutorTool.js';
 import { BingSearchService } from '../ai/tools/implementations/search/BingSearchService.js';
 import { TavilySearchService } from '../ai/tools/implementations/search/TavilySearchService.js';
+import { PerplexitySearchTool } from '../ai/tools/implementations/search/PerplexitySearchTool.js';
 import { TavilySearchTool } from '../ai/tools/implementations/search/TavilySearchTool.js';
 import { WebTool } from '../ai/tools/implementations/web/WebTool.js';
 import { TavilyWebProvider } from '../ai/tools/implementations/web/TavilyWebProvider.js';
@@ -911,6 +912,7 @@ export function registerCore(container: Container) {
   container.bind<KnowledgeBaseTool>(CoreTypes.ToolSymbol).to(KnowledgeBaseTool).inSingletonScope();
   container.bind<KnowledgeGraphTool>(CoreTypes.ToolSymbol).to(KnowledgeGraphTool).inSingletonScope();
   container.bind<NewsTool>(CoreTypes.ToolSymbol).to(NewsTool).inSingletonScope();
+  container.bind<PerplexitySearchTool>(CoreTypes.ToolSymbol).to(PerplexitySearchTool).inSingletonScope();
   container.bind<TavilySearchTool>(CoreTypes.ToolSymbol).to(TavilySearchTool).inSingletonScope();
   container.bind<WebTool>(CoreTypes.ToolSymbol).to(WebTool).inSingletonScope();
   container.bind<MemoryTool>(CoreTypes.ToolSymbol).to(MemoryTool).inSingletonScope();

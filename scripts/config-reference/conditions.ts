@@ -63,6 +63,8 @@ function* scenarios(fields: Map<string, Setting>): Generator<Scenario> {
   for (const provider of ['filesystem', 'azure']) {
     yield { when: [['objectStorage.enabled', true], ['objectStorage.provider', provider]] };
   }
+  yield { when: [['tools.capabilities.perplexity.enabled', true]] };
+  yield { when: [['ai.llm.providers.perplexity.enabled', true]] };
   yield { when: [['tools.capabilities.tavily.enabled', true]] };
   yield { when: [['tools.capabilities.web.enabled', true]] };
   yield { when: [['tools.capabilities.web.enabled', true], ['tools.web.firecrawlFallbackEnabled', true]] };
