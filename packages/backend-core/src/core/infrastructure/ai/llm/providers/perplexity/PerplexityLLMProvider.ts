@@ -66,11 +66,18 @@ export class PerplexityLLMProvider extends BaseLLMProvider {
 
     const messages = await this.transformAndMapMessages(input.messages, this.transformer, this.mapper);
     const selected = options.tools ?? [];
+    const supportsHostedSearch = info.supportedHostedTools?.includes('perplexity_web_search') === true;
+    const requestedHostedSearch = selected.some(tool => tool.name === 'perplexity_web_search');
+    const requestedStandaloneSearch = selected.some(tool => tool.name === 'perplexity_search');
+    if (requestedHostedSearch && !requestedStandaloneSearch && !supportsHostedSearch) {
+      throw createAIExecutionFailure('provider_request_rejected');
+    }
+
     const params = {
       ...options,
       messages,
       instructions: input.instructions,
-      tools: info.supportsTools ? selected : [],
+      tools: info.supportsTools ? selected : selected.filter(tool => info.supportedHostedTools?.includes(tool.name)),
     };
 
     const transport = {
@@ -83,7 +90,7 @@ export class PerplexityLLMProvider extends BaseLLMProvider {
       logLevel: 'off',
       requestPolicy: (request, _settings, tools) => {
         // Prefer the GAIA function when both searches are selected so its approval policy applies.
-        const hostedSearch = tools?.some(tool => tool.name === 'perplexity_web_search');
+        const hostedSearch = supportsHostedSearch && tools?.some(tool => tool.name === 'perplexity_web_search');
         const standaloneSearch = tools?.some(tool => tool.name === 'perplexity_search');
 
         return perplexityRequest(

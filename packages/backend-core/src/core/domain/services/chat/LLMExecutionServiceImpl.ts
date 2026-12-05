@@ -273,7 +273,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     const modelSupportsTools = !model && provider.supportsConversationalImageEditing?.(request.model)
       ? false : model?.supportsTools;
     const tools = await measureLatency(this.loggerService, 'run.worker.tools', { runId: request.runId },
-      () => this.getProviderTools(request, provider, modelSupportsTools));
+      () => this.getProviderTools(request, provider, modelSupportsTools, model?.supportedHostedTools));
 
     if (request.subagentCoordination && modelSupportsTools === false)
       throw createAIExecutionFailure('provider_request_rejected');
@@ -320,7 +320,12 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     return request.instructions;
   }
 
-  private async getProviderTools(request: LLMExecutionRequest, provider: LLMProvider, modelSupportsTools?: boolean): Promise<LLMResponseOptions['tools']> {
+  private async getProviderTools(
+    request: LLMExecutionRequest,
+    provider: LLMProvider,
+    modelSupportsTools?: boolean,
+    supportedHostedTools: readonly string[] = [],
+  ): Promise<LLMResponseOptions['tools']> {
     const nativeImageEditing = provider.supportsConversationalImageEditing?.(request.model) === true;
     if (request.imageEditSelection) {
       if (!request.tools?.some(tool => tool.name === 'edit_image')) throw createAIExecutionFailure('provider_request_rejected');
@@ -331,11 +336,23 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     const requestedTools = nativeImageEditing
       ? request.tools?.filter(tool => !isImageEditingToolName(tool.name))
       : request.tools;
-    const toolsUnsupported = modelSupportsTools === false
-      || (request.execution?.durable && externalProviderUsesToolCoordinator(provider) === false);
+    const uncoordinated = request.execution?.durable && externalProviderUsesToolCoordinator(provider) === false;
+    const toolsUnsupported = modelSupportsTools === false || uncoordinated;
 
-    if (toolsUnsupported && requestedTools?.length)
-      throw createAIExecutionFailure('provider_request_rejected');
+    if (toolsUnsupported && requestedTools?.length) {
+      if (uncoordinated || requestedTools.some(tool => !supportedHostedTools.includes(tool.name))) {
+        throw createAIExecutionFailure('provider_request_rejected');
+      }
+
+      // Resolve only the selected hosted tools. A hosted-only model cannot execute GAIA's implicit functions.
+      if (!this.toolAvailability) return requestedTools;
+      const available = await this.toolAvailability.resolveForUser(request.userId, requestedTools, undefined, request.contextScope);
+      if (requestedTools.some(selected => !available.some(tool => tool.name === selected.name))) {
+        throw createAIExecutionFailure('provider_request_rejected');
+      }
+
+      return requestedTools;
+    }
 
     // Model capabilities bound the implicit catalog; explicit selections fail above.
     let tools = requestedTools;

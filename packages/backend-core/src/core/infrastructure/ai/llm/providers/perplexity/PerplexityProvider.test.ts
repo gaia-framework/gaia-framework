@@ -42,15 +42,16 @@ describe('Perplexity Agent and Search APIs', () => {
     assert.equal(tool.getEnabledOverride(), false);
   });
 
-  it('preserves model routes and only advertises known function-capable routes', () => {
-    const ids = ['anthropic/claude-haiku-5-5', 'vendor/new', 'vendor/new', '../unsafe'];
+  it('preserves model routes and keeps unverified capabilities off for new models', () => {
+    const ids = ['anthropic/claude-haiku-5-5', 'vendor/new', 'perplexity/glm-5.3', 'vendor/new', '../unsafe'];
     const models = parsePerplexityModels({ data: ids.map(id => ({ id })) });
 
     assert.deepEqual(
-      models.map(model => [model.id, model.providerModel, model.supportsTools]),
+      models.map(model => [model.id, model.providerModel, model.supportsTools, model.supportedHostedTools]),
       [
-        ['perplexity/anthropic/claude-haiku-5-5', ids[0], true],
-        ['perplexity/vendor/new', ids[1], false],
+        ['perplexity/anthropic/claude-haiku-5-5', ids[0], true, ['perplexity_web_search']],
+        ['perplexity/vendor/new', ids[1], false, []],
+        ['perplexity/perplexity/glm-5.3', ids[2], true, []],
       ],
     );
   });
@@ -159,6 +160,35 @@ describe('Perplexity Agent and Search APIs', () => {
       yield* [];
     }
     await assert.rejects(perplexityStream(truncated()).next());
+  });
+
+  it('forwards optional filters and rejects invalid filters before searching', async () => {
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptionalString.withArgs('integrations.perplexity.apiKey').returns('test-key');
+    const [fn] = new PerplexitySearchTool(config).getFunctions();
+    const fetch = sinon.stub(globalThis, 'fetch').callsFake(async () => Response.json({ results: [] }));
+    const filters = { search_domain_filter: ['rfc-editor.org', '-example.org/path'], search_recency_filter: 'week' };
+
+    try {
+      await fn.handler({ query: 'RFC', ...filters }, 'user');
+      await fn.handler({ query: 'RFC' }, 'user');
+      const bodies = fetch.getCalls().map(call => JSON.parse(String(call.args[1]?.body)));
+      assert.deepEqual(bodies, [{ query: 'RFC', max_results: 5, ...filters }, { query: 'RFC', max_results: 5 }]);
+
+      for (const invalid of [
+        { search_recency_filter: 'yesterday' },
+        { search_domain_filter: ['https://example.org'] },
+        { search_domain_filter: ['-www.example.org'] },
+        { search_domain_filter: [] },
+        { search_domain_filter: Array(201).fill('example.org') },
+      ]) {
+        await assert.rejects(async () => fn.handler({ query: 'RFC', ...invalid }, 'user'));
+      }
+
+      sinon.assert.calledTwice(fetch);
+    } finally {
+      fetch.restore();
+    }
   });
 
   it('deduplicates search hits, rejects private URLs and bounds returned excerpts', () => {

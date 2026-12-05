@@ -9,10 +9,24 @@ import { BaseTool } from '../../base/BaseTool.js';
 import type { ToolFunctionSpec } from '../../base/ToolSpec.js';
 import { postWebProviderJson, WebProviderError } from '../web/WebProviderHttp.js';
 
+const recencyPeriods = ['hour', 'day', 'week', 'month', 'year'] as const;
+const domainFilterLimit = 200;
+const domainFilterEntry = z.string().trim().min(1).max(253).refine(value => {
+  const rule = value.replace(/^-/, '');
+  if (/^\.[a-z][a-z0-9-]*$/i.test(rule)) return true;
+
+  const [host] = rule.split('/');
+  const labels = host.split('.');
+  return !/[\s?#]/.test(rule) && !/^www\./i.test(host) && labels.length > 1 &&
+    labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+}, 'Use a domain, domain/path, or .tld without a URL scheme. Prefix an exclusion with -.');
+
 const argsSchema = z
   .object({
     query: z.string().trim().min(1).max(400),
     max_results: z.number().int().min(1).max(10).default(5),
+    search_domain_filter: z.array(domainFilterEntry).min(1).max(domainFilterLimit).optional(),
+    search_recency_filter: z.enum(recencyPeriods).optional(),
   })
   .strict();
 
@@ -38,6 +52,18 @@ const schemas = defineFunctionToolSchemas({
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Web search query, up to 400 characters.' },
+        search_domain_filter: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          maxItems: domainFilterLimit,
+          description: 'Limit sources to these domains, paths or top-level domains. Prefix exclusions with - (e.g. -reddit.com).',
+        },
+        search_recency_filter: {
+          type: 'string',
+          enum: [...recencyPeriods],
+          description: 'Limit results by publication time, relative to now.',
+        },
         max_results: {
           type: 'integer',
           minimum: 1,

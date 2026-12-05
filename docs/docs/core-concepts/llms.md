@@ -102,11 +102,21 @@ GAIA offers function tools on routes that advertise tool support and forwards im
 
 ## Perplexity
 
-Set `PERPLEXITY_API_KEY` on the backend and `PERPLEXITY_LLM_PROVIDER_ENABLED=true` to populate the model picker from `GET /v1/models`. A GAIA model ID such as `perplexity/anthropic/claude-haiku-5-5` sends `anthropic/claude-haiku-5-5` to the Agent API. Chat uses the OpenAI Responses client. All discovered routes are available for text chat. GAIA currently enables function tools on the verified `anthropic/claude-haiku-5-5` and `openai/gpt-6-luna` routes. Agent inference requires purchased API credits. The catalog can be available before inference is enabled. [Agent API](https://docs.perplexity.ai/docs/agent-api/openai-compatibility) · [Model discovery](https://docs.perplexity.ai/api-reference/models-get)
+Set `PERPLEXITY_API_KEY` on the backend and `PERPLEXITY_LLM_PROVIDER_ENABLED=true` to populate the model picker from `GET /v1/models`. A GAIA model ID such as `perplexity/anthropic/claude-haiku-5-5` sends `anthropic/claude-haiku-5-5` to the Agent API. Chat uses the OpenAI Responses client. All discovered routes are available for text chat. The expanded model catalog reports verified GAIA function calling in `supportsTools` and provider-hosted tools in `supportedHostedTools`. Newly discovered routes start with text chat until each capability is verified. Agent inference requires purchased API credits. The catalog can be available before inference is enabled. [Agent API](https://docs.perplexity.ai/docs/agent-api/openai-compatibility) · [Model discovery](https://docs.perplexity.ai/api-reference/models-get)
 
-To ground a response, select **perplexity_web_search** on a tool-capable Perplexity model. Referenced results appear as source links in the answer. Ordinary chat does not enable hosted search. GAIA replays conversation history and handles approvals for its own functions.
+To ground a response, select **perplexity_web_search** on a Perplexity model that lists it in `supportedHostedTools`. Referenced results appear as source links in the answer. Ordinary chat does not enable hosted search. GAIA replays conversation history and handles approvals for its own functions.
 
 For ranked results with any tool-capable provider, enable `PERPLEXITY_TOOL_ENABLED=true` and select **perplexity_search**. It takes a query and an optional `max_results` from 1 to 10 (default 5). It returns titles, URLs, excerpts and available dates. For approval before sending a search query, configure `toolApprovals.functions.perplexity_search.mode: always` and use the standalone tool. GAIA suppresses hosted search under that policy. [Search API](https://docs.perplexity.ai/docs/search/overview)
+
+Pass `search_domain_filter` to limit results to domains, subdomains, paths or top-level domains. Prefix a rule with `-` to exclude matching sources. Pass `search_recency_filter` to search within the last `hour`, `day`, `week`, `month` or `year`. For example, these arguments search the RFC Editor for recent publications. [Domain filters](https://docs.perplexity.ai/docs/search/filters/domain-filter) · [Time filters](https://docs.perplexity.ai/docs/search/filters/date-time-filters)
+
+```json
+{
+  "query": "recent RFC publications",
+  "search_domain_filter": ["rfc-editor.org"],
+  "search_recency_filter": "month"
+}
+```
 
 Both features are disabled by default and can be enabled independently. `PERPLEXITY_API_URL` defaults to `https://api.perplexity.ai`. Set it only for a trusted HTTPS endpoint that may receive the API key.
 

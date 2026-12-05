@@ -6,6 +6,8 @@ export interface LLMInfo extends BaseModelInfo {
   maxContextLength?: number;
   maxOutputTokens?: number;
   supportsTools?: boolean;
+  /** Named tools executed by the provider independently of GAIA function calling. */
+  supportedHostedTools?: string[];
   supportsConversationalImageEditing?: boolean;
   supportsReasoning?: boolean;
   supportedReasoningEfforts?: readonly ReasoningEffort[];
