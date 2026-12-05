@@ -29,6 +29,30 @@ describe('Requesty image generation', () => {
     assert.deepEqual(provider.getModels(), []);
   });
 
+  it('offers the verified Gemini routes and omits automatic size from Vertex requests', async () => {
+    const { provider } = fixture();
+    const routes = provider.getModels().filter(model => model.providerModel.startsWith('vertex/'));
+
+    assert.deepEqual(routes.map(model => model.providerModel).sort(), [
+      'vertex/gemini-3.1-flash-image@eu',
+      'vertex/google/gemini-2.5-flash-image',
+      'vertex/google/gemini-3.1-flash-image',
+    ]);
+
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toBuffer();
+    const upstream = sandbox.stub(globalThis, 'fetch').callsFake(async () =>
+      Response.json({ data: [{ b64_json: png.toString('base64') }] }));
+
+    for (const route of routes) {
+      await provider.generateImages({ model: route.id, prompt: 'Two circles' });
+
+      const body = JSON.parse(String(upstream.lastCall.args[1]?.body));
+
+      assert.equal(body.model, route.providerModel);
+      assert.equal(Object.hasOwn(body, 'size'), false);
+    }
+  });
+
   it('uses the regional Images API and retains validated image bytes', async () => {
     const { provider } = fixture();
     const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toBuffer();

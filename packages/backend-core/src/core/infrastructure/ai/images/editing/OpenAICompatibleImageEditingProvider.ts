@@ -9,7 +9,7 @@ import { openAIEditModels, openAIImageCapabilities, openAIImageOutputParams } fr
 import { resolvePaintedEditSize, validateImageEditOptions } from '../../../../domain/services/media/ImageEditPolicy.js';
 import { prepareOpenAIMaskedEdit } from './OpenAIImageEditMask.js';
 import { REQUESTY_API_URL } from '../../llm/providers/requesty/RequestyCatalog.js';
-import { requestyImageConfig, requestyImageRoutes } from '../requesty/RequestyImageModel.js';
+import { requestyImageConfig, requestyImageRoutes, requestyImageSize } from '../requesty/RequestyImageModel.js';
 
 const definitions = {
   requesty: { config: requestyImageConfig, baseURL: REQUESTY_API_URL },
@@ -109,14 +109,17 @@ export class OpenAICompatibleImageEditingProvider implements ImageEditingProvide
         `reference-${index}.${image.mimeType === 'image/jpeg' ? 'jpg' : image.mimeType.split('/')[1]}`,
         { type: image.mimeType })));
 
+      const providerModel = model.id.slice(this.provider.length + 1);
+      const size = masked ? resolvePaintedEditSize(input.size, model, masked) : input.size;
+
       const request = {
-        model: model.id.slice(this.provider.length + 1),
+        model: providerModel,
         image: images.length === 1 ? images[0] : images,
         prompt: input.prompt,
         ...(masked ? { mask: await toFile(masked.mask, 'mask.png', { type: 'image/png' }) } : {}),
         ...(this.provider === 'requesty' ? { response_format: 'b64_json' as const } : {}),
         n: input.numberOfImages,
-        size: masked ? resolvePaintedEditSize(input.size, model, masked) : input.size,
+        size: this.provider === 'requesty' ? requestyImageSize(providerModel, size) : size,
         ...(this.provider === 'meta' ? { response_format: 'b64_json' as const, output_format: 'png' as const } : openAIImageOutputParams(input)),
       };
 

@@ -180,7 +180,6 @@ describe("Google GenerateContent installed-SDK transport", function() {
     "google/nano-banana-2-lite",
     "google/nano-banana-2",
     "google/nano-banana-2.1",
-    "google/nano-banana-pro",
   ]) {
     it(`keeps ${model} image generation single-request after the SDK upgrade`, async () => {
       const png = await sharp({

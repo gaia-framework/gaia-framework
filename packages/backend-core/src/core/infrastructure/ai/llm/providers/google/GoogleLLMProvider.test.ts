@@ -524,7 +524,6 @@ describe("GoogleLLMProvider", () => {
     "google/gemini-3.1-flash-lite-image",
     "google/gemini-3.1-flash-image",
     "google/gemini-nano-banana-2.1",
-    "google/gemini-3-pro-image",
   ]) {
     it(`uses buffered native ${model} events without invoking an editing tool`, async () => {
       const profile = getGoogleModelProfile(model)!;

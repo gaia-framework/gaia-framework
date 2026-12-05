@@ -454,7 +454,7 @@ The GitHub tool provides the following functions:
 The Image Generation tool provides functionality for generating AI images from text prompts.
 
 Google's standalone image provider uses the `google/nano-banana-2-lite`,
-`google/nano-banana-2`, `google/nano-banana-2.1`, and `google/nano-banana-pro` aliases. These are intentionally distinct from
+`google/nano-banana-2`, and `google/nano-banana-2.1` aliases. These are intentionally distinct from
 the conversational Gemini image model IDs. Use a conversational Gemini image model when a later
 turn must edit or reason over a previously generated image; use the standalone image provider for
 independent one-shot generation.
