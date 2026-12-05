@@ -1988,6 +1988,16 @@ const LlmProvidersSchema = z.object({
   xai: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
 }).passthrough();
 
+const AzureSpeechResourceName = z.string().trim().regex(/^[a-z0-9][a-z0-9-]{1,62}$/);
+const AzureMaiTranscriptionModel = z.object({
+  enabled: zBool.default(false),
+  resource: z.object({
+    region: z.string().trim().regex(/^[a-z0-9-]{1,64}$/),
+    apiKey: z.string().trim().min(1),
+    resourceName: AzureSpeechResourceName.optional(),
+  }).optional(),
+});
+
 const AiSchema = z.object({
   llm: z.object({
     options: z.object({
@@ -2153,6 +2163,11 @@ const AiSchema = z.object({
         region: z.string().optional(),
         apiKey: z.string().optional(),
         speechToText: z.object({
+          resourceName: AzureSpeechResourceName.optional(),
+          mai: z.object({
+            transcribe25: AzureMaiTranscriptionModel.optional(),
+            transcribe2: AzureMaiTranscriptionModel.optional(),
+          }).optional(),
           enabled: zBool.default(false),
           requestTimeoutMs: zNum.pipe(z.number().int().min(1_000).max(600_000)).default(120_000),
         }).passthrough().default({ enabled: false, requestTimeoutMs: 120_000 }),
