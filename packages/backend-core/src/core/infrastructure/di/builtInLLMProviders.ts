@@ -23,6 +23,8 @@ import { OpenRouterLLMProvider } from '../ai/llm/providers/openrouter/OpenRouter
 import { TogetherLLMProvider } from '../ai/llm/providers/togetherai/TogetherLLMProvider.js';
 import { XAILLMProvider } from '../ai/llm/providers/xai/XAILLMProvider.js';
 
+import { BedrockLLMProvider } from '../ai/llm/providers/bedrock/BedrockLLMProvider.js';
+
 const builtInProviders = {
   openai: OpenAILLMProvider,
   meta: MetaLLMProvider,
@@ -40,6 +42,7 @@ const builtInProviders = {
   cohere: CohereLLMProvider,
   mistral: MistralLLMProvider,
   cerebras: CerebrasLLMProvider,
+  amazon: BedrockLLMProvider,
   openrouter: OpenRouterLLMProvider,
   togetherai: TogetherLLMProvider,
   xai: XAILLMProvider,

@@ -38,6 +38,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | --- | --- | --- |
 | Cerebras | `CEREBRAS_API_KEY` | Qwen 3.8 27B and GPT-OSS 120B |
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
+| Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK` | Regional on-demand chat models and system inference profiles through Converse |
 | Alibaba Cloud | `ALIBABA_CLOUD_API_KEY`, `ALIBABA_CLOUD_API_URL` | Enable the workspace-scoped [Qwen Responses provider](../using-gaia/alibaba-model-studio.md). |
 | NVIDIA | `NVIDIA_API_KEY` | Set `NVIDIA_LLM_PROVIDER_ENABLED=true` to discover supported hosted chat models from the [NVIDIA catalog](https://integrate.api.nvidia.com/v1/models). Select a model by its `nvidia/<vendor>/<model>` ID. Lightning, Bolt and Super VL also remain available during catalog outages. |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
@@ -51,6 +52,36 @@ For a local model with verified calculator approvals, select Qwen 2.5 14B Instru
 Test both decisions on the model and runtime you plan to deploy. Qwen 2.5 0.5B and Phi-4 Mini generated text in the same environment, but neither reliably completed both tool decisions.
 
 Lambda announced the wind-down of its hosted inference API, and the shared endpoint GAIA used no longer resolves. GAIA no longer registers its Lambda Labs adapter. Older configuration files with a Lambda Labs entry still load. Before upgrading, resolve any pending approvals on models being removed while their upstream routes are still available. If a chat, Assistant or backend default references a retired route, select an available model explicitly. [Lambda inference](https://lambda.com/inference)
+
+## Amazon Bedrock
+
+Bedrock chat is off by default. With the bundled backend configuration, add these lines to `apps/backend/.env` when running from source, or to the install directory's `backend.env` when using self-hosted Compose. Replace the placeholder with a Bedrock API key and choose a region where your account can invoke the model. The bundled region is US East (Ohio).
+
+```dotenv
+BEDROCK_PROVIDER_ENABLED=true
+BEDROCK_REGION=us-east-2
+AWS_BEARER_TOKEN_BEDROCK=replace-with-your-bedrock-api-key
+```
+
+If you prefer a local YAML override, put the following in `apps/backend/config.local.yaml` for a source checkout. In a custom backend, put it in the configuration directory your app loads. This example sets the switch and region directly, so only the key needs to come from the backend environment.
+
+```yaml
+ai:
+  llm:
+    providers:
+      amazon:
+        enabled: true
+        region: us-east-2
+        apiKey: ${AWS_BEARER_TOKEN_BEDROCK:-""}
+```
+
+Restart the backend after saving, or recreate its container to pick up a changed env file. In the React chat composer, open **Chat settings** and select a model under **Amazon Bedrock**. GAIA discovers the model IDs for you. The frontend needs no AWS credentials. Amazon Polly speech uses its own settings. See [backend configuration](./config.md) for file loading order.
+
+GAIA reads the regional foundation model catalog and system inference profiles. Select the exact route you intend to use. For example, `amazon/us.amazon.ergo-1.0` routes within the US. A `global.` inference profile can route outside that geography. Each route uses Bedrock Converse for chat and ConverseStream for streamed replies. Catalog visibility alone does not grant inference access. Model availability depends on region, account eligibility, provider agreements, quotas and IAM permissions.
+
+For Claude, choose a listed route such as `amazon/us.anthropic.claude-opus-5-5`. The picker includes active text models that support both Converse operations. It excludes embeddings and models that need a different inference API. GAIA offers function tools on supported Amazon and Claude families. Other compatible models currently provide chat.
+
+The key needs `bedrock:ListFoundationModels` and `bedrock:ListInferenceProfiles` for discovery, plus `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the chosen routes. For cross-region inference, authorize the selected profile and its destination foundation models. Operators can complete Anthropic's first-use requirements and Marketplace agreements separately from the runtime key. [Bedrock API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html) · [Model discovery](https://docs.aws.amazon.com/bedrock/latest/userguide/models-get-info.html) · [API compatibility](https://docs.aws.amazon.com/bedrock/latest/userguide/models-api-compatibility.html)
 
 ## NVIDIA hosted chat
 

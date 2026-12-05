@@ -118,6 +118,7 @@ test('generated reference preserves literal bindings and distinguishes condition
   assert.equal(fields.get(pool + '.admission.maxActive')?.core, 8);
   for (const [path, trigger] of [
     ['ai.llm.providers.ollama-cloud.apiKey', 'ai.llm.providers.ollama-cloud.enabled = true — An API key is required'],
+    ['ai.llm.providers.amazon.apiKey', 'ai.llm.providers.amazon.enabled = true — An API key is required'],
     ['ai.llm.providers.opencode.apiKey', 'ai.llm.providers.opencode.enabled = true — An API key is required'],
     ['ai.llm.providers.togetherai.apiKey', 'ai.llm.providers.togetherai.enabled = true — An API key is required'],
     [pool, 'workspace-execution.profiles.*.provider = "kubernetes"'],

@@ -306,6 +306,13 @@ describe("ModelServiceImpl", () => {
       await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
     });
 
+    it("preserves explicit regional Bedrock routes when discovery cannot resolve a model", async () => {
+      setProviderId(providerMock1, "amazon");
+      sandbox.stub(modelService, "getDefaultModel").returns("openai/other");
+      providerMock1.isValidModel.resolves(false);
+      await rejects(modelService.resolveModel("amazon/us.unavailable"), { code: "run_model_unavailable" });
+    });
+
     it("keeps an unavailable Ollama selection from executing on the other provider", async () => {
       setProviderId(providerMock1, "ollama");
       setProviderId(providerMock2, "ollama-cloud");
