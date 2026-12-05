@@ -10,7 +10,6 @@ describe("GoogleAIImageGenerationProvider", () => {
       "google/nano-banana-2-lite",
       "google/nano-banana-2",
       "google/nano-banana-2.1",
-      "google/nano-banana-pro",
     ]);
   });
 

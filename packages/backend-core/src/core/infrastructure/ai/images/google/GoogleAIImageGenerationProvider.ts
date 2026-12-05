@@ -35,12 +35,6 @@ const GOOGLE_IMAGE_MODELS: readonly GoogleImageModel[] = [
     displayName: "Nano Banana 2.1",
     vertexLocations: ["global"],
   },
-  {
-    id: "nano-banana-pro",
-    providerModel: "gemini-3-pro-image",
-    displayName: "Nano Banana Pro",
-    vertexLocations: ["global"],
-  },
 ];
 
 const DEFAULT_GOOGLE_IMAGE_MODEL = "nano-banana-2";

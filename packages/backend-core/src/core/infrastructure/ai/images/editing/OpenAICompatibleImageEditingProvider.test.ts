@@ -37,8 +37,15 @@ describe('Image editing provider protocol', () => {
     const additions = models.filter(model => model.id !== 'requesty/openai/gpt-image-2');
 
     expect(additions.map(model => model.id)).to.have.members([
-      'requesty/azure/openai/gpt-image-1', 'requesty/azure/openai/gpt-image-1.5', 'requesty/azure/openai/gpt-image-2',
-      'requesty/azure/mai-image-2.5', 'requesty/openai/gpt-image-2.5-flare', 'requesty/openai/gpt-image-2.5-sunburst',
+      'requesty/azure/openai/gpt-image-1',
+      'requesty/azure/openai/gpt-image-1.5',
+      'requesty/azure/openai/gpt-image-2',
+      'requesty/vertex/google/gemini-2.5-flash-image',
+      'requesty/vertex/google/gemini-3.1-flash-image',
+      'requesty/vertex/gemini-3.1-flash-image@eu',
+      'requesty/azure/mai-image-2.5',
+      'requesty/openai/gpt-image-2.5-flare',
+      'requesty/openai/gpt-image-2.5-sunburst',
     ]);
 
     const input = { mimeType: 'image/png' as const, data: await png() };
@@ -46,13 +53,46 @@ describe('Image editing provider protocol', () => {
 
     for (const model of additions) {
       expect(model).to.include({ supportsMask: false, maxInputImages: 1, maxOutputImages: 1 });
+
       await reject(adapter.editImages({
-        model: model.id, images: [input], mask: input, prompt: 'Change the selected area',
-        numberOfImages: 1, size: 'auto', abortSignal: new AbortController().signal,
+        model: model.id,
+        images: [input],
+        mask: input,
+        prompt: 'Change the selected area',
+        numberOfImages: 1,
+        size: 'auto',
+        abortSignal: new AbortController().signal,
       }), 'image_edit_invalid_request');
     }
 
     expect(fetch.called).to.equal(false);
+  });
+
+  it('lets Vertex choose the edit dimensions when the user selects automatic sizing', async () => {
+    const { adapter } = fixture('requesty');
+    const bytes = await png();
+    const upstream = sandbox.stub(globalThis, 'fetch').callsFake(async input => {
+      if (String(input) === 'data:,') {
+        return new Response('');
+      }
+
+      return Response.json({ data: [{ b64_json: bytes.toString('base64') }] });
+    });
+
+    await adapter.editImages({
+      model: 'requesty/vertex/gemini-3.1-flash-image@eu',
+      prompt: 'Make it green',
+      images: [{ mimeType: 'image/png', data: bytes }],
+      numberOfImages: 1,
+      size: 'auto',
+      abortSignal: new AbortController().signal,
+    });
+
+    const request = upstream.getCalls().find(call => String(call.args[0]).endsWith('/images/edits'));
+    const body = request?.args[1]?.body as FormData;
+
+    expect(body.get('model')).to.equal('vertex/gemini-3.1-flash-image@eu');
+    expect(body.has('size')).to.equal(false);
   });
 
   async function reject(promise: Promise<unknown>, code: string) {

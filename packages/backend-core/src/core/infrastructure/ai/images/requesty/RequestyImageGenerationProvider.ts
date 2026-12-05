@@ -9,7 +9,7 @@ import CoreTypes from '../../../di/types.js';
 import { REQUESTY_API_URL } from '../../llm/providers/requesty/RequestyCatalog.js';
 import { boundedImageFetch, decodeImageOutput } from '../ImageOutputBytes.js';
 import { openAIImageOutputParams } from '../openai/OpenAIImageModels.js';
-import { requestyImageConfig, requestyImageRoutes } from './RequestyImageModel.js';
+import { requestyImageConfig, requestyImageRoutes, requestyImageSize } from './RequestyImageModel.js';
 
 @injectable()
 export class RequestyImageGenerationProvider implements ImageGenerationProvider {
@@ -80,7 +80,7 @@ export class RequestyImageGenerationProvider implements ImageGenerationProvider 
         model: route.model,
         prompt: params.prompt,
         n: 1,
-        size,
+        size: requestyImageSize(route.model, size),
         response_format: 'b64_json',
         ...openAIImageOutputParams(params),
       } as OpenAI.Images.ImageGenerateParamsNonStreaming, { signal });

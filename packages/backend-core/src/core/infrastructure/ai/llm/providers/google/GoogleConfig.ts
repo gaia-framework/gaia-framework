@@ -156,10 +156,6 @@ export const googleModelProfiles: readonly GoogleModelProfile[] = [
     maxOutputTokens: 32_768,
     thinkingLevels: ["minimal", "medium", "high"],
   }),
-  imageModel("gemini-3-pro-image", "Nano Banana Pro", {
-    maxContextLength: 131_072,
-    maxOutputTokens: 32_768,
-  }),
 ];
 
 export const googleModelInfo: LLMInfo[] = googleModelProfiles.map(
