@@ -11,6 +11,8 @@ sidebar_position: 4
 
 For the repository-root development Compose stack, follow its [separate environment instructions](./quickstart.md#root-development-compose). Browse the [configuration reference](../core-concepts/configuration-reference.mdx) for individual settings.
 
+For Amazon Bedrock chat, see [Bedrock environment variables and local YAML overrides](../core-concepts/llms.md#amazon-bedrock). The guide also lists the AWS permissions needed to discover and invoke models.
+
 Meta uses independent opt-in switches for LLM, images and transcription, sharing `META_API_KEY`.
 See [Meta models](../using-gaia/meta-providers.md) for paths, limits and data-handling distinctions.
 

@@ -2,6 +2,7 @@ const gatewayLabels = new Map([
   ['ollama-cloud', 'Ollama Cloud'],
   ['opencode', 'OpenCode'],
   ['togetherai', 'Together AI'],
+  ['amazon', 'Amazon Bedrock'],
 ]);
 
 export function hostedModelRouteLabel(model?: string | null): string | undefined {

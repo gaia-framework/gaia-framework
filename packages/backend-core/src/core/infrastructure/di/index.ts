@@ -390,6 +390,8 @@ import { OpenCodeCatalog } from '../ai/llm/providers/opencode/OpenCodeCatalog.js
 import { OpenCodeService } from '../ai/llm/providers/opencode/OpenCodeService.js';
 import { OpenAIResponsesApiService } from '../ai/llm/providers/openai/responses/OpenAIResponsesApiService.js';
 import { OpenAIChatCompletionsService } from '../ai/llm/providers/openai/chat-completions/OpenAIChatCompletionsService.js';
+import { BedrockCatalog } from '../ai/llm/providers/bedrock/BedrockCatalog.js';
+import { BedrockService } from '../ai/llm/providers/bedrock/BedrockService.js';
 import { LocalLLMChatProviderService } from '../ai/llm/providers/local/LocalLLMChatProviderService.js';
 import { OpenAIRealtimeProvider } from '../ai/llm/providers/openai/realtime/OpenAIRealtimeProvider.js';
 import { OpenAIRealtimeTranslationProvider } from '../ai/llm/providers/openai/realtime/OpenAIRealtimeTranslationProvider.js';
@@ -651,6 +653,8 @@ export function registerCore(container: Container) {
   container.bind<EmbeddingGenerationRetentionMaintenanceTask>(CoreTypes.EmbeddingGenerationRetentionMaintenanceTask).to(EmbeddingGenerationRetentionMaintenanceTask).inSingletonScope();
   container.bind<AnthropicService>(CoreTypes.AnthropicService).to(AnthropicService).inSingletonScope();
   container.bind<OpenAIChatCompletionsService>(CoreTypes.OpenAIChatCompletionsService).to(OpenAIChatCompletionsService).inSingletonScope();
+  container.bind(BedrockCatalog).toSelf().inSingletonScope();
+  container.bind(BedrockService).toSelf().inSingletonScope();
   container.bind<LocalLLMChatProviderService>(CoreTypes.LocalLLMChatProviderService).to(LocalLLMChatProviderService).inSingletonScope();
   container.bind<AzureAnthropicService>(CoreTypes.AzureAnthropicService).to(AzureAnthropicService).inSingletonScope();
   container.bind<AzureAnthropicHandler>(CoreTypes.AzureAnthropicHandler).to(AzureAnthropicHandler).inSingletonScope();

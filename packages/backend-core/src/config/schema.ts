@@ -1981,6 +1981,12 @@ const LlmProvidersSchema = z.object({
       path: ["apiKey"],
       message: "An API key is required when Together AI is enabled",
     }).optional(),
+  amazon: Enabled.extend({
+    region: z.string().regex(/^[a-z]{2}(?:-[a-z0-9]+)+-\d+$/).default("us-east-2"),
+    apiKey: z.string().trim().default(""),
+  }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"], message: "An API key is required when Amazon Bedrock is enabled",
+  }).optional(),
   opencode: Enabled.extend({
     apiKey: z.string().trim().default(""),
     requestTimeoutMs: LocalProviderRequestTimeout.default(120_000),

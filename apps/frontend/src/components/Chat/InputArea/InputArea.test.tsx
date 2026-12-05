@@ -631,6 +631,7 @@ describe('InputArea', () => {
     { model: 'opencode/deepseek/shared', otherSettings: { temperature: 0.2 } },
     { model: 'opencode/deepseek/shared', otherSettings: {} },
     { model: 'togetherai/zai-org/shared', otherSettings: {} },
+    { model: 'amazon/us.amazon.shared', otherSettings: {} },
   ])('clears an unsupported effort for $model and keeps $otherSettings', async ({ model, otherSettings }) => {
     useModelsMock.mockReturnValue({
       selectedModel: model, models: [model], setSelectedModel: vi.fn(), modelCatalog: [{ id: model }],
