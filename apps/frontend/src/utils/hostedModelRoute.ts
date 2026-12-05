@@ -1,5 +1,6 @@
 const gatewayLabels = new Map([
   ['alibaba', 'Alibaba Cloud'],
+  ['huggingface', 'Hugging Face'],
   ['ollama-cloud', 'Ollama Cloud'],
   ['opencode', 'OpenCode'],
   ['togetherai', 'Together AI'],

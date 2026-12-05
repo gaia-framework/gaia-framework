@@ -5,16 +5,20 @@ GAIA is a self-hosted framework for building assistants that use language models
 [GAIA website](https://gaiaframework.ai/) · [Developer documentation](https://docs.gaiaframework.com/docs/intro/) · [HTTP API reference](https://docs.gaiaframework.com/api-reference/) · [Platform releases](https://github.com/gaia-framework/gaia-framework/releases)
 
 <details>
-<summary>Supported chat, realtime voice and speech providers</summary>
+<summary>Supported chat, image, video, realtime voice and speech providers</summary>
 
 Enable the providers you want on your backend. Hosted services need credentials. For local models, use a running model server that the backend can reach from its host or Docker network.
 
 | Capability | Built-in providers |
 | --- | --- |
-| [Hosted chat](docs/docs/core-concepts/llms.md) | Anthropic, Azure Foundry, Cerebras, Cloudflare Workers AI, Cohere, DeepSeek, Google Gemini, Groq, Meta, Mistral, NVIDIA, Ollama Cloud, OpenAI, OpenCode, OpenRouter, Together AI, xAI |
+| [Hosted chat](docs/docs/core-concepts/llms.md) | Alibaba Cloud, Anthropic, Azure Foundry, Cerebras, Cloudflare Workers AI, Cohere, DeepSeek, Google Gemini, Groq, [Hugging Face Inference Providers](docs/docs/core-concepts/llms.md#hugging-face-inference-providers), Meta, Mistral, NVIDIA, Ollama Cloud, OpenAI, OpenCode, OpenRouter, Together AI, xAI |
 | [Local chat](docs/docs/core-concepts/llms.md#local-models) | Foundry Local, LM Studio, Ollama |
+| Image generation | [Alibaba Cloud (Qwen)](docs/docs/using-gaia/alibaba-model-studio.md), Black Forest Labs, Google, Meta, OpenAI, Together AI |
+| [Image editing](docs/docs/using-gaia/image-editing.md) | Alibaba Cloud, Black Forest Labs, Meta, OpenAI. Google Gemini also supports [conversational image editing](docs/docs/using-gaia/nano-banana-2-1.md). |
+| Video generation | Alibaba Cloud (HappyHorse), Azure (Sora), Google (Veo and Gemini Omni), Together AI (Seedance) |
 | [Realtime voice](docs/docs/core-concepts/realtime.md#models) | Azure OpenAI, Google Gemini Live, OpenAI, xAI. OpenAI also supports [GPT-Live](docs/docs/core-concepts/live.md). |
-| [Speech to text](docs/docs/using-gaia/transcription.md#supported-workflows) | Azure, ElevenLabs, Google, Groq, Meta, OpenAI, Together AI |
+| [Speech to text](docs/docs/using-gaia/transcription.md#supported-workflows) | Azure (including [MAI-Transcribe 2.5 and 2](docs/docs/using-gaia/transcription.md#azure-mai-transcribe)), ElevenLabs, Google, Groq, Meta, OpenAI, Together AI |
+| [Live speech translation](docs/docs/using-gaia/transcription.md#live-translation) | Google Gemini Live Translate, OpenAI GPT Realtime Translate |
 | [Text to speech](docs/docs/using-gaia/speech.mdx#text-to-speech) | Amazon Polly, Azure, Deepgram, ElevenLabs, Google, OpenAI, Together AI |
 
 </details>
