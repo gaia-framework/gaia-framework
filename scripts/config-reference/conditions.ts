@@ -63,6 +63,8 @@ function* scenarios(fields: Map<string, Setting>): Generator<Scenario> {
   for (const provider of ['filesystem', 'azure']) {
     yield { when: [['objectStorage.enabled', true], ['objectStorage.provider', provider]] };
   }
+  yield { when: [['tools.capabilities.perplexity.enabled', true]] };
+  yield { when: [['ai.llm.providers.perplexity.enabled', true]] };
   yield { when: [['tools.capabilities.tavily.enabled', true]] };
   yield { when: [['tools.capabilities.web.enabled', true]] };
   yield { when: [['tools.capabilities.web.enabled', true], ['tools.web.firecrawlFallbackEnabled', true]] };
@@ -113,7 +115,8 @@ function addScenarioConditions(fields: Map<string, Setting>, scenario: Scenario)
   const base = scenarioBaseline(scenario);
   const before = new Set(issues(base).map(issueKey));
   const label = [...scenario.when, ...Object.entries(scenario.with ?? {})].map(([path, value]) => {
-    const field = schemaPath(path, fields) ?? path;
+    // Built-in tool IDs select individual switches within the capabilities map.
+    const field = path.startsWith('tools.capabilities.') ? path : schemaPath(path, fields) ?? path;
     return typeof value === 'object' ? field + ' is configured' : `${field} = ${JSON.stringify(value)}`;
   }).join(' and ');
   for (const issue of issues({ ...base, ...changes })) {

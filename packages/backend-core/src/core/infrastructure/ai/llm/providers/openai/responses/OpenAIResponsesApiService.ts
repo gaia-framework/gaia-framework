@@ -127,10 +127,12 @@ interface OpenAIResponsesApiFlowOptions {
   maxRetries?: number;
   logLevel?: 'off';
   normalizeError?: (error: unknown) => Error;
+  replayOutput?: (output: ResponseOutputItem[]) => ResponseInputItem[];
   validateResponse?: (response: Responses.Response) => void;
   requestPolicy?: (
     request: Responses.ResponseCreateParamsNonStreaming,
-    settings?: LLMSettings | null
+    settings?: LLMSettings | null,
+    selectedTools?: readonly ToolReference[] | null,
   ) => Responses.ResponseCreateParamsNonStreaming;
 }
 
@@ -330,6 +332,7 @@ export class OpenAIResponsesApiService {
       let requestedModel = false;
       const ordinaryReceipt = this.runApprovalService && this.toolInvocationService
         ? OrdinaryVoiceReceiptTurn.forRequest(params, this.loggerService) : undefined;
+      const replayOutput = options?.replayOutput ?? toOpenAIResponsesInputItems;
       const requestNextResponse = async (): Promise<OpenAI.Responses.Response> => {
         checkCancellation();
         currentInput = await prepareContext(currentInput);
@@ -432,7 +435,7 @@ export class OpenAIResponsesApiService {
               toolCalls: functionCalls,
               baseMessageCount,
               currentInput,
-              responseOutput: output,
+              responseOutput: replayOutput(output),
               toolExecutionContext,
               continuationProtection,
             });
@@ -497,7 +500,7 @@ export class OpenAIResponsesApiService {
 
           currentInput = [
             ...currentInput,
-            ...toOpenAIResponsesInputItems(output),
+            ...replayOutput(output),
             ...toolCallResponses,
             ...(toolCallOutcomes.some((outcome) => outcome.status === "failed")
               ? [{ role: "user", content: TOOL_CORRECTION_INSTRUCTION } satisfies EasyInputMessage]
@@ -573,7 +576,7 @@ export class OpenAIResponsesApiService {
             iterationCount += 1;
             currentInput = [
               ...currentInput,
-              ...toOpenAIResponsesInputItems(finalResponse.output),
+              ...replayOutput(finalResponse.output),
               { role: "user", content: decision.instruction },
             ];
             createParams.input = currentInput;
@@ -748,7 +751,7 @@ export class OpenAIResponsesApiService {
     return {
       client,
       modelToUse,
-      createParams: options?.requestPolicy ? options.requestPolicy(createParams, params.settings) : createParams,
+      createParams: options?.requestPolicy ? options.requestPolicy(createParams, params.settings, params.tools) : createParams,
     };
   }
 
@@ -818,7 +821,7 @@ export class OpenAIResponsesApiService {
       ...maxOutputTokenParams,
     };
 
-    const outgoing = options?.requestPolicy ? options.requestPolicy(request, params.settings) : request;
+    const outgoing = options?.requestPolicy ? options.requestPolicy(request, params.settings, params.tools) : request;
     const createParams = {
       ...(params.ordinaryVoiceReceiptTurn?.offer(outgoing) ?? outgoing),
       stream: true as const
@@ -1202,7 +1205,7 @@ export class OpenAIResponsesApiService {
     toolCalls: ResponseFunctionToolCall[];
     baseMessageCount: number;
     currentInput: ResponseInput;
-    responseOutput: ResponseOutputItem[];
+    responseOutput: ResponseInputItem[];
     toolExecutionContext: ToolExecutionContext;
     continuationProtection?: RunApprovalProviderContinuationBinding;
   }): Promise<OpenAIResponsesApiApprovalRequiredResult | null> {

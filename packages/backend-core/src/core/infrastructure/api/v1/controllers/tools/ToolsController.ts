@@ -1,3 +1,4 @@
+import { ConfigService } from '@gaia-framework/config';
 import { inject, injectable } from "inversify";
 import { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
 import CoreTypes from "../../../../di/types.js";
@@ -11,6 +12,7 @@ export class ToolsController {
   constructor(
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
     @inject(CoreTypes.ToolRegistry) private readonly toolRegistry: ToolRegistry,
+    @inject(CoreTypes.ConfigService) private readonly config?: ConfigService,
   ) {
   }
 
@@ -30,6 +32,6 @@ export class ToolsController {
   }
 
   private retrieveLLMProviderTools(): SupportedTool[] {
-    return providerToolCatalog();
+    return providerToolCatalog(this.config);
   }
 }

@@ -128,6 +128,7 @@ export interface GetResponseStreamParams {
 }
 
 export interface GetResponseStreamOptions {
+  replayOutput?: (output: ResponseOutputItem[]) => ResponseInputItem[];
   contextAdapter?: RunContextAdapter<ResponseInputItem>;
   normalizeError?: (error: unknown) => Error;
   apiKey?: string;
@@ -467,7 +468,9 @@ export class ResponsesApiStreamService {
             toolCalls,
             messages: [
               ...inputMessages,
-              ...toOpenAIResponsesInputItems(state.completedMessageItems),
+              ...(options?.replayOutput && state.finalResponse
+                ? options.replayOutput(state.finalResponse.output.filter(item => item.type !== 'function_call'))
+                : toOpenAIResponsesInputItems(state.completedMessageItems)),
             ],
             model,
             tools,
@@ -589,7 +592,7 @@ export class ResponsesApiStreamService {
               toolCallTurnCount += 1;
               inputMessages = [
                 ...inputMessages,
-                ...toOpenAIResponsesInputItems(toolCalls.length ? [] : state.finalResponse?.output ?? state.completedMessageItems),
+                ...(options?.replayOutput ?? toOpenAIResponsesInputItems)(toolCalls.length ? [] : state.finalResponse?.output ?? state.completedMessageItems),
                 { role: "user", content: decision.instruction },
               ];
 

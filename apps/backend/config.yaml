@@ -939,6 +939,10 @@ integrations:
     bingNews:
       apiKey: ${BINGNEWS_API_KEY:-""}
 
+  perplexity:
+    apiKey: ${PERPLEXITY_API_KEY:-""}
+    apiUrl: ${PERPLEXITY_API_URL:-https://api.perplexity.ai}
+
   tavily:
     apiKey: ${TAVILY_AI_API_KEY:-""}
     requestTimeoutMs: ${TAVILY_REQUEST_TIMEOUT_MS:-30000}
@@ -984,6 +988,8 @@ tools:
       enabled: ${BINGNEWS_TOOL_ENABLED:-false}
     firecrawl:
       enabled: ${FIRECRAWL_TOOL_ENABLED:-false}
+    perplexity:
+      enabled: ${PERPLEXITY_TOOL_ENABLED:-false}
     tavily:
       enabled: ${TAVILY_TOOL_ENABLED:-false}
     web:
@@ -1276,6 +1282,8 @@ ai:
         defaultContextLength: ${OLLAMA_CLOUD_DEFAULT_CONTEXT_LENGTH:-32768}
         requestTimeoutMs: ${OLLAMA_CLOUD_REQUEST_TIMEOUT_MS:-120000}
         maximumRetries: ${OLLAMA_CLOUD_MAXIMUM_RETRIES:-1}
+      perplexity:
+        enabled: ${PERPLEXITY_LLM_PROVIDER_ENABLED:-false}
       togetherai:
         enabled: ${TOGETHERAI_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${TOGETHERAI_API_KEY:-""}

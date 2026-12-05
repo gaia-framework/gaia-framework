@@ -45,6 +45,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | NVIDIA | `NVIDIA_API_KEY` | Set `NVIDIA_LLM_PROVIDER_ENABLED=true` to discover supported hosted chat models from the [NVIDIA catalog](https://integrate.api.nvidia.com/v1/models). Select a model by its `nvidia/<vendor>/<model>` ID. Lightning, Bolt and Super VL also remain available during catalog outages. |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
 | OpenCode | `OPENCODE_API_KEY` | Paid chat models available to the key's OpenCode Console workspace |
+| Perplexity | `PERPLEXITY_API_KEY` | Agent API models discovered through the Responses-compatible endpoint, with optional cited web search |
 | Together AI | `TOGETHERAI_API_KEY` | GLM 5.2, GLM 5.3, GLM 5.3 Flash, DeepSeek V4.1 Flash and Kimi K3.1 Pro through the serverless Responses API |
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` selects an available free model. `openrouter/nvidia/nemotron-3.5-lightning:free` selects Lightning explicitly. Free routes are subject to provider availability and rate limits. |
 | Foundry Local | `FOUNDRY_LOCAL_ENDPOINT` | Start the Foundry Local web service, set its base URL (for example, `http://127.0.0.1:5272`), and load a model. GAIA offers the loaded model using the ID returned by that runtime. |
@@ -98,6 +99,16 @@ Create a fine-grained Hugging Face token with **Make calls to Inference Provider
 GAIA discovers live text-output routes from the router's `GET /v1/models` catalog. An ID such as `huggingface/together/owner/model` selects the Hugging Face repository `owner/model` served by Together. GAIA sends `owner/model:together` to `POST /v1/responses` for both streaming and buffered chat. Use a current ID from your picker. Availability and context limits can differ between providers serving the same model.
 
 GAIA offers function tools on routes that advertise tool support and forwards image inputs on vision models. GAIA owns the conversation history and tool approvals. [Hugging Face Responses API (beta)](https://huggingface.co/docs/inference-providers/guides/responses-api) · [Model catalog](https://huggingface.co/inference/models)
+
+## Perplexity
+
+Set `PERPLEXITY_API_KEY` on the backend and `PERPLEXITY_LLM_PROVIDER_ENABLED=true` to populate the model picker from `GET /v1/models`. A GAIA model ID such as `perplexity/anthropic/claude-haiku-5-5` sends `anthropic/claude-haiku-5-5` to the Agent API. Chat uses the OpenAI Responses client. All discovered routes are available for text chat. GAIA currently enables function tools on the verified `anthropic/claude-haiku-5-5` and `openai/gpt-6-luna` routes. Agent inference requires purchased API credits. The catalog can be available before inference is enabled. [Agent API](https://docs.perplexity.ai/docs/agent-api/openai-compatibility) · [Model discovery](https://docs.perplexity.ai/api-reference/models-get)
+
+To ground a response, select **perplexity_web_search** on a tool-capable Perplexity model. Referenced results appear as source links in the answer. Ordinary chat does not enable hosted search. GAIA replays conversation history and handles approvals for its own functions.
+
+For ranked results with any tool-capable provider, enable `PERPLEXITY_TOOL_ENABLED=true` and select **perplexity_search**. It takes a query and an optional `max_results` from 1 to 10 (default 5). It returns titles, URLs, excerpts and available dates. For approval before sending a search query, configure `toolApprovals.functions.perplexity_search.mode: always` and use the standalone tool. GAIA suppresses hosted search under that policy. [Search API](https://docs.perplexity.ai/docs/search/overview)
+
+Both features are disabled by default and can be enabled independently. `PERPLEXITY_API_URL` defaults to `https://api.perplexity.ai`. Set it only for a trusted HTTPS endpoint that may receive the API key.
 
 ## Together AI
 

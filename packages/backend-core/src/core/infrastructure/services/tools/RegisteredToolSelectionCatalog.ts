@@ -1,6 +1,7 @@
 import type { VoiceResultCoverage } from '../../../domain/models/tools/ToolExecutionContext.js';
 import type { ToolInvocationContentItem } from '../../../domain/models/messages/Message.js';
 import { readVoiceToolReceipt, type VoiceResourceScope } from '../../../domain/models/voice/VoiceToolReceipt.js';
+import { ConfigService } from '@gaia-framework/config';
 import { inject, injectable } from 'inversify';
 import CoreTypes from '../../di/types.js';
 import { ToolRegistry } from '../../ai/tools/registry/ToolRegistry.js';
@@ -9,7 +10,10 @@ import { providerToolCatalog } from './providerToolCatalog.js';
 
 @injectable()
 export class RegisteredToolSelectionCatalog implements ToolSelectionCatalog {
-  constructor(@inject(CoreTypes.ToolRegistry) private readonly tools: ToolRegistry) {}
+  constructor(
+    @inject(CoreTypes.ToolRegistry) private readonly tools: ToolRegistry,
+    @inject(CoreTypes.ConfigService) private readonly config?: ConfigService,
+  ) {}
 
   resolveFunctions(names: readonly string[]): ReadonlySet<string> {
     return new Set(this.tools.getSchemasForReferences(names).map(schema => schema.name));
@@ -17,7 +21,7 @@ export class RegisteredToolSelectionCatalog implements ToolSelectionCatalog {
 
   providerTools(names: readonly string[]) {
     const selected = new Set(names);
-    return providerToolCatalog().flatMap(tool => tool.functions)
+    return providerToolCatalog(this.config).flatMap(tool => tool.functions)
       .filter(tool => selected.has(tool.name)).map(({ name, description }) => ({ name, description }));
   }
 
@@ -66,7 +70,7 @@ export class RegisteredToolSelectionCatalog implements ToolSelectionCatalog {
 
     return new Set([
       ...registered.flatMap(tool => [tool.id, ...tool.functions.map(fn => fn.name)]),
-      ...providerToolCatalog().flatMap(tool => tool.functions.map(fn => fn.name))
+      ...providerToolCatalog(this.config).flatMap(tool => tool.functions.map(fn => fn.name))
     ]);
   }
 }

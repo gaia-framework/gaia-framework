@@ -19,7 +19,7 @@ interface ModelCatalogCacheEntry {
   expiresAt: number;
 }
 
-const explicitHostedRoutes = ['alibaba/', 'amazon/', 'huggingface/', 'ollama-cloud/', 'opencode/', 'togetherai/'];
+const explicitHostedRoutes = ['alibaba/', 'amazon/', 'huggingface/', 'ollama-cloud/', 'opencode/', 'perplexity/', 'togetherai/'];
 const isExplicitHostedRoute = (model: string) => explicitHostedRoutes.some(prefix => model.startsWith(prefix));
 
 @injectable()
