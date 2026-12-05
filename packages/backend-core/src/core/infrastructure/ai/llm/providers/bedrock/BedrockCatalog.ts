@@ -130,7 +130,10 @@ export class BedrockCatalog {
       this.cached = { models, expires: Date.now() + 300_000 };
       return models;
     } catch (error) {
-      if (error instanceof AIExecutionFailure && !error.retryable) throw error;
+      if (error instanceof AIExecutionFailure && !error.retryable) {
+        this.cached = undefined;
+        throw error;
+      }
       if (!this.cached) throw createAIExecutionFailure('provider_unavailable');
       this.cached.expires = Date.now() + 30_000;
       return this.cached.models;

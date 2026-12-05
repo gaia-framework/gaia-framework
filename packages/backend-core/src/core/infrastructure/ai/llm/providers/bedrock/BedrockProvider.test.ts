@@ -53,6 +53,26 @@ describe('Amazon Bedrock', () => {
     sinon.assert.calledThrice(fetch);
   });
 
+  it('does not serve a previously cached catalog after AWS revokes access', async () => {
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptionalBoolean.returns(true);
+    config.getString.withArgs('ai.llm.providers.amazon.region').returns('us-east-2');
+    config.getString.withArgs('ai.llm.providers.amazon.apiKey').returns('fixture');
+    const now = sinon.stub(Date, 'now').returns(0);
+    const fetch = sinon.stub(globalThis, 'fetch').callsFake(async (url) =>
+      new URL(String(url)).pathname === '/foundation-models'
+        ? Response.json({ modelSummaries: [opus] })
+        : Response.json({ inferenceProfileSummaries: [inferenceProfile] }),
+    );
+    const catalog = new BedrockCatalog(config);
+    assert.equal((await catalog.getModels()).length, 1);
+    now.returns(300_001);
+    fetch.callsFake(async () => new Response(null, { status: 403 }));
+    await assert.rejects(catalog.getModels(), { code: 'provider_access_denied' });
+    fetch.callsFake(async () => new Response(null, { status: 503 }));
+    await assert.rejects(catalog.getModels(), { code: 'provider_unavailable' });
+  });
+
   it('excludes retired and non-Converse models while retaining direct on-demand routes', () => {
     const direct = { ...opus, inferenceTypesSupported: ['ON_DEMAND'] };
     const models = catalogModels(
