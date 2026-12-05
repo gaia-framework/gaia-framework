@@ -2130,7 +2130,9 @@ const AiSchema = z.object({
       enabled: zBool.default(false),
       defaultModel: z.enum(['openai/gpt-image-2', 'openai/gpt-image-2.5-flare', 'openai/gpt-image-2.5-sunburst',
         'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image', 'alibaba/qwen-image-3.0',
-        'requesty/openai/gpt-image-2'])
+        'requesty/openai/gpt-image-2', 'requesty/azure/openai/gpt-image-1', 'requesty/azure/openai/gpt-image-1.5',
+        'requesty/azure/openai/gpt-image-2', 'requesty/azure/mai-image-2.5',
+        'requesty/openai/gpt-image-2.5-flare', 'requesty/openai/gpt-image-2.5-sunburst'])
         .default('openai/gpt-image-2.5-sunburst'),
       maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),

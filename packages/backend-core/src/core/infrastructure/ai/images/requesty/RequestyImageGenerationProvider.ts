@@ -3,14 +3,13 @@ import { inject, injectable } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import type { GenerateImageParams, ImageGenerationProvider } from '../../../../domain/ports/ai/images/ImageGenerationProvider.js';
 import type { ImageGenerationModelInfo } from '../../../../domain/models/images/ImageGenerationModelInfo.js';
-import { imageEditSizes } from '../../../../domain/models/images/ImageEditing.js';
 import { validateImageOutputOptions, validateImageSize } from '../../../../domain/models/images/ImageOutputOptions.js';
 import { classifyAIExecutionFailure, createAIExecutionFailure } from '../../../../domain/errors/AIExecutionFailure.js';
 import CoreTypes from '../../../di/types.js';
 import { REQUESTY_API_URL } from '../../llm/providers/requesty/RequestyCatalog.js';
 import { boundedImageFetch, decodeImageOutput } from '../ImageOutputBytes.js';
 import { openAIImageOutputParams } from '../openai/OpenAIImageModels.js';
-import { requestyImage, requestyImageCapabilities } from './RequestyImageModel.js';
+import { requestyImageConfig, requestyImageRoutes } from './RequestyImageModel.js';
 
 @injectable()
 export class RequestyImageGenerationProvider implements ImageGenerationProvider {
@@ -19,11 +18,11 @@ export class RequestyImageGenerationProvider implements ImageGenerationProvider 
   constructor(@inject(CoreTypes.ConfigService) private readonly config: ConfigService) {}
 
   private get apiKey() {
-    if (!this.config.getOptionalBoolean(requestyImage.config + '.enabled')) {
+    if (!this.config.getOptionalBoolean(requestyImageConfig + '.enabled')) {
       return undefined;
     }
 
-    return this.config.getOptionalString(requestyImage.config + '.apiKey')?.trim();
+    return this.config.getOptionalString(requestyImageConfig + '.apiKey')?.trim();
   }
 
   getModels(): ImageGenerationModelInfo[] {
@@ -31,14 +30,14 @@ export class RequestyImageGenerationProvider implements ImageGenerationProvider 
       return [];
     }
 
-    return [{
-      id: requestyImage.id,
-      providerModel: requestyImage.providerModel,
-      displayName: requestyImage.displayName,
+    return requestyImageRoutes.map(route => ({
+      id: `requesty/${route.model}`,
+      providerModel: route.model,
+      displayName: `${route.name} (Requesty)`,
       type: 'image',
       provider: 'Requesty',
-      capabilities: { ...requestyImageCapabilities, sizes: imageEditSizes, maxOutputImages: 1 },
-    }];
+      capabilities: { ...route.capabilities, sizes: route.sizes, maxOutputImages: 1 },
+    }));
   }
 
   async generateImages(params: GenerateImageParams): Promise<string[]> {
@@ -48,8 +47,12 @@ export class RequestyImageGenerationProvider implements ImageGenerationProvider 
       throw createAIExecutionFailure('provider_unavailable');
     }
 
+    const route = params.model
+      ? requestyImageRoutes.find(entry => `requesty/${entry.model}` === params.model)
+      : requestyImageRoutes[0];
+
     if (
-      (params.model && params.model !== requestyImage.id) ||
+      !route ||
       !params.prompt.trim() ||
       (params.numberOfImages ?? 1) !== 1
     ) {
@@ -57,8 +60,8 @@ export class RequestyImageGenerationProvider implements ImageGenerationProvider 
     }
 
     const size = params.size ?? 'auto';
-    validateImageSize(size, imageEditSizes);
-    validateImageOutputOptions(params, requestyImageCapabilities);
+    validateImageSize(size, route.sizes);
+    validateImageOutputOptions(params, route.capabilities);
 
     const deadline = AbortSignal.timeout(180_000);
     const signal = params.abortSignal ? AbortSignal.any([params.abortSignal, deadline]) : deadline;
@@ -66,7 +69,7 @@ export class RequestyImageGenerationProvider implements ImageGenerationProvider 
 
     const client = new OpenAI({
       apiKey,
-      baseURL: this.config.getOptionalString(requestyImage.config + '.apiUrl') || REQUESTY_API_URL,
+      baseURL: this.config.getOptionalString(requestyImageConfig + '.apiUrl') || REQUESTY_API_URL,
       maxRetries: 0,
       logLevel: 'off',
       fetch: boundedImageFetch(invalidOutput),
@@ -74,7 +77,7 @@ export class RequestyImageGenerationProvider implements ImageGenerationProvider 
 
     try {
       const response = await client.images.generate({
-        model: requestyImage.providerModel,
+        model: route.model,
         prompt: params.prompt,
         n: 1,
         size,

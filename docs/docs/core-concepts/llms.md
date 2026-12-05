@@ -121,7 +121,18 @@ Discovery never sends a billable prompt. Check the [Requesty model library](http
 
 ### Requesty images
 
-Enable `REQUESTY_IMAGES_PROVIDER_ENABLED=true` to make `requesty/openai/gpt-image-2` available for generation and editing. It uses the same backend key and regional URL as Requesty chat. Enable `IMAGE_GENERATION_TOOL_ENABLED=true` for chat generation. For **Use for edit**, enable object storage, `IMAGE_EDITING_ENABLED=true`, and `IMAGE_EDITING_TOOL_ENABLED=true`. Set `IMAGE_GENERATION_DEFAULT_MODEL` or `IMAGE_EDITING_DEFAULT_MODEL` to the qualified model ID to use it by default.
+Enable `REQUESTY_IMAGES_PROVIDER_ENABLED=true` to enable image generation and editing. The image provider uses the same backend key and regional URL as Requesty chat. Enable `IMAGE_GENERATION_TOOL_ENABLED=true` for chat generation. For **Use for edit**, enable object storage, `IMAGE_EDITING_ENABLED=true`, and `IMAGE_EDITING_TOOL_ENABLED=true`. Set `IMAGE_GENERATION_DEFAULT_MODEL` or `IMAGE_EDITING_DEFAULT_MODEL` to the qualified model ID to use it by default.
+
+Prefix each route below with `requesty/` when selecting a GAIA model.
+
+| Requesty route | Generation and whole-image edits |
+| --- | --- |
+| `openai/gpt-image-2` | GPT Image 2 quality, format and size controls |
+| `azure/openai/gpt-image-1`, `azure/openai/gpt-image-1.5`, `azure/openai/gpt-image-2` | Single PNG, automatic size or 1024 × 1024 |
+| `azure/mai-image-2.5` | Single PNG, automatic size or 1024 × 1024 |
+| `openai/gpt-image-2.5-flare`, `openai/gpt-image-2.5-sunburst` | Single PNG, automatic size or 1024 × 1024 |
+
+For **Select area**, choose an editor listed in the painted-selection menu. The Azure, Flare and Sunburst routes in this table support whole-image edits only.
 
 The provider sends generation and edit requests to [Requesty's Images API](https://docs.requesty.ai/features/image-generation). After generating an image in chat, choose **Use for edit** and describe the change. If Requesty is not the default editor, include `requesty/openai/gpt-image-2` in your request.
 

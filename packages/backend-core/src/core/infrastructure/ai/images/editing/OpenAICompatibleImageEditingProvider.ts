@@ -9,10 +9,10 @@ import { openAIEditModels, openAIImageCapabilities, openAIImageOutputParams } fr
 import { resolvePaintedEditSize, validateImageEditOptions } from '../../../../domain/services/media/ImageEditPolicy.js';
 import { prepareOpenAIMaskedEdit } from './OpenAIImageEditMask.js';
 import { REQUESTY_API_URL } from '../../llm/providers/requesty/RequestyCatalog.js';
-import { requestyImage, requestyImageCapabilities } from '../requesty/RequestyImageModel.js';
+import { requestyImageConfig, requestyImageRoutes } from '../requesty/RequestyImageModel.js';
 
 const definitions = {
-  requesty: { ...requestyImage, model: requestyImage.providerModel, baseURL: REQUESTY_API_URL },
+  requesty: { config: requestyImageConfig, baseURL: REQUESTY_API_URL },
   openai: { id: 'openai/gpt-image-2', model: 'gpt-image-2', displayName: 'GPT Image 2',
     baseURL: 'https://api.openai.com/v1', config: 'ai.llm.providers.openai' },
   meta: { id: 'meta/muse-image-1.0', model: 'muse-image-1.0', displayName: 'Muse Image 1.0',
@@ -39,17 +39,31 @@ export class OpenAICompatibleImageEditingProvider implements ImageEditingProvide
       return [];
     }
 
-    const models = this.provider === 'openai' ? openAIEditModels : [definition.model];
+    if (this.provider === 'requesty') {
+      return requestyImageRoutes.map(route => ({
+        id: `requesty/${route.model}`,
+        provider: 'requesty',
+        displayName: `${route.name} (Requesty)`,
+        sizes: route.sizes,
+        sizeBehavior: 'dimensions',
+        supportsMask: route.supportsMask,
+        capabilities: route.capabilities,
+        inputFormats: ['image/png', 'image/jpeg', 'image/webp'],
+        maxInputImages: route.maxInputImages,
+        maxOutputImages: route.maxOutputImages,
+      }));
+    }
+
+    const models = this.provider === 'openai' ? openAIEditModels : [definitions.meta.model];
 
     return models.map(model => ({
       id: `${this.provider}/${model}`,
       provider: this.provider,
-      displayName: this.provider === 'openai' ? (editorDisplayNames[model] ?? model) : definition.displayName,
+      displayName: this.provider === 'openai' ? (editorDisplayNames[model] ?? model) : definitions.meta.displayName,
       sizes: imageEditSizes,
       sizeBehavior: this.provider === 'meta' ? 'aspect_ratio' : 'dimensions',
       ...(this.provider !== 'meta' ? { supportsMask: true } : {}),
-      capabilities: this.provider === 'requesty' ? requestyImageCapabilities
-        : this.provider === 'openai' ? openAIImageCapabilities(model) : { outputFormats: ['png'] },
+      capabilities: this.provider === 'openai' ? openAIImageCapabilities(model) : { outputFormats: ['png'] },
       inputFormats: ['image/png', 'image/jpeg', 'image/webp'],
       maxInputImages: 4,
       maxOutputImages: 4,
@@ -66,8 +80,8 @@ export class OpenAICompatibleImageEditingProvider implements ImageEditingProvide
 
     validateImageEditOptions(input, model);
 
-    if (input.images.length < 1 || input.images.length > 4
-      || !Number.isInteger(input.numberOfImages) || input.numberOfImages < 1 || input.numberOfImages > 4) {
+    if (input.images.length < 1 || input.images.length > model.maxInputImages
+      || !Number.isInteger(input.numberOfImages) || input.numberOfImages < 1 || input.numberOfImages > model.maxOutputImages) {
       throw new ImageEditingError('image_edit_invalid_request', 'Unsupported image editing size or image count.');
     }
 
@@ -80,7 +94,7 @@ export class OpenAICompatibleImageEditingProvider implements ImageEditingProvide
     const client = new OpenAI({
       apiKey: this.config.getOptionalString(`${definition.config}.apiKey`)!.trim(),
       baseURL: this.provider === 'requesty'
-        ? this.config.getOptionalString(requestyImage.config + '.apiUrl') || REQUESTY_API_URL
+        ? this.config.getOptionalString(requestyImageConfig + '.apiUrl') || REQUESTY_API_URL
         : definition.baseURL,
       maxRetries: 0,
       timeout: 180_000,
