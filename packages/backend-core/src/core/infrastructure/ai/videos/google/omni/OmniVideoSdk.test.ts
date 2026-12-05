@@ -115,6 +115,7 @@ describe('Installed Interactions SDK wire contract', () => {
       const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
       const workerUrl = new URL('./OmniVideoWorker.' + extension, import.meta.url).href;
       const sdk = createRequire(import.meta.url).resolve('@google/genai');
+
       const source = [
         "import { parentPort, workerData } from 'node:worker_threads';",
         "import { createRequire } from 'node:module';",
@@ -132,6 +133,7 @@ describe('Installed Interactions SDK wire contract', () => {
         execArgv: ['--import', 'tsx'],
       });
       const requests: Array<{ url: string; auth: string; payload: Record<string, unknown> }> = [];
+
       try {
         const result = await new Promise<{ bytes?: Uint8Array; failure?: { code: string } }>((resolve, reject) => {
           worker.on('message', msg => {
@@ -141,6 +143,7 @@ describe('Installed Interactions SDK wire contract', () => {
           worker.once('error', reject);
           worker.once('exit', () => reject(new Error('Fixture worker exited before completion')));
         });
+
         expect(requests).to.have.length(1);
         expect(requests[0].url).to.equal('https://aiplatform.googleapis.com/v1beta1/projects/smoke/locations/global/interactions');
         expect(requests[0].auth).to.equal('Bearer synthetic');

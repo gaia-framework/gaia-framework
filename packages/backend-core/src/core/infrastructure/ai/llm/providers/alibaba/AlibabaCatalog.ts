@@ -18,6 +18,7 @@ export class AlibabaCatalog {
       this.loading ??= this.refresh(workspace).finally(() => { this.loading = undefined; });
       await this.loading;
     }
+
     return this.models;
   }
 
@@ -27,15 +28,23 @@ export class AlibabaCatalog {
         redirect: 'error', signal: AbortSignal.timeout(5000) });
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) this.models = [];
+
         await response.body?.cancel();
         throw new Error('Alibaba model discovery failed');
       }
+
       const { data } = responseSchema.parse(await response.json());
       this.models = data.filter(row => supported.has(row.id)).map(({ id }) => ({
         id: 'alibaba/' + id, providerModel: id, displayName: id.replace('qwen', 'Qwen ').replaceAll('-', ' '), provider: 'Alibaba Cloud', type: 'llm',
         supportsTools: true, supportsInstructions: true,
-        ...(id === 'qwen4-max' && { supportsReasoning: true, supportedReasoningEfforts: ['none', 'low', 'high', 'xhigh'] as LLMInfo['supportedReasoningEfforts'] }),
-        ...(id.startsWith('qwen3.8-') && { supportsReasoning: true, supportedReasoningEfforts: ['none', 'low', 'medium', 'xhigh'] as LLMInfo['supportedReasoningEfforts'] }),
+        ...(id === 'qwen4-max' && {
+          supportsReasoning: true,
+          supportedReasoningEfforts: ['none', 'low', 'high', 'xhigh'] as LLMInfo['supportedReasoningEfforts']
+        }),
+        ...(id.startsWith('qwen3.8-') && {
+          supportsReasoning: true,
+          supportedReasoningEfforts: ['none', 'low', 'medium', 'xhigh'] as LLMInfo['supportedReasoningEfforts']
+        }),
         inputModalities: ['text'], outputModalities: ['text'],
         // Conservative local compaction budget below the workspace Responses input ceiling.
         maxContextLength: 128_000,

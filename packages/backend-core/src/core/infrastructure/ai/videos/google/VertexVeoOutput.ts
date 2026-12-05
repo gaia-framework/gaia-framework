@@ -12,6 +12,7 @@ export class VertexVeoOutput {
     if (!/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/.test(bucket)) {
       throw new VideoGenerationFailure('video_not_configured', 503, 'Invalid Vertex video output bucket.');
     }
+
     this.uri = 'gs://' + bucket + '/' + this.directory;
   }
 
@@ -21,10 +22,12 @@ export class VertexVeoOutput {
     if (suffix.length > 1024 || !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.mp4$/.test(suffix)) {
       throw this.deliveryFailure();
     }
+
     signal.throwIfAborted();
     const object = encodeURIComponent(this.directory + suffix);
     const url = 'https://storage.googleapis.com/storage/v1/b/' + encodeURIComponent(this.bucket) + '/o/' + object + '?alt=media';
     const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
+
     const headers = await auth.getRequestHeaders(url);
     const response = await fetch(url, { headers, signal, redirect: 'error' });
     const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
@@ -32,8 +35,10 @@ export class VertexVeoOutput {
       await response.body?.cancel();
       throw this.deliveryFailure();
     }
+
     const bytes = await readBoundedResponse(response, limit);
     if (!bytes.length) throw this.deliveryFailure();
+
     return bytes;
   }
 

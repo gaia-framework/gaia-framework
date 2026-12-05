@@ -60,6 +60,7 @@ export const builtInLLMProviderIds = Object.keys(builtInProviders);
 export function registerBuiltInLLMProviders(container: Container, config: ConfigService): void {
   for (const [id, Provider] of Object.entries(builtInProviders)) {
     if (!config.getOptionalBoolean(`ai.llm.providers.${id}.enabled`)) continue;
+
     const binding = container.bind<LLMProvider>(CoreTypes.LLMProvider);
     if (Provider === GoogleLLMProvider) {
       binding.toDynamicValue(ctx => new GoogleLLMProvider(

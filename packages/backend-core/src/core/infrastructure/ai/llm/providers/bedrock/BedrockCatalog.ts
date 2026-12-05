@@ -37,7 +37,9 @@ const profile = z.object({
   status: z.string(),
   models: z.array(z.object({ modelArn: z.string() })),
 });
+
 type Foundation = z.infer<typeof foundation>;
+
 type Profile = z.infer<typeof profile>;
 
 export interface BedrockModel extends LLMInfo {
@@ -55,6 +57,7 @@ function supportsChat(model: Foundation): boolean {
     const converse = model.inferenceAPIsSupported.converse;
     return converse?.sync === true && converse.streaming;
   }
+
   // Older control-plane responses omit API capabilities. Only infer known Converse families.
   return (
     model.responseStreamingSupported === true &&
@@ -85,12 +88,15 @@ function modelInfo(row: Foundation, route: string, displayName: string): Bedrock
 export function catalogModels(foundations: Foundation[], profiles: Profile[]): BedrockModel[] {
   const rows = new Map(foundations.filter(supportsChat).map((row) => [row.modelId, row]));
   const models = new Map<string, BedrockModel>();
+
   for (const row of rows.values()) {
     if (row.inferenceTypesSupported.includes('ON_DEMAND'))
       models.set(row.modelId, modelInfo(row, row.modelId, row.modelName));
   }
+
   for (const route of profiles) {
     if (route.status !== 'ACTIVE') continue;
+
     const modelId = route.models[0]?.modelArn.split('/').pop();
     const row = modelId && rows.get(modelId);
     if (row)
@@ -99,6 +105,7 @@ export function catalogModels(foundations: Foundation[], profiles: Profile[]): B
         modelInfo(row, route.inferenceProfileId, route.inferenceProfileName),
       );
   }
+
   return [...models.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
 
@@ -112,9 +119,11 @@ export class BedrockCatalog {
   async getModels(): Promise<BedrockModel[]> {
     if (!this.config.getOptionalBoolean(bedrockConfig + '.enabled')) return [];
     if (this.cached && Date.now() < this.cached.expires) return this.cached.models;
+
     this.pending ??= this.refresh().finally(() => {
       this.pending = undefined;
     });
+
     return this.pending;
   }
 
@@ -128,6 +137,7 @@ export class BedrockCatalog {
       });
       const models = catalogModels(rows, profiles);
       this.cached = { models, expires: Date.now() + 300_000 };
+
       return models;
     } catch (error) {
       if (error instanceof AIExecutionFailure && !error.retryable) {
@@ -135,7 +145,9 @@ export class BedrockCatalog {
         throw error;
       }
       if (!this.cached) throw createAIExecutionFailure('provider_unavailable');
+
       this.cached.expires = Date.now() + 30_000;
+
       return this.cached.models;
     }
   }
@@ -145,6 +157,7 @@ export class BedrockCatalog {
     const query = new URLSearchParams({ typeEquals: 'SYSTEM_DEFINED' });
     const seen = new Set<string>();
     let token: string | null | undefined;
+
     do {
       const data = z
         .object({ inferenceProfileSummaries: z.array(profile), nextToken: z.string().nullish() })
@@ -153,25 +166,30 @@ export class BedrockCatalog {
       token = data.nextToken;
       if (token) {
         if (seen.has(token)) throw createAIExecutionFailure('provider_unavailable');
+
         seen.add(token);
         query.set('nextToken', token);
       }
     } while (token);
+
     return rows;
   }
 
   private async read(path: string): Promise<unknown> {
     const region = this.config.getString(bedrockConfig + '.region');
     const suffix = region.startsWith('cn-') ? 'amazonaws.com.cn' : 'amazonaws.com';
+
     const response = await fetch('https://bedrock.' + region + '.' + suffix + path, {
       headers: { Authorization: 'Bearer ' + this.config.getString(bedrockConfig + '.apiKey') },
       signal: AbortSignal.timeout(10_000),
       redirect: 'error',
     });
     if (response.ok) return response.json();
+
     await response.body?.cancel();
     if (response.status === 403) throw createAIExecutionFailure('provider_access_denied');
     if (response.status === 401) throw createAIExecutionFailure('provider_authentication_failed');
+
     throw createAIExecutionFailure('provider_unavailable');
   }
 }

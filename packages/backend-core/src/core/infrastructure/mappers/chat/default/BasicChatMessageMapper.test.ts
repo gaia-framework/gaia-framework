@@ -57,6 +57,7 @@ describe("BasicChatMessageMapper", () => {
         const result = mapper.convertFromMessage({ role, content: [
           { type: 'text', text: 'Earlier context' }, { type: 'text', text: 'Red, blue' },
         ] });
+
         expect(result.content).to.equal('Earlier context\n\nRed, blue');
       }
     });

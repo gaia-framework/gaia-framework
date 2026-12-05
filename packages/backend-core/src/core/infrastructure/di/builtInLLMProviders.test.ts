@@ -16,40 +16,58 @@ describe('built-in language model registration', () => {
       const config = sinon.createStubInstance(ConfigService);
       const container = new Container();
       const identifiers: string[] = [];
+
       for (const identifier of [CoreTypes.ToolExecutor, CoreTypes.LoggerService, CoreTypes.GeminiChatMessageTransformer,
         CoreTypes.GeminiChatMessageMapper, CoreTypes.ToolInvocationService, CoreTypes.RunApprovalService]) {
         container.bind(identifier).toConstantValue({});
       }
+
       config.getOptionalString.withArgs('ai.llm.providers.google.apiKey').returns('fixture');
       config.getOptionalString.withArgs('ai.vertex.project').returns('fixture-project');
       config.getOptionalString.withArgs('ai.vertex.location').returns('global');
+
       for (const [id, enabled] of [['google', google], ['vertex', vertex]] as const) {
         config.getOptionalBoolean.withArgs(`ai.llm.providers.${id}.enabled`).returns(enabled);
         config.getBoolean.withArgs(`ai.llm.providers.${id}.enabled`).returns(enabled);
         if (!enabled) continue;
+
         identifiers.push(id);
         container.bind(id === 'google' ? CoreTypes.GoogleAIService : CoreTypes.VertexAIService)
           .toConstantValue(new GoogleAIService({} as never, {} as never, config, undefined, id));
       }
+
       registerBuiltInLLMProviders(container, config);
       const providers = container.getAll<LLMProvider>(CoreTypes.LLMProvider);
       const registry = new LLMProviderRegistryImpl(() => providers);
+
       assert.deepEqual(providers.map(p => p.id), identifiers);
+
       const model = 'gemini-3.7-flash';
+
       for (const [id, enabled] of [['google', google], ['vertex', vertex]] as const) {
         const lookup = registry.getLlmProviderForModel(`${id}/${model}`);
-        if (!enabled) { await assert.rejects(lookup); continue; }
+        if (!enabled) {
+          await assert.rejects(lookup);
+          continue;
+        }
+
         const provider = await lookup;
+
         assert.equal(provider.id, id);
         assert.equal(hasToolCoordinator(provider), true);
         assert.equal(await provider.isValidModel(model), id === 'google');
+
         const catalog = await provider.getModels();
+
         assert(catalog.every(item => item.id.startsWith(id + '/')));
+
         const profile = catalog.find(item => item.providerModel === model);
+
         assert.ok(profile);
         assert.ok(profile.inputModalities?.includes('video'));
         assert.equal(profile.supportsAgenticVideo === true, id === 'vertex');
       }
+
       // The public registry has always required a provider prefix.
       await assert.rejects(registry.getLlmProviderForModel(model));
     });

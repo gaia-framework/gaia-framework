@@ -49,6 +49,7 @@ export class GoogleAIEmbeddingService implements EmbeddingModelProvider {
     if (id === "vertex") {
       const connection = googleGenAiConnection(configService, id);
       if (connection.kind !== "vertex") throw new Error("Vertex embeddings require a Cloud project.");
+
       const location = configService.getOptionalString("ai.embeddings.providers.vertex.location")?.trim() || connection.location;
       this.client = createGoogleGenAiClient({ ...connection, location });
       this.embeddingModels = this.embeddingModels.filter(model => model.name === "gemini-embedding-001"
@@ -93,6 +94,7 @@ export class GoogleAIEmbeddingService implements EmbeddingModelProvider {
     const selected = this.embeddingModels.find(candidate => candidate.name === model);
     const modelInfo = selected ?? (this.id === "google" || !model ? this.embeddingModels[0] : undefined);
     if (!modelInfo) throw new EmbeddingFailure("embedding_configuration_error", "The requested embedding model is unavailable at this location.", false);
+
     const modelToUse = modelInfo.name;
     const space = createEmbeddingSpace({ ...DEFAULT_EMBEDDING_PROFILE, model: `${this.id}/${modelToUse}`, dimension: modelInfo.defaultDimension });
     const [result] = await this.embed({ text, space, purpose: "document" });

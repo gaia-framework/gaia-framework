@@ -6,14 +6,17 @@ import type { Transport } from '../src/transport';
 
 test('chat catalog requests extensible input modalities and respects an explicit Accept header', async () => {
   const accepts: string[] = [];
+
   const client = new ModelsClient({
     request: async (_, init) => {
       accepts.push(new Headers(init.headers).get('accept')!);
       return Response.json({ models: [], defaultModel: '' });
     },
   } satisfies Transport);
+
   await client.getModels();
   await client.getModels('llm', { headers: { accept: 'application/json' } });
+
   assert.deepEqual(accepts, ['application/vnd.gaia.model-catalog+json, application/json;q=0.9', 'application/json']);
 });
 

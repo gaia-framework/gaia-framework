@@ -74,6 +74,7 @@ test('every Vertex capability requires an explicit billing project and processin
   for (const capability of ['llm', 'embeddings', 'images', 'videos', 'speech']) {
     const providers = { [capability]: { providers: { vertex: { enabled: true } } } };
     const missing = BackendConfigSchema.safeParse({ ai: providers });
+
     assert.equal(missing.success, false);
     assert.deepEqual(missing.error?.issues.map(issue => issue.path.join('.')), ['ai.vertex.project', 'ai.vertex.location']);
     assert.equal(BackendConfigSchema.safeParse({

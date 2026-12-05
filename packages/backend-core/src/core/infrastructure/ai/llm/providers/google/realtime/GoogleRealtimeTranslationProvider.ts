@@ -58,6 +58,7 @@ export class GoogleRealtimeTranslationProvider extends EventEmitter implements R
   async openTranslationConnectionIfNotExists(connectionId: string, config: RealtimeTranslationSessionConfig): Promise<WebSocket> {
     const connection = this.id === 'vertex' ? googleSpeechConnection(this.config, this.id, 'translation') : undefined;
     if (this.id === 'vertex' && !connection) throw new AppError(503, 'Vertex speech is not configured.');
+
     const model = config.model?.trim() || this.model.id;
     if (model !== this.model.id) throw new AppError(400, 'Unsupported Google realtime translation model.');
     if (!LANGUAGE_CODES.includes(config.targetLanguage)) throw new AppError(400, 'Unsupported Google translation target language.');
