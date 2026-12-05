@@ -1,8 +1,4 @@
-import { reserveContextSummary } from '../../execution/ModelRequestPolicy.js';
-import { PortableContextAdapter, CONTEXT_SUMMARY_INSTRUCTIONS } from '../../context/PortableContextAdapter.js';
-import { responsesContextCodec } from '../../context/codecs/PortableContextCodecs.js';
-import { estimateResponsesRequestTokens } from '../../context/counting/ResponsesContextTokenEstimator.js';
-import { responseUsage } from '../../../../services/chat/ProviderRequestUsage.js';
+import { createPortableResponsesContext } from '../openai/responses/createPortableResponsesContext.js';
 import { inject, injectable } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import type { Responses } from 'openai/resources/responses/responses.js';
@@ -109,36 +105,7 @@ export class MetaLLMProvider extends BaseLLMProvider {
       maxRetries: 0,
       logLevel: 'off' as const,
     };
-    const portable = new PortableContextAdapter(info.maxContextLength,
-      options.settings?.maxTokens ?? 8192, responsesContextCodec, {
-      countTokens: items => Promise.resolve(estimateResponsesRequestTokens({ model: options.model, input: [...items], instructions: input.instructions ?? '' })),
-      countSummaryTokens: history => Promise.resolve(estimateResponsesRequestTokens({ model: options.model, input: [...history], instructions: CONTEXT_SUMMARY_INSTRUCTIONS })),
-      summarize: async (history, maxTokens, signal) => {
-        const settle = await reserveContextSummary(maxTokens, options.toolExecutionContext);
-        const result = await this.responses.getResponse({
-          ...params,
-          messages: [...history],
-          instructions: CONTEXT_SUMMARY_INSTRUCTIONS,
-          tools: [],
-          settings: { ...options.settings, maxTokens },
-          toolExecutionContext: undefined,
-          runId: undefined,
-          approvalResumeCheckpoint: undefined,
-        }, { ...transport, signal }, metaModelInfo);
-
-        if (result.kind !== 'completed') throw new Error('Meta context summary requires a completed response.');
-
-        await settle?.(responseUsage(result.response.usage));
-
-        return result.response.output.flatMap(item => item.type === 'message'
-          ? item.content.flatMap(part => part.type === 'output_text' ? [part.text] : []) : []).join('');
-      },
-    });
-
-    const contextAdapter = options.toolExecutionContext?.executionSession
-      ? Object.assign(portable, { continuationIdentity: this.responses.getContinuationIdentity(info.providerModel, transport) })
-      : portable;
-
+    const contextAdapter = createPortableResponsesContext(this.responses, params, transport, metaModelInfo, info);
     return { params, transport: { ...transport, contextAdapter } };
   }
 

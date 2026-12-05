@@ -11,7 +11,7 @@ const builtInApprovalAwareProviderIds = new Set([
   "google",
   "groq",
   "deepseek", "cohere", "cloudflare",
-  "meta",
+  "meta", "alibaba",
   "cerebras", "foundry-local", "mistral",
   "nvidia", "opencode", "openrouter", "xai", "lmstudio", "ollama", "ollama-cloud",
 ]);

@@ -19,6 +19,9 @@ interface ModelCatalogCacheEntry {
   expiresAt: number;
 }
 
+const explicitHostedRoutes = ['alibaba/', 'amazon/', 'ollama-cloud/', 'opencode/', 'togetherai/'];
+const isExplicitHostedRoute = (model: string) => explicitHostedRoutes.some(prefix => model.startsWith(prefix));
+
 @injectable()
 export default class ModelServiceImpl implements ModelService {
   private readonly defaultModel: string;
@@ -110,10 +113,9 @@ export default class ModelServiceImpl implements ModelService {
         return model;
       }
 
-      const explicitGateways = ["ollama-cloud/", "opencode/", "togetherai/", "amazon/"];
-      const wouldSendLocalModelToCloud = explicitGateways.some(prefix => defaultModel.startsWith(prefix))
+      const wouldSendLocalModelToCloud = isExplicitHostedRoute(defaultModel)
         && (model.startsWith("lmstudio/") || model.startsWith("foundry-local/"));
-      if (model.startsWith("ollama/") || explicitGateways.some(prefix => model.startsWith(prefix)) || wouldSendLocalModelToCloud) {
+      if (model.startsWith("ollama/") || isExplicitHostedRoute(model) || wouldSendLocalModelToCloud) {
         throw new AppError(422, `Selected model is unavailable: ${model}`, { code: "run_model_unavailable" });
       }
     }

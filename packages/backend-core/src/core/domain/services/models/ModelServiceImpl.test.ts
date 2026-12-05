@@ -290,6 +290,14 @@ describe("ModelServiceImpl", () => {
   });
 
   describe("resolveModel", () => {
+    it("keeps an unavailable Alibaba selection on its workspace and a local selection off Alibaba", async () => {
+      setProviderId(providerMock1, "alibaba");
+      sandbox.stub(modelService, "getDefaultModel").returns("alibaba/qwen4-max");
+      providerMock1.isValidModel.resolves(false);
+      await rejects(modelService.resolveModel("alibaba/unavailable"), { code: "run_model_unavailable" });
+      await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
+    });
+
     it("keeps an unavailable OpenCode or local selection from switching providers", async () => {
       setProviderId(providerMock1, "opencode");
       sandbox.stub(modelService, "getDefaultModel").returns("opencode/deepseek/shared");
