@@ -1246,6 +1246,9 @@ ai:
       mistral:
         enabled: ${MISTRAL_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${MISTRALAI_API_KEY:-""}
+      huggingface:
+        enabled: ${HUGGINGFACE_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${HF_TOKEN:-""}
       alibaba:
         enabled: ${ALIBABA_CLOUD_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${ALIBABA_CLOUD_API_KEY:-""}

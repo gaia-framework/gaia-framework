@@ -17,6 +17,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - Foundry Local
 - Google  
 - Groq
+- [Hugging Face Inference Providers](#hugging-face-inference-providers)
 - LMStudio
 - Meta ([Muse Spark configuration and capabilities](../using-gaia/meta-providers.md))
 - Mistral
@@ -40,6 +41,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
 | Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK` | Regional on-demand chat models and system inference profiles through Converse |
 | Alibaba Cloud | `ALIBABA_CLOUD_API_KEY`, `ALIBABA_CLOUD_API_URL` | Enable the workspace-scoped [Qwen Responses provider](../using-gaia/alibaba-model-studio.md). |
+| Hugging Face | `HF_TOKEN` | [Live, provider-pinned Responses routes](#hugging-face-inference-providers), with function tools and image inputs where advertised. |
 | NVIDIA | `NVIDIA_API_KEY` | Set `NVIDIA_LLM_PROVIDER_ENABLED=true` to discover supported hosted chat models from the [NVIDIA catalog](https://integrate.api.nvidia.com/v1/models). Select a model by its `nvidia/<vendor>/<model>` ID. Lightning, Bolt and Super VL also remain available during catalog outages. |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
 | OpenCode | `OPENCODE_API_KEY` | Paid chat models available to the key's OpenCode Console workspace |
@@ -88,6 +90,14 @@ The key needs `bedrock:ListFoundationModels` and `bedrock:ListInferenceProfiles`
 GAIA reads the hosted model catalog every five minutes while NVIDIA is in use. An entry with chat model metadata (`llm` or `vlm`) and declared tool support can appear automatically. For entries that omit capability metadata, GAIA recognizes known chat model IDs. The picker excludes unrelated endpoints such as embeddings and classifiers. If a refresh fails, GAIA keeps the previous list and retries after 30 seconds.
 
 For example, use `nvidia/minimaxai/minimax-m3.1-flash` for MiniMax M3.1 Flash or `nvidia/nvidia/nemotron-3-ultra-550b-a55b` for Nemotron 3 Ultra. The first segment selects GAIA's provider. The remaining segments are the exact model ID sent to NVIDIA.
+
+## Hugging Face Inference Providers
+
+Create a fine-grained Hugging Face token with **Make calls to Inference Providers** and set `HF_TOKEN` and `HUGGINGFACE_LLM_PROVIDER_ENABLED=true` on the backend. Select a model and its serving provider in the chat picker. The account needs inference credits for paid routes.
+
+GAIA discovers live text-output routes from the router's `GET /v1/models` catalog. An ID such as `huggingface/together/owner/model` selects the Hugging Face repository `owner/model` served by Together. GAIA sends `owner/model:together` to `POST /v1/responses` for both streaming and buffered chat. Use a current ID from your picker. Availability and context limits can differ between providers serving the same model.
+
+GAIA offers function tools on routes that advertise tool support and forwards image inputs on vision models. GAIA owns the conversation history and tool approvals. [Hugging Face Responses API (beta)](https://huggingface.co/docs/inference-providers/guides/responses-api) · [Model catalog](https://huggingface.co/inference/models)
 
 ## Together AI
 

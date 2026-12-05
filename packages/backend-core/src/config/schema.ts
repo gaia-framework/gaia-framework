@@ -1960,6 +1960,7 @@ const LlmProvidersSchema = z.object({
     maximumRetries: LocalProviderRetries.default(1),
   }).passthrough().optional(),
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+  huggingface: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
   alibaba: AlibabaWorkspaceProvider.optional(),
   nvidia: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   ollama: Enabled.extend({

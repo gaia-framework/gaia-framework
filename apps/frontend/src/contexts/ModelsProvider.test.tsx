@@ -110,6 +110,8 @@ describe('ModelsProvider', () => {
 
   it.each([
     { saved: 'opencode/deepseek/shared', available: 'deepseek/shared' },
+    { saved: 'huggingface/together/Qwen/example', available: 'huggingface/other/Qwen/example' },
+    { saved: 'lmstudio/example', available: 'huggingface/together/Qwen/example' },
     { saved: 'alibaba/qwen4-max', available: 'togetherai/qwen4-max' },
     { saved: 'lmstudio/qwen4-max', available: 'alibaba/qwen4-max' },
     { saved: 'togetherai/zai-org/shared', available: 'openai/shared' },
