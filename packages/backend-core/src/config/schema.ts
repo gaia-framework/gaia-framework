@@ -250,6 +250,7 @@ function requireNonEmpty(
 }
 
 const Enabled = z.object({ enabled: zBool.optional() }).passthrough();
+const AlibabaWorkspaceProvider = Enabled.extend({ baseUrl: z.string().optional(), apiKey: z.string().optional() });
 
 const hasControlCharacters = (value: string) => Array.from(value).some(character => {
   const code = character.codePointAt(0) ?? 0;
@@ -1959,6 +1960,7 @@ const LlmProvidersSchema = z.object({
     maximumRetries: LocalProviderRetries.default(1),
   }).passthrough().optional(),
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+  alibaba: AlibabaWorkspaceProvider.optional(),
   nvidia: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   ollama: Enabled.extend({
     baseUrl: LocalProviderBaseUrl.default("http://localhost:11434"),
@@ -2094,7 +2096,7 @@ const AiSchema = z.object({
     editing: z.object({
       enabled: zBool.default(false),
       defaultModel: z.enum(['openai/gpt-image-2', 'openai/gpt-image-2.5-flare', 'openai/gpt-image-2.5-sunburst',
-        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image'])
+        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image', 'alibaba/qwen-image-3.0'])
         .default('openai/gpt-image-2.5-sunburst'),
       maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
@@ -2107,6 +2109,7 @@ const AiSchema = z.object({
     providers: z.object({
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      alibaba: AlibabaWorkspaceProvider.optional(),
       blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
@@ -2118,6 +2121,7 @@ const AiSchema = z.object({
   videos: z.object({
     providers: z.object({
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      alibaba: AlibabaWorkspaceProvider.optional(),
       azure: Enabled.extend({ endpoint: z.string().optional(), apiKey: z.string().optional() }).passthrough().optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),

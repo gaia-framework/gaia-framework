@@ -1246,6 +1246,10 @@ ai:
       mistral:
         enabled: ${MISTRAL_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${MISTRALAI_API_KEY:-""}
+      alibaba:
+        enabled: ${ALIBABA_CLOUD_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${ALIBABA_CLOUD_API_KEY:-""}
+        baseUrl: ${ALIBABA_CLOUD_API_URL:-""}
       nvidia:
         enabled: ${NVIDIA_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${NVIDIA_API_KEY:-""}
@@ -1333,6 +1337,10 @@ ai:
       google:
         enabled: ${GOOGLE_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
+      alibaba:
+        enabled: ${ALIBABA_CLOUD_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${ALIBABA_CLOUD_API_KEY:-""}
+        baseUrl: ${ALIBABA_CLOUD_API_URL:-""}
       blackforestlabs:
         enabled: ${BLACKFORESTLABS_PROVIDER_ENABLED:-false}
         apiKey: ${BLACKFORESTLABS_API_KEY:-""}
@@ -1342,6 +1350,10 @@ ai:
 
   videos:
     providers:
+      alibaba:
+        enabled: ${ALIBABA_CLOUD_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${ALIBABA_CLOUD_API_KEY:-""}
+        baseUrl: ${ALIBABA_CLOUD_API_URL:-""}
       google:
         enabled: ${GOOGLE_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}

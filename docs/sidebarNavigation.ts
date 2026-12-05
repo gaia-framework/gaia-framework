@@ -77,6 +77,7 @@ const topicGroups: Record<string, readonly TopicGroup[]> = {
         'speech',
         'transcription',
       ]),
+    topic('using-gaia', 'alibaba-cloud', 'Alibaba Cloud', 'Configure Qwen Responses, Qwen Image and HappyHorse.', ['alibaba-model-studio']),
     topic('using-gaia', 'meta-models', 'Meta Models',
       'Configure Muse Spark, image generation, and transcription.',
       ['meta-providers']),

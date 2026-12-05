@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import sinon from 'sinon';
+import { AlibabaCatalog } from './AlibabaCatalog.js';
+
+describe('Alibaba Responses discovery', () => {
+  afterEach(() => sinon.restore());
+  it('coalesces requests and exposes only supported Responses models from this workspace', async () => {
+    const upstream = sinon.stub(globalThis, 'fetch').resolves(Response.json({ data:
+      ['qwen4-max', 'qwen3.8-flash', 'qwen3.5-plus', 'qwen-image-3.0', 'qwen3-asr-flash', 'qwen-mt-plus'].map(id => ({ id })) }));
+    const catalog = new AlibabaCatalog();
+    const workspace = { baseURL: 'https://workspace.example/compatible-mode/v1', apiKey: 'test' };
+    const [a, b] = await Promise.all([catalog.list(workspace), catalog.list(workspace)]);
+    assert.deepEqual(a.map(row => row.id), ['alibaba/qwen4-max', 'alibaba/qwen3.8-flash']);
+    assert.deepEqual(b, a);
+    assert.equal(upstream.callCount, 1);
+    assert.equal(upstream.firstCall.args[0], workspace.baseURL + '/models');
+  });
+  it('offers no speculative models on an unauthorized cold start', async () => {
+    sinon.stub(globalThis, 'fetch').resolves(new Response(null, { status: 403 }));
+    assert.deepEqual(await new AlibabaCatalog().list({ baseURL: 'https://example.test', apiKey: 'test' }), []);
+  });
+});
