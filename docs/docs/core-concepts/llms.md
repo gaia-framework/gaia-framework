@@ -119,6 +119,12 @@ ai:
 
 Discovery never sends a billable prompt. Check the [Requesty model library](https://www.requesty.ai/models) for available routes and the [Responses API specification](https://docs.requesty.ai/api-reference/requesty_inference-openapi.json) for the request format.
 
+### Requesty images
+
+Enable `REQUESTY_IMAGES_PROVIDER_ENABLED=true` to make `requesty/openai/gpt-image-2` available for generation and editing. It uses the same backend key and regional URL as Requesty chat. Enable `IMAGE_GENERATION_TOOL_ENABLED=true` for chat generation. For **Use for edit**, enable object storage, `IMAGE_EDITING_ENABLED=true`, and `IMAGE_EDITING_TOOL_ENABLED=true`. Set `IMAGE_GENERATION_DEFAULT_MODEL` or `IMAGE_EDITING_DEFAULT_MODEL` to the qualified model ID to use it by default.
+
+The provider sends generation and edit requests to [Requesty's Images API](https://docs.requesty.ai/features/image-generation). After generating an image in chat, choose **Use for edit** and describe the change. If Requesty is not the default editor, include `requesty/openai/gpt-image-2` in your request.
+
 ## Perplexity
 
 Set `PERPLEXITY_API_KEY` on the backend and `PERPLEXITY_LLM_PROVIDER_ENABLED=true` to populate the model picker from `GET /v1/models`. A GAIA model ID such as `perplexity/anthropic/claude-haiku-5-5` sends `anthropic/claude-haiku-5-5` to the Agent API. Chat uses the OpenAI Responses client. All discovered routes are available for text chat. The expanded model catalog reports verified GAIA function calling in `supportsTools` and provider-hosted tools in `supportedHostedTools`. Newly discovered routes start with text chat until each capability is verified. Agent inference requires purchased API credits. The catalog can be available before inference is enabled. [Agent API](https://docs.perplexity.ai/docs/agent-api/openai-compatibility) · [Model discovery](https://docs.perplexity.ai/api-reference/models-get)

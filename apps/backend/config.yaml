@@ -1364,6 +1364,10 @@ ai:
       timeoutMs: 180000
       concurrency: 2
     providers:
+      requesty:
+        enabled: ${REQUESTY_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${REQUESTY_API_KEY:-""}
+        apiUrl: ${REQUESTY_API_URL:-https://router.requesty.ai/v1}
       togetherai:
         enabled: ${TOGETHERAI_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${TOGETHERAI_API_KEY:-""}

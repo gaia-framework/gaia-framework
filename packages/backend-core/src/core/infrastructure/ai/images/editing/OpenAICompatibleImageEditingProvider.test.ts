@@ -20,36 +20,51 @@ describe('Image editing provider protocol', () => {
     expect(fixture('openai').adapter.getModels().every(model => model.supportsMask === true)).to.equal(true);
     expect(fixture('meta').adapter.getModels()[0].supportsMask).to.be.undefined;
   });
-  function fixture(provider: 'openai' | 'meta') {
+
+  function fixture(provider: 'openai' | 'meta' | 'requesty') {
     const config = sandbox.createStubInstance(ConfigService);
     config.getOptionalBoolean.returns(true);
     config.getOptionalString.returns('fixture-secret');
+    config.getOptionalString.withArgs('ai.images.providers.requesty.apiUrl').returns('https://router.eu.requesty.ai/v1');
+
     const adapter = new OpenAICompatibleImageEditingProvider(config, provider);
     return { adapter, config, model: adapter.getModels()[0].id };
   }
+
   async function reject(promise: Promise<unknown>, code: string) {
     try { await promise; expect.fail('Expected rejection'); } catch (error) { expect(error).to.have.property('code', code); expect(String(error)).not.to.contain('PRIVATE'); }
   }
-  for (const name of ['openai', 'meta'] as const) {
+
+  for (const name of ['openai', 'meta', 'requesty'] as const) {
     for (const count of [1, 2]) it(`${name} sends ${count} ordered image files, exact model and no provider references`, async () => {
       const bytes = await png();
       const fetchStub = sandbox.stub(globalThis, 'fetch').callsFake(async input => String(input) === 'data:,'
         ? new Response('') : Response.json({ data: [{ b64_json: bytes.toString('base64') }] }));
       const { adapter, model } = fixture(name);
+
       const output = await adapter.editImages({ model, images: Array.from({ length: count }, () => ({ data: bytes, mimeType: 'image/png' })),
         prompt: 'Make it blue', numberOfImages: 1, size: 'auto', abortSignal: new AbortController().signal });
+
       expect(output[0].mimeType).to.equal('image/png');
       const requests = fetchStub.getCalls().filter(call => String(call.args[0]) !== 'data:,');
       expect(requests).to.have.length(1);
+
       const [url, request] = requests[0].args;
-      expect(String(url)).to.equal(name === 'meta' ? 'https://api.meta.ai/v1/images/edits' : 'https://api.openai.com/v1/images/edits');
+      const endpoints = {
+        meta: 'https://api.meta.ai/v1',
+        openai: 'https://api.openai.com/v1',
+        requesty: 'https://router.eu.requesty.ai/v1',
+      };
+      expect(String(url)).to.equal(endpoints[name] + '/images/edits');
+
       const form = request!.body as FormData;
       expect(form.has('mask')).to.equal(false);
       expect(form.get('size')).to.equal('auto');
-      expect(form.get('model')).to.equal(model.split('/')[1]);
+      expect(form.get('model')).to.equal(model.slice(name.length + 1));
       expect(form.get('output_format')).to.equal('png');
-      expect(form.get('response_format')).to.equal(name === 'meta' ? 'b64_json' : null);
-      const uploads = form.getAll(count === 2 && name === 'openai' ? 'image[]' : 'image') as File[];
+      expect(form.get('response_format')).to.equal(name === 'openai' ? null : 'b64_json');
+
+      const uploads = form.getAll(count === 2 && name !== 'meta' ? 'image[]' : 'image') as File[];
       expect(uploads).to.have.length(count);
       for (const upload of uploads) expect(Buffer.from(await upload.arrayBuffer())).to.deep.equal(bytes);
       for (const key of ['previous_response_id', 'file_id', 'store', 'input_fidelity']) expect(form.has(key)).to.equal(false);
