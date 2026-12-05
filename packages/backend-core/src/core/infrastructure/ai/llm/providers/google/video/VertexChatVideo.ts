@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { MediaProcessing, type Content, type HttpOptions, type Part } from '@google/genai';
 import { GoogleAuth } from 'google-auth-library';
-import type { GoogleGenAiConnection } from '../../../google/GoogleGenAiConnection.js';
-import type { GoogleModelProfile } from './GoogleConfig.js';
+import type { GoogleGenAiConnection } from '../../../../google/GoogleGenAiConnection.js';
+import type { GoogleModelProfile } from '../GoogleConfig.js';
 
 type VertexConnection = Extract<GoogleGenAiConnection, { kind: 'vertex' }>;
 const maxInlinePartBytes = 256_000_000;

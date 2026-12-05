@@ -4,7 +4,7 @@ import { googleLiveAudioFrame, googleLiveModel, openGoogleLiveSocket } from './G
 import type { RealtimeToolApprovalDecisionInput } from '../../../../../../domain/ports/speech/RealtimeProvider.js';
 import { configuredToolApprovalPolicy } from '../../../../../services/runs/approval/resolveToolApprovalPolicy.js';
 import { GoogleRealtimeSession } from "./GoogleRealtimeSession.js";
-import { toGoogleFunctionDeclaration } from '../GoogleToolAdapter.js';
+import { toGoogleFunctionDeclaration } from '../tools/GoogleToolAdapter.js';
 import { AppError } from "../../../../../../../shared/types/errorTypes.js";
 import { BaseRealtimeProvider } from "../../../base/realtime/BaseRealtimeProvider.js";
 import { inject, injectFromBase, injectable } from "inversify";

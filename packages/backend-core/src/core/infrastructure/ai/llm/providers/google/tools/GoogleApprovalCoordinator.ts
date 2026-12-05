@@ -1,21 +1,21 @@
 import type { Content, Part } from "@google/genai";
-import type { RunApprovalContinuationProtector } from '../../../../../domain/ports/services/runs/RunApprovalContinuationProtector.js';
-import type { ApprovalRequiredEvent } from "../../../../../domain/models/messages/MessageEvent.js";
+import type { RunApprovalContinuationProtector } from '../../../../../../domain/ports/services/runs/RunApprovalContinuationProtector.js';
+import type { ApprovalRequiredEvent } from "../../../../../../domain/models/messages/MessageEvent.js";
 import type {
   RunApprovalCheckpoint,
   RunApprovalJsonValue,
   RunToolCallCheckpoint,
   RunToolCallExecutionResult,
-} from "../../../../../domain/models/runs/RunApproval.js";
-import type { ToolExecutionContext } from "../../../../../domain/models/tools/ToolExecutionContext.js";
-import type { RunApprovalService } from "../../../../../domain/services/runs/RunApprovalService.js";
-import type { ToolInvocationService } from "../../../../../domain/services/tools/ToolInvocationService.js";
-import type { ToolInvocationContentItem } from "../../../../../domain/models/messages/Message.js";
-import type { DefaultToolExecutor } from "../../../tools/executors/DefaultToolExecutor.js";
-import { GEMINI_REPLAY_THOUGHT_SIGNATURE } from "../../../../mappers/chat/google/GeminiChatMessageMapper.js";
-import { developerChatRoute, type GoogleChatRoute } from './GoogleChatRoute.js';
+} from "../../../../../../domain/models/runs/RunApproval.js";
+import type { ToolExecutionContext } from "../../../../../../domain/models/tools/ToolExecutionContext.js";
+import type { RunApprovalService } from "../../../../../../domain/services/runs/RunApprovalService.js";
+import type { ToolInvocationService } from "../../../../../../domain/services/tools/ToolInvocationService.js";
+import type { ToolInvocationContentItem } from "../../../../../../domain/models/messages/Message.js";
+import type { DefaultToolExecutor } from "../../../../tools/executors/DefaultToolExecutor.js";
+import { GEMINI_REPLAY_THOUGHT_SIGNATURE } from "../../../../../mappers/chat/google/GeminiChatMessageMapper.js";
+import { developerChatRoute, type GoogleChatRoute } from '../GoogleChatRoute.js';
 import { toGoogleJsonValue } from "./GoogleJsonValue.js";
-import { ApprovalCheckpointToolExecutionCoordinator } from "../../../../services/runs/approval/ApprovalCheckpointToolExecutionCoordinator.js";
+import { ApprovalCheckpointToolExecutionCoordinator } from "../../../../../services/runs/approval/ApprovalCheckpointToolExecutionCoordinator.js";
 
 export interface GoogleApprovalToolCall {
   readonly internalId: string;

@@ -3,20 +3,20 @@ import sinon from "sinon";
 import createKnex from 'knex';
 import { createHash } from 'node:crypto';
 import type { Content, GenerateContentResponse } from '@google/genai';
-import type { LLMFinalCandidateDecision } from "../../../../../domain/ports/ai/llm/LLMProvider.js";
-import { TOOL_CORRECTION_INSTRUCTION, ToolExecutionFailure } from "../../../tools/executors/ToolExecutionFailure.js";
-import { LLMResponseIncompleteError } from '../../../../../domain/errors/LLMResponseIncompleteError.js';
+import type { LLMFinalCandidateDecision } from "../../../../../../domain/ports/ai/llm/LLMProvider.js";
+import { TOOL_CORRECTION_INSTRUCTION, ToolExecutionFailure } from "../../../../tools/executors/ToolExecutionFailure.js";
+import { LLMResponseIncompleteError } from '../../../../../../domain/errors/LLMResponseIncompleteError.js';
 import {
   streamGoogleBufferedToolLoop,
   streamGoogleNativeToolLoop,
 } from "./GoogleToolLoop.js";
 
-import { ToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
+import { ToolRoundBudget } from '../../../../../../domain/services/runs/ToolRoundBudget.js';
 import { GoogleApprovalCoordinator } from './GoogleApprovalCoordinator.js';
-import { buildToolInvocationId } from '../../../../../domain/services/tools/ToolInvocationIdentity.js';
-import { KnexWebRetrievalRepository } from '../../../../persistence/repositories/web/KnexWebRetrievalRepository.js';
-import { up as managedWeb } from '../../../../persistence/db/knex/migrations/web/20261020000100_add_managed_web_retrieval.js';
-import { up as canonicalSearch } from '../../../../persistence/db/knex/migrations/web/20261023000100_add_canonical_search_request.js';
+import { buildToolInvocationId } from '../../../../../../domain/services/tools/ToolInvocationIdentity.js';
+import { KnexWebRetrievalRepository } from '../../../../../persistence/repositories/web/KnexWebRetrievalRepository.js';
+import { up as managedWeb } from '../../../../../persistence/db/knex/migrations/web/20261020000100_add_managed_web_retrieval.js';
+import { up as canonicalSearch } from '../../../../../persistence/db/knex/migrations/web/20261023000100_add_canonical_search_request.js';
 
 describe("GoogleToolLoop", () => {
   for (const streaming of [false, true]) {
