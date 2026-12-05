@@ -1,5 +1,12 @@
 # @gaia-framework/core-sdk
 
+## 2.12.0-rc.0
+
+### Minor Changes
+
+- c821109: Support MAI-Transcribe-2.5 and MAI-Transcribe-2 for Azure file transcription, with optional per-model Speech resources, browser recording support, and speaker and word annotations.
+- 56af3e9: Support MP4 attachments in Gemini chat and expose video input in the model catalog. Conversations can switch to a text-only model and return to the original attachment. The SDK requests the expanded v1 model catalog, where clients can check `inputModalities` for `video` and ignore unfamiliar values.
+
 ## 2.11.0
 
 ### Minor Changes

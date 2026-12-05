@@ -10,7 +10,7 @@
     "llm",
     "nodejs"
   ],
-  "version": "2.8.1",
+  "version": "2.8.2-rc.0",
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

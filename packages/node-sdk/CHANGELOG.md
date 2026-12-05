@@ -1,5 +1,13 @@
 # @gaia-framework/node-sdk
 
+## 2.8.2-rc.0
+
+### Patch Changes
+
+- Updated dependencies [c821109]
+- Updated dependencies [56af3e9]
+  - @gaia-framework/core-sdk@2.12.0-rc.0
+
 ## 2.8.1
 
 ### Patch Changes
