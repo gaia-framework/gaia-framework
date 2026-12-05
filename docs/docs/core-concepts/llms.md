@@ -37,7 +37,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | --- | --- | --- |
 | Cerebras | `CEREBRAS_API_KEY` | Qwen 3.8 27B and GPT-OSS 120B |
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
-| NVIDIA | `NVIDIA_API_KEY` | Nemotron 3.5 Lightning, Bolt and Super VL |
+| NVIDIA | `NVIDIA_API_KEY` | Set `NVIDIA_LLM_PROVIDER_ENABLED=true` to discover supported hosted chat models from the [NVIDIA catalog](https://integrate.api.nvidia.com/v1/models). Select a model by its `nvidia/<vendor>/<model>` ID. Lightning, Bolt and Super VL also remain available during catalog outages. |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
 | OpenCode | `OPENCODE_API_KEY` | Paid chat models available to the key's OpenCode Console workspace |
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` selects an available free model. `openrouter/nvidia/nemotron-3.5-lightning:free` selects Lightning explicitly. Free routes are subject to provider availability and rate limits. |
@@ -48,6 +48,12 @@ For a local model with verified calculator approvals, select Qwen 2.5 14B Instru
 Test both decisions on the model and runtime you plan to deploy. Qwen 2.5 0.5B and Phi-4 Mini generated text in the same environment, but neither reliably completed both tool decisions.
 
 Lambda announced the wind-down of its hosted inference API, and the shared endpoint GAIA used no longer resolves. GAIA no longer registers its Lambda Labs adapter. Older configuration files with a Lambda Labs entry still load. Before upgrading, resolve any pending approvals on models being removed while their upstream routes are still available. If a chat, Assistant or backend default references a retired route, select an available model explicitly. [Lambda inference](https://lambda.com/inference)
+
+## NVIDIA hosted chat
+
+GAIA reads the hosted model catalog every five minutes while NVIDIA is in use. An entry with chat model metadata (`llm` or `vlm`) and declared tool support can appear automatically. For entries that omit capability metadata, GAIA recognizes known chat model IDs. The picker excludes unrelated endpoints such as embeddings and classifiers. If a refresh fails, GAIA keeps the previous list and retries after 30 seconds.
+
+For example, use `nvidia/minimaxai/minimax-m3.1-flash` for MiniMax M3.1 Flash or `nvidia/nvidia/nemotron-3-ultra-550b-a55b` for Nemotron 3 Ultra. The first segment selects GAIA's provider. The remaining segments are the exact model ID sent to NVIDIA.
 
 ## OpenCode
 
