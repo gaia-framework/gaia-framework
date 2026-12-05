@@ -3,6 +3,7 @@ import type { LLMProvider } from "../../ports/ai/llm/LLMProvider.js";
 import type { LLMInfo } from "../../models/llms/LLMInfo.js";
 
 const builtInApprovalAwareProviderIds = new Set([
+  "togetherai",
   "openai",
   "azure",
   "anthropic",

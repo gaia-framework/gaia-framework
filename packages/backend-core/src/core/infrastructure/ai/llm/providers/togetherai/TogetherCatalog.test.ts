@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import sinon from 'sinon';
 import { ConfigService } from '@gaia-framework/config';
 import { TogetherCatalog } from './TogetherCatalog.js';
-import { togetherResponsesRequest } from './TogetherLLMProvider.js';
+import { OpenAIResponsesApiService } from '../openai/responses/OpenAIResponsesApiService.js';
+import { ResponsesApiStreamService } from '../../../../services/chat/ResponsesApiStreamService.js';
+import { OpenAIResponsesApiMessageMapper } from '../../../../mappers/chat/openai/OpenAIResponsesApiMessageMapper.js';
+import { DefaultChatMessageTransformer } from '../../../../transformers/default/DefaultChatMessageTransformer.js';
+import { hasToolCoordinator } from "../../../../../domain/services/runs/RunToolApprovalProviderCapability.js";
+import { TogetherLLMProvider, togetherResponsesRequest } from './TogetherLLMProvider.js';
 
 describe('Together AI serverless chat', () => {
   afterEach(() => sinon.restore());
@@ -25,6 +30,15 @@ describe('Together AI serverless chat', () => {
     assert.equal(models, same);
     assert.deepEqual(models.map(item => item.id), ['togetherai/zai-org/GLM-5.3-Flash']);
     sinon.assert.calledOnce(fetch);
+  });
+
+  it('routes approval-gated tools through the built-in coordinator', () => {
+    const provider = new TogetherLLMProvider(
+      sinon.createStubInstance(ConfigService), sinon.createStubInstance(TogetherCatalog),
+      sinon.createStubInstance(OpenAIResponsesApiService), sinon.createStubInstance(ResponsesApiStreamService),
+      sinon.createStubInstance(OpenAIResponsesApiMessageMapper), sinon.createStubInstance(DefaultChatMessageTransformer),
+    );
+    assert.equal(hasToolCoordinator(provider), true);
   });
 
   it('sends stateless tool output with the connection-specific function policy', () => {
