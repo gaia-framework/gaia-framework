@@ -14,6 +14,7 @@ export class BasicChatMessageMapper implements ChatMessageMapper<BasicChatMessag
     const blocks = message.content.filter(isProviderInputTextContentItem);
     // System messages use a single instruction. Chat turns can contain both tool history and the final reply.
     const text = message.role === 'system' ? blocks[0]?.text ?? '' : blocks.map(item => item.text).join('\n\n');
+
     return new BasicChatMessage(text, message.role as any);
   }
   

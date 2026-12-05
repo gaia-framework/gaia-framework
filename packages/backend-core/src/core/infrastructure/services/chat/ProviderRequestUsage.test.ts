@@ -47,6 +47,7 @@ describe('provider usage normalization', () => {
   it('accounts for the extra model input from Google server-side media processing', () => {
     const usage = googleUsage({ promptTokenCount: 315, toolUsePromptTokenCount: 353, candidatesTokenCount: 33,
       thoughtsTokenCount: 46, totalTokenCount: 747, cachedContentTokenCount: 400 });
+
     assert.equal(usage.inputTokens, 668);
     assert.equal(usage.outputTokens, 79);
     assert.equal(usage.cachedInputTokens, 400);

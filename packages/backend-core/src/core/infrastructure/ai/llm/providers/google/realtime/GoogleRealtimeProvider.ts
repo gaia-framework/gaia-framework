@@ -89,6 +89,7 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
 
   public getModels(): RealtimeModelInfo[] {
     if (!googleSpeechConnection(this.configService, this.id, 'realtime')) return [];
+
     return this.models.map(({ id, displayName }) => ({ id, displayName }));
   }
   public getVoices(): RealtimeProviderInfo['voices'] {
@@ -128,6 +129,7 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
 
     const connection = this.id === 'vertex' ? googleSpeechConnection(this.configService, this.id, 'realtime') : undefined;
     if (this.id === 'vertex' && !connection) throw new AppError(503, 'Vertex realtime speech is unavailable in the configured location.');
+
     const model = config?.model?.trim() || this.models[0].id;
     const profile = this.models.find(item => item.id === model);
     if (!profile)

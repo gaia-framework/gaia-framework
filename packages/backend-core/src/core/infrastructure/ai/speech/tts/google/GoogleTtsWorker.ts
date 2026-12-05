@@ -36,6 +36,7 @@ try {
   let audio: Buffer;
   if (connection.kind === 'vertex') {
     const { text, annotations } = request.input[0].content[0];
+
     const response = await client.models.generateContent({
       model: request.model,
       contents: [{ role: 'user', parts: [{ text, ...(annotations && { speechMetadata: { style: annotations[0].style } }) }] }],
@@ -43,6 +44,7 @@ try {
     });
     const audioParts = response.candidates?.[0]?.content?.parts?.flatMap(part => part.inlineData ? [part.inlineData] : []);
     if (audioParts?.length !== 1) throw new SpeechSynthesisError('invalid_output');
+
     audio = decodeGoogleTtsAudio(audioParts[0].data, audioParts[0].mimeType);
   } else {
     const response = await client.interactions.create(request, { timeout: 120_000, maxRetries: 0 });

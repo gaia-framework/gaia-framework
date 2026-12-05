@@ -100,24 +100,32 @@ describe("AzureSpeechToTextProvider", () => {
       });
       audioService.toTranscriptionWav.resolves(Buffer.from("converted-wav"));
       const provider = createProvider();
+
       const fetch = sandbox.stub(globalThis, "fetch").resolves(new Response(JSON.stringify({
         combinedPhrases: [{ text: "Hello." }],
         phrases: [{ text: "Hello.", speaker: 0, locale: "en", offsetMilliseconds: 100, durationMilliseconds: 300,
           words: [{ text: "Hello.", offsetMilliseconds: 100, durationMilliseconds: 200 }] }],
       })));
+
       expect(provider.getModels().map(entry => entry.id)).to.deep.equal(["azure/speech-to-text", selector]);
+
       const result = await provider.transcribe(Buffer.from("recorded-audio"), selector, {
         mimeType: format, mode: "smart", diarization: true, timestamps: true, keywords: ["GAIA"], languages: ["en"],
       });
+
       expect(result).to.deep.equal({
         text: "Hello.", languages: [{ code: "en" }],
         segments: [{ id: "0", text: "Hello.", speaker: "1", startSeconds: 0.1, endSeconds: 0.4 }],
         words: [{ text: "Hello.", speaker: "1", startSeconds: 0.1, endSeconds: 0.3 }],
       });
+
       const [url, init] = fetch.firstCall.args as [string, RequestInit];
+
       expect(url).to.equal("https://regional-speech.cognitiveservices.azure.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15");
       expect(init.headers).to.include({ "Ocp-Apim-Subscription-Key": "regional-secret" });
+
       const parts = await new Response(init.body, { headers: init.headers }).formData();
+
       expect(await (parts.get("audio") as File).text()).to.equal("converted-wav");
       expect(JSON.parse(String(parts.get("definition")))).to.deep.equal({
         enhancedMode: { enabled: true, model, modelOptions: { transcribeStyle: "clean", timestamps: "word" } },
@@ -132,13 +140,18 @@ describe("AzureSpeechToTextProvider", () => {
     const fetch = sandbox.stub(globalThis, "fetch").resolves(new Response(JSON.stringify({
       combinedPhrases: [{ text: "Hello." }],
     })));
+
     expect(await provider.recognizeSpeech(Buffer.from("flac-audio"), "MAI-Transcribe-2", {
       fileName: "sample.flac", mimeType: "audio/flac",
     })).to.equal("Hello.");
     expect(audioService.toTranscriptionWav.called).to.equal(false);
+
     const [url, init] = fetch.firstCall.args as [string, RequestInit];
+
     expect(url).to.include("https://eastus.api.cognitive.microsoft.com/");
+
     const parts = await new Response(init.body, { headers: init.headers }).formData();
+
     expect(await (parts.get("audio") as File).text()).to.equal("flac-audio");
   });
 

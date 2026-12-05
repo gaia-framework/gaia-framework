@@ -76,6 +76,7 @@ export class AzureSpeechToTextProvider implements SpeechToTextProvider {
     for (const { configKey, providerModel } of MAI_MODELS) {
       const path = AZURE_STT + ".mai." + configKey;
       if (!configService.getOptionalBoolean(path + ".enabled")) continue;
+
       const resource = configService.getOptional<SpeechResource>(path + ".resource") ?? this.defaultResource;
       if (this.enabled && validResource(resource)) this.maiResources.set(providerModel, resource);
     }
@@ -84,6 +85,7 @@ export class AzureSpeechToTextProvider implements SpeechToTextProvider {
   getModels(): readonly SpeechToTextModelInfo[] {
     const { configured, models } = this.getTranscriptionCapabilities();
     if (!configured) return [];
+
     return models.map(({ id, providerModel, displayName }) => ({
       id, providerModel, displayName, provider: this.id, type: "speech_to_text",
     }));
@@ -94,8 +96,10 @@ export class AzureSpeechToTextProvider implements SpeechToTextProvider {
       ...DEFAULT_MODEL, modes: ["file"], settings: [],
       formats: ["wav", "mp3", "ogg", "flac", "webm", "m4a", "mp4"], maxUploadBytes: this.maxInputBytes,
     }];
+
     for (const { id, providerModel, maxKeywords } of MAI_MODELS) {
       if (!this.maiResources.has(providerModel)) continue;
+
       models.push({
         id, providerModel, displayName: providerModel, modes: ["file"],
         settings: ["keywords", "languages", "mode", "diarization", "timestamps"],
@@ -103,6 +107,7 @@ export class AzureSpeechToTextProvider implements SpeechToTextProvider {
         formats: ["wav", "mp3", "flac", "ogg"], maxUploadBytes: this.maxInputBytes,
       });
     }
+
     return { id: this.id, configured: this.enabled && validResource(this.defaultResource), access: "unverified", models };
   }
 
@@ -123,6 +128,7 @@ export class AzureSpeechToTextProvider implements SpeechToTextProvider {
     validateTranscriptionContext(options, capability);
     const mai = capability.providerModel !== "default";
     if (!catalog.configured) throw this.failure("speech_provider_not_configured", "configuration", false, 503);
+
     const resource = this.maiResources.get(capability.providerModel) ?? this.defaultResource;
     this.validateSize(audioBuffer);
     if (options.abortSignal?.aborted) {
@@ -146,12 +152,15 @@ export class AzureSpeechToTextProvider implements SpeechToTextProvider {
         if (!this.audioService.toTranscriptionWav) {
           throw this.failure("speech_provider_not_configured", "configuration", false, 503);
         }
+
         audio = await this.audioService.toTranscriptionWav(audio, signal);
         this.validateSize(audio);
         upload = { ...options, fileName: "recording.wav", mimeType: "audio/wav" };
       }
+
       const definition = mai ? maiDefinition(capability.providerModel, options) : undefined;
       const multipart = createAudioMultipart(audio, upload, definition);
+
       const response = await globalThis.fetch(endpoint(resource), {
         method: "POST",
         headers: {
@@ -214,6 +223,7 @@ export class AzureSpeechToTextProvider implements SpeechToTextProvider {
     const words = mai.timestamps ? phrases.flatMap(phrase => (phrase.words ?? []).map(word => ({
       text: word.text, speaker: speakerFor(phrase.speaker), ...times(word),
     }))) : undefined;
+
     return { text, ...(segments?.length && { segments }), ...(words?.length && { words }),
       ...(locales.length && { languages: locales.map(code => ({ code })) }) };
   }
@@ -262,6 +272,7 @@ function endpoint(resource: SpeechResource): string {
   const hostname = resource.resourceName
     ? resource.resourceName + ".cognitiveservices.azure.com"
     : resource.region + ".api.cognitive.microsoft.com";
+
   return "https://" + hostname + "/speechtotext/transcriptions:transcribe?api-version=" + AZURE_FAST_TRANSCRIPTION_API_VERSION;
 }
 

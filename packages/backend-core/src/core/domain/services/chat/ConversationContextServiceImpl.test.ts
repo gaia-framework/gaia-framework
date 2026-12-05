@@ -14,6 +14,7 @@ describe("ConversationContextServiceImpl", () => {
     cache.get.resolves(recent);
     messages.getMessages.resolves([{ role: 'user', sequence: 1, content: [{ type: 'text', text: 'Old instruction' }, video] }]);
     const service = new ConversationContextServiceImpl(sinon.createStubInstance(WinstonLoggerService), messages, cache);
+
     expect(await service.getRecentMessages('owner', 'chat')).to.deep.equal([
       { role: 'user', sequence: 1, content: [video] }, ...recent,
     ]);

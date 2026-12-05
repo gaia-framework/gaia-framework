@@ -27,7 +27,10 @@ export class TogetherSpeechToTextProvider implements SpeechToTextProvider {
       ? this.config.getOptionalString('ai.speech.providers.togetherai.apiKey')?.trim() : undefined;
   }
 
-  getModels() { return this.key ? [model] : []; }
+  getModels() {
+    return this.key ? [model] : [];
+  }
+
   getTranscriptionCapabilities(): TranscriptionProviderCapability {
     return { id: this.id, configured: Boolean(this.key), access: 'unverified', models: [model] };
   }
@@ -39,11 +42,13 @@ export class TogetherSpeechToTextProvider implements SpeechToTextProvider {
   async transcribe(audio: Buffer, selected?: string, options: SpeechRecognitionOptions = {}) {
     const key = this.key;
     if (!key) throw transcriptionFailure(503);
+
     const capability = resolveTranscriptionModel([model], selected, model.providerModel);
     validateTranscriptionContext(options, capability);
     if (!audio.length || audio.length > maxUploadBytes) {
       throw transcriptionRejection('Audio exceeds the Together AI upload limit or is empty.');
     }
+
     const body = new FormData();
     body.set('file', transcriptionFile(audio, options));
     body.set('model', capability.providerModel);
@@ -51,6 +56,7 @@ export class TogetherSpeechToTextProvider implements SpeechToTextProvider {
     if (options.languages?.[0]) body.set('language', options.languages[0]);
 
     const signal = transcriptionSignal(options);
+
     try {
       const response = await fetch('https://api.together.ai/v1/audio/transcriptions', {
         method: 'POST', headers: { Authorization: 'Bearer ' + key }, body, signal, redirect: 'error',
@@ -59,6 +65,7 @@ export class TogetherSpeechToTextProvider implements SpeechToTextProvider {
         await response.body?.cancel();
         throw transcriptionFailure(response.status);
       }
+
       return await readTranscriptionJson(response);
     } catch (error) {
       throw normalizeTranscriptionFailure(error, signal);

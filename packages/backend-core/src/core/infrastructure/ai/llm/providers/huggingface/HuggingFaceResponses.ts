@@ -17,6 +17,7 @@ function failed(message?: string): never {
       message: 'Hugging Face inference credits are required for this route. Check the provider account billing settings.',
     });
   }
+
   throw createAIExecutionFailure('provider_unavailable');
 }
 
@@ -27,13 +28,16 @@ export function validateHuggingFaceResponse(response: Pick<Responses.Response, '
 
 export async function* huggingFaceStream(events: AsyncIterable<Responses.ResponseStreamEvent>) {
   let completed = false;
+
   for await (const event of events) {
     if (event.type === 'error') failed(event.message);
     if (event.type === 'response.failed' || event.type === 'response.incomplete' || event.type === 'response.completed') {
       validateHuggingFaceResponse(event.response);
       completed = true;
     }
+
     yield event;
   }
+
   if (!completed) throw createAIExecutionFailure('llm_response_incomplete');
 }

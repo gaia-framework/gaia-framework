@@ -10,6 +10,7 @@ export function useFileAttachments(entry: DraftEntry) {
   async function append(files: File[]) {
     const supported = files.filter(file => file.type.startsWith('image/') || file.type === 'video/mp4');
     if (supported.length !== files.length) toast.error('Choose an image or an MP4 video.');
+
     const valid = supported.filter(file => file.size <= MAX_BYTES);
     if (valid.length !== supported.length) toast.error('Each attachment must be 25 MB or smaller.');
     const { files: selected, reading } = entry.get();

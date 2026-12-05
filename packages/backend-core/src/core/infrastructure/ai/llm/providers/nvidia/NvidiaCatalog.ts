@@ -52,6 +52,7 @@ export class NvidiaCatalog {
       this.loading ??= this.refresh().finally(() => { this.loading = undefined; });
       await this.loading;
     }
+
     return this.models;
   }
 
@@ -64,21 +65,27 @@ export class NvidiaCatalog {
         await res.body?.cancel();
         throw new Error("NVIDIA catalog unavailable");
       }
+
       const rows = envelope.parse(await res.json()).data;
       const models = defaults();
+
       for (const raw of rows) {
         const parsed = entry.safeParse(raw);
         if (!parsed.success) continue;
+
         const row = parsed.data;
         const name = builtIn.get(row.id) ?? knownChat.get(row.id);
         const typedChat = row.model_type === "llm" || row.model_type === "vlm";
         if (row.model_type ? !typedChat : !name) continue;
         if (!name && row.supports_tools !== true) continue;
+
         const model = modelInfo(row.id, name ?? row.id);
         model.supportsTools = row.supports_tools ?? true;
         if (row.context_window) model.maxContextLength = row.context_window;
+
         models.set(model.id, model);
       }
+
       this.models = models;
       this.refreshAfter = Date.now() + 5 * 60_000;
     } catch {

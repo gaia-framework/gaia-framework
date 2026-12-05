@@ -17,7 +17,10 @@ const model = { id: 'google/gemini-3.5-transcribe', providerModel: 'gemini-3.5-t
 @injectable()
 export class GoogleSpeechToTextProvider implements SpeechToTextProvider {
   readonly id: 'google' | 'vertex' = 'google';
-  private get model() { return { ...model, provider: this.id, id: `${this.id}/${model.providerModel}` }; }
+
+  private get model() {
+    return { ...model, provider: this.id, id: `${this.id}/${model.providerModel}` };
+  }
   constructor(
     @inject(CoreTypes.ConfigService) private readonly config: ConfigService,
     @inject(CoreTypes.LoggerService) private readonly logger: LoggerService,
@@ -27,7 +30,9 @@ export class GoogleSpeechToTextProvider implements SpeechToTextProvider {
     return !!googleSpeechConnection(this.config, this.id);
   }
 
-  getModels() { return this.isConfigured() ? [this.model] : []; }
+  getModels() {
+    return this.isConfigured() ? [this.model] : [];
+  }
 
   getTranscriptionCapabilities(): TranscriptionProviderCapability {
     return { id: this.id, configured: this.isConfigured(), access: 'unverified', models: [{
@@ -59,6 +64,7 @@ export class GoogleSpeechToTextProvider implements SpeechToTextProvider {
     if (connection.kind === 'vertex') {
       try {
         signal.throwIfAborted();
+
         const response = await client.models.generateContent({
           model: selected.providerModel,
           contents: [{ role: 'user', parts: [{ inlineData: { data: audio.toString('base64'), mimeType } }] }],
@@ -73,6 +79,7 @@ export class GoogleSpeechToTextProvider implements SpeechToTextProvider {
             },
           },
         });
+
         return requireRequestedAnnotations(parseVertexTranscription(response), options);
       } catch (error) {
         throw normalizeTranscriptionFailure(error, signal);
@@ -111,18 +118,22 @@ export class VertexSpeechToTextProvider extends GoogleSpeechToTextProvider {
 function requireRequestedAnnotations(result: TranscriptionResult, options: SpeechRecognitionOptions): TranscriptionResult {
   if (result.text && options.timestamps && !result.words?.some(word => word.startSeconds !== undefined)) throw transcriptionFailure(502);
   if (result.text && options.diarization && !result.words?.some(word => word.speaker !== undefined)) throw transcriptionFailure(502);
+
   return result;
 }
 
 export function parseVertexTranscription(response: GenerateContentResponse): TranscriptionResult {
   const parts = response.candidates?.[0]?.content?.parts;
   if (!parts?.some(part => typeof part.text === 'string' || part.audioTranscription)) throw transcriptionFailure(502);
+
   const transcripts = parts.flatMap(part => part.audioTranscription ? [part.audioTranscription] : []);
   const text = parts.map(part => part.text ?? '').join('') || transcripts.map(entry => entry.text ?? '').join(' ');
   if (text.length > 4_194_304) throw transcriptionFailure(502);
+
   const words = transcripts.flatMap(entry => (entry.words ?? []).map(word => parseWord({
     text: word.word, start_offset: word.startOffset, end_offset: word.endOffset, speaker: entry.speakerLabel,
   })));
+
   return { text, ...(words.length && { words }) };
 }
 
