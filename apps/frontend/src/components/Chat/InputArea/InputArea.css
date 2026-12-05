@@ -63,6 +63,9 @@
   --composer-control-hover: #e8eaed;
   --composer-control-text: #202124;
   --composer-muted: #62666d;
+  --composer-warning-text: #704700;
+  --composer-warning-bg: #fff7e6;
+  --composer-warning-border: #e7c687;
   --composer-send-bg: #202124;
   --composer-send-text: #ffffff;
   display: flex;
@@ -88,10 +91,35 @@
   --composer-control-hover: #3a3a3a;
   --composer-control-text: #f4f4f4;
   --composer-muted: #a8a8a8;
+  --composer-warning-text: #ffdc98;
+  --composer-warning-bg: #362e21;
+  --composer-warning-border: #6e5729;
   --composer-send-bg: #f4f4f4;
   --composer-send-text: #181818;
   background-color: #2c2c2c;
   color: #f0f0f0;
+}
+
+.composer-attachment-warning {
+  display: flex;
+  align-items: flex-start;
+  align-self: flex-start;
+  gap: 0.5rem;
+  max-width: 100%;
+  margin-block: 0.25rem 0.5rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--composer-warning-border);
+  border-radius: 8px;
+  background: var(--composer-warning-bg);
+  color: var(--composer-warning-text);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.composer-attachment-warning svg {
+  flex: none;
+  margin-top: 0.14em;
+  font-size: 1.15em;
 }
 
 .input-container:focus-within {

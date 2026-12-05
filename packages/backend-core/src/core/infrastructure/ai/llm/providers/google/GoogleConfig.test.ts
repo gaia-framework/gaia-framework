@@ -44,6 +44,13 @@ describe("GoogleConfig", () => {
     ).to.equal(true);
   });
 
+  it("advertises agentic video only on supported chat models", () => {
+    expect(googleModelProfiles.filter(p => p.info.supportsAgenticVideo).map(p => p.info.providerModel)).to.have.members([
+      "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon",
+    ]);
+    expect(googleModelProfiles.every(p => (p.info.supportsVideoInput === true) === (p.kind === "text"))).to.equal(true);
+  });
+
   it("retires Argon from both native and qualified model selection", () => {
     expect(getGoogleModelProfile("gemini-4-argon")).to.be.undefined;
     expect(getGoogleModelProfile("google/gemini-4-argon")).to.be.undefined;

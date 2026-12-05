@@ -6,7 +6,9 @@ import {
   GoogleGenAI,
   ThinkingLevel,
 } from "@google/genai";
-import { inject, injectable } from "inversify";
+import { GoogleVideoFiles } from "./GoogleVideoFiles.js";
+import type { RedisClientManager } from "../../../../../../shared/cache/redis/RedisClientManager.js";
+import { inject, injectable, optional } from "inversify";
 import { ConfigService } from "@gaia-framework/config";
 import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
 import { LLMSettings } from "../../../../../domain/models/llms/LLMSettings.js";
@@ -55,6 +57,7 @@ export interface GoogleGenerationOptions {
 @injectable()
 export class GoogleAIService {
   private readonly client: GoogleGenAI;
+  private readonly videos: GoogleVideoFiles;
 
   constructor(
     @inject(CoreTypes.LoggerService)
@@ -63,10 +66,11 @@ export class GoogleAIService {
     private readonly toolProcessor: ToolProcessor,
     @inject(CoreTypes.ConfigService)
     private readonly configService: ConfigService,
+    @inject(CoreTypes.RedisClientManager) @optional() redis?: RedisClientManager,
   ) {
-    this.client = new GoogleGenAI({
-      apiKey: this.configService.getString("ai.llm.providers.google.apiKey"),
-    });
+    const apiKey = this.configService.getString("ai.llm.providers.google.apiKey");
+    this.client = new GoogleGenAI({ apiKey });
+    this.videos = new GoogleVideoFiles(this.client.files, apiKey, redis);
   }
 
   async getModelResponse(
@@ -77,11 +81,8 @@ export class GoogleAIService {
     const profile = this.requireProfile(model);
 
     try {
-      const response = await this.client.models.generateContent({
-        model: profile.info.providerModel,
-        contents: [...messages],
-        config: this.buildGenerationConfig(profile, options),
-      });
+      const response = await this.videos.dispatch(messages, profile, options.abortSignal, contents =>
+        this.client.models.generateContent({ model: profile.info.providerModel, contents, config: this.buildGenerationConfig(profile, options) }));
 
       return this.tracksPhysicalUsage(options) ? markGooglePhysicalUsage(response) : response;
     } catch (error) {
@@ -105,11 +106,8 @@ export class GoogleAIService {
     }
 
     try {
-      const stream = await this.client.models.generateContentStream({
-        model: profile.info.providerModel,
-        contents: [...messages],
-        config: this.buildGenerationConfig(profile, options),
-      });
+      const stream = await this.videos.dispatch(messages, profile, options.abortSignal, contents =>
+        this.client.models.generateContentStream({ model: profile.info.providerModel, contents, config: this.buildGenerationConfig(profile, options) }));
 
       return this.tracksPhysicalUsage(options) ? this.markPhysicalStream(stream) : stream;
     } catch (error) {
@@ -132,21 +130,23 @@ export class GoogleAIService {
     const profile = this.requireProfile(model);
 
     try {
-      const request = buildGoogleTokenCountRequest(
-        profile.info.providerModel,
-        messages,
-        {
-          instructions: options.instructions,
-          tools: options.tools ? buildGoogleFunctionTools(this.toolProcessor, options.tools) : undefined,
-          responseJsonSchema: options.responseJsonSchema,
-        },
-        abortSignal ?? undefined,
-      );
+      const response = await this.videos.dispatch(messages, profile, abortSignal, contents => {
+        const request = buildGoogleTokenCountRequest(
+          profile.info.providerModel,
+          contents,
+          {
+            instructions: options.instructions,
+            tools: options.tools ? buildGoogleFunctionTools(this.toolProcessor, options.tools) : undefined,
+            responseJsonSchema: options.responseJsonSchema,
+          },
+          abortSignal ?? undefined,
+        );
 
-      request.config = { ...request.config, httpOptions: {
-        ...request.config?.httpOptions, ...googleRequestRetryOptions(),
-      } };
-      const response = await this.client.models.countTokens(request);
+        request.config = { ...request.config, httpOptions: {
+          ...request.config?.httpOptions, ...googleRequestRetryOptions(),
+        } };
+        return this.client.models.countTokens(request);
+      });
 
       if (typeof response.totalTokens !== "number") {
         throw new Error("Google token count response was incomplete.");

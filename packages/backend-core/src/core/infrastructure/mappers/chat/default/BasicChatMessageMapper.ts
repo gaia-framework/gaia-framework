@@ -11,13 +11,10 @@ export class BasicChatMessageMapper implements ChatMessageMapper<BasicChatMessag
     if (message.role === "user" && message.content.some(item => item.type === "image")) {
       throw createAIExecutionFailure("unsupported_media_input");
     }
-    const textInput = message.content.find(isProviderInputTextContentItem);
-    if (textInput) {
-      const text = textInput.text ?? "";
-      return new BasicChatMessage(text, message.role as any);
-    }
-
-    return new BasicChatMessage("", message.role as any);
+    const blocks = message.content.filter(isProviderInputTextContentItem);
+    // System messages use a single instruction. Chat turns can contain both tool history and the final reply.
+    const text = message.role === 'system' ? blocks[0]?.text ?? '' : blocks.map(item => item.text).join('\n\n');
+    return new BasicChatMessage(text, message.role as any);
   }
   
   convertToMessage(message: any, conversationId?: string): Message {

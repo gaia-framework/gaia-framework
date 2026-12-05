@@ -21,15 +21,24 @@ export class ConversationContextServiceImpl implements ConversationContextServic
     userId: string,
     conversationId: string,
     voiceTrigger?: Message,
+    includeEarlierVideo = true,
   ): Promise<Message[]> {
     if (voiceTrigger?.voice?.kind === 'spoken' && voiceTrigger.sequence !== undefined)
       return this.getRecentVoiceMessages(conversationId, voiceTrigger);
 
     const conversationMessages = await this.getUserConversationMessages(userId, conversationId);
-    if (conversationMessages) {
+    if (!conversationMessages) return this.createConversationMessages(userId, conversationId);
+    const firstSequence = conversationMessages[0]?.sequence;
+    if (!includeEarlierVideo || voiceTrigger || !firstSequence || firstSequence <= 1 ||
+        conversationMessages.some(message => message.role === 'user' && message.content.some(part => part.type === 'video'))) {
       return conversationMessages;
     }
-    return this.createConversationMessages(userId, conversationId);
+    // Keep the last attached clip available when its original turn ages out of the chat window.
+    const [earlier] = await this.messageService.getMessages(conversationId, {
+      earlierVideoOwnedBy: userId, beforeSequence: firstSequence, limit: 1,
+    });
+    const videos = earlier?.content.filter(part => part.type === 'video');
+    return videos?.length ? [{ ...earlier, content: videos }, ...conversationMessages] : conversationMessages;
   }
 
   private async getRecentVoiceMessages(conversationId: string, trigger: Message): Promise<Message[]> {

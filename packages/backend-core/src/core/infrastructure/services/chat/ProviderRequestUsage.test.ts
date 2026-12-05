@@ -44,6 +44,14 @@ describe('provider usage normalization', () => {
     }),
       { inputTokens: 90, outputTokens: 50, cachedInputTokens: 80, reasoningOutputTokens: 30 });
   });
+  it('accounts for the extra model input from Google server-side media processing', () => {
+    const usage = googleUsage({ promptTokenCount: 315, toolUsePromptTokenCount: 353, candidatesTokenCount: 33,
+      thoughtsTokenCount: 46, totalTokenCount: 747, cachedContentTokenCount: 400 });
+    assert.equal(usage.inputTokens, 668);
+    assert.equal(usage.outputTokens, 79);
+    assert.equal(usage.cachedInputTokens, 400);
+    assert.equal(googleUsage({ toolUsePromptTokenCount: 100 }).inputTokens, undefined);
+  });
   it('reads actual Cohere tokens and Cloudflare result usage', () => {
     assert.deepEqual(cohereUsage({
       usage: {

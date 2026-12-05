@@ -497,7 +497,7 @@ describe('InputArea', () => {
     const first = vi.spyOn(inputs[0], 'click');
     const second = vi.spyOn(inputs[1], 'click');
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Attach images' })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Attach images or MP4 videos' })[1]);
 
     expect(second).toHaveBeenCalledOnce(); expect(first).not.toHaveBeenCalled();
     view.unmount();
@@ -705,6 +705,31 @@ describe('InputArea', () => {
     await waitFor(() => expect(services.runChatService.sendMessageWithRunStream).toHaveBeenCalled());
 
     expect(services.runChatService.sendMessageWithRunStream.mock.calls[0][2].tools).toEqual(tools);
+  });
+
+  it('keeps the MP4 and prompt when the selected model cannot read video', async () => {
+    let model = 'google/video';
+    useModelsMock.mockImplementation(() => ({
+      selectedModel: model, models: ['google/video', 'text/only'], setSelectedModel: vi.fn(),
+      modelCatalog: [{ id: 'google/video', supportsVideoInput: true }, { id: 'text/only' }],
+    }));
+    useConversationMock.mockReturnValue({ ...useConversationMock(), activeConversationId: null, currentConversation: null });
+    const view = render(<InputArea />);
+    const prompt = view.container.querySelector('textarea')!;
+    fireEvent.change(prompt, { target: { value: 'Describe this clip' } });
+    const clip = new File(['test'], 'clip.mp4', { type: 'video/mp4' });
+    fireEvent.change(view.container.querySelector('input[type=file]')!, { target: { files: [clip] } });
+    await waitFor(() => expect(view.container.querySelector('.attachments-container:not(.empty)')).toBeTruthy());
+    model = 'text/only';
+    view.rerender(<InputArea />);
+    expect(prompt).toHaveAccessibleDescription(/this model can’t read video/i);
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    expect(prompt).toHaveValue('Describe this clip');
+    model = 'google/video';
+    view.rerender(<InputArea />);
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+    expect(prompt).not.toHaveAttribute('aria-describedby');
+    expect(view.container.querySelector('.attachments-container:not(.empty)')).toBeTruthy();
   });
 
   it('reacts to a Settings default-model change while composing a new conversation', () => {

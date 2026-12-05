@@ -24,6 +24,8 @@ export const ModelInfoSchema = z
         .optional(),
       maxContextLength: z.number().optional(),
       maxOutputTokens: z.number().optional(),
+      supportsVideoInput: z.boolean().optional().describe('Accepts video attachments in chat.'),
+      supportsAgenticVideo: z.boolean().optional().describe('Supports model-directed inspection of the video timeline.'),
       inputModalities: z.array(z.enum(['text', 'image', 'audio'])).optional(),
       outputModalities: z.array(z.enum(['text', 'image', 'audio'])).optional(),
       defaultSettings: LLMSettingsSchema.optional(),

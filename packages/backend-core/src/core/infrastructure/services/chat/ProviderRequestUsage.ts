@@ -54,7 +54,7 @@ export function googleUsage(value: unknown): ModelRequestUsage {
   const usage = record(value);
 
   return {
-    inputTokens: tokens(usage.promptTokenCount),
+    inputTokens: sum(tokens(usage.promptTokenCount), tokens(usage.toolUsePromptTokenCount ?? 0)),
     outputTokens: sum(tokens(usage.candidatesTokenCount), tokens(usage.thoughtsTokenCount ?? 0)),
     cachedInputTokens: tokens(usage.cachedContentTokenCount),
     reasoningOutputTokens: tokens(usage.thoughtsTokenCount),
