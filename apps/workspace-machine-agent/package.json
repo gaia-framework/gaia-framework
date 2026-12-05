@@ -17,7 +17,7 @@
     "@gaia-framework/workspace-machine-protocol": "workspace:^",
     "dockerode": "5.0.1",
     "tar-stream": "2.2.0",
-    "ws": "8.23.0"
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@types/dockerode": "^4.0.2",
