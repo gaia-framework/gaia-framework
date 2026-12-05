@@ -100,6 +100,25 @@ GAIA discovers live text-output routes from the router's `GET /v1/models` catalo
 
 GAIA offers function tools on routes that advertise tool support and forwards image inputs on vision models. GAIA owns the conversation history and tool approvals. [Hugging Face Responses API (beta)](https://huggingface.co/docs/inference-providers/guides/responses-api) · [Model catalog](https://huggingface.co/inference/models)
 
+## Requesty
+
+Enable `REQUESTY_LLM_PROVIDER_ENABLED=true` and set `REQUESTY_API_KEY` on the backend. The default `REQUESTY_API_URL` is `https://router.requesty.ai/v1`. For EU routing use `https://router.eu.requesty.ai/v1`. Restart the backend and select a Requesty route in the model picker.
+
+GAIA reads the authenticated provider and managed catalogs and caches them for five minutes. The GAIA ID starts with `requesty/`; everything after that prefix is the exact upstream route. For example, `requesty/ergo-1.0` selects a managed route, `requesty/bedrock/ergo-1.0@us-east-2` selects a regional Bedrock route, and `requesty/google/gemma-4-31b-it` selects a Google route. Availability and pricing depend on your Requesty account.
+
+All inference uses `POST /responses`. The catalogs describe text, vision and tool capabilities but do not identify Responses compatibility. GAIA lists routes verified with Responses that are also present in your current catalog. To add another route you have tested with Responses, set its exact catalog ID in your backend override:
+
+```yaml
+ai:
+  llm:
+    providers:
+      requesty:
+        additionalResponsesModels:
+          - vendor/your-tested-route
+```
+
+Discovery never sends a billable prompt. Check the [Requesty model library](https://www.requesty.ai/models) for available routes and the [Responses API specification](https://docs.requesty.ai/api-reference/requesty_inference-openapi.json) for the request format.
+
 ## Perplexity
 
 Set `PERPLEXITY_API_KEY` on the backend and `PERPLEXITY_LLM_PROVIDER_ENABLED=true` to populate the model picker from `GET /v1/models`. A GAIA model ID such as `perplexity/anthropic/claude-haiku-5-5` sends `anthropic/claude-haiku-5-5` to the Agent API. Chat uses the OpenAI Responses client. All discovered routes are available for text chat. GAIA currently enables function tools on the verified `anthropic/claude-haiku-5-5` and `openai/gpt-6-luna` routes. Agent inference requires purchased API credits. The catalog can be available before inference is enabled. [Agent API](https://docs.perplexity.ai/docs/agent-api/openai-compatibility) · [Model discovery](https://docs.perplexity.ai/api-reference/models-get)

@@ -1974,6 +1974,11 @@ const LlmProvidersSchema = z.object({
   }).passthrough().optional(),
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   huggingface: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
+  requesty: Enabled.extend({
+    apiKey: z.string().optional(),
+    apiUrl: z.url({ protocol: /^https$/ }).default("https://router.requesty.ai/v1"),
+    additionalResponsesModels: z.array(z.string().trim().min(1)).default([]),
+  }).strict().optional(),
   alibaba: AlibabaWorkspaceProvider.optional(),
   nvidia: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   ollama: Enabled.extend({

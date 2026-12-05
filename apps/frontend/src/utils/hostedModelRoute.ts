@@ -4,6 +4,7 @@ const gatewayLabels = new Map([
   ['ollama-cloud', 'Ollama Cloud'],
   ['opencode', 'OpenCode'],
   ['perplexity', 'Perplexity'],
+  ['requesty', 'Requesty'],
   ['togetherai', 'Together AI'],
   ['amazon', 'Amazon Bedrock'],
 ]);
