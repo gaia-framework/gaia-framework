@@ -10,7 +10,11 @@ Switching to a text-only model keeps the draft attachment. Choose a video-capabl
 
 ## Self-hosting
 
-API clients can check `supportsVideoInput` in the model catalog before attaching a clip. A model with `supportsAgenticVideo` can also direct how it inspects the timeline. An absent capability flag means the client should treat that capability as unavailable.
+The TypeScript SDK requests the expanded catalog automatically. Other API clients can request it from `GET /api/v1/models` with `Accept: application/vnd.gaia.model-catalog+json, application/json;q=0.9`.
+
+- Offer video attachment when `inputModalities` contains `video`. Ignore unfamiliar names. If the list is missing, treat video input as unavailable.
+- In the expanded catalog, `supportsAgenticVideo: true` means the model can direct how it inspects the timeline. A model can accept video without this capability.
+- The default JSON catalog uses the original v1 input modality names (`text`, `image`, and `audio`). An older server can return this format to the updated SDK, so its existing chat models remain usable.
 
 Enable the Google chat provider with `GOOGLE_LLM_PROVIDER_ENABLED=true`, configure `GOOGLE_AI_API_KEY`, and enable [attachment storage](../deployment/multi-instance.md). GAIA keeps the original video in its own media storage. Sending it to a compatible Gemini model uploads the clip to Google's Files API. Google retains uploaded files for up to 48 hours. GAIA checks access to the attachment when resolving input for the model and refreshes expired file references from the original.
 

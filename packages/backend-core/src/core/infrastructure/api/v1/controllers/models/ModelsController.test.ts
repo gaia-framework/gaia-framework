@@ -48,6 +48,28 @@ describe("ModelsController", () => {
   });
 
   describe("getModels", () => {
+    for (const [accept, expanded] of [
+      [undefined, false], ['*/*', false], ['application/json', false],
+      ['application/vnd.gaia.model-catalog+json, application/json;q=0.9', true],
+      ['application/vnd.gaia.model-catalog+json;q=0, */*', false],
+    ] as const) {
+      it(`serves the negotiated input modalities for ${accept ?? 'no Accept header'}`, async () => {
+        const inputModalities = ['audio', 'video', 'text', 'future-input', 'image'];
+        const model: LLMInfoDto = { id: 'model', providerModel: 'model', displayName: 'Model',
+          provider: 'google', type: 'llm', inputModalities, supportsAgenticVideo: true };
+        modelAppServiceStub.getModels.resolves([model]);
+        if (accept) req.headers.accept = accept;
+        await controller.getModels(req, res);
+        expect(res.statusCode).to.equal(200);
+        expect(res.getHeader('vary')).to.contain('Accept');
+        expect(res.getHeader('content-type')).to.contain(expanded ? 'application/vnd.gaia.model-catalog+json' : 'application/json');
+        const { supportsAgenticVideo: _agenticVideo, ...legacy } = model;
+        expect(res._getJSON.models[0]).to.deep.equal(expanded ? model : { ...legacy, inputModalities: ['audio', 'text', 'image'] });
+        expect(model.supportsAgenticVideo).to.equal(true);
+        expect(model.inputModalities).to.have.length(5);
+      });
+    }
+
     it("should return 400 for invalid type", async () => {
       req.query.type = "invalid";
       await controller.getModels(req, res);

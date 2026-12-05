@@ -4,6 +4,19 @@ import { VideosClient } from '../src/clients/VideosClient';
 import { ModelsClient } from '../src/clients/ModelsClient';
 import type { Transport } from '../src/transport';
 
+test('chat catalog requests extensible input modalities and respects an explicit Accept header', async () => {
+  const accepts: string[] = [];
+  const client = new ModelsClient({
+    request: async (_, init) => {
+      accepts.push(new Headers(init.headers).get('accept')!);
+      return Response.json({ models: [], defaultModel: '' });
+    },
+  } satisfies Transport);
+  await client.getModels();
+  await client.getModels('llm', { headers: { accept: 'application/json' } });
+  assert.deepEqual(accepts, ['application/vnd.gaia.model-catalog+json, application/json;q=0.9', 'application/json']);
+});
+
 test('video model discovery preserves cancellation, custom headers and credentials', async () => {
   const signal = new AbortController().signal;
   const headers = { 'x-fixture-request': 'model-discovery' };

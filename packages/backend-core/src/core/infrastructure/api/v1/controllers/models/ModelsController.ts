@@ -9,6 +9,7 @@ import { ImageGenerationModelInfo } from "../../../../../domain/models/images/Im
 import { EmbeddingModelInfo } from "../../../../../domain/models/embeddings/EmbeddingModelInfo.js";
 import { VideoGenerationModelInfo } from "../../../../../domain/models/videos/VideoGenerationModelInfo.js";
 import { ModelInfo } from "../../../../../domain/models/models/ModelInfo.js";
+import { legacyInputModalities, modelCatalogMediaType } from "../../routers/models/catalogRepresentation.js";
 
 export interface ModelsResponse {
   models: ModelInfo[];
@@ -37,11 +38,19 @@ export class ModelsController {
       }
 
       const models = await this.modelAppService.getModels(type);
+      const expanded = req.accepts(['application/json', modelCatalogMediaType]) === modelCatalogMediaType;
       const modelsResponse: ModelsResponse = {
-        models,
+        models: expanded ? models : models.map(model => {
+          if (model.type !== 'llm') return model;
+          const { supportsAgenticVideo: _agenticVideo, inputModalities, ...legacy } = model;
+          return inputModalities
+            ? { ...legacy, inputModalities: inputModalities.filter(value => legacyInputModalities.some(known => known === value)) }
+            : legacy;
+        }),
         defaultModel: this.modelAppService.getDefaultModel(),
       };
-      res.status(200).send(modelsResponse);
+      res.vary('Accept');
+      res.type(expanded ? modelCatalogMediaType : 'application/json').status(200).send(modelsResponse);
     } catch (error) {
       this.loggerService.error('Error getting models:', error);
       res.status(500).json({ error: `An error occurred while getting the models: ${error}` });

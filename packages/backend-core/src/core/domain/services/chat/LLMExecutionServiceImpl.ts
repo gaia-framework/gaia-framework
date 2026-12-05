@@ -159,7 +159,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     // Resolve once per execution attempt, never on every provider tool round.
     const model = await this.getModelInfo(provider, request.model, request.abortSignal);
     if (request.messages.some(message => message.content.some(item => item.type === 'video'))
-      && !model?.supportsVideoInput) throw createAIExecutionFailure('unsupported_media_input');
+      && !model?.inputModalities?.includes('video')) throw createAIExecutionFailure('unsupported_media_input');
     const tools = await this.resolveExecutionTools(request, provider, model);
     const accounted = request.subagentCoordination || request.subagentBudget || request.execution?.version === 1;
     const effective = accounted ? provider.resolveRequestSettings?.(request.model, request.settings) ?? request.settings : request.settings;

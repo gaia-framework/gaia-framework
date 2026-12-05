@@ -707,7 +707,7 @@ export class RunAppServiceImpl implements RunAppService {
     const projected = execution?.durable
       ? await this.projectHistoricalMessages(run.conversationId, history.filter(message => message.id !== trigger.id), tools)
       : history.filter(message => message.id !== trigger.id);
-    const acceptsVideo = info?.supportsVideoInput === true;
+    const acceptsVideo = info?.inputModalities?.includes('video') === true;
     if (hasVideoInput(trigger) && !acceptsVideo) throw createAIExecutionFailure("unsupported_media_input");
     const executionHistory = [...projectVideoHistory(projected, acceptsVideo), trigger];
     const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto'
@@ -1452,7 +1452,7 @@ export class RunAppServiceImpl implements RunAppService {
 
       const triggerHasVideo = hasVideoInput(existingTrigger ?? requestMessage);
       const needsVideoCapability = triggerHasVideo || messageHistory.some(hasVideoInput);
-      const acceptsVideo = needsVideoCapability && (await this.modelService.getModelInfo?.(model))?.supportsVideoInput === true;
+      const acceptsVideo = needsVideoCapability && (await this.modelService.getModelInfo?.(model))?.inputModalities?.includes('video') === true;
       if (triggerHasVideo && !acceptsVideo) {
         throw createAIExecutionFailure("unsupported_media_input");
       }

@@ -185,7 +185,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   let videoIssue: string | undefined;
   if (hasVideo && voiceInput.active) {
     videoIssue = 'Voice mode can’t send video. Switch to a video-capable chat model or remove the video.';
-  } else if (hasVideo && !inputModel?.supportsVideoInput) {
+  } else if (hasVideo && !inputModel?.inputModalities?.includes('video')) {
     videoIssue = 'This model can’t read video. Choose a video-capable model or remove the video.';
   } else if (hasVideo && selectedFiles.reduce((bytes, file) => bytes + file.data.length, 0) > 24 * 1024 * 1024) {
     // Leave space for the prompt and settings in the API's 25 MiB JSON request.
