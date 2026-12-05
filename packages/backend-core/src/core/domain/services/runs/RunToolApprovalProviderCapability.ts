@@ -4,6 +4,7 @@ import type { LLMInfo } from "../../models/llms/LLMInfo.js";
 
 const builtInApprovalAwareProviderIds = new Set([
   "perplexity",
+  "requesty",
   "togetherai",
   "amazon",
   "openai",

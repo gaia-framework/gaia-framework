@@ -22,6 +22,7 @@ import { OpenAILLMProvider } from '../ai/llm/providers/openai/OpenAILLMProvider.
 import { OpenCodeLLMProvider } from '../ai/llm/providers/opencode/OpenCodeLLMProvider.js';
 import { OpenRouterLLMProvider } from '../ai/llm/providers/openrouter/OpenRouterLLMProvider.js';
 import { PerplexityLLMProvider } from '../ai/llm/providers/perplexity/PerplexityLLMProvider.js';
+import { RequestyLLMProvider } from '../ai/llm/providers/requesty/RequestyLLMProvider.js';
 import { TogetherLLMProvider } from '../ai/llm/providers/togetherai/TogetherLLMProvider.js';
 import { XAILLMProvider } from '../ai/llm/providers/xai/XAILLMProvider.js';
 
@@ -48,6 +49,7 @@ const builtInProviders = {
   amazon: BedrockLLMProvider,
   openrouter: OpenRouterLLMProvider,
   perplexity: PerplexityLLMProvider,
+  requesty: RequestyLLMProvider,
   togetherai: TogetherLLMProvider,
   xai: XAILLMProvider,
   'foundry-local': FoundryLocalLLMProvider,

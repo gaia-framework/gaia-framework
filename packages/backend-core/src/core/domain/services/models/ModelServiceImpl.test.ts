@@ -307,6 +307,14 @@ describe("ModelServiceImpl", () => {
       await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
     });
 
+    it("keeps a missing Requesty route from falling back to the default provider", async () => {
+      setProviderId(providerMock1, "requesty");
+      sandbox.stub(modelService, "getDefaultModel").returns("openai/other");
+      providerMock1.isValidModel.resolves(false);
+
+      await rejects(modelService.resolveModel("requesty/azure/model@eu"), { code: "run_model_unavailable" });
+    });
+
     it("preserves explicit regional Bedrock routes when discovery cannot resolve a model", async () => {
       setProviderId(providerMock1, "amazon");
       sandbox.stub(modelService, "getDefaultModel").returns("openai/other");
