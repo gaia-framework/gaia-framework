@@ -56,7 +56,7 @@ describe("ModelsController", () => {
       it(`serves the negotiated input modalities for ${accept ?? 'no Accept header'}`, async () => {
         const inputModalities = ['audio', 'video', 'text', 'future-input', 'image'];
         const model: LLMInfoDto = { id: 'model', providerModel: 'model', displayName: 'Model',
-          provider: 'google', type: 'llm', inputModalities, supportsAgenticVideo: true };
+          provider: 'google', type: 'llm', inputModalities, supportsAgenticVideo: true, supportedHostedTools: ['hosted_search'] };
         modelAppServiceStub.getModels.resolves([model]);
         if (accept) req.headers.accept = accept;
 
@@ -66,7 +66,7 @@ describe("ModelsController", () => {
         expect(res.getHeader('vary')).to.contain('Accept');
         expect(res.getHeader('content-type')).to.contain(expanded ? 'application/vnd.gaia.model-catalog+json' : 'application/json');
 
-        const { supportsAgenticVideo: _agenticVideo, ...legacy } = model;
+        const { supportsAgenticVideo: _agenticVideo, supportedHostedTools: _hostedTools, ...legacy } = model;
 
         expect(res._getJSON.models[0]).to.deep.equal(expanded ? model : { ...legacy, inputModalities: ['audio', 'text', 'image'] });
         expect(model.supportsAgenticVideo).to.equal(true);

@@ -14,6 +14,7 @@ export class LLMInfoMapper {
       type: modelInfo.type,
       maxContextLength: modelInfo.maxContextLength,
       maxOutputTokens: modelInfo.maxOutputTokens,
+      ...(modelInfo.supportedHostedTools && { supportedHostedTools: [...modelInfo.supportedHostedTools] }),
       ...(modelInfo.supportsTools !== undefined && {
         supportsTools: modelInfo.supportsTools,
       }),
@@ -46,6 +47,7 @@ export class LLMInfoMapper {
       type: dto.type,
       maxContextLength: dto.maxContextLength,
       maxOutputTokens: dto.maxOutputTokens,
+      ...(dto.supportedHostedTools && { supportedHostedTools: [...dto.supportedHostedTools] }),
       ...(dto.supportsTools !== undefined && {
         supportsTools: dto.supportsTools,
       }),
