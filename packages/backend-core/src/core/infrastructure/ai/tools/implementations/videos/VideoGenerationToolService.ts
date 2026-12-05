@@ -11,7 +11,7 @@ import {
   normalizeVideoModel,
   OMNI_VIDEO_MODEL,
   VERTEX_OMNI_VIDEO_MODEL,
-  isOmniVideoModel,
+  supportsSavedVideoReferences,
   throwIfVideoAborted,
   type VideoGenerationOptions,
   VideoGenerationFailure,
@@ -55,7 +55,8 @@ export class VideoGenerationToolService {
     let signal: AbortSignal | undefined;
     try {
       const { service, selectedModel } = await this.selectModel(params.model);
-      const options = isOmniVideoModel(selectedModel)
+      const usesSavedReferences = supportsSavedVideoReferences(selectedModel);
+      const options = usesSavedReferences
         ? this.withTriggerImage(params, context?.triggerImageIds, _context?.imageData)
         : params;
       const prepared = await this.requests.prepare(prompt, selectedModel, options, {
@@ -63,10 +64,12 @@ export class VideoGenerationToolService {
         abortSignal: context?.abortSignal,
       });
       signal = prepared.abortSignal;
+
       const bytes = await service.generateVideo({
         ...prepared,
-        input_reference: isOmniVideoModel(selectedModel) ? input_reference : finalInputReference,
+        input_reference: usesSavedReferences ? input_reference : finalInputReference,
       });
+
       generated = true;
       throwIfVideoAborted(signal, true);
       const mediaId = await this.storeVideo(bytes, prompt, selectedModel, owner, signal, context);

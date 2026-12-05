@@ -6,7 +6,8 @@ import StopRoundedIcon from '@mui/icons-material/StopRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { useLiveTranscription } from '../../hooks/useLiveTranscription';
-import { normalizedContext, TranscriptionContextControls, TranscriptActions, TranscriptPanel, formatTranscriptSegments, transcriptionProviderName } from './TranscriptionControls';
+import { normalizedContext, TranscriptionContextControls, TranscriptActions, TranscriptPanel, formatTranscriptSegments } from './TranscriptionControls';
+import { speechProviderName } from '../../utils/speechProviderName';
 
 export function LiveTranscription({ capabilities }: { capabilities: TranscriptionCapabilities }) {
   const models = capabilities.providers.filter(provider => provider.configured).flatMap(provider => provider.models.filter(model => model.modes.includes('live')).map(model => ({ ...model, providerId: provider.id })));
@@ -28,7 +29,7 @@ export function LiveTranscription({ capabilities }: { capabilities: Transcriptio
     <header className="transcription-section-heading"><span className="transcription-eyebrow">LIVE TRANSCRIPTION</span><h2>Capture the moment</h2><p>Turn speech into text as your audio arrives.</p></header>
     <div className="transcription-controls transcription-live-controls">
       <Form.Group controlId="live-model" className="transcription-full-width"><Form.Label>Transcription model</Form.Label><Form.Select aria-describedby="live-model-help" value={modelId} disabled={live.active} onChange={event => { setModelId(event.target.value); localStorage.setItem('gaia.transcription.live.model', event.target.value); setContext({}); }}>
-        {models.map(candidate => <option key={candidate.id} value={candidate.id}>{transcriptionProviderName(candidate.providerId)} · {candidate.displayName}</option>)}
+        {models.map(candidate => <option key={candidate.id} value={candidate.id}>{speechProviderName(candidate.providerId)} · {candidate.displayName}</option>)}
       </Form.Select><p id="live-model-help" className="transcription-helper">{model?.liveBehavior === 'committed-turn' ? 'Transcribes after each phrase ends. A pause can end it automatically, or you can select Commit turn. Text may then arrive progressively.' : modelId.startsWith('meta/') ? 'Shows replaceable partial text while you speak. Turns end automatically; Stop and finalize ends the session. Meta has no per-turn Commit.' : 'Shows partial text while you speak, before a turn ends. Commit turn finalizes a segment; Stop and finalize finishes the session.'}</p></Form.Group>
       {model?.delays && <Form.Group controlId="live-delay"><Form.Label>Transcription delay</Form.Label><Form.Select disabled={live.active} value={delay} onChange={event => setDelay(event.target.value as TranscriptionDelay)}>{model.delays.map(value => <option key={value}>{value}</option>)}</Form.Select></Form.Group>}
       <Form.Group controlId="live-turns" className="transcription-full-width"><Form.Label>Turn boundaries</Form.Label><Form.Select aria-describedby="live-turn-help" disabled={live.active} value={turn} onChange={event => setTurn(event.target.value as typeof turn)}>{(model?.turnDetections ?? ['manual']).map(value => <option key={value} value={value}>{value === 'server_vad' ? 'Automatic — when you pause' : 'Manual — use Commit turn'}</option>)}</Form.Select><p id="live-turn-help" className="transcription-helper">{turn === 'server_vad' ? 'Voice activity detection ends each phrase after a pause. No Commit button needed.' : 'A turn is a segment of your recording, not a chat reply. Commit ends that segment and keeps listening.'}</p></Form.Group>

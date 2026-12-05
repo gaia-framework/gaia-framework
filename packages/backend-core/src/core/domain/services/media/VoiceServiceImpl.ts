@@ -55,6 +55,20 @@ export default class VoiceServiceImpl implements VoiceService {
           });
       }
 
+      if (service.supportsPersonalAndSystemVoices) {
+        const owned = await this.voiceRepository.getVoicesByUser(userId);
+        const personal = owned
+          .filter((voice) => voice.userId === userId && voice.provider === service.id)
+          .map((voice) => ({ name: voice.name, gender: 'unknown', language: 'Multilingual' }));
+        const personalNames = new Set(personal.map((voice) => voice.name));
+
+        // Synthesis resolves the owner's saved name first. Show that choice once in the picker.
+        platformVoices.voices = [
+          ...platformVoices.voices.filter((voice) => !personalNames.has(voice.name)),
+          ...personal,
+        ];
+      }
+
       platforms.push(platformVoices);
     }
 
@@ -65,9 +79,9 @@ export default class VoiceServiceImpl implements VoiceService {
     return this.voiceRepository.getVoicesByUser(userId);
   }
 
-  async cloningAvailability(): Promise<VoiceCloningAvailability> {
+  async cloningAvailability(providerId = 'elevenlabs'): Promise<VoiceCloningAvailability> {
     try {
-      const provider = this.speechProviderFactory.getCloningProvider('elevenlabs');
+      const provider = this.speechProviderFactory.getCloningProvider(providerId);
       return (await provider.getAvailability?.()) ?? { available: false };
     } catch {
       return { available: false, reason: 'Voice cloning is currently unavailable.' };

@@ -64,12 +64,13 @@ export const voiceHttpContract: HttpApiContract = {
       get: mediaOperation('getVoiceCloningCapabilities', 'Check voice cloning availability', {
         tags: ['Voices'],
         description:
-          'Cloning defaults to disabled. Checks the configured ElevenLabs subscription only when enabled. No credentials or account usage are returned.',
+          'Cloning defaults to disabled. When MiniMax cloning is available, providers lists all available cloning choices. The legacy available, provider and reason fields describe ElevenLabs. No credentials or account usage are returned.',
         responses: {
           200: jsonResponse(
             z.object({
               available: z.boolean(),
               provider: z.literal('elevenlabs'),
+              providers: z.array(z.string()).optional(),
               reason: z.string().optional(),
             }),
           ),
@@ -114,7 +115,7 @@ export const voiceHttpContract: HttpApiContract = {
         tags: ['Voices'],
         security: userWriteSecurity,
         description:
-          'Requires voice cloning enabled in configuration. labels is a JSON-encoded object string. files contains one to three nonempty audio samples, at most 10 MiB each. Deployments can lower the file count, per-file byte limit, and combined sample budget. Clients must obtain speaker consent. Creation is never automatically retried. Names must be unique for this user. requiresVerification in returned metadata indicates provider verification is required.',
+          'Requires voice cloning enabled in configuration. labels is a JSON-encoded object string. files contains one to three nonempty audio samples, at most 10 MiB each. Deployments can lower the file count, per-file byte limit, and combined sample budget. MiniMax accepts one sample of 10 seconds to 5 minutes. Clients must obtain speaker consent. Creation is never automatically retried. Names must be unique for this user. requiresVerification in returned metadata indicates provider verification is required.',
         requestBody: {
           required: true,
           content: {

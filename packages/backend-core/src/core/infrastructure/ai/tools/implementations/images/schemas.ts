@@ -11,7 +11,13 @@ export const imageGenerationToolSchemas = defineFunctionToolSchemas({
         ...imageOutputToolProperties,
         "model": {
           "type": "string",
-          "description": "Optional provider-qualified image model. Alibaba Cloud Qwen Image 3.0 (alibaba/qwen-image-3.0) generates one PNG. Black Forest Labs FLUX 3.1 Image (bfl/flux-3.1-image) generates a single JPEG or PNG. OpenAI GPT Image 2.6 Flare/Sunburst support static images and GIF animation; GPT Image 2.5 Flare/Sunburst, GPT Image 2, and Muse Image remain available. Omit to use the configured generation default."
+          "description": [
+            "Optional provider-qualified image model. Omit to use the configured generation default.",
+            "MiniMax H3 Image (minimax/MiniMax-H3-Image or minimax/MiniMax-H3-Image-Highspeed) generates PNG, JPEG or WebP.",
+            "Alibaba Cloud Qwen Image 3.0 (alibaba/qwen-image-3.0) generates one PNG.",
+            "Black Forest Labs FLUX 3.1 Image (bfl/flux-3.1-image) generates a single JPEG or PNG.",
+            "OpenAI GPT Image 2.6 Flare/Sunburst support static images and GIF animation. GPT Image 2.5 Flare/Sunburst, GPT Image 2, and Muse Image remain available.",
+          ].join(" "),
         },
         "prompt": {
           "type": "string",
@@ -23,7 +29,12 @@ export const imageGenerationToolSchemas = defineFunctionToolSchemas({
         },
         "size": {
           "type": "string",
-          "description": "auto or a supported WIDTHxHEIGHT. FLUX 3.1 supports 250000 to 16822272 pixels and aspect ratios up to 8:1. GPT Image 2/2.5/2.6 static output allows multiples of 16, edges <=3840, aspect ratio <=3:1, and 655360 to 8294400 pixels. GIF uses auto or a listed preset size. Qwen Image 3.0 supports 262144 to 4194304 pixels and up to 8:1. Other models use their preset sizes.",
+          "description": [
+            "auto or a supported WIDTHxHEIGHT. MiniMax H3 Image accepts 655360 to 20000000 pixels and aspect ratios up to 3:1.",
+            "FLUX 3.1 supports 250000 to 16822272 pixels and aspect ratios up to 8:1.",
+            "GPT Image 2/2.5/2.6 static output allows multiples of 16, edges <=3840, aspect ratio <=3:1, and 655360 to 8294400 pixels.",
+            "GIF uses auto or a listed preset size. Qwen Image 3.0 supports 262144 to 4194304 pixels and up to 8:1. Other models use their preset sizes.",
+          ].join(" "),
         }
       },
       "required": ["prompt"],

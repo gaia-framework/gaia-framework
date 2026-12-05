@@ -4,6 +4,8 @@ title: Speech Models
 
 # Speech models
 
+For MiniMax system voices and file transcription, see [MiniMax setup](./minimax.md#speech).
+
 For Google single-speaker synthesis, provider defaults, voices, output formats and cancellation,
 see [Google text to speech](./google-text-to-speech.md).
 
@@ -90,6 +92,8 @@ bodies, keys, region URLs, filenames, audio, or transcripts in errors or logs.
 Voice cloning remains opt-in with `ENABLE_VOICE_CLONING=true`. Authentication and the enabled
 check run before multipart samples are buffered. The HTTP endpoint supports multiple `files`
 parts. The web dialog submits one audio sample.
+
+In **Speech → My voices**, choose an available cloning provider. A personal voice is available only to the signed-in account that created it. MiniMax requires a single recording of 10 seconds to 5 minutes. See [MiniMax personal voices](./minimax.md#personal-voices) for setup.
 
 The backend application maps these environment variables to configuration:
 

@@ -129,11 +129,25 @@ export interface GetResponseStreamParams {
 
 export interface GetResponseStreamOptions {
   replayOutput?: (output: ResponseOutputItem[]) => ResponseInputItem[];
+  replayToolTurn?: (output: ResponseOutputItem[], calls: ResponsesApiToolCall[]) => ResponseInputItem[];
   contextAdapter?: RunContextAdapter<ResponseInputItem>;
   normalizeError?: (error: unknown) => Error;
   apiKey?: string;
   baseUrl?: string;
   signal?: AbortSignal | null;
+}
+
+function replayStreamedToolTurn(state: StreamState, options?: GetResponseStreamOptions): ResponseInputItem[] {
+  const output = state.finalResponse?.output;
+  if (output && options?.replayToolTurn) {
+    return options.replayToolTurn(output, state.toolCalls);
+  }
+
+  const history = output && options?.replayOutput
+    ? options.replayOutput(output.filter(item => item.type !== 'function_call'))
+    : toOpenAIResponsesInputItems(state.completedMessageItems);
+
+  return [...history, ...state.toolCalls];
 }
 
 export type CreateResponsesStreamFn = (
@@ -466,12 +480,7 @@ export class ResponsesApiStreamService {
           const { updatedInputMessages, approvalRequired, toolCallExecutions } = await this.handleToolCallBatch({
             ordinaryVoiceReceiptTurn: state.ordinaryVoiceReceiptTurn,
             toolCalls,
-            messages: [
-              ...inputMessages,
-              ...(options?.replayOutput && state.finalResponse
-                ? options.replayOutput(state.finalResponse.output.filter(item => item.type !== 'function_call'))
-                : toOpenAIResponsesInputItems(state.completedMessageItems)),
-            ],
+            messages: [...inputMessages, ...replayStreamedToolTurn(state, options)],
             model,
             tools,
             instructions,
@@ -1106,10 +1115,7 @@ export class ResponsesApiStreamService {
         continuationProtection: params.continuationProtection,
         baseSnapshotRunId: runId,
         baseMessageCount,
-        continuationDelta: [
-          ...updatedInputMessages.slice(baseMessageCount),
-          ...toolCalls,
-        ].map((item) => this.toRunApprovalJsonValue(item)),
+        continuationDelta: updatedInputMessages.slice(baseMessageCount).map(item => this.toRunApprovalJsonValue(item)),
         toolCalls: toolCalls.map((toolCall) => ({
           providerCallId: toolCall.call_id,
           toolName: toolCall.name,
@@ -1211,7 +1217,7 @@ export class ResponsesApiStreamService {
       rawResult: this.safeParseToolArguments(result.output.output),
     })));
 
-    updatedInputMessages.push(...toolCalls, ...toolCallOutputs);
+    updatedInputMessages.push(...toolCallOutputs);
 
     if (toolCallResults.some((result) => result.hadError)) {
       const correctionMessage: EasyInputMessage = {

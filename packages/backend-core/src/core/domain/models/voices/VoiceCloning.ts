@@ -5,7 +5,7 @@ export interface VoiceCloningAvailability {
 
 export class VoiceManagementError extends Error {
   constructor(
-    public readonly status: 404 | 409 | 503,
+    public readonly status: 400 | 404 | 409 | 503,
     message: string,
   ) {
     super(message);

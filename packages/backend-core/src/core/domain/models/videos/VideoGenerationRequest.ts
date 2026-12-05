@@ -1,8 +1,18 @@
 export const OMNI_VIDEO_MODEL = 'google/gemini-omni-1.1-flash';
 export const VERTEX_OMNI_VIDEO_MODEL = 'vertex/gemini-omni-1.2-flash';
 
+export const miniMaxH3VideoModels = [
+  'minimax/MiniMax-H3',
+  'minimax/MiniMax-H3-Highspeed',
+  'minimax/MiniMax-H3-Lite',
+] as const;
+
 export function isOmniVideoModel(model: string): boolean {
   return model === OMNI_VIDEO_MODEL || model === VERTEX_OMNI_VIDEO_MODEL;
+}
+
+export function supportsSavedVideoReferences(model: string): boolean {
+  return isOmniVideoModel(model) || miniMaxH3VideoModels.some(id => id === model);
 }
 
 export const OMNI_VIDEO_DEADLINE_MS = 10 * 60 * 1000;
@@ -67,7 +77,7 @@ export function validateVideoOptions(model: string, options: VideoGenerationOpti
     options.resolution !== undefined ||
     options.references !== undefined;
 
-  if (!isOmniVideoModel(model)) {
+  if (!supportsSavedVideoReferences(model)) {
     if (hasOptions) {
       throw invalidVideoOptions();
     }
@@ -88,6 +98,18 @@ export function validateVideoOptions(model: string, options: VideoGenerationOpti
 
   if (options.references !== undefined) {
     validateVideoReferences(options.references);
+  }
+
+  if (!isOmniVideoModel(model)) {
+    const hasFrames = options.references?.some(ref => ref.role !== 'reference');
+    const hasReferences = options.references?.some(ref => ref.role === 'reference');
+
+    if (
+      options.resolution !== undefined ||
+      (hasFrames && (options.aspectRatio !== undefined || hasReferences))
+    ) {
+      throw invalidVideoOptions();
+    }
   }
 }
 

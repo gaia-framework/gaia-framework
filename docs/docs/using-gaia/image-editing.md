@@ -49,6 +49,8 @@ and the editing model are independent; Muse Image is **not** registered as a gen
 
 For Requesty, enable the [Requesty image provider](../core-concepts/llms.md#requesty-images) and name the route when describing a whole-image edit, for example `requesty/azure/mai-image-2.5`. The editor receives the selected GAIA image and the edit instruction.
 
+For MiniMax, name either H3 Image editor in your request for a whole-image edit. Add the source image first and describe how the editor should use any additional references. [MiniMax setup](./minimax.md#images-and-video)
+
 For FLUX 3.1, choose **Use for edit** on a saved photo, then ask “Use FLUX 3.1 to paint the boathouse blue and keep the lake unchanged.” Approve the edit when prompted. When supplying multiple references, put the photo to edit first and describe how to use each additional image.
 
 Completed edit images appear with download and **Use for edit** controls. Originals remain unchanged;
