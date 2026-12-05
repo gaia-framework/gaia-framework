@@ -1388,5 +1388,12 @@ ai:
         region: ${AZURE_SPEECH_REGION:-""}
         apiKey: ${AZURE_SPEECH_KEY:-""}
         speechToText:
+          # Optional resourceName uses the Azure Speech custom subdomain instead of the regional host.
+          # Each MAI model can override the shared region/key with a resource in a local config.
+          mai:
+            transcribe25:
+              enabled: ${AZURE_SPEECH_MAI_TRANSCRIBE_25_ENABLED:-false}
+            transcribe2:
+              enabled: ${AZURE_SPEECH_MAI_TRANSCRIBE_2_ENABLED:-false}
           enabled: ${AZURE_SPEECH_TO_TEXT_ENABLED:-false}
           requestTimeoutMs: ${AZURE_SPEECH_TO_TEXT_REQUEST_TIMEOUT_MS:-120000}

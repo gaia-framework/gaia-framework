@@ -32,7 +32,7 @@ function collectPcm(audio: Buffer, signal: AbortSignal): Promise<Buffer> {
     process.stdin.on('error', () => { /* Exit status or signal decides the sanitized failure. */ });
     process.stdout.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > MAX_PCM_BYTES) stop(transcriptionRejection('Meta supports at most ten minutes of audio.'));
+      if (size > MAX_PCM_BYTES) stop(transcriptionRejection('Audio conversion supports recordings up to ten minutes.'));
       else chunks.push(chunk);
     });
     process.once('close', code => {
