@@ -1,3 +1,4 @@
+import { hostedModelRouteLabel } from '../../../utils/hostedModelRoute';
 import { useId, useMemo, useState } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { Popover } from '@mui/material';
@@ -48,9 +49,7 @@ const fallbackModelName = (model: string): string => (
 
 const routeLabel = (model: string): string | undefined => {
   if (model.startsWith('ollama/')) return 'Ollama (local)';
-  if (model.startsWith('ollama-cloud/')) return 'Ollama Cloud';
-  if (model.startsWith('opencode/')) return 'OpenCode';
-  return undefined;
+  return hostedModelRouteLabel(model);
 };
 
 const fallbackProviderName = (model: string): string => {

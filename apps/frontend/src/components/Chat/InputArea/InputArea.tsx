@@ -1,4 +1,5 @@
 import { hasViewableWebSources } from '../../../utils/messageWebSources';
+import { hostedModelRouteLabel } from '../../../utils/hostedModelRoute';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import './InputArea.css';
@@ -193,7 +194,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     logger.log(`ConvoId when sending message: ${convoId}`);
 
     // An omitted settings object makes the server inherit the conversation's old reasoning effort.
-    const validatesReasoningEffort = selectedInputModel?.startsWith('ollama-cloud/') || selectedInputModel?.startsWith('opencode/');
+    const validatesReasoningEffort = Boolean(hostedModelRouteLabel(selectedInputModel));
     const overrideReasoning = reasoning.allowed.length > 0
       || (validatesReasoningEffort && inputConversation?.settings?.reasoningEffort !== undefined);
 
