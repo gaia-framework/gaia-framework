@@ -36,12 +36,16 @@ export class ModelsClient {
     options?: RequestOptions,
   ): Promise<GetModelsResponse<BaseModelInfo>> {
     const modelType = type ? `?type=${type}` : '?type=llm';
+    const headers = { ...options?.headers };
+    if ((!type || type === 'llm') && !Object.keys(headers).some(key => key.toLowerCase() === 'accept')) {
+      headers.Accept = 'application/vnd.gaia.model-catalog+json, application/json;q=0.9';
+    }
     const response = await this.transport.request(
       `/models${modelType}`,
       {
         method: 'GET',
         signal: options?.signal,
-        headers: options?.headers,
+        headers,
       },
       options?.token,
     );

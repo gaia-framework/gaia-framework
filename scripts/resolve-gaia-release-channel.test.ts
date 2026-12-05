@@ -100,9 +100,10 @@ test("a stable tag publishes the main release and latest channel", () => {
     });
 });
 
-test("feature and Codex branches validate images without publishing", () => {
+test("feature, bugfix and Codex branches validate images without publishing", () => {
     for (const [refName, semVer] of [
         ["feature/multi-instance-support", "18.1.0-multi-instance-support.12"],
+        ["bugfix/catalog", "18.1.0-catalog.1"],
         ["codex/android-production-acceptance", "18.1.0-codex-android-production-acceptance.1"],
     ]) {
         assert.deepEqual(resolveGaiaReleaseChannel({

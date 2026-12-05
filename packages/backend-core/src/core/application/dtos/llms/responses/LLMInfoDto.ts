@@ -11,9 +11,8 @@ export interface LLMInfoDto extends BaseModelInfoDto {
   supportsConversationalImageEditing?: boolean;
   supportsReasoning?: boolean;
   supportedReasoningEfforts?: readonly ReasoningEffort[];
-  supportsVideoInput?: boolean;
   supportsAgenticVideo?: boolean;
-  inputModalities?: ModelModality[];
+  inputModalities?: string[];
   outputModalities?: ModelModality[];
   defaultSettings?: LLMSettingsDto;
 }

@@ -50,7 +50,7 @@ export class GoogleVideoFiles {
         result.push(message);
         continue;
       }
-      if (!profile.info.supportsVideoInput) throw new Error('The selected model cannot inspect video.');
+      if (!profile.info.inputModalities?.includes('video')) throw new Error('The selected model cannot inspect video.');
       const parts: Part[] = [];
       for (const part of message.parts) {
         const blob = part.inlineData;

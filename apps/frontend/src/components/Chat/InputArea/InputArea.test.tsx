@@ -712,7 +712,7 @@ describe('InputArea', () => {
     let model = 'google/video';
     useModelsMock.mockImplementation(() => ({
       selectedModel: model, models: ['google/video', 'text/only'], setSelectedModel: vi.fn(),
-      modelCatalog: [{ id: 'google/video', supportsVideoInput: true }, { id: 'text/only' }],
+      modelCatalog: [{ id: 'google/video', inputModalities: ['text', 'video'] }, { id: 'text/only' }],
     }));
     useConversationMock.mockReturnValue({ ...useConversationMock(), activeConversationId: null, currentConversation: null });
     const view = render(<InputArea />);

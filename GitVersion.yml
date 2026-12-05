@@ -5,8 +5,8 @@ branches:
   main:
     mode: ContinuousDeployment
   feature:
-    # Apply the GitFlow feature defaults to codex validation branches.
-    regex: '^(?:features?[/-]|codex/)(?<BranchName>.+)'
+    # Use GitFlow feature versioning for bugfix and Codex branches too.
+    regex: '^(?:features?[/-]|bugfix/|codex/)(?<BranchName>.+)'
   develop:
     label: alpha
   release:
