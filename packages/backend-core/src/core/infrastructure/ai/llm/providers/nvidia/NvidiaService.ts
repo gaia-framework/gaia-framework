@@ -1,7 +1,7 @@
 import { ToolProcessor } from '../../../tools/processing/ToolProcessor.js';
 import { ConfigService } from "@gaia-framework/config";
 import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
-import { nvidiaModelInfo } from "./NvidiaConfig.js";
+import { NvidiaCatalog } from "./NvidiaCatalog.js";
 import { injectable, inject, optional } from "inversify";
 import CoreTypes from "../../../../di/types.js";
 import { ToolReference } from "../../../../../domain/models/tools/ToolReference.js";
@@ -12,16 +12,14 @@ import { readFetchChatCompletionResponse } from "../../../../models/chat/complet
 
 @injectable()
 export class NvidiaService {
-  private readonly modelMap: Map<string, LLMInfo>;
+  private readonly catalog = new NvidiaCatalog();
 
   private readonly endpoint: string = "https://integrate.api.nvidia.com/v1/chat/completions";
 
   constructor(
     @inject(CoreTypes.ConfigService) private readonly configService: ConfigService,
     @inject(CoreTypes.ToolProcessor) @optional() private readonly toolProcessor?: ToolProcessor,
-  ) {
-    this.modelMap = new Map(nvidiaModelInfo.map(model => [model.id, model]));
-  }
+  ) {}
 
   async getChatCompletion(
     messages: readonly GaiaChatCompletionProviderMessage[],
@@ -33,7 +31,7 @@ export class NvidiaService {
     if (tools?.length && !this.toolProcessor) throw new Error('Tool schema processing is unavailable.');
 
     const toolSchemas = tools?.length ? this.toolProcessor!.toTools(tools) : undefined;
-    const modelInfo = this.modelMap.get(model);
+    const modelInfo = (await this.catalog.list()).get(model);
 
     if (!modelInfo) {
       throw new Error(`Model ${model} not found`);
@@ -62,15 +60,12 @@ export class NvidiaService {
     return readFetchChatCompletionResponse(await fetch(this.endpoint, options));
   }
 
-  getModels(filter?: string): LLMInfo[] {
-    if (filter && filter !== "") {
-      return nvidiaModelInfo.filter((model) => model.id.toLowerCase().startsWith(filter.toLowerCase()));
-    }
-
-    return nvidiaModelInfo;
+  async getModels(filter?: string): Promise<LLMInfo[]> {
+    const models = Array.from((await this.catalog.list()).values());
+    return filter ? models.filter(model => model.id.toLowerCase().startsWith(filter.toLowerCase())) : models;
   }
 
   async isValidModel(model: string): Promise<boolean> {
-    return this.modelMap.has(model);
+    return model.startsWith("nvidia/") && (await this.catalog.list()).has(model);
   }
 }
