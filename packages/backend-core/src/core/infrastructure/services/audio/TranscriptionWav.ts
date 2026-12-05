@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { SpeechRecognitionError } from '../../../domain/errors/SpeechRecognitionError.js';
 import { transcriptionRejection } from '../../../domain/services/media/TranscriptionPolicy.js';
 import { normalizeTranscriptionFailure, transcriptionFailure } from '../../ai/speech/stt/TranscriptionHttp.js';
 
@@ -8,7 +9,16 @@ let activeDecoders = 0;
 /** Decode to bounded raw PCM, then write a finite RIFF header (pipe WAV headers have unknown lengths). */
 export async function decodeTranscriptionWav(audio: Buffer, abortSignal: AbortSignal): Promise<Buffer> {
   if (!audio.length || audio.length > 262_144_000) throw transcriptionRejection('Invalid audio upload size.');
-  if (activeDecoders >= 2) throw transcriptionRejection('Audio converters are busy. Try again shortly.');
+  if (activeDecoders >= 2) {
+    throw new SpeechRecognitionError({
+      code: 'speech_audio_converters_busy',
+      category: 'provider_unavailable',
+      message: 'Audio converters are busy. Try again shortly.',
+      retryable: true,
+      statusCode: 503,
+    });
+  }
+
   const signal = AbortSignal.any([abortSignal, AbortSignal.timeout(30_000)]);
   if (signal.aborted) throw normalizeTranscriptionFailure(signal.reason, signal);
   activeDecoders++;

@@ -5,7 +5,8 @@ import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import MicNoneOutlinedIcon from '@mui/icons-material/MicNoneOutlined';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import { useServices } from '../../hooks/useServices';
-import { normalizedContext, TranscriptionContextControls, TranscriptActions, TranscriptPanel, formatTranscriptSegments, transcriptionProviderName } from './TranscriptionControls';
+import { normalizedContext, TranscriptionContextControls, TranscriptActions, TranscriptPanel, formatTranscriptSegments } from './TranscriptionControls';
+import { speechProviderName } from '../../utils/speechProviderName';
 
 export function FileTranscription({ capabilities }: { capabilities: TranscriptionCapabilities }) {
   const { speechService } = useServices();
@@ -31,6 +32,9 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
   const recordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
   const busy = status === 'Transcribing';
+  const requiresCompletedFile =
+    !!model?.annotationsRequireCompletedFile && !!(context.diarization || context.timestamps);
+  const streamOutput = stream && !requiresCompletedFile;
   useEffect(() => { mounted.current = true; return () => {
     mounted.current = false; abort.current?.abort(); clearTimeout(recordTimer.current);
     if (recorder.current?.state === 'recording') recorder.current.stop();
@@ -78,7 +82,7 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
     setStatus('Transcribing'); setError(''); setResult({ text: '' });
     const options = { platform: providerId, model: model.id, ...normalizedContext(context), signal: controller.signal };
     try {
-      if (stream) {
+      if (streamOutput) {
         for await (const event of speechService.streamTranscription(file, options)) {
           if (event.type === 'transcript.delta') setResult(previous => ({ text: previous.text + event.delta }));
           else setResult(event.result);
@@ -97,10 +101,30 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
     <header className="transcription-section-heading"><span className="transcription-eyebrow">FILE TRANSCRIPTION</span><h2>Start with your audio</h2><p>Upload a recording or capture a quick voice note.</p></header>
     <div className="transcription-controls">
       <Form.Group controlId="file-provider"><Form.Label>Provider</Form.Label><Form.Select disabled={controlsDisabled} value={providerId} onChange={event => selectModel(allModels.find(candidate => candidate.id.startsWith(`${event.target.value}/`))?.id ?? '')}>
-        {providers.map(provider => <option key={provider.id} value={provider.id} disabled={!provider.configured}>{transcriptionProviderName(provider.id)}{!provider.configured ? ' (not configured)' : ''}</option>)}
+        {providers.map(provider => <option key={provider.id} value={provider.id} disabled={!provider.configured}>{speechProviderName(provider.id)}{!provider.configured ? ' (not configured)' : ''}</option>)}
       </Form.Select></Form.Group>
       <Form.Group controlId="file-model"><Form.Label>Model</Form.Label><Form.Select disabled={controlsDisabled} value={modelId} onChange={event => selectModel(event.target.value)}>{allModels.filter(candidate => candidate.id.startsWith(`${providerId}/`)).map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.displayName}</option>)}</Form.Select></Form.Group>
-      {model?.modes.includes('file-stream') && <Form.Group controlId="file-output"><Form.Label>Output</Form.Label><Form.Select aria-describedby="file-output-help" disabled={busy} value={stream ? 'stream' : 'final'} onChange={event => setStream(event.target.value === 'stream')}><option value="final">Show when complete</option><option value="stream">Show text as it processes</option></Form.Select><p id="file-output-help" className="transcription-helper">{stream ? 'Text appears progressively as the uploaded file is processed. Short recordings may appear all at once. This is not live microphone capture.' : 'Wait for the complete transcript, then show it all at once. Both modes transcribe the same uploaded recording.'}</p></Form.Group>}
+      {model?.modes.includes('file-stream') && (
+        <Form.Group controlId="file-output">
+          <Form.Label>Output</Form.Label>
+          <Form.Select
+            aria-describedby="file-output-help"
+            disabled={busy || requiresCompletedFile}
+            value={streamOutput ? 'stream' : 'final'}
+            onChange={event => setStream(event.target.value === 'stream')}
+          >
+            <option value="final">Show when complete</option>
+            <option value="stream">Show text as it processes</option>
+          </Form.Select>
+          <p id="file-output-help" className="transcription-helper">
+            {requiresCompletedFile
+              ? 'This model returns speaker labels and timestamps with completed file output.'
+              : streamOutput
+                ? 'Text appears progressively as the uploaded file is processed. Short recordings may appear all at once. This is not live microphone capture.'
+                : 'Wait for the complete transcript, then show it all at once. Both modes transcribe the same uploaded recording.'}
+          </p>
+        </Form.Group>
+      )}
     </div>
     <div className={`transcription-drop${file ? ' has-file' : ''}`} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!controlsDisabled) acceptFile(event.dataTransfer.files[0]); }}>
       <UploadFileOutlinedIcon className="transcription-upload-icon" />

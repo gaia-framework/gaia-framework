@@ -20,7 +20,7 @@ export const videoGenerationToolSchemas = defineFunctionToolSchemas({
         aspectRatio: {
           type: 'string',
           enum: ['16:9', '9:16'],
-          description: 'Omni only. Default 16:9.',
+          description: 'Omni or MiniMax H3. Default 16:9 for text prompts. Omit for H3 first or last frame input.',
         },
         resolution: {
           type: 'string',
@@ -31,7 +31,7 @@ export const videoGenerationToolSchemas = defineFunctionToolSchemas({
           type: 'array',
           maxItems: 4,
           description:
-            'Omni uses one image attached to this message as the first frame when references are omitted. Specify saved GAIA media IDs and roles for multiple images, or [] for text only. lastFrame requires firstFrame.',
+            'Omni and MiniMax H3 use one attached image as the first frame when references are omitted. Specify saved GAIA media IDs and roles for multiple images, or [] for text only. lastFrame requires firstFrame. H3 accepts either frames or reference images in one request.',
           items: {
             type: 'object',
             properties: {

@@ -49,6 +49,28 @@ describe('Clone voice dialog', () => {
     expect(save).toHaveBeenCalledWith('Personal', '', undefined, 'elevenlabs', file);
   });
 
+  it('submits the selected MiniMax provider only after consent', () => {
+    const save = vi.fn();
+    render(
+      <CloneVoiceModal
+        show
+        onHide={vi.fn()}
+        onSave={save}
+        providers={['elevenlabs', 'minimax']}
+        loading={false}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'minimax' } });
+    expect(screen.getByText(/Samples are sent to MiniMax/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Voice name'), { target: { value: 'Synthetic' } });
+    const file = new File(['synthetic fixture'], 'sample.wav', { type: 'audio/wav' });
+    fireEvent.change(screen.getByLabelText(/Audio sample/), { target: { files: [file] } });
+    expect(screen.getByRole('button', { name: 'Create voice' })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/This is my voice/));
+    fireEvent.click(screen.getByRole('button', { name: 'Create voice' }));
+    expect(save).toHaveBeenCalledWith('Synthetic', '', undefined, 'minimax', file);
+  });
+
   it('blocks source changes and saving an old sample while microphone permission is pending', () => {
     const save = vi.fn();
     const { rerender } = render(

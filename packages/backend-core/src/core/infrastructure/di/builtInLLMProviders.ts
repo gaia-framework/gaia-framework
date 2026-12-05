@@ -15,6 +15,7 @@ import { GoogleLLMProvider } from '../ai/llm/providers/google/GoogleLLMProvider.
 import { GroqLLMProvider } from '../ai/llm/providers/groq/GroqLLMProvider.js';
 import { LMStudioLLMProvider } from '../ai/llm/providers/lmstudio/LMStudioLLMProvider.js';
 import { MetaLLMProvider } from '../ai/llm/providers/meta/MetaLLMProvider.js';
+import { MiniMaxLLMProvider } from '../ai/llm/providers/minimax/MiniMaxLLMProvider.js';
 import { MistralLLMProvider } from '../ai/llm/providers/mistral/MistralLLMProvider.js';
 import { NvidiaLLMProvider } from '../ai/llm/providers/nvidia/NvidiaLLMProvider.js';
 import { OllamaCloudLLMProvider, OllamaLLMProvider } from '../ai/llm/providers/ollama/OllamaLLMProvider.js';
@@ -31,6 +32,7 @@ import { BedrockLLMProvider } from '../ai/llm/providers/bedrock/BedrockLLMProvid
 const builtInProviders = {
   openai: OpenAILLMProvider,
   meta: MetaLLMProvider,
+  minimax: MiniMaxLLMProvider,
   anthropic: AnthropicLLMProvider,
   google: GoogleLLMProvider,
   vertex: GoogleLLMProvider,

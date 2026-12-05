@@ -48,6 +48,12 @@ test('unnamed voice creation preserves all sample names and bytes in order', asy
   assert.equal(requests, 1);
 });
 
+test('exposes MiniMax cloning while preserving default-provider availability', async () => {
+  const capabilities = { available: false, provider: 'elevenlabs', providers: ['minimax'] };
+  const client = new VoiceClient({ request: async () => Response.json(capabilities) });
+  assert.deepEqual(await client.getCloningCapabilities(), capabilities);
+});
+
 test('older servers fail closed for cloning capability discovery', async () => {
   const client = new VoiceClient({ request: async () => new Response(null, { status: 404 }) });
 

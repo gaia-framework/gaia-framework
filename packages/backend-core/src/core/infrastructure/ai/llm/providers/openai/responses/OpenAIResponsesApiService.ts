@@ -128,6 +128,7 @@ interface OpenAIResponsesApiFlowOptions {
   logLevel?: 'off';
   normalizeError?: (error: unknown) => Error;
   replayOutput?: (output: ResponseOutputItem[]) => ResponseInputItem[];
+  displayOutput?: (output: ResponseOutputItem[]) => ResponseOutputItem[];
   validateResponse?: (response: Responses.Response) => void;
   requestPolicy?: (
     request: Responses.ResponseCreateParamsNonStreaming,
@@ -423,7 +424,8 @@ export class OpenAIResponsesApiService {
 
           this.upsertToolInvocationContentItems(toolInvocationContentItems, startedToolInvocations);
 
-          for (const event of this.appendResponseDisplayContentEvents(builder, output, startedToolInvocations)) {
+          const displayOutput = options?.displayOutput?.(output) ?? output;
+          for (const event of this.appendResponseDisplayContentEvents(builder, displayOutput, startedToolInvocations)) {
             yield { kind: 'event', event };
           }
 
@@ -551,7 +553,9 @@ export class OpenAIResponsesApiService {
 
         if (!finalResponse) throw new Error("Proposed tool call has no completed response");
 
-        for (const event of this.appendResponseDisplayContentEvents(builder, finalResponse.output ?? [], [])) {
+        const finalOutput = finalResponse.output ?? [];
+        const displayOutput = options?.displayOutput?.(finalOutput) ?? finalOutput;
+        for (const event of this.appendResponseDisplayContentEvents(builder, displayOutput, [])) {
           yield { kind: 'event', event };
         }
 

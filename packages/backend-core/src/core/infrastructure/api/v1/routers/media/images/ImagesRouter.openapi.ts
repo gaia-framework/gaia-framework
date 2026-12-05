@@ -6,6 +6,7 @@ import { imageOutputCapabilitiesSchema } from '../../../requests/images/ImageOut
 import {
   errorResponses,
   headerParameter,
+  httpError,
   jsonBody,
   jsonResponse,
   mediaOperation,
@@ -48,6 +49,7 @@ export const imagesHttpContract: HttpApiContract = {
             }),
           ),
           ...errorResponses([400, 401, 403, 413, 422, 429, 500, 502, 503, 504]),
+          402: jsonResponse(httpError, 'Insufficient provider credit'),
         },
       }),
     },
@@ -117,6 +119,7 @@ export const imagesHttpContract: HttpApiContract = {
             }),
           ),
           ...errorResponses([400, 401, 403, 404, 409, 410, 413, 415, 422, 429, 502, 503, 504]),
+          402: jsonResponse(httpError, 'Insufficient provider credit'),
         },
       }),
     },

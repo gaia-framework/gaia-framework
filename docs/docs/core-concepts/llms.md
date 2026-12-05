@@ -5,28 +5,60 @@
 Provider adapters expose language models through GAIA's shared chat and assistant APIs. Enable each provider and supply its credentials on the backend.
 
 <details>
+<summary><strong>On this page</strong></summary>
+
+- [Hosted and local model selection](#hosted-and-local-model-selection)
+- [Amazon Bedrock](#amazon-bedrock)
+- [NVIDIA hosted chat](#nvidia-hosted-chat)
+- [Hugging Face Inference Providers](#hugging-face-inference-providers)
+- [MiniMax](#minimax)
+- [Requesty](#requesty) and [Requesty images](#requesty-images)
+- [Perplexity](#perplexity)
+- [Together AI](#together-ai)
+- [OpenCode](#opencode)
+- [Tool calling on Cohere and Cloudflare](#tool-calling-on-cohere-and-cloudflare)
+- [Retired GitHub Models service](#retired-github-models-service)
+- [OpenAI GPT-6 models and reasoning settings](#openai-gpt-6-models-and-reasoning-settings)
+- [Google Gemini](#google-gemini)
+- [Azure Foundry deployments](#azure-foundry-deployments) and [Azure OpenAI streaming](#azure-openai-streaming)
+- [Anthropic messages and tools](#anthropic-messages-and-tools)
+- [Chat Completions provider contract](#chat-completions-provider-contract)
+- [OpenAI Responses tool contract](#openai-responses-tool-contract)
+- [Ollama Cloud](#ollama-cloud)
+- [Local models](#local-models), including [Ollama](#ollama) and [LM Studio](#lm-studio)
+- [Adding a new LLM provider](#adding-a-new-llm-provider)
+- [Deploying models through Azure Foundry](#deploying-models-through-azure-foundry)
+
+</details>
+
+<details>
 <summary><strong>Available LLM Providers</strong></summary>
 
 - [Alibaba Cloud Model Studio](../using-gaia/alibaba-model-studio.md)
-- Anthropic
-- Azure
+- [Amazon Bedrock](#amazon-bedrock)
+- [Anthropic](#anthropic-messages-and-tools)
+- [Azure Foundry](#azure-foundry-deployments)
 - Cerebras
 - Cloudflare
 - Cohere
 - DeepSeek
 - Foundry Local
-- Google  
+- [Google Gemini](#google-gemini) and [Vertex AI](../using-gaia/google-vertex-ai.md)
 - Groq
 - [Hugging Face Inference Providers](#hugging-face-inference-providers)
-- LMStudio
+- [LM Studio](#lm-studio)
 - Meta ([Muse Spark configuration and capabilities](../using-gaia/meta-providers.md))
+- [MiniMax](#minimax)
 - Mistral
-- Nvidia
-- Ollama
+- [NVIDIA](#nvidia-hosted-chat)
+- [Ollama](#ollama)
 - [Ollama Cloud](#ollama-cloud)
-- OpenAI
+- [OpenAI](#openai-gpt-6-models-and-reasoning-settings)
 - [OpenCode](#opencode)
 - OpenRouter
+- [Perplexity](#perplexity)
+- [Requesty](#requesty)
+- [Together AI](#together-ai)
 - xAI
 
 </details>
@@ -38,6 +70,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | Provider | Credential or endpoint | Available models |
 | --- | --- | --- |
 | Cerebras | `CEREBRAS_API_KEY` | Qwen 3.8 27B and GPT-OSS 120B |
+| MiniMax | `MINIMAX_API_KEY` | [MiniMax models through the Responses API](../using-gaia/minimax.md#chat) |
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
 | Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK` | Regional on-demand chat models and system inference profiles through Converse |
 | Alibaba Cloud | `ALIBABA_CLOUD_API_KEY`, `ALIBABA_CLOUD_API_URL` | Enable the workspace-scoped [Qwen Responses provider](../using-gaia/alibaba-model-studio.md). |
@@ -99,6 +132,10 @@ Create a fine-grained Hugging Face token with **Make calls to Inference Provider
 GAIA discovers live text-output routes from the router's `GET /v1/models` catalog. An ID such as `huggingface/together/owner/model` selects the Hugging Face repository `owner/model` served by Together. GAIA sends `owner/model:together` to `POST /v1/responses` for both streaming and buffered chat. Use a current ID from your picker. Availability and context limits can differ between providers serving the same model.
 
 GAIA offers function tools on routes that advertise tool support and forwards image inputs on vision models. GAIA owns the conversation history and tool approvals. [Hugging Face Responses API (beta)](https://huggingface.co/docs/inference-providers/guides/responses-api) · [Model catalog](https://huggingface.co/inference/models)
+
+## MiniMax
+
+Set `MINIMAX_LLM_PROVIDER_ENABLED=true` and `MINIMAX_API_KEY` on the backend. Select **MiniMax** in the model picker, or use an ID such as `minimax/MiniMax-M4` in an SDK request. GAIA discovers the models available to your key and offers the ones it supports through the Responses API. Images, video, and speech have their own enable flags. [MiniMax setup and supported models](../using-gaia/minimax.md)
 
 ## Requesty
 
@@ -213,7 +250,9 @@ GitHub model selections fail as an unavailable provider rather than being rewrit
 or redirected. Select an available model explicitly before continuing those chats.
 GitHub repository integrations and GitHub Copilot are separate and unaffected.
 
-## OpenAI GPT-6 models and reasoning settings {#openai-gpt-6-astra-and-reasoning-settings}
+<a id="openai-gpt-6-astra-and-reasoning-settings"></a>
+
+## OpenAI GPT-6 models and reasoning settings
 
 `openai/gpt-6.2-sol` is the default for new backend conversations, the frontend
 fallback, and CLI conversations. Enable the OpenAI provider and supply

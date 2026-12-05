@@ -252,6 +252,26 @@ function requireNonEmpty(
 const Enabled = z.object({ enabled: zBool.optional() }).passthrough();
 const AlibabaWorkspaceProvider = Enabled.extend({ baseUrl: z.string().optional(), apiKey: z.string().optional() });
 
+const MiniMaxProvider = Enabled.extend({
+  apiKey: z.string().trim().default(""),
+  apiUrl: z.url({ protocol: /^https$/ })
+    .refine(value => {
+      const url = URL.parse(value);
+
+      return url !== null
+        && !url.username
+        && !url.password
+        && !/[?#]/.test(value)
+        && /\/v1\/?$/.test(url.pathname);
+    }, "Use an HTTPS API base ending in /v1 without credentials, a query, or a fragment.")
+    .default("https://api.minimax.io/v1"),
+})
+  .strict()
+  .refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"],
+    message: "An API key is required when MiniMax is enabled",
+  });
+
 const hasControlCharacters = (value: string) => Array.from(value).some(character => {
   const code = character.codePointAt(0) ?? 0;
 
@@ -1973,6 +1993,7 @@ const LlmProvidersSchema = z.object({
     maximumRetries: LocalProviderRetries.default(1),
   }).passthrough().optional(),
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+  minimax: MiniMaxProvider.optional(),
   huggingface: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
   requesty: Enabled.extend({
     apiKey: z.string().optional(),
@@ -2132,7 +2153,8 @@ const AiSchema = z.object({
         'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image', 'alibaba/qwen-image-3.0',
         'requesty/openai/gpt-image-2', 'requesty/azure/openai/gpt-image-1', 'requesty/azure/openai/gpt-image-1.5',
         'requesty/azure/openai/gpt-image-2', 'requesty/azure/mai-image-2.5',
-        'requesty/openai/gpt-image-2.5-flare', 'requesty/openai/gpt-image-2.5-sunburst'])
+        'requesty/openai/gpt-image-2.5-flare', 'requesty/openai/gpt-image-2.5-sunburst',
+        'minimax/MiniMax-H3-Image', 'minimax/MiniMax-H3-Image-Highspeed'])
         .default('openai/gpt-image-2.5-sunburst'),
       maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
@@ -2153,6 +2175,7 @@ const AiSchema = z.object({
         apiUrl: z.url({ protocol: /^https$/ }).default("https://router.requesty.ai/v1"),
       }).strict().optional(),
       blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      minimax: MiniMaxProvider.optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
 
@@ -2162,6 +2185,7 @@ const AiSchema = z.object({
 
   videos: z.object({
     providers: z.object({
+      minimax: MiniMaxProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       alibaba: AlibabaWorkspaceProvider.optional(),
@@ -2207,6 +2231,7 @@ const AiSchema = z.object({
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       deepgram: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       elevenlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      minimax: MiniMaxProvider.optional(),
       vertex: Enabled.extend({ location: VertexLocation.optional(), realtimeLocation: VertexLocation.optional() }).strict().optional(),
       polly: z.object({
         accessKeyId: z.string().optional(),

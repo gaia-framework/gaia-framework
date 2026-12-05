@@ -47,7 +47,17 @@ export class VoiceController {
       ? await this.voiceAppService.cloningAvailability()
       : { available: false, reason: 'Voice cloning is disabled on this server.' };
 
-    res.status(200).json({ ...availability, provider: 'elevenlabs' });
+    const result = { ...availability, provider: 'elevenlabs' };
+    if (enabled && this.configService.getOptionalBoolean('ai.speech.providers.minimax.enabled')) {
+      const miniMax = await this.voiceAppService.cloningAvailability('minimax');
+      if (miniMax.available) {
+        const providers = availability.available ? ['elevenlabs', 'minimax'] : ['minimax'];
+        res.status(200).json({ ...result, providers });
+        return;
+      }
+    }
+
+    res.status(200).json(result);
   }
 
   async mine(req: AuthenticatedRequest, res: Response): Promise<void> {

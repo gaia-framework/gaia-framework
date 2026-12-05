@@ -86,6 +86,9 @@ import { ImageEditingController } from '../api/v1/controllers/media/ImageEditing
 import { ImageEditingTool } from '../ai/tools/implementations/images/ImageEditingTool.js';
 import { TogetherSpeechToTextProvider } from '../ai/speech/stt/TogetherSpeechToTextProvider.js';
 import { TogetherTextToSpeechProvider } from '../ai/speech/tts/TogetherTextToSpeechProvider.js';
+import { MiniMaxSpeechToTextProvider } from '../ai/speech/stt/MiniMaxSpeechToTextProvider.js';
+import { MiniMaxTextToSpeechProvider } from '../ai/speech/tts/MiniMaxTextToSpeechProvider.js';
+import { MiniMaxCloningProvider } from '../ai/speech/cloning/MiniMaxCloningProvider.js';
 import { MetaSpeechToTextProvider } from '../ai/speech/stt/MetaSpeechToTextProvider.js';
 import { MetaLiveTranscriptionProvider } from '../ai/speech/stt/MetaLiveTranscriptionProvider.js';
 import { VoiceAppService } from '../../application/services/media/VoiceAppService.js';
@@ -366,6 +369,7 @@ import { ImageGenerationProviderFactory } from '../../domain/factories/images/Im
 import { ImageGenerationProviderFactoryImpl } from '../../domain/factories/images/ImageGenerationProviderFactoryImpl.js';
 import { VideoGenerationProvider } from '../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import { TogetherVideoGenerationProvider } from '../ai/videos/togetherai/TogetherVideoGenerationProvider.js';
+import { MiniMaxVideoGenerationProvider } from '../ai/videos/minimax/MiniMaxVideoGenerationProvider.js';
 import { GoogleVideoGenerationProvider } from '../ai/videos/google/GoogleVideoGenerationProvider.js';
 import { GoogleAIEmbeddingService } from '../ai/embedding/providers/google/GoogleAIEmbeddingService.js';
 import { PromptsRepository } from '../../domain/ports/repositories/prompts/PromptsRepository.js';
@@ -464,6 +468,10 @@ import { VoiceAppServiceImpl } from '../../application/services/media/VoiceAppSe
 import { BlackForestLabsImageGenerationProvider } from '../ai/images/blackforestlabs/BlackForestLabsImageGenerationProvider.js';
 import { BlackForestLabsImageEditingProvider } from '../ai/images/blackforestlabs/BlackForestLabsImageEditingProvider.js';
 import { TogetherImageGenerationProvider } from '../ai/images/togetherai/TogetherImageGenerationProvider.js';
+import {
+  MiniMaxImageEditingProvider,
+  MiniMaxImageGenerationProvider,
+} from '../ai/images/minimax/MiniMaxImageProviders.js';
 import { OpenAIImageGenerationProvider } from '../ai/images/openai/OpenAIImageGenerationProvider.js';
 import { GoogleAIImageGenerationProvider } from '../ai/images/google/GoogleAIImageGenerationProvider.js';
 import { ResponsesApiStreamService } from '../services/chat/ResponsesApiStreamService.js';
@@ -812,6 +820,15 @@ export function registerCore(container: Container) {
     container.bind(CoreTypes.ImageEditingProvider).to(RequestyImageEditingProvider).inSingletonScope();
   }
 
+  if (configService.getOptionalBoolean('ai.images.providers.minimax.enabled')) {
+    container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider)
+      .to(MiniMaxImageGenerationProvider)
+      .inSingletonScope();
+    container.bind(CoreTypes.ImageEditingProvider)
+      .to(MiniMaxImageEditingProvider)
+      .inSingletonScope();
+  }
+
   if (configService.getOptionalBoolean('ai.images.providers.togetherai.enabled')) {
     container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(TogetherImageGenerationProvider).inSingletonScope();
   }
@@ -826,6 +843,12 @@ export function registerCore(container: Container) {
   }
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AzureVideoGenerationProvider).inSingletonScope();
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(HappyHorseVideoProvider).inSingletonScope();
+
+  if (configService.getOptionalBoolean('ai.videos.providers.minimax.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider)
+      .to(MiniMaxVideoGenerationProvider)
+      .inSingletonScope();
+  }
 
   if (configService.getOptionalBoolean('ai.videos.providers.togetherai.enabled')) {
     container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(TogetherVideoGenerationProvider).inSingletonScope();
@@ -1018,6 +1041,19 @@ export function registerCore(container: Container) {
     container.bind<RealtimeProvider>(CoreTypes.RealtimeProvider).to(VertexRealtimeProvider).inSingletonScope();
     container.bind<RealtimeTranslationProvider>(CoreTypes.RealtimeTranslationProvider).to(VertexRealtimeTranslationProvider).inSingletonScope();
   }
+
+  if (configService.getOptionalBoolean('ai.speech.providers.minimax.enabled')) {
+    container.bind<SpeechToTextProvider>(CoreTypes.SpeechToTextProvider)
+      .to(MiniMaxSpeechToTextProvider)
+      .inSingletonScope();
+    container.bind<TextToSpeechProvider>(CoreTypes.TextToSpeechProvider)
+      .to(MiniMaxTextToSpeechProvider)
+      .inSingletonScope();
+    container.bind<SpeechCloningProvider>(CoreTypes.SpeechCloningProvider)
+      .to(MiniMaxCloningProvider)
+      .inSingletonScope();
+  }
+
   if (configService.getOptionalBoolean('ai.speech.providers.togetherai.enabled')) {
     container.bind<SpeechToTextProvider>(CoreTypes.SpeechToTextProvider).to(TogetherSpeechToTextProvider).inSingletonScope();
     container.bind<TextToSpeechProvider>(CoreTypes.TextToSpeechProvider).to(TogetherTextToSpeechProvider).inSingletonScope();

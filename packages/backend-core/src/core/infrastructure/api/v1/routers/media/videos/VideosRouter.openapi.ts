@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import type { HttpApiContract } from '../../../../../../../shared/http/openapi/HttpApiContract.js';
 import { VideoGenerationRequestSchema } from '../../../requests/videos/VideoGenerationRequestSchema.js';
-import { OMNI_VIDEO_MODEL } from '../../../../../../domain/models/videos/VideoGenerationRequest.js';
+import {
+  miniMaxH3VideoModels,
+  OMNI_VIDEO_MODEL,
+} from '../../../../../../domain/models/videos/VideoGenerationRequest.js';
 import { describeTrimmedNonblankText } from '../../../../../../../shared/http/openapi/normalizedTextHttpSchema.js';
 import {
   errorResponses,
@@ -14,34 +17,77 @@ import {
 } from '../shared/openapi/MediaHttpSchemas.js';
 
 const videoReference = VideoGenerationRequestSchema.shape.references.unwrap().element;
+const role = (value: string) => ({
+  type: 'object' as const,
+  required: ['role'],
+  properties: { role: { const: value } },
+});
+
 const videoHttpRequest = VideoGenerationRequestSchema.extend({
   prompt: describeTrimmedNonblankText(VideoGenerationRequestSchema.shape.prompt),
-  references: z.array(videoReference.extend({
-    mediaId: describeTrimmedNonblankText(videoReference.shape.mediaId),
-  })).max(4).optional().meta({
-    description: 'Distinct references after media ID trimming. At most one firstFrame and lastFrame; lastFrame requires firstFrame. Reference options require the Omni video model.',
-    override: ({ jsonSchema }) => {
-      jsonSchema.uniqueItems = true;
-      const role = (value: string) => ({ type: 'object' as const, required: ['role'], properties: { role: { const: value } } });
-      jsonSchema.allOf = [
-        ...['firstFrame', 'lastFrame'].map(value => ({ contains: role(value), minContains: 0, maxContains: 1 })),
-        { if: { contains: role('lastFrame') }, then: { contains: role('firstFrame') } },
-      ];
-    },
-  }),
+  references: z
+    .array(
+      videoReference.extend({
+        mediaId: describeTrimmedNonblankText(videoReference.shape.mediaId),
+      }),
+    )
+    .max(4)
+    .optional()
+    .meta({
+      description:
+        'Distinct references after media ID trimming. At most one firstFrame and lastFrame. A lastFrame requires a firstFrame. Gemini Omni and MiniMax H3 support saved references. H3 accepts either frames or reference images per request.',
+      override: ({ jsonSchema }) => {
+        jsonSchema.uniqueItems = true;
+        jsonSchema.allOf = [
+          ...['firstFrame', 'lastFrame'].map(value => ({
+            contains: role(value),
+            minContains: 0,
+            maxContains: 1,
+          })),
+          { if: { contains: role('lastFrame') }, then: { contains: role('firstFrame') } },
+        ];
+      },
+    }),
+}).meta({
+  override: ({ jsonSchema }) => {
+    jsonSchema.allOf = [
+      {
+        if: { required: ['model'], properties: { model: { enum: [...miniMaxH3VideoModels] } } },
+        then: {
+          properties: { resolution: false },
+          if: {
+            required: ['references'],
+            properties: { references: { contains: role('firstFrame') } },
+          },
+          then: {
+            properties: {
+              aspectRatio: false,
+              references: { not: { contains: role('reference') } },
+            },
+          },
+        },
+      },
+    ];
+  },
 });
 
 export const videosHttpContract: HttpApiContract = {
   router: 'VideosRouter',
-  tags: [{ name: 'Videos', description: 'Synchronous video generation with persisted media results.' }],
+  tags: [
+    { name: 'Videos', description: 'Synchronous video generation with persisted media results.' },
+  ],
   paths: {
     '/': {
       post: mediaOperation('generateVideo', 'Generate a video', {
         tags: ['Videos'],
         security: userWriteSecurity,
-        requestBody: jsonBody(videoHttpRequest, { prompt: 'A sunrise over the sea.', model: OMNI_VIDEO_MODEL, aspectRatio: '16:9' }),
+        requestBody: jsonBody(videoHttpRequest, {
+          prompt: 'A sunrise over the sea.',
+          model: OMNI_VIDEO_MODEL,
+          aspectRatio: '16:9',
+        }),
         description:
-          'The HTTP response waits for the provider. Aspect ratio, resolution and reference options require the Gemini Omni video model, selected explicitly or as the configured default. Client disconnection cancels work. Provider failures may include uncertain=true when the remote outcome cannot be established.',
+          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Omit aspect ratio when using H3 frame inputs. Client disconnection stops local work. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
         responses: {
           200: jsonResponse(
             z.object({
@@ -50,8 +96,18 @@ export const videosHttpContract: HttpApiContract = {
             }),
           ),
           ...errorResponses([400, 401, 403, 404, 413, 415, 422, 429, 500, 503]),
-          502: jsonResponse(httpError.extend({ uncertain: z.boolean().optional() }), 'Video provider failed'),
-          504: jsonResponse(httpError.extend({ uncertain: z.boolean().optional() }), 'Video provider timed out'),
+          402: jsonResponse(
+            httpError.extend({ uncertain: z.boolean().optional() }),
+            'Insufficient provider credit',
+          ),
+          502: jsonResponse(
+            httpError.extend({ uncertain: z.boolean().optional() }),
+            'Video provider failed',
+          ),
+          504: jsonResponse(
+            httpError.extend({ uncertain: z.boolean().optional() }),
+            'Video provider timed out',
+          ),
         },
       }),
     },

@@ -11,15 +11,16 @@ Enable the providers you want on your backend. Hosted services need credentials.
 
 | Capability | Built-in providers |
 | --- | --- |
-| [Hosted chat](docs/docs/core-concepts/llms.md) | Alibaba Cloud, Amazon Bedrock, Anthropic, Azure Foundry, Cerebras, Cloudflare Workers AI, Cohere, DeepSeek, [Google Gemini and Vertex AI](docs/docs/using-gaia/google-vertex-ai.md), Groq, [Hugging Face Inference Providers](docs/docs/core-concepts/llms.md#hugging-face-inference-providers), Meta, Mistral, NVIDIA, Ollama Cloud, OpenAI, OpenCode, OpenRouter, [Perplexity](docs/docs/core-concepts/llms.md#perplexity), [Requesty](docs/docs/core-concepts/llms.md#requesty), Together AI, xAI |
+| [Hosted chat](docs/docs/core-concepts/llms.md) | Alibaba Cloud, Amazon Bedrock, Anthropic, Azure Foundry, Cerebras, Cloudflare Workers AI, Cohere, DeepSeek, [Google Gemini and Vertex AI](docs/docs/using-gaia/google-vertex-ai.md), Groq, [Hugging Face Inference Providers](docs/docs/core-concepts/llms.md#hugging-face-inference-providers), Meta, [MiniMax](docs/docs/using-gaia/minimax.md), Mistral, NVIDIA, Ollama Cloud, OpenAI, OpenCode, OpenRouter, [Perplexity](docs/docs/core-concepts/llms.md#perplexity), [Requesty](docs/docs/core-concepts/llms.md#requesty), Together AI, xAI |
 | [Local chat](docs/docs/core-concepts/llms.md#local-models) | Foundry Local, LM Studio, Ollama |
-| Image generation | [Alibaba Cloud (Qwen)](docs/docs/using-gaia/alibaba-model-studio.md), Black Forest Labs, Google, Meta, OpenAI, [Requesty (GPT Image, MAI Image and Gemini Flash Image)](docs/docs/core-concepts/llms.md#requesty-images), Together AI |
-| [Image editing](docs/docs/using-gaia/image-editing.md) | Alibaba Cloud, Black Forest Labs, Meta, OpenAI, [Requesty (GPT Image, MAI Image and Gemini Flash Image)](docs/docs/core-concepts/llms.md#requesty-images). Google Gemini also supports [conversational image editing](docs/docs/using-gaia/nano-banana-2-1.md). |
-| Video generation | Alibaba Cloud (HappyHorse), Azure (Sora), Google (Veo and Gemini Omni), Together AI (Seedance) |
+| Image generation | [Alibaba Cloud (Qwen)](docs/docs/using-gaia/alibaba-model-studio.md), Black Forest Labs, Google, Meta, [MiniMax](docs/docs/using-gaia/minimax.md), OpenAI, [Requesty (GPT Image, MAI Image and Gemini Flash Image)](docs/docs/core-concepts/llms.md#requesty-images), Together AI |
+| [Image editing](docs/docs/using-gaia/image-editing.md) | Alibaba Cloud, Black Forest Labs, Meta, [MiniMax](docs/docs/using-gaia/minimax.md), OpenAI, [Requesty (GPT Image, MAI Image and Gemini Flash Image)](docs/docs/core-concepts/llms.md#requesty-images). Google Gemini also supports [conversational image editing](docs/docs/using-gaia/nano-banana-2-1.md). |
+| Video generation | Alibaba Cloud (HappyHorse), Azure (Sora), Google (Veo and Gemini Omni), [MiniMax](docs/docs/using-gaia/minimax.md), Together AI (Seedance) |
 | [Realtime voice](docs/docs/core-concepts/realtime.md#models) | Azure OpenAI, Google Gemini Live, OpenAI, xAI. OpenAI also supports [GPT-Live](docs/docs/core-concepts/live.md). |
-| [Speech to text](docs/docs/using-gaia/transcription.md#supported-workflows) | Azure (including [MAI-Transcribe 2.5 and 2](docs/docs/using-gaia/transcription.md#azure-mai-transcribe)), ElevenLabs, Google, Groq, Meta, OpenAI, Together AI |
+| [Speech to text](docs/docs/using-gaia/transcription.md#supported-workflows) | Azure (including [MAI-Transcribe 2.5 and 2](docs/docs/using-gaia/transcription.md#azure-mai-transcribe)), ElevenLabs, Google, Groq, Meta, [MiniMax](docs/docs/using-gaia/minimax.md), OpenAI, Together AI |
 | [Live speech translation](docs/docs/using-gaia/transcription.md#live-translation) | Google Gemini Live Translate, OpenAI GPT Realtime Translate |
-| [Text to speech](docs/docs/using-gaia/speech.mdx#text-to-speech) | Amazon Polly, Azure, Deepgram, ElevenLabs, Google, OpenAI, Together AI |
+| [Text to speech](docs/docs/using-gaia/speech.mdx#text-to-speech) | Amazon Polly, Azure, Deepgram, ElevenLabs, Google, [MiniMax](docs/docs/using-gaia/minimax.md), OpenAI, Together AI |
+| [Personal voice cloning](docs/docs/using-gaia/speech.mdx#voice-cloning-upload-limits) | ElevenLabs, [MiniMax](docs/docs/using-gaia/minimax.md#personal-voices) |
 
 Google chat, embeddings, image and video generation, speech, and Live audio are available through the Gemini Developer API and Vertex AI. Available models depend on the route and location. [Google provider setup](docs/docs/using-gaia/google-vertex-ai.md)
 

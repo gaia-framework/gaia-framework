@@ -290,6 +290,14 @@ describe("ModelServiceImpl", () => {
   });
 
   describe("resolveModel", () => {
+    it("rejects unavailable MiniMax models and keeps unavailable local selections off MiniMax", async () => {
+      setProviderId(providerMock1, "minimax");
+      sandbox.stub(modelService, "getDefaultModel").returns("minimax/MiniMax-M4");
+      providerMock1.isValidModel.resolves(false);
+      await rejects(modelService.resolveModel("minimax/MiniMax-M2"), { code: "run_model_unavailable" });
+      await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
+    });
+
     it("keeps an unavailable Alibaba selection on its workspace and a local selection off Alibaba", async () => {
       setProviderId(providerMock1, "alibaba");
       sandbox.stub(modelService, "getDefaultModel").returns("alibaba/qwen4-max");

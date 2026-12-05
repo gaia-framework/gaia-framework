@@ -43,6 +43,8 @@ export interface TranscriptionModelCapability {
   diarizationRequiresTimestamps?: boolean;
   annotationExcludesKeywords?: boolean;
   annotationsWithSmart?: boolean;
+  /** Speaker labels or timestamps require non-streamed file transcription. */
+  annotationsRequireCompletedFile?: boolean;
   timestampGranularity?: "word" | "turn";
   supportedLanguages?: { code: string; name: string }[];
   formats: string[];

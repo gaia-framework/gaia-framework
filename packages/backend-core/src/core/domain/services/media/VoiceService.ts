@@ -6,7 +6,7 @@ import { VoiceCloningAvailability } from '../../models/voices/VoiceCloning.js';
 
 export interface VoiceService {
   listOwnedVoices(userId: string): Promise<UserVoice[]>;
-  cloningAvailability(): Promise<VoiceCloningAvailability>;
+  cloningAvailability(provider?: string): Promise<VoiceCloningAvailability>;
   deleteVoice(userId: string, id: string): Promise<void>;
   listVoices(userId: string): Promise<SpeechVoices>;
   cloneVoice(

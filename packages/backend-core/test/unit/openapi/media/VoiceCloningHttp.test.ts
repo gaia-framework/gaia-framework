@@ -30,7 +30,7 @@ describe('Personal voice HTTP contracts', () => {
     const controller = new VoiceController(service, logger, config);
     const api = express().use(new VoiceRouter(controller, auth, config).router);
 
-    return { api, service };
+    return { api, service, config };
   }
 
   it('advertises disabled cloning without querying the provider', async () => {
@@ -38,8 +38,32 @@ describe('Personal voice HTTP contracts', () => {
 
     const response = await request(api).get('/cloning').expect(200);
 
-    assert.equal(response.body.available, false);
+    assert.deepEqual(response.body, {
+      available: false,
+      provider: 'elevenlabs',
+      reason: 'Voice cloning is disabled on this server.',
+    });
     sinon.assert.notCalled(service.cloningAvailability);
+  });
+
+  it('preserves the exact response for the legacy provider when MiniMax is unavailable', async () => {
+    const { api, service, config } = fixture(true);
+    service.cloningAvailability.resolves({ available: true });
+    await request(api).get('/cloning').expect(200, { available: true, provider: 'elevenlabs' });
+
+    config.getOptionalBoolean.withArgs('ai.speech.providers.minimax.enabled').returns(true);
+    service.cloningAvailability.withArgs('minimax').resolves({ available: false });
+    await request(api).get('/cloning').expect(200, { available: true, provider: 'elevenlabs' });
+  });
+
+  it('advertises MiniMax independently of the legacy default provider', async () => {
+    const { api, service, config } = fixture(true);
+    config.getOptionalBoolean.withArgs('ai.speech.providers.minimax.enabled').returns(true);
+    service.cloningAvailability.withArgs().resolves({ available: false });
+    service.cloningAvailability.withArgs('minimax').resolves({ available: true });
+    await request(api)
+      .get('/cloning')
+      .expect(200, { available: false, provider: 'elevenlabs', providers: ['minimax'] });
   });
 
   it('lists existing owned voices while new cloning is disabled', async () => {

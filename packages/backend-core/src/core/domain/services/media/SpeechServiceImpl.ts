@@ -14,6 +14,7 @@ import type {
   SpeechSynthesisResult,
 } from "../../models/speech/SpeechSynthesis.js";
 import type { SpeechAudioInspector } from "../../ports/speech/SpeechAudioInspector.js";
+import type { ProviderSynthesisOptions } from "../../ports/speech/TextToSpeechProvider.js";
 import { SpeechSynthesisError } from "../../errors/SpeechSynthesisError.js";
 
 @injectable()
@@ -38,15 +39,16 @@ export class SpeechServiceImpl implements SpeechService {
     instructions?: string,
     options?: SpeechSynthesisOptions,
   ): Promise<Buffer> {
-    const { provider, voice, selectedModel } = await this.resolveSynthesisProvider(
+    const { provider, voice, selectedModel, ownedVoice } = await this.resolveSynthesisProvider(
       userId,
       voiceName,
       platform,
       model,
     );
     options?.abortSignal?.throwIfAborted();
-    const audio = options
-      ? await provider.synthesizeSpeech(text, voice, selectedModel, instructions, options)
+    const synthesisOptions = this.providerOptions(options, ownedVoice);
+    const audio = synthesisOptions
+      ? await provider.synthesizeSpeech(text, voice, selectedModel, instructions, synthesisOptions)
       : await provider.synthesizeSpeech(text, voice, selectedModel, instructions);
     options?.abortSignal?.throwIfAborted();
     return audio;
@@ -61,21 +63,22 @@ export class SpeechServiceImpl implements SpeechService {
     instructions?: string,
     options?: SpeechSynthesisOptions,
   ): Promise<SpeechSynthesisResult> {
-    const { provider, voice, selectedModel } = await this.resolveSynthesisProvider(
+    const { provider, voice, selectedModel, ownedVoice } = await this.resolveSynthesisProvider(
       userId,
       voiceName,
       platform,
       model,
     );
     options?.abortSignal?.throwIfAborted();
+    const synthesisOptions = this.providerOptions(options, ownedVoice);
     const enhanced = !!provider.synthesizeSpeechResult;
     const result = provider.synthesizeSpeechResult
-      ? await provider.synthesizeSpeechResult(text, voice, selectedModel, instructions, options)
+      ? await provider.synthesizeSpeechResult(text, voice, selectedModel, instructions, synthesisOptions)
       : undefined;
     if (enhanced && !result?.audio) throw new SpeechSynthesisError("invalid_output");
     const audio = enhanced
       ? result!.audio
-      : await provider.synthesizeSpeech(text, voice, selectedModel, instructions, options);
+      : await provider.synthesizeSpeech(text, voice, selectedModel, instructions, synthesisOptions);
     options?.abortSignal?.throwIfAborted();
     const verified = await this.audioInspector.inspect(audio);
     if (
@@ -87,23 +90,43 @@ export class SpeechServiceImpl implements SpeechService {
     return verified;
   }
 
+  private providerOptions(
+    options?: SpeechSynthesisOptions,
+    ownedVoice?: ProviderSynthesisOptions['ownedVoice'],
+  ): ProviderSynthesisOptions | undefined {
+    // Private voice authority comes from the repository. Only cancellation comes from the caller.
+    if (ownedVoice) {
+      return { abortSignal: options?.abortSignal, ownedVoice };
+    }
+
+    return options && { abortSignal: options.abortSignal };
+  }
+
   private async resolveSynthesisProvider(
     userId: string,
     voiceName?: string,
     platform?: string,
     model?: string,
   ) {
+    const providerId = platform ?? this.defaultTtsPlatform;
+    const provider = this.speechProviderFactory.getTtsProvider(providerId);
     let providerVoiceParam = voiceName;
-    if ((platform ?? this.defaultTtsPlatform) === "elevenlabs" && voiceName) {
-      // Look up the voice in the DB for this user
-      const userVoice = await this.voiceRepository.getVoiceByNameAndUserId(voiceName, userId);
-      if (!userVoice) {
+    let ownedVoice: ProviderSynthesisOptions['ownedVoice'];
+    const personalVoicesOnly = providerId === "elevenlabs";
+
+    if (voiceName && (personalVoicesOnly || provider.supportsPersonalAndSystemVoices)) {
+      const record = await this.voiceRepository.getVoiceByNameAndUserId(voiceName, userId);
+      if (record?.provider === providerId && record.userId === userId) {
+        if (personalVoicesOnly) {
+          providerVoiceParam = record.externalVoiceId;
+        } else {
+          ownedVoice = { externalVoiceId: record.externalVoiceId };
+        }
+      } else if (personalVoicesOnly) {
         throw new Error("Voice not found or not owned by user");
       }
-      providerVoiceParam = userVoice.externalVoiceId;
     }
 
-    const provider = this.speechProviderFactory.getTtsProvider(platform ?? this.defaultTtsPlatform);
     const catalogModel = provider
       .getModels?.()
       ?.find((item) => item.id === model || item.providerModel === model);
@@ -112,6 +135,7 @@ export class SpeechServiceImpl implements SpeechService {
     return {
       provider,
       voice: providerVoiceParam,
+      ownedVoice,
       selectedModel: catalogModel?.providerModel ?? model,
     };
   }

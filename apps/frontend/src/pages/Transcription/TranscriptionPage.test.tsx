@@ -113,6 +113,70 @@ describe('transcription page controls', () => {
     expect(screen.queryByLabelText('Transcript style')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Keywords (comma-separated)')).toBeEnabled();
   });
+  it.each(['Identify speakers', 'Include turn timestamps'])(
+    'uses completed output when the model requires it for %s and restores the streamed choice afterward',
+    async (annotation) => {
+      const model = { ...metaModel, id: 'fixture/transcribe', annotationsRequireCompletedFile: true };
+      const fixture: TranscriptionCapabilities = {
+        ...capabilities,
+        defaults: { file: model.id },
+        providers: [{ id: 'fixture', configured: true, access: 'unverified', models: [model] }],
+      };
+      mocks.transcribe.mockResolvedValue({ text: 'Annotated transcript' });
+      render(<FileTranscription capabilities={fixture} />);
+      const output = screen.getByLabelText('Output');
+      fireEvent.change(output, { target: { value: 'stream' } });
+      fireEvent.click(screen.getByLabelText(annotation));
+      expect(output).toBeDisabled();
+      expect(output).toHaveValue('final');
+      expect(output).toHaveAccessibleDescription(/completed file output/);
+
+      const file = new File(['audio'], 'test.wav');
+      fireEvent.change(screen.getByLabelText('Upload or drop an audio file'), {
+        target: { files: [file] },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
+      await screen.findByText('Annotated transcript');
+      expect(mocks.transcribe).toHaveBeenCalledWith(
+        file,
+        expect.objectContaining({ model: model.id }),
+      );
+      expect(mocks.streamTranscription).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByLabelText(annotation));
+      expect(output).toBeEnabled();
+      expect(output).toHaveValue('stream');
+    },
+  );
+
+  it('keeps streamed output available for annotations when the constraint is omitted', async () => {
+    const fixture: TranscriptionCapabilities = {
+      ...capabilities,
+      defaults: { file: metaModel.id },
+      providers: [{ id: 'meta', configured: true, access: 'unverified', models: [metaModel] }],
+    };
+    mocks.streamTranscription.mockImplementation(async function* () {
+      yield { type: 'transcript.completed', result: { text: 'Streamed transcript' } };
+    });
+    render(<FileTranscription capabilities={fixture} />);
+    const output = screen.getByLabelText('Output');
+    fireEvent.change(output, { target: { value: 'stream' } });
+    fireEvent.click(screen.getByLabelText('Identify speakers'));
+    expect(output).toBeEnabled();
+    expect(output).toHaveValue('stream');
+    const file = new File(['audio'], 'test.wav');
+    fireEvent.change(screen.getByLabelText('Upload or drop an audio file'), {
+      target: { files: [file] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
+    await screen.findByText('Streamed transcript');
+    expect(mocks.streamTranscription).toHaveBeenCalledWith(
+      file,
+      expect.objectContaining({ model: metaModel.id, diarization: true }),
+    );
+    expect(mocks.transcribe).not.toHaveBeenCalled();
+  });
+
   it('prefers the new file model, preserves saved choices, and gates unsupported settings', () => {
     const page = render(<FileTranscription capabilities={capabilities} />);
     expect(screen.getByLabelText('Model')).toHaveValue('openai/gpt-transcribe');

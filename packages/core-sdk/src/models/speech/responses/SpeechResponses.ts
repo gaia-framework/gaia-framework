@@ -17,6 +17,8 @@ export interface OwnedVoice {
 }
 
 export interface VoiceCloningCapabilities {
+  /** Available cloning providers. Older servers advertise the default provider only. */
+  providers?: string[];
   available: boolean;
   provider: string;
   reason?: string;

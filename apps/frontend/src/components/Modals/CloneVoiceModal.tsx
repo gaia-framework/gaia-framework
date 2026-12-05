@@ -3,10 +3,12 @@ import { Alert, Form, Modal, Button, Spinner } from 'react-bootstrap';
 import { useAudioRecorder } from '../../hooks/audio/useAudioRecorder';
 import RecordingControls from '../Audio/RecordingControls';
 import { useTheme } from '../../hooks/useTheme';
+import { speechProviderName } from '../../utils/speechProviderName';
 import './CloneVoiceModal.css';
 
 interface CloneVoiceModalProps {
   show: boolean;
+  providers?: string[];
   onHide: () => void;
   onSave: (
     name: string,
@@ -37,9 +39,11 @@ export default function CloneVoiceModal({
   show,
   onHide,
   onSave,
+  providers = ['elevenlabs'],
   loading,
   error,
 }: Readonly<CloneVoiceModalProps>) {
+  const [provider, setProvider] = useState(providers[0]);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [mode, setMode] = useState<'upload' | 'record'>('upload');
@@ -59,7 +63,7 @@ export default function CloneVoiceModal({
     const audioFile =
       mode === 'record' && recording.audioBlob ? recordingFile(recording.audioBlob) : file;
 
-    onSave(name.trim(), description.trim(), undefined, 'elevenlabs', audioFile);
+    onSave(name.trim(), description.trim(), undefined, provider, audioFile);
   };
 
   return (
@@ -83,9 +87,20 @@ export default function CloneVoiceModal({
         )}
         <p>
           Use a clear recording of one speaker. About 1–2 minutes without music or background noise
-          works best. Samples are sent to ElevenLabs.
+          works best. Samples are sent to {speechProviderName(provider)}.
+          {provider === 'minimax' && ' MiniMax accepts recordings from 10 seconds to 5 minutes.'}
         </p>
         <fieldset disabled={loading}>
+          {providers.length > 1 && (
+            <Form.Group className="mb-3" controlId="clone-provider">
+              <Form.Label>Provider</Form.Label>
+              <Form.Select value={provider} onChange={(event) => setProvider(event.target.value)}>
+                {providers.map((id) => (
+                  <option key={id} value={id}>{speechProviderName(id)}</option>
+                ))}
+              </Form.Select>
+            </Form.Group>
+          )}
           <Form.Group className="mb-3" controlId="clone-name">
             <Form.Label>Voice name</Form.Label>
             <Form.Control
