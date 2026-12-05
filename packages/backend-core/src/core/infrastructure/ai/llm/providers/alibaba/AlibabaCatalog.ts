@@ -25,7 +25,11 @@ export class AlibabaCatalog {
     try {
       const response = await fetch(baseURL + '/models', { headers: { Authorization: 'Bearer ' + apiKey },
         redirect: 'error', signal: AbortSignal.timeout(5000) });
-      if (!response.ok) { await response.body?.cancel(); throw new Error('Alibaba model discovery failed'); }
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) this.models = [];
+        await response.body?.cancel();
+        throw new Error('Alibaba model discovery failed');
+      }
       const { data } = responseSchema.parse(await response.json());
       this.models = data.filter(row => supported.has(row.id)).map(({ id }) => ({
         id: 'alibaba/' + id, providerModel: id, displayName: id.replace('qwen', 'Qwen ').replaceAll('-', ' '), provider: 'Alibaba Cloud', type: 'llm',

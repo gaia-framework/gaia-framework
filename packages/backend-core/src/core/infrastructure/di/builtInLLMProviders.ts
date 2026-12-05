@@ -2,6 +2,7 @@ import type { Container } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
 import type { LLMProvider } from '../../domain/ports/ai/llm/LLMProvider.js';
 import CoreTypes from './types.js';
+import { AlibabaLLMProvider } from '../ai/llm/providers/alibaba/AlibabaLLMProvider.js';
 import { AnthropicLLMProvider } from '../ai/llm/providers/anthropic/AnthropicLLMProvider.js';
 import { AzureLLMProvider } from '../ai/llm/providers/azure/AzureLLMProvider.js';
 import { CerebrasLLMProvider } from '../ai/llm/providers/cerebras/CerebrasLLMProvider.js';
@@ -21,10 +22,7 @@ import { OpenCodeLLMProvider } from '../ai/llm/providers/opencode/OpenCodeLLMPro
 import { OpenRouterLLMProvider } from '../ai/llm/providers/openrouter/OpenRouterLLMProvider.js';
 import { XAILLMProvider } from '../ai/llm/providers/xai/XAILLMProvider.js';
 
-import { AlibabaLLMProvider } from '../ai/llm/providers/alibaba/AlibabaLLMProvider.js';
-
 const builtInProviders = {
-  alibaba: AlibabaLLMProvider,
   openai: OpenAILLMProvider,
   meta: MetaLLMProvider,
   anthropic: AnthropicLLMProvider,
@@ -44,6 +42,7 @@ const builtInProviders = {
   openrouter: OpenRouterLLMProvider,
   xai: XAILLMProvider,
   'foundry-local': FoundryLocalLLMProvider,
+  alibaba: AlibabaLLMProvider,
 } as const;
 
 export const builtInLLMProviderIds = Object.keys(builtInProviders);

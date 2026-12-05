@@ -7,6 +7,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 <details>
 <summary><strong>Available LLM Providers</strong></summary>
 
+- [Alibaba Cloud Model Studio](../using-gaia/alibaba-model-studio.md)
 - Anthropic
 - Azure
 - Cerebras

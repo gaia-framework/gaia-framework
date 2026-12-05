@@ -15,6 +15,22 @@ describe('Alibaba Responses discovery', () => {
     assert.equal(upstream.callCount, 1);
     assert.equal(upstream.firstCall.args[0], workspace.baseURL + '/models');
   });
+  it('keeps the last catalog during an outage and clears it when workspace access is revoked', async () => {
+    const now = sinon.stub(Date, 'now').returns(0);
+    const upstream = sinon.stub(globalThis, 'fetch');
+    upstream.onFirstCall().resolves(Response.json({ data: [{ id: 'qwen4-max' }] }));
+    upstream.onSecondCall().resolves(new Response(null, { status: 503 }));
+    upstream.onThirdCall().resolves(new Response(null, { status: 403 }));
+    const catalog = new AlibabaCatalog();
+    const workspace = { baseURL: 'https://workspace.example/compatible-mode/v1', apiKey: 'test' };
+    const models = await catalog.list(workspace);
+    assert.equal(models.length, 1);
+    now.returns(300_000);
+    assert.deepEqual(await catalog.list(workspace), models);
+    now.returns(330_000);
+    assert.deepEqual(await catalog.list(workspace), []);
+  });
+
   it('offers no speculative models on an unauthorized cold start', async () => {
     sinon.stub(globalThis, 'fetch').resolves(new Response(null, { status: 403 }));
     assert.deepEqual(await new AlibabaCatalog().list({ baseURL: 'https://example.test', apiKey: 'test' }), []);

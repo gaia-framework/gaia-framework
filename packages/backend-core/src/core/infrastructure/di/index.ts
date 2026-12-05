@@ -768,7 +768,6 @@ export function registerCore(container: Container) {
   container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(OpenAIImageGenerationProvider).inSingletonScope();
   container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(MetaImageGenerationProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProvider).to(OpenAIImageEditingProvider).inSingletonScope();
-  container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(HappyHorseVideoProvider).inSingletonScope();
   container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(QwenImageGenerationProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProvider).to(QwenImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProvider).to(MetaImageEditingProvider).inSingletonScope();
@@ -789,6 +788,7 @@ export function registerCore(container: Container) {
 
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(GoogleVideoGenerationProvider).inSingletonScope();
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AzureVideoGenerationProvider).inSingletonScope();
+  container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(HappyHorseVideoProvider).inSingletonScope();
 
   container.bind<OpenAISpeechToTextProvider>(CoreTypes.OpenAISpeechToTextService).to(OpenAISpeechToTextProvider).inSingletonScope();
   container.bind<GroqSpeechToTextProvider>(CoreTypes.GroqSpeechToTextService).to(GroqSpeechToTextProvider).inSingletonScope();
