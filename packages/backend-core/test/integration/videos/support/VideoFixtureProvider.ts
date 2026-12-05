@@ -21,7 +21,7 @@ export function syntheticVideoProvider(filePath: string) {
   let calls = 0;
   const users = new Set<string>();
   let lastReferences: { role: string; sha256: string }[] | undefined;
-  const adapter = new OmniVideoAdapter(async (_key, params, signal) => {
+  const adapter = new OmniVideoAdapter(async (_connection, params, signal) => {
     calls++;
     active++;
     peak = Math.max(peak, active);
@@ -46,7 +46,7 @@ export function syntheticVideoProvider(filePath: string) {
         throw new VideoGenerationFailure('integration_fixture_only', 400, 'Synthetic video fixture only.');
       }
 
-      return adapter.generate('fixture-unused', params);
+      return adapter.generate({ kind: 'developer', apiKey: 'fixture-unused' }, params);
     },
     statistics: () => ({ active, peak, calls, userCount: users.size, ...(lastReferences && { lastReferences }) }),
   };
