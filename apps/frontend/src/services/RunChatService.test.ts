@@ -529,7 +529,6 @@ describe('RunChatService', () => {
     'google/gemini-3.1-flash-lite-image',
     'google/gemini-3.1-flash-image',
     'google/gemini-nano-banana-2.1',
-    'google/gemini-3-pro-image',
     'meta/muse-spark-1.3',
   ]) {
     it(`attaches Use for edit media to a normal Run without changing ${model}`, async () => {

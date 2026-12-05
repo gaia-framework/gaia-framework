@@ -131,8 +131,9 @@ Prefix each route below with `requesty/` when selecting a GAIA model.
 | `azure/openai/gpt-image-1`, `azure/openai/gpt-image-1.5`, `azure/openai/gpt-image-2` | Single PNG, automatic size or 1024 × 1024 |
 | `azure/mai-image-2.5` | Single PNG, automatic size or 1024 × 1024 |
 | `openai/gpt-image-2.5-flare`, `openai/gpt-image-2.5-sunburst` | Single PNG, automatic size or 1024 × 1024 |
+| `vertex/google/gemini-2.5-flash-image`, `vertex/google/gemini-3.1-flash-image`, `vertex/gemini-3.1-flash-image@eu` | Gemini Flash Image through Vertex, including the EU route for 3.1. Single PNG, automatic size or 1024 × 1024 |
 
-For **Select area**, choose an editor listed in the painted-selection menu. The Azure, Flare and Sunburst routes in this table support whole-image edits only.
+For **Select area**, choose an editor listed in the painted-selection menu. The Azure, Flare, Sunburst and Gemini Flash routes in this table support whole-image edits only.
 
 The provider sends generation and edit requests to [Requesty's Images API](https://docs.requesty.ai/features/image-generation). After generating an image in chat, choose **Use for edit** and describe the change. If Requesty is not the default editor, include `requesty/openai/gpt-image-2` in your request.
 
@@ -374,7 +375,7 @@ GOOGLE_AI_API_KEY=replace-with-your-key
 
 The text catalog includes Gemini 4 Neon, Hydrogen, Carbon, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, 3.5 Flash, 3.5 Flash Lite, 3.1 Flash Lite,
 3.1 Pro Preview, and 3 Flash Preview. The conversational image catalog includes Nano Banana 2
-Lite, Nano Banana 2, Nano Banana 2.1, and Nano Banana Pro under their provider model IDs. Retired Gemini 2.x,
+Lite, Nano Banana 2, and Nano Banana 2.1 under their provider model IDs. Retired Gemini 2.x,
 Gemma, Imagen, and shut-down preview entries are not retained as aliases. A saved unsupported model
 selection therefore follows GAIA's normal model-resolution policy rather than silently invoking a
 different Google model under the old name.
@@ -464,7 +465,6 @@ combined model catalog:
 | `google/nano-banana-2-lite` | `gemini-3.1-flash-lite-image` |
 | `google/nano-banana-2` | `gemini-3.1-flash-image` |
 | `google/nano-banana-2.1` | `gemini-nano-banana-2.1` |
-| `google/nano-banana-pro` | `gemini-3-pro-image` |
 
 Standalone image requests support one to four ordered results and the configured 1:1, 3:2, and
 2:3 sizes. Conversational image editing should use the corresponding Gemini chat model. For those
