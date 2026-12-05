@@ -1272,6 +1272,10 @@ ai:
       togetherai:
         enabled: ${TOGETHERAI_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${TOGETHERAI_API_KEY:-""}
+      amazon:
+        enabled: ${BEDROCK_PROVIDER_ENABLED:-false}
+        region: ${BEDROCK_REGION:-us-east-2}
+        apiKey: ${AWS_BEARER_TOKEN_BEDROCK:-""}
       opencode:
         enabled: ${OPENCODE_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${OPENCODE_API_KEY:-""}

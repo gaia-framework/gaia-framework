@@ -11,7 +11,7 @@ Enable the providers you want on your backend. Hosted services need credentials.
 
 | Capability | Built-in providers |
 | --- | --- |
-| [Hosted chat](docs/docs/core-concepts/llms.md) | Alibaba Cloud, Anthropic, Azure Foundry, Cerebras, Cloudflare Workers AI, Cohere, DeepSeek, Google Gemini, Groq, [Hugging Face Inference Providers](docs/docs/core-concepts/llms.md#hugging-face-inference-providers), Meta, Mistral, NVIDIA, Ollama Cloud, OpenAI, OpenCode, OpenRouter, Together AI, xAI |
+| [Hosted chat](docs/docs/core-concepts/llms.md) | Alibaba Cloud, Amazon Bedrock, Anthropic, Azure Foundry, Cerebras, Cloudflare Workers AI, Cohere, DeepSeek, Google Gemini, Groq, [Hugging Face Inference Providers](docs/docs/core-concepts/llms.md#hugging-face-inference-providers), Meta, Mistral, NVIDIA, Ollama Cloud, OpenAI, OpenCode, OpenRouter, Together AI, xAI |
 | [Local chat](docs/docs/core-concepts/llms.md#local-models) | Foundry Local, LM Studio, Ollama |
 | Image generation | [Alibaba Cloud (Qwen)](docs/docs/using-gaia/alibaba-model-studio.md), Black Forest Labs, Google, Meta, OpenAI, Together AI |
 | [Image editing](docs/docs/using-gaia/image-editing.md) | Alibaba Cloud, Black Forest Labs, Meta, OpenAI. Google Gemini also supports [conversational image editing](docs/docs/using-gaia/nano-banana-2-1.md). |
