@@ -33,6 +33,7 @@ export default class VoiceServiceImpl implements VoiceService {
       const platformVoices = await service
         .listVoices()
         .catch(() => ({ name: service.id, voices: [] }));
+      let voices = platformVoices.voices;
 
       // If ElevenLabs, filter by userId and merge metadata
       if (service.id === 'elevenlabs') {
@@ -40,7 +41,7 @@ export default class VoiceServiceImpl implements VoiceService {
         const ownedVoices = userVoices.filter((v) => v.provider === service.id);
         const allowedVoiceIds = new Set(ownedVoices.map((v) => v.externalVoiceId));
 
-        platformVoices.voices = platformVoices.voices
+        voices = voices
           .filter((v) => v.id && allowedVoiceIds.has(v.id))
           .map((v) => {
             const userVoice: UserVoice | undefined = ownedVoices.find(
@@ -63,13 +64,13 @@ export default class VoiceServiceImpl implements VoiceService {
         const personalNames = new Set(personal.map((voice) => voice.name));
 
         // Synthesis resolves the owner's saved name first. Show that choice once in the picker.
-        platformVoices.voices = [
-          ...platformVoices.voices.filter((voice) => !personalNames.has(voice.name)),
+        voices = [
+          ...voices.filter((voice) => !personalNames.has(voice.name)),
           ...personal,
         ];
       }
 
-      platforms.push(platformVoices);
+      platforms.push({ ...platformVoices, voices });
     }
 
     return { platforms };

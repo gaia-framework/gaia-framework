@@ -38,8 +38,10 @@ export function validateMiniMaxResponse(
     throw createAIExecutionFailure('llm_response_incomplete');
   }
 
-  const hasAnswer = response.output.some(item => item.type === 'function_call' ||
-    (item.type === 'message' && item.content.some(part => part.type === 'output_text' && part.text)));
+  const hasAnswer = response.output.some(item => item.type === 'function_call' || (
+    item.type === 'message' && item.phase !== 'commentary' &&
+    item.content.some(part => part.type === 'output_text' && part.text)
+  ));
   if (!hasAnswer) throw createAIExecutionFailure('llm_response_incomplete');
 }
 
@@ -103,8 +105,13 @@ export async function* miniMaxStream(
       return;
     }
 
-    if (event.type === 'error' || event.type === 'response.failed' || event.type === 'response.incomplete')
+    if (event.type === 'response.failed' || event.type === 'response.incomplete') {
+      // Let the shared stream settle this request's usage before it rejects the terminal status.
+      yield event;
       throw createAIExecutionFailure('llm_response_incomplete');
+    }
+
+    if (event.type === 'error') throw createAIExecutionFailure('llm_response_incomplete');
 
     if (event.type === 'response.reasoning_text.delta') {
       yield { ...event, type: 'response.reasoning_summary_text.delta' as const, summary_index: event.content_index };

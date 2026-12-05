@@ -47,6 +47,13 @@ export class MiniMaxCloningProvider implements SpeechCloningProvider {
     const signal = AbortSignal.timeout(120_000);
     const wav = await this.audio.toTranscriptionWav!(params.files[0].buffer, signal).catch(
       (error) => {
+        if (error instanceof SpeechRecognitionError && error.retryable) {
+          throw new VoiceManagementError(
+            503,
+            'Audio conversion is temporarily unavailable. Try again shortly.',
+          );
+        }
+
         if (error instanceof SpeechRecognitionError && error.category === 'rejection') {
           throw new VoiceManagementError(
             400,
@@ -103,30 +110,14 @@ export class MiniMaxCloningProvider implements SpeechCloningProvider {
   }
 
   async deleteVoice(voiceId: string) {
-    try {
-      await miniMaxSpeechPost(
-        this.config,
-        'delete_voice',
-        JSON.stringify({ voice_type: 'voice_cloning', voice_id: voiceId }),
-        AbortSignal.timeout(30_000),
-      );
-    } catch (error) {
-      // Unused clones can expire upstream. A prior remote delete can also precede a failed local delete.
-      const response = await miniMaxSpeechPost(
-        this.config,
-        'get_voice',
-        JSON.stringify({ voice_type: 'voice_cloning' }),
-        AbortSignal.timeout(10_000),
-      );
-      const catalog = z
-        .object({ voice_cloning: z.array(z.object({ voice_id: z.string() })) })
-        .safeParse(response);
-      if (
-        !catalog.success ||
-        catalog.data.voice_cloning.some((voice) => voice.voice_id === voiceId)
-      ) {
-        throw error;
-      }
+    const response = await miniMaxSpeechPost(
+      this.config,
+      'delete_voice',
+      JSON.stringify({ voice_type: 'voice_cloning', voice_id: voiceId }),
+      AbortSignal.timeout(30_000),
+    );
+    if (!z.object({ voice_id: z.literal(voiceId).optional() }).safeParse(response).success) {
+      throw new SpeechSynthesisError('invalid_output');
     }
   }
 }

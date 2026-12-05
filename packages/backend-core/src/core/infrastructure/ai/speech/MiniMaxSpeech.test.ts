@@ -6,6 +6,8 @@ import { MiniMaxTextToSpeechProvider } from './tts/MiniMaxTextToSpeechProvider.j
 import { MiniMaxSpeechToTextProvider } from './stt/MiniMaxSpeechToTextProvider.js';
 import { MiniMaxCloningProvider } from './cloning/MiniMaxCloningProvider.js';
 import { FfmpegAudioProcessingService } from '../../services/audio/FfmpegAudioProcessingService.js';
+import { decodeTranscriptionWav } from '../../services/audio/TranscriptionWav.js';
+import { transcriptionRejection } from '../../../domain/services/media/TranscriptionPolicy.js';
 import { WinstonLoggerService } from '../../services/logging/WinstonLoggerService.js';
 import { SpeechProviderFactory } from '../../../domain/factories/speech/SpeechProviderFactory.js';
 import { SpeechServiceImpl } from '../../../domain/services/media/SpeechServiceImpl.js';
@@ -110,8 +112,13 @@ describe('MiniMax speech adapters', () => {
     await assert.rejects(voices.deleteVoice('bob', record.id), { status: 404 });
     assert.deepEqual(calls, []);
     await service.synthesizeSpeechResult('hi', 'alice', record.name, 'minimax');
+    repo.getVoiceByNameAndUserId.withArgs('public-narrator', 'alice').resolves({
+      ...record,
+      name: 'public-narrator',
+    });
+    await service.synthesizeSpeech('hi', 'alice', 'public-narrator', 'minimax');
     await service.synthesizeSpeech('hi', 'bob', 'public-narrator', 'minimax');
-    assert.deepEqual(calls, [record.externalVoiceId, 'public-narrator']);
+    assert.deepEqual(calls, [record.externalVoiceId, record.externalVoiceId, 'public-narrator']);
   });
 
   it('checks enablement and rejects in-envelope quota errors or malformed audio', async () => {
@@ -215,20 +222,99 @@ describe('MiniMax speech adapters', () => {
     assert.equal(fetch.callCount, 2);
   });
 
-  it('reconciles an expired clone only after confirming it is absent at MiniMax', async () => {
+  it('keeps the owner record until MiniMax confirms deletion of the requested clone', async () => {
     const { clone, fetch } = setup();
-    fetch.onCall(0).resolves(Response.json({ base_resp: { status_code: 2013 } }));
-    fetch.onCall(1).resolves(
-      Response.json({
-        base_resp: { status_code: 0 },
-        voice_cloning: [{ voice_id: 'owned-voice' }],
-      }),
+    const factory = sandbox.createStubInstance(SpeechProviderFactory);
+    factory.getCloningProvider.withArgs('minimax').returns(clone);
+    const repo = sandbox.createStubInstance(VoiceRepositoryImpl);
+    repo.getVoiceById.withArgs('local-id').resolves({
+      id: 'local-id',
+      userId: 'owner',
+      name: 'Personal',
+      provider: 'minimax',
+      externalVoiceId: 'remote-id',
+      createdAt: new Date(0),
+    });
+    const voices = new VoiceServiceImpl([], factory, repo);
+    const deleteVoice = () => voices.deleteVoice('owner', 'local-id');
+    fetch.withArgs('https://api.minimax.io/v1/get_voice').callsFake(async () =>
+      Response.json({ base_resp: { status_code: 0 }, voice_cloning: [] }),
     );
-    await assert.rejects(clone.deleteVoice('owned-voice'));
-    fetch.onCall(2).resolves(Response.json({ base_resp: { status_code: 2013 } }));
-    fetch.onCall(3).resolves(Response.json({ base_resp: { status_code: 0 }, voice_cloning: [] }));
-    await clone.deleteVoice('owned-voice');
+    const deletion = fetch.withArgs('https://api.minimax.io/v1/delete_voice');
+    deletion.onFirstCall().resolves(Response.json({ base_resp: { status_code: 2013 } }));
+    deletion.onSecondCall().rejects(new Error('connection lost'));
+    deletion.onThirdCall().resolves(
+      Response.json({ base_resp: { status_code: 0 }, voice_id: 'different' }),
+    );
+
+    for (const category of ['validation', 'transport', 'invalid_output']) {
+      await assert.rejects(deleteVoice(), { category });
+      sinon.assert.notCalled(repo.deleteVoice);
+    }
+
+    deletion.onCall(3).resolves(
+      Response.json({ base_resp: { status_code: 0 }, voice_id: 'remote-id' }),
+    );
+    await deleteVoice();
+    sinon.assert.calledOnceWithExactly(repo.deleteVoice, 'local-id');
     assert.equal(fetch.callCount, 4);
+    assert.deepEqual(JSON.parse(String(fetch.lastCall.args[1]?.body)), {
+      voice_type: 'voice_cloning',
+      voice_id: 'remote-id',
+    });
+  });
+
+  it('accepts an explicit missing voice on deletion and rejects the same code on lookup', async () => {
+    const { clone, tts, fetch } = setup();
+    fetch.callsFake(async () => Response.json({ base_resp: { status_code: 2054 } }));
+
+    await clone.deleteVoice('remote-id');
+    await assert.rejects(tts.listVoices(), SpeechSynthesisError);
+
+    assert.deepEqual(fetch.getCalls().map(call => call.args[0]), [
+      'https://api.minimax.io/v1/delete_voice',
+      'https://api.minimax.io/v1/get_voice',
+    ]);
+  });
+
+  it('rejects an undecodable clone sample before upload', async () => {
+    const { clone, audio, fetch } = setup();
+    audio.toTranscriptionWav.rejects(transcriptionRejection('Invalid PCM audio length.'));
+    await assert.rejects(
+      clone.cloneVoice({
+        name: 'Synthetic',
+        files: [
+          { originalname: 'invalid.wav', buffer: Buffer.alloc(1), size: 1, mimetype: 'audio/wav' },
+        ],
+      }),
+      { status: 400 },
+    );
+    sinon.assert.notCalled(fetch);
+  });
+
+  it('reports saturated local converters as temporarily unavailable before upload', async () => {
+    const { clone, audio, fetch } = setup();
+    audio.toTranscriptionWav.callsFake(decodeTranscriptionWav);
+    const sample = Buffer.alloc(1);
+    const signal = AbortSignal.timeout(5_000);
+    const active = Promise.allSettled([
+      decodeTranscriptionWav(sample, signal),
+      decodeTranscriptionWav(sample, signal),
+    ]);
+    try {
+      await assert.rejects(
+        clone.cloneVoice({
+          name: 'Synthetic',
+          files: [
+            { originalname: 'sample.wav', buffer: sample, size: sample.length, mimetype: 'audio/wav' },
+          ],
+        }),
+        { status: 503, message: /try again/i },
+      );
+      sinon.assert.notCalled(fetch);
+    } finally {
+      await active;
+    }
   });
 
   it('reports an invalid upload response as a provider failure before cloning', async () => {

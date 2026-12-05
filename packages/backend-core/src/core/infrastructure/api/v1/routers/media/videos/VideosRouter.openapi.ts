@@ -54,14 +54,16 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
       {
         if: { required: ['model'], properties: { model: { enum: [...miniMaxH3VideoModels] } } },
         then: {
-          not: { required: ['resolution'] },
+          properties: { resolution: false },
           if: {
             required: ['references'],
             properties: { references: { contains: role('firstFrame') } },
           },
           then: {
-            not: { required: ['aspectRatio'] },
-            properties: { references: { not: { contains: role('reference') } } },
+            properties: {
+              aspectRatio: false,
+              references: { not: { contains: role('reference') } },
+            },
           },
         },
       },

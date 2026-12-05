@@ -79,6 +79,7 @@ export class MiniMaxLLMProvider extends BaseLLMProvider {
       normalizeError: normalizeMiniMaxError,
       displayOutput: miniMaxDisplayOutput,
       replayToolTurn: replayMiniMaxToolTurn,
+      reconcileCompletedText: true,
       validateResponse: (response: Responses.Response) => validateMiniMaxResponse(response, info.providerModel),
       timeout: 120_000,
       maxRetries: 0,

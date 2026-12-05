@@ -105,8 +105,11 @@ export async function miniMaxSpeechPost(
       throw new SpeechSynthesisError('invalid_output');
     }
 
-    if (parsed.data.base_resp.status_code !== 0) {
-      throw providerFailure(parsed.data.base_resp.status_code);
+    const code = parsed.data.base_resp.status_code;
+    // Delete Voice can confirm an expired or previously deleted ID with "voice id not exist".
+    const alreadyDeleted = path === 'delete_voice' && code === 2054;
+    if (code !== 0 && !alreadyDeleted) {
+      throw providerFailure(code);
     }
 
     return data;

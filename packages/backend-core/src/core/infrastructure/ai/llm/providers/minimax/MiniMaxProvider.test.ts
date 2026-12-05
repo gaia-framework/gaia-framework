@@ -13,6 +13,9 @@ import { ToolProcessor } from '../../../tools/processing/ToolProcessor.js';
 import { DefaultToolExecutor } from '../../../tools/executors/DefaultToolExecutor.js';
 import { DefaultChatMessageTransformer } from '../../../../transformers/default/DefaultChatMessageTransformer.js';
 import { OpenAIResponsesApiMessageMapper } from '../../../../mappers/chat/openai/OpenAIResponsesApiMessageMapper.js';
+import { ResponsesApiStreamService } from '../../../../services/chat/ResponsesApiStreamService.js';
+import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
+import type { LLMExecutionEvent } from '../../../../../domain/models/messages/MessageEvent.js';
 
 const model = 'MiniMax-M4';
 
@@ -26,6 +29,41 @@ function configuration(enabled: boolean, apiKey = 'fixture') {
 
 function provider(enabled: boolean, apiKey = 'fixture') {
   return new MiniMaxLLMProvider(configuration(enabled, apiKey), null!, null!, null!, null!);
+}
+
+function connectedProvider() {
+  const config = configuration(true);
+  config.getNumber.returns(3);
+
+  const logger = sinon.createStubInstance(WinstonLoggerService);
+  const executor = sinon.createStubInstance(DefaultToolExecutor);
+  const processor = sinon.createStubInstance(ToolProcessor);
+  processor.toTools.returns([]);
+
+  const responses = new OpenAIResponsesApiService(
+    logger, new OpenAI({ apiKey: 'different-root-key' }), executor, processor, config,
+    { defaultSystemMessage: 'Read the image.', memoryMessagePrefix: '', conversationRecapInstructions: '' },
+  );
+  const streams = new ResponsesApiStreamService(config, logger, executor, null!, null!);
+  const llm = new MiniMaxLLMProvider(
+    config, responses, streams, new OpenAIResponsesApiMessageMapper(), new DefaultChatMessageTransformer(),
+  );
+
+  return { responses, llm };
+}
+
+function chatEvents(wire: Array<{ type: string } & Record<string, unknown>>, options: Partial<LLMResponseOptions> = {}) {
+  const fetch = sinon.stub(globalThis, 'fetch');
+  fetch.onFirstCall().resolves(Response.json({ data: [{ id: model }] }));
+  const frames = wire.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('');
+  fetch.onSecondCall().resolves(new Response(frames, { headers: { 'Content-Type': 'text/event-stream' } }));
+
+  return connectedProvider().llm.getResponseStream({
+    model: 'minimax/' + model,
+    userId: 'user',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'Answer briefly.' }] }],
+    ...options,
+  });
 }
 
 describe('MiniMax Responses', () => {
@@ -82,21 +120,7 @@ describe('MiniMax Responses', () => {
   });
 
   it('counts the image and issues the generation request on the same MiniMax endpoint and model', async () => {
-    const config = configuration(true);
-    config.getNumber.returns(3);
-    const processor = sinon.createStubInstance(ToolProcessor);
-    processor.toTools.returns([]);
-    const responses = new OpenAIResponsesApiService(
-      sinon.createStubInstance(WinstonLoggerService),
-      new OpenAI({ apiKey: 'different-root-key' }),
-      sinon.createStubInstance(DefaultToolExecutor),
-      processor,
-      config,
-      { defaultSystemMessage: 'Read the image.', memoryMessagePrefix: '', conversationRecapInstructions: '' },
-    );
-    const llm = new MiniMaxLLMProvider(
-      config, responses, null!, new OpenAIResponsesApiMessageMapper(), new DefaultChatMessageTransformer(),
-    );
+    const { llm, responses } = connectedProvider();
     const session = createRunExecutionSession('run');
     session.assertBinding = async binding => {
       assert.equal(binding.model, 'minimax/' + model);
@@ -208,5 +232,90 @@ describe('MiniMax Responses', () => {
   it('requires an answer or a function call before accepting a completed response', () => {
     const response = { model, status: 'completed' as const, output: [] };
     assert.throws(() => validateMiniMaxResponse(response, model), { code: 'llm_response_incomplete' });
+  });
+
+  describe('GAIA streamed answer events', () => {
+    const message = {
+      type: 'message',
+      id: 'msg1',
+      role: 'assistant',
+      status: 'completed',
+      content: [{ type: 'output_text', text: 'hello world' }],
+    };
+    const terminal = { type: 'response.completed', response: { model, status: 'completed', output: [message] } };
+    const delta = (text: string) => ({ type: 'response.output_text.delta', item_id: message.id, delta: text });
+    const itemDone = { type: 'response.output_item.done', item: message };
+
+    for (const test of [
+      { name: 'complete deltas', input: [delta('hello '), delta('world'), itemDone], expected: ['hello ', 'world'] },
+      { name: 'terminal only', input: [], expected: ['hello world'] },
+      { name: 'item completion without deltas', input: [itemDone], expected: ['hello world'] },
+      { name: 'truncated deltas', input: [delta('hello '), itemDone], expected: ['hello ', 'world'] },
+    ]) {
+      it('completes exactly one full answer with ' + test.name, async () => {
+        const events: LLMExecutionEvent[] = [];
+        for await (const event of chatEvents([...test.input, terminal])) events.push(event);
+
+        const deltas = events.flatMap(event => event.type === 'message.delta' && 'delta' in event ? [event] : []);
+        assert.deepEqual(deltas.map(event => event.delta), test.expected);
+        const completed = events.flatMap(event => event.type === 'message.completed' && 'message' in event ? [event] : []);
+        assert.equal(completed.length, 1);
+        assert.deepEqual(completed[0].message?.content, [
+          { type: 'text', text: 'hello world', contentItemId: deltas[0].contentItemId },
+        ]);
+      });
+    }
+
+    it('rejects a contradictory streamed prefix without completing the message', async () => {
+      const events: LLMExecutionEvent[] = [];
+      await assert.rejects(async () => {
+        for await (const event of chatEvents([delta('different answer'), terminal])) events.push(event);
+      }, { code: 'llm_response_incomplete' });
+      assert(!events.some(event => event.type === 'message.completed'));
+    });
+
+    it('requires a final answer when the terminal output contains only commentary', async () => {
+      const response = { ...terminal.response, output: [{ ...message, phase: 'commentary' }] };
+      const events: LLMExecutionEvent[] = [];
+      await assert.rejects(async () => {
+        for await (const event of chatEvents([{ type: terminal.type, response }])) events.push(event);
+      }, { code: 'llm_response_incomplete' });
+      assert(!events.some(event => event.type === 'message.completed'));
+    });
+
+    it('rejects an interrupted stream without completing the message or recording usage', async () => {
+      const onModelUsage = sinon.stub().resolves();
+      const events: LLMExecutionEvent[] = [];
+      const stream = chatEvents([delta('hello ')], { toolExecutionContext: { userId: 'user', onModelUsage } });
+
+      await assert.rejects(async () => {
+        for await (const event of stream) events.push(event);
+      }, { code: 'llm_response_incomplete' });
+      assert(!events.some(event => event.type === 'message.completed'));
+      sinon.assert.notCalled(onModelUsage);
+    });
+
+    for (const status of ['incomplete', 'failed']) {
+      it('records provider usage before rejecting response.' + status, async () => {
+        const onModelUsage = sinon.stub().resolves();
+        const response = {
+          model,
+          status,
+          ...(status === 'incomplete'
+            ? { incomplete_details: { reason: 'max_output_tokens' } }
+            : { error: { code: 'provider_failure' } }),
+          usage: { input_tokens: 11, output_tokens: 24, output_tokens_details: { reasoning_tokens: 19 } },
+        };
+        const stream = chatEvents([{ type: 'response.' + status, response }], {
+          toolExecutionContext: { userId: 'user', onModelUsage },
+        });
+
+        await assert.rejects(async () => { for await (const _ of stream) { /* consume the terminal event */ } },
+          { code: 'llm_response_incomplete' });
+        sinon.assert.calledOnceWithExactly(onModelUsage, {
+          inputTokens: 11, outputTokens: 24, reasoningOutputTokens: 19, cachedInputTokens: undefined,
+        });
+      });
+    }
   });
 });

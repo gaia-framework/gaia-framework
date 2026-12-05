@@ -81,6 +81,7 @@ type ToolCallExecutionRecord = {
 };
 
 interface StreamState {
+  reconcileCompletedText?: boolean;
   ordinaryVoiceReceiptTurn?: OrdinaryVoiceReceiptTurn;
   otherReceiptOutput?: boolean;
   fullContent: string;
@@ -128,6 +129,8 @@ export interface GetResponseStreamParams {
 }
 
 export interface GetResponseStreamOptions {
+  /** Use terminal output as the authoritative final answer when deltas can be omitted. */
+  reconcileCompletedText?: boolean;
   replayOutput?: (output: ResponseOutputItem[]) => ResponseInputItem[];
   replayToolTurn?: (output: ResponseOutputItem[], calls: ResponsesApiToolCall[]) => ResponseInputItem[];
   contextAdapter?: RunContextAdapter<ResponseInputItem>;
@@ -301,6 +304,7 @@ export class ResponsesApiStreamService {
         const toolCalls: ResponsesApiToolCall[] = [];
 
         const state: StreamState = {
+          reconcileCompletedText: options?.reconcileCompletedText,
           ordinaryVoiceReceiptTurn: !requestedModel && !toolCallTurnCount ? ordinaryReceipt : undefined,
           fullContent: "",
           outputItems: {},
@@ -678,8 +682,19 @@ export class ResponsesApiStreamService {
   ): Promise<LLMExecutionEvent[]> {
     const events: LLMExecutionEvent[] = [];
 
-    if (event.type === "response.completed")
+    if (event.type === "response.completed") {
       state.finalResponse = event.response;
+      if (state.reconcileCompletedText) {
+        const terminalText = event.response.output
+          .map(item => item.type === 'message' && item.phase !== 'commentary' ? this.extractResponseMessageText(item) : '')
+          .join('');
+        if (!terminalText.startsWith(state.fullContent)) {
+          throw new LLMResponseIncompleteError('terminal_text_mismatch');
+        }
+
+        this.appendFinalTextDelta(state, terminalText.slice(state.fullContent.length), events, suppressFinalTextEvents);
+      }
+    }
     if ((event.type === 'response.output_item.added' || event.type === 'response.output_item.done')
       && event.item.type !== 'function_call' && event.item.type !== 'reasoning')
       state.otherReceiptOutput = true;
@@ -733,17 +748,7 @@ export class ResponsesApiStreamService {
         return events;
       }
 
-      state.fullContent += event.delta;
-
-      if (!suppressFinalTextEvents) {
-        events.push({
-          event: "message.delta",
-          type: "message.delta",
-          contentItemId: state.textContentItemId,
-          delta: event.delta,
-          sequence_number: state.sequence_number++
-        });
-      }
+      this.appendFinalTextDelta(state, event.delta, events, suppressFinalTextEvents);
     }
 
     if (event.type === "response.reasoning_summary_text.delta" && event.delta) {
@@ -857,12 +862,32 @@ export class ResponsesApiStreamService {
         return events;
       }
 
-      if (!state.fullContent && text.trim()) {
+      if (!state.reconcileCompletedText && !state.fullContent && text.trim()) {
         state.fullContent = text;
       }
     }
 
     return events;
+  }
+
+  private appendFinalTextDelta(
+    state: StreamState,
+    delta: string,
+    events: LLMExecutionEvent[],
+    suppressFinalTextEvents: boolean,
+  ): void {
+    if (!delta) return;
+
+    state.fullContent += delta;
+    if (suppressFinalTextEvents) return;
+
+    events.push({
+      event: 'message.delta',
+      type: 'message.delta',
+      contentItemId: state.textContentItemId,
+      delta,
+      sequence_number: state.sequence_number++,
+    });
   }
 
   private extractResponseMessageText(item: { content?: Array<{ type?: string; text?: string }> }): string {
