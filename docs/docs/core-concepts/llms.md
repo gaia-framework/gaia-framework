@@ -800,7 +800,28 @@ model does not advertise the corresponding capability.
 
 ### LM Studio
 
-Start LM Studio's local server and enable the provider:
+Use the same GAIA provider with the LM Studio desktop app or the standalone
+`llmster` daemon.
+
+- **Desktop app** — Open LM Studio, download a model, and turn on the server
+  from the Developer page. [LM Studio API quickstart](https://lmstudio.ai/docs/developer/rest/quickstart)
+- **Headless with `llmster`** — Follow the upstream installation steps, then
+  start the daemon and the HTTP server with the commands below. Use `lms get`
+  to download a model if you need one. [LM Studio headless setup](https://lmstudio.ai/docs/developer/core/headless)
+
+```sh
+lms daemon up
+lms server start --port 1234
+```
+
+On a minimal Debian or Ubuntu install, add `libatomic1` if the `llmster`
+installer reports that `libatomic` is missing, then rerun the installer. If
+the model runtime reports a missing `libgomp.so.1`, install `libgomp1` and retry
+the model request.
+
+For GAIA running directly on the same host, add these settings to
+`apps/backend/.env`. Use the server's scheme, host, and port as the base URL.
+GAIA appends the API paths.
 
 ```dotenv
 LMSTUDIO_LLM_PROVIDER_ENABLED=true
@@ -810,8 +831,21 @@ LMSTUDIO_REQUEST_TIMEOUT_MS=120000
 LMSTUDIO_MAXIMUM_RETRIES=1
 ```
 
-Set `LMSTUDIO_API_TOKEN` when LM Studio authentication is enabled. Otherwise,
-it may remain empty for a loopback server.
+For the Docker Quickstart, put these settings in
+`~/.gaia/self-hosted/backend.env`. With Docker Desktop and LM Studio on the
+host, set `LMSTUDIO_BASE_URL=http://host.docker.internal:1234`. The LM Studio
+server must listen on an address the backend container can reach. In the
+desktop app, use **Serve on Local Network** in Server Settings. With `llmster`,
+set `--bind` when starting the server. [LM Studio server binding](https://lmstudio.ai/docs/cli/serve/server-start#bind-to-a-network-address)
+
+Enable LM Studio authentication if the server listens beyond loopback. Set
+`LMSTUDIO_API_TOKEN` to the LM Studio API token in the same private GAIA backend
+environment file. GAIA sends it as a bearer token for model discovery and
+inference. For a loopback server with authentication disabled, leave the
+variable unset. [LM Studio API tokens](https://lmstudio.ai/docs/developer/core/authentication)
+
+Restart the GAIA backend to apply the settings, then select an installed model
+from the model picker.
 
 GAIA lists installed LLMs from `/api/v1/models`, including unloaded models.
 When LM Studio JIT loading is enabled, inference may load a selected model.
