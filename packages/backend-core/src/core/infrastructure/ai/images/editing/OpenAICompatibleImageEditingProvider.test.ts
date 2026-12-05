@@ -31,6 +31,30 @@ describe('Image editing provider protocol', () => {
     return { adapter, config, model: adapter.getModels()[0].id };
   }
 
+  it('offers the new Requesty routes for single-image edits and rejects masks before dispatch', async () => {
+    const { adapter } = fixture('requesty');
+    const models = adapter.getModels();
+    const additions = models.filter(model => model.id !== 'requesty/openai/gpt-image-2');
+
+    expect(additions.map(model => model.id)).to.have.members([
+      'requesty/azure/openai/gpt-image-1', 'requesty/azure/openai/gpt-image-1.5', 'requesty/azure/openai/gpt-image-2',
+      'requesty/azure/mai-image-2.5', 'requesty/openai/gpt-image-2.5-flare', 'requesty/openai/gpt-image-2.5-sunburst',
+    ]);
+
+    const input = { mimeType: 'image/png' as const, data: await png() };
+    const fetch = sandbox.stub(globalThis, 'fetch');
+
+    for (const model of additions) {
+      expect(model).to.include({ supportsMask: false, maxInputImages: 1, maxOutputImages: 1 });
+      await reject(adapter.editImages({
+        model: model.id, images: [input], mask: input, prompt: 'Change the selected area',
+        numberOfImages: 1, size: 'auto', abortSignal: new AbortController().signal,
+      }), 'image_edit_invalid_request');
+    }
+
+    expect(fetch.called).to.equal(false);
+  });
+
   async function reject(promise: Promise<unknown>, code: string) {
     try { await promise; expect.fail('Expected rejection'); } catch (error) { expect(error).to.have.property('code', code); expect(String(error)).not.to.contain('PRIVATE'); }
   }
