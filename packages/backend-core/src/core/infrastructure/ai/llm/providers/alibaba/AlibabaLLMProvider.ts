@@ -24,23 +24,31 @@ export class AlibabaLLMProvider extends BaseLLMProvider {
     @inject(CoreTypes.ResponsesApiStreamService) private readonly streams: ResponsesApiStreamService,
     @inject(CoreTypes.OpenAIResponsesApiMessageMapper) private readonly mapper: OpenAIResponsesApiMessageMapper,
     @inject(CoreTypes.ChatMessageTransformer) private readonly transformer: DefaultChatMessageTransformer,
-  ) { super(); }
+  ) {
+    super();
+  }
 
   async getModels() {
     const workspace = alibabaWorkspace(this.config, 'llm');
     return workspace ? this.catalog.list(workspace) : [];
   }
 
-  async isValidModel(model: string) { return (await this.getModels()).some(info => info.id === model); }
+  async isValidModel(model: string) {
+    return (await this.getModels()).some(info => info.id === model);
+  }
 
   private async prepare(options: LLMResponseOptions) {
     const workspace = alibabaWorkspace(this.config, 'llm');
+
     const models = await this.getModels();
     const info = models.find(item => item.id === options.model);
     if (!workspace || !info) throw new Error('The selected Alibaba Responses model is unavailable in this workspace.');
+
     const input = prepareOpenAIResponsesInput(options.messages, options.instructions);
+
     const messages = await this.transformAndMapMessages(input.messages, this.transformer, this.mapper);
     const params = { ...options, messages, instructions: input.instructions };
+
     const transport = {
       apiKey: workspace.apiKey, baseURL: workspace.baseURL, signal: options.abortSignal,
       timeout: 120_000, maxRetries: 0, logLevel: 'off' as const,
@@ -52,6 +60,7 @@ export class AlibabaLLMProvider extends BaseLLMProvider {
       }),
     };
     const contextAdapter = createPortableResponsesContext(this.responses, params, transport, models, info);
+
     return { models, params, transport: { ...transport, contextAdapter } };
   }
 
@@ -60,6 +69,7 @@ export class AlibabaLLMProvider extends BaseLLMProvider {
       if (event.type === 'message.completed' && 'message' in event && event.message) return event.message;
       if (event.type === 'approval.required' && 'approvalRequestId' in event) return event;
     }
+
     throw new Error('Alibaba Responses returned no completed message.');
   }
 

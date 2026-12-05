@@ -709,6 +709,7 @@ export class RunAppServiceImpl implements RunAppService {
       : history.filter(message => message.id !== trigger.id);
     const acceptsVideo = info?.inputModalities?.includes('video') === true;
     if (hasVideoInput(trigger) && !acceptsVideo) throw createAIExecutionFailure("unsupported_media_input");
+
     const executionHistory = [...projectVideoHistory(projected, acceptsVideo), trigger];
     const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto'
       ? executionHistory : await this.messageContextService.trimToContextLimit(

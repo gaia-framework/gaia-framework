@@ -18,6 +18,7 @@ describe("GoogleApprovalCoordinator", () => {
     const calls = { evaluateToolCallBatch: evaluate, markCheckpointExecuting: sinon.stub(), markCheckpointConsumed: sinon.stub() };
     const coordinator = (binding = route(), id = model) => new GoogleApprovalCoordinator(calls as never,
       {} as never, undefined, undefined, id, protector(), binding);
+
     await coordinator().evaluate({ runId: 'run', userId: 'user', baseMessageCount: 1, continuationContents: [content],
       calls: [{ internalId: 'c', name: 'inspect', args: {} }], context: { userId: 'user', runId: 'run' } });
     const input = evaluate.firstCall.args[0];
@@ -25,14 +26,19 @@ describe("GoogleApprovalCoordinator", () => {
       continuationDelta: protector().protect({ checkpointId: 'cp', runId: 'run', provider: input.provider,
         binding: input.continuationProtection, continuationDelta: input.continuationDelta }) } as unknown as RunApprovalCheckpoint;
     const context = { userId: 'user', runId: 'run' };
+
     for (const incompatible of [
       coordinator(route('another-project')), coordinator(route('fixture-project', 'eu')),
       coordinator(route(), 'vertex/gemini-4-carbon'), coordinator(googleChatRoute({ kind: 'developer', apiKey: 'fixture' })),
     ]) await assert.rejects(incompatible.resume(checkpoint, context));
+
     sinon.assert.notCalled(calls.markCheckpointExecuting);
+
     calls.markCheckpointExecuting.resolves(checkpoint);
     calls.markCheckpointConsumed.resolves(checkpoint);
+
     const resumed = await coordinator().resume(checkpoint, context);
+
     expect(resumed.contents[0]).to.deep.equal(content);
   });
   it('retains native thought signatures and provider function IDs in subagent continuations', async () => {

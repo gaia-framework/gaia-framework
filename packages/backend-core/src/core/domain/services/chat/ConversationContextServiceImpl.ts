@@ -28,6 +28,7 @@ export class ConversationContextServiceImpl implements ConversationContextServic
 
     const conversationMessages = await this.getUserConversationMessages(userId, conversationId);
     if (!conversationMessages) return this.createConversationMessages(userId, conversationId);
+
     const firstSequence = conversationMessages[0]?.sequence;
     if (!includeEarlierVideo || voiceTrigger || !firstSequence || firstSequence <= 1 ||
         conversationMessages.some(message => message.role === 'user' && message.content.some(part => part.type === 'video'))) {
@@ -38,6 +39,7 @@ export class ConversationContextServiceImpl implements ConversationContextServic
       earlierVideoOwnedBy: userId, beforeSequence: firstSequence, limit: 1,
     });
     const videos = earlier?.content.filter(part => part.type === 'video');
+
     return videos?.length ? [{ ...earlier, content: videos }, ...conversationMessages] : conversationMessages;
   }
 

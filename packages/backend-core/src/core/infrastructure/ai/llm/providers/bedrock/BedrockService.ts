@@ -28,12 +28,14 @@ function normalize(error: unknown, signal: AbortSignal) {
       signal.reason?.name === 'TimeoutError' ? 'provider_timeout' : 'operation_cancelled',
     );
   if (error instanceof AIExecutionFailure) return error;
+
   const sdkError = error as { $metadata?: { httpStatusCode?: number }; message?: string } | null;
   const status = sdkError?.$metadata?.httpStatusCode;
   if (isContextSizeRejection({ status, message: sdkError?.message }))
     return createAIExecutionFailure('llm_context_window_exceeded');
   if (status === 403) return createAIExecutionFailure('provider_access_denied');
   if (status === 404) return createAIExecutionFailure('provider_model_unavailable');
+
   return createAIExecutionFailure(classifyAIExecutionFailure(status ? { status } : error).code);
 }
 
@@ -51,6 +53,7 @@ export class BedrockService implements LocalLLMChatAdapter {
   async getModelInfo(id: string) {
     const model = (await this.catalog.getModels()).find((row) => row.id === id);
     if (!model) throw createAIExecutionFailure('provider_model_unavailable');
+
     return model;
   }
 
@@ -88,6 +91,7 @@ export class BedrockService implements LocalLLMChatAdapter {
     if (system?.length && !model.supportsInstructions) {
       throw createAIExecutionFailure('provider_request_rejected');
     }
+
     const tools = model.supportsTools
       ? this.tools.getSchemasForTools(options.tools).map((schema) => ({
           toolSpec: {
@@ -99,6 +103,7 @@ export class BedrockService implements LocalLLMChatAdapter {
           },
         }))
       : [];
+
     const input: ConverseCommandInput = {
       modelId: model.providerModel,
       messages,
@@ -114,6 +119,7 @@ export class BedrockService implements LocalLLMChatAdapter {
       ...(tools.length && { toolConfig: { tools } }),
     };
     const timeout = AbortSignal.timeout(120_000);
+
     return { input, signal: options.abortSignal ? AbortSignal.any([options.abortSignal, timeout]) : timeout };
   }
 
@@ -123,6 +129,7 @@ export class BedrockService implements LocalLLMChatAdapter {
     options: LLMResponseOptions,
   ) {
     const { input, signal } = this.request(history, model, options);
+
     try {
       const response = await this.client().send(new ConverseCommand(input), { abortSignal: signal });
       return bedrockCompletion(response, options.requireCompleteOutput === true);
@@ -137,10 +144,12 @@ export class BedrockService implements LocalLLMChatAdapter {
     options: LLMResponseOptions,
   ) {
     const { input, signal } = this.request(history, model, options);
+
     try {
       const result = await this.client().send(new ConverseStreamCommand(input), { abortSignal: signal });
       const events = result.stream;
       if (!events) throw createAIExecutionFailure('llm_response_incomplete');
+
       return (async function* () {
         try {
           yield* bedrockChunks(events, options.requireCompleteOutput === true);

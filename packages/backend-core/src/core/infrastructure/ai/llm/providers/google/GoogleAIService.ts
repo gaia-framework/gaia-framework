@@ -157,6 +157,7 @@ export class GoogleAIService {
           ...request.config?.httpOptions, ...googleRequestRetryOptions(),
         } };
         if (this.route.provider === 'vertex') request.config.httpOptions = vertexChatHttpOptions(request.config.httpOptions);
+
         return this.client.models.countTokens(request);
       });
 
@@ -227,6 +228,7 @@ export class GoogleAIService {
 
     const result = this.withPhysicalRequestReservations(generation, options);
     if (this.route.provider === 'vertex') result.httpOptions = vertexChatHttpOptions(result.httpOptions);
+
     return result;
   }
 

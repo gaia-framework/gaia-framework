@@ -294,6 +294,7 @@ describe("ModelServiceImpl", () => {
       setProviderId(providerMock1, "alibaba");
       sandbox.stub(modelService, "getDefaultModel").returns("alibaba/qwen4-max");
       providerMock1.isValidModel.resolves(false);
+
       await rejects(modelService.resolveModel("alibaba/unavailable"), { code: "run_model_unavailable" });
       await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
     });
@@ -310,6 +311,7 @@ describe("ModelServiceImpl", () => {
       setProviderId(providerMock1, "amazon");
       sandbox.stub(modelService, "getDefaultModel").returns("openai/other");
       providerMock1.isValidModel.resolves(false);
+
       await rejects(modelService.resolveModel("amazon/us.unavailable"), { code: "run_model_unavailable" });
     });
 

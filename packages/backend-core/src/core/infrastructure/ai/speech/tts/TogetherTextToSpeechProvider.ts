@@ -26,8 +26,13 @@ export class TogetherTextToSpeechProvider implements TextToSpeechProvider {
       ? this.config.getOptionalString('ai.speech.providers.togetherai.apiKey')?.trim() : undefined;
   }
 
-  getModels() { return this.key ? [model] : []; }
-  async listVoices() { return { name: this.id, voices: this.key ? voices : [] }; }
+  getModels() {
+    return this.key ? [model] : [];
+  }
+
+  async listVoices() {
+    return { name: this.id, voices: this.key ? voices : [] };
+  }
 
   async synthesizeSpeech(text: string, voice?: string, selected?: string, instructions?: string, options?: SpeechSynthesisOptions) {
     return (await this.synthesizeSpeechResult(text, voice, selected, instructions, options)).audio;
@@ -44,6 +49,7 @@ export class TogetherTextToSpeechProvider implements TextToSpeechProvider {
 
     const deadline = AbortSignal.timeout(120_000);
     const signal = options?.abortSignal ? AbortSignal.any([deadline, options.abortSignal]) : deadline;
+
     const response = await fetch('https://api.together.ai/v1/audio/speech', {
       method: 'POST', redirect: 'error', signal,
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -53,17 +59,22 @@ export class TogetherTextToSpeechProvider implements TextToSpeechProvider {
       await response.body?.cancel();
       throw createAIExecutionFailure(response.status === 429 ? 'provider_rate_limited' : 'provider_unavailable');
     }
+
     let size = 0;
     const chunks: Uint8Array[] = [];
+
     for await (const chunk of response.body) {
       size += chunk.length;
       if (size > MAX_SYNTHESIS_AUDIO_BYTES) throw createAIExecutionFailure('provider_unavailable');
+
       chunks.push(chunk);
     }
+
     const audio = Buffer.concat(chunks, size);
     if (audio.toString('ascii', 0, 4) !== 'RIFF' || audio.toString('ascii', 8, 12) !== 'WAVE') {
       throw createAIExecutionFailure('provider_unavailable');
     }
+
     return { audio, mimeType: 'audio/wav', extension: 'wav' };
   }
 }

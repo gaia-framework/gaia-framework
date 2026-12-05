@@ -63,9 +63,11 @@ describe('Google full request token counting', () => {
     const schema = { type: 'object', properties: { label: { type: 'string' } } };
     const contents: Content[] = [{ role: 'user', parts: [{ text: 'What is shown?' }] }];
     const tools = [{ functionDeclarations: [{ name: 'inspect' }] }];
+
     await client.models.countTokens(buildGoogleTokenCountRequest('gemini-3.5-flash-lite', contents, {
       instructions: 'Describe the clip.', tools, responseJsonSchema: schema,
     }, undefined, 'vertex'));
+
     assert.deepEqual(requests[0], {
       contents, systemInstruction: { role: 'user', parts: [{ text: 'Describe the clip.' }] },
       tools, generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },

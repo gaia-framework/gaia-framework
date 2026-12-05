@@ -5,13 +5,16 @@ import type { BedrockModel } from './BedrockCatalog.js';
 
 function textBlocks(content: ChatCompletionMessageParam['content'], model: BedrockModel): ContentBlock[] {
   if (typeof content === 'string') return content.trim() ? [{ text: content }] : [];
+
   return (content ?? []).flatMap((part): ContentBlock[] => {
     if (part.type === 'text') return part.text.trim() ? [{ text: part.text }] : [];
     if (part.type !== 'image_url') throw createAIExecutionFailure('provider_request_rejected');
+
     const match = /^data:image\/(jpeg|png|gif|webp);base64,([a-z\d+/=]+)$/i.exec(part.image_url.url);
     if (!match || !model.imageFormats.includes(match[1].toLowerCase())) {
       throw createAIExecutionFailure('provider_request_rejected');
     }
+
     return [
       {
         image: {
@@ -26,13 +29,17 @@ function textBlocks(content: ChatCompletionMessageParam['content'], model: Bedro
 export function bedrockMessages(history: readonly ChatCompletionMessageParam[], model: BedrockModel) {
   const messages: Message[] = [];
   const system: SystemContentBlock[] = [];
+
   for (const message of history) {
     if (message.role === 'system' || message.role === 'developer') {
       const parts = textBlocks(message.content, model);
+
       for (const part of parts) if (part.text) system.push({ text: part.text });
+
       continue;
     }
     if (message.role === 'function') throw createAIExecutionFailure('provider_request_rejected');
+
     const role = message.role === 'assistant' ? 'assistant' : 'user';
     let blocks = textBlocks(message.content, model);
     if (message.role === 'tool') {
@@ -48,6 +55,7 @@ export function bedrockMessages(history: readonly ChatCompletionMessageParam[], 
     if (message.role === 'assistant') {
       for (const call of message.tool_calls ?? []) {
         if (call.type !== 'function') throw createAIExecutionFailure('provider_request_rejected');
+
         blocks.push({
           toolUse: {
             toolUseId: call.id,
@@ -58,9 +66,11 @@ export function bedrockMessages(history: readonly ChatCompletionMessageParam[], 
       }
     }
     if (!blocks.length) continue;
+
     const previous = messages.at(-1);
     if (previous?.role === role) previous.content!.push(...blocks);
     else messages.push({ role, content: blocks });
   }
+
   return { messages, ...(system.length && { system }) };
 }

@@ -2,6 +2,7 @@ import { GoogleGenAI, type GoogleGenAIOptions } from '@google/genai';
 import type { ConfigService } from '@gaia-framework/config';
 
 export type GoogleGenAiProvider = 'google' | 'vertex';
+
 export type GoogleGenAiConnection =
   | { readonly kind: 'developer'; readonly apiKey: string }
   | { readonly kind: 'vertex'; readonly project: string; readonly location: string; readonly stagingBucket?: string };
@@ -13,11 +14,14 @@ export function googleGenAiConnection(
   if (provider === 'google') {
     const apiKey = config.getOptionalString('ai.llm.providers.google.apiKey')?.trim();
     if (!apiKey) throw new Error('Google Gemini requires a Developer API key.');
+
     return { kind: 'developer', apiKey };
   }
+
   const project = config.getOptionalString('ai.vertex.project')?.trim();
   const location = config.getOptionalString('ai.vertex.location')?.trim();
   if (!project || !location) throw new Error('Vertex AI requires a Google Cloud project and location.');
+
   return { kind: 'vertex', project, location, stagingBucket: config.getOptionalString('ai.vertex.stagingBucket')?.trim() || undefined };
 }
 
