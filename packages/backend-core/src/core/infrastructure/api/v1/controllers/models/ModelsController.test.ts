@@ -59,11 +59,15 @@ describe("ModelsController", () => {
           provider: 'google', type: 'llm', inputModalities, supportsAgenticVideo: true };
         modelAppServiceStub.getModels.resolves([model]);
         if (accept) req.headers.accept = accept;
+
         await controller.getModels(req, res);
+
         expect(res.statusCode).to.equal(200);
         expect(res.getHeader('vary')).to.contain('Accept');
         expect(res.getHeader('content-type')).to.contain(expanded ? 'application/vnd.gaia.model-catalog+json' : 'application/json');
+
         const { supportsAgenticVideo: _agenticVideo, ...legacy } = model;
+
         expect(res._getJSON.models[0]).to.deep.equal(expanded ? model : { ...legacy, inputModalities: ['audio', 'text', 'image'] });
         expect(model.supportsAgenticVideo).to.equal(true);
         expect(model.inputModalities).to.have.length(5);

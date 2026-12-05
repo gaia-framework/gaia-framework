@@ -14,10 +14,19 @@ export function createPortableResponsesContext(
 ) {
   const portable = new PortableContextAdapter(info.maxContextLength,
     params.settings?.maxTokens ?? 8192, responsesContextCodec, {
-    countTokens: items => Promise.resolve(estimateResponsesRequestTokens({ model: params.model, input: [...items], instructions: params.instructions ?? '' })),
-    countSummaryTokens: history => Promise.resolve(estimateResponsesRequestTokens({ model: params.model, input: [...history], instructions: CONTEXT_SUMMARY_INSTRUCTIONS })),
+    countTokens: items => Promise.resolve(estimateResponsesRequestTokens({
+      model: params.model,
+      input: [...items],
+      instructions: params.instructions ?? ''
+    })),
+    countSummaryTokens: history => Promise.resolve(estimateResponsesRequestTokens({
+      model: params.model,
+      input: [...history],
+      instructions: CONTEXT_SUMMARY_INSTRUCTIONS
+    })),
     summarize: async (history, maxTokens, signal) => {
       const settle = await reserveContextSummary(maxTokens, params.toolExecutionContext);
+
       const result = await responses.getResponse({
         ...params,
         messages: [...history],

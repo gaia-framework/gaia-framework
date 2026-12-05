@@ -22,12 +22,14 @@ describe('Vertex video routing', () => {
       const container = new Container();
       container.bind(CoreTypes.ConfigService).toConstantValue(config);
       registerCore(container);
+
       await container.unbind(CoreTypes.LoggerService);
       container.bind(CoreTypes.LoggerService).toConstantValue({ info() {} });
       const providers = container.getAll<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider);
       const factory = container.get<VideoGenerationProviderFactoryImpl>(CoreTypes.VideoGenerationProviderFactory);
       const registry = new VideoGenerationProviderRegistryImpl(providers);
       const vertexOnly = vertexEnabled && !googleEnabled;
+
       assert.equal(factory.getDefaultModel(), vertexOnly ? 'vertex/veo-3.1-generate-001' : 'google/veo-3.0-generate-preview');
       if (vertexOnly) {
         assert.equal(factory.getModels().some(model => model.id.startsWith('google/')), false);
@@ -35,6 +37,7 @@ describe('Vertex video routing', () => {
       }
       if (vertexEnabled || googleEnabled) assert.equal(registry.getDefaultProvider().id, googleEnabled ? 'google' : 'vertex');
       else assert.throws(() => registry.getDefaultProvider());
+
       assert.equal(config.getString.calledWith('ai.videos.providers.google.apiKey'), false);
     });
   }

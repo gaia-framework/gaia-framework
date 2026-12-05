@@ -218,6 +218,7 @@ export async function boundedVideoJson(response: Response, limit: number): Promi
   const headers = new Headers(response.headers);
   headers.delete('content-encoding');
   headers.set('content-length', String(bytes.length));
+
   return new Response(Buffer.from(bytes), { status: response.status, statusText: response.statusText, headers });
 }
 

@@ -42,7 +42,9 @@ export class ModelsController {
       const modelsResponse: ModelsResponse = {
         models: expanded ? models : models.map(model => {
           if (model.type !== 'llm') return model;
+
           const { supportsAgenticVideo: _agenticVideo, inputModalities, ...legacy } = model;
+
           return inputModalities
             ? { ...legacy, inputModalities: inputModalities.filter(value => legacyInputModalities.some(known => known === value)) }
             : legacy;

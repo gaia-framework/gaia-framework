@@ -721,14 +721,17 @@ describe('InputArea', () => {
     fireEvent.change(prompt, { target: { value: 'Describe this clip' } });
     const clip = new File(['test'], 'clip.mp4', { type: 'video/mp4' });
     fireEvent.change(view.container.querySelector('input[type=file]')!, { target: { files: [clip] } });
+
     await waitFor(() => expect(view.container.querySelector('.attachments-container:not(.empty)')).toBeTruthy());
     model = 'text/only';
     view.rerender(<InputArea />);
+
     expect(prompt).toHaveAccessibleDescription(/this model can’t read video/i);
     expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
     expect(prompt).toHaveValue('Describe this clip');
     model = 'google/video';
     view.rerender(<InputArea />);
+
     expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
     expect(prompt).not.toHaveAttribute('aria-describedby');
     expect(view.container.querySelector('.attachments-container:not(.empty)')).toBeTruthy();

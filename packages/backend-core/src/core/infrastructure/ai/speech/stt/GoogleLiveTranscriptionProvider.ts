@@ -124,7 +124,11 @@ export class GoogleLiveTranscriptionSession implements LiveTranscriptionSession 
       this.rejectReady = reject;
       this.setupTimer = setTimeout(() => this.fail(transcriptionFailure(504)), 10_000);
       this.socket.once('open', () => {
-        try { this.send(googleLiveTranscriptionSetup(config, resource)); } catch { this.fail(transcriptionFailure(503)); }
+        try {
+          this.send(googleLiveTranscriptionSetup(config, resource));
+        } catch {
+          this.fail(transcriptionFailure(503));
+        }
       });
     });
   }

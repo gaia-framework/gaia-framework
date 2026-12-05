@@ -26,6 +26,7 @@ describe('transcription page controls', () => {
   afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
   it('routes identically named Gemini Live models to the selected provider', async () => {
     const model = 'gemini-3.5-transcribe-live';
+
     const both: TranscriptionCapabilities = {
       ...capabilities,
       providers: ['google', 'vertex'].map(provider => ({
@@ -36,10 +37,12 @@ describe('transcription page controls', () => {
       defaults: { live: `google/${model}` },
     };
     render(<LiveTranscription capabilities={both} />);
+
     expect(screen.getByRole('option', { name: 'Google Gemini · Gemini Live' })).toHaveValue(`google/${model}`);
     expect(screen.getByRole('option', { name: 'Vertex AI · Gemini Live' })).toHaveValue(`vertex/${model}`);
     fireEvent.change(screen.getByLabelText('Transcription model'), { target: { value: `vertex/${model}` } });
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
     await waitFor(() => expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ model: `vertex/${model}` }), undefined));
   });
   it('allows Meta vocabulary with speaker/turn annotations and hides unsupported controls', () => {

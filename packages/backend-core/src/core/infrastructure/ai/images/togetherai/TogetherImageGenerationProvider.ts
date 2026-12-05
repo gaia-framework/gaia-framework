@@ -31,11 +31,14 @@ export class TogetherImageGenerationProvider implements ImageGenerationProvider 
       ? this.config.getOptionalString('ai.images.providers.togetherai.apiKey')?.trim() : undefined;
   }
 
-  getModels() { return this.key ? models : []; }
+  getModels() {
+    return this.key ? models : [];
+  }
 
   async generateImages(params: GenerateImageParams): Promise<string[]> {
     const key = this.key;
     if (!key) throw createAIExecutionFailure('provider_unavailable');
+
     const selected = params.model ?? models[0].id;
     const model = models.find(entry => entry.id === selected || entry.providerModel === selected);
     const size = !params.size || params.size === 'auto' ? '1024x1024' : params.size;
@@ -47,6 +50,7 @@ export class TogetherImageGenerationProvider implements ImageGenerationProvider 
     const dimensions = model.providerModel === kontext ? { aspect_ratio: kontextRatios.get(size) } : { width, height };
     const timeout = AbortSignal.timeout(120_000);
     const signal = params.abortSignal ? AbortSignal.any([timeout, params.abortSignal]) : timeout;
+
     const response = await fetch(endpoint, {
       method: 'POST', redirect: 'error', signal,
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -56,22 +60,29 @@ export class TogetherImageGenerationProvider implements ImageGenerationProvider 
       await response.body?.cancel();
       if (response.status === 403) throw createAIExecutionFailure('provider_access_denied');
       if (response.status === 429) throw createAIExecutionFailure('provider_rate_limited');
+
       throw createAIExecutionFailure(response.status >= 500 ? 'provider_unavailable' : 'provider_request_rejected');
     }
 
     const decoder = new TextDecoder();
     let bytes = 0;
     let body = '';
+
     for await (const chunk of response.body) {
       bytes += chunk.byteLength;
       if (bytes > 25_000_000) throw createAIExecutionFailure('provider_unavailable');
+
       body += decoder.decode(chunk, { stream: true });
     }
+
     body += decoder.decode();
+
     try {
       const data = output.parse(JSON.parse(body)).data[0].b64_json;
+
       const png = await sharp(Buffer.from(data, 'base64'), { limitInputPixels: 16_777_216 }).png().toBuffer();
       signal.throwIfAborted();
+
       return ['data:image/png;base64,' + png.toString('base64')];
     } catch {
       signal.throwIfAborted();

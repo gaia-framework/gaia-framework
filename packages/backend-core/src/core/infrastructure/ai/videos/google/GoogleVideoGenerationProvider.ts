@@ -43,8 +43,10 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
 
   private connection(omni: boolean): GoogleGenAiConnection {
     if (this.id === 'google') return { kind: 'developer', apiKey: this.configService.getString('ai.videos.providers.google.apiKey') };
+
     const connection = googleGenAiConnection(this.configService, 'vertex');
     if (connection.kind !== 'vertex') throw new Error('Vertex video requires a Cloud project.');
+
     return { ...connection, location: this.vertexLocation(omni) };
   }
 
@@ -55,10 +57,12 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
     if ((omni || this.id === 'vertex') && !this.configService.getOptionalBoolean('ai.videos.providers.' + this.id + '.enabled')) {
       throw new VideoGenerationFailure('video_provider_disabled', 503, 'Google video generation is disabled.');
     }
+
     const model = this.getModels().find(candidate => candidate.id === selectedModel);
     if (!model) {
       throw new VideoGenerationFailure('video_model_unavailable', 400, 'The requested video model is unavailable.');
     }
+
     const connection = this.connection(omni);
     if (omni) {
       if (params.input_reference !== undefined) {
@@ -92,6 +96,7 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
     const sizeLimit = connection.kind === 'vertex'
       ? omniOutputByteLimit(this.configService.getOptionalNumber('objectStorage.maxInputMediaBytes'))
       : undefined;
+
     const ai = createGoogleGenAiClient(connection, {
       httpOptions: {
         timeout: 600_000,
@@ -102,7 +107,9 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
             ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
           });
           if (sizeLimit === undefined) return response;
+
           const limit = response.ok ? Math.ceil(sizeLimit / 3) * 4 + OMNI_JSON_LIMIT : OMNI_JSON_LIMIT;
+
           return boundedVideoJson(response, limit);
         },
       },
@@ -163,9 +170,11 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
       if (!video || (video.mimeType && video.mimeType !== 'video/mp4') || (video.uri && video.videoBytes)) throw new Error('Invalid Vertex video response.');
       if (video.uri && output) return output.read(video.uri, limit, signal);
       if (video.videoBytes) return decodeOmniVideo(video.videoBytes, limit);
+
       throw new Error('Missing Vertex video output.');
     }
     if (!video?.uri) throw new Error('Missing video download.');
+
     try {
       return await downloadOmniVideo(video.uri, connection.apiKey, signal, fetch, Number.MAX_SAFE_INTEGER);
     } catch {
@@ -176,6 +185,7 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
 
   getModels(): VideoGenerationModelInfo[] {
     if (this.id === 'vertex' && !this.configService.getOptionalBoolean('ai.videos.providers.vertex.enabled')) return [];
+
     const vertex = this.id === 'vertex';
     const veo = vertex ? 'veo-3.1-generate-001' : 'veo-3.0-generate-preview';
     const omni = vertex ? VERTEX_OMNI_VIDEO_MODEL : OMNI_VIDEO_MODEL;

@@ -4,10 +4,13 @@ import { createGoogleGenAiClient, googleGenAiConnection } from './GoogleGenAiCon
 describe('Google GenAI backend selection', () => {
   it('honors each GAIA route even when the SDK environment selects the opposite backend', () => {
     const original = process.env.GOOGLE_GENAI_USE_ENTERPRISE;
+
     try {
       process.env.GOOGLE_GENAI_USE_ENTERPRISE = 'true';
+
       assert.equal(createGoogleGenAiClient({ kind: 'developer', apiKey: 'test-key' }).vertexai, false);
       process.env.GOOGLE_GENAI_USE_ENTERPRISE = 'false';
+
       assert.equal(createGoogleGenAiClient({ kind: 'vertex', project: 'test-project', location: 'global' }).vertexai, true);
     } finally {
       if (original === undefined) delete process.env.GOOGLE_GENAI_USE_ENTERPRISE;
@@ -21,6 +24,7 @@ describe('Google GenAI backend selection', () => {
       assert.ok(name.startsWith('ai.vertex.'));
       return fields[name];
     } };
+
     assert.deepEqual(googleGenAiConnection(config, 'vertex'), {
       kind: 'vertex', project: 'test-project', location: 'us-central1', stagingBucket: undefined,
     });

@@ -138,6 +138,7 @@ describe("KnexEmbeddingProjectionGenerationRepository", () => {
   ]) {
     it(`preserves the ${originalModel} index during reindexing to ${desiredModel} and supports rollback`, async () => {
       const original = createEmbeddingSpace({ ...DEFAULT_EMBEDDING_PROFILE, model: originalModel });
+
       const first = await repository.ensureTarget({
         feature: "memory",
         scopeKey: "user-1",
@@ -160,8 +161,10 @@ describe("KnexEmbeddingProjectionGenerationRepository", () => {
         ...DEFAULT_EMBEDDING_PROFILE,
         model: desiredModel,
       });
+
       expect(desired.dimension).to.equal(original.dimension);
       expect(desired.key).not.to.equal(original.key);
+
       const replacement = await repository.ensureTarget({
         feature: "memory",
         scopeKey: "user-1",
@@ -170,8 +173,10 @@ describe("KnexEmbeddingProjectionGenerationRepository", () => {
         chunkerVersion: 1,
         projectionVersion: 1,
       });
+
       expect(replacement.activeGeneration?.embeddingSpaceKey).to.equal(original.key);
       expect(replacement.buildingGeneration?.embeddingSpaceKey).to.equal(desired.key);
+
       await repository.validateAndActivate({
         feature: "memory",
         scopeKey: "user-1",
@@ -185,8 +190,10 @@ describe("KnexEmbeddingProjectionGenerationRepository", () => {
       expect((await repository.getTarget("memory", "user-1"))?.activeGeneration?.embeddingSpaceKey).to.equal(desired.key);
       expect(await repository.rollback("memory", "user-1")).to.equal(true);
       expect((await repository.getTarget("memory", "user-1"))?.activeGeneration?.embeddingSpaceKey).to.equal(original.key);
+
       const rollbackEvents = await knex("embedding_projection_events").where({ eventType: "rolled_back" })
         .count<{ count: string | number }[]>({ count: "*" }).first();
+
       expect(Number(rollbackEvents?.count)).to.equal(1);
     });
   }

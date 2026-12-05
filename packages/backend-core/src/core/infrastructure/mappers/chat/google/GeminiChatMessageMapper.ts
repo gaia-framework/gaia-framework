@@ -47,6 +47,7 @@ export class GeminiChatMessageMapper implements ChatMessageMapper<Content> {
       if (!item.mediaId || typeof item.url !== 'string' || !item.url.startsWith('data:video/mp4;base64,')) {
         throw new Error('Gemini video input requires an owned MP4 attachment.');
       }
+
       parts.push({ inlineData: { mimeType: 'video/mp4', displayName: item.mediaId,
         data: item.url.slice('data:video/mp4;base64,'.length) } });
     }
