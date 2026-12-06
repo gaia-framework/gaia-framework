@@ -20,6 +20,7 @@ import './WatchersPage.css';
 
 const filters = ['all', 'active', 'paused', 'completed', 'needs_attention'] as const;
 type Action = 'pause' | 'resume' | 'delete';
+type Editor = { mode: 'new' } | { mode: 'edit' | 'again'; watcher: Watcher };
 const confirmations = { pause: 'Watcher paused.', resume: 'Watcher resumed.', delete: 'Watcher deleted.' };
 
 export default function WatchersPage() {
@@ -37,7 +38,7 @@ function OwnedWatchersPage() {
   const unavailable = status === 403 || status === 404;
   const [filter, setFilter] = useState<typeof filters[number]>('all');
   const [search, setSearch] = useState('');
-  const [editor, setEditor] = useState<Watcher | 'new' | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<Watcher | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -60,7 +61,7 @@ function OwnedWatchersPage() {
 
   function editWatcher(watcher: Watcher) {
     if (watcher.observe.kind === 'device_rule') navigate(ruleEditorUrl(watcher.id));
-    else setEditor(watcher);
+    else setEditor({ mode: 'edit', watcher });
   }
 
   async function act(watcher: Watcher, action: Action) {
@@ -86,7 +87,7 @@ function OwnedWatchersPage() {
     <main className={`tasks-page watchers-page workspace-page-scroll ${theme}`} data-bs-theme={theme} aria-labelledby="watchers-title">
       <div className="workspace-page-body">
         <WorkspacePageHeader title="Watchers" id="watchers-title">
-          {!unavailable && <Button onClick={() => setEditor('new')}><AddIcon fontSize="small" /> New watcher</Button>}
+          {!unavailable && <Button onClick={() => setEditor({ mode: 'new' })}><AddIcon fontSize="small" /> New watcher</Button>}
         </WorkspacePageHeader>
 
         <div className="tasks-toolbar">
@@ -137,6 +138,9 @@ function OwnedWatchersPage() {
                 {watcher.lastError && <p className="text-danger">{watcher.lastError}</p>}
               </div>
               <div className="watcher-card-actions">
+                  {watcher.status === 'completed' && watcher.observe.kind !== 'device_rule' && (
+                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => setEditor({ mode: 'again', watcher })}>Watch again</Button>
+                  )}
                   <Button size="sm" variant="secondary" disabled={busy}
                     onClick={() => editWatcher(watcher)}>
                     {watcher.observe.kind === 'device_rule' ? 'Edit rule' : 'Edit'}
@@ -157,7 +161,7 @@ function OwnedWatchersPage() {
       </div>
 
       {editor && !unavailable && (
-        <WatcherEditor watcher={editor === 'new' ? undefined : editor} onClose={() => setEditor(null)}
+        <WatcherEditor watcher={editor.mode === 'new' ? undefined : editor.watcher} watchAgain={editor.mode === 'again'} onClose={() => setEditor(null)}
           onCreate={async input => {
             await watchersService.create(input);
             setFilter('all');
@@ -166,8 +170,8 @@ function OwnedWatchersPage() {
             await refresh();
           }}
           onUpdate={async input => {
-            if (editor === 'new') return;
-            await watchersService.update(editor.id, input);
+            if (editor.mode !== 'edit') return;
+            await watchersService.update(editor.watcher.id, input);
             setNotice('Watcher updated.');
             await refresh();
           }} />
@@ -175,7 +179,11 @@ function OwnedWatchersPage() {
       {details && <WatcherDetails key={details.id} watcher={details} onClose={() => setDetailsId(null)}
         onEdit={() => {
           setDetailsId(null);
-          setEditor(details);
+          setEditor({ mode: 'edit', watcher: details });
+        }}
+        onWatchAgain={() => {
+          setDetailsId(null);
+          setEditor({ mode: 'again', watcher: details });
         }} />}
       {deleteCandidate && !unavailable && (
         <Modal show centered onHide={() => { if (!busy) setDeleteCandidate(null); }} data-bs-theme={theme} aria-labelledby="delete-watcher-title">

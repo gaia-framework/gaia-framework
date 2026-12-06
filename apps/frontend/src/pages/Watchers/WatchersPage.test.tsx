@@ -187,6 +187,54 @@ describe('Watchers page', () => {
     expect(mocks.service.resume).not.toHaveBeenCalled();
   });
 
+  it('opens a cancellable draft from a completed watcher and creates an independent quiet baseline', async () => {
+    const original = { ...weather, status: 'completed', conversationId: 'chat', model: 'selected', lastGoodCheckId: 'old-check' };
+    mocks.service.list.mockResolvedValue([original]);
+    render(view());
+    fireEvent.click(await screen.findByRole('button', { name: 'Watch again' }));
+    const draft = await screen.findByRole('dialog', { name: 'Watch again' });
+    expect(within(draft).getByLabelText('Name (optional)')).toHaveValue(original.name);
+    fireEvent.click(within(draft).getByRole('button', { name: 'Cancel' }));
+    expect(mocks.service.create).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: original.name }));
+    const history = await screen.findByRole('dialog');
+    fireEvent.click(within(history).getByRole('button', { name: 'Watch again' }));
+    change('Name (optional)', 'Buffalo again');
+    const first = screen.getByLabelText('First check');
+    expect(first).toHaveValue('baseline');
+    expect(first).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Create watcher' }));
+    await waitFor(() => expect(mocks.service.create).toHaveBeenCalledTimes(1));
+    const [input] = mocks.service.create.mock.calls[0];
+    expect(input).toMatchObject({
+      name: 'Buffalo again', instruction: original.instruction, conversationId: 'chat', model: 'selected',
+      firstCheck: 'baseline', repeat: 'once', schedule: original.schedule,
+      observe: { kind: 'tool', function: 'get_current_weather', arguments: { location: 'Buffalo, NY' } },
+    });
+    for (const field of ['id', 'status', 'lastGoodCheckId', 'revision', 'userId']) expect(input).not.toHaveProperty(field);
+    expect(input.observe).not.toHaveProperty('toolId');
+    expect(mocks.service.update).not.toHaveBeenCalled();
+    expect(mocks.service.resume).not.toHaveBeenCalled();
+  });
+
+  it('copies an event-only watcher with its advertised stream and waits for new evidence', async () => {
+    mocks.service.list.mockResolvedValue([{
+      ...weather, status: 'completed', schedule: undefined,
+      observe: { kind: 'device_event', deviceId: 'pi1', eventType: 'temperature', streamKey: 'bench' },
+    }]);
+    render(view());
+    fireEvent.click(await screen.findByRole('button', { name: 'Watch again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Watch again' });
+    expect(within(dialog).getByLabelText('Stream key (optional)')).toHaveValue('bench');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create watcher' }));
+    await waitFor(() => expect(mocks.service.create).toHaveBeenCalledTimes(1));
+    const [input] = mocks.service.create.mock.calls[0];
+    expect(input.observe).toEqual({ kind: 'device_event', deviceId: 'pi1', eventType: 'temperature', streamKey: 'bench' });
+    expect(input.schedule).toBeUndefined();
+    expect(input.firstCheck).toBe('baseline');
+  });
+
   it('shows saved decisions and delivery outcomes after reopening the watcher', async () => {
     mocks.service.listChecks.mockResolvedValue([{
       id: 'check', scheduledAt: weather.createdAt, decision: 'notify', summary: 'Temperature reached 46 °F.', deliveryStatus: 'delivered',

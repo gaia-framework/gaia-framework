@@ -7,6 +7,7 @@ import WatcherSourceFields, { type SourceFields } from './WatcherSourceFields';
 
 interface EditorProps {
   watcher?: Watcher;
+  watchAgain: boolean;
   onCreate: (input: CreateWatcherParams) => Promise<void>;
   onUpdate: (input: UpdateWatcherParams) => Promise<void>;
   onClose: () => void;
@@ -66,7 +67,8 @@ function compareValue(operator: WatcherComparison['operator'], input: string): W
   return value;
 }
 
-export default function WatcherEditor({ watcher, onCreate, onUpdate, onClose }: Readonly<EditorProps>) {
+export default function WatcherEditor({ watcher, watchAgain, onCreate, onUpdate, onClose }: Readonly<EditorProps>) {
+  const editing = Boolean(watcher) && !watchAgain;
   const { theme } = useTheme();
   const { conversations } = useConversation();
   const [conversationId, setConversationId] = useState(watcher?.conversationId || '');
@@ -87,7 +89,7 @@ export default function WatcherEditor({ watcher, onCreate, onUpdate, onClose }: 
   const [repeat, setRepeat] = useState<CreateWatcherParams['repeat']>(watcher?.repeat || 'once');
   const [cooldown, setCooldown] = useState(watcher?.cooldownSeconds ?? 0);
   const [behavior, setBehavior] = useState<CreateWatcherParams['matchBehavior']>(watcher?.matchBehavior || 'condition');
-  const [firstCheck, setFirstCheck] = useState<CreateWatcherParams['firstCheck']>(watcher?.firstCheck || 'evaluate');
+  const [firstCheck, setFirstCheck] = useState<CreateWatcherParams['firstCheck']>(watchAgain ? 'baseline' : watcher?.firstCheck || 'evaluate');
   const [onMatch, setOnMatch] = useState<CreateWatcherParams['onMatch']>(watcher?.onMatch || 'notify');
   const [compare, setCompare] = useState(Boolean(watcher?.comparison));
   const [field, setField] = useState(watcher?.comparison?.field || '');
@@ -119,19 +121,20 @@ export default function WatcherEditor({ watcher, onCreate, onUpdate, onClose }: 
         ...(name.trim() && { name: name.trim() }),
         instruction: instruction.trim(),
         observe: observation(source),
-        ...(!watcher && conversationId && { conversationId }),
+        ...(!editing && conversationId && { conversationId }),
+        ...(watchAgain && watcher?.model && { model: watcher.model }),
         ...((lookups.trim() || watcher?.lookupTools) && { lookupTools: functionNames(lookups) }),
         ...((actions.trim() || watcher?.actionTools) && { actionTools: onMatch === 'run' ? functionNames(actions) : [] }),
         schedule: schedule(),
         repeat, matchBehavior: behavior, firstCheck, onMatch,
-        ...((cooldown || watcher?.cooldownSeconds !== undefined) && { cooldownSeconds: repeat === 'ongoing' ? cooldown : 0 }),
+        ...((cooldown || watcher?.cooldownSeconds !== undefined) && { cooldownSeconds: watchAgain || repeat === 'ongoing' ? cooldown : 0 }),
         ...(compare && { comparison: {
           field: field.trim(), operator, value: compareValue(operator, threshold),
           ...(measurementUnit.trim() && { unit: measurementUnit.trim() }),
         } }),
       };
 
-      if (watcher) {
+      if (editing && watcher) {
         const originalSource = observation(initialSource(watcher));
         const changed = Object.entries(input).filter(([key, value]) =>
           JSON.stringify(value) !== JSON.stringify(key === 'observe' ? originalSource : watcher[key as keyof CreateWatcherParams]));
@@ -156,12 +159,13 @@ export default function WatcherEditor({ watcher, onCreate, onUpdate, onClose }: 
     <Modal show centered scrollable size="lg" fullscreen="sm-down" data-bs-theme={theme} aria-labelledby="watcher-editor-title"
       onHide={() => { if (!saving) onClose(); }}>
       <Modal.Header closeButton={!saving}>
-        <Modal.Title id="watcher-editor-title">{watcher ? 'Edit watcher' : 'New watcher'}</Modal.Title>
+        <Modal.Title id="watcher-editor-title">{watchAgain ? 'Watch again' : editing ? 'Edit watcher' : 'New watcher'}</Modal.Title>
       </Modal.Header>
       <Modal.Body>
         <Form id="watcher-form" onSubmit={event => void submit(event)}>
           <fieldset disabled={saving} className="watcher-fields">
-            {watcher?.status === 'completed' && <p className="mb-0 text-body-secondary">Edits keep this watcher completed.</p>}
+            {watchAgain && <p className="mb-0 text-body-secondary">The new watcher starts with a quiet baseline. The original keeps its history.</p>}
+            {editing && watcher?.status === 'completed' && <p className="mb-0 text-body-secondary">Edits keep this watcher completed.</p>}
             <Form.Group controlId="watcher-name">
               <Form.Label>Name (optional)</Form.Label>
               <Form.Control value={name} onChange={event => setName(event.target.value)} />
@@ -232,14 +236,14 @@ export default function WatcherEditor({ watcher, onCreate, onUpdate, onClose }: 
                 <Form.Label>Action</Form.Label>
                 <Form.Select value={onMatch} onChange={event => setOnMatch(event.target.value as typeof onMatch)}>
                   <option value="notify">Notify me</option>
-                  <option value="run" disabled={Boolean(watcher && !conversationId)}>Start a GAIA Run</option>
+                  <option value="run" disabled={editing && !conversationId}>Start a GAIA Run</option>
                 </Form.Select>
               </Form.Group>
             </div>
             <Form.Group controlId="watcher-conversation">
               <Form.Label>Conversation{onMatch === 'run' || lookups.trim() ? '' : ' (optional)'}</Form.Label>
               <Form.Select value={conversationId} required={onMatch === 'run' || Boolean(lookups.trim())}
-                disabled={Boolean(watcher)} onChange={event => setConversationId(event.target.value)}>
+                disabled={editing} onChange={event => setConversationId(event.target.value)}>
                 <option value="">Choose a conversation</option>
                 {conversationId && !conversations.some(item => item.id === conversationId) && (
                   <option value={conversationId}>Original conversation</option>
@@ -259,7 +263,7 @@ export default function WatcherEditor({ watcher, onCreate, onUpdate, onClose }: 
                 )}
                 <Form.Group controlId="watcher-lookups">
                   <Form.Label>Additional lookup functions (optional)</Form.Label>
-                  <Form.Control value={lookups} disabled={Boolean(watcher && !conversationId)}
+                  <Form.Control value={lookups} disabled={editing && !conversationId}
                     onChange={event => setLookups(event.target.value)} />
                   <Form.Text>Separate function names with commas.</Form.Text>
                 </Form.Group>
@@ -275,7 +279,7 @@ export default function WatcherEditor({ watcher, onCreate, onUpdate, onClose }: 
                   <Form.Select value={behavior} onChange={event => {
                     const next = event.target.value as typeof behavior;
                     setBehavior(next);
-                    setFirstCheck(next === 'condition' ? 'evaluate' : 'baseline');
+                    setFirstCheck(watchAgain || next !== 'condition' ? 'baseline' : 'evaluate');
                   }}>
                     <option value="condition">The condition is true</option>
                     <option value="transition">The condition becomes true</option>
@@ -284,7 +288,7 @@ export default function WatcherEditor({ watcher, onCreate, onUpdate, onClose }: 
                 </Form.Group>
                 <Form.Group controlId="watcher-first-check">
                   <Form.Label>First check</Form.Label>
-                  <Form.Select value={firstCheck} onChange={event => setFirstCheck(event.target.value as typeof firstCheck)}>
+                  <Form.Select value={firstCheck} disabled={watchAgain} onChange={event => setFirstCheck(event.target.value as typeof firstCheck)}>
                     <option value="evaluate">Evaluate immediately</option><option value="baseline">Save a quiet baseline</option>
                   </Form.Select>
                 </Form.Group>
@@ -317,7 +321,7 @@ export default function WatcherEditor({ watcher, onCreate, onUpdate, onClose }: 
       </Modal.Body>
       <Modal.Footer>
         <Button variant="outline-secondary" disabled={saving} onClick={onClose}>Cancel</Button>
-        <Button type="submit" form="watcher-form" disabled={saving}>{watcher ? 'Save changes' : 'Create watcher'}</Button>
+        <Button type="submit" form="watcher-form" disabled={saving}>{editing ? 'Save changes' : 'Create watcher'}</Button>
       </Modal.Footer>
     </Modal>
   );

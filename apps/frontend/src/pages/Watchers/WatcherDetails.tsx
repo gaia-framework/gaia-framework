@@ -7,7 +7,9 @@ import { useTheme } from '../../hooks/useTheme';
 import { useWatcherList } from './useWatcherList';
 import { describeSchedule, describeSource, displayTime, ruleEditorUrl, statusLabel } from './watcherPresentation';
 
-export default function WatcherDetails({ watcher, onClose, onEdit }: Readonly<{ watcher: Watcher; onClose: () => void; onEdit: () => void }>) {
+export default function WatcherDetails({ watcher, onClose, onEdit, onWatchAgain }: Readonly<{
+  watcher: Watcher; onClose: () => void; onEdit: () => void; onWatchAgain: () => void;
+}>) {
   const { theme } = useTheme();
   const { watchersService } = useServices();
   const read = useCallback((signal: AbortSignal) =>
@@ -71,6 +73,9 @@ export default function WatcherDetails({ watcher, onClose, onEdit }: Readonly<{ 
         </ol>
       </Modal.Body>
       <Modal.Footer>
+        {watcher.status === 'completed' && watcher.observe.kind !== 'device_rule' && (
+          <Button onClick={onWatchAgain}>Watch again</Button>
+        )}
         {watcher.observe.kind !== 'device_rule' && (
           <Button variant="outline-secondary" onClick={onEdit}>Edit watcher</Button>
         )}
