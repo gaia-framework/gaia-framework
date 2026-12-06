@@ -172,7 +172,10 @@ ranges. Yarn converts workspace dependencies to installable ranges when packing 
    `yarn add @gaia-framework/backend-core@5.8.0-rc.0`. For an offline rehearsal install the downloaded
    tarballs, including any changed internal dependencies.
 4. When the candidate is ready, open **Actions → Package versions → Run workflow**, select the exact
-   release branch, and run it. Wait for the RC job that includes your latest package changes to succeed first.
+   release or hotfix branch, and run it. Wait for the RC job that includes your latest package changes to succeed first.
+   When public container publishing is enabled, also wait for **publish-container-beta / publish** on
+   the current candidate. An early dispatch stops before updating the branch. If the beta failed,
+   resolve its failure and rerun it, then dispatch stable preparation again.
    Finalization verifies those inputs, writes stable manifests and changelogs, and consumes the notes.
    This run prepares the stable tarballs. Package files, workspace manifests, the lockfile, changesets
    and the Yarn configuration must still match the finalized commit on both the release branch and the merged tree.
