@@ -22,6 +22,8 @@ import { CreateRunRequestSchema } from "../../requests/runs/CreateRunRequestSche
 import { ActiveRunsOnlyQuerySchema, HasSubagentsQuerySchema } from "../../requests/runs/ListRunsRequestSchema.js";
 import type { MessageContentInput } from "../../../../../domain/models/messages/Message.js";
 
+import { runResponse } from './runResponse.js';
+
 type FlushableResponse = Response & {
   flush?: () => void;
   flushHeaders?: () => void;
@@ -123,7 +125,7 @@ export class RunsController {
 
     if (!run) return res.status(404).json({ error: "Run not found" });
 
-    res.json(run);
+    res.json(runResponse(run));
   }
 
   async getRunToolResult(req: AuthenticatedRequest, res: Response) {
@@ -226,7 +228,7 @@ export class RunsController {
       conversationId, userId, requestedLimit, hasSubagents, activeOnly.data === 'true',
     );
 
-    res.json({ runs });
+    res.json({ runs: runs.map(runResponse) });
   }
 
   async getRunRecovery(req: AuthenticatedRequest, res: Response) {

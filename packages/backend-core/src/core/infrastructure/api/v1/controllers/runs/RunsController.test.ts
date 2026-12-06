@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
 import nodeMocksHttp, { MockRequest, MockResponse } from 'node-mocks-http';
+import type { Run } from '../../../../../domain/models/runs/Run.js';
 import { RunsController } from './RunsController.js';
 import { RunAppService } from '../../../../../application/services/runs/RunAppService.js';
 import { RunEventBus } from '../../../../../domain/services/runs/RunEventBus.js';
@@ -199,6 +200,25 @@ describe('RunsController', () => {
 
     expect(res.statusCode).to.equal(409);
     sinon.assert.calledOnceWithExactly(runAppService.resumeInterruptedRun!, 'run-1', 'user-1');
+  });
+
+  it('serializes watcher provenance without extending the v1 origin enum', async () => {
+    const run: Run = {
+      id: 'run-1', conversationId: 'conversation-1', userId: 'user-1', triggerMessageId: 'message',
+      origin: 'watcher', watcherId: 'watcher-1', watcherCheckId: 'check-1', status: 'completed',
+      engineType: 'native', createdAt: new Date(), updatedAt: new Date(),
+    };
+    req.userId = 'user-1';
+    req.params = { runId: run.id };
+    req.query = { conversationId: 'conversation-1' };
+    runAppService.getRun.resolves(run);
+    runAppService.listRuns.resolves([run]);
+
+    await controller.getRun(req as AuthenticatedRequest, res);
+    expect((res as any)._json).to.deep.equal({ ...run, origin: null });
+    await controller.listRuns(req as AuthenticatedRequest, res);
+    expect((res as any)._json).to.deep.equal({ runs: [{ ...run, origin: null }] });
+    expect(run.origin).to.equal('watcher');
   });
 
   it('bounds Run listings and forwards the requested limit', async () => {

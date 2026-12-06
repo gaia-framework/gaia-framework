@@ -75,7 +75,7 @@ export const RunSchema = z
     subagentId: z.string().nullish().describe('Child worker identity; ordinary persisted Runs may return null.'),
     parentRunId: z.string().nullish(),
     rootRunId: z.string().nullish(),
-    origin: z.enum(['interactive', 'schedule', 'device_rule', 'watcher']).nullish(),
+    origin: z.enum(['interactive', 'schedule', 'device_rule']).nullish().describe('Watcher-originated Runs use null and identify their source with watcherId and watcherCheckId.'),
     watcherId: z.string().nullish(),
     watcherCheckId: z.string().nullish(),
     taskDefinitionId: z.string().nullish(),
