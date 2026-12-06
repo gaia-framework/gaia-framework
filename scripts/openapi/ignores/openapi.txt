@@ -20,3 +20,7 @@ POST /api/v1/auth/passkeys/account-access/complete added the new `totp_disable` 
 POST /api/v1/auth/passkeys/account-access/complete added the new `totp_recovery_codes_regeneration` enum value to the `action` response property for the response status `200`
 GET /api/v1/oauth/operation-authorizations/{id} added the new `account_email_change` enum value to the `action` response property for the response status `200`
 POST /api/v1/oauth/operation-authorizations/token added the new `account_email_change` enum value to the `action` response property for the response status `200`
+GET /api/v1/runs added the new `watcher` enum value to the `runs/items/origin/anyOf[subschema #1]/` response property for the response status `200`
+GET /api/v1/runs/{runId} added the new `watcher` enum value to the `origin/anyOf[subschema #1]/` response property for the response status `200`
+GET /api/v1/subagents/{subagentId}/runs added the new `watcher` enum value to the `runs/items/origin/anyOf[subschema #1]/` response property for the response status `200`
+POST /api/v1/subagents/{subagentId}/runs added the new `watcher` enum value to the `origin/anyOf[subschema #1]/` response property for the response status `201`

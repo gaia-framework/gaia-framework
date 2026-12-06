@@ -112,3 +112,7 @@ The worker keeps the active checkpoint and pending evidence. Superseded raw evid
 For BullMQ deployments, give the API and worker the same database, Redis configuration and tool registrations. The `scheduler` role handles checks, `device-events` processes admitted device readings, and `runs` handles follow-up Runs. SQL stores watcher definitions, checkpoints and pending deliveries across restarts. [Multi-instance deployments](../deployment/multi-instance.md)
 
 Set `watchers.enabled` to enable or disable the module. The `watchers.pollIntervalMs` setting controls how often the scheduler looks for due work. Set an individual watcher's observation interval or calendar schedule on the watcher itself.
+
+## Run API compatibility
+
+Run detail and list responses, including subagent Run responses, support `watcher` as an additional `origin`. A watcher Run carries `watcherId` and `watcherCheckId` so clients can open the original watcher and identify its check. Clients with a closed Run origin enum should add this value before enabling watchers. Clients that ignore origin can continue reading Run status and results normally.

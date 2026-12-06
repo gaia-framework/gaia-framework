@@ -14,8 +14,6 @@ import {
   SubagentIdempotencyKeySchema,
 } from '../../requests/subagents/SubagentRequestSchemas.js';
 
-import { runResponse } from '../runs/runResponse.js';
-
 @injectable()
 export class SubagentsController {
   constructor(@inject(CoreTypes.SubagentAppService) private readonly service: SubagentAppService) {}
@@ -37,7 +35,7 @@ export class SubagentsController {
         case 'createRun': {
           const request = SubagentRunRequestSchema.parse(req.body);
           const run = await this.service.createRun(userId, id, request.content as ContentItem[], this.key(req), request.parentRunId);
-          return res.location(`${req.baseUrl.replace(/\/subagents$/, '')}/runs/${run.id}`).status(201).json(runResponse(run));
+          return res.location(`${req.baseUrl.replace(/\/subagents$/, '')}/runs/${run.id}`).status(201).json(run);
         }
         case 'list': {
           const page = SubagentListRequestSchema.parse(req.query);
@@ -45,8 +43,7 @@ export class SubagentsController {
         }
         case 'listRuns': {
           const page = SubagentListRequestSchema.parse(req.query);
-          const result = await this.service.listRuns(userId, id, page.limit, page.cursor);
-          return res.json({ ...result, runs: result.runs.map(runResponse) });
+          return res.json(await this.service.listRuns(userId, id, page.limit, page.cursor));
         }
         case 'get':
           return res.json(await this.service.get(userId, id));
