@@ -1,4 +1,4 @@
-import { CronExpressionParser } from "cron-parser";
+import { CronDate, CronExpressionParser } from "cron-parser";
 import { WatcherDefinitionError } from "./WatcherDefinitionError.js";
 import type { Watcher, WatcherInput, WatcherSchedule } from "./Watcher.js";
 
@@ -37,11 +37,28 @@ export function advanceSchedule(schedule: WatcherSchedule, now: Date, anchor = n
   }
 
   try {
-    return CronExpressionParser.parse(schedule.recurrenceRule, {
+    const expression = CronExpressionParser.parse(schedule.recurrenceRule, {
       currentDate: now,
       tz: schedule.timezone,
       strict: true,
-    }).next().toDate();
+    });
+    const { hour, minute, second } = expression.fields;
+    // Walk into a fixed wall-clock time from the previous day. This preserves the
+    // parser's transition context, including in zones with a half-hour clock change.
+    // There are at most two intervening daily occurrences to skip.
+    if (hour.values.length === 1 && minute.values.length === 1 && second.values.length === 1) {
+      expression.reset(new Date(now.getTime() - 36 * 60 * 60 * 1000));
+    } else if (hour.values.length < 24) {
+      // A worker may restart partway through the repeated or skipped local hour.
+      const local = new CronDate(now, schedule.timezone);
+      const elapsedInHour = (local.getMinutes() * 60 + local.getSeconds()) * 1000 + local.getMilliseconds();
+      const beforeHour = new CronDate(now.getTime() - elapsedInHour - 1, schedule.timezone);
+      if (beforeHour.getUTCOffset() !== local.getUTCOffset()) expression.reset(beforeHour);
+    }
+
+    let next = expression.next();
+    while (next.getTime() <= now.getTime()) next = expression.next();
+    return next.toDate();
   } catch {
     return invalid("Invalid watcher recurrence rule or time zone");
   }

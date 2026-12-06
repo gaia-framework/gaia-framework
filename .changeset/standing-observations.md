@@ -11,3 +11,5 @@ Add Watchers to observe registered tools and connected-device events, evaluate s
 Allow a connected device to publish a camera artifact for a command triggered by a native rule.
 
 List every page of GitHub pull requests with stable IDs, PR numbers and browser links for tracking new additions.
+
+Keep calendar watcher checks on their local schedule across daylight-saving changes and worker restarts.

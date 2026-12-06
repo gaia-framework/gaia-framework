@@ -39,6 +39,8 @@ For example, GAIA can submit this `create_watcher` call for Buffalo. Weather's h
 
 Use `intervalSeconds: 7200` for two hours. A calendar schedule accepts a six-field cron expression with an IANA time zone. For example, `{"recurrenceRule":"0 0 18 * * *","timezone":"America/New_York"}` means 6 p.m. New York time.
 
+A daily 1:30 a.m. New York watcher runs once when that hour repeats in the fall, even if its worker resumes during the second hour. A daily 2:30 a.m. watcher runs at 3:30 a.m. when the spring change skips its usual time, then returns to 2:30 a.m. the next day.
+
 `firstCheck: "evaluate"` lets the first observation qualify immediately. `firstCheck: "baseline"` records the starting state quietly. For repeated threshold crossings, use `repeat: "ongoing"` and `matchBehavior: "transition"`. Readings of 55, 48, 46, 52 and 49°F produce two alerts, for 48 and 49. For the question “is it below 50 right now?”, use `condition`. Use `new_match` for newly present items. An ongoing watcher can set `cooldownSeconds` to space out alerts while continuing to collect evidence.
 
 Supply `comparison` when a single comparison completely answers the user's question. For “tell me if the weather looks unusual for my hike,” omit it so the model makes the decision.

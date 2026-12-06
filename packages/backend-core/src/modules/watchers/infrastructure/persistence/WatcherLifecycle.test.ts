@@ -104,6 +104,65 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     expect(reads).to.equal(2);
   });
 
+  it("keeps the daily time across spring-forward and returns to the requested hour the following day", async () => {
+    now = Date.parse("2026-03-07T07:30:00Z");
+    const watcher = await service.create(owner, {
+      ...weather, schedule: { recurrenceRule: "0 30 2 * * *", timezone: "America/New_York" },
+    });
+    await service.runCycle();
+    expect((await service.get(owner, watcher.id)).nextCheckAt).to.equal("2026-03-08T07:30:00.000Z");
+
+    now = Date.parse("2026-03-08T07:30:00Z");
+    await service.runCycle();
+    expect((await service.get(owner, watcher.id)).nextCheckAt).to.equal("2026-03-09T06:30:00.000Z");
+    expect(reads).to.equal(2);
+  });
+
+  it("runs at the first valid 2:30 a.m. when clocks advance by half an hour", async () => {
+    now = Date.parse("2026-10-03T15:10:00Z");
+    const watcher = await service.create(owner, {
+      ...weather, schedule: { recurrenceRule: "0 30 2 * * *", timezone: "Australia/Lord_Howe" },
+    });
+    await service.runCycle();
+    expect((await service.get(owner, watcher.id)).nextCheckAt).to.equal("2026-10-03T15:30:00.000Z");
+
+    now = Date.parse("2026-10-03T15:30:00Z");
+    await service.runCycle();
+    expect((await service.get(owner, watcher.id)).nextCheckAt).to.equal("2026-10-04T15:30:00.000Z");
+    expect(reads).to.equal(2);
+  });
+
+  it("skips the second 1 a.m. window after downtime with a multi-slot calendar schedule", async () => {
+    now = Date.parse("2026-10-30T05:00:00Z");
+    const watcher = await service.create(owner, {
+      ...weather, schedule: { recurrenceRule: "0 */15 1 * * *", timezone: "America/New_York" },
+    });
+    await service.runCycle();
+    now = Date.parse("2026-11-01T06:12:00Z");
+    await service.runCycle();
+    expect((await service.get(owner, watcher.id)).nextCheckAt).to.equal("2026-11-02T06:00:00.000Z");
+    expect(reads).to.equal(2);
+  });
+
+  it("does not repeat a daily check when a late worker settles it during the repeated fall-back hour", async () => {
+    now = Date.parse("2026-10-31T05:30:00Z");
+    const watcher = await service.create(owner, {
+      ...weather, schedule: { recurrenceRule: "0 30 1 * * *", timezone: "America/New_York" },
+    });
+    await service.runCycle();
+    expect((await service.get(owner, watcher.id)).nextCheckAt).to.equal("2026-11-01T05:30:00.000Z");
+
+    // The worker recovers at the second 1:20 a.m. and processes the first 1:30 a.m. occurrence.
+    now = Date.parse("2026-11-01T06:20:00Z");
+    temperature = 49;
+    await service.runCycle();
+    now = Date.parse("2026-11-01T06:30:00Z");
+    await service.runCycle();
+    expect(reads).to.equal(2);
+    expect(sent).to.have.length(1);
+    expect((await service.get(owner, watcher.id)).nextCheckAt).to.equal("2026-11-02T06:30:00.000Z");
+  });
+
   it("remembers transition truth across process reconstruction and only re-arms after clearing", async () => {
     const watcher = await service.create(owner, { ...weather, matchBehavior: "transition" });
     for (const sample of [48, 46, 52, 49, 47, 51, 45]) {
@@ -315,8 +374,17 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     await repository.settle(claim, { decision: { decision: "notify", summary: "match" }, matched: true, advanceBaseline: true }, date());
 
     const patch = { name: "Final weather receipt" };
-    const conflict = await service.update(owner, watcher.id, patch).catch(error => error);
-    expect(conflict.message).to.include("final delivery");
+    const pending = await service.update(owner, watcher.id, patch).catch(error => error);
+    expect(pending.statusCode).to.equal(409);
+    expect(pending.message).to.include("final delivery");
+
+    const inFlight = await repository.claimDelivery(date());
+    if (!inFlight) throw new Error("Expected final delivery");
+    const dispatching = await service.update(owner, watcher.id, patch).catch(error => error);
+    expect(dispatching.statusCode).to.equal(409);
+    expect((await listChecks(watcher))[0].deliveryStatus).to.equal("dispatching");
+
+    now += LEASE_MS + 1;
     await service.runCycle();
 
     const revised = await service.update(owner, watcher.id, patch);
