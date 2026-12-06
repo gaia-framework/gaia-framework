@@ -20,14 +20,20 @@ describe('Image edit attachments', () => {
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-  it.each(['Nano Banana Lite', 'Nano Banana 2', 'Nano Banana 2.1', 'Nano Banana Pro'])('keeps %s native without querying tool editing even when enabled', name => {
-    render(<ImageEditAttachments {...props} editingEnabled model={{ ...spark, id: name, displayName: name, supportsConversationalImageEditing: true }} />);
-    expect(screen.getByText(`Edit directly with ${name}`)).toBeVisible();
-    expect(screen.getByText('Describe your changes. No editing tool needed.')).toBeVisible();
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
-    expect(getEditingCapabilities).not.toHaveBeenCalled();
-    expect(listTools).not.toHaveBeenCalled();
-  });
+  it.each(['Nano Banana 2 Lite', 'Nano Banana 2', 'Nano Banana 2.1', 'Nano Banana Pro'])(
+    'keeps %s native without querying tool editing even when enabled',
+    name => {
+      const model = { ...spark, id: name, displayName: name, supportsConversationalImageEditing: true };
+
+      render(<ImageEditAttachments {...props} editingEnabled model={model} />);
+
+      expect(screen.getByText(`Edit directly with ${name}`)).toBeVisible();
+      expect(screen.getByText('Describe your changes. No editing tool needed.')).toBeVisible();
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+      expect(getEditingCapabilities).not.toHaveBeenCalled();
+      expect(listTools).not.toHaveBeenCalled();
+    },
+  );
 
   it('explains the off preference, deep-links to Tools, and retains the selected image', async () => {
     render(<ImageEditAttachments {...props} />);

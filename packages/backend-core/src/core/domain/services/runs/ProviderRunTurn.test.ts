@@ -10,7 +10,9 @@ import {
 describe('External provider Run contract', () => {
   const provider = registerExternalRunProvider({
     id: 'demo',
-    getModels: async () => ['demo/one', 'other/two', 'demo/missing', 'demo/broken'].map(id => ({ id })),
+    getModels: async () => ['demo/one', 'other/two', 'demo/missing', 'demo/broken'].map(id => ({
+      id, supportedHostedTools: ['demo_search'],
+    })),
     isValidModel: async (id: string) => {
       if (id === 'demo/broken') throw new Error('invalid configuration');
       return id === 'demo/one';
@@ -18,7 +20,9 @@ describe('External provider Run contract', () => {
   } as unknown as LLMProvider);
 
   it('offers only models that belong to and can be served by this adapter', async () => {
-    assert.deepEqual(await getRoutableProviderModels(provider), [{ id: 'demo/one', supportsTools: false }]);
+    assert.deepEqual(await getRoutableProviderModels(provider), [
+      { id: 'demo/one', supportsTools: false, supportedHostedTools: [] },
+    ]);
   });
 
   it('rejects a durable built-in dispatch without its owning session', async () => {

@@ -21,12 +21,15 @@ function finish(reason: StopReason | undefined, requireComplete: boolean) {
     case 'content_filtered':
       return 'content_filter';
   }
+
   throw createAIExecutionFailure('llm_response_incomplete');
 }
 
 function usage(value?: TokenUsage) {
   if (!value || value.inputTokens === undefined || value.outputTokens === undefined) return undefined;
+
   const input = value.inputTokens + (value.cacheReadInputTokens ?? 0) + (value.cacheWriteInputTokens ?? 0);
+
   return {
     prompt_tokens: input,
     completion_tokens: value.outputTokens,
@@ -36,6 +39,7 @@ function usage(value?: TokenUsage) {
 
 export function bedrockCompletion(result: ConverseCommandOutput, requireComplete: boolean) {
   const blocks = result.output?.message?.content ?? [];
+
   const calls = blocks.flatMap(({ toolUse }) =>
     toolUse
       ? [
@@ -51,6 +55,7 @@ export function bedrockCompletion(result: ConverseCommandOutput, requireComplete
   const reason = finish(result.stopReason, requireComplete);
   if ((reason === 'tool_calls') !== Boolean(calls.length))
     throw createAIExecutionFailure('llm_response_incomplete');
+
   return {
     id: result.$metadata.requestId,
     usage: usage(result.usage),
@@ -70,6 +75,7 @@ export async function* bedrockChunks(
 ): AsyncGenerator<OpenAICompatibleChatCompletionChunk> {
   const slots = new Map<number, number>();
   let stopped = false;
+
   for await (const event of events) {
     const start = event.contentBlockStart;
     const delta = event.contentBlockDelta;
@@ -77,6 +83,7 @@ export async function* bedrockChunks(
       const { name, toolUseId } = start.start.toolUse;
       const index = slots.size;
       slots.set(start.contentBlockIndex, index);
+
       yield {
         choices: [
           {
@@ -88,6 +95,7 @@ export async function* bedrockChunks(
     } else if (delta?.delta?.toolUse?.input !== undefined) {
       const index = slots.get(delta.contentBlockIndex!);
       if (index === undefined) throw createAIExecutionFailure('llm_response_incomplete');
+
       yield {
         choices: [
           {
@@ -102,10 +110,13 @@ export async function* bedrockChunks(
       const reason = finish(event.messageStop.stopReason, requireComplete);
       if ((reason === 'tool_calls') !== Boolean(slots.size))
         throw createAIExecutionFailure('llm_response_incomplete');
+
       stopped = true;
+
       yield { choices: [{ index: 0, delta: {}, finish_reason: reason }] };
     } else if (event.metadata) {
       const chunk = { choices: [], usage: usage(event.metadata.usage) };
+
       yield chunk;
     } else if (event.throttlingException) {
       throw createAIExecutionFailure('provider_rate_limited');
@@ -119,5 +130,6 @@ export async function* bedrockChunks(
       throw createAIExecutionFailure('provider_request_rejected');
     }
   }
+
   if (!stopped) throw createAIExecutionFailure('llm_response_incomplete');
 }

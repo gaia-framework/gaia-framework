@@ -939,6 +939,10 @@ integrations:
     bingNews:
       apiKey: ${BINGNEWS_API_KEY:-""}
 
+  perplexity:
+    apiKey: ${PERPLEXITY_API_KEY:-""}
+    apiUrl: ${PERPLEXITY_API_URL:-https://api.perplexity.ai}
+
   tavily:
     apiKey: ${TAVILY_AI_API_KEY:-""}
     requestTimeoutMs: ${TAVILY_REQUEST_TIMEOUT_MS:-30000}
@@ -984,6 +988,8 @@ tools:
       enabled: ${BINGNEWS_TOOL_ENABLED:-false}
     firecrawl:
       enabled: ${FIRECRAWL_TOOL_ENABLED:-false}
+    perplexity:
+      enabled: ${PERPLEXITY_TOOL_ENABLED:-false}
     tavily:
       enabled: ${TAVILY_TOOL_ENABLED:-false}
     web:
@@ -1256,6 +1262,15 @@ ai:
       huggingface:
         enabled: ${HUGGINGFACE_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${HF_TOKEN:-""}
+      requesty:
+        enabled: ${REQUESTY_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${REQUESTY_API_KEY:-""}
+        apiUrl: ${REQUESTY_API_URL:-https://router.requesty.ai/v1}
+        additionalResponsesModels: []
+      minimax:
+        enabled: ${MINIMAX_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${MINIMAX_API_KEY:-""}
+        apiUrl: ${MINIMAX_API_URL:-https://api.minimax.io/v1}
       alibaba:
         enabled: ${ALIBABA_CLOUD_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${ALIBABA_CLOUD_API_KEY:-""}
@@ -1276,6 +1291,8 @@ ai:
         defaultContextLength: ${OLLAMA_CLOUD_DEFAULT_CONTEXT_LENGTH:-32768}
         requestTimeoutMs: ${OLLAMA_CLOUD_REQUEST_TIMEOUT_MS:-120000}
         maximumRetries: ${OLLAMA_CLOUD_MAXIMUM_RETRIES:-1}
+      perplexity:
+        enabled: ${PERPLEXITY_LLM_PROVIDER_ENABLED:-false}
       togetherai:
         enabled: ${TOGETHERAI_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${TOGETHERAI_API_KEY:-""}
@@ -1351,6 +1368,14 @@ ai:
       timeoutMs: 180000
       concurrency: 2
     providers:
+      requesty:
+        enabled: ${REQUESTY_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${REQUESTY_API_KEY:-""}
+        apiUrl: ${REQUESTY_API_URL:-https://router.requesty.ai/v1}
+      minimax:
+        enabled: ${MINIMAX_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${MINIMAX_API_KEY:-""}
+        apiUrl: ${MINIMAX_API_URL:-https://api.minimax.io/v1}
       togetherai:
         enabled: ${TOGETHERAI_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${TOGETHERAI_API_KEY:-""}
@@ -1376,6 +1401,10 @@ ai:
 
   videos:
     providers:
+      minimax:
+        enabled: ${MINIMAX_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${MINIMAX_API_KEY:-""}
+        apiUrl: ${MINIMAX_API_URL:-https://api.minimax.io/v1}
       alibaba:
         enabled: ${ALIBABA_CLOUD_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${ALIBABA_CLOUD_API_KEY:-""}
@@ -1432,6 +1461,10 @@ ai:
       elevenlabs:
         enabled: ${ELEVENLABS_PROVIDER_ENABLED:-false}
         apiKey: ${ELEVENLABS_API_KEY:-""}
+      minimax:
+        enabled: ${MINIMAX_SPEECH_PROVIDER_ENABLED:-false}
+        apiKey: ${MINIMAX_API_KEY:-""}
+        apiUrl: ${MINIMAX_API_URL:-https://api.minimax.io/v1}
       polly:
         accessKeyId: ${AWS_ACCESS_KEY_ID:-""}
         secretAccessKey: ${AWS_SECRET_ACCESS_KEY:-""}

@@ -31,13 +31,21 @@ export class TogetherLLMProvider extends BaseLLMProvider {
     @inject(CoreTypes.ResponsesApiStreamService) private readonly streams: ResponsesApiStreamService,
     @inject(CoreTypes.OpenAIResponsesApiMessageMapper) private readonly mapper: OpenAIResponsesApiMessageMapper,
     @inject(CoreTypes.ChatMessageTransformer) private readonly transformer: DefaultChatMessageTransformer,
-  ) { super(); }
+  ) {
+    super();
+  }
 
-  getModels() { return this.catalog.getModels(); }
+  getModels() {
+    return this.catalog.getModels();
+  }
+
   async isValidModel(id: string) {
     return id.startsWith('togetherai/') && (await this.getModels()).some(model => model.id === id);
   }
-  supportsBoundedSubagentExecution() { return true; }
+
+  supportsBoundedSubagentExecution() {
+    return true;
+  }
 
   private async prepare(options: LLMResponseOptions) {
     const models = await this.getModels();
@@ -46,9 +54,11 @@ export class TogetherLLMProvider extends BaseLLMProvider {
 
     const input = prepareOpenAIResponsesInput(options.messages, options.instructions);
     const messages = await this.transformAndMapMessages(input.messages, this.transformer, this.mapper);
+
     const maxTokens = options.settings?.maxTokens ?? model.defaultSettings?.maxTokens ?? 4096;
     const settings = { ...options.settings, maxTokens };
     const params = { ...options, messages, settings, instructions: input.instructions };
+
     const transport = {
       apiKey: this.config.getString(TOGETHER_LLM_CONFIG + '.apiKey').trim(),
       baseURL: TOGETHER_BASE_URL,
@@ -59,31 +69,47 @@ export class TogetherLLMProvider extends BaseLLMProvider {
       requestPolicy: togetherResponsesRequest,
       normalizeError: normalizeTogetherError,
     };
+
     // Together does not expose the native token-count or compact endpoints.
     const contextAdapter = new PortableContextAdapter(model.maxContextLength, maxTokens, responsesContextCodec, {
       countTokens: items => Promise.resolve(estimateResponsesRequestTokens({
-        model: model.providerModel, input: [...items], instructions: input.instructions ?? '',
+        model: model.providerModel,
+        input: [...items],
+        instructions: input.instructions ?? '',
       })),
       countSummaryTokens: items => Promise.resolve(estimateResponsesRequestTokens({
-        model: model.providerModel, input: [...items], instructions: CONTEXT_SUMMARY_INSTRUCTIONS,
+        model: model.providerModel,
+        input: [...items],
+        instructions: CONTEXT_SUMMARY_INSTRUCTIONS,
       })),
       summarize: async (history, maxTokens, signal) => {
         const settle = await reserveContextSummary(maxTokens, options.toolExecutionContext);
+
         const result = await this.responses.getResponse({
-          ...params, messages: [...history], instructions: CONTEXT_SUMMARY_INSTRUCTIONS, tools: [],
-          settings: { maxTokens }, toolExecutionContext: undefined, runId: undefined,
+          ...params,
+          messages: [...history],
+          instructions: CONTEXT_SUMMARY_INSTRUCTIONS,
+          tools: [],
+          settings: { maxTokens },
+          toolExecutionContext: undefined,
+          runId: undefined,
           approvalResumeCheckpoint: undefined,
         }, { ...transport, signal }, models);
         if (result.kind !== 'completed') throw createAIExecutionFailure('llm_response_incomplete');
+
         await settle?.(responseUsage(result.response.usage));
+
         return result.response.output.flatMap(item => item.type === 'message'
           ? item.content.flatMap(part => part.type === 'output_text' ? [part.text] : []) : []).join('');
       },
     });
+
     return {
-      models, params,
+      models,
+      params,
       transport: {
-        ...transport, contextAdapter: Object.assign(contextAdapter, {
+        ...transport,
+        contextAdapter: Object.assign(contextAdapter, {
           continuationIdentity: this.responses.getContinuationIdentity(model.providerModel, transport),
         }),
       },
@@ -95,14 +121,20 @@ export class TogetherLLMProvider extends BaseLLMProvider {
       if (event.type === 'message.completed' && 'message' in event && event.message) return event.message;
       if (event.type === 'approval.required' && 'approvalRequestId' in event) return event;
     }
+
     throw createAIExecutionFailure('llm_response_incomplete');
   }
 
   async *getResponseEvents(options: LLMResponseOptions): AsyncGenerator<LLMExecutionEvent> {
     try {
       const { params, transport, models } = await this.prepare(options);
-      yield* this.responses.getResponseEvents(params, transport, models,
-        response => this.mapper.convertToMessage(response.output, options.conversationId ?? undefined));
+
+      yield* this.responses.getResponseEvents(
+        params,
+        transport,
+        models,
+        response => this.mapper.convertToMessage(response.output, options.conversationId ?? undefined)
+      );
     } catch (error) {
       throw normalizeTogetherError(error);
     }
@@ -111,6 +143,7 @@ export class TogetherLLMProvider extends BaseLLMProvider {
   async *getResponseStream(options: LLMResponseOptions): AsyncGenerator<LLMExecutionEvent> {
     try {
       const { params, transport, models } = await this.prepare(options);
+
       yield* this.streams.getResponseStream(
         request => this.responses.getResponseStream(request, transport, models),
         params,
@@ -125,11 +158,15 @@ export class TogetherLLMProvider extends BaseLLMProvider {
 export function togetherResponsesRequest(request: Responses.ResponseCreateParamsNonStreaming): Responses.ResponseCreateParamsNonStreaming {
   const tools = request.tools?.map(tool => {
     if (tool.type !== 'function') throw createAIExecutionFailure('provider_request_rejected');
+
     return { ...tool, strict: false };
   });
 
   return {
-    model: request.model, input: request.input, instructions: request.instructions, store: false,
+    model: request.model,
+    input: request.input,
+    instructions: request.instructions,
+    store: false,
     ...(tools?.length && { tools, tool_choice: request.tool_choice, parallel_tool_calls: request.parallel_tool_calls }),
     max_output_tokens: request.max_output_tokens,
     text: request.text,
@@ -139,5 +176,6 @@ export function togetherResponsesRequest(request: Responses.ResponseCreateParams
 function normalizeTogetherError(error: unknown): Error {
   if (error instanceof SubagentWaitSuspended || error instanceof VoiceContextSuspended
     || (error instanceof Error && error.name === 'AbortError')) return error;
+
   return createAIExecutionFailure(classifyAIExecutionFailure(error).code);
 }

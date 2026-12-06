@@ -9,6 +9,7 @@ describe('video history projection', () => {
       { role: 'assistant', content: [{ type: 'text', text: 'The background changed from red to blue.' }] },
     ];
     const text = projectVideoHistory(history, false);
+
     assert.equal(text.some(hasVideoInput), false);
     assert.doesNotMatch(JSON.stringify(text), /private-clip-id/);
     assert.match(JSON.stringify(text[0].content), /cannot inspect the clip/);

@@ -3,6 +3,11 @@ import { BaseSpeechProvider } from "./BaseSpeechProvider.js";
 import { TextToSpeechModelInfo } from "../../models/speech/SpeechModelInfo.js";
 import type { SpeechSynthesisOptions, SpeechSynthesisResult } from '../../models/speech/SpeechSynthesis.js';
 
+export interface ProviderSynthesisOptions extends SpeechSynthesisOptions {
+  /** Set by the domain service only after resolving an authenticated owner's saved voice. */
+  ownedVoice?: { externalVoiceId: string };
+}
+
 /**
  * Interface for text-to-speech (TTS) providers.
  *
@@ -15,6 +20,7 @@ export interface TextToSpeechProvider extends BaseSpeechProvider {
    * Unique identifier for the text-to-speech provider.
    */
   id: string;
+  readonly supportsPersonalAndSystemVoices?: boolean;
 
   /** Returns models that GAIA can explicitly select for this provider. */
   getModels?(): readonly TextToSpeechModelInfo[];
@@ -33,13 +39,13 @@ export interface TextToSpeechProvider extends BaseSpeechProvider {
     voiceName?: string,
     model?: string,
     instructions?: string,
-    options?: SpeechSynthesisOptions,
+    options?: ProviderSynthesisOptions,
   ): Promise<Buffer>;
 
   /** Optional enhanced contract; buffer-only custom providers remain supported. */
   synthesizeSpeechResult?(
     text: string, voiceName?: string, model?: string, instructions?: string,
-    options?: SpeechSynthesisOptions,
+    options?: ProviderSynthesisOptions,
   ): Promise<SpeechSynthesisResult>;
 
   /**

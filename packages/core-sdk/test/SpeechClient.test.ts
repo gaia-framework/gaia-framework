@@ -92,15 +92,33 @@ test("discovers translation models and languages for the authenticated caller", 
 });
 
 test("discovers capabilities and preserves structured language output", async () => {
+  const providers = [
+    {
+      id: "minimax",
+      configured: true,
+      access: "unverified",
+      models: [
+        {
+          id: "minimax/asr-1.0",
+          providerModel: "asr-1.0",
+          displayName: "MiniMax ASR 1.0",
+          modes: ["file", "file-stream"],
+          settings: ["diarization", "timestamps"],
+          formats: ["wav"],
+          annotationsRequireCompletedFile: true,
+        },
+      ],
+    },
+  ];
   const client = new SpeechClient({
     request: async (path) =>
       Response.json(
         path.endsWith("capabilities")
-          ? { providers: [], defaults: {}, limits: {} }
+          ? { providers, defaults: {}, limits: {} }
           : { text: "bonjour", languages: [{ code: "fr" }] },
       ),
   });
-  assert.deepEqual((await client.transcriptionCapabilities()).providers, []);
+  assert.deepEqual((await client.transcriptionCapabilities()).providers, providers);
   assert.deepEqual(await client.recognizeSpeech(new Uint8Array([0, 0]).buffer), {
     text: "bonjour",
     languages: [{ code: "fr" }],

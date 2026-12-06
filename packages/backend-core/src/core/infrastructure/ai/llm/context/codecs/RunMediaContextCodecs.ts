@@ -207,6 +207,7 @@ function hydrate(template: RecordValue, format: Format, url: string): RecordValu
   const decoded = data(url);
 
   const label = object(template.inlineData)?.displayName;
+
   return { ...rest, inlineData: { mimeType: decoded.mime, data: decoded.bytes,
     ...(typeof label === 'string' ? { displayName: label } : {}) } };
 }

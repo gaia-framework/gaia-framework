@@ -25,6 +25,7 @@ const modelInfoSchema = (expanded: boolean) => z
       maxContextLength: z.number().optional(),
       maxOutputTokens: z.number().optional(),
       ...(expanded && {
+        supportedHostedTools: z.array(z.string()).optional().describe('Selectable provider-hosted tools, independent of GAIA function calling.'),
         supportsAgenticVideo: z.boolean().optional().describe('Supports model-directed inspection of the video timeline.'),
       }),
       inputModalities: z.array(expanded
@@ -90,7 +91,7 @@ export const modelsContract: HttpApiContract = {
       get: {
         operationId: 'listModels',
         summary: 'List configured models',
-        description: 'Request application/vnd.gaia.model-catalog+json for extensible LLM input modality names, including video. The default application/json representation retains the original v1 input modalities.',
+        description: 'Request application/vnd.gaia.model-catalog+json for extensible input modalities and per-model hosted tools. The default application/json representation retains the original v1 model fields.',
         tags: ['Models'],
         security: readSecurity,
         parameters: [

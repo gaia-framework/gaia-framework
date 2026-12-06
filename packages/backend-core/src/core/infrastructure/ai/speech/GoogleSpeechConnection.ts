@@ -18,10 +18,13 @@ export function googleSpeechConnection(config: ConfigService, provider: 'google'
   if (!config.getOptionalBoolean('ai.speech.providers.vertex.enabled')
       || !config.getOptionalString('ai.vertex.project')?.trim()
       || !config.getOptionalString('ai.vertex.location')?.trim()) return undefined;
+
   const connection = googleGenAiConnection(config, provider);
   if (connection.kind !== 'vertex') return undefined;
+
   const realtimeLocation = surface === 'realtime' ? config.getOptionalString('ai.speech.providers.vertex.realtimeLocation')?.trim() : undefined;
   const location = realtimeLocation || config.getOptionalString('ai.speech.providers.vertex.location')?.trim() || connection.location;
   if (!vertexSpeechLocations[surface].includes(location)) return undefined;
+
   return { ...connection, location };
 }

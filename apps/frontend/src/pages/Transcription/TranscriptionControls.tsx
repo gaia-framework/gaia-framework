@@ -7,12 +7,6 @@ import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import type { TranscriptionContext, TranscriptionModelCapability } from '@gaia-framework/browser-sdk';
 
-const providerNames: Record<string, string> = { openai: 'OpenAI', azure: 'Azure Speech', groq: 'Groq', elevenlabs: 'ElevenLabs', google: 'Google Gemini', vertex: 'Vertex AI', meta: 'Meta', togetherai: 'Together AI' };
-
-export function transcriptionProviderName(id: string): string {
-  return providerNames[id] ?? id;
-}
-
 export function TranscriptionContextControls({ model, value, change, disabled }: { model?: TranscriptionModelCapability; value: TranscriptionContext; change: (value: TranscriptionContext) => void; disabled: boolean }) {
   if (!model?.settings.length) return null;
   const excludesKeywords = !!model.annotationExcludesKeywords;

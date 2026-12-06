@@ -28,7 +28,16 @@ export class ImageEditingTool extends BaseTool {
         prompt: { type: 'string', description: 'Requested changes and what must remain unchanged.' },
         model: { type: 'string', enum: this.editing.getCapabilities().models.map(model => model.id), description: `Image editing model. Default: ${this.editing.getCapabilities().defaultModel}.` },
         numberOfImages: { type: 'integer', minimum: 1, maximum: 4 },
-        size: { type: 'string', description: 'auto, 1024x1024, 1536x1024, or 1024x1536. FLUX 3.1 defaults to the first image’s dimensions and accepts exact sizes from 250000 to 16822272 pixels with aspect ratios up to 8:1. OpenAI GPT Image 2/2.5/2.6 static output additionally supports custom sizes: multiples of 16, edges <=3840, aspect ratio <=3:1, 655360 to 8294400 pixels. GIF uses auto or a listed preset. Qwen Image 3.0 supports 262144 to 4194304 pixels at up to 8:1. Meta uses preset aspect ratios.' },
+        size: {
+          type: 'string',
+          description: [
+            'auto, 1024x1024, 1536x1024, or 1024x1536.',
+            'MiniMax H3 Image accepts 655360 to 20000000 pixels and aspect ratios up to 3:1.',
+            'FLUX 3.1 defaults to the first image’s dimensions and accepts exact sizes from 250000 to 16822272 pixels with aspect ratios up to 8:1.',
+            'OpenAI GPT Image 2/2.5/2.6 static output supports custom multiples of 16, edges <=3840, aspect ratio <=3:1, and 655360 to 8294400 pixels.',
+            'GIF uses auto or a listed preset. Qwen Image 3.0 supports 262144 to 4194304 pixels at up to 8:1. Meta uses preset aspect ratios.',
+          ].join(' '),
+        },
       }, required: ['inputMediaIds', 'prompt'], additionalProperties: false } },
     approval: { mode: 'always', approvalCategory: 'external_action', summary: 'Send the selected images to the image editor and save new edited images',
       mandatoryWhen: args => typeof args === 'object' && args !== null && 'maskMediaId' in args },

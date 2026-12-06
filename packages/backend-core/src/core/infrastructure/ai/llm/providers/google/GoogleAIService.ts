@@ -9,8 +9,8 @@ import {
 import { createGoogleGenAiClient, googleGenAiConnection } from '../../../google/GoogleGenAiConnection.js';
 import { googleChatRoute, type GoogleChatRoute } from './GoogleChatRoute.js';
 import { vertexChatProfiles } from './VertexChatProfiles.js';
-import { VertexChatVideo, vertexChatHttpOptions } from './VertexChatVideo.js';
-import { GoogleVideoFiles } from "./GoogleVideoFiles.js";
+import { VertexChatVideo, vertexChatHttpOptions } from './video/VertexChatVideo.js';
+import { GoogleVideoFiles } from "./video/GoogleVideoFiles.js";
 import type { RedisClientManager } from "../../../../../../shared/cache/redis/RedisClientManager.js";
 import { inject, injectable, optional, unmanaged } from "inversify";
 import { ConfigService } from "@gaia-framework/config";
@@ -32,7 +32,7 @@ import {
   normalizeGoogleError,
 } from "./GoogleErrorPolicy.js";
 import { createAIExecutionFailure } from "../../../../../domain/errors/AIExecutionFailure.js";
-import { buildGoogleFunctionTools } from "./GoogleToolAdapter.js";
+import { buildGoogleFunctionTools } from "./tools/GoogleToolAdapter.js";
 import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 import { googleStructuredOutputConfig } from './GoogleStructuredOutputPolicy.js';
 import { buildGoogleTokenCountRequest } from "./GoogleTokenCountRequest.js";
@@ -157,6 +157,7 @@ export class GoogleAIService {
           ...request.config?.httpOptions, ...googleRequestRetryOptions(),
         } };
         if (this.route.provider === 'vertex') request.config.httpOptions = vertexChatHttpOptions(request.config.httpOptions);
+
         return this.client.models.countTokens(request);
       });
 
@@ -227,6 +228,7 @@ export class GoogleAIService {
 
     const result = this.withPhysicalRequestReservations(generation, options);
     if (this.route.provider === 'vertex') result.httpOptions = vertexChatHttpOptions(result.httpOptions);
+
     return result;
   }
 

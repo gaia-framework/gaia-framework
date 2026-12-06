@@ -64,6 +64,7 @@ plus base64-encoded PCM16 in `realtime.translation.output_audio.delta`.
 
 | Provider / model | Completed file | Streamed file output | Live audio |
 | --- | --- | --- | --- |
+| [MiniMax ASR](./minimax.md#speech) | Yes | Yes | No |
 | OpenAI `gpt-transcribe` | Yes | Yes | Committed turns, manual or server VAD |
 | OpenAI `gpt-live-transcribe` | No | No | Continuous partial text; manual commits |
 | OpenAI `gpt-4o-transcribe` | Yes | Yes | Not exposed here |

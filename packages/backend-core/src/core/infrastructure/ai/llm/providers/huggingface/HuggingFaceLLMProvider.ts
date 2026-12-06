@@ -25,14 +25,18 @@ export class HuggingFaceLLMProvider extends BaseLLMProvider {
     @inject(CoreTypes.ResponsesApiStreamService) private readonly streams: ResponsesApiStreamService,
     @inject(CoreTypes.OpenAIResponsesApiMessageMapper) private readonly mapper: OpenAIResponsesApiMessageMapper,
     @inject(CoreTypes.ChatMessageTransformer) private readonly transformer: DefaultChatMessageTransformer,
-  ) { super(); }
+  ) {
+    super();
+  }
 
   private token() {
     return this.config.getOptionalBoolean('ai.llm.providers.huggingface.enabled')
       ? this.config.getOptionalString('ai.llm.providers.huggingface.apiKey')?.trim() : undefined;
   }
 
-  async getModels() { return this.token() ? this.catalog.list() : []; }
+  async getModels() {
+    return this.token() ? this.catalog.list() : [];
+  }
 
   async isValidModel(model: string) {
     return model.startsWith('huggingface/') && (await this.getModels()).some(info => info.id === model);
@@ -41,13 +45,16 @@ export class HuggingFaceLLMProvider extends BaseLLMProvider {
   private async prepare(options: LLMResponseOptions) {
     const apiKey = this.token();
     if (!apiKey) throw createAIExecutionFailure('provider_authentication_failed');
+
     const models = await this.catalog.list();
     const info = models.find(model => model.id === options.model);
     if (!info) throw createAIExecutionFailure('provider_model_unavailable');
+
     const input = prepareOpenAIResponsesInput(options.messages, options.instructions);
     if (!info.inputModalities?.includes('image') && input.messages.some(message => message.content.some(isResolvedImageContentItem))) {
       throw createAIExecutionFailure('unsupported_media_input');
     }
+
     const messages = await this.transformAndMapMessages(input.messages, this.transformer, this.mapper);
     const params = { ...options, messages, instructions: input.instructions, tools: info.supportsTools ? options.tools : [] };
     const transport = {
@@ -55,6 +62,7 @@ export class HuggingFaceLLMProvider extends BaseLLMProvider {
       requestPolicy: huggingFaceRequest, validateResponse: validateHuggingFaceResponse,
     };
     const contextAdapter = createPortableResponsesContext(this.responses, params, transport, models, info);
+
     return { params, models, transport: { ...transport, contextAdapter } };
   }
 
@@ -63,6 +71,7 @@ export class HuggingFaceLLMProvider extends BaseLLMProvider {
       if (event.type === 'message.completed' && 'message' in event && event.message) return event.message;
       if (event.type === 'approval.required' && 'approvalRequestId' in event) return event;
     }
+
     throw createAIExecutionFailure('llm_response_incomplete');
   }
 
@@ -74,6 +83,10 @@ export class HuggingFaceLLMProvider extends BaseLLMProvider {
 
   async *getResponseStream(options: LLMResponseOptions) {
     const { params, models, transport } = await this.prepare(options);
-    yield* this.streams.getResponseStream(async request => huggingFaceStream(await this.responses.getResponseStream(request, transport, models)), params, transport);
+    yield* this.streams.getResponseStream(
+      async request => huggingFaceStream(await this.responses.getResponseStream(request, transport, models)),
+      params,
+      transport
+    );
   }
 }

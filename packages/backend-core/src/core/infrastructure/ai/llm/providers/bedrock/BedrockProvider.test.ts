@@ -33,18 +33,24 @@ describe('Amazon Bedrock', () => {
     const config = sinon.createStubInstance(ConfigService);
     config.getString.withArgs('ai.llm.providers.amazon.region').returns('us-east-2');
     config.getString.withArgs('ai.llm.providers.amazon.apiKey').returns('fixture');
+
     const fetch = sinon.stub(globalThis, 'fetch').callsFake(async (url) => {
       const path = new URL(String(url));
       if (path.pathname === '/foundation-models') return Response.json({ modelSummaries: [opus] });
+
       return path.searchParams.has('nextToken')
         ? Response.json({ inferenceProfileSummaries: [inferenceProfile] })
         : Response.json({ inferenceProfileSummaries: [], nextToken: 'next page' });
     });
     const catalog = new BedrockCatalog(config);
+
     assert.deepEqual(await catalog.getModels(), []);
     sinon.assert.notCalled(fetch);
+
     config.getOptionalBoolean.returns(true);
+
     const [first, second] = await Promise.all([catalog.getModels(), catalog.getModels()]);
+
     assert.deepEqual(
       first.map((row) => row.id),
       ['amazon/us.anthropic.claude-opus-5-5'],
@@ -65,16 +71,22 @@ describe('Amazon Bedrock', () => {
         : Response.json({ inferenceProfileSummaries: [inferenceProfile] }),
     );
     const catalog = new BedrockCatalog(config);
+
     assert.equal((await catalog.getModels()).length, 1);
+
     now.returns(300_001);
     fetch.callsFake(async () => new Response(null, { status: 403 }));
+
     await assert.rejects(catalog.getModels(), { code: 'provider_access_denied' });
+
     fetch.callsFake(async () => new Response(null, { status: 503 }));
+
     await assert.rejects(catalog.getModels(), { code: 'provider_unavailable' });
   });
 
   it('excludes retired and non-Converse models while retaining direct on-demand routes', () => {
     const direct = { ...opus, inferenceTypesSupported: ['ON_DEMAND'] };
+
     const models = catalogModels(
       [
         direct,
@@ -87,6 +99,7 @@ describe('Amazon Bedrock', () => {
       ],
       [],
     );
+
     assert.deepEqual(
       models.map((row) => row.providerModel),
       [opus.modelId],
@@ -103,6 +116,7 @@ describe('Amazon Bedrock', () => {
     const denied = Object.assign(new Error('Unavailable for this account'), { $metadata: { httpStatusCode: 403 } });
     const send = sinon.stub(BedrockRuntimeClient.prototype, 'send').rejects(denied);
     const [model] = catalogModels([opus], [inferenceProfile]);
+
     await assert.rejects(
       service.complete([{ role: 'user', content: 'Hello' }], model, {
         model: model.id,
@@ -112,13 +126,16 @@ describe('Amazon Bedrock', () => {
       { code: 'provider_access_denied' },
     );
     sinon.assert.calledOnce(send);
+
     const command = send.firstCall.args[0];
+
     assert.ok(command instanceof ConverseCommand);
     assert.equal(command.input.modelId, inferenceProfile.inferenceProfileId);
   });
 
   it('preserves system instructions and groups parallel tool results into one user turn', () => {
     const [model] = catalogModels([opus], [inferenceProfile]);
+
     const mapped = bedrockMessages(
       [
         { role: 'system', content: 'Be brief' },
@@ -136,6 +153,7 @@ describe('Amazon Bedrock', () => {
       ],
       model,
     );
+
     assert.deepEqual(mapped.system, [{ text: 'Be brief' }]);
     assert.deepEqual(
       mapped.messages.map((row) => row.role),
@@ -168,6 +186,7 @@ describe('Amazon Bedrock', () => {
     async function* interrupted(): AsyncGenerator<ConverseStreamOutput> {
       yield { contentBlockDelta: { contentBlockIndex: 0, delta: { text: 'partial' } } };
     }
+
     await assert.rejects(async () => {
       for await (const chunk of bedrockChunks(interrupted(), false)) assert.ok(chunk);
     });

@@ -113,6 +113,8 @@ describe('ModelsProvider', () => {
     { saved: 'huggingface/together/Qwen/example', available: 'huggingface/other/Qwen/example' },
     { saved: 'lmstudio/example', available: 'huggingface/together/Qwen/example' },
     { saved: 'alibaba/qwen4-max', available: 'togetherai/qwen4-max' },
+    { saved: 'minimax/MiniMax-M4', available: 'openai/shared' },
+    { saved: 'lmstudio/shared', available: 'minimax/MiniMax-M4' },
     { saved: 'lmstudio/qwen4-max', available: 'alibaba/qwen4-max' },
     { saved: 'togetherai/zai-org/shared', available: 'openai/shared' },
     { saved: 'lmstudio/shared', available: 'togetherai/zai-org/shared' },

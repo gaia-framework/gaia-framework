@@ -71,7 +71,7 @@ sampling policy in `OpenAIModelCapabilities.ts`. Extend the OpenAI-owned Respons
 when required by the model contract, and exercise initial/streaming requests,
 tool turns and approval resume. Shared DTO/SDK enum values describe possible values,
 not permission to send every value to every provider. See the
-[Astra compatibility matrix](../core-concepts/llms.md#openai-gpt-6-astra-and-reasoning-settings).
+[Astra compatibility matrix](../core-concepts/llms.md#openai-gpt-6-models-and-reasoning-settings).
 
 When adding a provider, keep the adapter focused on provider-specific behavior:
 

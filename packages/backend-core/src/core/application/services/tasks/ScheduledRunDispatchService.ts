@@ -121,6 +121,7 @@ export class ScheduledRunDispatchService {
     const hasVideo = hasVideoInput(triggerMessage) || projectedHistory.some(hasVideoInput);
     const acceptsVideo = hasVideo && (await this.modelService.getModelInfo?.(model))?.inputModalities?.includes('video') === true;
     if (hasVideoInput(triggerMessage) && !acceptsVideo) throw createAIExecutionFailure("unsupported_media_input");
+
     const inputHistory = [...projectVideoHistory(projectedHistory, acceptsVideo), triggerMessage];
     const trimmedMessageHistory = executionSettings.context?.mode === 'auto'
       ? inputHistory

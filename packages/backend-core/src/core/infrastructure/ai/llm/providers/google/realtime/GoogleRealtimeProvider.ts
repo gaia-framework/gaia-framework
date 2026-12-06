@@ -4,7 +4,7 @@ import { googleLiveAudioFrame, googleLiveModel, openGoogleLiveSocket } from './G
 import type { RealtimeToolApprovalDecisionInput } from '../../../../../../domain/ports/speech/RealtimeProvider.js';
 import { configuredToolApprovalPolicy } from '../../../../../services/runs/approval/resolveToolApprovalPolicy.js';
 import { GoogleRealtimeSession } from "./GoogleRealtimeSession.js";
-import { toGoogleFunctionDeclaration } from '../GoogleToolAdapter.js';
+import { toGoogleFunctionDeclaration } from '../tools/GoogleToolAdapter.js';
 import { AppError } from "../../../../../../../shared/types/errorTypes.js";
 import { BaseRealtimeProvider } from "../../../base/realtime/BaseRealtimeProvider.js";
 import { inject, injectFromBase, injectable } from "inversify";
@@ -89,6 +89,7 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
 
   public getModels(): RealtimeModelInfo[] {
     if (!googleSpeechConnection(this.configService, this.id, 'realtime')) return [];
+
     return this.models.map(({ id, displayName }) => ({ id, displayName }));
   }
   public getVoices(): RealtimeProviderInfo['voices'] {
@@ -128,6 +129,7 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
 
     const connection = this.id === 'vertex' ? googleSpeechConnection(this.configService, this.id, 'realtime') : undefined;
     if (this.id === 'vertex' && !connection) throw new AppError(503, 'Vertex realtime speech is unavailable in the configured location.');
+
     const model = config?.model?.trim() || this.models[0].id;
     const profile = this.models.find(item => item.id === model);
     if (!profile)

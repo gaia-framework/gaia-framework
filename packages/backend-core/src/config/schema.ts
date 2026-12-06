@@ -252,6 +252,26 @@ function requireNonEmpty(
 const Enabled = z.object({ enabled: zBool.optional() }).passthrough();
 const AlibabaWorkspaceProvider = Enabled.extend({ baseUrl: z.string().optional(), apiKey: z.string().optional() });
 
+const MiniMaxProvider = Enabled.extend({
+  apiKey: z.string().trim().default(""),
+  apiUrl: z.url({ protocol: /^https$/ })
+    .refine(value => {
+      const url = URL.parse(value);
+
+      return url !== null
+        && !url.username
+        && !url.password
+        && !/[?#]/.test(value)
+        && /\/v1\/?$/.test(url.pathname);
+    }, "Use an HTTPS API base ending in /v1 without credentials, a query, or a fragment.")
+    .default("https://api.minimax.io/v1"),
+})
+  .strict()
+  .refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"],
+    message: "An API key is required when MiniMax is enabled",
+  });
+
 const hasControlCharacters = (value: string) => Array.from(value).some(character => {
   const code = character.codePointAt(0) ?? 0;
 
@@ -1574,6 +1594,10 @@ const IntegrationsSchema = z.object({
 
   news: NewsIntegrationsSchema.optional(),
 
+  perplexity: z.object({
+    apiKey: z.string().trim().default(""),
+    apiUrl: z.url({ protocol: /^https$/ }).default("https://api.perplexity.ai"),
+  }).strict().optional(),
   tavily: z.object({
     apiKey: z.string().optional(),
     requestTimeoutMs: zNum.pipe(z.number().int().min(1_000).max(120_000)).default(30_000),
@@ -1969,7 +1993,13 @@ const LlmProvidersSchema = z.object({
     maximumRetries: LocalProviderRetries.default(1),
   }).passthrough().optional(),
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+  minimax: MiniMaxProvider.optional(),
   huggingface: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
+  requesty: Enabled.extend({
+    apiKey: z.string().optional(),
+    apiUrl: z.url({ protocol: /^https$/ }).default("https://router.requesty.ai/v1"),
+    additionalResponsesModels: z.array(z.string().trim().min(1)).default([]),
+  }).strict().optional(),
   alibaba: AlibabaWorkspaceProvider.optional(),
   nvidia: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   ollama: Enabled.extend({
@@ -1988,6 +2018,7 @@ const LlmProvidersSchema = z.object({
     path: ["apiKey"],
     message: "An API key is required when Ollama Cloud is enabled",
   }).optional(),
+  perplexity: Enabled.strict().optional(),
   togetherai: Enabled.extend({ apiKey: z.string().trim().default("") }).strict()
     .refine(provider => !provider.enabled || Boolean(provider.apiKey), {
       path: ["apiKey"],
@@ -2119,7 +2150,11 @@ const AiSchema = z.object({
     editing: z.object({
       enabled: zBool.default(false),
       defaultModel: z.enum(['openai/gpt-image-2', 'openai/gpt-image-2.5-flare', 'openai/gpt-image-2.5-sunburst',
-        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image', 'alibaba/qwen-image-3.0'])
+        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image', 'alibaba/qwen-image-3.0',
+        'requesty/openai/gpt-image-2', 'requesty/azure/openai/gpt-image-1', 'requesty/azure/openai/gpt-image-1.5',
+        'requesty/azure/openai/gpt-image-2', 'requesty/azure/mai-image-2.5',
+        'requesty/openai/gpt-image-2.5-flare', 'requesty/openai/gpt-image-2.5-sunburst',
+        'minimax/MiniMax-H3-Image', 'minimax/MiniMax-H3-Image-Highspeed'])
         .default('openai/gpt-image-2.5-sunburst'),
       maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
@@ -2135,7 +2170,12 @@ const AiSchema = z.object({
       alibaba: AlibabaWorkspaceProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       vertex: Enabled.extend({ location: VertexLocation.optional() }).strict().optional(),
+      requesty: Enabled.extend({
+        apiKey: z.string().optional(),
+        apiUrl: z.url({ protocol: /^https$/ }).default("https://router.requesty.ai/v1"),
+      }).strict().optional(),
       blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      minimax: MiniMaxProvider.optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
 
@@ -2145,6 +2185,7 @@ const AiSchema = z.object({
 
   videos: z.object({
     providers: z.object({
+      minimax: MiniMaxProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       alibaba: AlibabaWorkspaceProvider.optional(),
@@ -2190,6 +2231,7 @@ const AiSchema = z.object({
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       deepgram: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       elevenlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      minimax: MiniMaxProvider.optional(),
       vertex: Enabled.extend({ location: VertexLocation.optional(), realtimeLocation: VertexLocation.optional() }).strict().optional(),
       polly: z.object({
         accessKeyId: z.string().optional(),
@@ -2818,6 +2860,11 @@ export const BackendConfigSchema = z.object({
     }
 
     const integrations = (cfg as any).integrations;
+
+    if (cfg.ai?.llm?.providers?.perplexity?.enabled || cfg.tools?.capabilities?.perplexity?.enabled) {
+      requireNonEmpty(ctx, ["integrations", "perplexity", "apiKey"], integrations?.perplexity?.apiKey,
+        "Required when ai.llm.providers.perplexity.enabled or tools.capabilities.perplexity.enabled is true");
+    }
 
     if (cfg.tools?.capabilities?.tavily?.enabled === true) {
       requireNonEmpty(

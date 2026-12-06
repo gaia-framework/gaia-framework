@@ -31,13 +31,17 @@ export class TogetherVideoGenerationProvider implements VideoGenerationProvider 
       ? this.config.getOptionalString('ai.videos.providers.togetherai.apiKey')?.trim() : undefined;
   }
 
-  getModels() { return this.key ? [model] : []; }
+  getModels() {
+    return this.key ? [model] : [];
+  }
 
   async generateVideo(params: GenerateVideoParams): Promise<Uint8Array> {
     const key = this.key;
     if (!key) throw new VideoGenerationFailure('video_provider_disabled', 503, 'Together AI video is disabled.');
+
     const selected = params.model ?? model.id;
     if (selected !== model.id) throw new VideoGenerationFailure('video_model_unavailable', 400, 'The selected video model is unavailable.');
+
     validateVideoOptions(selected, params);
     if (params.input_reference !== undefined) {
       throw new VideoGenerationFailure('invalid_video_options', 400, 'This Together AI video model accepts a text prompt only.');
@@ -46,6 +50,7 @@ export class TogetherVideoGenerationProvider implements VideoGenerationProvider 
     const deadline = AbortSignal.timeout(600_000);
     const signal = params.abortSignal ? AbortSignal.any([deadline, params.abortSignal]) : deadline;
     const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+
     let result = await videoProviderRequest(() => this.request(endpoint, {
       method: 'POST', headers, signal,
       body: JSON.stringify({ model: model.providerModel, prompt: params.prompt, width: 864, height: 480, seconds: '5' }),
@@ -53,13 +58,16 @@ export class TogetherVideoGenerationProvider implements VideoGenerationProvider 
 
     return videoProviderRequest(async () => {
       const poll = endpoint + '/' + encodeURIComponent(result.id);
+
       while (result.status === 'queued' || result.status === 'in_progress') {
         await wait(5000, undefined, { signal });
         result = await this.request(poll, { headers, signal });
       }
+
       if (result.status !== 'completed' || !result.outputs?.video_url) {
         throw new VideoGenerationFailure('video_provider_failed', 502, 'Together AI did not complete the video job.');
       }
+
       return this.download(result.outputs.video_url, signal);
     }, signal, 'completion');
   }
@@ -70,6 +78,7 @@ export class TogetherVideoGenerationProvider implements VideoGenerationProvider 
       await response.body?.cancel();
       throw videoCreationFailure(response.status);
     }
+
     return job.parse(await response.json());
   }
 
@@ -79,6 +88,7 @@ export class TogetherVideoGenerationProvider implements VideoGenerationProvider 
     if (url?.origin !== 'https://api.together.ai' || url.username || url.password || !url.pathname.startsWith('/shrt/')) {
       throw failure();
     }
+
     // The hosted short link is signed. Never forward the provider key to the download.
     const response = await fetch(url, { signal, redirect: 'error' });
     if (!response.ok || !response.body || !response.headers.get('Content-Type')?.startsWith('video/mp4')
@@ -89,13 +99,17 @@ export class TogetherVideoGenerationProvider implements VideoGenerationProvider 
 
     let size = 0;
     const chunks: Uint8Array[] = [];
+
     for await (const chunk of response.body) {
       size += chunk.length;
       if (size > maxVideoBytes) throw failure();
+
       chunks.push(chunk);
     }
+
     const video = Buffer.concat(chunks, size);
     if (video.toString('ascii', 4, 8) !== 'ftyp') throw failure();
+
     return video;
   }
 }

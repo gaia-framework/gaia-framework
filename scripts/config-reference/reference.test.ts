@@ -74,6 +74,7 @@ test('every Vertex capability requires an explicit billing project and processin
   for (const capability of ['llm', 'embeddings', 'images', 'videos', 'speech']) {
     const providers = { [capability]: { providers: { vertex: { enabled: true } } } };
     const missing = BackendConfigSchema.safeParse({ ai: providers });
+
     assert.equal(missing.success, false);
     assert.deepEqual(missing.error?.issues.map(issue => issue.path.join('.')), ['ai.vertex.project', 'ai.vertex.location']);
     assert.equal(BackendConfigSchema.safeParse({
@@ -154,6 +155,8 @@ test('generated reference preserves literal bindings and distinguishes condition
     ['knowledge.extraction.azure', 'knowledge.extraction.provider = "azure"'],
     ['cache.redis.enabled', 'runtime.deploymentMode = "distributed"'],
     ['auth.webauthn.rpId', 'auth.webauthn.enabled = true'],
+    ['integrations.perplexity.apiKey', 'tools.capabilities.perplexity.enabled = true'],
+    ['integrations.perplexity.apiKey', 'ai.llm.providers.perplexity.enabled = true'],
     ['email.host', 'email.enabled = true'],
     ['ai.llm.providers.openai.apiKey', 'nodeEnv = "production"'],
   ]) {

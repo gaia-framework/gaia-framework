@@ -709,6 +709,30 @@ describe('InputArea', () => {
     expect(services.runChatService.sendMessageWithRunStream.mock.calls[0][2].tools).toEqual(tools);
   });
 
+  it('sends native image turns without inherited tools even when image tools are enabled in Settings', async () => {
+    const model = 'google/gemini-3-pro-image';
+    useConversationMock.mockReturnValue({
+      ...useConversationMock(),
+      currentConversation: { ...useConversationMock().currentConversation, model },
+    });
+    useModelsMock.mockReturnValue({
+      selectedModel: model, models: [model], setSelectedModel: vi.fn(),
+      modelCatalog: [{ id: model, supportsTools: false, supportsConversationalImageEditing: true }],
+    });
+    useSettingsMock.mockReturnValue({
+      settings: { enabledTools: { generate_image: true, edit_image: true }, streamingEnabled: true },
+    });
+    const send = useServicesMock().runChatService.sendMessageWithRunStream;
+    send.mockResolvedValue({ text: 'ok', finalStatus: 'completed' });
+
+    render(<InputArea />);
+    fireEvent.change(screen.getByPlaceholderText('Type your message'), { target: { value: 'Draw a sailboat' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    expect(send.mock.calls[0][2]).toMatchObject({ model, tools: [] });
+  });
+
   it('keeps the MP4 and prompt when the selected model cannot read video', async () => {
     let model = 'google/video';
     useModelsMock.mockImplementation(() => ({
@@ -721,14 +745,17 @@ describe('InputArea', () => {
     fireEvent.change(prompt, { target: { value: 'Describe this clip' } });
     const clip = new File(['test'], 'clip.mp4', { type: 'video/mp4' });
     fireEvent.change(view.container.querySelector('input[type=file]')!, { target: { files: [clip] } });
+
     await waitFor(() => expect(view.container.querySelector('.attachments-container:not(.empty)')).toBeTruthy());
     model = 'text/only';
     view.rerender(<InputArea />);
+
     expect(prompt).toHaveAccessibleDescription(/this model can’t read video/i);
     expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
     expect(prompt).toHaveValue('Describe this clip');
     model = 'google/video';
     view.rerender(<InputArea />);
+
     expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
     expect(prompt).not.toHaveAttribute('aria-describedby');
     expect(view.container.querySelector('.attachments-container:not(.empty)')).toBeTruthy();

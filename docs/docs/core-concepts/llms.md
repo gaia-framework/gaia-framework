@@ -5,28 +5,60 @@
 Provider adapters expose language models through GAIA's shared chat and assistant APIs. Enable each provider and supply its credentials on the backend.
 
 <details>
+<summary><strong>On this page</strong></summary>
+
+- [Hosted and local model selection](#hosted-and-local-model-selection)
+- [Amazon Bedrock](#amazon-bedrock)
+- [NVIDIA hosted chat](#nvidia-hosted-chat)
+- [Hugging Face Inference Providers](#hugging-face-inference-providers)
+- [MiniMax](#minimax)
+- [Requesty](#requesty) and [Requesty images](#requesty-images)
+- [Perplexity](#perplexity)
+- [Together AI](#together-ai)
+- [OpenCode](#opencode)
+- [Tool calling on Cohere and Cloudflare](#tool-calling-on-cohere-and-cloudflare)
+- [Retired GitHub Models service](#retired-github-models-service)
+- [OpenAI GPT-6 models and reasoning settings](#openai-gpt-6-models-and-reasoning-settings)
+- [Google Gemini](#google-gemini)
+- [Azure Foundry deployments](#azure-foundry-deployments) and [Azure OpenAI streaming](#azure-openai-streaming)
+- [Anthropic messages and tools](#anthropic-messages-and-tools)
+- [Chat Completions provider contract](#chat-completions-provider-contract)
+- [OpenAI Responses tool contract](#openai-responses-tool-contract)
+- [Ollama Cloud](#ollama-cloud)
+- [Local models](#local-models), including [Ollama](#ollama) and [LM Studio](#lm-studio)
+- [Adding a new LLM provider](#adding-a-new-llm-provider)
+- [Deploying models through Azure Foundry](#deploying-models-through-azure-foundry)
+
+</details>
+
+<details>
 <summary><strong>Available LLM Providers</strong></summary>
 
 - [Alibaba Cloud Model Studio](../using-gaia/alibaba-model-studio.md)
-- Anthropic
-- Azure
+- [Amazon Bedrock](#amazon-bedrock)
+- [Anthropic](#anthropic-messages-and-tools)
+- [Azure Foundry](#azure-foundry-deployments)
 - Cerebras
 - Cloudflare
 - Cohere
 - DeepSeek
 - Foundry Local
-- Google  
+- [Google Gemini](#google-gemini) and [Vertex AI](../using-gaia/google-vertex-ai.md)
 - Groq
 - [Hugging Face Inference Providers](#hugging-face-inference-providers)
-- LMStudio
+- [LM Studio](#lm-studio)
 - Meta ([Muse Spark configuration and capabilities](../using-gaia/meta-providers.md))
+- [MiniMax](#minimax)
 - Mistral
-- Nvidia
-- Ollama
+- [NVIDIA](#nvidia-hosted-chat)
+- [Ollama](#ollama)
 - [Ollama Cloud](#ollama-cloud)
-- OpenAI
+- [OpenAI](#openai-gpt-6-models-and-reasoning-settings)
 - [OpenCode](#opencode)
 - OpenRouter
+- [Perplexity](#perplexity)
+- [Requesty](#requesty)
+- [Together AI](#together-ai)
 - xAI
 
 </details>
@@ -38,6 +70,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | Provider | Credential or endpoint | Available models |
 | --- | --- | --- |
 | Cerebras | `CEREBRAS_API_KEY` | Qwen 3.8 27B and GPT-OSS 120B |
+| MiniMax | `MINIMAX_API_KEY` | [MiniMax models through the Responses API](../using-gaia/minimax.md#chat) |
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
 | Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK` | Regional on-demand chat models and system inference profiles through Converse |
 | Alibaba Cloud | `ALIBABA_CLOUD_API_KEY`, `ALIBABA_CLOUD_API_URL` | Enable the workspace-scoped [Qwen Responses provider](../using-gaia/alibaba-model-studio.md). |
@@ -45,6 +78,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | NVIDIA | `NVIDIA_API_KEY` | Set `NVIDIA_LLM_PROVIDER_ENABLED=true` to discover supported hosted chat models from the [NVIDIA catalog](https://integrate.api.nvidia.com/v1/models). Select a model by its `nvidia/<vendor>/<model>` ID. Lightning, Bolt and Super VL also remain available during catalog outages. |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
 | OpenCode | `OPENCODE_API_KEY` | Paid chat models available to the key's OpenCode Console workspace |
+| Perplexity | `PERPLEXITY_API_KEY` | Agent API models discovered through the Responses-compatible endpoint, with optional cited web search |
 | Together AI | `TOGETHERAI_API_KEY` | GLM 5.2, GLM 5.3, GLM 5.3 Flash, DeepSeek V4.1 Flash and Kimi K3.1 Pro through the serverless Responses API |
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` selects an available free model. `openrouter/nvidia/nemotron-3.5-lightning:free` selects Lightning explicitly. Free routes are subject to provider availability and rate limits. |
 | Foundry Local | `FOUNDRY_LOCAL_ENDPOINT` | Start the Foundry Local web service, set its base URL (for example, `http://127.0.0.1:5272`), and load a model. GAIA offers the loaded model using the ID returned by that runtime. |
@@ -98,6 +132,67 @@ Create a fine-grained Hugging Face token with **Make calls to Inference Provider
 GAIA discovers live text-output routes from the router's `GET /v1/models` catalog. An ID such as `huggingface/together/owner/model` selects the Hugging Face repository `owner/model` served by Together. GAIA sends `owner/model:together` to `POST /v1/responses` for both streaming and buffered chat. Use a current ID from your picker. Availability and context limits can differ between providers serving the same model.
 
 GAIA offers function tools on routes that advertise tool support and forwards image inputs on vision models. GAIA owns the conversation history and tool approvals. [Hugging Face Responses API (beta)](https://huggingface.co/docs/inference-providers/guides/responses-api) · [Model catalog](https://huggingface.co/inference/models)
+
+## MiniMax
+
+Set `MINIMAX_LLM_PROVIDER_ENABLED=true` and `MINIMAX_API_KEY` on the backend. Select **MiniMax** in the model picker, or use an ID such as `minimax/MiniMax-M4` in an SDK request. GAIA discovers the models available to your key and offers the ones it supports through the Responses API. Images, video, and speech have their own enable flags. [MiniMax setup and supported models](../using-gaia/minimax.md)
+
+## Requesty
+
+Enable `REQUESTY_LLM_PROVIDER_ENABLED=true` and set `REQUESTY_API_KEY` on the backend. The default `REQUESTY_API_URL` is `https://router.requesty.ai/v1`. For EU routing use `https://router.eu.requesty.ai/v1`. Restart the backend and select a Requesty route in the model picker.
+
+GAIA reads the authenticated provider and managed catalogs and caches them for five minutes. The GAIA ID starts with `requesty/`; everything after that prefix is the exact upstream route. For example, `requesty/ergo-1.0` selects a managed route, `requesty/bedrock/ergo-1.0@us-east-2` selects a regional Bedrock route, and `requesty/google/gemma-4-31b-it` selects a Google route. Availability and pricing depend on your Requesty account.
+
+All inference uses `POST /responses`. The catalogs describe text, vision and tool capabilities but do not identify Responses compatibility. GAIA lists routes verified with Responses that are also present in your current catalog. To add another route you have tested with Responses, set its exact catalog ID in your backend override:
+
+```yaml
+ai:
+  llm:
+    providers:
+      requesty:
+        additionalResponsesModels:
+          - vendor/your-tested-route
+```
+
+Discovery never sends a billable prompt. Check the [Requesty model library](https://www.requesty.ai/models) for available routes and the [Responses API specification](https://docs.requesty.ai/api-reference/requesty_inference-openapi.json) for the request format.
+
+### Requesty images
+
+Enable `REQUESTY_IMAGES_PROVIDER_ENABLED=true` to enable image generation and editing. The image provider uses the same backend key and regional URL as Requesty chat. Enable `IMAGE_GENERATION_TOOL_ENABLED=true` for chat generation. For **Use for edit**, enable object storage, `IMAGE_EDITING_ENABLED=true`, and `IMAGE_EDITING_TOOL_ENABLED=true`. Set `IMAGE_GENERATION_DEFAULT_MODEL` or `IMAGE_EDITING_DEFAULT_MODEL` to the qualified model ID to use it by default.
+
+Prefix each route below with `requesty/` when selecting a GAIA model.
+
+| Requesty route | Generation and whole-image edits |
+| --- | --- |
+| `openai/gpt-image-2` | GPT Image 2 quality, format and size controls |
+| `azure/openai/gpt-image-1`, `azure/openai/gpt-image-1.5`, `azure/openai/gpt-image-2` | Single PNG, automatic size or 1024 × 1024 |
+| `azure/mai-image-2.5` | Single PNG, automatic size or 1024 × 1024 |
+| `openai/gpt-image-2.5-flare`, `openai/gpt-image-2.5-sunburst` | Single PNG, automatic size or 1024 × 1024 |
+| `vertex/google/gemini-2.5-flash-image`, `vertex/google/gemini-3.1-flash-image`, `vertex/gemini-3.1-flash-image@eu` | Gemini Flash Image through Vertex, including the EU route for 3.1. Single PNG, automatic size or 1024 × 1024 |
+
+For **Select area**, choose an editor listed in the painted-selection menu. The Azure, Flare, Sunburst and Gemini Flash routes in this table support whole-image edits only.
+
+The provider sends generation and edit requests to [Requesty's Images API](https://docs.requesty.ai/features/image-generation). After generating an image in chat, choose **Use for edit** and describe the change. If Requesty is not the default editor, include `requesty/openai/gpt-image-2` in your request.
+
+## Perplexity
+
+Set `PERPLEXITY_API_KEY` on the backend and `PERPLEXITY_LLM_PROVIDER_ENABLED=true` to populate the model picker from `GET /v1/models`. A GAIA model ID such as `perplexity/anthropic/claude-haiku-5-5` sends `anthropic/claude-haiku-5-5` to the Agent API. Chat uses the OpenAI Responses client. All discovered routes are available for text chat. The expanded model catalog reports verified GAIA function calling in `supportsTools` and provider-hosted tools in `supportedHostedTools`. Newly discovered routes start with text chat until each capability is verified. Agent inference requires purchased API credits. The catalog can be available before inference is enabled. [Agent API](https://docs.perplexity.ai/docs/agent-api/openai-compatibility) · [Model discovery](https://docs.perplexity.ai/api-reference/models-get)
+
+To ground a response, select **perplexity_web_search** on a Perplexity model that lists it in `supportedHostedTools`. Referenced results appear as source links in the answer. Ordinary chat does not enable hosted search. GAIA replays conversation history and handles approvals for its own functions.
+
+For ranked results with any tool-capable provider, enable `PERPLEXITY_TOOL_ENABLED=true` and select **perplexity_search**. It takes a query and an optional `max_results` from 1 to 10 (default 5). It returns titles, URLs, excerpts and available dates. For approval before sending a search query, configure `toolApprovals.functions.perplexity_search.mode: always` and use the standalone tool. GAIA suppresses hosted search under that policy. [Search API](https://docs.perplexity.ai/docs/search/overview)
+
+Pass `search_domain_filter` to limit results to domains, subdomains, paths or top-level domains. Prefix a rule with `-` to exclude matching sources. Pass `search_recency_filter` to search within the last `hour`, `day`, `week`, `month` or `year`. For example, these arguments search the RFC Editor for recent publications. [Domain filters](https://docs.perplexity.ai/docs/search/filters/domain-filter) · [Time filters](https://docs.perplexity.ai/docs/search/filters/date-time-filters)
+
+```json
+{
+  "query": "recent RFC publications",
+  "search_domain_filter": ["rfc-editor.org"],
+  "search_recency_filter": "month"
+}
+```
+
+Both features are disabled by default and can be enabled independently. `PERPLEXITY_API_URL` defaults to `https://api.perplexity.ai`. Set it only for a trusted HTTPS endpoint that may receive the API key.
 
 ## Together AI
 
@@ -155,7 +250,9 @@ GitHub model selections fail as an unavailable provider rather than being rewrit
 or redirected. Select an available model explicitly before continuing those chats.
 GitHub repository integrations and GitHub Copilot are separate and unaffected.
 
-## OpenAI GPT-6 models and reasoning settings {#openai-gpt-6-astra-and-reasoning-settings}
+<a id="openai-gpt-6-astra-and-reasoning-settings"></a>
+
+## OpenAI GPT-6 models and reasoning settings
 
 `openai/gpt-6.2-sol` is the default for new backend conversations, the frontend
 fallback, and CLI conversations. Enable the OpenAI provider and supply
@@ -408,6 +505,10 @@ combined model catalog:
 | `google/nano-banana-2` | `gemini-3.1-flash-image` |
 | `google/nano-banana-2.1` | `gemini-nano-banana-2.1` |
 | `google/nano-banana-pro` | `gemini-3-pro-image` |
+
+On Vertex AI, use `vertex/nano-banana-pro` for standalone generation or
+`vertex/gemini-3-pro-image` for conversational editing. Both Pro routes require the `global`
+location. Nano Banana 2 is the default standalone model for both native providers.
 
 Standalone image requests support one to four ordered results and the configured 1:1, 3:2, and
 2:3 sizes. Conversational image editing should use the corresponding Gemini chat model. For those

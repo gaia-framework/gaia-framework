@@ -600,7 +600,8 @@ describe("LLMExecutionServiceImpl", () => {
     provider.getResponse = getResponse;
     provider.getResponseEvents = undefined;
     const catalog = sinon.stub().resolves([
-      { id: 'local/text', supportsTools: false }, { id: 'local/tools', supportsTools: true },
+      { id: 'local/text', supportsTools: false, supportedHostedTools: ['hosted_search'] },
+      { id: 'local/tools', supportsTools: true },
     ]);
 
     provider.getModels = catalog;
@@ -639,8 +640,12 @@ describe("LLMExecutionServiceImpl", () => {
     }
 
     expect(rejected).to.have.property('code', 'provider_request_rejected');
-    sinon.assert.calledTwice(getResponse);
-    expect(catalog.callCount).to.equal(3);
+    const hosted = [{ name: 'hosted_search' }];
+    for await (const _event of service.executeEvents({ ...request, model: 'local/text', tools: hosted })) { /* Drain the run. */ }
+
+    expect(getResponse.thirdCall.args[0].tools).to.deep.equal(hosted);
+    sinon.assert.calledThrice(getResponse);
+    expect(catalog.callCount).to.equal(4);
   });
 
   it('keeps native Google image tasks free of synthetic function tools under version-one execution', async () => {

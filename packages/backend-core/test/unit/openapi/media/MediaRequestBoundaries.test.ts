@@ -75,6 +75,29 @@ describe('Media request contracts preserve HTTP boundary checks', () => {
     }
   });
 
+  it('describes H3 frame, aspect ratio and resolution constraints', () => {
+    const validate = requestValidator(videosHttpContract, '/');
+    const first = { mediaId: 'frame', role: 'firstFrame' } as const;
+    const reference = { mediaId: 'style', role: 'reference' } as const;
+    const model = 'minimax/MiniMax-H3-Highspeed';
+
+    for (const [options, accepted] of [
+      [{ aspectRatio: '9:16' }, true],
+      [{ references: [first] }, true],
+      [{ references: [reference], aspectRatio: '16:9' }, true],
+      [{ resolution: '720p' }, false],
+      [{ references: [first], aspectRatio: '16:9' }, false],
+      [{ references: [first, reference] }, false],
+    ] as const) {
+      const body = { prompt: 'Animate a landscape.', model, ...options };
+      const parsed = VideoGenerationRequestSchema.parse(body);
+
+      assert.equal(validate(body), accepted);
+      if (accepted) assert.doesNotThrow(() => validateVideoOptions(model, parsed));
+      else assert.throws(() => validateVideoOptions(model, parsed));
+    }
+  });
+
   it('describes normalized video text and the real reference ordering and uniqueness policy', () => {
     const validate = requestValidator(videosHttpContract, '/');
     for (const sample of [

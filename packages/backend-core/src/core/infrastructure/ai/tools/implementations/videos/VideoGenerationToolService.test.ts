@@ -5,6 +5,7 @@ import sinon from 'sinon';
 import { VideoGenerationToolService } from './VideoGenerationToolService.js';
 import { GoogleVideoGenerationProvider } from '../../../videos/google/GoogleVideoGenerationProvider.js';
 import { AzureVideoGenerationProvider } from '../../../videos/azure/AzureVideoGenerationProvider.js';
+import { MiniMaxVideoGenerationProvider } from '../../../videos/minimax/MiniMaxVideoGenerationProvider.js';
 import { DefaultContentMediaService } from '../../../../../application/services/media/DefaultContentMediaService.js';
 import { AppError } from '../../../../../../shared/types/errorTypes.js';
 import { MediaAppServiceImpl } from '../../../../../application/services/media/MediaAppServiceImpl.js';
@@ -69,6 +70,14 @@ describe('Video tool selection and canonical persistence', () => {
       },
     ]);
     azure.generateVideo.resolves(new Uint8Array([1, 2]));
+
+    const miniMax = sandbox.createStubInstance(MiniMaxVideoGenerationProvider);
+    Object.assign(miniMax, { id: 'minimax' });
+    config.getOptionalBoolean.withArgs('ai.videos.providers.minimax.enabled').returns(true);
+    config.getOptionalString.withArgs('ai.videos.providers.minimax.apiKey').returns('test-key');
+    miniMax.getModels.returns(new MiniMaxVideoGenerationProvider(config, { fetch: sandbox.stub() }).getModels());
+    miniMax.generateVideo.resolves(new Uint8Array([1, 2]));
+
     const media = sandbox.createStubInstance(DefaultContentMediaService);
 
     media.storeContentMedia.resolves([{ type: 'video', mediaId: 'saved-video' }]);
@@ -82,7 +91,7 @@ describe('Video tool selection and canonical persistence', () => {
 
     return {
       service: new VideoGenerationToolService(
-        [google, azure],
+        [google, azure, miniMax],
         media,
         repository,
         logger,
@@ -90,6 +99,7 @@ describe('Video tool selection and canonical persistence', () => {
       ),
       google,
       azure,
+      miniMax,
       media,
       repository,
       prepare,
@@ -128,6 +138,30 @@ describe('Video tool selection and canonical persistence', () => {
     expect(test.azure.generateVideo.calledOnce).to.equal(true);
     expect(test.google.generateVideo.called).to.equal(false);
     expect(test.prepare.firstCall.args[1]).to.equal('azure/sora-2');
+  });
+
+  it('resolves the H3 trigger image for its owner and records the selected model on saved output', async () => {
+    const test = setup(false);
+    const model = 'minimax/MiniMax-H3-Highspeed';
+    const prompt = 'Animate this image';
+
+    await test.service.generateVideo(
+      { prompt, model, _context: { imageData: 'external-projection' } },
+      'owner',
+      { userId: 'owner', triggerImageIds: ['selected-frame'] },
+    );
+
+    sinon.assert.calledOnceWithMatch(test.originals.downloadImage, 'selected-frame', 'owner');
+    sinon.assert.calledOnce(test.miniMax.generateVideo);
+    const input = test.miniMax.generateVideo.firstCall.args[0];
+    expect(input.model).to.equal(model);
+    expect(input.input_reference).to.equal(undefined);
+    expect(input.references).to.deep.equal([
+      { mediaId: 'selected-frame', role: 'firstFrame', bytes: Buffer.from([1, 2]), mimeType: 'image/png' },
+    ]);
+    expect(test.repository.updateGenerationDetails.firstCall.args).to.deep.equal([
+      'saved-video', { prompt, generationModel: model },
+    ]);
   });
 
   for (const model of [undefined, 'gemini-omni-1.1-flash']) {

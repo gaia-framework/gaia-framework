@@ -51,6 +51,7 @@ async function run() {
     httpOptions: { timeout: OMNI_VIDEO_DEADLINE_MS, retryOptions: { attempts: 1 }, fetch: boundedFetch },
   });
   const model = connection.kind === 'vertex' ? VERTEX_OMNI_VIDEO_MODEL.split('/')[1] : OMNI_NATIVE_MODEL;
+
   const response = await ai.interactions.create(buildOmniRequest(input.params, model), {
     timeout: OMNI_VIDEO_DEADLINE_MS,
     fetchOptions: { signal: deadline },

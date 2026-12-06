@@ -152,6 +152,9 @@ jobs:
       - name: Build and stage by digest
         id: bake
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          # Receipts need the image digests. Omit provenance details from the Bake metadata output.
+          BUILDX_METADATA_PROVENANCE: disabled
         with:
           source: .
           files: ${{ runner.temp }}/images.json

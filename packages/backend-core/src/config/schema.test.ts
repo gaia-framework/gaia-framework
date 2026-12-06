@@ -14,6 +14,53 @@ const AUTHORIZATION_SESSION_CONFIG = {
 };
 
 describe("BackendConfigSchema", () => {
+  describe('MiniMax provider settings', () => {
+    const database = { type: 'sqlite', sqlite: { filename: ':memory:' } };
+
+    for (const capability of ['llm', 'images', 'videos', 'speech'] as const) {
+      const config = (minimax?: Record<string, unknown>) => ({
+        database,
+        ai: { [capability]: { providers: { minimax } } },
+      });
+
+      it(`allows ${capability} to be omitted and requires a key only when enabled`, () => {
+        const omitted = BackendConfigSchema.parse(config());
+        const keyOnly = BackendConfigSchema.parse(config({ apiKey: 'fixture' }));
+
+        expect(omitted.ai?.[capability]?.providers?.minimax).to.be.undefined;
+        expect(keyOnly.ai?.[capability]?.providers?.minimax?.enabled).not.to.equal(true);
+        expect(BackendConfigSchema.safeParse(config({ enabled: true, apiKey: ' ' })).success).to.equal(false);
+
+        const enabled = BackendConfigSchema.parse(config({ enabled: true, apiKey: ' fixture ' }));
+        expect(enabled.ai?.[capability]?.providers?.minimax).to.deep.equal({
+          enabled: true,
+          apiKey: 'fixture',
+          apiUrl: 'https://api.minimax.io/v1',
+        });
+      });
+    }
+
+    it('accepts a versioned HTTPS endpoint and rejects embedded credentials or parameters', () => {
+      const parse = (apiUrl: string) => BackendConfigSchema.safeParse({
+        database,
+        ai: { speech: { providers: { minimax: { apiUrl } } } },
+      }).success;
+
+      expect(parse('https://proxy.example/minimax/v1/')).to.equal(true);
+      const invalidUrls = [
+        'http://proxy.example/v1',
+        'https://user@proxy.example/v1',
+        'https://proxy.example/v1?key=value',
+        'https://proxy.example/v1#fragment',
+        'https://proxy.example/v2',
+      ];
+
+      for (const url of invalidUrls) {
+        expect(parse(url)).to.equal(false);
+      }
+    });
+  });
+
   it('validates configurable voice sample budgets and decipher deadlines', () => {
     const base = { database: { type: 'sqlite', sqlite: { filename: ':memory:' } }, cache: { redis: { enabled: false } },
       runtime: { deploymentMode: 'standalone', processRole: 'combined' } };

@@ -1,5 +1,29 @@
 # @gaia-framework/backend-core
 
+## 7.2.0
+
+### Minor Changes
+
+- e247323: Add optional Perplexity Agent chat with model discovery and cited web search, and a separate Perplexity Search API tool for tool-capable models.
+- 92604af: Add optional MiniMax providers for chat through the Responses API, image and video generation, and speech.
+- e437e5e: Expose per-model hosted search independently of function calling. Add optional domain and recency filters to the Perplexity search tool.
+- ab512a9: Add image generation and whole-image editing for three Requesty Gemini Flash Image routes.
+- 6bf98b8: Add Requesty image generation and whole-image editing through Azure GPT Image, MAI Image 2.5, GPT Image 2.5 Flare and GPT Image 2.5 Sunburst.
+- b664b21: Add Requesty GPT Image 2 to the image generation and editing tools.
+- faffe15: Add an optional Requesty chat provider with authenticated discovery of managed and provider-specific routes through the Responses API.
+
+## 7.2.0-rc.0
+
+### Minor Changes
+
+- e247323: Add optional Perplexity Agent chat with model discovery and cited web search, and a separate Perplexity Search API tool for tool-capable models.
+- 92604af: Add optional MiniMax providers for chat through the Responses API, image and video generation, and speech.
+- e437e5e: Expose per-model hosted search independently of function calling. Add optional domain and recency filters to the Perplexity search tool.
+- ab512a9: Add image generation and whole-image editing for three Requesty Gemini Flash Image routes.
+- 6bf98b8: Add Requesty image generation and whole-image editing through Azure GPT Image, MAI Image 2.5, GPT Image 2.5 Flare and GPT Image 2.5 Sunburst.
+- b664b21: Add Requesty GPT Image 2 to the image generation and editing tools.
+- faffe15: Add an optional Requesty chat provider with authenticated discovery of managed and provider-specific routes through the Responses API.
+
 ## 7.1.0
 
 ### Minor Changes

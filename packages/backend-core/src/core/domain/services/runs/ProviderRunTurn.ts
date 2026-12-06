@@ -22,7 +22,11 @@ export async function getRoutableProviderModels(provider: LLMProvider) {
   const valid = await Promise.allSettled(models.map(async model =>
     !model.disabled && model.id.startsWith(provider.id + '/') && await provider.isValidModel(model.id)));
   const routable = models.filter((_model, index) => valid[index].status === 'fulfilled' && valid[index].value);
-  return registration.coordinatedTools ? routable : routable.map(model => ({ ...model, supportsTools: false }));
+  return registration.coordinatedTools ? routable : routable.map(model => ({
+    ...model,
+    supportsTools: false,
+    ...(model.supportedHostedTools && { supportedHostedTools: [] }),
+  }));
 }
 
 function externalRunBinding(provider: LLMProvider, model: string) {

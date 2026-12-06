@@ -50,6 +50,9 @@ const modelCapability = z.object({
   diarizationRequiresTimestamps: z.boolean().optional(),
   annotationExcludesKeywords: z.boolean().optional(),
   annotationsWithSmart: z.boolean().optional(),
+  annotationsRequireCompletedFile: z.boolean()
+    .optional()
+    .describe('Speaker labels or timestamps require non-streamed file transcription.'),
   timestampGranularity: z.enum(['word', 'turn']).optional(),
   supportedLanguages: z.array(z.object({ code: z.string(), name: z.string() })).optional(),
   formats: z.array(z.string()),

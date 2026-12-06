@@ -290,10 +290,19 @@ describe("ModelServiceImpl", () => {
   });
 
   describe("resolveModel", () => {
+    it("rejects unavailable MiniMax models and keeps unavailable local selections off MiniMax", async () => {
+      setProviderId(providerMock1, "minimax");
+      sandbox.stub(modelService, "getDefaultModel").returns("minimax/MiniMax-M4");
+      providerMock1.isValidModel.resolves(false);
+      await rejects(modelService.resolveModel("minimax/MiniMax-M2"), { code: "run_model_unavailable" });
+      await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
+    });
+
     it("keeps an unavailable Alibaba selection on its workspace and a local selection off Alibaba", async () => {
       setProviderId(providerMock1, "alibaba");
       sandbox.stub(modelService, "getDefaultModel").returns("alibaba/qwen4-max");
       providerMock1.isValidModel.resolves(false);
+
       await rejects(modelService.resolveModel("alibaba/unavailable"), { code: "run_model_unavailable" });
       await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
     });
@@ -306,10 +315,19 @@ describe("ModelServiceImpl", () => {
       await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
     });
 
+    it("keeps a missing Requesty route from falling back to the default provider", async () => {
+      setProviderId(providerMock1, "requesty");
+      sandbox.stub(modelService, "getDefaultModel").returns("openai/other");
+      providerMock1.isValidModel.resolves(false);
+
+      await rejects(modelService.resolveModel("requesty/azure/model@eu"), { code: "run_model_unavailable" });
+    });
+
     it("preserves explicit regional Bedrock routes when discovery cannot resolve a model", async () => {
       setProviderId(providerMock1, "amazon");
       sandbox.stub(modelService, "getDefaultModel").returns("openai/other");
       providerMock1.isValidModel.resolves(false);
+
       await rejects(modelService.resolveModel("amazon/us.unavailable"), { code: "run_model_unavailable" });
     });
 

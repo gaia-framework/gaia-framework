@@ -12,7 +12,7 @@ neither requires provider generation IDs or an external image registry.
 | Nano Banana Lite (`google/gemini-3.1-flash-lite-image`) | Native Google conversational images |
 | Nano Banana 2 (`google/gemini-3.1-flash-image`) | Native Google conversational images |
 | Nano Banana 2.1 (`google/gemini-nano-banana-2.1`) | Native Google conversational images |
-| Nano Banana Pro (`google/gemini-3-pro-image`) | Native Google conversational images |
+| Nano Banana Pro (`google/gemini-3-pro-image` or `vertex/gemini-3-pro-image`) | Native conversational images on Google AI or Vertex AI (global) |
 | A function-tool/approval-capable chat model, such as GPT 5.4 or Muse Spark 1.3 | Separately enabled and approved `edit_image` function |
 
 Nano Banana keeps its existing user/assistant image conversation. GAIA removes `edit_image` from its
@@ -46,6 +46,10 @@ not guarantee provider access, model tool choice or output quality.
 For example: “Use `edit_image` with `meta/muse-image-1.0` on the attached image. Make the circle green
 and keep everything else unchanged.” For OpenAI, request `openai/gpt-image-2` instead. The chat model
 and the editing model are independent; Muse Image is **not** registered as a general chat model.
+
+For Requesty, enable the [Requesty image provider](../core-concepts/llms.md#requesty-images) and name the route when describing a whole-image edit, for example `requesty/azure/mai-image-2.5`. The editor receives the selected GAIA image and the edit instruction.
+
+For MiniMax, name either H3 Image editor in your request for a whole-image edit. Add the source image first and describe how the editor should use any additional references. [MiniMax setup](./minimax.md#images-and-video)
 
 For FLUX 3.1, choose **Use for edit** on a saved photo, then ask “Use FLUX 3.1 to paint the boathouse blue and keep the lake unchanged.” Approve the edit when prompted. When supplying multiple references, put the photo to edit first and describe how to use each additional image.
 

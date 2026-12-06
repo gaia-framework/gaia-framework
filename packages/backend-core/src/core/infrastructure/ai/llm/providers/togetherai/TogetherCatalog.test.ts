@@ -21,12 +21,15 @@ describe('Together AI serverless chat', () => {
       { id: 'moonshotai/Kimi-K3.1-Pro', type: 'embedding', display_name: 'Wrong modality', context_length: 100_000 },
     ]));
     const catalog = new TogetherCatalog(config);
+
     assert.deepEqual(await catalog.getModels(), []);
     sinon.assert.notCalled(fetch);
 
     config.getOptionalBoolean.returns(true);
     config.getOptionalString.returns('fixture-key');
+
     const [models, same] = await Promise.all([catalog.getModels(), catalog.getModels()]);
+
     assert.equal(models, same);
     assert.deepEqual(models.map(item => item.id), ['togetherai/zai-org/GLM-5.3-Flash']);
     sinon.assert.calledOnce(fetch);
@@ -38,6 +41,7 @@ describe('Together AI serverless chat', () => {
       sinon.createStubInstance(OpenAIResponsesApiService), sinon.createStubInstance(ResponsesApiStreamService),
       sinon.createStubInstance(OpenAIResponsesApiMessageMapper), sinon.createStubInstance(DefaultChatMessageTransformer),
     );
+
     assert.equal(hasToolCoordinator(provider), true);
   });
 
@@ -48,6 +52,7 @@ describe('Together AI serverless chat', () => {
       tools: [{ type: 'function', name: 'lookup', strict: true, parameters: { type: 'object' } }],
       max_output_tokens: 2048, parallel_tool_calls: true,
     });
+
     assert.equal(request.store, false);
     assert.equal(request.previous_response_id, undefined);
     assert.equal(request.tools?.[0].type === 'function' && request.tools[0].strict, false);

@@ -67,6 +67,7 @@ describe("LLMInfoMapper", () => {
       const model: LLMInfo = { ...domainObj, inputModalities: ["text", "video", "future-input"],
         supportsAgenticVideo: true };
       const dto = LLMInfoMapper.toDto(model);
+
       expect(dto.inputModalities).to.deep.equal(model.inputModalities);
       expect(dto.supportsAgenticVideo).to.equal(true);
       expect(LLMInfoMapper.toDomain(dto)).to.deep.equal(model);

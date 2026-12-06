@@ -15,7 +15,9 @@ describe("NvidiaCatalog", () => {
       { id: "vendor/incomplete" }, null,
     ] }));
     const catalog = new NvidiaCatalog();
+
     const [models, concurrent] = await Promise.all([catalog.list(), catalog.list()]);
+
     assert.equal(await catalog.list(), concurrent);
     assert.equal(fetch.callCount, 1);
     assert.equal(models.size, 5);
@@ -31,12 +33,16 @@ describe("NvidiaCatalog", () => {
     fetch.onThirdCall().resolves(Response.json({ unexpected: [] }));
     fetch.onCall(3).resolves(Response.json({ data: [] }));
     const catalog = new NvidiaCatalog();
+
     assert.equal((await catalog.list()).size, 3);
     clock.tick(31_000);
+
     assert.equal((await catalog.list()).size, 4);
     clock.tick(301_000);
+
     assert.equal((await catalog.list()).size, 4);
     clock.tick(31_000);
+
     assert.equal((await catalog.list()).size, 3);
     assert.equal(fetch.callCount, 4);
   });

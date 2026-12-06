@@ -5,19 +5,35 @@ import { estimateResponsesRequestTokens } from '../../../context/counting/Respon
 import { responseUsage } from '../../../../../services/chat/ProviderRequestUsage.js';
 import type { OpenAIResponsesApiService } from './OpenAIResponsesApiService.js';
 import type { LLMInfo } from '../../../../../../domain/models/llms/LLMInfo.js';
+import type { ResponseInputItem } from 'openai/resources/responses/responses.js';
 
 export function createPortableResponsesContext(
   responses: OpenAIResponsesApiService,
   params: Parameters<OpenAIResponsesApiService['getResponse']>[0],
   transport: NonNullable<Parameters<OpenAIResponsesApiService['getResponse']>[1]>,
   models: LLMInfo[], info: LLMInfo,
+  counting: 'estimate' | 'native' = 'estimate',
 ) {
+  const makeCounter = (request: typeof params) => {
+    // MiniMax supports native token counting and uses portable context summaries.
+    if (counting === 'native') {
+      const adapter = responses.createContextAdapter({ ...request, toolExecutionContext: undefined }, transport, models);
+      return (items: readonly ResponseInputItem[], signal?: AbortSignal) => adapter.countTokens(items, signal);
+    }
+
+    return (items: readonly ResponseInputItem[]) => Promise.resolve(estimateResponsesRequestTokens({
+      model: request.model,
+      input: [...items],
+      instructions: request.instructions ?? '',
+    }));
+  };
   const portable = new PortableContextAdapter(info.maxContextLength,
     params.settings?.maxTokens ?? 8192, responsesContextCodec, {
-    countTokens: items => Promise.resolve(estimateResponsesRequestTokens({ model: params.model, input: [...items], instructions: params.instructions ?? '' })),
-    countSummaryTokens: history => Promise.resolve(estimateResponsesRequestTokens({ model: params.model, input: [...history], instructions: CONTEXT_SUMMARY_INSTRUCTIONS })),
+    countTokens: makeCounter(params),
+    countSummaryTokens: makeCounter({ ...params, instructions: CONTEXT_SUMMARY_INSTRUCTIONS, tools: [] }),
     summarize: async (history, maxTokens, signal) => {
       const settle = await reserveContextSummary(maxTokens, params.toolExecutionContext);
+
       const result = await responses.getResponse({
         ...params,
         messages: [...history],

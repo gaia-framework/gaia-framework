@@ -34,7 +34,9 @@ export class TogetherCatalog {
     const key = this.config.getOptionalString(TOGETHER_LLM_CONFIG + '.apiKey')?.trim();
     if (!this.config.getOptionalBoolean(TOGETHER_LLM_CONFIG + '.enabled') || !key) return [];
     if (this.cached && Date.now() < this.cached.expires) return this.cached.models;
+
     this.loading ??= this.load(key).finally(() => { this.loading = undefined; });
+
     return this.loading;
   }
 
@@ -50,10 +52,13 @@ export class TogetherCatalog {
         throw createAIExecutionFailure(response.status === 401 ? 'provider_authentication_failed'
           : response.status === 403 ? 'provider_access_denied' : 'provider_unavailable');
       }
+
       const models = new Map<string, LLMInfo>();
+
       for (const raw of z.array(z.unknown()).parse(await response.json())) {
         const parsed = entry.safeParse(raw);
         if (!parsed.success || !routes.has(parsed.data.id)) continue;
+
         const row = parsed.data;
         const id = 'togetherai/' + row.id;
         models.set(id, {
@@ -63,13 +68,17 @@ export class TogetherCatalog {
           defaultSettings: { maxTokens: 4096 },
         });
       }
+
       const result = [...models.values()];
       this.cached = { models: result, expires: Date.now() + 300_000 };
+
       return result;
     } catch (error) {
       if (error instanceof AIExecutionFailure && !error.retryable) throw error;
       if (!this.cached) throw createAIExecutionFailure('provider_unavailable');
+
       this.cached.expires = Date.now() + 30_000;
+
       return this.cached.models;
     }
   }

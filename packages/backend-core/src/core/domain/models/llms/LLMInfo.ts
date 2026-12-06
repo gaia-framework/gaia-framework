@@ -6,6 +6,8 @@ export type ModelModality = 'text' | 'image' | 'audio';
 export interface LLMInfo extends BaseModelInfo {
   type: 'llm';
   supportsTools?: boolean;
+  /** Named tools executed by the provider independently of GAIA function calling. */
+  supportedHostedTools?: string[];
   supportsConversationalImageEditing?: boolean;
   supportsInstructions?: boolean;
   supportsReasoning?: boolean;

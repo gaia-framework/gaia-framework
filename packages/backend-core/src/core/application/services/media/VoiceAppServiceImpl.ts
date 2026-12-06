@@ -16,8 +16,8 @@ export class VoiceAppServiceImpl implements VoiceAppService {
     return this.voiceService.listOwnedVoices(userId);
   }
 
-  async cloningAvailability() {
-    return this.voiceService.cloningAvailability();
+  async cloningAvailability(provider?: string) {
+    return this.voiceService.cloningAvailability(provider);
   }
 
   async deleteVoice(userId: string, id: string): Promise<void> {

@@ -21,18 +21,23 @@ export class BedrockLLMProvider extends BaseLLMProvider {
   supportsBoundedSubagentExecution() {
     return true;
   }
+
   getModels() {
     return this.catalog.getModels();
   }
+
   async isValidModel(id: string) {
     return id.startsWith('amazon/') && (await this.getModels()).some((model) => model.id === id);
   }
+
   getResponse(options: LLMResponseOptions) {
     return this.chat.getResponse(this.service, options);
   }
+
   getResponseEvents(options: LLMResponseOptions) {
     return this.chat.getResponseEvents(this.service, options);
   }
+
   getResponseStream(options: LLMResponseOptions) {
     return this.chat.getResponseStream(this.service, options);
   }

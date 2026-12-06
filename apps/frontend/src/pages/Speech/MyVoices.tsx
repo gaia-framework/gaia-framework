@@ -7,6 +7,7 @@ import useVoices from '../../hooks/useVoices';
 import CloneVoiceModal from '../../components/Modals/CloneVoiceModal';
 import TestVoiceModal from '../../components/Modals/TestVoiceModal';
 import { useTheme } from '../../hooks/useTheme';
+import { speechProviderName } from '../../utils/speechProviderName';
 import './MyVoices.css';
 
 export default function MyVoices() {
@@ -25,6 +26,9 @@ export default function MyVoices() {
   const [deleting, setDeleting] = useState<OwnedVoice>();
   const operation = useRef(false);
   const mounted = useRef(true);
+
+  const cloneProviders =
+    capability?.providers ?? (capability?.available ? [capability.provider] : []);
 
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
@@ -169,7 +173,7 @@ export default function MyVoices() {
           >
             Refresh
           </Button>
-          {capability?.available && (
+          {cloneProviders.length > 0 && (
             <Button
               disabled={busy}
               onClick={() => {
@@ -192,7 +196,7 @@ export default function MyVoices() {
           {notice}
         </Alert>
       )}
-      {capability?.reason && (
+      {!cloneProviders.length && capability?.reason && (
         <p className="my-voices-hint">{capability.reason} Existing voices remain listed below.</p>
       )}
       {loading && (
@@ -214,8 +218,7 @@ export default function MyVoices() {
               <div>
                 <h3>{voice.name}</h3>
                 <span>
-                  {voice.provider === 'elevenlabs' ? 'ElevenLabs' : voice.provider} · Only your GAIA
-                  account
+                  {speechProviderName(voice.provider)} · Only your GAIA account
                 </span>
               </div>
               {voice.description && <p>{voice.description}</p>}
@@ -264,6 +267,7 @@ export default function MyVoices() {
           show
           onHide={() => setShowClone(false)}
           onSave={clone}
+          providers={cloneProviders}
           loading={busy}
           error={error}
         />

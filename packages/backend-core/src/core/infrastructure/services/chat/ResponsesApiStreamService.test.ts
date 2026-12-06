@@ -1,4 +1,5 @@
 import { decodeOpenAIResponsesCheckpointItems } from '../../ai/llm/providers/openai/responses/OpenAIResponsesCheckpointCodec.js';
+import { miniMaxStream, replayMiniMaxToolTurn } from '../../ai/llm/providers/minimax/MiniMaxResponses.js';
 import { createServer } from "node:http";
 import { once } from "node:events";
 import OpenAI from "openai";
@@ -1963,6 +1964,56 @@ describe("ResponsesApiStreamService", () => {
       phase: "commentary",
       content: [{ type: "output_text", text: "I need to check that." }],
     });
+  });
+
+  it("preserves interleaved MiniMax items in both the approval checkpoint and the next request", async () => {
+    const approvals = { evaluateToolCallBatch: sinon.stub().resolves({ kind: 'allow' }) };
+    const config = sinon.createStubInstance(ConfigService);
+    config.getNumber.returns(10);
+    const service = new ResponsesApiStreamService(
+      config,
+      sinon.createStubInstance(WinstonLoggerService),
+      { execute: sinon.stub().resolves('result') } as unknown as DefaultToolExecutor,
+      approvals as unknown as DefaultRunApprovalService,
+      makeToolInvocationService() as unknown as DefaultToolInvocationService,
+    );
+    const model = 'MiniMax-M4';
+    const call = (id: string): OpenAI.Responses.ResponseFunctionToolCall => ({
+      type: 'function_call', name: 'lookup', arguments: '{}', id: 'fc_' + id, call_id: 'call_' + id,
+    });
+    const output: OpenAI.Responses.ResponseOutputItem[] = [
+      call('first'),
+      { type: 'reasoning', id: 'rs1', summary: [], content: [{ type: 'reasoning_text', text: 'Another lookup' }] },
+      call('second'),
+    ];
+    async function* firstRound() {
+      for (const [output_index, item] of output.entries()) {
+        yield { type: 'response.output_item.done', output_index, item } as OpenAI.Responses.ResponseOutputItemDoneEvent;
+      }
+      yield {
+        type: 'response.completed',
+        response: { model, status: 'completed', output },
+      } as OpenAI.Responses.ResponseCompletedEvent;
+    }
+    async function* lastRound() {
+      yield { type: 'response.output_text.delta', delta: 'done' } as OpenAI.Responses.ResponseTextDeltaEvent;
+    }
+
+    const createStream = sinon.stub();
+    createStream.onFirstCall().resolves(miniMaxStream(firstRound(), model));
+    createStream.onSecondCall().resolves(lastRound());
+
+    const messages = [{ role: 'user' as const, content: 'Look up both items' }];
+    const events = service.getResponseStream(createStream, {
+      model: 'minimax/' + model, messages, userId: 'user', runId: 'run',
+    }, { replayToolTurn: replayMiniMaxToolTurn });
+    for await (const _event of events) { /* drain both rounds */ }
+
+    expect(approvals.evaluateToolCallBatch.firstCall.args[0].continuationDelta).to.deep.equal(output);
+    const continued = createStream.secondCall.args[0].messages;
+    expect(continued.slice(0, 4)).to.deep.equal([...messages, ...output]);
+    expect(continued.slice(4).map((item: { type: string; call_id: string }) => [item.type, item.call_id]))
+      .to.deep.equal([['function_call_output', 'call_first'], ['function_call_output', 'call_second']]);
   });
 
   it("replays reasoning output items when continuing after streaming tool calls", async () => {

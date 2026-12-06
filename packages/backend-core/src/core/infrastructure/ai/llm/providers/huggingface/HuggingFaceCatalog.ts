@@ -21,14 +21,18 @@ const modelSchema = z.object({
 export function parseHuggingFaceCatalog(payload: unknown): LLMInfo[] {
   const { data } = z.object({ data: z.array(z.unknown()) }).parse(payload);
   const routes = new Map<string, LLMInfo>();
+
   for (const row of data) {
     const model = modelSchema.safeParse(row);
     if (!model.success) continue;
+
     const { id: repo, architecture, providers } = model.data;
     if (!architecture.input_modalities.includes('text') || !architecture.output_modalities.includes('text')) continue;
+
     for (const item of providers) {
       const provider = providerSchema.safeParse(item);
       if (!provider.success) continue;
+
       const route = provider.data;
       const id = `huggingface/${route.provider}/${repo}`;
       routes.set(id, {
@@ -41,6 +45,7 @@ export function parseHuggingFaceCatalog(payload: unknown): LLMInfo[] {
       });
     }
   }
+
   return [...routes.values()];
 }
 
@@ -50,7 +55,9 @@ export class HuggingFaceCatalog {
 
   async list(): Promise<LLMInfo[]> {
     if (this.cached && Date.now() < this.cached.until) return this.cached.models;
+
     this.loading ??= this.refresh().finally(() => { this.loading = undefined; });
+
     return this.loading;
   }
 
@@ -62,12 +69,16 @@ export class HuggingFaceCatalog {
         await response.body?.cancel();
         throw createAIExecutionFailure('provider_unavailable');
       }
+
       const models = parseHuggingFaceCatalog(await response.json());
       this.cached = { models, until: Date.now() + 300_000 };
+
       return models;
     } catch {
       if (!this.cached) throw createAIExecutionFailure('provider_unavailable');
+
       this.cached.until = Date.now() + 30_000;
+
       return this.cached.models;
     }
   }

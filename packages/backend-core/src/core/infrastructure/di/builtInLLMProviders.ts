@@ -15,12 +15,15 @@ import { GoogleLLMProvider } from '../ai/llm/providers/google/GoogleLLMProvider.
 import { GroqLLMProvider } from '../ai/llm/providers/groq/GroqLLMProvider.js';
 import { LMStudioLLMProvider } from '../ai/llm/providers/lmstudio/LMStudioLLMProvider.js';
 import { MetaLLMProvider } from '../ai/llm/providers/meta/MetaLLMProvider.js';
+import { MiniMaxLLMProvider } from '../ai/llm/providers/minimax/MiniMaxLLMProvider.js';
 import { MistralLLMProvider } from '../ai/llm/providers/mistral/MistralLLMProvider.js';
 import { NvidiaLLMProvider } from '../ai/llm/providers/nvidia/NvidiaLLMProvider.js';
 import { OllamaCloudLLMProvider, OllamaLLMProvider } from '../ai/llm/providers/ollama/OllamaLLMProvider.js';
 import { OpenAILLMProvider } from '../ai/llm/providers/openai/OpenAILLMProvider.js';
 import { OpenCodeLLMProvider } from '../ai/llm/providers/opencode/OpenCodeLLMProvider.js';
 import { OpenRouterLLMProvider } from '../ai/llm/providers/openrouter/OpenRouterLLMProvider.js';
+import { PerplexityLLMProvider } from '../ai/llm/providers/perplexity/PerplexityLLMProvider.js';
+import { RequestyLLMProvider } from '../ai/llm/providers/requesty/RequestyLLMProvider.js';
 import { TogetherLLMProvider } from '../ai/llm/providers/togetherai/TogetherLLMProvider.js';
 import { XAILLMProvider } from '../ai/llm/providers/xai/XAILLMProvider.js';
 
@@ -29,6 +32,7 @@ import { BedrockLLMProvider } from '../ai/llm/providers/bedrock/BedrockLLMProvid
 const builtInProviders = {
   openai: OpenAILLMProvider,
   meta: MetaLLMProvider,
+  minimax: MiniMaxLLMProvider,
   anthropic: AnthropicLLMProvider,
   google: GoogleLLMProvider,
   vertex: GoogleLLMProvider,
@@ -46,6 +50,8 @@ const builtInProviders = {
   cerebras: CerebrasLLMProvider,
   amazon: BedrockLLMProvider,
   openrouter: OpenRouterLLMProvider,
+  perplexity: PerplexityLLMProvider,
+  requesty: RequestyLLMProvider,
   togetherai: TogetherLLMProvider,
   xai: XAILLMProvider,
   'foundry-local': FoundryLocalLLMProvider,
@@ -58,6 +64,7 @@ export const builtInLLMProviderIds = Object.keys(builtInProviders);
 export function registerBuiltInLLMProviders(container: Container, config: ConfigService): void {
   for (const [id, Provider] of Object.entries(builtInProviders)) {
     if (!config.getOptionalBoolean(`ai.llm.providers.${id}.enabled`)) continue;
+
     const binding = container.bind<LLMProvider>(CoreTypes.LLMProvider);
     if (Provider === GoogleLLMProvider) {
       binding.toDynamicValue(ctx => new GoogleLLMProvider(

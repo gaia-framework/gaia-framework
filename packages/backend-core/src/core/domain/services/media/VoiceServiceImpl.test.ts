@@ -86,6 +86,42 @@ describe('VoiceServiceImpl', () => {
       expect(result.platforms).to.have.lengthOf(0);
     });
 
+    it('projects personal voices separately for each user of a frozen provider catalog', async () => {
+      const systemVoice = { id: 'system-id', name: 'Narrator', gender: 'unknown', language: 'en' };
+      const catalog = Object.freeze({ name: 'extension', voices: [systemVoice] });
+      Object.freeze(catalog.voices);
+      const provider: TextToSpeechProvider = {
+        id: 'extension',
+        supportsPersonalAndSystemVoices: true,
+        listVoices: sinon.stub().resolves(catalog),
+        synthesizeSpeech: sinon.stub(),
+      };
+      const personal = {
+        id: 'one',
+        provider: provider.id,
+        userId: 'owner',
+        name: systemVoice.name,
+        externalVoiceId: 'private-id',
+        createdAt: new Date(0),
+      };
+      voiceRepositoryStub.getVoicesByUser.withArgs('owner').resolves([
+        personal,
+        { ...personal, id: 'two', externalVoiceId: 'second-private-id', name: 'Personal' },
+      ]);
+      voiceRepositoryStub.getVoicesByUser.withArgs('other').resolves([]);
+      voiceService = new VoiceServiceImpl([provider], speechProviderFactoryStub, voiceRepositoryStub);
+
+      const owner = await voiceService.listVoices('owner');
+      const other = await voiceService.listVoices('other');
+
+      expect(owner.platforms[0].voices).to.deep.equal([
+        { name: 'Narrator', gender: 'unknown', language: 'Multilingual' },
+        { name: 'Personal', gender: 'unknown', language: 'Multilingual' },
+      ]);
+      expect(other.platforms[0].voices).to.deep.equal([systemVoice]);
+      expect(catalog.voices).to.deep.equal([systemVoice]);
+    });
+
     it('should filter ElevenLabs voices by user and merge metadata', async () => {
       // Mock ElevenLabs provider
       const elevenLabsService: sinon.SinonStubbedInstance<TextToSpeechProvider> = {
@@ -100,6 +136,7 @@ describe('VoiceServiceImpl', () => {
           { id: 'id2', name: 'OtherVoice', gender: 'Female', language: 'en-GB' },
         ],
       };
+      Object.freeze(mockElevenLabsVoices);
 
       (elevenLabsService.listVoices as sinon.SinonStub).resolves(mockElevenLabsVoices);
 

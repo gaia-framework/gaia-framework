@@ -1,4 +1,4 @@
-import type { RunApprovalJsonValue } from "../../../../../domain/models/runs/RunApproval.js";
+import type { RunApprovalJsonValue } from "../../../../../../domain/models/runs/RunApproval.js";
 
 export function toGoogleJsonValue(value: unknown): RunApprovalJsonValue {
   if (value === undefined) return null;
