@@ -1,5 +1,12 @@
 # @gaia-framework/core-sdk
 
+## 2.13.0
+
+### Minor Changes
+
+- 92604af: Add optional MiniMax providers for chat through the Responses API, image and video generation, and speech.
+- e437e5e: Expose per-model hosted search independently of function calling. Add optional domain and recency filters to the Perplexity search tool.
+
 ## 2.13.0-rc.0
 
 ### Minor Changes
