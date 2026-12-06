@@ -91,6 +91,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     concurrency:
       group: package-versions-${{ github.ref }}
       cancel-in-progress: false
@@ -128,6 +129,8 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
           MODE: ${{ github.event_name == 'workflow_dispatch' && 'stable' || 'rc' }}
+          REQUIRE_PUBLISHED_BETA: ${{ github.event_name == 'workflow_dispatch' && !github.event.repository.private && vars.PUBLISH_CONTAINERS == 'true' }}
+          BETA_PUBLICATION_TOKEN: ${{ github.event_name == 'workflow_dispatch' && github.token || '' }}
         run: bash scripts/release/prepare.sh
 
       - name: Save tested packages

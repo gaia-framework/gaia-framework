@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+beta_token=${BETA_PUBLICATION_TOKEN:-}
+unset BETA_PUBLICATION_TOKEN
 branch=$GITHUB_REF_NAME
 [[ "$branch" =~ ^(release|hotfix)/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
 [[ "$MODE" == stable || "$MODE" == rc ]]
@@ -38,15 +40,23 @@ plan_mode=--release
 if [[ "$MODE" == stable ]]; then plan_mode=--finalize; fi
 node scripts/release/plan.ts "$plan_mode" "${checkpoint:-origin/main}"
 
+finalized=false
+if [[ -n "$checkpoint" && "$(git show -s --format=%s "$checkpoint")" == "Prepare package stable for $branch" ]]; then
+  finalized=true
+fi
+if [[ "$MODE" == stable && "$finalized" == false && "${REQUIRE_PUBLISHED_BETA:-false}" == true ]]; then
+  GH_TOKEN="$beta_token" node scripts/release/check-published-beta.ts
+fi
+
 notes=$(node scripts/release/notes.ts)
 if [[ "$notes" == empty && ! -f .changeset/pre.json ]]; then
   echo 'No pending packages.' >> "$GITHUB_STEP_SUMMARY"
-  if [[ "$MODE" == rc && ( -z "$checkpoint" || "$(git show -s --format=%s "$checkpoint")" != "Prepare package stable for $branch" ) ]]; then
+  if [[ "$MODE" == rc && "$finalized" == false ]]; then
     echo "container_revision=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
   fi
   exit 0
 fi
-if [[ -n "$checkpoint" && "$(git show -s --format=%s "$checkpoint")" == "Prepare package stable for $branch" ]]; then
+if [[ "$finalized" == true ]]; then
   echo 'This release branch has already been finalized.' >&2
   exit 1
 fi
