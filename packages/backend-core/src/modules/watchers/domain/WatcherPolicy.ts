@@ -1,4 +1,5 @@
-import { CronDate, CronExpressionParser } from "cron-parser";
+import { CronDate, CronExpression, CronExpressionParser } from "cron-parser";
+import moment from "moment-timezone";
 import { WatcherDefinitionError } from "./WatcherDefinitionError.js";
 import type { Watcher, WatcherInput, WatcherSchedule } from "./Watcher.js";
 
@@ -43,12 +44,21 @@ export function advanceSchedule(schedule: WatcherSchedule, now: Date, anchor = n
       strict: true,
     });
     const { hour, minute, second } = expression.fields;
-    // Walk into a fixed wall-clock time from the previous day. This preserves the
-    // parser's transition context, including in zones with a half-hour clock change.
-    // There are at most two intervening daily occurrences to skip.
-    if (hour.values.length === 1 && minute.values.length === 1 && second.values.length === 1) {
-      expression.reset(new Date(now.getTime() - 36 * 60 * 60 * 1000));
-    } else if (hour.values.length < 24) {
+    const fixedTime = hour.values.length === 1 && minute.values.length === 1 && second.values.length === 1;
+    if (fixedTime && moment.tz.zone(schedule.timezone)) {
+      // Cron selects the calendar date. Resolve its wall time once, including gaps
+      // and folds shorter than an hour. An ambiguous time uses its first occurrence.
+      const dayStart = moment.tz(now, schedule.timezone).utc(true).startOf("day");
+      const calendar = CronExpression.fieldsToExpression(expression.fields, {
+        currentDate: dayStart.subtract(1, "millisecond").toDate(),
+        tz: "UTC",
+      });
+      const nextWallTime = () => moment.tz(moment.utc(calendar.next().toDate()).toArray(), schedule.timezone);
+      const todayOrLater = nextWallTime();
+      return todayOrLater.isAfter(now) ? todayOrLater.toDate() : nextWallTime().toDate();
+    }
+
+    if (hour.values.length < 24) {
       // A worker may restart partway through the repeated or skipped local hour.
       const local = new CronDate(now, schedule.timezone);
       const elapsedInHour = (local.getMinutes() * 60 + local.getSeconds()) * 1000 + local.getMilliseconds();

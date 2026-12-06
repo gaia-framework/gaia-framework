@@ -144,6 +144,20 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     expect(reads).to.equal(2);
   });
 
+  it("retains a weekly calendar check across a half-hour fall-back", async () => {
+    now = Date.parse("2026-04-03T14:00:00Z");
+    const watcher = await service.create(owner, {
+      ...weather, schedule: { recurrenceRule: "0 0 1 * * SUN", timezone: "Australia/Lord_Howe" },
+    });
+    await service.runCycle();
+    expect((await service.get(owner, watcher.id)).nextCheckAt).to.equal("2026-04-04T14:00:00.000Z");
+
+    now = Date.parse("2026-04-04T15:20:00Z");
+    await service.runCycle();
+    expect((await service.get(owner, watcher.id)).nextCheckAt).to.equal("2026-04-11T14:30:00.000Z");
+    expect(reads).to.equal(2);
+  });
+
   it("does not repeat a daily check when a late worker settles it during the repeated fall-back hour", async () => {
     now = Date.parse("2026-10-31T05:30:00Z");
     const watcher = await service.create(owner, {
