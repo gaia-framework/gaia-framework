@@ -34,7 +34,7 @@ export interface WatcherRepository {
   create(watcher: Watcher): Promise<void>;
   list(userId: string): Promise<Watcher[]>;
   get(userId: string, id: string): Promise<Watcher | undefined>;
-  replace(watcher: Watcher, previous: Watcher, preserveCheckpoint: boolean): Promise<boolean>;
+  replace(watcher: Watcher, previous: Watcher, preserveCheckpoint: boolean, protectFinalDelivery?: boolean): Promise<boolean>;
   retryFailedDelivery(watcher: Watcher, now: Date): Promise<Watcher | undefined>;
   remove(userId: string, id: string): Promise<boolean>;
   history(userId: string, id: string): Promise<WatcherCheck[]>;

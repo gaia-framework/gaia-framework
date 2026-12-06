@@ -84,7 +84,7 @@ export class WatcherService {
       nextCheckAt: preserveTiming ? watcher.nextCheckAt : watcher.status === "active" ? initialCheckAt(prepared, now) : null,
     };
 
-    return this.replace(revised, watcher, preserveCheckpoint);
+    return this.replace(revised, watcher, preserveCheckpoint, watcher.status === "completed");
   }
 
   async pause(userId: string, id: string): Promise<Watcher> {
@@ -143,9 +143,11 @@ export class WatcherService {
     return this.worker.runCycle(signal);
   }
 
-  private async replace(watcher: Watcher, previous: Watcher, preserveCheckpoint: boolean): Promise<Watcher> {
-    if (!await this.repository.replace(watcher, previous, preserveCheckpoint)) {
-      throw new AppError(409, "Watcher changed while this request was in progress");
+  private async replace(watcher: Watcher, previous: Watcher, preserveCheckpoint: boolean, protectFinalDelivery = false): Promise<Watcher> {
+    if (!await this.repository.replace(watcher, previous, preserveCheckpoint, protectFinalDelivery)) {
+      throw new AppError(409, protectFinalDelivery
+        ? "The watcher changed or its final delivery is still in progress. Refresh and try again."
+        : "Watcher changed while this request was in progress");
     }
 
     return watcher;

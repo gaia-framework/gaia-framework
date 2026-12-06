@@ -306,6 +306,29 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     expect(await db("watcher_checks").where({ watcherId: watcher.id })).to.have.length(0);
   });
 
+  it("preserves a completed watcher's final delivery and permits edits after it settles", async () => {
+    const watcher = await service.create(owner, { ...weather, repeat: "once" });
+    const claim = await repository.claimCheck(date());
+    if (!claim) throw new Error("Expected check");
+
+    await repository.saveCandidate(claim, "42", date());
+    await repository.settle(claim, { decision: { decision: "notify", summary: "match" }, matched: true, advanceBaseline: true }, date());
+
+    const patch = { name: "Final weather receipt" };
+    const conflict = await service.update(owner, watcher.id, patch).catch(error => error);
+    expect(conflict.message).to.include("final delivery");
+    await service.runCycle();
+
+    const revised = await service.update(owner, watcher.id, patch);
+    expect(revised.name).to.equal(patch.name);
+    expect(revised.status).to.equal("completed");
+    expect(revised.nextCheckAt).to.equal(null);
+    minutes(120);
+    await service.runCycle();
+    expect(sent).to.deep.equal([claim.checkId]);
+    expect((await listChecks(watcher))[0].deliveryStatus).to.equal("delivered");
+  });
+
   it("suppresses pending delivery after pause and rejects work claimed before the edit", async () => {
     const watcher = await service.create(owner, weather);
     const claim = await repository.claimCheck(date());

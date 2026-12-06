@@ -58,6 +58,11 @@ function OwnedWatchersPage() {
     }, { replace: true });
   }
 
+  function editWatcher(watcher: Watcher) {
+    if (watcher.observe.kind === 'device_rule') navigate(ruleEditorUrl(watcher.id));
+    else setEditor(watcher);
+  }
+
   async function act(watcher: Watcher, action: Action) {
     if (processing.current) return;
     processing.current = true;
@@ -78,7 +83,7 @@ function OwnedWatchersPage() {
   }
 
   return (
-    <main className={`tasks-page workspace-page-scroll ${theme}`} data-bs-theme={theme} aria-labelledby="watchers-title">
+    <main className={`tasks-page watchers-page workspace-page-scroll ${theme}`} data-bs-theme={theme} aria-labelledby="watchers-title">
       <div className="workspace-page-body">
         <WorkspacePageHeader title="Watchers" id="watchers-title">
           {!unavailable && <Button onClick={() => setEditor('new')}><AddIcon fontSize="small" /> New watcher</Button>}
@@ -130,20 +135,21 @@ function OwnedWatchersPage() {
                 <p className="task-card__schedule">{describeSchedule(watcher.schedule)} · {describeSource(watcher)}</p>
                 {watcher.nextCheckAt && <p className="task-card__next">Next check {displayTime(watcher.nextCheckAt)}</p>}
                 {watcher.lastError && <p className="text-danger">{watcher.lastError}</p>}
-                <div className="task-card__actions mt-3">
-                  {watcher.status === 'active' && <Button size="sm" variant="outline-secondary" disabled={busy} onClick={() => void act(watcher, 'pause')}>Pause</Button>}
+              </div>
+              <div className="watcher-card-actions">
+                  <Button size="sm" variant="secondary" disabled={busy}
+                    onClick={() => editWatcher(watcher)}>
+                    {watcher.observe.kind === 'device_rule' ? 'Edit rule' : 'Edit'}
+                  </Button>
+                  {watcher.status === 'active' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(watcher, 'pause')}>Pause</Button>}
                   {(watcher.status === 'paused' || watcher.status === 'needs_attention') && (
-                    <Button size="sm" variant="outline-primary" disabled={busy} onClick={() => void act(watcher, 'resume')}>Resume</Button>
+                    <Button size="sm" variant="secondary" className="watcher-resume" disabled={busy} onClick={() => void act(watcher, 'resume')}>Resume</Button>
                   )}
                   <ItemActionsMenu name={watcher.name || watcher.instruction} actions={[
                     { label: 'Details & history', onSelect: () => setDetailsId(watcher.id) },
-                    ...(watcher.status === 'completed' ? [] : [{
-                      label: 'Edit', disabled: busy,
-                      onSelect: () => watcher.observe.kind === 'device_rule' ? navigate(ruleEditorUrl(watcher.id)) : setEditor(watcher),
-                    }]),
+                    { label: 'Edit', disabled: busy, onSelect: () => editWatcher(watcher) },
                     { label: 'Delete', danger: true, disabled: busy, onSelect: () => { setActionError(''); setDeleteCandidate(watcher); } },
                   ]} />
-                </div>
               </div>
             </li>
           ))}

@@ -71,7 +71,7 @@ export default function WatcherDetails({ watcher, onClose, onEdit }: Readonly<{ 
         </ol>
       </Modal.Body>
       <Modal.Footer>
-        {watcher.status !== 'completed' && watcher.observe.kind !== 'device_rule' && (
+        {watcher.observe.kind !== 'device_rule' && (
           <Button variant="outline-secondary" onClick={onEdit}>Edit watcher</Button>
         )}
         {watcher.observe.kind === 'device_rule' && <Link className="btn btn-outline-secondary"

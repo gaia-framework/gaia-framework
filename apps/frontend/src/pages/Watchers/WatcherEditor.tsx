@@ -45,6 +45,7 @@ function observation(source: SourceFields): CreateWatcherParams['observe'] {
     throw new Error('Function arguments must be a JSON object.');
   }
 
+  if (!source.functionName.trim()) throw new Error('Choose a function from the list.');
   return { kind: 'tool', function: source.functionName.trim(), arguments: args as Record<string, unknown> };
 }
 
@@ -160,6 +161,7 @@ export default function WatcherEditor({ watcher, onCreate, onUpdate, onClose }: 
       <Modal.Body>
         <Form id="watcher-form" onSubmit={event => void submit(event)}>
           <fieldset disabled={saving} className="watcher-fields">
+            {watcher?.status === 'completed' && <p className="mb-0 text-body-secondary">Edits keep this watcher completed.</p>}
             <Form.Group controlId="watcher-name">
               <Form.Label>Name (optional)</Form.Label>
               <Form.Control value={name} onChange={event => setName(event.target.value)} />

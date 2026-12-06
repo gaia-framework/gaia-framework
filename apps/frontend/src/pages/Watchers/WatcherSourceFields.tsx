@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Alert, Form, Spinner } from 'react-bootstrap';
+import Autocomplete, { createFilterOptions } from '@mui/material/Autocomplete';
 import { Link } from 'react-router-dom';
 import type { ConnectedDevice, ToolInfo } from '@gaia-framework/browser-sdk';
 import WatcherArguments from './WatcherArguments';
 import { useServices } from '../../hooks/useServices';
+
+type CatalogFunction = Pick<ToolInfo['functions'][number], 'name' | 'description' | 'parameters'>;
+const filterFunctions = createFilterOptions<CatalogFunction>({
+  stringify: fn => [fn.name, fn.description].filter(Boolean).join(' '),
+});
 
 export interface SourceFields {
   kind: 'tool' | 'device_event';
@@ -51,8 +57,10 @@ export default function WatcherSourceFields({ source, onChange }: Readonly<Sourc
     return () => { current = false; };
   }, [source.kind, toolService, connectedDevicesService]);
 
-  const groups = tools.filter(tool => tool.provider === 'gaia-framework');
-  const functions = groups.flatMap(tool => tool.functions);
+  const functions = tools.filter(tool => tool.provider === 'gaia-framework').flatMap(tool => tool.functions);
+  if (source.functionName && !functions.some(fn => fn.name === source.functionName)) {
+    functions.push({ name: source.functionName, description: '' });
+  }
   const selectedFunction = functions.find(fn => fn.name === source.functionName);
   const device = devices.find(entry => entry.id === source.deviceId);
   const descriptors = device?.latestConnection?.eventDescriptors ?? device?.eventDescriptors ?? [];
@@ -79,14 +87,24 @@ export default function WatcherSourceFields({ source, onChange }: Readonly<Sourc
         <>
           <Form.Group controlId="watcher-function">
             <Form.Label>Function</Form.Label>
-            <Form.Select value={source.functionName} required onChange={event =>
-              onChange({ ...source, functionName: event.target.value, argumentsText: '{}' })}>
-              <option value="">Choose a function</option>
-              {source.functionName && !selectedFunction && <option>{source.functionName}</option>}
-              {groups.map(group => <optgroup key={group.id} label={group.id}>
-                {group.functions.map(fn => <option key={fn.name} value={fn.name}>{fn.name}</option>)}
-              </optgroup>)}
-            </Form.Select>
+            <Autocomplete id="watcher-function" options={functions} value={selectedFunction ?? null} openOnFocus
+              disablePortal filterOptions={filterFunctions} getOptionLabel={fn => fn.name}
+              isOptionEqualToValue={(left, right) => left.name === right.name}
+              noOptionsText={loading ? 'Loading functions…' : 'No matching functions'}
+              onChange={(_, fn) => onChange({ ...source, functionName: fn?.name ?? '', argumentsText: '{}' })}
+              className="watcher-function-picker"
+              renderInput={({ slotProps }) => (
+                <div ref={slotProps.input.ref} className="watcher-function-input" onMouseDown={slotProps.input.onMouseDown}>
+                  <input {...slotProps.htmlInput} className="form-control" required placeholder="Search functions" />
+                  {slotProps.input.endAdornment}
+                </div>
+              )}
+              renderOption={({ key, ...attributes }, fn) => (
+                <li key={key} {...attributes}>
+                  <span>{fn.name}</span>
+                  {fn.description && <small>{fn.description}</small>}
+                </li>
+              )} />
             {selectedFunction?.description && <Form.Text>{selectedFunction.description}</Form.Text>}
           </Form.Group>
           <WatcherArguments key={source.functionName} schema={selectedFunction?.parameters} text={source.argumentsText}

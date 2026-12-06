@@ -49,6 +49,12 @@ function change(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
+async function chooseFunction(name: string, search = name) {
+  const field = screen.getByRole('combobox', { name: 'Function' });
+  fireEvent.change(field, { target: { value: search } });
+  fireEvent.click(await screen.findByRole('option', { name: new RegExp(name) }));
+}
+
 async function newWatcher() {
   fireEvent.click(await screen.findByRole('button', { name: 'New watcher' }));
   return await screen.findByRole('dialog');
@@ -78,8 +84,7 @@ describe('Watchers page', () => {
     render(view());
     const dialog = await newWatcher();
     change('What should GAIA watch for?', 'Tell me when the ambient sensor is cold.');
-    await screen.findByRole('option', { name: 'sensor_read_temperature' });
-    change('Function', 'sensor_read_temperature');
+    await chooseFunction('sensor_read_temperature', 'Read a sensor');
     expect(screen.getByLabelText('sensorId (required)')).toBeRequired();
     expect(screen.getByLabelText('unit (optional)')).not.toBeRequired();
     change('sensorId (required)', 'ambient');
@@ -108,8 +113,7 @@ describe('Watchers page', () => {
     }] }]);
     render(view());
     await newWatcher();
-    await screen.findByRole('option', { name: 'read_records' });
-    change('Function', 'read_records');
+    await chooseFunction('read_records');
     change('Function arguments (JSON)', '{"limit":0,"reverse":false}');
     fireEvent.click(screen.getByRole('button', { name: 'Insert missing required keys' }));
     const args = screen.getByLabelText('Function arguments (JSON)') as HTMLTextAreaElement;
@@ -138,8 +142,7 @@ describe('Watchers page', () => {
     render(view());
     const dialog = await newWatcher();
     change('What should GAIA watch for?', 'Tell me about new tracks I like.');
-    await screen.findByRole('option', { name: 'playlist_contents' });
-    change('Function', 'playlist_contents');
+    await chooseFunction('playlist_contents');
     change('Function arguments (JSON)', '{"playlist":"p1"}');
     change('Check schedule', 'daily');
     change('Time of day', '18:45');
@@ -168,6 +171,20 @@ describe('Watchers page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(mocks.service.update).toHaveBeenCalledWith(weather.id, { instruction: 'Updated instruction' }));
+  });
+
+  it('edits a completed watcher from the list and its history', async () => {
+    mocks.service.list.mockResolvedValue([{ ...weather, status: 'completed' }]);
+    render(view());
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(await screen.findByText('Edits keep this watcher completed.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: weather.name }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit watcher' }));
+    change('Name (optional)', 'Cold-weather receipt');
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(mocks.service.update).toHaveBeenCalledWith(weather.id, { name: 'Cold-weather receipt' }));
+    expect(mocks.service.resume).not.toHaveBeenCalled();
   });
 
   it('shows saved decisions and delivery outcomes after reopening the watcher', async () => {

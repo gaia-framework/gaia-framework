@@ -47,14 +47,21 @@ export class KnexWatcherRepository implements WatcherRepository {
     return rows.map(fromRow);
   }
 
-  async replace(watcher: Watcher, previous: Watcher, preserveCheckpoint: boolean): Promise<boolean> {
+  async replace(watcher: Watcher, previous: Watcher, preserveCheckpoint: boolean, protectFinalDelivery = false): Promise<boolean> {
     const previousRevision = previous.revision;
     const keepInputs = preserveCheckpoint && watcher.status === "active" && previous.status === "active";
     return this.db.transaction(async trx => {
-      const changed = await trx<WatcherRow>("watchers")
-        .where({ id: watcher.id, userId: watcher.userId, revision: previousRevision, status: previous.status,
-          lastGoodCheckId: previous.lastGoodCheckId, nextCheckAt: previous.nextCheckAt })
-        .update({
+      const target = trx<WatcherRow>("watchers").where({
+        id: watcher.id, userId: watcher.userId, revision: previousRevision, status: previous.status,
+        lastGoodCheckId: previous.lastGoodCheckId, nextCheckAt: previous.nextCheckAt,
+      });
+      // A one-shot watcher completes before its final notification or Run is dispatched.
+      if (protectFinalDelivery) {
+        target.whereNotExists(trx<CheckRow>("watcher_checks").select("id")
+          .where({ watcherId: watcher.id, revision: previousRevision })
+          .whereIn("deliveryStatus", ["pending", "dispatching"]));
+      }
+      const changed = await target.update({
           definition: JSON.stringify(definitionOf(watcher)), ...sourceColumns(watcher.observe),
           revision: watcher.revision, status: watcher.status, updatedAt: watcher.updatedAt,
           nextCheckAt: watcher.nextCheckAt, readyAt: readyAt(watcher, watcher.nextCheckAt),
