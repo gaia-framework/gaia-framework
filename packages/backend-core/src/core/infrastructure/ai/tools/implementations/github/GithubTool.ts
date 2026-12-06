@@ -87,7 +87,8 @@ export class GithubTool extends BaseTool {
       },
       {
         schema: githubToolSchemas.get_repo_pull_requests,
-        handler: (args: any, userId: string) => this.githubService.getPullRequests(args, userId),
+        handler: (args, userId, _conversationId, context) =>
+          this.githubService.getPullRequests(args, userId, context?.abortSignal),
       },
       {
         schema: githubToolSchemas.check_branch_exists,

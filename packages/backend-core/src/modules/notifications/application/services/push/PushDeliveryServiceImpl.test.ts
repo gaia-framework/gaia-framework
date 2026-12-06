@@ -196,6 +196,14 @@ describe('PushDeliveryServiceImpl', () => {
     sinon.assert.calledOnce(provider.deliver as sinon.SinonStub);
     sinon.assert.calledOnce(notificationPushEndpointRepository.markSuccessfulDelivery as sinon.SinonStub);
     expect((notificationPushEndpointRepository.markSuccessfulDelivery as sinon.SinonStub).firstCall.args[0]).to.equal(endpoint.id);
+
+    const watcherAlert = buildNotification({ type: 'watcher.match' });
+    await service.deliverNotification(watcherAlert);
+    sinon.assert.calledOnce(provider.deliver as sinon.SinonStub);
+
+    preferences.categories.watchers.push = true;
+    await service.deliverNotification(watcherAlert);
+    sinon.assert.calledTwice(provider.deliver as sinon.SinonStub);
   });
 
   it('logs when no active push endpoints exist for the user', async () => {

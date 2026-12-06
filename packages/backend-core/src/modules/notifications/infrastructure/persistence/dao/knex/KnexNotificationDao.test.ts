@@ -1,4 +1,5 @@
 import { expect } from "chai";
+import { rejects } from "node:assert/strict";
 import createKnex, { type Knex } from "knex";
 import { KnexNotificationDao } from "./KnexNotificationDao.js";
 
@@ -32,6 +33,15 @@ describe("KnexNotificationDao", () => {
 
   afterEach(async () => {
     await knex.destroy();
+  });
+
+  it("admits one watcher notification across replays and isolates owner identities", async () => {
+    const input = { userId: "owner", type: "watcher.match", title: "Weather", preview: "49°F", sourceType: "watcher", sourceId: "watcher-1" };
+    const attempts = await Promise.all([dao.createOrGet("receipt", input), dao.createOrGet("receipt", input)]);
+
+    expect(attempts.filter(result => result.created)).to.have.length(1);
+    expect((await dao.listForUser("owner")).map(item => item.id)).to.deep.equal(["receipt"]);
+    await rejects(dao.createOrGet("receipt", { ...input, userId: "other" }), /identity conflict/);
   });
 
   it("preserves independent read and archive updates", async () => {

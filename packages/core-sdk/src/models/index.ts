@@ -17,5 +17,6 @@ export * from "./prompts";
 export * from "./realtime";
 
 export * from "./tasks/ScheduledTask";
+export * from "./watchers/Watcher";
 
 export * from "./projects/Project";

@@ -21,6 +21,10 @@ export class NotificationRepositoryImpl implements NotificationRepository {
     return this.notificationDao.create(input);
   }
 
+  createOrGet(id: string, input: CreateNotificationInput): Promise<{ notification: Notification; created: boolean }> {
+    return this.notificationDao.createOrGet(id, input);
+  }
+
   listForUser(userId: string, options?: ListNotificationsOptions): Promise<Notification[]> {
     return this.notificationDao.listForUser(userId, options);
   }

@@ -22,6 +22,27 @@ describe('NotificationPreferenceAppServiceImpl', () => {
     expect(resolveNotificationPreferenceCategory('connected_device.event_rule.triggered')).to.equal('device_rules');
   });
 
+  it('hydrates watcher defaults over stored preferences and lets owners change each channel', async () => {
+    const repository = {
+      getByUserId: sinon.stub().resolves({
+        userId: 'owner',
+        preferences: { notifications: { device_rules: { toast: false, push: true } } },
+        updatedAt: new Date(),
+      }),
+      save: sinon.stub().resolves(),
+    } as unknown as UserPreferencesRepository;
+    const service = new NotificationPreferenceAppServiceImpl(repository);
+
+    const existing = await service.getPreferences('owner');
+    expect(resolveNotificationPreferenceCategory('watcher.match')).to.equal('watchers');
+    expect(existing.categories.watchers).to.deep.equal({ toast: true, push: false });
+    expect(existing.categories.device_rules).to.deep.equal({ toast: false, push: true });
+
+    const updated = await service.updatePreferences('owner', { categories: { watchers: { toast: false, push: true } } });
+    expect(updated.categories.watchers).to.deep.equal({ toast: false, push: true });
+    expect(updated.categories.device_rules).to.deep.equal(existing.categories.device_rules);
+  });
+
   it('merges partial channel updates without dropping existing defaults', async () => {
     const existing = createDefaultNotificationPreferences('user-1', new Date('2026-04-17T00:00:00.000Z'));
     const repository: sinon.SinonStubbedInstance<UserPreferencesRepository> = {

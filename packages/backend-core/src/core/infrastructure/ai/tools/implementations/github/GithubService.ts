@@ -391,25 +391,60 @@ export class GithubService {
 
   async getPullRequests(
     params: { owner: string; repo: string; state?: string },
-    userId: string
+    userId: string,
+    signal?: AbortSignal,
   ) {
     const octokit = await this.getOctokit(userId, repositoryFrom(params), "read");
     this.loggerService.info(`Getting pull requests for repo: ${params.repo}`);
-
-    const response = await octokit.request('GET /repos/{owner}/{repo}/pulls', {
+    const pulls = [];
+    const seen = new Set<string>();
+    const precedingPages: string[][] = [];
+    const readPage = (page: number) => octokit.request('GET /repos/{owner}/{repo}/pulls', {
       owner: params.owner,
       repo: params.repo,
-      state: params.state as "all" | "open" | "closed" | undefined
+      state: params.state as "all" | "open" | "closed" | undefined,
+      per_page: 100,
+      page,
+      request: { signal },
     });
+    const hasNext = (link?: string) => /;\s*rel="next"/.test(link ?? '');
 
-    return response.data.map((pr: any) => {
-      return {
-        url: pr.url,
-        title: pr.title,
-        commitsUrl: pr.commits_url,
-        state: pr.state,
+    for (let page = 1; ; page++) {
+      const response = await readPage(page);
+
+      for (const pr of response.data) {
+        if (!pr.node_id || seen.has(pr.node_id)) {
+          throw new Error('GitHub returned an incomplete or changing pull request list.');
+        }
+
+        seen.add(pr.node_id);
+        pulls.push({
+          id: pr.node_id,
+          number: pr.number,
+          htmlUrl: pr.html_url,
+          url: pr.url,
+          title: pr.title,
+          commitsUrl: pr.commits_url,
+          state: pr.state,
+        });
       }
-    });
+
+      if (!hasNext(response.headers.link)) break;
+      if (response.data.length === 0) throw new Error('GitHub returned an empty intermediate pull request page.');
+      precedingPages.push(response.data.map(pr => pr.node_id));
+    }
+
+    // Offset pagination can skip an existing PR when an earlier PR closes between reads.
+    // Verify the page boundaries before publishing this observation as a new checkpoint.
+    for (const [index, expected] of precedingPages.entries()) {
+      const response = await readPage(index + 1);
+      if (!hasNext(response.headers.link) || response.data.length !== expected.length ||
+          response.data.some((pr, position) => pr.node_id !== expected[position])) {
+        throw new Error('GitHub returned an incomplete or changing pull request list.');
+      }
+    }
+
+    return pulls;
   }
 
   async uploadFile(

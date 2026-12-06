@@ -29,5 +29,6 @@ export * from "./RealtimeMediaClient";
 export * from "./SubagentsClient";
 
 export * from "./TasksClient";
+export * from "./WatchersClient";
 
 export * from "./ProjectsClient";

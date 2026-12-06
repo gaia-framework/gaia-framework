@@ -20,9 +20,33 @@ export class KnexNotificationDao implements NotificationDao {
   }
 
   async create(input: CreateNotificationInput): Promise<Notification> {
+    const notification = this.buildNotification(uuidv4(), input);
+    await this.knexClient("notifications").insert(this.toRow(notification));
+    return notification;
+  }
+
+  async createOrGet(id: string, input: CreateNotificationInput): Promise<{ notification: Notification; created: boolean }> {
+    const notification = this.buildNotification(id, input);
+    const inserted = await this.knexClient("notifications")
+      .insert(this.toRow(notification))
+      .onConflict("id")
+      .ignore()
+      .returning("id");
+
+    if (inserted.length) return { notification, created: true };
+
+    const existing = await this.getByIdForUser(input.userId, id);
+    if (!existing || existing.sourceType !== (input.sourceType ?? null) || existing.sourceId !== (input.sourceId ?? null)) {
+      throw new Error("Notification delivery identity conflict");
+    }
+
+    return { notification: existing, created: false };
+  }
+
+  private buildNotification(id: string, input: CreateNotificationInput): Notification {
     const now = new Date();
-    const notification: Notification = {
-      id: uuidv4(),
+    return {
+      id,
       userId: input.userId,
       type: input.type,
       title: input.title,
@@ -40,9 +64,6 @@ export class KnexNotificationDao implements NotificationDao {
       readAt: null,
       archivedAt: null,
     };
-
-    await this.knexClient("notifications").insert(this.toRow(notification));
-    return notification;
   }
 
   async listForUser(userId: string, options?: ListNotificationsOptions): Promise<Notification[]> {

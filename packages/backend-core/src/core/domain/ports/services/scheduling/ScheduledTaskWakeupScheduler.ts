@@ -9,6 +9,6 @@ export interface ScheduledTaskWakeupTrigger {
 export interface ScheduledTaskWakeupScheduler {
   start(onWakeup: (trigger: ScheduledTaskWakeupTrigger) => Promise<void>): Promise<void>;
   stop(): Promise<void>;
-  upsertTask(task: TaskDefinition): Promise<void>;
+  upsertTask(task: Pick<TaskDefinition, "id" | "nextTriggerAt">): Promise<void>;
   removeTask(taskId: string): Promise<void>;
 }

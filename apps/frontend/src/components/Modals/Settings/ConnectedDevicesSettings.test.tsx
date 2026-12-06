@@ -154,6 +154,23 @@ const openCameraRuleEditor = async (effects: ConnectedDeviceEventRuleEffect[], o
 const changeField = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe('ConnectedDevicesSettings', () => {
+  it('opens the original device rule from a Watchers link, even past the first page', async () => {
+    const requested = ruleFixture([{ type: 'notify' }], { id: 'from-watchers', name: 'Workshop motion' });
+    listDevicesMock.mockResolvedValue([]);
+    listEventRulesMock.mockImplementation(async ({ offset }) => offset ? [requested] :
+      Array.from({ length: 100 }, (_, index) => ruleFixture([], { id: String(index) })));
+
+    renderComponent(
+      <MemoryRouter initialEntries={['/connected-devices?tab=rules&editRule=from-watchers']}>
+        <ConnectedDevicesSettings initialRuleId={requested.id} />
+      </MemoryRouter>,
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByDisplayValue(requested.name)).toBeInTheDocument();
+    expect(listEventRulesMock).toHaveBeenCalledWith({ limit: 100, offset: 100 });
+  });
+
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();

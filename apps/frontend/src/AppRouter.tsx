@@ -3,6 +3,8 @@ import { Link, matchPath, Navigate, Routes, Route, useLocation } from "react-rou
 import { useAuth } from "./hooks";
 import { useTheme } from "./hooks/useTheme";
 import { isAllowedAbsolutePostLoginRedirect } from "./utils/postLoginRedirect";
+import { integrationDetailProvider, integrationPath } from './components/Modals/Settings/integrations/navigation';
+import { getSettingsTabFromHash } from './components/Modals/Settings/settingsRoute';
 
 const LoginPage = lazy(() => import('./pages/LoginPage/LoginPage'));
 const AuthLogoutPage = lazy(() => import('./pages/Auth/AuthLogoutPage'));
@@ -15,6 +17,7 @@ const LibraryPage = lazy(() => import('./pages/LibraryPage/LibraryPage'));
 const IntegrationsPage = lazy(() => import('./components/Modals/Settings/integrations/IntegrationsSettings'));
 const ProjectsPage = lazy(() => import('./pages/Projects/ProjectsPage'));
 const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'));
+const WatchersPage = lazy(() => import('./pages/Watchers/WatchersPage'));
 const KnowledgePage = lazy(() => import('./pages/Knowledge/KnowledgePage'));
 const PromptsPage = lazy(() => import('./pages/Prompts/PromptsPage'));
 const SpeechPage = lazy(() => import('./pages/Speech/SpeechPage'));
@@ -52,6 +55,13 @@ const ProtectedAppShell: React.FC = () => {
 
   if (location.pathname !== '/') {
     const intendedPath = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to={`/?redirect=${encodeURIComponent(intendedPath)}`} replace />;
+  }
+
+  if (getSettingsTabFromHash(location.hash) === 'integrations' && !new URLSearchParams(location.search).has('redirect')) {
+    const provider = integrationDetailProvider(location.hash, location.search);
+    const intendedPath = integrationPath(provider) + location.search;
+
     return <Navigate to={`/?redirect=${encodeURIComponent(intendedPath)}`} replace />;
   }
 
@@ -96,6 +106,7 @@ const pageTitles: Record<string, string> = {
   '/knowledge': 'Knowledge', '/tasks': 'Scheduled tasks', '/prompts': 'Prompts',
   '/projects': 'Projects', '/projects/:projectId': 'Project', '/speech/:mode': 'Speech',
   '/computers': 'Computers',
+  '/watchers': 'Watchers',
   '/connected-devices': 'Connected Devices', '/login': 'Sign in', '/auth/logout': 'Sign out',
   '/reset-password': 'Reset password', '/recover-account': 'Recover account',
   '/confirm-account-email': 'Confirm account email', '/account-access/google/link': 'Link Google account',
@@ -142,6 +153,7 @@ const AppRouter: React.FC = () => {
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="projects/:projectId" element={<ProjectsPage />} />
         <Route path="tasks" element={<Suspense fallback={<RouteFallback />}><TasksPage /></Suspense>} />
+        <Route path="watchers" element={<Suspense fallback={<RouteFallback />}><WatchersPage /></Suspense>} />
         <Route path="knowledge" element={<Suspense fallback={<RouteFallback />}><KnowledgePage /></Suspense>} />
         <Route path="/prompts" element={<Suspense fallback={<RouteFallback />}><PromptsPage /></Suspense>} />
         <Route path="speech" element={<Navigate to="/speech/transcription" replace />} />

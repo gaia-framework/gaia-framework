@@ -816,7 +816,7 @@ export class NativeRunEngine implements RunEngine {
 
         const runCompletedPublishedAt = Date.now();
 
-        if (!latestKnownRun.subagentId) {
+        if (!latestKnownRun.subagentId && !input.watcherEvaluation) {
           await this.conversationResponseNotificationService.notifyCompletedResponse({
             userId: latestKnownRun.userId,
             conversationId: latestKnownRun.conversationId,

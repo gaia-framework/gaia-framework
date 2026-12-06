@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { WorkerHostHandle } from "../../shared/runtime/workers/WorkerHostHandle.js";
 import {
   startInlineSchedulerHost,
-} from "../../core/infrastructure/workers/scheduler/startSchedulerWorkerHost.js";
+} from "../workers/startSchedulingWorkerHost.js";
 import {
   startInlineMaintenanceHost,
 } from "../workers/maintenance/startMaintenanceWorkerHost.js";

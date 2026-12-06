@@ -1,0 +1,66 @@
+.watcher-fields,
+.watcher-history {
+  display: grid;
+  gap: 1rem;
+}
+
+.watcher-fields summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.watcher-field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.watcher-card-instruction {
+  margin: .45rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.watcher-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .4rem 1rem;
+}
+
+.watcher-facts dd,
+.watcher-history p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.watcher-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.watcher-history li {
+  padding: .75rem 1rem;
+  border-inline-start: 3px solid var(--bs-border-color);
+  background: var(--bs-tertiary-bg);
+  border-radius: .3rem;
+}
+
+.watcher-history li[data-decision="notify"] {
+  border-inline-start-color: var(--bs-primary);
+}
+
+.watcher-history li[data-decision="insufficient_evidence"],
+.watcher-history li[data-decision="failed"] {
+  border-inline-start-color: var(--bs-warning);
+}
+
+.watcher-history time,
+.watcher-history small {
+  color: var(--bs-secondary-color);
+}
+
+@media (max-width: 480px) {
+  .watcher-field-pair {
+    grid-template-columns: 1fr;
+  }
+}

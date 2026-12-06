@@ -19,6 +19,7 @@ import { useConversation } from '../../hooks/useConversation';
 import { useSidebar } from '../../hooks/useSidebar';
 import { useAssistant } from '../../hooks/useAssistant';
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 import { useLocation, useNavigate } from 'react-router-dom';
 import logger from '../../utils/logger';
@@ -217,6 +218,16 @@ export const Sidebar: React.FC = () => {
           isActive={location.pathname === '/tasks'}
           onClick={() => {
             navigate('/tasks');
+            finishNavigation();
+          }}
+        />
+
+        <SimpleSection
+          title="Watchers"
+          icon={<VisibilityOutlinedIcon className="section-icon" />}
+          isActive={location.pathname === '/watchers'}
+          onClick={() => {
+            navigate('/watchers');
             finishNavigation();
           }}
         />

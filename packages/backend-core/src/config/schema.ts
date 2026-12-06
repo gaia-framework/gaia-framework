@@ -2356,6 +2356,10 @@ export const BackendConfigSchema = z.object({
   realtimeMedia: RealtimeMediaConfig.prefault({}),
   voiceMedia: VoiceMediaConfig,
   scheduledTasks: ScheduledTasksConfig.optional(),
+  watchers: z.object({
+    enabled: zBool.default(true),
+    pollIntervalMs: zNum.pipe(z.number().int().min(250).max(3_600_000)).default(15_000),
+  }).optional(),
   notifications: NotificationsConfig.optional(),
   maintenance: MaintenanceSchema.optional(),
 })

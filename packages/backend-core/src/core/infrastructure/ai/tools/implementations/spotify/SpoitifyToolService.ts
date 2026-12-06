@@ -2,10 +2,35 @@ import { injectable, inject } from 'inversify';
 import { OAuthRefreshInProgressError, OAuthRefreshRejectedError, OAuthTokenStore, OAuthTempStateStore } from '../../../../../../shared/interfaces/OauthTokenStore.js';
 import { ConfigService } from '@gaia-framework/config';
 import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
 import CoreTypes from '../../../../di/types.js';
 import { LoggerService } from '../../../../../../index.js';
 import { SharedTypes } from '../../../../../../shared/di/types.js';
 import { NotificationAppService } from '../../../../../../shared/application/services/notifications/NotificationAppService.js';
+import { AppError } from '../../../../../../shared/types/errorTypes.js';
+
+const playlistItem = z.object({
+  id: z.string().nullable(),
+  name: z.string(),
+  artists: z.array(z.object({ name: z.string() })).optional(),
+  album: z.object({ name: z.string() }).optional(),
+  external_urls: z.object({ spotify: z.string().optional() }).optional(),
+  preview_url: z.string().nullable().optional(),
+  duration_ms: z.number().optional(),
+}).nullable();
+
+const playlistPage = z.object({
+  total: z.number().int().nonnegative(),
+  offset: z.number().int().nonnegative(),
+  next: z.string().nullable(),
+  items: z.array(z.union([z.object({ item: playlistItem }), z.object({ track: playlistItem })])),
+});
+
+const playlistMetadata = z.object({
+  snapshot_id: z.string().min(1),
+  items: z.object({}).optional(),
+  tracks: z.object({}).optional(),
+});
 
 @injectable()
 export class SpotifyToolService {
@@ -61,19 +86,38 @@ export class SpotifyToolService {
     }
   }
 
-  async listSpotifyIntegrations(userId: string): Promise<{ provider: string, accountUsername: string, connectedAt: Date }[]> {
+  async listSpotifyIntegrations(userId: string): Promise<{ provider: string, accountId: string, accountUsername: string, connectedAt: Date }[]> {
     const tokens = await this.tokenStore.findAllByUser(userId, 'spotify');
     return tokens.map(t => ({
       provider: t.provider,
+      accountId: t.providerAccountId,
       accountUsername: t.providerAccountUsername,
       connectedAt: t.createdAt,
     }));
   }
 
-  async refreshSpotifyAccessToken(userId: string): Promise<void> {
-    // Get the latest Spotify token for the user
+  async resolvePlaylistAccount(userId: string, accountId?: string): Promise<string> {
     const tokens = await this.tokenStore.findAllByUser(userId, 'spotify');
-    const token = tokens?.find(candidate => candidate.isPrimary) ?? tokens?.[0];
+    const token = accountId === undefined
+      ? tokens.find(candidate => candidate.isPrimary) ?? (tokens.length === 1 ? tokens[0] : undefined)
+      : tokens.find(candidate => candidate.providerAccountId === accountId);
+
+    if (accountId === undefined && tokens.length > 1 && !token) {
+      throw new AppError(409, 'Choose a Spotify account or set a primary account in Integrations.');
+    }
+
+    if (!token?.providerAccountId || token.metadata?.reconnectRequired === true) {
+      throw new AppError(403, 'The selected Spotify account is unavailable.');
+    }
+
+    return token.providerAccountId;
+  }
+
+  async refreshSpotifyAccessToken(userId: string, accountId?: string): Promise<void> {
+    const tokens = await this.tokenStore.findAllByUser(userId, 'spotify');
+    const token = accountId === undefined
+      ? tokens?.find(candidate => candidate.isPrimary) ?? tokens?.[0]
+      : tokens?.find(candidate => candidate.providerAccountId === accountId);
     if (!token || !token.refreshToken) {
       throw new Error('No Spotify refresh token found for user');
     }
@@ -108,11 +152,17 @@ export class SpotifyToolService {
     });
   }
 
-  async getValidSpotifyAccessToken(userId: string): Promise<string> {
+  async getValidSpotifyAccessToken(userId: string, accountId?: string): Promise<string> {
     let tokens = await this.tokenStore.findAllByUser(userId, 'spotify');
-    const token = tokens?.find(t => t.isPrimary);
+    const token = tokens?.find(t => accountId === undefined ? t.isPrimary : t.providerAccountId === accountId);
     if (!token) {
-      throw new Error('No primary Spotify integration set. Please set a primary Spotify account in your integrations settings.');
+      throw new Error(accountId === undefined
+        ? 'No primary Spotify integration set. Please set a primary Spotify account in your integrations settings.'
+        : 'The selected Spotify account is unavailable.');
+    }
+
+    if (accountId !== undefined && token.metadata?.reconnectRequired === true) {
+      throw new AppError(403, 'The selected Spotify account is unavailable.');
     }
 
     if (token.expiresAt && token.expiresAt < new Date()) {
@@ -124,7 +174,7 @@ export class SpotifyToolService {
         throw new Error('Spotify access token expired and no refresh token is available. Please reconnect your account.');
       }
       try {
-        await this.refreshSpotifyAccessToken(userId);
+        await this.refreshSpotifyAccessToken(userId, token.providerAccountId);
       } catch (e: any) {
         if (e instanceof OAuthRefreshInProgressError) {
           throw e;
@@ -141,7 +191,7 @@ export class SpotifyToolService {
 
       // Re-fetch tokens after refresh
       tokens = await this.tokenStore.findAllByUser(userId, 'spotify');
-      const refreshedToken = tokens?.find(t => t.isPrimary);
+      const refreshedToken = tokens?.find(t => t.providerAccountId === token.providerAccountId);
       if (!refreshedToken) throw new Error('No primary Spotify token found for user after refresh');
       if (!refreshedToken.accessToken) throw new Error('No access token found for primary Spotify token after refresh');
 
@@ -191,8 +241,9 @@ export class SpotifyToolService {
     }
   }
 
-  async getUserPlaylists(userId: string): Promise<any[]> {
-    const accessToken = await this.getValidSpotifyAccessToken(userId);
+  async getUserPlaylists(userId: string, accountId?: string): Promise<any[]> {
+    const selectedAccount = accountId ?? await this.resolvePlaylistAccount(userId);
+    const accessToken = await this.getValidSpotifyAccessToken(userId, selectedAccount);
     const response = await fetch("https://api.spotify.com/v1/me/playlists", {
       headers: { Authorization: `Bearer ${accessToken}` }
     });
@@ -208,68 +259,140 @@ export class SpotifyToolService {
       name: pl.name,
       description: pl.description,
       public: pl.public,
-      tracksCount: pl.tracks.total,
+      tracksCount: pl.items?.total ?? pl.tracks?.total ?? null,
       url: pl.external_urls?.spotify,
       image: pl.images?.[0]?.url,
     }));
   }
 
-  async createPlaylist(userId: string, name: string, description?: string, isPublic: boolean = false): Promise<any> {
-    const accessToken = await this.getValidSpotifyAccessToken(userId);
+  async createPlaylist(userId: string, name: string, description?: string, isPublic = false, accountId?: string): Promise<unknown> {
+    const selectedAccount = accountId ?? await this.resolvePlaylistAccount(userId);
+    const accessToken = await this.getValidSpotifyAccessToken(userId, selectedAccount);
+    const response = await this.postPlaylistChange(
+      accessToken, '/me/playlists', `/users/${encodeURIComponent(selectedAccount)}/playlists`,
+      { name, description: description ?? '', public: isPublic },
+    );
 
-    const userResponse = await fetch("https://api.spotify.com/v1/me", {
-      headers: { Authorization: `Bearer ${accessToken}` }
-    });
-    if (!userResponse.ok) {
-      const error: any = await userResponse.json();
-      throw new Error(`Failed to fetch user info for playlist creation: ${error?.error?.status}, ${error?.error?.message}`);
+    try {
+      const playlist = z.object({ id: z.string().min(1) }).passthrough().parse(await response.json());
+      return {
+        ...playlist,
+        accessNote: 'The public field describes profile and search visibility. Anyone with the link can access the playlist until its owner chooses Make private in Spotify.',
+      };
+    } catch (cause) {
+      throw new Error('Spotify accepted playlist creation but the receipt could not be read. Check the playlists before creating another.', { cause });
     }
-    const userInfo: any = await userResponse.json();
-
-    const createResponse = await fetch(`https://api.spotify.com/v1/users/${userInfo.id}/playlists`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        name,
-        description: description || "",
-        public: isPublic
-      })
-    });
-    if (!createResponse.ok) {
-      const error: any = await createResponse.json();
-      throw new Error(`Failed to create playlist: ${error?.error?.status}, ${error?.error?.message}`);
-    }
-    return await createResponse.json();
   }
 
-  async getPlaylistItems(userId: string, playlistId: string): Promise<any[]> {
-    const accessToken = await this.getValidSpotifyAccessToken(userId);
-    const response = await fetch(`https://api.spotify.com/v1/playlists/${playlistId}/tracks`, {
-      headers: { Authorization: `Bearer ${accessToken}` }
-    });
+  private async postPlaylistChange(accessToken: string, path: string, legacyPath: string, body: object): Promise<Response> {
+    const options: RequestInit = {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      redirect: 'error',
+    };
 
-    if (!response.ok) {
-      const error: any = await response.json();
-      throw new Error(`Failed to fetch playlist items: ${error?.error?.status}, ${error?.error?.message}`);
+    let response: Response;
+    try {
+      response = await fetch('https://api.spotify.com/v1' + path, options);
+      // Older apps may expose only the deprecated route. A missing route or an
+      // unsupported method rejects the request before the change is applied.
+      if (response.status === 404 || response.status === 405) {
+        await response.body?.cancel();
+        response = await fetch('https://api.spotify.com/v1' + legacyPath, options);
+      }
+    } catch (cause) {
+      throw new Error('The Spotify write outcome is unknown. Check the playlist before issuing another write.', { cause });
     }
 
-    const data: any = await response.json();
+    if (!response.ok) {
+      const detail = response.status >= 500 || response.status === 408
+        ? 'Check the playlist before issuing another write.' : 'The request was rejected.';
+      throw new Error(`Spotify playlist write failed (HTTP ${response.status}). ${detail}`);
+    }
 
-    return (data.items || []).map((item: any) => {
-      const track = item.track;
-      return {
-        id: track.id,
-        name: track.name,
-        artists: track.artists.map((a: any) => a.name),
-        album: track.album?.name,
-        url: track.external_urls?.spotify,
-        preview_url: track.preview_url,
-        duration_ms: track.duration_ms,
-      };
-    });
+    return response;
+  }
+
+  async getPlaylistItems(userId: string, playlistId: string, accountId?: string, signal?: AbortSignal) {
+    const selectedAccount = accountId ?? await this.resolvePlaylistAccount(userId);
+    const accessToken = await this.getValidSpotifyAccessToken(userId, selectedAccount);
+    const resource = new URL(`https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}`);
+    const options: RequestInit = { headers: { Authorization: `Bearer ${accessToken}` }, redirect: 'error', signal };
+    const snapshot = await this.readPlaylistMetadata(resource, options);
+    const collection = snapshot.tracks && !snapshot.items ? 'tracks' : 'items';
+    const endpoint = new URL(resource.href + '/' + collection);
+    const visited = new Set<string>();
+    const tracks = [];
+    let url: URL | null = endpoint;
+    let total: number | undefined;
+    let received = 0;
+
+    while (url) {
+      if (url.origin !== endpoint.origin || url.pathname !== endpoint.pathname || url.username || url.password || visited.has(url.href)) {
+        throw new Error('Spotify returned an invalid playlist continuation.');
+      }
+
+      visited.add(url.href);
+      const response = await fetch(url, options);
+
+      if (!response.ok) throw new Error(`Spotify playlist read failed (HTTP ${response.status}).`);
+
+      const parsed = playlistPage.safeParse(await response.json());
+      if (!parsed.success) throw new Error('Spotify returned a malformed playlist page.');
+
+      const page = parsed.data;
+      if ((total !== undefined && total !== page.total) || page.offset !== received) {
+        throw new Error('Spotify returned an incomplete or changing playlist.');
+      }
+
+      total = page.total;
+      received += page.items.length;
+      for (const item of page.items) {
+        const track = 'item' in item ? item.item : item.track;
+        if (!track) continue; // Spotify may withhold unavailable tracks.
+
+        tracks.push({
+          id: track.id,
+          name: track.name,
+          artists: (track.artists ?? []).map((artist: { name: string }) => artist.name),
+          album: track.album?.name,
+          url: track.external_urls?.spotify,
+          preview_url: track.preview_url,
+          duration_ms: track.duration_ms,
+        });
+      }
+
+      if (page.next && (page.items.length === 0 || received >= page.total)) {
+        throw new Error('Spotify playlist pagination made no progress.');
+      }
+
+      url = page.next ? new URL(page.next) : null;
+    }
+
+    if (received !== total) throw new Error('Spotify playlist ended before all pages were received.');
+
+    if (visited.size > 1) {
+      const latest = await this.readPlaylistMetadata(resource, options);
+      if (latest.snapshot_id !== snapshot.snapshot_id) {
+        throw new Error('Spotify changed the playlist while its pages were being read.');
+      }
+    }
+
+    return tracks;
+  }
+
+  private async readPlaylistMetadata(resource: URL, options: RequestInit) {
+    const url = new URL(resource);
+    url.searchParams.set('fields', 'snapshot_id,items(href),tracks(href)');
+
+    const response = await fetch(url, options);
+    if (!response.ok) throw new Error(`Spotify playlist metadata failed (HTTP ${response.status}).`);
+
+    const result = playlistMetadata.safeParse(await response.json());
+    if (!result.success) throw new Error('Spotify returned an invalid playlist snapshot.');
+
+    return result.data;
   }
 
   async getPlaybackState(userId: string): Promise<any> {
@@ -422,8 +545,9 @@ export class SpotifyToolService {
     return "Playback volume set successfully";
   }
 
-  async searchTracks(userId: string, query: string, limit: number = 5): Promise<any[]> {
-    const accessToken = await this.getValidSpotifyAccessToken(userId);
+  async searchTracks(userId: string, query: string, limit = 5, accountId?: string): Promise<any[]> {
+    const selectedAccount = accountId ?? await this.resolvePlaylistAccount(userId);
+    const accessToken = await this.getValidSpotifyAccessToken(userId, selectedAccount);
     const params = new URLSearchParams({
       q: query,
       type: "track",
@@ -448,25 +572,14 @@ export class SpotifyToolService {
     }));
   }
 
-  async addTrackToPlaylist(userId: string, playlistId: string, trackUris: string[], position?: number): Promise<string> {
-    const accessToken = await this.getValidSpotifyAccessToken(userId);
-    const body: any = { uris: trackUris };
-    if (typeof position === "number") {
-      body.position = position;
-    }
-    const response = await fetch(`https://api.spotify.com/v1/playlists/${playlistId}/tracks`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(body)
-    });
-    if (!response.ok) {
-      const error: any = await response.json();
-      throw new Error(`Failed to add track(s) to playlist: ${error?.error?.status}, ${error?.error?.message}`);
-    }
-    return "Track(s) added to playlist successfully";
+  async addTrackToPlaylist(userId: string, playlistId: string, trackUris: string[], position?: number, accountId?: string): Promise<string> {
+    const selectedAccount = accountId ?? await this.resolvePlaylistAccount(userId);
+    const accessToken = await this.getValidSpotifyAccessToken(userId, selectedAccount);
+    const path = `/playlists/${encodeURIComponent(playlistId)}`;
+    const response = await this.postPlaylistChange(accessToken, path + '/items', path + '/tracks', { uris: trackUris, position });
+
+    await response.body?.cancel();
+    return 'Track(s) added to playlist successfully';
   }
 
   async fetchUserInfo(accessToken: string): Promise<any> {

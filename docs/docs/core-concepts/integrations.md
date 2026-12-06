@@ -45,6 +45,8 @@ provider's connected-account list. Gmail, Drive, Outlook, OneDrive and each prov
 independent defaults. Calendar accounts can also have a preferred calendar. Pending operations retain
 their resolved account/resource even if a default changes.
 
+When GAIA creates a Spotify playlist, it defaults to leaving it off your Spotify profile and out of search results. Anyone with its link can still open it. To restrict access, open the playlist menu in Spotify and choose **Make private**. [Spotify playlist visibility](https://developer.spotify.com/documentation/web-api/concepts/playlists#public-private-and-collaborative-status)
+
 For example, select `gmail` to ask for recent messages, `google_drive` to find a document, or
 `microsoft_calendar` to check a bounded date range and prepare a meeting. Email sends and calendar
 writes require approval of their complete frozen preview, including when ordinary tool approvals

@@ -15,7 +15,9 @@ export interface Run {
   projectId?: string | null;
   triggerMessageId: string;
   userId: string;
-  origin?: 'interactive' | 'schedule' | 'device_rule';
+  origin?: 'interactive' | 'schedule' | 'device_rule' | 'watcher';
+  watcherId?: string;
+  watcherCheckId?: string;
   taskDefinitionId?: string;
   taskExecutionId?: string;
   deviceEventWatcherId?: string;

@@ -220,6 +220,30 @@ describe('NotificationsProvider', () => {
     await waitFor(() => expect(toastInfoMock).toHaveBeenCalled());
   });
 
+  it.each([
+    ['enabled', { toast: true, push: false }, 1],
+    ['disabled', { toast: false, push: false }, 0],
+    ['missing from an older server', undefined, 0],
+  ] as const)('keeps the watcher alert in the bell when toast is %s', async (_label, channel, expectedToasts) => {
+    getNotificationPreferencesMock.mockResolvedValueOnce({ categories: channel ? { watchers: channel } : {} });
+    renderWithRouter();
+    await waitFor(() => expect(screen.getByTestId('preferences-state')).toHaveTextContent('ready'));
+
+    const notification = {
+      id: 'watcher-alert', userId: 'user-1', type: 'watcher.match', title: 'Buffalo',
+      preview: '49°F', action: { type: 'open_watcher', href: '/watchers?watcher=weather' },
+      createdAt: '2026-12-06T04:00:00Z', updatedAt: '2026-12-06T04:00:00Z',
+      read: false, archived: false, priority: 'normal',
+    };
+    await act(async () => {
+      await capturedHandler.current?.({ type: 'notification.created', payload: { notification } }, { replayed: false });
+      await capturedHandler.current?.({ type: 'notification.created', payload: { notification } }, { replayed: true });
+    });
+
+    expect(toastInfoMock).toHaveBeenCalledTimes(expectedToasts);
+    expect(screen.getByTestId('unread-count')).toHaveTextContent('1');
+  });
+
   it('does not show a toast for replayed notification.created events during websocket catch-up', async () => {
     getNotificationPreferencesMock.mockResolvedValueOnce({
       userId: 'user-1',

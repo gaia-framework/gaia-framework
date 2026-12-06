@@ -63,6 +63,19 @@ export class NotificationAppServiceImpl implements NotificationAppService {
     return notification;
   }
 
+  async createNotificationOnce(id: string, input: CreateNotificationInput): Promise<Notification> {
+    const { notification, created } = await this.notificationRepository.createOrGet(id, input);
+
+    if (created) {
+      await this.dispatchNotificationEvent(notification.userId, "notification.created", notification.id, {
+        notification,
+      }, notification.createdAt);
+      this.deliverPushBestEffort(notification);
+    }
+
+    return notification;
+  }
+
   async listNotifications(userId: string, options?: ListNotificationsOptions): Promise<ListNotificationsResult> {
     const [notifications, unreadCount] = await Promise.all([
       this.notificationRepository.listForUser(userId, options),

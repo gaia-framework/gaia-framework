@@ -8,6 +8,7 @@ import type {
 
 export interface NotificationDao {
   create(input: CreateNotificationInput): Promise<Notification>;
+  createOrGet(id: string, input: CreateNotificationInput): Promise<{ notification: Notification; created: boolean }>;
   listForUser(userId: string, options?: ListNotificationsOptions): Promise<Notification[]>;
   countUnreadForUser(userId: string): Promise<number>;
   markAllRead(userId: string): Promise<MarkAllNotificationsReadResult>;

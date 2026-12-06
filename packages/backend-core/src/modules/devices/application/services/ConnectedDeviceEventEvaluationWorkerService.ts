@@ -7,6 +7,8 @@ import { ConnectedDeviceEventWatcherService } from "./ConnectedDeviceEventWatche
 import type { MetricsService } from "../../../../core/domain/ports/metrics/MetricsService.js";
 import { startLeaseHeartbeat } from "../../../../shared/runtime/leases/LeaseHeartbeat.js";
 
+import { watcherEventIntakeType, type WatcherEventIntake } from "./WatcherEventIntake.js";
+
 const MAX_RETRY_DELAY_MS = 60_000;
 
 type EventEvaluationClaim = Awaited<ReturnType<ConnectedDeviceRepository["claimEventEvaluations"]>>;
@@ -24,6 +26,8 @@ export class ConnectedDeviceEventEvaluationWorkerService {
     private readonly loggerService: LoggerService,
     @inject(CoreTypes.MetricsService) @optional()
     private readonly metricsService?: MetricsService,
+    @inject(watcherEventIntakeType) @optional()
+    private readonly watcherIntake?: WatcherEventIntake,
   ) {}
 
   async runCycle(
@@ -132,6 +136,7 @@ export class ConnectedDeviceEventEvaluationWorkerService {
     evaluationSignal: AbortSignal,
   ): Promise<unknown> {
     try {
+      await this.watcherIntake?.ingestEvent(item.event, evaluationSignal);
       if (item.event.expiresAt && item.event.expiresAt <= new Date()) {
         this.metricsService?.incrementCounter("connected_device_event_evaluation_expired_total");
       } else {

@@ -49,7 +49,7 @@ const topicGroups: Record<string, readonly TopicGroup[]> = {
       ['database', 'storage']),
     topic('core-concepts', 'execution-conversations', 'Execution & Conversations',
       'Conversations, Runs, realtime events, and isolated execution environments.',
-      ['runs', 'subagents', 'conversation-state', 'realtime', 'live', 'runtimes', 'workflow-runs']),
+      ['runs', 'subagents', 'watchers', 'conversation-state', 'realtime', 'live', 'runtimes', 'workflow-runs']),
   ],
   'Using GAIA': [
     topic('using-gaia', 'agents-connected-devices', 'Agents & Connected Devices',
