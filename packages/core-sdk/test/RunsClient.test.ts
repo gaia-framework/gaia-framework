@@ -23,6 +23,17 @@ test('Run creation sends the painted selection separately and omits it for ordin
   assert.equal('imageEditSelection' in bodies[1], false);
 });
 
+test('Run detail and list retain watcher provenance for SDK and bot consumers', async () => {
+  const run = { id: 'r', conversationId: 'chat', status: 'completed', origin: 'watcher', watcherId: 'w', watcherCheckId: 'c' };
+  const detail = await createClient(Response.json(run)).getRun('r');
+  const [listed] = await createClient(Response.json({ runs: [run] })).listRuns('chat');
+  for (const item of [detail, listed]) {
+    assert.equal(item.origin, 'watcher');
+    assert.equal(item.watcherId, 'w');
+    assert.equal(item.watcherCheckId, 'c');
+  }
+});
+
 test('Run listings opt into active filtering without changing default requests', async () => {
   const paths: string[] = [];
   const client = new RunsClient({

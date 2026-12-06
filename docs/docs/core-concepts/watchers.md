@@ -78,6 +78,12 @@ For an ambient reading, use the registered `sensor_read_temperature` function wi
 
 If the whole instruction fits a native rule, `observe.kind: "device_rule"` accepts the advertised event, device, optional native condition, and native effects. For example, an `invoke_device_action` effect can request the Pi's advertised `camera_capture_image` action. GAIA delegates creation, admission, execution and history to Connected Devices. Both management views use the same rule ID. The in-chat native creation follows the device automation approval policy. [Connected Devices](../using-gaia/connected-devices.mdx)
 
+## Selecting a source in the editor
+
+In **New watcher**, choose a registered GAIA function. The editor uses its existing input schema to show required and optional arguments, including choices for enums and booleans. Blank optional fields are omitted. JSON editing is available for nested inputs and preserves existing values. **Insert missing required keys** adds placeholders to the JSON object for you to fill in. Changing functions starts a fresh set of arguments. GAIA validates the submitted arguments and unattended execution policy on the server.
+
+For **Connected device event**, choose the device first and then one of its advertised events. Leave the stream key empty to receive all streams for that event from that device. On the example Pi, entering `bench` limits temperature events to the workbench sensor.
+
 ## Extending GAIA
 
 Register an ordinary tool schema and handler in the API and worker bootstrap. The example app's `get_inventory_level` takes a SKU and returns its name and quantity from the application's inventory table. A user can ask for a single reading in chat or say “watch SKU-42 and tell me once fewer than three remain.” Both call the same handler. Function names are chosen by the app author. A watcher needs no naming convention, separate registry, result projection or extra field on `ToolSpec`.

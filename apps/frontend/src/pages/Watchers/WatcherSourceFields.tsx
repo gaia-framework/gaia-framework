@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Form, Spinner } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import type { ConnectedDevice, ToolInfo } from '@gaia-framework/browser-sdk';
+import WatcherArguments from './WatcherArguments';
 import { useServices } from '../../hooks/useServices';
 
 export interface SourceFields {
@@ -50,12 +51,12 @@ export default function WatcherSourceFields({ source, onChange }: Readonly<Sourc
     return () => { current = false; };
   }, [source.kind, toolService, connectedDevicesService]);
 
-  const functions = tools.flatMap(tool => tool.functions);
+  const groups = tools.filter(tool => tool.provider === 'gaia-framework');
+  const functions = groups.flatMap(tool => tool.functions);
   const selectedFunction = functions.find(fn => fn.name === source.functionName);
-  const argNames = Object.keys(selectedFunction?.parameters?.properties || {});
   const device = devices.find(entry => entry.id === source.deviceId);
-  const descriptors = device?.eventDescriptors ?? [];
-  const events = new Set([...(device?.supportedEvents ?? []), ...descriptors.map(event => event.event)]);
+  const descriptors = device?.latestConnection?.eventDescriptors ?? device?.eventDescriptors ?? [];
+  const events = new Set([...(device?.latestConnection?.supportedEvents ?? device?.supportedEvents ?? []), ...descriptors.map(event => event.event)]);
 
   return (
     <>
@@ -78,20 +79,18 @@ export default function WatcherSourceFields({ source, onChange }: Readonly<Sourc
         <>
           <Form.Group controlId="watcher-function">
             <Form.Label>Function</Form.Label>
-            <Form.Control list="watcher-functions" required value={source.functionName} autoComplete="off"
-              placeholder="Choose or enter a function name" onChange={event =>
-                onChange({ ...source, functionName: event.target.value })} />
-            <datalist id="watcher-functions">
-              {functions.map(fn => <option key={fn.name} value={fn.name}>{fn.description}</option>)}
-            </datalist>
+            <Form.Select value={source.functionName} required onChange={event =>
+              onChange({ ...source, functionName: event.target.value, argumentsText: '{}' })}>
+              <option value="">Choose a function</option>
+              {source.functionName && !selectedFunction && <option>{source.functionName}</option>}
+              {groups.map(group => <optgroup key={group.id} label={group.id}>
+                {group.functions.map(fn => <option key={fn.name} value={fn.name}>{fn.name}</option>)}
+              </optgroup>)}
+            </Form.Select>
             {selectedFunction?.description && <Form.Text>{selectedFunction.description}</Form.Text>}
           </Form.Group>
-          <Form.Group controlId="watcher-arguments">
-            <Form.Label>Function arguments (JSON)</Form.Label>
-            <Form.Control as="textarea" rows={3} className="font-monospace" required
-              value={source.argumentsText} onChange={event => onChange({ ...source, argumentsText: event.target.value })} />
-            {argNames.length > 0 && <Form.Text>Parameters: {argNames.join(', ')}</Form.Text>}
-          </Form.Group>
+          <WatcherArguments key={source.functionName} schema={selectedFunction?.parameters} text={source.argumentsText}
+            change={argumentsText => onChange({ ...source, argumentsText })} />
         </>
       ) : (
         <>
@@ -116,7 +115,7 @@ export default function WatcherSourceFields({ source, onChange }: Readonly<Sourc
           <Form.Group controlId="watcher-stream">
             <Form.Label>Stream key (optional)</Form.Label>
             <Form.Control value={source.streamKey} onChange={event => onChange({ ...source, streamKey: event.target.value })} />
-            <Form.Text>To follow one sensor on this device, enter its stream key.</Form.Text>
+            <Form.Text>Leave blank for all streams of this event. For example, enter bench to follow only the Pi’s workbench sensor.</Form.Text>
           </Form.Group>
         </>
       )}

@@ -66,7 +66,7 @@ describe('Watchers page', () => {
     mocks.service.list.mockResolvedValue([weather]);
     mocks.service.listChecks.mockResolvedValue([]);
     mocks.tools.listTools.mockResolvedValue([{
-      id: 'pi', functions: [{ name: 'sensor_read_temperature', description: 'Read a sensor', parameters: { properties: { sensorId: {} } } }],
+      id: 'pi', provider: 'gaia-framework', functions: [{ name: 'sensor_read_temperature', description: 'Read a sensor', parameters: { properties: { sensorId: { type: 'string' }, unit: { type: 'string', enum: ['celsius', 'fahrenheit'] } }, required: ['sensorId'] } }, { name: 'playlist_contents' }],
     }]);
     mocks.devices.listDevices.mockResolvedValue([{
       id: 'pi1', label: 'Lab Pi', status: 'online',
@@ -78,8 +78,13 @@ describe('Watchers page', () => {
     render(view());
     const dialog = await newWatcher();
     change('What should GAIA watch for?', 'Tell me when the ambient sensor is cold.');
+    await screen.findByRole('option', { name: 'sensor_read_temperature' });
     change('Function', 'sensor_read_temperature');
-    expect(await screen.findByText('Parameters: sensorId')).toBeInTheDocument();
+    expect(screen.getByLabelText('sensorId (required)')).toBeRequired();
+    expect(screen.getByLabelText('unit (optional)')).not.toBeRequired();
+    change('sensorId (required)', 'ambient');
+    fireEvent.click(screen.getByLabelText('Edit arguments as JSON'));
+    expect(screen.getByLabelText('Function arguments (JSON)')).toHaveValue(JSON.stringify({ sensorId: 'ambient' }, null, 2));
 
     change('Function arguments (JSON)', 'null');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create watcher' }));
@@ -94,6 +99,21 @@ describe('Watchers page', () => {
       observe: { kind: 'tool', function: 'sensor_read_temperature', arguments: { sensorId: 'ambient' } },
       schedule: { intervalSeconds: 7200 },
     })));
+  });
+
+  it('inserts missing complex argument keys while preserving explicit values and omitting optional keys', async () => {
+    mocks.tools.listTools.mockResolvedValue([{ id: 'example', provider: 'gaia-framework', functions: [{
+      name: 'read_records', parameters: { properties: { filter: { type: 'object' }, limit: { type: 'integer' },
+        reverse: { type: 'boolean' }, comment: { type: 'string' } }, required: ['filter', 'limit'] },
+    }] }]);
+    render(view());
+    await newWatcher();
+    await screen.findByRole('option', { name: 'read_records' });
+    change('Function', 'read_records');
+    change('Function arguments (JSON)', '{"limit":0,"reverse":false}');
+    fireEvent.click(screen.getByRole('button', { name: 'Insert missing required keys' }));
+    const args = screen.getByLabelText('Function arguments (JSON)') as HTMLTextAreaElement;
+    expect(JSON.parse(args.value)).toEqual({ limit: 0, reverse: false, filter: null });
   });
 
   it('binds an advertised event and stream with no polling schedule', async () => {
@@ -118,6 +138,7 @@ describe('Watchers page', () => {
     render(view());
     const dialog = await newWatcher();
     change('What should GAIA watch for?', 'Tell me about new tracks I like.');
+    await screen.findByRole('option', { name: 'playlist_contents' });
     change('Function', 'playlist_contents');
     change('Function arguments (JSON)', '{"playlist":"p1"}');
     change('Check schedule', 'daily');
