@@ -2231,6 +2231,10 @@ const AiSchema = z.object({
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       deepgram: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       elevenlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      cohere: Enabled.extend({ apiKey: z.string().optional() }).strict().refine(
+        provider => !provider.enabled || !!provider.apiKey?.trim(),
+        { message: 'An API key is required when Cohere speech is enabled', path: ['apiKey'] },
+      ).optional(),
       minimax: MiniMaxProvider.optional(),
       vertex: Enabled.extend({ location: VertexLocation.optional(), realtimeLocation: VertexLocation.optional() }).strict().optional(),
       polly: z.object({

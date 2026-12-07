@@ -109,6 +109,9 @@ describe('transcription page controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
     await waitFor(() => expect(mocks.transcribe).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ model: 'google/gemini-3.5-transcribe', mode: 'verbatim', diarization: true, timestamps: true })));
     await screen.findByText('speaker_1');
+    expect(screen.getByText('Times are in seconds from the start of the recording.')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Show word timings'));
+    expect(screen.queryByText('Times are in seconds from the start of the recording.')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'openai' } });
     expect(screen.queryByLabelText('Transcript style')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Keywords (comma-separated)')).toBeEnabled();
@@ -196,6 +199,9 @@ describe('transcription page controls', () => {
     fireEvent.change(screen.getByLabelText('Language hints (comma-separated codes)'), { target: { value: 'en, fr' } });
     fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
     await screen.findByText('Synthetic test');
+    expect(screen.queryByText('Word timings')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Include word timestamps')).not.toBeInTheDocument();
+    expect(screen.queryByText('Times are in seconds from the start of the recording.')).not.toBeInTheDocument();
     expect(mocks.transcribe).toHaveBeenCalledWith(file, expect.objectContaining({ model: 'openai/gpt-transcribe', keywords: ['robot', 'books'], languages: ['en', 'fr'] }));
     expect(localStorage.length).toBe(0);
   });

@@ -53,7 +53,7 @@ export function TranscriptPanel({ title = 'Transcript', text, emptyTitle, emptyD
     Failed: ['Transcription interrupted', 'Check the error message in the setup panel before trying again.'],
   };
   const [displayTitle, displayDescription] = activity[status] ?? [emptyTitle, emptyDescription];
-  return <section className="transcription-panel transcription-result" aria-label={title}>
+  return <section className="transcription-panel transcription-result" data-complete={status === 'Completed' && !!text || undefined} aria-label={title}>
     <header className="transcription-panel-heading"><div><h2>{title}</h2><span className="transcription-helper">{words ? `${words} ${words === 1 ? 'word' : 'words'}` : 'Your words, organized'}</span></div><TranscriptionStatus status={status} /></header>
     <div className="transcription-result-body">
       {text ? <pre className="transcription-text" aria-label={label} aria-live="polite">{text}</pre>

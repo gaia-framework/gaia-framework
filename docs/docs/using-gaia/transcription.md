@@ -60,10 +60,17 @@ Wait for `realtime.translation.configured` before sending audio. GAIA returns se
 `realtime.translation.input_transcript.*` and `realtime.translation.output_transcript.*` events,
 plus base64-encoded PCM16 in `realtime.translation.output_audio.delta`.
 
+### Cohere Transcribe 2
+
+Set `COHERE_SPEECH_PROVIDER_ENABLED=true` and `COHERE_API_KEY` on the backend. In **Speech → Transcription → File**, select **Cohere** and choose **Transcribe 2** for accuracy or **Transcribe 2 Nano** for speed. Clients can also select `cohere/cohere-transcribe-2.0` or `cohere/cohere-transcribe-2.0-nano`.
+
+Upload audio or use **Record audio** and finish the recording. GAIA sends FLAC, MP3, MPEG, MPGA, OGG and WAV directly. It converts WebM and MP4/M4A to WAV using FFmpeg. The 25 MB limit applies to the uploaded and converted file, and operators can lower GAIA's upload limit. Leave the language empty for automatic recognition or choose one of the 14 supported languages. **Smart** removes disfluencies. **Word timestamps** adds timings to the transcript. [Cohere Transcribe guide](https://docs.cohere.com/docs/transcribe)
+
 ### Transcription models
 
 | Provider / model | Completed file | Streamed file output | Live audio |
 | --- | --- | --- | --- |
+| Cohere Transcribe 2 and Nano | Yes | No | No |
 | [MiniMax ASR](./minimax.md#speech) | Yes | Yes | No |
 | OpenAI `gpt-transcribe` | Yes | Yes | Committed turns, manual or server VAD |
 | OpenAI `gpt-live-transcribe` | No | No | Continuous partial text; manual commits |

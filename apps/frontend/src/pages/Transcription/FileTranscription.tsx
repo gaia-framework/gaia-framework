@@ -129,7 +129,8 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
     <div className={`transcription-drop${file ? ' has-file' : ''}`} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!controlsDisabled) acceptFile(event.dataTransfer.files[0]); }}>
       <UploadFileOutlinedIcon className="transcription-upload-icon" />
       <Form.Group controlId="transcription-file"><Form.Label>Upload or drop an audio file</Form.Label><Form.Control type="file" accept={model?.formats.map(format => `.${format}`).join(',')} disabled={controlsDisabled} onChange={event => acceptFile((event.target as HTMLInputElement).files?.[0])} /></Form.Group>
-      <p className="transcription-helper">{model?.formats.join(', ')} · up to {Math.floor((model?.maxUploadBytes ?? 0) / 1_048_576)} MB</p>
+      <p className="transcription-helper">{model?.formats.join(', ')} · up to {((model?.maxUploadBytes ?? 0) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 })} MB</p>
+      {providerId === 'cohere' && <p className="transcription-helper">GAIA converts WebM, MP4 and M4A recordings to WAV. The upload limit also applies after conversion.</p>}
       {providerId === 'meta' && <p className="transcription-helper">GAIA converts supported recordings to mono 24 kHz WAV before sending them to Meta.</p>}
       {model?.maxAudioSeconds && <p className="transcription-helper">Provider duration ceiling: {Math.floor(((context.diarization || context.timestamps ? model.maxAnnotatedAudioSeconds : model.maxAudioSeconds) ?? model.maxAudioSeconds) / 60)} minutes. GAIA's upload size and request timeout still apply.</p>}
       {file && <p className="transcription-selected-file">{file.name}<span>{Math.ceil(file.size / 1024)} KB</span></p>}
@@ -148,14 +149,54 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
 }
 
 function TranscriptAnnotations({ words }: { words: NonNullable<TranscriptionResult['words']> }) {
-  const [timings, setTimings] = useState(false);
+  const [showTimings, setShowTimings] = useState(true);
+  const hasTimes = words.some(word => word.startSeconds !== undefined || word.endSeconds !== undefined);
+  const hasSpeakers = words.some(word => !!word.speaker);
+  if (!hasTimes && !hasSpeakers) return null;
+
+  const timed = hasTimes && (!hasSpeakers || showTimings);
   const groups: { speaker?: string; words: typeof words }[] = [];
   for (const word of words) {
-    if (!groups.length || groups[groups.length - 1].speaker !== word.speaker) groups.push({ speaker: word.speaker, words: [] });
+    if (!groups.length || groups[groups.length - 1].speaker !== word.speaker) {
+      groups.push({ speaker: word.speaker, words: [] });
+    }
     groups[groups.length - 1].words.push(word);
   }
-  return <details className="transcription-context-disclosure" open><summary>Speaker and word details</summary>
-    {words.some(word => word.startSeconds !== undefined) && <Form.Check id="show-word-timings" label="Show word timings" checked={timings} onChange={event => setTimings(event.target.checked)} />}
-    {groups.map((group, index) => <p key={`${group.speaker ?? 'speech'}-${index}`}><strong>{group.speaker ?? 'Speech'}</strong><br />{group.words.map((word, wordIndex) => <span key={wordIndex}>{timings && word.startSeconds !== undefined && <small className="transcription-helper">[{word.startSeconds.toFixed(2)}–{word.endSeconds?.toFixed(2) ?? '?'}s] </small>}{word.text} </span>)}</p>)}
-  </details>;
+
+  return (
+    <details className="transcription-context-disclosure transcript-annotations" open>
+      <summary>{hasSpeakers ? 'Speaker details' : 'Word timings'}</summary>
+      {hasSpeakers && hasTimes && (
+        <Form.Check id="show-word-timings" label="Show word timings" checked={showTimings}
+          onChange={event => setShowTimings(event.target.checked)} />
+      )}
+      {timed && <p className="transcription-helper">Times are in seconds from the start of the recording.</p>}
+      {groups.map((group, index) => (
+        <div className="transcript-word-group" key={index}>
+          {hasSpeakers && <strong>{group.speaker || 'Unidentified speaker'}</strong>}
+          {timed ? (
+            <div className="transcript-timed-words">
+              {group.words.map((word, wordIndex) => (
+                <span className="transcript-timed-word" key={wordIndex}>
+                  <span>{word.text}</span>
+                  <WordTime start={word.startSeconds} end={word.endSeconds} />
+                </span>
+              ))}
+            </div>
+          ) : <p>{group.words.map(word => word.text).join(' ')}</p>}
+        </div>
+      ))}
+    </details>
+  );
+}
+
+function WordTime({ start, end }: { start?: number; end?: number }) {
+  if (start === undefined && end === undefined) return null;
+
+  let label: string;
+  if (start !== undefined && end !== undefined) label = `${start.toFixed(2)}\u2013${end.toFixed(2)} s`;
+  else if (start !== undefined) label = `from ${start.toFixed(2)} s`;
+  else label = `to ${end!.toFixed(2)} s`;
+
+  return <small className="transcript-word-time">{label}</small>;
 }
