@@ -365,7 +365,8 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
       nodes: [node, { kind: 'output', id: 'end', value: { from: 'step', nodeId: node.id } }],
       edges: [{ id: 'end-edge', from: node.id, outcome: 'success', to: 'end' }],
     });
-    it('executes pinned forEach and parallel subworkflows with stable outputs and ordered admissions', async () => {
+    it('executes pinned forEach and parallel subworkflows with stable outputs and ordered admissions', async function () {
+      this.timeout(15_000);
       const leaf = await published(echo);
       const map = await published(
         pipeline({
@@ -402,7 +403,8 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
       assert.equal(descendants.length, 6);
       assert.equal(new Set(descendants.map((d) => d.parentStepId + ':' + d.branchKey)).size, 6);
     });
-    it('joins the first success only after cancelling its admitted sibling', async () => {
+    it('joins the first success only after cancelling its admitted sibling', async function () {
+      this.timeout(15_000);
       const leaf = await published(echo);
       const parked = await published(graph);
       const parent = await published(

@@ -15,6 +15,10 @@ import {
   up as upConnectionAuthority,
 } from "../../db/knex/migrations/connected_devices/20260802000100_add_connection_and_watcher_authority.js";
 import { up as addManagementScope, down as removeManagementScope } from "../../db/knex/migrations/connected_devices/20261206000210_add_device_rule_management_scope.js";
+import {
+  up as addEventSequence,
+  down as removeEventSequence,
+} from "../../db/knex/migrations/connected_devices/20261206000600_order_admitted_device_events.js";
 import type { MediaReferenceRecorder } from "../../../../../../core/infrastructure/persistence/repositories/media/KnexMediaReferenceRecorder.js";
 
 describe("KnexConnectedDeviceDao", () => {
@@ -31,6 +35,7 @@ describe("KnexConnectedDeviceDao", () => {
     await upLivenessLease(knexClient);
     await upEventEvaluations(knexClient);
     await upConnectionAuthority(knexClient);
+    await addEventSequence(knexClient);
     const mediaReferences: MediaReferenceRecorder = {
       addReferences: async () => undefined,
       replaceReferences: async () => undefined,
@@ -41,6 +46,7 @@ describe("KnexConnectedDeviceDao", () => {
   });
 
   afterEach(async () => {
+    await removeEventSequence(knexClient);
     await downConnectionAuthority(knexClient);
     await downEventEvaluations(knexClient);
     await downLivenessLease(knexClient);
