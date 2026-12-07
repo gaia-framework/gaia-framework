@@ -10,6 +10,9 @@ self.addEventListener('push', (event) => {
     icon: payload.icon || '/gaia-app-icon-192.png',
     badge: payload.badge || '/favicon.png',
     data: payload.data || {},
+    ...(payload.data?.notificationType === 'watcher.match' && payload.data.notificationId
+      ? { tag: payload.data.notificationId }
+      : {}),
   };
 
   event.waitUntil(self.registration.showNotification(title, options));
