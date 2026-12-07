@@ -22,6 +22,7 @@ import { up as bindings } from '../../../src/modules/workflows/infrastructure/pe
 import { up as children } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261206000900_workflow_children.js';
 import { up as receipts } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261206001000_workflow_activation_receipts.js';
 import { up as retention } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261206001100_workflow_history_retention.js';
+import { up as terminalReceipt } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261207000200_workflow_terminal_receipt.js';
 import { up as holds } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261206001300_workflow_runtime_hold.js';
 import { up as createWatchers } from '../../../src/modules/watchers/infrastructure/persistence/db/knex/migrations/watchers/20261206000100_create_watchers.js';
 import { up as matchFacts } from '../../../src/modules/watchers/infrastructure/persistence/db/knex/migrations/watchers/20261206000200_create_watcher_match_facts.js';
@@ -71,6 +72,7 @@ const dbMigrations = [
   nonce,
   lifecycle,
   retention,
+  terminalReceipt,
   holds,
   createWatchers,
   matchFacts,

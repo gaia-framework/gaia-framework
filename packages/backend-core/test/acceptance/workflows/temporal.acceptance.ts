@@ -20,6 +20,7 @@ import { up as addAdmissionNonce } from '../../../src/modules/workflows/infrastr
 import { up as addDispatchRetry } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261206001600_temporal_dispatch_retry.js';
 import { up as addLifecycle } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261206002100_workflow_remote_lifecycle.js';
 import { up as addRetention } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261206001100_workflow_history_retention.js';
+import { up as addTerminalReceipt } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261207000200_workflow_terminal_receipt.js';
 import { up as addActivationReceipts } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261206001000_workflow_activation_receipts.js';
 import { up as addChildren } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261206000900_workflow_children.js';
 import { up as createDispatch } from '../../../src/modules/workflows/infrastructure/persistence/db/knex/migrations/workflows/20261206000500_workflow_bindings_and_dispatch.js';
@@ -57,6 +58,7 @@ try {
   await addChildren(db);
   await addActivationReceipts(db);
   await addRetention(db);
+  await addTerminalReceipt(db);
   await addRuntimeHold(db);
   await addAdmissionNonce(db);
   await addDispatchRetry(db);

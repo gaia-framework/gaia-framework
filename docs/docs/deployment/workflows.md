@@ -85,6 +85,8 @@ GAIA records the Temporal run identity for each admitted execution. If an operat
 
 During an installation restore, suspend workflow writes before starting GAIA. Preserve the bundled Temporal database alongside GAIA’s SQL backup, or compare GAIA’s restored history with the history retained by your external Temporal service. Follow the [self-hosted restore procedure](./self-hosted-backup.md#restore-on-a-fresh-host) before releasing the hold.
 
+When GAIA prunes a completed Temporal execution, it retains a small receipt with the terminal status, step identity and result hash. A delayed worker can retrieve that receipt after GAIA removes the input and output. Older executions pruned before receipt storage was available may lack the original hash. Use the retained Temporal history and destination evidence to investigate those executions.
+
 ## Verify a deployment
 
 From the framework checkout, set `GAIA_WORKFLOW_TEST_API` to the target URL ending in `/api/v1/`. Set `GAIA_WORKFLOW_TEST_ORIGIN` to the permitted web origin and supply a disposable owner's email and password using `GAIA_WORKFLOW_TEST_EMAIL` and `GAIA_WORKFLOW_TEST_PASSWORD`.

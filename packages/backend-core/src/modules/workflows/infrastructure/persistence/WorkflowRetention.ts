@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
 import { compactWorkflowOperationPayloads } from '../execution/WorkflowOperationJournal.js';
+import { terminalReceipt } from './WorkflowTerminalRecovery.js';
 
 const terminalStatuses = ['completed', 'failed', 'cancelled'];
 export async function pruneWorkflowHistory(db: Knex, cutoff: string, limit: number) {
@@ -15,15 +16,17 @@ export async function pruneWorkflowHistory(db: Knex, cutoff: string, limit: numb
     .orderBy('execution.updatedAt')
     .orderBy('execution.id')
     .limit(Math.min(limit, 100))
-    .select('execution.id', 'execution.sequence');
+    .select('execution.id', 'execution.sequence', 'execution.runtimeKind');
   let total = 0;
   for (const row of candidates) {
+    const receipt = row.runtimeKind === 'temporal' ? await terminalReceipt(db, row.id) : null;
     const compacted = await db.transaction(async (trx) => {
       const changed = await trx('workflow_executions')
         .where({ id: row.id, sequence: row.sequence })
         .whereIn('status', terminalStatuses)
         .whereNull('historyPrunedAt')
         .update({
+          ...(receipt ? { terminalReceipt: JSON.stringify(receipt) } : {}),
           input: 'null',
           output: null,
           historyPrunedAt: new Date().toISOString(),

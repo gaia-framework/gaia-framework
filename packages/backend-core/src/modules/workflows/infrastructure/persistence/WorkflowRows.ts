@@ -11,6 +11,7 @@ import { canonicalJson } from '../../domain/WorkflowInterpreter.js';
 
 export interface ExecutionRow extends Omit<WorkflowExecution, 'input' | 'output' | 'contextScope' | 'binding'> {
   traceParent?: string | null;
+  terminalReceipt?: string | null;
   descendantsAdmitted: number;
   binding: string | null;
   input: string;
@@ -57,6 +58,7 @@ export function executionRow({
   binding,
   descendantsAdmitted: _children,
   traceParent: _traceParent,
+  terminalReceipt: _terminalReceipt,
   admissionKey: _,
   requestHash: __,
   readyAt: ___,

@@ -4,27 +4,43 @@ import type { WorkflowTerminalReceipt } from '../../domain/WorkflowRecovery.js';
 import type { WorkflowDefinition } from '../../domain/Workflow.js';
 import { clock, digest, type ExecutionRow, type StepRow } from './WorkflowRows.js';
 
-const hash = (run: ExecutionRow, status: string, stepId: string, output: unknown) =>
+type ReceiptSource = Pick<ExecutionRow, 'id' | 'workflowId' | 'version' | 'output' | 'historyPrunedAt' | 'terminalReceipt'> & {
+  status: WorkflowTerminalReceipt['status'];
+  stepId: string | null;
+  nodeId: string | null;
+};
+
+const hash = (run: Pick<ExecutionRow, 'id' | 'workflowId' | 'version'>, status: string, stepId: string, output: unknown) =>
   digest([run.id, run.workflowId, run.version, status, stepId, output]);
 
 export async function terminalReceipt(db: Knex, executionId: string): Promise<WorkflowTerminalReceipt | null> {
-  const run = await db<ExecutionRow>('workflow_executions').where({ id: executionId, runtimeKind: 'temporal' }).first();
-  if (!run || (run.status !== 'completed' && run.status !== 'failed' && run.status !== 'cancelled')) return null;
-  const event = await db('workflow_events')
-    .where({ executionId, type: 'execution.' + run.status })
-    .orderBy('sequence', 'desc')
-    .first('stepId');
-  if (!event?.stepId) return null;
-  const step = await db<StepRow>('workflow_steps').where({ id: event.stepId, executionId }).first();
-  if (!step) return null;
+  // One snapshot prevents retention from removing the terminal event between reads.
+  const run = await db('workflow_executions as run')
+    .leftJoin('workflow_events as event', function () {
+      this.on('event.executionId', 'run.id').andOn('event.type', '=', db.raw("'execution.' || ??", ['run.status']));
+    })
+    .leftJoin('workflow_steps as step', function () {
+      this.on('step.id', 'event.stepId').andOn('step.executionId', 'run.id');
+    })
+    .where({ 'run.id': executionId, 'run.runtimeKind': 'temporal' })
+    .whereIn('run.status', ['completed', 'failed', 'cancelled'])
+    .orderBy('event.sequence', 'desc')
+    .first<ReceiptSource>(
+      'run.id', 'run.workflowId', 'run.version', 'run.status', 'run.output',
+      'run.historyPrunedAt', 'run.terminalReceipt', 'step.id as stepId', 'step.nodeId',
+    );
+  if (!run) return null;
+  if (run.terminalReceipt) return JSON.parse(run.terminalReceipt) as WorkflowTerminalReceipt;
+  // Older installations may already have discarded the original result.
+  if (run.historyPrunedAt || !run.stepId || !run.nodeId) return null;
   return {
     schema: 1,
     executionId,
     version: run.version,
     status: run.status,
-    stepId: step.id,
-    nodeId: step.nodeId,
-    resultHash: hash(run, run.status, step.id, run.output === null ? null : JSON.parse(run.output)),
+    stepId: run.stepId,
+    nodeId: run.nodeId,
+    resultHash: hash(run, run.status, run.stepId, run.output === null ? null : JSON.parse(run.output)),
   };
 }
 
@@ -73,6 +89,7 @@ export async function repairTerminal(db: Knex, receipt: WorkflowTerminalReceipt)
       .where({ id })
       .update({
         status: receipt.status,
+        terminalReceipt: JSON.stringify(receipt),
         output: JSON.stringify(output),
         currentNodeId: null,
         readyAt: null,

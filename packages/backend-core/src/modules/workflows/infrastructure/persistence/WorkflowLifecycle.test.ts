@@ -1,4 +1,6 @@
 import { up as extendBranchKeys } from './db/knex/migrations/workflows/20261207000100_workflow_branch_key_lengths.js';
+import { up as addTerminalReceipt } from './db/knex/migrations/workflows/20261207000200_workflow_terminal_receipt.js';
+import { digest } from './WorkflowRows.js';
 import { InMemorySpanExporter, NodeTracerProvider, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-node';
 import { trace } from '@opentelemetry/api';
 import sinon from 'sinon';
@@ -80,6 +82,7 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
       await addChildren(db);
       await extendBranchKeys(db);
       await addRetention(db);
+      await addTerminalReceipt(db);
       await addRuntimeHold(db);
       repo = new KnexWorkflowRepository(db);
       executionCalls = 0;
@@ -538,6 +541,56 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
       assert.ok(leases.some((r) => r.id === theirs.id));
       assert.equal(await repo.claim('native'), null);
     });
+    it('preserves Temporal result receipts across history retention, including a delayed first read', async () => {
+      const w = await published(echo);
+      const original = { ticket: 47 };
+      const activities = new TemporalProjectionActivities(repo, worker);
+      const createExecution = async (key: string) => {
+        const run = await service.start(owner, w.id, { runtimeProfile: 'cloud', input: original }, key);
+        await activities.advance(run.id, 'value');
+        return run;
+      };
+      const early = await createExecution('early-receipt');
+      const delayed = await createExecution('delayed-receipt');
+      const receipt = await activities.terminalReceipt(early.id);
+      assert.ok(receipt);
+      const [step] = await service.steps(owner, delayed.id);
+      assert.equal(await repo.pruneHistory(new Date(Date.now() + 1000).toISOString(), 100), 2);
+      assert.deepEqual(await activities.terminalReceipt(early.id), receipt);
+      const after = await activities.terminalReceipt(delayed.id);
+      assert.ok(after);
+      assert.equal(after.resultHash, digest([delayed.id, w.id, 1, 'completed', step.id, original]));
+      assert.equal((await service.execution(owner, delayed.id)).output, null);
+      assert.ok(!('terminalReceipt' in (await service.execution(owner, delayed.id))));
+
+      // A row compacted before receipt storage was introduced cannot attest to a result.
+      await db('workflow_executions').where({ id: delayed.id }).update({ terminalReceipt: null });
+      assert.equal(await activities.terminalReceipt(delayed.id), null);
+    });
+
+    it('retains the verified receipt when a restore rebuilds a terminal projection', async () => {
+      const w = await published(echo);
+      const input = { ticket: 52 };
+      const run = await service.start(owner, w.id, { runtimeProfile: 'cloud', input }, 'restored-receipt');
+      const activities = new TemporalProjectionActivities(repo, worker);
+      await activities.advance(run.id, 'value');
+      const receipt = await activities.terminalReceipt(run.id);
+      assert.ok(receipt);
+
+      await db('workflow_events').where({ executionId: run.id, type: 'execution.completed' }).delete();
+      await db('workflow_executions').where({ id: run.id }).update({
+        status: 'running',
+        currentNodeId: 'value',
+        output: null,
+      });
+      assert.equal(await activities.repairTerminal(run.id, receipt), true);
+      assert.deepEqual((await service.execution(owner, run.id)).output, input);
+      assert.deepEqual(await activities.terminalReceipt(run.id), receipt);
+
+      assert.equal(await repo.pruneHistory(new Date(Date.now() + 1000).toISOString(), 100), 1);
+      assert.deepEqual(await activities.terminalReceipt(run.id), receipt);
+    });
+
     it('resumes filtered keyset pages and keeps terminal admission receipts through retention', async () => {
       const w = await published(echo);
       const ids = [];
