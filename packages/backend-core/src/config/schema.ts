@@ -2288,12 +2288,12 @@ const WorkflowsConfigSchema = z.object({
 
 function validateWorkflowProfiles(
   config: z.infer<typeof WorkflowsConfigSchema> | undefined,
-  processRole: string,
+  connectsInline: boolean,
   ctx: z.RefinementCtx,
 ) {
   if (!config?.enabled) return;
   // Dedicated worker entry points validate credentials when they start the scheduling host.
-  const usage = processRole === 'combined' ? 'connection' : 'admission';
+  const usage = connectsInline ? 'connection' : 'admission';
   for (const id of ['temporal-self-hosted', 'temporal-cloud'] as const) {
     const profile = config[id];
     if (profile?.enabled) checkWorkflowConnection(id, profile, usage, (field, message) => {
@@ -2416,7 +2416,8 @@ export const BackendConfigSchema = z.object({
     const runtimeExecutorEnabled = cfg.runtimeExecutorEnabled ?? cfg.runtimeExecutor.enabled;
     const runtimeExecutorMode = cfg.runtimeExecutorMode ?? cfg.runtimeExecutor.mode;
     const runtime = cfg.runtime;
-    validateWorkflowProfiles(cfg.workflows, runtime.processRole, ctx);
+    const dedicatedScheduling = cfg.cache.redis.enabled && cfg.queues?.defaultProvider === 'bullmq';
+    validateWorkflowProfiles(cfg.workflows, runtime.processRole === 'combined' && !dedicatedScheduling, ctx);
 
     validateVoiceHostingConfiguration(cfg, ctx);
     if ((['llm', 'embeddings', 'images', 'videos', 'speech'] as const).some(kind => cfg.ai[kind]?.providers?.vertex?.enabled)) {

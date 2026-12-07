@@ -105,7 +105,7 @@ export class GitHubUserAccessGatewayImpl implements GitHubUserAccessGateway {
     if (response.status === 401) throw new GitHubUserAuthorizationRejectedError();
     if (response.status === 404 || response.status === 403) return undefined;
     if (!response.ok) throw new Error("GitHub repository authorization is unavailable");
-    return mapRepository(await response.json() as Record<string, unknown>);
+    return mapRepository(await readProviderRecord(response));
   }
 
   async getCurrentUser(accessToken: string): Promise<GitHubUserIdentity> {
@@ -113,7 +113,7 @@ export class GitHubUserAccessGatewayImpl implements GitHubUserAccessGateway {
     if (response.status === 401) throw new GitHubUserAuthorizationRejectedError();
     if (response.status === 403) throw new GitHubUserAccessDeniedError();
     if (!response.ok) throw new Error("GitHub user identity is unavailable");
-    return mapIdentity(await response.json() as Record<string, unknown>);
+    return mapIdentity(await readProviderRecord(response));
   }
 
   async getUser(accessToken: string, login: string): Promise<GitHubUserIdentity | undefined> {
@@ -122,7 +122,7 @@ export class GitHubUserAccessGatewayImpl implements GitHubUserAccessGateway {
     if (response.status === 404) return undefined;
     if (response.status === 403) throw new GitHubUserAccessDeniedError();
     if (!response.ok) throw new Error("GitHub account identity is unavailable");
-    return mapIdentity(await response.json() as Record<string, unknown>);
+    return mapIdentity(await readProviderRecord(response));
   }
 
   private async fetchPages(
@@ -139,7 +139,7 @@ export class GitHubUserAccessGatewayImpl implements GitHubUserAccessGateway {
       }
       if (response.status === 403) throw new GitHubUserAccessDeniedError();
       if (!response.ok) throw new Error("GitHub user authorization is unavailable");
-      const body = await response.json() as Record<string, unknown>;
+      const body = await readProviderRecord(response);
       const pageValues = Array.isArray(body[property])
         ? body[property] as Record<string, unknown>[]
         : [];
@@ -210,11 +210,21 @@ function requiredString(value: unknown): string {
   return value;
 }
 
+async function readProviderRecord(response: Response): Promise<Record<string, unknown>> {
+  const text = await response.text();
+  return record(JSON.parse(text, (key: string, value: unknown, context?: { source?: string }) => {
+    if (key === "id" && typeof value === "number" && context?.source) {
+      if (!/^\d+$/.test(context.source)) throw new Error("GitHub returned an invalid numeric identifier");
+      return context.source;
+    }
+    return value;
+  }));
+}
+
 function requiredIdentifier(value: unknown): string {
-  if ((typeof value !== "string" && typeof value !== "number") || String(value).length === 0) {
-    throw new Error("GitHub returned an invalid authorization response");
-  }
-  return String(value);
+  if (typeof value === "string" && value.length > 0) return value;
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return String(value);
+  throw new Error("GitHub returned an invalid authorization response");
 }
 
 function stringRecord(value: unknown): Readonly<Record<string, string>> {

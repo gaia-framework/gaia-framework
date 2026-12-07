@@ -9,6 +9,13 @@ import {
 import * as samples from '../openapi/WorkflowExamples.js';
 
 const identifier = z.string().min(1).max(160);
+export const catalogQuery = z.strictObject({
+  conversationId: identifier.optional(),
+  projectId: identifier.optional(),
+  cursor: z.string().min(1).max(200).optional(),
+  search: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(250).optional(),
+});
 const jsonObject = z.record(z.string(), z.json());
 export const graph = workflowDefinitionSchema.meta({ id: 'WorkflowGraphV1', examples: [samples.graph] });
 

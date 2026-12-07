@@ -103,4 +103,14 @@ describe('workflow process profiles', () => {
     assert.equal(result.success, false);
     assert(result.error?.issues.some((issue) => issue.path.join('.') === 'workflows.temporal-cloud.apiKey'));
   });
+
+  it('admits Cloud work without credentials on a standalone API with a dedicated BullMQ scheduler', () => {
+    const result = BackendConfigSchema.parse({
+      workflows: workflowConfig,
+      cache: distributed.cache,
+      queues: distributed.queues,
+    });
+    assert.equal(result.runtime.processRole, 'combined');
+    assert.equal(result.workflows?.defaultProfile, 'temporal-cloud');
+  });
 });

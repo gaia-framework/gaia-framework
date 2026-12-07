@@ -392,7 +392,8 @@ export async function verifyGraphLimit(request: WorkflowRequest, target: Workflo
 }
 
 if (process.argv[1] && import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]).href) {
-  const request = await loginWorkflowTestOwner();
+  await using session = await loginWorkflowTestOwner();
+  const { request } = session;
   const profiles = (process.env.GAIA_WORKFLOW_TEST_PROFILES ?? 'native,temporal-self-hosted,temporal-cloud').split(',');
   await runBranchingAcceptance(request, profiles, process.env.GAIA_WORKFLOW_EXAMPLE_PREFIX);
 }

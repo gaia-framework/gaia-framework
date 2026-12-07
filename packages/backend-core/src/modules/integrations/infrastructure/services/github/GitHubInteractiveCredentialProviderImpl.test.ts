@@ -1,4 +1,5 @@
-import { expect } from "chai";
+import { expect, use } from "chai";
+import chaiAsPromised from "chai-as-promised";
 import sinon from "sinon";
 import { ConfigService } from "@gaia-framework/config";
 import type { GithubAppInstallationRepository } from "../../../domain/ports/repositories/GithubAppInstallationRepository.js";
@@ -10,6 +11,7 @@ import { GitHubAppUserAuthorizationService } from "../../../application/services
 import { GitHubInteractiveCredentialProviderImpl } from "./GitHubInteractiveCredentialProviderImpl.js";
 
 describe("GitHubInteractiveCredentialProviderImpl", () => {
+  before(() => use(chaiAsPromised));
   let tokens: sinon.SinonStubbedInstance<OAuthTokenStore>;
   let appUsers: sinon.SinonStubbedInstance<GitHubAppUserAuthorizationService>;
   let provider: GitHubInteractiveCredentialProviderImpl;
@@ -34,6 +36,11 @@ describe("GitHubInteractiveCredentialProviderImpl", () => {
     const granted = await provider.resolve(request);
     expect(granted.grantIdentity).to.equal(JSON.stringify(["link","7","19","user-grant","88"]));
     expect(granted.token).to.equal("fixture-user");
+    sinon.assert.notCalled(appUsers.requireIdentity);
+    appUsers.requireIdentity.resolves({ id: "88", login: "example-user", type: "User" });
+    const identified = await provider.resolve({ ...request, includeIdentity: true });
+    expect(identified.identity).to.deep.equal({ id: "88", login: "example-user" });
+    sinon.assert.calledOnceWithExactly(appUsers.requireIdentity, user);
     sinon.assert.calledWithExactly(appUsers.requireRepository,user,"7","gaia","demo",true);
     appUsers.requireRepository.resolves({...repository, id:"20"});
     await expect(provider.resolve(request)).to.be.rejectedWith(GitHubInteractiveCredentialError);

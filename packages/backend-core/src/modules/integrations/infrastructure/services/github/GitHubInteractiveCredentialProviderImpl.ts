@@ -109,9 +109,11 @@ export class GitHubInteractiveCredentialProviderImpl implements GitHubInteractiv
         throw new GitHubInteractiveCredentialError("repository_denied", "GitHub repository identity changed");
       }
     }
+    const identity = request.includeIdentity ? await this.resolveIdentity(credential) : undefined;
     this.record("github_app_user", "success");
     return {
       strategy: "github_app_user",
+      ...(identity ? { identity } : {}),
       token: credential.accessToken!,
       expiresAt: credential.expiresAt,
       grantIdentity: JSON.stringify([

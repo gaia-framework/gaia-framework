@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 export async function loginWorkflowTestOwner() {
   const api = new URL(process.env.GAIA_WORKFLOW_TEST_API ?? 'http://localhost:3411/api/v1/');
+  if (!api.pathname.endsWith('/')) api.pathname += '/';
   const origin = process.env.GAIA_WORKFLOW_TEST_ORIGIN ?? api.origin;
   const email = process.env.GAIA_WORKFLOW_TEST_EMAIL;
   const password = process.env.GAIA_WORKFLOW_TEST_PASSWORD;
@@ -19,7 +20,7 @@ export async function loginWorkflowTestOwner() {
     .map((line) => line.split(';')[0])
     .join('; ');
 
-  return async function request(route: string, method = 'GET', body?: unknown, headers?: Record<string, string>) {
+  async function request(route: string, method = 'GET', body?: unknown, headers?: Record<string, string>) {
     const response = await fetch(new URL(route, api), {
       method,
       headers: {
@@ -39,7 +40,9 @@ export async function loginWorkflowTestOwner() {
       `${method} ${route} failed (${response.status}) ${output.error?.message ?? output.message ?? ''}`,
     );
     return output;
-  };
+  }
+
+  return { request, async [Symbol.asyncDispose]() { await request('auth/logout', 'POST'); } };
 }
 
-export type WorkflowRequest = Awaited<ReturnType<typeof loginWorkflowTestOwner>>;
+export type WorkflowRequest = Awaited<ReturnType<typeof loginWorkflowTestOwner>>['request'];

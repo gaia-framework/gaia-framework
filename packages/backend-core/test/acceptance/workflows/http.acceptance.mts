@@ -4,7 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { loginWorkflowTestOwner } from './WorkflowTestHttp.mts';
 
-const request = await loginWorkflowTestOwner();
+await using session = await loginWorkflowTestOwner();
+const { request } = session;
 
 async function waitFor(id: string, status: string) {
   const timeout = Date.now() + 120_000;

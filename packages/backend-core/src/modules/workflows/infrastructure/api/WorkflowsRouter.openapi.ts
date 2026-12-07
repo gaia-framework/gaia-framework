@@ -325,11 +325,11 @@ export const workflowCapabilitiesHttpContract: HttpApiContract = {
   paths: {
     '/': {
       get: read('getWorkflowCapabilities', 'List runtime profiles and available functions', model.capabilities, [
-        queryParameter('conversationId', z.string()),
-        queryParameter('projectId', z.string()),
-        queryParameter('search', z.string()),
-        queryParameter('cursor', z.string()),
-        queryParameter('limit', z.number().int().min(1).max(250)),
+        queryParameter('conversationId', req.catalogQuery.shape.conversationId.unwrap()),
+        queryParameter('projectId', req.catalogQuery.shape.projectId.unwrap()),
+        queryParameter('search', req.catalogQuery.shape.search.unwrap()),
+        queryParameter('cursor', req.catalogQuery.shape.cursor.unwrap()),
+        queryParameter('limit', req.catalogQuery.shape.limit.unwrap()),
       ]),
     },
   },
