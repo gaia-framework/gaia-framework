@@ -10,6 +10,30 @@ const services = vi.hoisted(() => ({
 vi.mock('../../hooks/useServices', () => ({ useServices: () => services }));
 vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ currentUser: { id: 'owner' } }) }));
+vi.mock('../../contexts/ProjectsContext', () => ({
+  useProjects: () => ({ projects: [{ id: 'demo', name: 'Demo' }], loading: false, error: '' }),
+}));
+
+it('clears the name and project when a new workflow is cancelled', async () => {
+  services.workflowsService.listPage.mockResolvedValue({ workflows: [], nextCursor: null });
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter>
+      <WorkflowsPage />
+    </MemoryRouter>,
+  );
+
+  const open = screen.getByRole('button', { name: 'New workflow' });
+  await user.click(open);
+  await user.type(screen.getByLabelText('Workflow name'), 'Discarded draft');
+  await user.selectOptions(screen.getByRole('combobox'), 'demo');
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(open);
+
+  expect(screen.getByLabelText('Workflow name')).toHaveValue('');
+  expect(screen.getByRole('combobox')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Create workflow' })).toBeDisabled();
+});
 
 it('searches the entire library and starts a new cursor for every status or search change', async () => {
   const { listPage } = services.workflowsService;

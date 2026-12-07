@@ -183,12 +183,12 @@ function WorkflowLibrary() {
           Load more workflows
         </Button>
       )}
-      <CreateWorkflowDialog show={creating} close={() => setCreating(false)} />
+      {creating && <CreateWorkflowDialog close={() => setCreating(false)} />}
     </div>
   );
 }
 
-function CreateWorkflowDialog({ show, close }: { show: boolean; close: () => void }) {
+function CreateWorkflowDialog({ close }: { close: () => void }) {
   const { theme } = useTheme();
   const { workflowsService: api } = useServices();
   const navigate = useNavigate();
@@ -197,7 +197,7 @@ function CreateWorkflowDialog({ show, close }: { show: boolean; close: () => voi
   const action = useWorkflowAction();
   return (
     <Modal
-      show={show}
+      show
       onHide={() => {
         if (!action.busy) close();
       }}
