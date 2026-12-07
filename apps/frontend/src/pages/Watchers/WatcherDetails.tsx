@@ -5,7 +5,7 @@ import type { Watcher } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../hooks/useServices';
 import { useTheme } from '../../hooks/useTheme';
 import { useWatcherList } from './useWatcherList';
-import { describeSchedule, describeSource, displayTime, ruleEditorUrl, statusLabel } from './watcherPresentation';
+import { checkLabel, deliveryLabel, describeSchedule, describeSource, displayTime, ruleEditorUrl, statusLabel } from './watcherPresentation';
 
 export default function WatcherDetails({ watcher, onClose, onEdit, onWatchAgain }: Readonly<{
   watcher: Watcher; onClose: () => void; onEdit: () => void; onWatchAgain: () => void;
@@ -44,7 +44,7 @@ export default function WatcherDetails({ watcher, onClose, onEdit, onWatchAgain 
           )}
         </dl>
         {watcher.observe.kind === 'tool' && (
-          <details><summary>Function arguments</summary><pre className="mt-2">{JSON.stringify(watcher.observe.arguments, null, 2)}</pre></details>
+          <details><summary>Function arguments</summary><pre className="watcher-arguments-preview mt-2">{JSON.stringify(watcher.observe.arguments, null, 2)}</pre></details>
         )}
         {watcher.lastError && <Alert variant="warning">{watcher.lastError}</Alert>}
         <div className="d-flex align-items-center justify-content-between mt-4 mb-2">
@@ -58,7 +58,7 @@ export default function WatcherDetails({ watcher, onClose, onEdit, onWatchAgain 
           {items.map(check => (
             <li key={check.id} data-decision={check.decision || check.status}>
               <div className="d-flex flex-wrap justify-content-between gap-2">
-                <strong>{statusLabel(check.decision || check.status)}</strong>
+                <strong>{checkLabel(check.decision || check.status)}</strong>
                 <time dateTime={check.scheduledAt}>{displayTime(check.scheduledAt)}</time>
               </div>
               {check.summary && <p>{check.summary}</p>}
@@ -67,7 +67,7 @@ export default function WatcherDetails({ watcher, onClose, onEdit, onWatchAgain 
               {check.gapStartedAt && check.gapEndedAt && (
                 <small className="d-block">Observation gap from {displayTime(check.gapStartedAt)} to {displayTime(check.gapEndedAt)}</small>
               )}
-              {check.deliveryStatus && <small>Delivery: {statusLabel(check.deliveryStatus)}</small>}
+              {check.deliveryStatus && <small>{deliveryLabel(check.deliveryStatus)}</small>}
             </li>
           ))}
         </ol>
@@ -77,11 +77,11 @@ export default function WatcherDetails({ watcher, onClose, onEdit, onWatchAgain 
           <Button onClick={onWatchAgain}>Watch again</Button>
         )}
         {watcher.observe.kind !== 'device_rule' && (
-          <Button variant="outline-secondary" onClick={onEdit}>Edit watcher</Button>
+          <Button variant={watcher.status === 'completed' ? 'secondary' : 'primary'} onClick={onEdit}>Edit watcher</Button>
         )}
         {watcher.observe.kind === 'device_rule' && <Link className="btn btn-outline-secondary"
           to={ruleEditorUrl(watcher.id)}>Open device rule</Link>}
-        <Button onClick={onClose}>Close</Button>
+        <Button variant="secondary" onClick={onClose}>Close</Button>
       </Modal.Footer>
     </Modal>
   );

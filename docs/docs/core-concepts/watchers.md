@@ -121,7 +121,9 @@ The worker keeps the active checkpoint and pending evidence. Superseded raw evid
 
 For BullMQ deployments, give the API and worker the same database, Redis configuration and tool registrations. The `scheduler` role handles checks, `device-events` processes admitted device readings, and `runs` handles follow-up Runs. SQL stores watcher definitions, checkpoints and pending deliveries across restarts. [Multi-instance deployments](../deployment/multi-instance.md)
 
-Set `watchers.enabled` to enable or disable the module. The `watchers.pollIntervalMs` setting controls how often the scheduler looks for due work. Set an individual watcher's observation interval or calendar schedule on the watcher itself.
+In the stock configuration, `WATCHERS_ENABLED` controls the module and `WATCHERS_TOOL_ENABLED` controls its chat management tool. `WATCHERS_POLL_INTERVAL_MS` defaults to 15000 and controls how often the scheduler looks for due work. Set an individual watcher's observation interval or calendar schedule on the watcher itself.
+
+For Helm and Argo CD deployments, choose the worker layout that matches the queue provider. The Kubernetes guide includes a rollout check that exercises both scheduling and delivery. [Deploying watchers](../deployment/kubernetes.md#watchers-and-queue-selection)
 
 ## Run API compatibility
 

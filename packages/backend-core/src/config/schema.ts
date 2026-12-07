@@ -2425,11 +2425,13 @@ export const BackendConfigSchema = z.object({
     }
 
 
-    if (runtime.deploymentMode === "standalone" && runtime.processRole !== "combined") {
+    const standaloneWorker = runtime.processRole === "worker"
+      && cfg.cache.redis.enabled && cfg.queues?.defaultProvider === "bullmq";
+    if (runtime.deploymentMode === "standalone" && runtime.processRole !== "combined" && !standaloneWorker) {
       ctx.addIssue({
         code: "custom",
         path: ["runtime", "processRole"],
-        message: "standalone deploymentMode requires processRole=combined",
+        message: "Standalone APIs require processRole=combined. A separate worker requires Redis and BullMQ.",
       });
     }
 

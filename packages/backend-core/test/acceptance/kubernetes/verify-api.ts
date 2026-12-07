@@ -3,6 +3,7 @@ import { type AcceptanceCheck, type JsonRequestOptions, jsonObject, requestAccep
 import process from "node:process";
 import { acceptanceFetch, normalizeHttpBaseUrl, pathSegment, } from "./support/acceptanceHttp.ts";
 import { obtainAcceptanceAccessToken } from "./support/acceptanceAuth.ts";
+import { verifyWatcherDelivery } from "./support/watchersAcceptance.ts";
 
 const baseUrl = normalizeHttpBaseUrl(required("GAIA_ACCEPTANCE_BASE_URL"), "GAIA_ACCEPTANCE_BASE_URL");
 const secondaryBaseUrl = normalizeHttpBaseUrl(process.env.GAIA_ACCEPTANCE_SECONDARY_BASE_URL ?? baseUrl, "GAIA_ACCEPTANCE_SECONDARY_BASE_URL");
@@ -45,6 +46,7 @@ try {
             timeoutMs,
         });
     });
+    await check("watcher-baseline-and-delivery", () => verifyWatcherDelivery(baseUrl, login, timeoutMs));
     await check("model-catalog", async () => {
         const models = await jsonRequest("/api/v1/models", {}, login);
         const serialized = JSON.stringify(models);

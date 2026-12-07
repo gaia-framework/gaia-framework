@@ -39,6 +39,8 @@ Distributed mode additionally
 requires PostgreSQL, Redis, BullMQ configuration, shared object storage, and a
 completed migration Job. Provision those dependencies before GAIA.
 
+For standalone with Redis and BullMQ, add [values-standalone-bullmq.yaml](values-standalone-bullmq.yaml) to your deployment values and supply the database and Redis credentials. The pod runs the API and combined worker together. Standalone with memory queues runs the scheduler inside the API. [Watcher deployment and verification](../../../docs/docs/deployment/kubernetes.md#watchers-and-queue-selection)
+
 Use an immutable image digest, a full 40-character Git commit image tag, or an
 immutable GitVersion semantic tag such as `18.1.0`, `18.1.0-alpha.42`, or
 `18.1.0-beta.3`. Distributed chart validation rejects mutable channel aliases

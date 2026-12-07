@@ -105,6 +105,11 @@
   overflow-wrap: anywhere;
 }
 
+.watcher-arguments-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .watcher-history {
   list-style: none;
   margin: 0;

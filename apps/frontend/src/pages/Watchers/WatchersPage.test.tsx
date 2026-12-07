@@ -243,7 +243,8 @@ describe('Watchers page', () => {
     render(view('/watchers?watcher=weather'));
 
     expect(await screen.findByText('Temperature reached 46 °F.')).toBeInTheDocument();
-    expect(screen.getByText('Delivery: Delivered')).toBeInTheDocument();
+    expect(screen.getByText('Match found')).toBeInTheDocument();
+    expect(screen.getByText('Delivered')).toBeInTheDocument();
     expect(screen.getByText(/Observation gap from/)).toBeInTheDocument();
     expect(mocks.service.listChecks).toHaveBeenCalledWith(weather.id, { signal: expect.any(AbortSignal) });
   });

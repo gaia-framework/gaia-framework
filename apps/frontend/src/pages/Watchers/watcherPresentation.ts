@@ -5,6 +5,21 @@ export function statusLabel(value: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+export function checkLabel(value: string): string {
+  switch (value) {
+    case 'notify': return 'Match found';
+    case 'quiet': return 'Quiet check';
+    case 'insufficient_evidence': return 'Not enough information';
+    default: return statusLabel(value);
+  }
+}
+
+export function deliveryLabel(value: string): string {
+  if (value === 'delivered') return 'Delivered';
+  if (value === 'dispatching') return 'Delivery in progress';
+  return `Delivery ${value.replaceAll('_', ' ')}`;
+}
+
 export function describeSource(watcher: Watcher): string {
   const source = watcher.observe;
   if (source.kind === 'tool') return source.function;

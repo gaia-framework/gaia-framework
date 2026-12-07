@@ -286,13 +286,16 @@ function Remove-AcceptanceNamespace([string]$Namespace) {
   Wait-NamespaceAbsent $Namespace
 }
 
-function New-SecretText([int]$Bytes = 48) {
+function New-SecretText([int]$Bytes = 48, [switch]$Hex) {
   $buffer = New-Object byte[] $Bytes
   $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
   try {
     $generator.GetBytes($buffer)
   } finally {
     $generator.Dispose()
+  }
+  if ($Hex) {
+    return [BitConverter]::ToString($buffer).Replace("-", "")
   }
   return [Convert]::ToBase64String($buffer).TrimEnd("=").Replace("+", "-").Replace("/", "_")
 }
@@ -367,6 +370,12 @@ function Set-EnvironmentSecret([string]$Namespace, [bool]$Distributed) {
     $existingSecret = Get-Kubectl @(
       "-n", $Namespace, "get", "secret", "gaia-backend-env", "-o", "json"
     ) | ConvertFrom-Json
+    if (-not $existingSecret.data.TOOL_APPROVALS_PROVIDER_CONTINUATION_ENCRYPTION_KEY) {
+      Patch-Resource $Namespace "secret/gaia-backend-env" "merge" @{
+        metadata = @{ resourceVersion = $existingSecret.metadata.resourceVersion }
+        stringData = @{ TOOL_APPROVALS_PROVIDER_CONTINUATION_ENCRYPTION_KEY = New-SecretText -Bytes 32 -Hex }
+      }
+    }
     $script:ownerEmail = ConvertFrom-SecretValue (
       $existingSecret.data.INITIAL_OWNER_EMAIL
     )
@@ -389,6 +398,7 @@ function Set-EnvironmentSecret([string]$Namespace, [bool]$Distributed) {
     "AUTH_ACCESS_TOKEN_PRIVATE_KEY_PEM_BASE64=$($auth.PrivateKey)"
     "AUTH_ACCESS_TOKEN_PUBLIC_KEYS_JSON=$($auth.PublicKeys)"
     "AUTH_REFRESH_TOKEN_HMAC_KEY=$($auth.RefreshHmac)"
+    "TOOL_APPROVALS_PROVIDER_CONTINUATION_ENCRYPTION_KEY=$(New-SecretText -Bytes 32 -Hex)"
     "AUTH_CSRF_HMAC_KEY=$($auth.CsrfHmac)"
     "PASSWORD_RESET_TOKEN_HMAC_KEY=$(New-SecretText)"
     "EMAIL_CONFIRMATION_TOKEN_HMAC_KEY=$(New-SecretText)"

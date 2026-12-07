@@ -13,3 +13,5 @@ Allow a connected device to publish a camera artifact for a command triggered by
 List every page of GitHub pull requests with stable IDs, PR numbers and browser links for tracking new additions.
 
 Keep calendar watcher checks on their local schedule across daylight-saving changes and worker restarts.
+
+Standalone installations using Redis and BullMQ can run a worker alongside the API with verifier-only credentials for scheduled tasks and watchers.
