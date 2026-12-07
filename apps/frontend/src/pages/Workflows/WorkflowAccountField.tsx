@@ -10,7 +10,7 @@ async function choices(api: IntegrationsService, source: Source) {
   switch (source) {
     case 'github-installation':
       return (await api.getGithubAppInstallations('linked')).map((item) => ({
-        id: String(item.id ?? item.installationId),
+        id: String(item.id),
         label: item.accountLogin,
       }));
     case 'mcp-connection':

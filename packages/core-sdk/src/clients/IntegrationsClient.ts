@@ -97,8 +97,9 @@ export interface GoogleIntegrationTransaction {
   error?: string;
 }
 
-export interface GitHubAppInstallation {
-  installationId: string;
+export interface GitHubAppInstallation<Id extends string | number = string | number> {
+  id: Id;
+  accountId: Id;
   accountLogin: string;
   accountType?: string;
   [key: string]: unknown;
@@ -304,6 +305,8 @@ export class IntegrationsClient {
     if (!response.ok) throw await createApiClientError(response, `Failed to set primary integration: ${response.status}`);
   }
 
+  listGitHubAppInstallations(scope: 'linked'): Promise<GitHubAppInstallation<string>[]>;
+  listGitHubAppInstallations(scope?: 'linked'): Promise<GitHubAppInstallation[]>;
   async listGitHubAppInstallations(scope?: 'linked'): Promise<GitHubAppInstallation[]> {
     const path = '/integrations/github/app/installations' + (scope ? '?scope=linked' : '');
     const response = await this.transport.request(path, { method: 'GET' });

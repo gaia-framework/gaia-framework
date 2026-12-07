@@ -107,6 +107,14 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
       await service.publish(owner, w.id, w.revision, 'publish');
       return w;
     }
+    it('rejects a resource tag from before publication without changing the draft', async () => {
+      const item = await published();
+      await assert.rejects(service.update(owner, item.id, item.revision, { name: 'Stale' }, 0), { status: 412 });
+      assert.equal((await service.get(owner, item.id)).name, item.name);
+      const updated = await service.update(owner, item.id, item.revision, { name: 'Current' }, 1);
+      assert.equal(updated.name, 'Current');
+    });
+
     it('saves incomplete drafts and applies identical validation checks before publication', async () => {
       const initial = await service.create(owner, { name: 'Unfinished' });
       const draft = { schemaVersion: 1, entry: 'review', nodes: [{ id: 'review', kind: 'agent' }], edges: [] };

@@ -14,10 +14,14 @@ export function idempotencyKey(req: Request): string {
   return key;
 }
 
+export function expectedResource(req: Request) {
+  const match = /^"(\d+)(?:-(\d+))?"$/.exec(req.get('If-Match') ?? '');
+  if (!match) throw new AppError(428, 'Supply the workflow ETag in If-Match');
+  return { revision: integer(match[1], 1), publishedVersion: match[2] === undefined ? undefined : integer(match[2], 0) };
+}
+
 export function expectedRevision(req: Request): number {
-  const match = /^"(\d+)(?:-\d+)?"$/.exec(req.get('If-Match') ?? '');
-  if (!match) throw new AppError(428, 'Supply the draft ETag in If-Match');
-  return integer(match[1], 1);
+  return expectedResource(req).revision;
 }
 
 export function integer(value: unknown, minimum: number, maximum = Number.MAX_SAFE_INTEGER): number {

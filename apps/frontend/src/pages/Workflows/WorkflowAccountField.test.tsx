@@ -24,7 +24,7 @@ it('accepts an explicit account for a registration with a manual resolver', asyn
 });
 
 it('uses the linked installation catalog and keeps an unavailable saved choice', async () => {
-  service.getGithubAppInstallations.mockResolvedValue([{ id: 42, accountLogin: 'Engineering' }]);
+  service.getGithubAppInstallations.mockResolvedValue([{ id: '42', accountId: '10', accountLogin: 'Engineering' }]);
   const change = vi.fn();
   render(
     <WorkflowAccountField required source="github-installation" label="Installation" value="11" change={change} />,

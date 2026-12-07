@@ -76,10 +76,14 @@ export class KnexWorkflowRepository extends WorkflowRuntimeStore implements Work
     id: string,
     revision: number,
     patch: Partial<Pick<Workflow, 'draft' | 'name' | 'status' | 'resourceBindings'>>,
+    publishedVersion?: number,
   ) {
     return this.db.transaction(async (trx) => {
       const updated = await trx('workflows')
         .where({ id, userId, revision, status: 'active' })
+        .modify(query => {
+          if (publishedVersion !== undefined) query.where({ publishedVersion: publishedVersion || null });
+        })
         .update({
           ...patch,
           ...(patch.resourceBindings ? { resourceBindings: JSON.stringify(patch.resourceBindings) } : {}),
@@ -90,8 +94,8 @@ export class KnexWorkflowRepository extends WorkflowRuntimeStore implements Work
       if (!updated) {
         const current = await trx<DefinitionRow>('workflows').where({ id, userId }).first();
         if (!current) throw missing();
-        if (current.revision !== revision)
-          throw new WorkflowError(412, 'workflow_revision_conflict', 'Draft revision changed');
+        if (current.revision !== revision || (publishedVersion !== undefined && (current.publishedVersion ?? 0) !== publishedVersion))
+          throw new WorkflowError(412, 'workflow_revision_conflict', 'Workflow revision or publication changed');
         if (patch.status === 'archived' && Object.keys(patch).length === 1) return definitionRow(current);
         throw new WorkflowError(409, 'workflow_archived', 'Workflow is archived');
       }

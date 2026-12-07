@@ -140,13 +140,13 @@ export class WorkflowService {
     return this.authorized(owner, await this.repo.list(owner));
   }
 
-  async update(owner: string, id: string, revision: number, input: { name?: string; status?: 'archived' }) {
+  async update(owner: string, id: string, revision: number, input: { name?: string; status?: 'archived' }, publishedVersion?: number) {
     await this.get(owner, id);
     if (input.status !== undefined && input.status !== 'archived') throw invalid('Unsupported lifecycle change');
     return this.repo.edit(owner, id, revision, {
       ...(input.name !== undefined ? { name: name(input.name) } : {}),
       ...(input.status ? { status: input.status } : {}),
-    });
+    }, publishedVersion);
   }
 
   async saveDraft(owner: string, id: string, revision: number, value: unknown, bindings?: WorkflowResourceBindings) {

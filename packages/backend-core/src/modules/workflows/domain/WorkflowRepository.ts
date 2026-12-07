@@ -60,6 +60,7 @@ export interface WorkflowRepository {
     id: string,
     revision: number,
     patch: Partial<Pick<Workflow, 'draft' | 'name' | 'status' | 'resourceBindings'>>,
+    publishedVersion?: number,
   ): Promise<Workflow>;
   publish(owner: string, id: string, revision: number, key: string): Promise<WorkflowVersion>;
   versions(owner: string, id: string): Promise<WorkflowVersion[]>;

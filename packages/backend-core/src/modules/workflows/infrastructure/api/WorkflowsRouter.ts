@@ -4,7 +4,7 @@ import { WorkflowService } from '../../application/WorkflowService.js';
 import type { WorkflowBindingService } from '../triggers/WorkflowBindingService.js';
 import * as requests from './requests/WorkflowRequests.js';
 import { exportWorkflowTemplate, importWorkflowTemplate } from '../../domain/WorkflowTemplate.js';
-import { expectedRevision, idempotencyKey, integer, owner, translateWorkflowError } from './WorkflowHttp.js';
+import { expectedResource, expectedRevision, idempotencyKey, integer, owner, translateWorkflowError } from './WorkflowHttp.js';
 
 function resourceTag(workflow: Workflow): string {
   return '"' + workflow.revision + '-' + (workflow.publishedVersion ?? 0) + '"';
@@ -44,7 +44,8 @@ export class WorkflowsRouter {
     });
     this.router.patch('/:id', async (req, res) => {
       const changes = requests.parse(requests.edit, req.body);
-      const workflow = await this.workflows.update(owner(req), req.params.id, expectedRevision(req), changes);
+      const { revision, publishedVersion } = expectedResource(req);
+      const workflow = await this.workflows.update(owner(req), req.params.id, revision, changes, publishedVersion);
       res.set('ETag', resourceTag(workflow)).json({ workflow });
     });
     this.router.get('/:id/draft', async (req, res) => {
