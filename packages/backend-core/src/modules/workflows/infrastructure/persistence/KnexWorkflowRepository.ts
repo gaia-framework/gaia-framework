@@ -1,3 +1,4 @@
+import { workflowDatabaseTime } from './WorkflowClaims.js';
 import { appendWorkflowEvent } from './WorkflowEventJournal.js';
 import type { WorkflowTelemetry } from '../runtime/WorkflowTelemetry.js';
 import { randomUUID } from 'node:crypto';
@@ -351,7 +352,7 @@ export class KnexWorkflowRepository extends WorkflowRuntimeStore implements Work
     await trx('workflow_commands').where({ id: command.id }).update({ handledAt: at });
     await trx('workflow_executions')
       .where({ id: run.id })
-      .update({ status: 'running', reason: null, readyAt: at, leaseToken: null, leaseUntil: null });
+      .update({ status: 'running', reason: null, readyAt: workflowDatabaseTime(trx), leaseToken: null, leaseUntil: null });
     return { supersedesOccurrenceId: step.id, replacementOccurrenceId: id };
   }
 
@@ -386,7 +387,7 @@ export class KnexWorkflowRepository extends WorkflowRuntimeStore implements Work
       await trx('workflow_executions')
         .where({ id, userId })
         .update({
-          readyAt: now,
+          readyAt: workflowDatabaseTime(trx),
           updatedAt: now,
           ...(kind === 'cancel' ? { cancelRequested: true, status: 'cancelling' } : {}),
         });

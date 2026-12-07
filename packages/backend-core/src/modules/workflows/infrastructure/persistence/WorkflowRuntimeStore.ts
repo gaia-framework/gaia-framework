@@ -9,6 +9,7 @@ import {
   leaseExpiry,
   reserveOwner,
   fenced,
+  workflowDatabaseTime,
 } from './WorkflowClaims.js';
 import { settlementUpdate, shouldPublish } from './WorkflowSettlement.js';
 import { randomUUID } from 'node:crypto';
@@ -69,7 +70,7 @@ export class WorkflowRuntimeStore {
       output: null,
       contextScope: JSON.stringify(run.contextScope),
       sequence: 1,
-      readyAt: run.createdAt,
+      readyAt: workflowDatabaseTime(trx),
       admissionKey: key,
       requestHash: hash,
     });
@@ -273,12 +274,13 @@ export class WorkflowRuntimeStore {
         await trx('workflow_commands').where({ id: c.command.id, executionId: run.id }).update({ handledAt: at });
       const pending = await trx('workflow_commands').where({ executionId: run.id }).whereNull('handledAt').first();
       if (pending && s.kind === 'wait') update.execution.readyAt = at;
+      const readyAt = update.execution.readyAt === at ? workflowDatabaseTime(trx) : update.execution.readyAt;
       await trx('workflow_steps')
         .where({ id: step.id })
         .update({ ...update.step, updatedAt: at });
       await trx('workflow_executions')
         .where({ id: run.id, leaseToken: c.token })
-        .update({ leaseToken: null, leaseUntil: null, reason: null, ...update.execution, updatedAt: at });
+        .update({ leaseToken: null, leaseUntil: null, reason: null, ...update.execution, readyAt, updatedAt: at });
       // Polling an already parked child must not fill the timeline with duplicate wait events.
       if (shouldPublish(step, s)) await appendWorkflowEvent(trx, run, update.event, c.step.id, update.payload, at);
       return true;

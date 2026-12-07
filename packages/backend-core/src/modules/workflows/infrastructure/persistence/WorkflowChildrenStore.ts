@@ -1,3 +1,4 @@
+import { workflowDatabaseTime } from './WorkflowClaims.js';
 import { appendWorkflowEvent } from './WorkflowEventJournal.js';
 import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
@@ -93,7 +94,7 @@ async function cancelChild(trx: Knex.Transaction, id: string) {
     });
     await trx(table)
       .where({ id })
-      .update({ cancelRequested: true, status: 'cancelling', readyAt: now, updatedAt: now });
+      .update({ cancelRequested: true, status: 'cancelling', readyAt: workflowDatabaseTime(trx), updatedAt: now });
   }
   await appendWorkflowEvent(
     trx,

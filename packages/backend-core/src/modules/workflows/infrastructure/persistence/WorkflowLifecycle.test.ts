@@ -1,3 +1,4 @@
+import { up as extendBranchKeys } from './db/knex/migrations/workflows/20261207000100_workflow_branch_key_lengths.js';
 import { InMemorySpanExporter, NodeTracerProvider, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-node';
 import { trace } from '@opentelemetry/api';
 import sinon from 'sinon';
@@ -77,6 +78,7 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
       await addJournal(db);
       await resources(db);
       await addChildren(db);
+      await extendBranchKeys(db);
       await addRetention(db);
       await addRuntimeHold(db);
       repo = new KnexWorkflowRepository(db);
@@ -415,6 +417,7 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
       this.timeout(15_000);
       const leaf = await published(echo);
       const parked = await published(graph);
+      const winnerId = 'w'.repeat(160);
       const parent = await published(
         pipeline({
           kind: 'parallel',
@@ -422,13 +425,13 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
           join: 'any',
           maxConcurrency: 2,
           branches: [
-            { id: 'winner', workflowId: leaf.id, version: 1, input: { literal: 5 } },
+            { id: winnerId, workflowId: leaf.id, version: 1, input: { literal: 5 } },
             { id: 'other', workflowId: parked.id, version: 1, input: { literal: {} } },
           ],
         }),
       );
       const root = await service.start(owner, parent.id, {}, 'any');
-      assert.deepEqual((await driveRoot(root.id)).output, { branchId: 'winner', output: 5 });
+      assert.deepEqual((await driveRoot(root.id)).output, { branchId: winnerId, output: 5 });
       const loser = await db('workflow_executions').where({ parentExecutionId: root.id, branchKey: 'other' }).first();
       assert.equal(loser.status, 'cancelled');
       const events = await repo.events(owner, loser.id, 0, 100);
@@ -480,10 +483,22 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
         1,
       );
     });
+    it('can claim an immediate execution when the worker clock is ahead of the database', async () => {
+      const w = await published(echo);
+      const timer = sinon.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+      try {
+        const run = await service.start(owner, w.id, { input: 6 }, 'clock-skew');
+        assert.equal(await worker.advanceNextNative(), true);
+        assert.equal((await service.execution(owner, run.id)).output, 6);
+      } finally {
+        timer.restore();
+      }
+    });
+
     it('caps approved safe retries, keeping the same operation identity and respecting the delay', async () => {
       const def = structuredClone(graph);
       const tool = def.nodes.find((n) => n.id === 'read')!;
-      tool.retry = { maxAttempts: 2, initialDelayMs: 100, maxDelayMs: 100 };
+      tool.retry = { maxAttempts: 2, initialDelayMs: 30_000, maxDelayMs: 30_000 };
       const w = await published(def);
       const ex = await service.start(owner, w.id, { input: { id: 47 } }, 'retry');
       await worker.advanceNextNative();
