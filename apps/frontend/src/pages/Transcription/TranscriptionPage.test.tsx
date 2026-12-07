@@ -38,8 +38,8 @@ describe('transcription page controls', () => {
     };
     render(<LiveTranscription capabilities={both} />);
 
-    expect(screen.getByRole('option', { name: 'Google Gemini Â· Gemini Live' })).toHaveValue(`google/${model}`);
-    expect(screen.getByRole('option', { name: 'Vertex AI Â· Gemini Live' })).toHaveValue(`vertex/${model}`);
+    expect(screen.getByRole('option', { name: 'Google Gemini · Gemini Live' })).toHaveValue(`google/${model}`);
+    expect(screen.getByRole('option', { name: 'Vertex AI · Gemini Live' })).toHaveValue(`vertex/${model}`);
     fireEvent.change(screen.getByLabelText('Transcription model'), { target: { value: `vertex/${model}` } });
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
@@ -65,7 +65,7 @@ describe('transcription page controls', () => {
     fireEvent.change(screen.getByLabelText('Output'), { target: { value: 'stream' } });
     fireEvent.change(screen.getByLabelText('Upload or drop an audio file'), { target: { files: [new File(['audio'], 'test.wav')] } });
     fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
-    await screen.findByText('[0.00â€“1.00s] Speaker A: Hello');
+    await screen.findByText('[0.00–1.00s] Speaker A: Hello');
     expect(screen.queryByText('HeHello')).not.toBeInTheDocument();
     expect(localStorage.length).toBe(0);
   });
