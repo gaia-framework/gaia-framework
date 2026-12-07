@@ -139,11 +139,22 @@ export class WatcherManagementService implements WatcherManagement {
     else await this.watchers.remove(userId, id);
   }
 
-  async history(userId: string, id: string, caller?: WatcherCaller): Promise<WatcherCheck[]> {
-    const current = await this.get(userId, id, caller);
-    if (current.observe.kind !== "device_rule") return this.watchers.history(userId, id);
+  async getCheck(userId: string, id: string, checkId: string, caller?: WatcherCaller): Promise<WatcherCheck> {
+    const checks = await this.readHistory(userId, id, caller, checkId);
+    const check = checks.find(item => item.id === checkId);
+    if (!check) throw new AppError(404, "Watcher check not found");
+    return check;
+  }
 
-    const executions = await this.rules.listEventWatcherExecutions(userId, id);
+  history(userId: string, id: string, caller?: WatcherCaller): Promise<WatcherCheck[]> {
+    return this.readHistory(userId, id, caller);
+  }
+
+  private async readHistory(userId: string, id: string, caller?: WatcherCaller, checkId?: string): Promise<WatcherCheck[]> {
+    const current = await this.get(userId, id, caller);
+    if (current.observe.kind !== "device_rule") return this.watchers.history(userId, id, checkId);
+
+    const executions = await this.rules.listEventWatcherExecutions(userId, id, checkId);
     return executions.map(item => ({
       id: item.id, watcherId: id, revision: current.revision, scheduledAt: item.createdAt.toISOString(),
       observedAt: item.createdAt.toISOString(), gapStartedAt: null, gapEndedAt: null, priorCheckId: null,

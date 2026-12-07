@@ -15,7 +15,10 @@ export interface Run {
   projectId?: string | null;
   triggerMessageId: string;
   userId: string;
-  origin?: 'interactive' | 'schedule' | 'device_rule' | 'watcher';
+  origin?: 'interactive' | 'schedule' | 'device_rule' | 'watcher' | 'workflow';
+  workflowRunId?: string;
+  workflowStepId?: string;
+  workflowOperationId?: string;
   watcherId?: string;
   watcherCheckId?: string;
   taskDefinitionId?: string;

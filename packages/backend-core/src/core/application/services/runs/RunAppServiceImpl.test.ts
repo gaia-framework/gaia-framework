@@ -674,6 +674,20 @@ describe("RunAppServiceImpl", () => {
     sinon.assert.calledOnce(runOrchestrator.dispatchRun);
   });
 
+  it('recovers a workflow child by its owner, step and operation identity', async () => {
+    runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+    runOrchestrator.dispatchRun.resolves({ executionId: 'execution' });
+    const request = { userId: 'user-1', conversationId: 'conversation-1', content: [{ type: 'text' as const, text: 'Summarize' }], tools: [] };
+    const identity = { workflowRunId: 'workflow-run', stepId: 'summarize', operationId: 'op-1',
+      contextScope: { version: 1 as const, projectId: null, mode: 'default' as const } };
+    const child = await service.createWorkflowRun(request, identity);
+    const persisted = runRepository.saveWithTrigger.firstCall.args[0];
+    expect(persisted).to.include({ origin: 'workflow', workflowRunId: 'workflow-run', workflowStepId: 'summarize', workflowOperationId: 'op-1' });
+    runRepository.getById.resolves({ ...persisted, engineExecutionId: 'execution' });
+    expect((await service.createWorkflowRun(request, identity)).runId).to.equal(child.runId);
+    sinon.assert.calledOnce(runOrchestrator.dispatchRun);
+  });
+
   it('preserves authorized full history for durable compaction and freezes execution policy', async () => {
     executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({ enabled: true, maximumDurationMs: 60_000 });
     executionConfig.getOptionalNumber.withArgs('ai.llm.options.maxToolCallIterations').returns(100);

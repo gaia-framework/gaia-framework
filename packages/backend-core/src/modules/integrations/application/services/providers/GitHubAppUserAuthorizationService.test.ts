@@ -25,6 +25,24 @@ describe("GitHubAppUserAuthorizationService", () => {
     service = new GitHubAppUserAuthorizationService(tokens, github, installations);
   });
 
+  it("lists only identified readable repositories under the signed-in owner's installation", async () => {
+    const user = credential({ id: "user-auth", authType: "app_oauth" });
+    const link = credential({ id: "link", authType: "app_installation", providerAccountId: "42",
+      metadata: { authorizingCredentialId: user.id } });
+    tokens.getTokens.withArgs("user-1", "github").resolves([user, link]);
+    tokens.getTokens.withArgs("user-1", "github", "42").resolves([link]);
+    tokens.getTokens.withArgs("user-1", "github", "99").resolves([]);
+    installations.get.resolves(globalInstallation("active"));
+    github.listInstallations.resolves([userInstallation()]);
+    const repo = { id: "7", fullName: "gaia/app", owner: "gaia", name: "app",
+      private: true, htmlUrl: "", canRead: true, canWrite: false };
+    github.listInstallationRepositories.resolves([repo, { ...repo, id: "8", canRead: false }, { ...repo, id: undefined }]);
+
+    expect(await service.listReadableRepositories("user-1", "42")).to.deep.equal([{ id: "7", fullName: "gaia/app" }]);
+    await expect(service.listReadableRepositories("user-1", "99")).to.be.rejectedWith(GitHubInteractiveCredentialError);
+    sinon.assert.calledOnceWithExactly(github.listInstallationRepositories, "access", "42");
+  });
+
   it("uses the private bound App user credential for an active shared installation", async () => {
     const userAuthority = credential({ id: "app-user", authType: "app_oauth" });
     const link = credential({

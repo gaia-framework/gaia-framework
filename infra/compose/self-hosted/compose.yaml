@@ -1,6 +1,18 @@
 name: gaia-self-hosted
 
 services:
+  temporal-db:
+    profiles: ["temporal"]
+    extends:
+      file: temporal.services.yaml
+      service: temporal-db
+
+  temporal:
+    profiles: ["temporal"]
+    extends:
+      file: temporal.services.yaml
+      service: temporal
+
   backend:
     image: ${GAIA_BACKEND_IMAGE:-${COMPOSE_PROJECT_NAME:-gaia-self-hosted}-backend}
     pull_policy: never
@@ -99,6 +111,7 @@ services:
       retries: 20
 
 volumes:
+  temporal-data:
   pgdata:
   redis-data:
   backend-data:

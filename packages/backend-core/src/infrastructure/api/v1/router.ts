@@ -42,6 +42,10 @@ import { DeviceTypes } from '../../../modules/devices/infrastructure/di/types.js
 import { RunsRouter } from '../../../core/infrastructure/api/v1/routers/runs/RunsRouter.js';
 import { TaskDefinitionsRouter } from '../../../core/infrastructure/api/v1/routers/tasks/TaskDefinitionsRouter.js';
 import { WatchersRouter } from '../../../modules/watchers/infrastructure/api/WatchersRouter.js';
+import { WorkflowsRouter } from '../../../modules/workflows/infrastructure/api/WorkflowsRouter.js';
+import { WorkflowExecutionsRouter } from '../../../modules/workflows/infrastructure/api/WorkflowExecutionsRouter.js';
+import { WorkflowCapabilitiesRouter } from '../../../modules/workflows/infrastructure/api/WorkflowCapabilitiesRouter.js';
+import { ToolOperationsRouter } from '../../../modules/workflows/infrastructure/api/ToolOperationsRouter.js';
 import { getActiveContainer } from '../../runtime/runtimeContext.js';
 import { CodeReviewRouter } from '../../../modules/code-review/infrastructure/api/CodeReviewRouter.js';
 import { CodeReviewTypes } from '../../../modules/code-review/infrastructure/di/types.js';
@@ -134,6 +138,12 @@ export default () => {
     router.use('/watchers', compression(), authMiddleware.authenticate, container.get(WatchersRouter).router);
   }
   router.use('/code-reviews', compression(), codeReviewRouter.router);
+  if (configService.getOptionalBoolean('workflows.enabled') !== false) {
+    router.use('/workflows', authMiddleware.authenticate, container.get(WorkflowsRouter).router);
+    router.use('/workflow-executions', authMiddleware.authenticate, container.get(WorkflowExecutionsRouter).router);
+    router.use('/workflow-capabilities', authMiddleware.authenticate, container.get(WorkflowCapabilitiesRouter).router);
+    router.use('/tool-operations', authMiddleware.authenticate, container.get(ToolOperationsRouter).router);
+  }
 
   return router;
 };

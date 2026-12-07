@@ -54,7 +54,10 @@ describe("WatcherManagementService device rules", () => {
     assert.equal(devices.createEventRule.firstCall.args[1].originConversationId, "chat");
     assert.deepEqual((await management.list("owner")).map(item => item.id), ["rule"]);
     assert.equal((await management.history("owner", "rule"))[0].deliveryId, "execution");
-    sinon.assert.calledWithExactly(rules.listEventWatcherExecutions, "owner", "rule");
+    sinon.assert.calledWithExactly(rules.listEventWatcherExecutions, "owner", "rule", undefined);
+    assert.equal((await management.getCheck("owner", "rule", "execution")).watcherId, "rule");
+    sinon.assert.calledWithExactly(rules.listEventWatcherExecutions, "owner", "rule", "execution");
+    await assert.rejects(management.getCheck("owner", "rule", "absent"), /Watcher check not found/);
 
     assert.equal((await management.pause("owner", "rule")).status, "paused");
     await management.remove("owner", "rule");

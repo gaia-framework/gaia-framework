@@ -93,7 +93,7 @@ export interface ConnectedDeviceDao {
   updateEventWatcher(userId: string, watcherId: string, changes: Partial<ConnectedDeviceEventWatcher>): Promise<ConnectedDeviceEventWatcher | null>;
   deleteEventWatcher(userId: string, watcherId: string): Promise<boolean>;
   findEventWatcherById(userId: string, watcherId: string): Promise<ConnectedDeviceEventWatcher | null>;
-  listEventWatcherExecutions(userId: string, watcherId: string): Promise<ConnectedDeviceEventWatcherExecution[]>;
+  listEventWatcherExecutions(userId: string, watcherId: string, checkId?: string): Promise<ConnectedDeviceEventWatcherExecution[]>;
   listEventWatchers(userId: string, options?: { deviceId?: string; eventType?: string; enabled?: boolean; limit?: number; offset?: number }): Promise<ConnectedDeviceEventWatcher[]>;
   listEventWatchersForEvent(userId: string, eventType: string, deviceId: string): Promise<ConnectedDeviceEventWatcher[]>;
   createEventWatcherExecution(execution: ConnectedDeviceEventWatcherExecution): Promise<ConnectedDeviceEventWatcherExecution>;

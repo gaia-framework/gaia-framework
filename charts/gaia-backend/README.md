@@ -11,6 +11,8 @@ This chart deploys the GAIA backend in one of two modes:
 - **Distributed:** separate API and worker Deployments, with optional autoscaling,
   PodDisruptionBudget and a database migration Job.
 
+Native workflows use GAIA’s SQL store and scheduler by default. To enable Temporal Cloud or an existing self-hosted Temporal namespace, configure the corresponding profile under `workflows`. To run a self-hosted service on Kubernetes, install Temporal’s chart as a separate release. The optional `workflows.canary` CronJob can exercise one published workflow per enabled profile. [Workflow deployment guide](../../docs/docs/deployment/workflows.md)
+
 For a custom backend image, the API uses the image's startup command. Configure
 `workers.combined` to start your app's worker and serve its health probes.
 The migration and storage preparation Jobs inherit the image working directory
@@ -27,6 +29,9 @@ the migration Job before install and upgrade, then Pods validate the schema.
 Set `migrations.job.enabled: false` to use automatic startup migration in that profile.
 Custom backends can [register their migration directory and history table](../../docs/docs/core-concepts/database.md#application-owned-tables)
 in application config. The chart uses the same registration for the Job and Pods.
+
+For a standalone API with a persistent SQLite volume, set `replicaCount: 1` and
+`deploymentStrategy.type: Recreate` so upgrades run a single scheduling process.
 
 The optional voice-media subchart deploys GAIA media workers. Install the cluster,
 React frontend, Gateway/Ingress controller, Redis and LiveKit separately.

@@ -1,6 +1,7 @@
 import { inject, injectable, optional } from "inversify";
 import type { MetricsService } from "../../../../../core/domain/ports/metrics/MetricsService.js";
 import CoreTypes from "../../../../../core/infrastructure/di/types.js";
+import type { OAuthToken } from "../../../../../shared/domain/models/OAuthToken.js";
 import type { OAuthTokenStore } from "../../../../../shared/interfaces/OauthTokenStore.js";
 import type {
   GitHubInteractiveCredential,
@@ -25,6 +26,7 @@ export class GitHubInteractiveCredentialProviderImpl implements GitHubInteractiv
   async resolve(request: GitHubInteractiveCredentialRequest): Promise<GitHubInteractiveCredential> {
     try {
       const credentials = await this.tokens.getTokens(request.userId, "github");
+      if (request.installation) return await this.resolvePinned(request, credentials, request.installation);
       const primary = credentials.find(credential => credential.isPrimary);
       if (!primary) throw unavailable("No primary GitHub integration is available");
 
@@ -81,6 +83,45 @@ export class GitHubInteractiveCredentialProviderImpl implements GitHubInteractiv
       this.record("unknown", failure.code);
       throw failure;
     }
+  }
+
+  private async resolvePinned(
+    request: GitHubInteractiveCredentialRequest,
+    credentials: readonly OAuthToken[],
+    installation: NonNullable<GitHubInteractiveCredentialRequest["installation"]>,
+  ): Promise<GitHubInteractiveCredential> {
+    const link = credentials.find(
+      item => item.authType === "app_installation" && item.providerAccountId === installation.id,
+    );
+    if (!link) {
+      throw new GitHubInteractiveCredentialError("installation_unavailable", "Link the selected GitHub installation");
+    }
+    const credential = await this.appUsers.requireLinkedAuthorization(request.userId, link);
+    if (request.repository) {
+      const repo = await this.appUsers.requireRepository(
+        credential,
+        installation.id,
+        request.repository.owner,
+        request.repository.name,
+        request.operation === "write",
+      );
+      if (repo.id !== installation.repositoryId) {
+        throw new GitHubInteractiveCredentialError("repository_denied", "GitHub repository identity changed");
+      }
+    }
+    this.record("github_app_user", "success");
+    return {
+      strategy: "github_app_user",
+      token: credential.accessToken!,
+      expiresAt: credential.expiresAt,
+      grantIdentity: JSON.stringify([
+        link.id,
+        installation.id,
+        installation.repositoryId,
+        credential.id,
+        credential.providerAccountId,
+      ]),
+    };
   }
 
   private record(strategy: string, outcome: string): void {

@@ -128,6 +128,24 @@ describe("GithubService human GitHub authority", () => {
       assert.equal(renamed[0]?.title, "Renamed title");
     });
 
+    it("pins a Watcher review to the authorized installation, observed repository and exact head", async () => {
+      const ref = { installationId: "7", repositoryId: "19", repository: "owner/repo", number: 4, headSha: "a".repeat(40) };
+      const params = { ...scope, installationId: ref.installationId, repositoryId: ref.repositoryId };
+      const record = { ...pull(4), base: { repo: { id: 19, full_name: "owner/repo" } }, head: { sha: ref.headSha } };
+      const requests = sinon.stub(globalThis, "fetch");
+      requests.onFirstCall().resolves(page([record], false));
+      const results = await service.getPullRequests(params, "user-1");
+      assert.deepEqual(results[0]?.reviewTarget, ref);
+      sinon.assert.calledOnceWithExactly(credential, {
+        userId: "user-1", repository: { owner: "owner", name: "repo" }, operation: "read",
+        installation: { id: "7", repositoryId: "19" },
+      });
+      requests.onSecondCall().resolves(page([{ ...record, base: { repo: { id: 20, full_name: "owner/repo" } } } as typeof record], false));
+      await assert.rejects(service.getPullRequests(params, "user-1"), /selected repository/);
+      await assert.rejects(service.getPullRequests({ ...scope, installationId: "7" }, "user-1"));
+      sinon.assert.calledTwice(requests);
+    });
+
     it("rejects incomplete and overlapping reads without returning a partial list", async () => {
       const requests = sinon.stub(globalThis, "fetch");
       requests.onFirstCall().resolves(page([pull(4)], true));

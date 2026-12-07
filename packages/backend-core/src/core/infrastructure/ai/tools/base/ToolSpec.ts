@@ -16,6 +16,8 @@ export type ToolFunctionHandler<TArgs = any, TResult = any> = (
 
 export interface SchemaToolFunctionSpec<TArgs = any, TResult = any> {
   schema: FunctionToolSchema;
+  /** Optional JSON Schema for results available to workflow field mapping. */
+  outputSchema?: Record<string, unknown>;
   handler: ToolFunctionHandler<TArgs, TResult>;
   approval?: ToolApprovalPolicy;
   argumentDisplay?: ToolArgumentDisplayPolicy;

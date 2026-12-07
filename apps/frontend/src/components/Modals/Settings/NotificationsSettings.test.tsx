@@ -32,14 +32,17 @@ it('shows an unavailable state for an empty preferences catalog', () => {
   expect(screen.queryByRole('table')).toBeNull();
 });
 
-it('shows the watcher toast and push preferences separately', () => {
-  state.categories = { watchers: { toast: true, push: false } };
+it.each([
+  ['watchers', 'Watchers'],
+  ['workflows', 'Workflows'],
+])('shows separate toast and push controls for %s', (category, label) => {
+  state.categories = { [category]: { toast: true, push: false } };
   render(<NotificationsSettings />);
 
-  expect(screen.getByText('Watchers')).toBeVisible();
+  expect(screen.getByText(label)).toBeVisible();
   expect(screen.getByLabelText('Toast')).toBeChecked();
   expect(screen.getByLabelText('Push')).not.toBeChecked();
 
   fireEvent.click(screen.getByLabelText('Toast'));
-  expect(state.update).toHaveBeenCalledWith('watchers', 'toast', false);
+  expect(state.update).toHaveBeenCalledWith(category, 'toast', false);
 });

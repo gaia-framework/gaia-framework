@@ -281,27 +281,43 @@ export const integrationsHttpContract: HttpApiContract = withOperationExamples(
           parameters: [transactionParameter],
         },
       },
+      '/github/app/installations/{installationId}/repositories': {
+        get: {
+          operationId: 'integrationsListGithubAppRepositories',
+          summary: 'List repositories readable by the signed-in GitHub user for an installation',
+          tags: ['Integrations'],
+          security: readSecurity,
+          parameters: [pathParameter('installationId', z.string().regex(/^[1-9]\d{0,19}$/))],
+          responses: {
+            200: personalResponse(z.object({
+              repositories: z.array(z.object({ id: z.string(), fullName: z.string() })),
+            }), 'Repositories readable by the signed-in GitHub user'),
+            ...integrationErrors(400, 401, 403, 503),
+          },
+        },
+      },
       '/github/app/installations': {
         get: {
           operationId: 'integrationsListGithubAppInstallations',
           summary: 'List installations available to your GitHub App authorization',
           tags: ['Integrations'],
           security: readSecurity,
+          parameters: [queryParameter('scope', z.literal('linked'), 'List active installations linked to the signed-in owner for workflow execution. Omit for installation linking in Settings.')],
           responses: {
-            200: jsonResponse(z.object({
+            200: personalResponse(z.object({
               installations: z.array(
                 z.object({
-                  id: z.number(),
+                  id: z.union([z.number(), z.string()]),
                   accountLogin: z.string().optional(),
                   accountType: z.string().optional(),
-                  accountId: z.number().optional(),
+                  accountId: z.union([z.number(), z.string()]).optional(),
                   permissions: z.record(z.string(), z.string()).optional(),
                   appId: z.number().optional(),
                   targetType: z.string().optional(),
                 }),
               ),
             }), 'List installations available to your GitHub App authorization'),
-            ...integrationErrors(401, 403, 404, 409, 500, 503),
+            ...integrationErrors(400, 401, 403, 404, 409, 500, 503),
           },
         },
       },

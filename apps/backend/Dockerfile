@@ -71,6 +71,7 @@ COPY --from=backend-build-output /packages/workspace-machine-protocol/dist /app/
 COPY --from=prod-deps /app/packages/backend-core /app/packages/backend-core
 COPY --from=backend-build-output /packages/backend-core/build /app/packages/backend-core/build
 COPY --chmod=755 packages/backend-core/bin /app/packages/backend-core/bin
+COPY --chmod=755 packages/backend-core/bin/gaia-workflow-canary.mjs /app/workflows/canary.mjs
 COPY packages/backend-core/resources /app/packages/backend-core/resources
 COPY --from=prod-deps /app/packages/voice-media-runtime /app/packages/voice-media-runtime
 COPY --from=backend-build-output /packages/voice-media-runtime/dist /app/packages/voice-media-runtime/dist

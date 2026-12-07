@@ -6,6 +6,7 @@ export interface GitHubInteractiveCredentialRequest {
     readonly owner: string;
     readonly name: string;
   };
+  readonly installation?: { readonly id: string; readonly repositoryId?: string };
   readonly operation: GitHubInteractiveCredentialOperation;
   readonly includeIdentity?: boolean;
 }
@@ -13,6 +14,7 @@ export interface GitHubInteractiveCredentialRequest {
 export interface GitHubInteractiveCredential {
   readonly token: string;
   readonly expiresAt?: Date;
+  readonly grantIdentity?: string;
   readonly strategy: "github_app_user" | "oauth";
   readonly identity?: {
     readonly id: string;

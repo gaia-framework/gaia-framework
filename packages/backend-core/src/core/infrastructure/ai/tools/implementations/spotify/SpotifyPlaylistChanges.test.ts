@@ -84,6 +84,11 @@ describe('Spotify playlist changes and track search', () => {
   });
 
   for (const name of ['create_playlist', 'search_tracks', 'add_track_to_playlist']) {
+    it('binds the workflow to its explicit owned Spotify account for ' + name, async () => {
+      tokens.withArgs('owner', 'spotify').resolves([first, { ...second, isPrimary: true }]);
+      assert.deepEqual(await tool.resolveWorkflowAccount(name, 'owner', 'first'), { argument: 'accountId', id: 'first' });
+      await assert.rejects(tool.resolveWorkflowAccount(name, 'owner', 'foreign'), { statusCode: 403 });
+    });
     it('requires an explicit or primary account among multiple grants for ' + name, async () => {
       tokens.withArgs('owner', 'spotify').resolves([first, second]);
       await assert.rejects(tool.prepareArguments(name, {}, 'owner'), { statusCode: 409 });

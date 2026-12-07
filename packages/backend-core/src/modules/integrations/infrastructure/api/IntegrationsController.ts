@@ -554,6 +554,23 @@ export class IntegrationsController {
     }
   }
 
+  async listGithubAppRepositories(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.status(401).json({ error: "Authentication required" });
+    const installationId = String(req.params.installationId);
+    if (!/^[1-9]\d{0,19}$/.test(installationId)) {
+      return res.status(400).json({ error: "Invalid GitHub installation ID" });
+    }
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const repositories = await this.githubIntegrationAppService.listAppRepositories(req.userId, installationId);
+      return res.json({ repositories });
+    } catch (error) {
+      if (error instanceof AppError) return res.status(error.statusCode).json(error.toJSON());
+      this.loggerService.error("Unable to list GitHub installation repositories", error);
+      return res.status(503).json({ error: "GitHub repository discovery is unavailable" });
+    }
+  }
+
   async listGithubAppInstallations(req: AuthenticatedRequest, res: Response) {
     const userId = req.userId;
     if (!userId) {
@@ -561,7 +578,12 @@ export class IntegrationsController {
     }
 
     try {
-      const result = await this.githubIntegrationAppService.listAppInstallations(userId);
+      const scope = req.query.scope;
+      if (scope !== undefined && scope !== "linked") {
+        return res.status(400).json({ error: "Invalid GitHub installation scope" });
+      }
+      res.setHeader("Cache-Control", "no-store");
+      const result = await this.githubIntegrationAppService.listAppInstallations(userId, scope);
       return res.json({ installations: result.installations });
     } catch (error: any) {
       if (error instanceof AppError) {

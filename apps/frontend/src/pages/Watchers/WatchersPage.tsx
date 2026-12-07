@@ -53,6 +53,7 @@ function OwnedWatchersPage() {
   function setDetailsId(id: string | null) {
     setParams(current => {
       const next = new URLSearchParams(current);
+      next.delete('check');
       if (id) next.set('watcher', id);
       else next.delete('watcher');
       return next;
@@ -106,37 +107,28 @@ function OwnedWatchersPage() {
           <Button variant="outline-secondary" onClick={() => void refresh()} aria-label="Refresh watchers"><RefreshIcon /></Button>
         </div>
 
-        {notice && <Alert variant="success" role="status" dismissible onClose={() => setNotice('')}>{notice}</Alert>}
-        {error && <Alert variant={unavailable ? 'secondary' : 'danger'}>
-          {status === 404 ? 'Watchers are unavailable on this server.' : error}
-          {' '}<Button variant="link" onClick={() => void refresh()}>Retry</Button>
-        </Alert>}
-        {actionError && !deleteCandidate && <Alert variant="danger">{actionError}</Alert>}
-        {loading && <output className="tasks-empty d-block"><Spinner size="sm" /> Loading watchers…</output>}
-        {!loading && !error && !visible.length && (
-          <div className="tasks-empty">
-            <VisibilityOutlinedIcon />
-            <h2>{items.length ? 'No matching watchers' : 'No watchers yet'}</h2>
-            {items.length > 0 && <Button variant="link" onClick={() => { setFilter('all'); setSearch(''); }}>Clear filters</Button>}
-            {!items.length && <p>Ask GAIA to watch for a change, or create a watcher here.</p>}
-          </div>
-        )}
+        <WatcherListFeedback
+          notice={notice}
+          onDismissNotice={() => setNotice('')}
+          error={error}
+          status={status}
+          actionError={deleteCandidate ? '' : actionError}
+          missing={Boolean(missingLinkedWatcher(params, items, loading, error))}
+          loading={loading}
+          totalCount={items.length}
+          visibleCount={visible.length}
+          onRetry={refresh}
+          onClearFilters={() => {
+            setFilter('all');
+            setSearch('');
+          }}
+        />
 
         <ul className="tasks-list">
           {visible.map(watcher => (
             <li className="task-card" key={watcher.id}>
               <div className="task-card__icon">{watcher.observe.kind === 'tool' ? <VisibilityOutlinedIcon /> : <SensorsIcon />}</div>
-              <div className="task-card__body">
-                <div className="task-card__eyebrow">
-                  <span>{watcher.observe.kind === 'tool' ? 'Tool observation' : watcher.observe.kind === 'device_rule' ? 'Device rule' : 'Device event'}</span>
-                  <span className={`task-status task-status--${watcher.status === 'needs_attention' ? 'failed' : watcher.status}`}>{statusLabel(watcher.status)}</span>
-                </div>
-                <button className="task-card__title" onClick={() => setDetailsId(watcher.id)}>{watcher.name || watcher.instruction}</button>
-                {watcher.name && watcher.name !== watcher.instruction && <p className="watcher-card-instruction">{watcher.instruction}</p>}
-                <p className="task-card__schedule">{describeSchedule(watcher.schedule)} · {describeSource(watcher)}</p>
-                {watcher.nextCheckAt && <p className="task-card__next">Next check {displayTime(watcher.nextCheckAt)}</p>}
-                {watcher.lastError && <p className="text-danger">{watcher.lastError}</p>}
-              </div>
+              <WatcherCardSummary watcher={watcher} onOpen={() => setDetailsId(watcher.id)} />
               <div className="watcher-card-actions">
                   {watcher.status === 'completed' && watcher.observe.kind !== 'device_rule' && (
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => setEditor({ mode: 'again', watcher })}>Watch again</Button>
@@ -176,7 +168,8 @@ function OwnedWatchersPage() {
             await refresh();
           }} />
       )}
-      {details && <WatcherDetails key={details.id} watcher={details} onClose={() => setDetailsId(null)}
+      {details && <WatcherDetails key={details.id} watcher={details} checkId={params.get('check')}
+        onShowRecent={() => setDetailsId(details.id)} onClose={() => setDetailsId(null)}
         onEdit={() => {
           setDetailsId(null);
           setEditor({ mode: 'edit', watcher: details });
@@ -199,5 +192,76 @@ function OwnedWatchersPage() {
         </Modal>
       )}
     </main>
+  );
+}
+
+function WatcherCardSummary({ watcher, onOpen }: { watcher: Watcher; onOpen: () => void }) {
+  return (
+    <div className="task-card__body">
+      <div className="task-card__eyebrow">
+        <span>{watcher.observe.kind === 'tool' ? 'Tool observation' : watcher.observe.kind === 'device_rule' ? 'Device rule' : 'Device event'}</span>
+        <span className={`task-status task-status--${watcher.status === 'needs_attention' ? 'failed' : watcher.status}`}>{statusLabel(watcher.status)}</span>
+      </div>
+      <button className="task-card__title" onClick={onOpen}>{watcher.name || watcher.instruction}</button>
+      {watcher.name && watcher.name !== watcher.instruction && <p className="watcher-card-instruction">{watcher.instruction}</p>}
+      <p className="task-card__schedule">{describeSchedule(watcher.schedule)} · {describeSource(watcher)}</p>
+      {watcher.nextCheckAt && <p className="task-card__next">Next check {displayTime(watcher.nextCheckAt)}</p>}
+      {watcher.lastError && <p className="text-danger">{watcher.lastError}</p>}
+    </div>
+  );
+}
+
+function missingLinkedWatcher(params: URLSearchParams, items: Watcher[], loading: boolean, error: string) {
+  const id = params.get('watcher');
+  return id && !loading && !error && !items.some(item => item.id === id);
+}
+
+interface WatcherListFeedbackProps {
+  notice: string;
+  onDismissNotice: () => void;
+  error: string;
+  status?: number;
+  actionError: string;
+  missing: boolean;
+  loading: boolean;
+  totalCount: number;
+  visibleCount: number;
+  onRetry: () => void;
+  onClearFilters: () => void;
+}
+
+function WatcherListFeedback({
+  notice, onDismissNotice, error, status, actionError, missing, loading,
+  totalCount, visibleCount, onRetry, onClearFilters,
+}: WatcherListFeedbackProps) {
+  return (
+    <>
+      {notice && <Alert variant="success" role="status" dismissible onClose={onDismissNotice}>{notice}</Alert>}
+      {error && (
+        <Alert variant={status === 403 || status === 404 ? 'secondary' : 'danger'}>
+          {status === 404 ? 'Watchers are unavailable on this server.' : error}
+          {' '}<Button variant="link" onClick={onRetry}>Retry</Button>
+        </Alert>
+      )}
+      {actionError && <Alert variant="danger">{actionError}</Alert>}
+      {missing && <Alert variant="warning">This Watcher is unavailable.</Alert>}
+      {loading && <output className="tasks-empty d-block"><Spinner size="sm" /> Loading watchers…</output>}
+      {!loading && !error && visibleCount === 0 && (
+        <div className="tasks-empty">
+          <VisibilityOutlinedIcon />
+          {totalCount > 0 ? (
+            <>
+              <h2>No matching watchers</h2>
+              <Button variant="link" onClick={onClearFilters}>Clear filters</Button>
+            </>
+          ) : (
+            <>
+              <h2>No watchers yet</h2>
+              <p>Ask GAIA to watch for a change, or create a watcher here.</p>
+            </>
+          )}
+        </div>
+      )}
+    </>
   );
 }

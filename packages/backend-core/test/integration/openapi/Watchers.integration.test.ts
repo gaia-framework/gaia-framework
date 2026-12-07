@@ -9,6 +9,7 @@ import { watchersHttpContract } from '../../../src/modules/watchers/infrastructu
 import { WatcherManagementService } from '../../../src/modules/watchers/infrastructure/execution/WatcherManagementService.js';
 import { KnexWatcherRepository } from '../../../src/modules/watchers/infrastructure/persistence/KnexWatcherRepository.js';
 import { up } from '../../../src/modules/watchers/infrastructure/persistence/db/knex/migrations/watchers/20261206000100_create_watchers.js';
+import { up as addMatchFacts } from '../../../src/modules/watchers/infrastructure/persistence/db/knex/migrations/watchers/20261206000200_create_watcher_match_facts.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../src/core/domain/models/projects/ContextScope.js';
 import { AppError } from '../../../src/shared/types/errorTypes.js';
 
@@ -26,6 +27,7 @@ describe('Watcher management over HTTP', () => {
     await db.schema.createTable('users', table => table.string('id').primary());
     await db('users').insert({ id: 'owner' });
     await up(db);
+    await addMatchFacts(db);
 
     service = new WatcherService(new KnexWatcherRepository(db), {
       prepare: async (_owner, definition) => definition,

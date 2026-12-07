@@ -1,5 +1,5 @@
 import { CreateRunRequestDto } from "../../dtos/runs/CreateRunRequestDto.js";
-import type { ContextScope } from "../../../domain/models/projects/ContextScope.js";
+import type { WatcherRunIdentity, WorkflowRunIdentity } from './AutomationRunIdentity.js';
 import { Run } from "../../../domain/models/runs/Run.js";
 import { RunEvent } from "../../../domain/models/runs/RunEvent.js";
 import { RunRecoverySnapshot } from "../../../domain/models/runs/RunRecoverySnapshot.js";
@@ -11,15 +11,11 @@ import type { RunExecutionStatusDto } from '../../dtos/runs/RunExecutionStatusDt
 import type { RunExecutionPolicyExtension, RunExecutionPolicyRevision } from '../../../domain/ports/repositories/runs/RunExecutionPolicyRepository.js';
 import type { ExtendSubagentBudgetInput, SubagentExecutionBudget } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
 
-export interface WatcherRunIdentity {
-  contextScope?: ContextScope;
-  watcherId: string;
-  checkId: string;
-  phase: 'evaluate' | 'deliver';
-}
+export type { WatcherRunIdentity, WorkflowRunIdentity } from './AutomationRunIdentity.js';
 
 export interface RunAppService {
   createWatcherRun(dto: CreateRunRequestDto, identity: WatcherRunIdentity): ReturnType<RunAppService['createRun']>;
+  createWorkflowRun(dto: CreateRunRequestDto, identity: WorkflowRunIdentity): ReturnType<RunAppService['createRun']>;
   getRunToolResult?(runId: string, userId: string, checkpointId: string, providerCallId: string): Promise<RunToolCallExecutionResult | null>;
   getRunExecutionStatus?(runId: string, userId: string): Promise<RunExecutionStatusDto | null>;
   resumeInterruptedRun?(runId: string, userId: string): Promise<void>;

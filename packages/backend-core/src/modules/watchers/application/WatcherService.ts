@@ -129,9 +129,9 @@ export class WatcherService {
     if (!await this.repository.remove(userId, id)) throw new AppError(404, "Watcher not found");
   }
 
-  async history(userId: string, id: string): Promise<WatcherCheck[]> {
+  async history(userId: string, id: string, checkId?: string): Promise<WatcherCheck[]> {
     await this.get(userId, id);
-    return this.repository.history(userId, id);
+    return this.repository.history(userId, id, checkId);
   }
 
   async ingestEvent(event: WatcherEventInput, signal?: AbortSignal): Promise<boolean> {

@@ -1,3 +1,5 @@
+import type { GitHubPullRequestObservation } from '../../../../domain/models/GitHubPullRequestObservation.js';
+import { recordGitHubObservation } from "./GitHubObservationStore.js";
 import { inject, injectable } from "inversify";
 import type { Knex } from "knex";
 import { WebhookDeliveryDao } from "../WebhookDeliveryDao.js";
@@ -14,12 +16,18 @@ export class KnexWebhookDeliveryDao implements WebhookDeliveryDao {
     this.knexClient = knexClient;
   }
 
-  async upsertDelivery(delivery: Partial<WebhookDelivery>): Promise<WebhookDelivery> {
-    const [inserted] = await this.knexClient("webhook_deliveries")
-      .insert(delivery)
-      .onConflict(["provider", "externalId"])
-      .ignore()
-      .returning("*");
+  async upsertDelivery(delivery: Partial<WebhookDelivery>, observation?: GitHubPullRequestObservation): Promise<WebhookDelivery> {
+    const inserted = await this.knexClient.transaction(async trx => {
+      const [row] = await trx("webhook_deliveries")
+        .insert(delivery)
+        .onConflict(["provider", "externalId"])
+        .ignore()
+        .returning("*");
+      if (row && observation && delivery.provider === "github") {
+        await recordGitHubObservation(trx, observation, delivery.receivedAt ?? new Date());
+      }
+      return row;
+    });
     if (inserted) {
       return this.toDomain(inserted);
     }
@@ -221,6 +229,16 @@ export class KnexWebhookDeliveryDao implements WebhookDeliveryDao {
     }
   }
 
+  private readStoredJson(value: unknown): unknown {
+    // PostgreSQL decodes JSONB in the driver. SQLite returns the stored JSON text.
+    if (this.knexClient.client.config.client === "pg" || typeof value !== "string") return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+
   private toDomain(row: any): WebhookDelivery {
     return {
       id: row.id,
@@ -232,9 +250,9 @@ export class KnexWebhookDeliveryDao implements WebhookDeliveryDao {
       processedAt: row.processedAt ? new Date(row.processedAt) : undefined,
       lastError: row.lastError,
       attempts: row.attempts,
-      payload: row.payload,
+      payload: this.readStoredJson(row.payload),
       payloadRef: row.payloadRef,
-      metadata: row.metadata,
+      metadata: this.readStoredJson(row.metadata),
       processingToken: row.processingToken ?? undefined,
       processingOwnerId: row.processingOwnerId ?? undefined,
       processingLeaseExpiresAt: row.processingLeaseExpiresAt ? new Date(row.processingLeaseExpiresAt) : undefined,

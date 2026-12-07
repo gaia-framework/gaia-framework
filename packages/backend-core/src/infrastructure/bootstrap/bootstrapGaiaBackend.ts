@@ -36,6 +36,8 @@ import { clearActiveRuntimeContext, getActiveRuntimeContext, setActiveRuntimeCon
 import { GaiaBackendHandle, GaiaBackendOptions, GaiaServerHandle } from "../types/GaiaBackendOptions.js";
 import { bootstrapInitialOwner } from './bootstrapInitialOwner.js';
 import { WatcherWakeups } from "../../modules/watchers/infrastructure/workers/WatcherWakeups.js";
+import { workflowWakeups } from "../../modules/workflows/infrastructure/runtime/WorkflowHost.js";
+import type { ScheduledTaskWakeupScheduler } from "../../core/domain/ports/services/scheduling/ScheduledTaskWakeupScheduler.js";
 import {
   createGaiaBackendContext,
   createGaiaBackendHandle,
@@ -412,6 +414,9 @@ async function stopCoreRuntimeResources(container: ReturnType<typeof getRuntimeC
 
   if (container.isBound(WatcherWakeups)) {
     resources.push(container.get(WatcherWakeups).stop());
+  }
+  if (container.isBound(workflowWakeups)) {
+    resources.push(container.get<ScheduledTaskWakeupScheduler>(workflowWakeups).stop());
   }
 
   if (container.isBound(RootTypes.SocketInvocationRouterRegistry)) {

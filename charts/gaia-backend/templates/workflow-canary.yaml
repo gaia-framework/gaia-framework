@@ -1,0 +1,60 @@
+{{- $settings := (default dict .Values.workflows).canary | default dict }}
+{{- if $settings.enabled }}
+{{- $secret := required "workflows.canary.existingSecret must contain email, password and workflow-id" $settings.existingSecret }}
+{{- $origin := required "workflows.canary.origin must match a configured browser origin" $settings.origin }}
+{{- $api := default (printf "http://%s:%v/api/v1/" (include "gaia-backend.fullname" .) (first .Values.service.ports).port) $settings.api }}
+{{- if not $settings.profiles }}{{ fail "workflows.canary.profiles needs at least one profile" }}{{ end }}
+{{- range $profile := uniq $settings.profiles }}
+{{- if not (has $profile (list "native" "temporal-cloud" "temporal-self-hosted")) }}{{ fail "Unknown workflow canary profile" }}{{ end }}
+{{- if and (eq $profile "temporal-cloud") (not $.Values.workflows.temporalCloud.enabled) }}{{ fail "Enable temporalCloud to probe it" }}{{ end }}
+{{- if and (eq $profile "temporal-self-hosted") (not $.Values.workflows.temporalSelfHosted.enabled) }}{{ fail "Enable temporalSelfHosted to probe it" }}{{ end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-%s-canary" (trunc 23 (include "gaia-backend.fullname" $) | trimSuffix "-") $profile }}
+  labels:
+    {{- include "gaia-backend.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ $settings.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 180
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 180
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          {{- with $.Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: canary
+              {{- include "gaia-backend.containerBase" $ | nindent 14 }}
+              command: ["node", "/app/workflows/canary.mjs"]
+              resources:
+                requests: {cpu: 10m, memory: 48Mi}
+                limits: {cpu: 250m, memory: 128Mi}
+              env:
+                - name: GAIA_WORKFLOW_CANARY_API
+                  value: {{ $api | quote }}
+                - name: GAIA_WORKFLOW_CANARY_ORIGIN
+                  value: {{ $origin | quote }}
+                - name: GAIA_WORKFLOW_CANARY_VERSION
+                  value: {{ $settings.version | quote }}
+                - name: GAIA_WORKFLOW_CANARY_PROFILE
+                  value: {{ $profile | quote }}
+                {{- range $env, $key := dict "EMAIL" "email" "PASSWORD" "password" "WORKFLOW_ID" "workflow-id" }}
+                - name: GAIA_WORKFLOW_CANARY_{{ $env }}
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $secret | quote }}
+                      key: {{ $key | quote }}
+                {{- end }}
+{{- end }}
+{{- end }}

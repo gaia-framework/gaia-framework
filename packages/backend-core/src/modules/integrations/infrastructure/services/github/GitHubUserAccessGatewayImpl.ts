@@ -165,6 +165,7 @@ function mapRepository(value: Record<string, unknown>): GitHubUserRepository {
   const permissions = record(value.permissions);
   const isPrivate = value.private === true;
   return {
+    id: value.id == null ? undefined : requiredIdentifier(value.id),
     owner: requiredString(owner.login),
     name: requiredString(value.name),
     fullName: requiredString(value.full_name),

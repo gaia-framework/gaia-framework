@@ -1,3 +1,4 @@
+import type { GitHubPullRequestObservation } from '../../../domain/models/GitHubPullRequestObservation.js';
 import { inject } from 'inversify';
 import { WebhookDeliveryRepository } from '../../../domain/ports/repositories/WebhookDeliveryRepository.js';
 import { WebhookTypes } from '../../di/types.js';
@@ -7,8 +8,8 @@ import { WebhookDelivery } from '../../../domain/models/WebhookDelivery.js';
 export class WebhookDeliveryRepositoryImpl implements WebhookDeliveryRepository {
   constructor(@inject(WebhookTypes.WebhookDeliveryDao) private readonly dao: WebhookDeliveryDao) {}
 
-  upsertDelivery(delivery: Partial<WebhookDelivery>): Promise<WebhookDelivery> {
-    return this.dao.upsertDelivery(delivery);
+  upsertDelivery(delivery: Partial<WebhookDelivery>, observation?: GitHubPullRequestObservation): Promise<WebhookDelivery> {
+    return this.dao.upsertDelivery(delivery, observation);
   }
 
   getById(id: string): Promise<WebhookDelivery | undefined> {

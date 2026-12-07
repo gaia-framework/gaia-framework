@@ -32,7 +32,10 @@ describe('NotificationMenu', () => {
     vi.clearAllMocks();
   });
 
-  it('navigates to the conversation target and marks unread notifications as read', async () => {
+  it.each([
+    ['open_conversation', 'Open conversation', '/conversations/target-42'],
+    ['open_workflow_run', 'View workflow run', '/workflow-executions/target-42'],
+  ])('opens %s from its target ID and marks the notification as read', async (type, label, path) => {
     const markNotificationRead = vi.fn().mockResolvedValue(undefined);
     const markAllNotificationsRead = vi.fn().mockResolvedValue(undefined);
 
@@ -46,8 +49,8 @@ describe('NotificationMenu', () => {
           read: false,
           archived: false,
           action: {
-            type: 'open_conversation',
-            targetId: 'conversation-42',
+            type,
+            targetId: 'target-42',
           },
         },
       ],
@@ -68,10 +71,10 @@ describe('NotificationMenu', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /notifications/i }));
-    fireEvent.click(screen.getByRole('button', { name: /open conversation/i }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(label, 'i') }));
 
     await waitFor(() => expect(markNotificationRead).toHaveBeenCalledWith('notification-1'));
-    expect(navigateMock).toHaveBeenCalledWith('/conversations/conversation-42');
+    expect(navigateMock).toHaveBeenCalledWith(path);
   });
 
   it('does not render a primary action button when the notification has no actionable metadata', () => {

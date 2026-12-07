@@ -37,7 +37,7 @@ export interface WatcherRepository {
   replace(watcher: Watcher, previous: Watcher, preserveCheckpoint: boolean, protectFinalDelivery?: boolean): Promise<boolean>;
   retryFailedDelivery(watcher: Watcher, now: Date): Promise<Watcher | undefined>;
   remove(userId: string, id: string): Promise<boolean>;
-  history(userId: string, id: string): Promise<WatcherCheck[]>;
+  history(userId: string, id: string, checkId?: string): Promise<WatcherCheck[]>;
   ingestEvent(event: WatcherEventInput, now: Date): Promise<boolean>;
   nextWakeAt(): Promise<string | null>;
   claimCheck(now: Date): Promise<CheckClaim | undefined>;

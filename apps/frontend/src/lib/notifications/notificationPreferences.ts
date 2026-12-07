@@ -12,6 +12,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORY_LABELS: Record<NotificationPrefere
   tool_approvals: 'Tool approvals',
   device_rules: 'Device rules',
   watchers: 'Watchers',
+  workflows: 'Workflows',
 };
 
 export const NOTIFICATION_PREFERENCE_CATEGORY_DESCRIPTIONS: Record<NotificationPreferenceCategory, string> = {
@@ -23,6 +24,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORY_DESCRIPTIONS: Record<NotificationP
   tool_approvals: 'Approval requests that need your decision before a conversation can continue.',
   device_rules: 'Connected-device event rules, such as motion or sensor alerts.',
   watchers: 'Alerts when a watcher finds the change you asked about.',
+  workflows: 'Messages sent by notification steps in your workflows.',
 };
 
 export const NOTIFICATION_PREFERENCE_CATEGORY_ORDER: NotificationPreferenceCategory[] = [
@@ -34,6 +36,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORY_ORDER: NotificationPreferenceCateg
   'tool_approvals',
   'device_rules',
   'watchers',
+  'workflows',
 ];
 
 export const getNotificationPreferenceCategory = (notificationType: string): NotificationPreferenceCategory | null => {
@@ -63,6 +66,10 @@ export const getNotificationPreferenceCategory = (notificationType: string): Not
 
   if (notificationType.startsWith('connected_device.event_rule.')) {
     return 'device_rules';
+  }
+
+  if (notificationType === 'workflow.notification') {
+    return 'workflows';
   }
 
   if (notificationType === 'watcher.match') {

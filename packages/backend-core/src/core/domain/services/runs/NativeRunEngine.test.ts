@@ -1977,6 +1977,16 @@ describe("NativeRunEngine", () => {
       expect(run.statusDetail).to.equal('waiting_for_subagents');
     });
 
+  it('parks a restored workflow child before any provider request when external writes are suspended', async () => {
+    const { run, input } = workspaceAttachmentFixture();
+    run.origin = 'workflow';
+    configService.getOptionalBoolean.withArgs('workflows.suspendExternalWrites').returns(true);
+    await engine.startRun(input);
+    sinon.assert.notCalled(chatService.executeEvents);
+    expect(run.statusDetail).to.equal('waiting_for_recovery');
+    expect(run.errorCode).to.equal('workflow_external_writes_suspended');
+  });
+
   it('keeps an uncertain external action fail-closed when durable delegation is enabled', async () => {
     const { run, input, createSession } = workspaceAttachmentFixture();
 

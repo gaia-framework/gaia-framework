@@ -1,4 +1,18 @@
 services:
+  temporal-db:
+    profiles: ["temporal"]
+    extends:
+      file: infra/compose/self-hosted/temporal.services.yaml
+      service: temporal-db
+    networks: [gaia-network]
+
+  temporal:
+    profiles: ["temporal"]
+    extends:
+      file: infra/compose/self-hosted/temporal.services.yaml
+      service: temporal
+    networks: [gaia-network]
+
   backend:
     build:
       context: .
@@ -399,6 +413,7 @@ networks:
     driver: bridge
 
 volumes:
+  temporal-data:
   pgdata:
   redis-data:
   azurite-data:

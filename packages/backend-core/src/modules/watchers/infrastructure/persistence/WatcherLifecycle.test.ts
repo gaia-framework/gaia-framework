@@ -7,6 +7,7 @@ import { LEASE_MS, MAX_EVENT_BATCH, MAX_EVIDENCE_BYTES, WINDOW_LATENESS_MS } fro
 import { WatcherAttentionRequired, WatcherEvaluationPending, type WatcherRuntime } from "../../application/WatcherRuntime.js";
 import { WatcherService } from "../../application/WatcherService.js";
 import { up } from "./db/knex/migrations/watchers/20261206000100_create_watchers.js";
+import { up as addMatchFacts } from "./db/knex/migrations/watchers/20261206000200_create_watcher_match_facts.js";
 import { KnexWatcherRepository } from "./KnexWatcherRepository.js";
 
 const owner = "owner";
@@ -52,6 +53,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     await db.schema.createTable("users", table => table.string("id").primary());
     await db("users").insert([{ id: owner }, { id: "other" }]);
     await up(db);
+    await addMatchFacts(db);
 
     now = start;
     temperature = 55;
@@ -83,6 +85,27 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     await db.destroy();
   });
 
+  it("reads an older retained check by owner and watcher independently of recent history", async () => {
+    const watcher = await service.create(owner, weather);
+    await service.runCycle();
+    const [original] = await listChecks(watcher);
+    expect(original).to.exist;
+    const row = await db("watcher_checks").where({ id: original.id }).first();
+    for (let index = 1; index <= 100; index++) {
+      await db("watcher_checks").insert({
+        ...row,
+        id: randomUUID(),
+        occurrenceKey: "later-" + index,
+        scheduledAt: new Date(start + index * 60_000).toISOString(),
+      });
+    }
+
+    expect((await listChecks(watcher)).some(item => item.id === original.id)).to.equal(false);
+    expect(await repository.history(owner, watcher.id, original.id)).to.deep.equal([original]);
+    expect(await repository.history("other", watcher.id, original.id)).to.deep.equal([]);
+    expect(await repository.history(owner, randomUUID(), original.id)).to.deep.equal([]);
+  });
+
   it("delivers a once-only match even after the definition closes", async () => {
     const watcher = await service.create(owner, { ...weather, repeat: "once" });
     await service.runCycle();
@@ -97,11 +120,16 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     expect(saved.status).to.equal("completed");
     expect(checks.map(row => row.decision)).to.deep.equal(["notify", "quiet"]);
     expect(checks[0].deliveryId).to.equal("notification-" + saved.lastGoodCheckId);
+    const facts = await db("watcher_match_facts").where({ userId: owner, watcherId: watcher.id });
+    expect(facts).to.have.length(1);
+    expect(facts[0]).to.include({ sequence: 1, checkId: checks[0].id });
+    expect(JSON.parse(facts[0].payloadJson)).to.include({ checkId: checks[0].id, summary: checks[0].summary });
 
     minutes(120);
     await service.runCycle();
     expect(sent).to.deep.equal([checks[0].id]);
     expect(reads).to.equal(2);
+    expect(await db("watchers").where({ id: watcher.id }).first("matchSequence")).to.deep.equal({ matchSequence: 1 });
   });
 
   it("keeps the daily time across spring-forward and returns to the requested hour the following day", async () => {

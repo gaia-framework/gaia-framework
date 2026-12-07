@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { matchPath, useLocation, useNavigate } from 'react-router-dom';
+import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useUserEvents } from '../hooks';
 import { useServices } from '../hooks/useServices';
 import type {
@@ -11,6 +11,7 @@ import type {
   NotificationPreferences,
 } from '../services/NotificationService';
 import type { UserEvent } from '../services/UserService';
+import { workflowNotificationPath } from '../lib/notifications/workflowNotificationPath';
 import { getNotificationPreferenceCategory, shouldDisplayNotificationToast } from '../lib/notifications/notificationPreferences';
 import { reconcileBrowserPushRegistration } from '../lib/notifications/browserPush';
 import { NotificationsContext } from './NotificationsContext';
@@ -209,10 +210,16 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     }
 
     displayedToastIdsRef.current.add(notification.id);
+    const executionPath = workflowNotificationPath(notification.action);
     toast.info(
       <div>
         <strong>{notification.title}</strong>
         <div>{notification.preview}</div>
+        {executionPath && (
+          <Link to={{ pathname: executionPath, search: '?' + new URLSearchParams({ notificationId: notification.id }) }}>
+            View workflow run
+          </Link>
+        )}
       </div>,
       { toastId: `notification:${notification.id}` },
     );

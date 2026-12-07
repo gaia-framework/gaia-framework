@@ -1,20 +1,25 @@
 import { startSchedulerWorkerHost as startTaskWorker } from "../../core/infrastructure/workers/scheduler/startSchedulerWorkerHost.js";
 import { startWatcherWorkerHost } from "../../modules/watchers/infrastructure/workers/startWatcherWorkerHost.js";
+import { startWorkflowHost } from "../../modules/workflows/infrastructure/runtime/WorkflowHost.js";
 import type { WorkerHostHandle } from "../../shared/runtime/workers/WorkerHostHandle.js";
 import { getActiveContainer } from "../runtime/runtimeContext.js";
 
 export async function startSchedulerWorkerHost(
   options: { initializeRuntime?: boolean; mode?: "inline" | "dedicated-worker" } = {},
 ): Promise<WorkerHostHandle | null> {
-  const tasks = await startTaskWorker(options);
+  const hosts: WorkerHostHandle[] = [];
   try {
-    const watchers = await startWatcherWorkerHost(getActiveContainer(), options.mode ?? "dedicated-worker");
-    if (!watchers) return tasks;
-    if (!tasks) return watchers;
-
-    return { async stop() { await Promise.all([watchers.stop(), tasks.stop()]); } };
+    const tasks = await startTaskWorker(options);
+    if (tasks) hosts.push(tasks);
+    const container = getActiveContainer();
+    const mode = options.mode ?? "dedicated-worker";
+    for (const start of [startWatcherWorkerHost, startWorkflowHost]) {
+      const host = await start(container, mode);
+      if (host) hosts.push(host);
+    }
+    return hosts.length ? { async stop() { await Promise.all(hosts.map(host => host.stop())); } } : null;
   } catch (error) {
-    await tasks?.stop();
+    await Promise.allSettled(hosts.map(host => host.stop()));
     throw error;
   }
 }

@@ -18,5 +18,7 @@ export * from "./realtime";
 
 export * from "./tasks/ScheduledTask";
 export * from "./watchers/Watcher";
+export * from "./workflows/Workflow";
+export * from "./workflows/WorkflowAuthoring";
 
 export * from "./projects/Project";

@@ -644,6 +644,7 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
   ): Promise<ConnectedDeviceEvent> {
     await this.knex.transaction(async trx => {
       await trx("connected_device_events").insert(this.toEventRow(event));
+      await this.sequenceEvent(trx, event);
       await trx("connected_device_event_evaluations").insert({
         eventId: event.id,
         status: "pending",
@@ -676,6 +677,7 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
           ? { status: "duplicate" as const, event: existing }
           : { status: "conflict" as const };
       }
+      await this.sequenceEvent(trx, event);
       await trx("connected_device_event_evaluations").insert({
         eventId: event.id,
         status: "pending",
@@ -693,6 +695,14 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
       .where({ id: eventId })
       .first();
     return row ? this.fromEventRow(row) : null;
+  }
+
+  private async sequenceEvent(trx: Knex.Transaction, event: ConnectedDeviceEvent): Promise<void> {
+    const device = { id: event.deviceId, userId: event.userId };
+    await trx('connected_devices').where(device).increment('eventSequence', 1);
+    const source = await trx('connected_devices').where(device).first('eventSequence');
+    if (!source) throw new Error('Device event source disappeared during admission');
+    await trx('connected_device_events').where({ id: event.id }).update({ sourceSequence: source.eventSequence });
   }
 
   async claimEventEvaluations(input: {
@@ -1357,9 +1367,11 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
     return deleted > 0;
   }
 
-  async listEventWatcherExecutions(userId: string, watcherId: string): Promise<ConnectedDeviceEventWatcherExecution[]> {
-    const rows = await this.knex("connected_device_event_watcher_executions").where({ userId, watcherId })
-      .orderBy("createdAt", "desc").orderBy("id", "desc").limit(100);
+  async listEventWatcherExecutions(userId: string, watcherId: string, checkId?: string): Promise<ConnectedDeviceEventWatcherExecution[]> {
+    const query = this.knex("connected_device_event_watcher_executions").where({ userId, watcherId });
+    if (checkId !== undefined) query.andWhere("id", checkId);
+
+    const rows = await query.orderBy("createdAt", "desc").orderBy("id", "desc").limit(100);
 
     return rows.map(row => this.fromEventWatcherExecutionRow(row));
   }
@@ -1819,8 +1831,9 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
   }
 
   private fromDeviceRow(row: any): ConnectedDevice {
+    const {eventSequence: _sourceCursor, ...device} = row;
     return {
-      ...row,
+      ...device,
       trusted: Boolean(row.trusted),
       defaultAllowedRoots: this.parseJson(row.defaultAllowedRoots, []),
       defaultPermissions: this.parseJson(row.defaultPermissions, { read: true, write: true, shell: true, gui: true }),
@@ -1903,8 +1916,9 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
   }
 
   private fromEventRow(row: any): ConnectedDeviceEvent {
+    const {sourceSequence: _sourceCursor, ...event} = row;
     return {
-      ...row,
+      ...event,
       payload: this.parseJson(row.payload, undefined),
       occurredAt: new Date(row.occurredAt),
       receivedAt: new Date(row.receivedAt),
