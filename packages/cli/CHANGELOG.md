@@ -1,5 +1,23 @@
 # @gaia-framework/cli
 
+## 1.1.4
+
+### Patch Changes
+
+- Updated dependencies [849f453]
+  - @gaia-framework/node-sdk@2.9.0
+  - @gaia-framework/local-agent@1.5.8
+  - @gaia-framework/cli-core@1.0.5
+
+## 1.1.4-rc.0
+
+### Patch Changes
+
+- Updated dependencies [849f453]
+  - @gaia-framework/node-sdk@2.9.0-rc.0
+  - @gaia-framework/local-agent@1.5.8-rc.0
+  - @gaia-framework/cli-core@1.0.5-rc.0
+
 ## 1.1.3
 
 ### Patch Changes
