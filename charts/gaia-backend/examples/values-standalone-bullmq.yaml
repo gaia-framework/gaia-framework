@@ -1,0 +1,14 @@
+# One API pod with a worker container. Supply the shared PostgreSQL and Redis
+# connections in envSecretName, along with the normal application settings.
+# When layering values files, include any other required extraEnv entries here.
+workers:
+  combined:
+    enabled: true
+migrations:
+  job:
+    enabled: true
+extraEnv:
+  - {name: DATABASE_TYPE, value: pg}
+  - {name: REDIS_ENABLED, value: "true"}
+  - {name: QUEUE_PROVIDER, value: bullmq}
+  - {name: GAIA_ROUTING_PROVIDER, value: redis}

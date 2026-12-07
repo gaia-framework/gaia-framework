@@ -611,6 +611,22 @@ helm upgrade --install gaia-backend charts/gaia-backend --namespace gaia \
   --wait --timeout 15m
 ```
 
+### Watchers and queue selection
+
+Pin an image that includes the watcher migrations, and use the same application image and runtime configuration for the API and its workers. SQL stores watcher definitions, observations and delivery state. The queue provider determines where due work runs.
+
+| Deployment | Helm configuration | Where the scheduler runs |
+| --- | --- | --- |
+| Standalone, memory queues | Default single API pod. Set `QUEUE_PROVIDER=memory` explicitly if Redis is enabled for other services. | In the API process |
+| Standalone, Redis and BullMQ | Layer `charts/gaia-backend/examples/values-standalone-bullmq.yaml` over your standalone values. Supply the shared PostgreSQL and Redis connections. The profile enables Redis routing so the worker can send commands to devices connected to the API. | In a second container in the same pod. The chart uses a recreate rollout and separate readiness probes. |
+| Distributed, Redis and BullMQ | Load `values-distributed.yaml`. Use the combined worker or include `scheduler` when splitting workers into groups. | In the worker Deployment assigned the scheduler role |
+
+Keep the `device-events` role for connected-device input and the `runs` role for watchers that start a Run. Extended applications must register the observation tools in the worker entrypoint as well as the API. If you also host Temporal for other workflows, GAIA's scheduler still owns watcher checks.
+
+For GitOps, provision the runtime and component Secrets before the Application sync. Enable `migrations.job.enabled` to run the chart's migration hook before the workload rollout. Use the worker verifier Secret on the worker when using component-scoped signing keys. Allow the worker to reach the configured database, Redis, model and observation sources.
+
+After sync, create a once-only watcher on a stable read with a known matching value and choose a quiet first check. In **Check history**, verify a starting observation followed by one **Match found** entry with a **Delivered** receipt. For a device source, send the advertised event from the bound device and stream. A healthy API alone cannot verify those paths.
+
 ### Using a custom backend image
 
 The API, workers and enabled Jobs use the same application image. The API uses the image's own startup command. Set `workers.combined.workingDir`, `command` and `args` to run your compiled worker with the same application registrations as the API.

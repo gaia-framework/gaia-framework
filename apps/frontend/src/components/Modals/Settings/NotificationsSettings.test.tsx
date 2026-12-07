@@ -31,3 +31,15 @@ it('shows an unavailable state for an empty preferences catalog', () => {
   expect(screen.getByText('Notification preferences are unavailable right now.')).toBeVisible();
   expect(screen.queryByRole('table')).toBeNull();
 });
+
+it('shows the watcher toast and push preferences separately', () => {
+  state.categories = { watchers: { toast: true, push: false } };
+  render(<NotificationsSettings />);
+
+  expect(screen.getByText('Watchers')).toBeVisible();
+  expect(screen.getByLabelText('Toast')).toBeChecked();
+  expect(screen.getByLabelText('Push')).not.toBeChecked();
+
+  fireEvent.click(screen.getByLabelText('Toast'));
+  expect(state.update).toHaveBeenCalledWith('watchers', 'toast', false);
+});

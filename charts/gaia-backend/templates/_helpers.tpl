@@ -260,14 +260,19 @@ volumes:
 {{- $imageTag := .Values.image.tag | default "" -}}
 {{- $fullGitCommitTag := regexMatch "^[0-9a-fA-F]{40}$" $imageTag -}}
 {{- $semanticVersionTag := regexMatch "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$" $imageTag -}}
-{{- if and .Values.workers.groups (not .Values.workers.combined.enabled) -}}
+{{- if and .Values.workers.groups (or (not $distributed) (not .Values.workers.combined.enabled)) -}}
 {{- fail "workers.groups requires the distributed profile and workers.combined.enabled=true" -}}
 {{- end -}}
 {{- if and $distributed (not .Values.workers.combined.enabled) -}}
 {{- fail "distributed.enabled requires workers.combined.enabled=true" -}}
 {{- end -}}
 {{- if and .Values.workers.combined.enabled (not $distributed) -}}
-{{- fail "workers.combined.enabled requires distributed.enabled=true" -}}
+{{- if ne (int .Values.workers.combined.replicaCount) 1 -}}
+{{- fail "a standalone worker shares the single API pod and requires workers.combined.replicaCount=1" -}}
+{{- end -}}
+{{- if eq (int .Values.workers.combined.healthPort) (int .Values.service.containerPort) -}}
+{{- fail "the standalone worker health port must differ from the API port" -}}
+{{- end -}}
 {{- end -}}
 {{- $maintenance := .Values.workers.maintenance | default dict -}}
 {{- if $maintenance.enabled -}}
@@ -311,6 +316,9 @@ volumes:
 {{- end }}
 {{- end }}
 {{- $reservedEnvironmentNames := list "NODE_ENV" "GAIA_DEPLOYMENT_MODE" "GAIA_PROCESS_ROLE" "GAIA_INSTANCE_ID" "GAIA_DRAIN_FILE_PATH" "DATABASE_MIGRATIONS_MODE" "GAIA_WORKER_ROLES" }}
+{{- if and .Values.workers.combined.enabled (not .Values.distributed.enabled) }}
+{{- $reservedEnvironmentNames = concat $reservedEnvironmentNames (list "GAIA_WORKER_POD_UID" "GAIA_WORKER_HEALTH_PORT") }}
+{{- end }}
 {{- if or .Values.voice.enabled .Values.voiceMedia.enabled }}
 {{- $reservedEnvironmentNames = concat $reservedEnvironmentNames (list "GAIA_CONFIG_ai_speech_live_enabled" "GAIA_CONFIG_voiceMedia_worker_mode" "GAIA_CONFIG_voiceMedia_worker_endpoints" "GAIA_CONFIG_voiceMedia_worker_sharedSecret") }}
 {{- end }}

@@ -1,3 +1,4 @@
+import type { ContextScope } from "../../../../core/domain/models/projects/ContextScope.js";
 import type { RealtimeMediaSourceDescriptor } from "@gaia-framework/connected-device-protocol";
 
 export type ConnectedDeviceRuntimeKind = "local_agent" | "embedded_http";
@@ -440,6 +441,8 @@ export interface ConnectedDeviceEventRule {
 }
 
 export interface ConnectedDeviceEventWatcher {
+  /** Bound from server authority for model-origin watcher management. */
+  managementScope?: ContextScope;
   id: string;
   userId: string;
   name: string;

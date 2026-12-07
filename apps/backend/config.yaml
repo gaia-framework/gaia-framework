@@ -954,10 +954,16 @@ integrations:
     openWeather:
       apiKey: ${OPENWEATHER_API_KEY:-""}
 
+watchers:
+  enabled: ${WATCHERS_ENABLED:-true}
+  pollIntervalMs: ${WATCHERS_POLL_INTERVAL_MS:-15000}
+
 tools:
   defaults:
     enabled: ${TOOLS_DEFAULTS_ENABLED:-false}
   capabilities:
+    watchers:
+      enabled: ${WATCHERS_TOOL_ENABLED:-true}
     integrations:
       enabled: ${INTEGRATIONS_TOOL_ENABLED:-false}
 

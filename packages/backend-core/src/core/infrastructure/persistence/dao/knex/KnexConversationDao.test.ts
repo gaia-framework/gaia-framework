@@ -168,6 +168,16 @@ describe('KnexConversationDao', () => {
     await knexClient.destroy();
   });
 
+  it('preserves the scoped tool list and a subsequently restricted selection on SQLite', async () => {
+    const saved = await dao.saveConversation({
+      title: "Scoped conversation", userId: "user-1", model: "fixture", tools: [{ name: "get_inventory_level" }],
+    });
+    expect((await dao.getConversationById(saved.id!)).tools).to.deep.equal([{ name: "get_inventory_level" }]);
+
+    await knexClient("conversations").where({ id: saved.id }).update({ tools: JSON.stringify([]) });
+    expect((await dao.getConversationById(saved.id!)).tools).to.deep.equal([]);
+  });
+
   it('maps SQLite epoch dates on save, list, lookup, and update without changing persisted values', async () => {
     const createdAt = new Date('2026-09-07T23:00:00.000Z');
     const lastActivityAt = new Date('2026-09-08T00:16:18.953Z');

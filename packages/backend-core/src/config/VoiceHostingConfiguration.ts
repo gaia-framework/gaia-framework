@@ -29,11 +29,11 @@ export function validateVoiceHostingConfiguration(
     });
   }
 
-  if (mode === 'inline' && (deploymentMode !== 'standalone' || processRole !== 'combined')) {
+  if (mode === 'inline' && (deploymentMode !== 'standalone' || processRole === 'api')) {
     context.addIssue({
       code: 'custom',
       path: ['voiceMedia', 'worker', 'mode'],
-      message: 'Inline voice requires standalone deploymentMode and combined processRole.'
+      message: 'Inline voice runs on the combined API in a standalone deployment.'
     });
   }
 

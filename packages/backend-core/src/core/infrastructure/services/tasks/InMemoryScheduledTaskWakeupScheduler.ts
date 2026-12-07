@@ -32,7 +32,7 @@ export class InMemoryScheduledTaskWakeupScheduler implements ScheduledTaskWakeup
     this.wakeupHandler = undefined;
   }
 
-  async upsertTask(task: TaskDefinition): Promise<void> {
+  async upsertTask(task: Pick<TaskDefinition, "id" | "nextTriggerAt">): Promise<void> {
     this.taskScheduleById.set(task.id, task.nextTriggerAt.getTime());
     this.rearmTimer();
 

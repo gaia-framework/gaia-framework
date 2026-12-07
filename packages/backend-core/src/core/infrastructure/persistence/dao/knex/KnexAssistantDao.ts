@@ -7,16 +7,10 @@ import CoreTypes from "../../../di/types.js";
 import { v4 as uuidv4 } from 'uuid';
 import type { ToolReference } from '../../../../domain/models/tools/ToolReference.js';
 
-/** SQLite returns JSON text; PostgreSQL returns decoded json/jsonb values. */
+import { decodeStoredToolReferences } from "./StoredToolReferences.js";
+
 export function decodeAssistantTools(value: unknown): ToolReference[] | null {
-  const decoded: unknown = typeof value === 'string' ? JSON.parse(value) : value;
-  // Omitted policy is not an explicit empty allowlist.
-  if (decoded == null) return null;
-  if (!Array.isArray(decoded) || decoded.some(tool => !tool || typeof tool !== 'object'
-    || typeof tool.name !== 'string' || !tool.name.trim())) {
-    throw new Error('Invalid stored Assistant tool configuration');
-  }
-  return decoded.map(tool => ({ name: tool.name }));
+  return decodeStoredToolReferences(value, "Assistant");
 }
 
 @injectable()

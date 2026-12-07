@@ -88,6 +88,10 @@ export class ConnectedDeviceRepositoryImpl implements ConnectedDeviceRepository 
   updateEventWatcher(userId: string, watcherId: string, changes: Partial<ConnectedDeviceEventWatcher>): Promise<ConnectedDeviceEventWatcher | null> { return this.dao.updateEventWatcher(userId, watcherId, changes); }
   deleteEventWatcher(userId: string, watcherId: string): Promise<boolean> { return this.dao.deleteEventWatcher(userId, watcherId); }
   findEventWatcherById(userId: string, watcherId: string): Promise<ConnectedDeviceEventWatcher | null> { return this.dao.findEventWatcherById(userId, watcherId); }
+
+  listEventWatcherExecutions(userId: string, watcherId: string): Promise<ConnectedDeviceEventWatcherExecution[]> {
+    return this.dao.listEventWatcherExecutions(userId, watcherId);
+  }
   listEventWatchers(userId: string, options?: { deviceId?: string; eventType?: string; enabled?: boolean; limit?: number; offset?: number }): Promise<ConnectedDeviceEventWatcher[]> { return this.dao.listEventWatchers(userId, options); }
   listEventWatchersForEvent(userId: string, eventType: string, deviceId: string): Promise<ConnectedDeviceEventWatcher[]> { return this.dao.listEventWatchersForEvent(userId, eventType, deviceId); }
   createEventWatcherExecution(execution: ConnectedDeviceEventWatcherExecution): Promise<ConnectedDeviceEventWatcherExecution> { return this.dao.createEventWatcherExecution(execution); }

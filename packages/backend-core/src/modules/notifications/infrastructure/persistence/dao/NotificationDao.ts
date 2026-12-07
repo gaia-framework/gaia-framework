@@ -1,5 +1,7 @@
 import type {
   CreateNotificationInput,
+  NotificationCreationReceipt,
+  CreationDeliveryStage,
   ListNotificationsOptions,
   MarkAllNotificationsReadResult,
   Notification,
@@ -8,6 +10,8 @@ import type {
 
 export interface NotificationDao {
   create(input: CreateNotificationInput): Promise<Notification>;
+  createOrGet(id: string, input: CreateNotificationInput): Promise<NotificationCreationReceipt>;
+  advanceCreationDelivery(userId: string, id: string, from: CreationDeliveryStage, next: CreationDeliveryStage | null): Promise<boolean>;
   listForUser(userId: string, options?: ListNotificationsOptions): Promise<Notification[]>;
   countUnreadForUser(userId: string): Promise<number>;
   markAllRead(userId: string): Promise<MarkAllNotificationsReadResult>;

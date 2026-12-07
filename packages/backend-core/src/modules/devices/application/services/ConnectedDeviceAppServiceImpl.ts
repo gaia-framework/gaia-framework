@@ -2,7 +2,7 @@ import { inject, injectable, optional } from "inversify";
 import bcrypt from "bcrypt";
 import crypto, { randomBytes } from "node:crypto";
 import { validateProtocolId, type RealtimeMediaSourceDescriptor } from "@gaia-framework/connected-device-protocol";
-import { v4 as uuidv4 } from "uuid";
+import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
 import { LoggerService } from "../../../../core/domain/ports/services/LoggerService.js";
 import CoreTypes from "../../../../core/infrastructure/di/types.js";
 import { ConfigService } from "@gaia-framework/config";
@@ -19,6 +19,8 @@ import { ConnectedDeviceEventIngestionService } from "./ConnectedDeviceEventInge
 import { MqttCredentialProvisionerRegistry, type MqttCertificateProof, type ProvisionedMqttCredential } from "../ports/services/MqttCredentialProvisioner.js";
 import type { ConnectedDeviceArtifactRepository } from "../../domain/ports/repositories/ConnectedDeviceArtifactRepository.js";
 import type { ConnectedDeviceArtifactIngress } from "../ports/services/ConnectedDeviceArtifactIngress.js";
+
+import { watcherEventIntakeType, type WatcherEventIntake } from "./WatcherEventIntake.js";
 
 type CapabilityRefreshContext = {
   connection: ConnectedDeviceConnection;
@@ -112,6 +114,7 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
     private readonly mqttProvisioners: MqttCredentialProvisionerRegistry = new MqttCredentialProvisionerRegistry(),
     @inject(DeviceTypes.ConnectedDeviceArtifactRepository)
     private readonly artifactRepository: ConnectedDeviceArtifactRepository,
+    @inject(watcherEventIntakeType) @optional() private readonly watcherIntake?: WatcherEventIntake,
   ) {}
 
   async createEnrollment(
@@ -1258,10 +1261,6 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
     const { connection: activeConnection, device } = context;
     const now = new Date();
     const normalized = this.normalizeIncomingDeviceEvent(input, activeConnection, now);
-    if (normalized.expiresAt && normalized.expiresAt <= now) {
-      this.metricsService?.incrementCounter("connected_device_events_total", 1, { outcome: "expired" });
-      return { status: "expired" };
-    }
     const event: ConnectedDeviceEvent = {
       id: uuidv4(),
       userId: activeConnection.userId,
@@ -1284,6 +1283,12 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
       this.rejectDeviceEvent("connection_authority_changed");
       return { status: "rejected" };
     }
+    if (event.expiresAt && event.expiresAt <= now) {
+      await this.recordExpiredObservation(event);
+      this.metricsService?.incrementCounter("connected_device_events_total", 1, { outcome: "expired" });
+      return { status: "expired" };
+    }
+
     const result = await this.eventIngestionService.ingest(event);
     if (result.status === "conflict") {
       this.metricsService?.incrementCounter("connected_device_events_total", 1, { outcome: "conflicting" });
@@ -1304,6 +1309,18 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
     return result.status === "duplicate"
       ? { status: "duplicate", event: result.event }
       : { status: "accepted", event: result.event };
+  }
+
+  private async recordExpiredObservation(event: ConnectedDeviceEvent): Promise<void> {
+    if (!this.watcherIntake) return;
+    if (event.sourceEventId && await this.repository.findEventBySourceId(event.deviceId, event.sourceEventId)) {
+      // The canonical evaluation already owns this delivery, including any receipt from before the replay.
+      return;
+    }
+
+    const identity = [event.deviceId, event.eventType, event.streamKey, event.sourceEventId, event.occurredAt.toISOString()];
+    const id = uuidv5(JSON.stringify(identity), "28720c2a-6bef-4c32-82c3-040abebd1674");
+    await this.watcherIntake.ingestEvent({ ...event, id, payload: undefined });
   }
 
   private async resolveDeviceEventContext(input: IngestDeviceEventInput): Promise<DeviceEventContext | undefined> {
@@ -1472,8 +1489,9 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
   createEventRule(
     userId: string,
     input: { name?: string; enabled?: boolean; deviceId?: string | null; eventType?: string; condition?: ConnectedDeviceEventRuleCondition | null; cooldownSeconds?: number; failureBackoffSeconds?: number; hourlyAttemptLimit?: number; effects?: ConnectedDeviceEventRuleEffect[]; originConversationId?: string | null },
+    managementScope?: ConnectedDeviceEventWatcher["managementScope"],
   ): Promise<ConnectedDeviceEventWatcher> {
-    return this.eventWatcherService.createRule(userId, input);
+    return this.eventWatcherService.createRule(userId, input, managementScope);
   }
 
   updateEventRule(

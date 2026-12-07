@@ -6,6 +6,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORIES = [
   'conversation_responses',
   'tool_approvals',
   'device_rules',
+  'watchers',
 ] as const;
 
 export type NotificationPreferenceCategory = (typeof NOTIFICATION_PREFERENCE_CATEGORIES)[number];
@@ -36,6 +37,7 @@ export const createDefaultNotificationCategoryPreferences = (): NotificationCate
   conversation_responses: { toast: false, push: false },
   tool_approvals: { toast: false, push: false },
   device_rules: { toast: true, push: false },
+  watchers: { toast: true, push: false },
 });
 
 export const createDefaultNotificationPreferences = (userId: string, at = new Date()): NotificationPreferences => ({
@@ -93,6 +95,10 @@ export const resolveNotificationPreferenceCategory = (notificationType: string):
 
   if (notificationType.startsWith('connected_device.event_rule.')) {
     return 'device_rules';
+  }
+
+  if (notificationType === 'watcher.match') {
+    return 'watchers';
   }
 
   return null;

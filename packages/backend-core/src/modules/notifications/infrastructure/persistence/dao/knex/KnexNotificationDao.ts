@@ -4,6 +4,8 @@ import { v4 as uuidv4 } from "uuid";
 import CoreTypes from "../../../../../../core/infrastructure/di/types.js";
 import type {
   CreateNotificationInput,
+  NotificationCreationReceipt,
+  CreationDeliveryStage,
   ListNotificationsOptions,
   MarkAllNotificationsReadResult,
   Notification,
@@ -20,9 +22,39 @@ export class KnexNotificationDao implements NotificationDao {
   }
 
   async create(input: CreateNotificationInput): Promise<Notification> {
+    const notification = this.buildNotification(uuidv4(), input);
+    await this.knexClient("notifications").insert(this.toRow(notification));
+    return notification;
+  }
+
+  async createOrGet(id: string, input: CreateNotificationInput): Promise<NotificationCreationReceipt> {
+    const notification = this.buildNotification(id, input);
+    const inserted = await this.knexClient("notifications")
+      .insert({ ...this.toRow(notification), creationDelivery: "event" })
+      .onConflict("id")
+      .ignore()
+      .returning("id");
+
+    if (inserted.length) return { notification, pending: "event" };
+
+    const row = await this.knexClient("notifications").where({ userId: input.userId, id }).first();
+    const existing = row && this.fromRow(row);
+    if (!existing || existing.sourceType !== (input.sourceType ?? null) || existing.sourceId !== (input.sourceId ?? null)) {
+      throw new Error("Notification delivery identity conflict");
+    }
+
+    return { notification: existing, pending: row.creationDelivery ?? null };
+  }
+
+  async advanceCreationDelivery(userId: string, id: string, from: CreationDeliveryStage, next: CreationDeliveryStage | null) {
+    return (await this.knexClient("notifications").where({ userId, id, creationDelivery: from })
+      .update({ creationDelivery: next })) === 1;
+  }
+
+  private buildNotification(id: string, input: CreateNotificationInput): Notification {
     const now = new Date();
-    const notification: Notification = {
-      id: uuidv4(),
+    return {
+      id,
       userId: input.userId,
       type: input.type,
       title: input.title,
@@ -40,9 +72,6 @@ export class KnexNotificationDao implements NotificationDao {
       readAt: null,
       archivedAt: null,
     };
-
-    await this.knexClient("notifications").insert(this.toRow(notification));
-    return notification;
   }
 
   async listForUser(userId: string, options?: ListNotificationsOptions): Promise<Notification[]> {

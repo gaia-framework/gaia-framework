@@ -63,6 +63,24 @@ export class NotificationAppServiceImpl implements NotificationAppService {
     return notification;
   }
 
+  async createNotificationOnce(id: string, input: CreateNotificationInput): Promise<Notification> {
+    const { notification, pending } = await this.notificationRepository.createOrGet(id, input);
+    if (!pending) return notification;
+
+    if (pending === "event") {
+      await this.dispatchNotificationEvent(notification.userId, "notification.created", id, {
+        notification,
+      }, notification.createdAt, id);
+      const advanced = await this.notificationRepository.advanceCreationDelivery(notification.userId, id, "event", "push");
+      if (!advanced) throw new Error("Notification creation delivery changed during dispatch");
+    }
+
+    await this.pushDeliveryService.deliverNotification(notification);
+    await this.notificationRepository.advanceCreationDelivery(notification.userId, id, "push", null);
+
+    return notification;
+  }
+
   async listNotifications(userId: string, options?: ListNotificationsOptions): Promise<ListNotificationsResult> {
     const [notifications, unreadCount] = await Promise.all([
       this.notificationRepository.listForUser(userId, options),
@@ -235,6 +253,7 @@ export class NotificationAppServiceImpl implements NotificationAppService {
     notificationId: string,
     payload: Record<string, unknown>,
     occurredAt: Date,
+    eventId = uuidv4(),
   ): Promise<void> {
     this.loggerService.info("[NotificationAppService] Dispatching notification event", {
       userId,
@@ -243,7 +262,7 @@ export class NotificationAppServiceImpl implements NotificationAppService {
     });
 
     await this.userEventDispatcher.dispatch({
-      id: uuidv4(),
+      id: eventId,
       userId,
       family: "notification",
       type,

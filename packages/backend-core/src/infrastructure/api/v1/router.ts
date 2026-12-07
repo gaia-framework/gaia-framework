@@ -41,6 +41,7 @@ import { ConnectedDevicesRouter } from '../../../modules/devices/infrastructure/
 import { DeviceTypes } from '../../../modules/devices/infrastructure/di/types.js';
 import { RunsRouter } from '../../../core/infrastructure/api/v1/routers/runs/RunsRouter.js';
 import { TaskDefinitionsRouter } from '../../../core/infrastructure/api/v1/routers/tasks/TaskDefinitionsRouter.js';
+import { WatchersRouter } from '../../../modules/watchers/infrastructure/api/WatchersRouter.js';
 import { getActiveContainer } from '../../runtime/runtimeContext.js';
 import { CodeReviewRouter } from '../../../modules/code-review/infrastructure/api/CodeReviewRouter.js';
 import { CodeReviewTypes } from '../../../modules/code-review/infrastructure/di/types.js';
@@ -129,6 +130,9 @@ export default () => {
   router.use('/runs', authMiddleware.authenticate, runsRouter.router);
   router.use('/subagents', authMiddleware.authenticate, container.get<SubagentsRouter>(CoreTypes.SubagentsRouter).router);
   router.use('/tasks', compression(), authMiddleware.authenticate, taskDefinitionsRouter.router);
+  if (configService.getOptionalBoolean('watchers.enabled') !== false) {
+    router.use('/watchers', compression(), authMiddleware.authenticate, container.get(WatchersRouter).router);
+  }
   router.use('/code-reviews', compression(), codeReviewRouter.router);
 
   return router;

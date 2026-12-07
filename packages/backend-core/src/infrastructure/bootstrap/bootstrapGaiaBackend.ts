@@ -35,6 +35,7 @@ import { DatabaseClient } from "../persistence/client/DatabaseClient.js";
 import { clearActiveRuntimeContext, getActiveRuntimeContext, setActiveRuntimeContext } from "../runtime/runtimeContext.js";
 import { GaiaBackendHandle, GaiaBackendOptions, GaiaServerHandle } from "../types/GaiaBackendOptions.js";
 import { bootstrapInitialOwner } from './bootstrapInitialOwner.js';
+import { WatcherWakeups } from "../../modules/watchers/infrastructure/workers/WatcherWakeups.js";
 import {
   createGaiaBackendContext,
   createGaiaBackendHandle,
@@ -408,6 +409,10 @@ export async function prepareGaiaBackendHandle(options?: GaiaBackendOptions): Pr
 
 async function stopCoreRuntimeResources(container: ReturnType<typeof getRuntimeContainer>): Promise<void> {
   const resources: Array<Promise<void>> = [];
+
+  if (container.isBound(WatcherWakeups)) {
+    resources.push(container.get(WatcherWakeups).stop());
+  }
 
   if (container.isBound(RootTypes.SocketInvocationRouterRegistry)) {
     resources.push(container.get<SocketInvocationRouterRegistry>(RootTypes.SocketInvocationRouterRegistry).stop());

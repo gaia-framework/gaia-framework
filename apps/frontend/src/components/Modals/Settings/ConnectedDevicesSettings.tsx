@@ -140,9 +140,10 @@ type ConnectedDevicesSurface = 'page' | 'settings';
 
 interface ConnectedDevicesSettingsProps {
   surface?: ConnectedDevicesSurface;
+  initialRuleId?: string | null;
 }
 
-const ConnectedDevicesSettings: React.FC<ConnectedDevicesSettingsProps> = ({ surface = 'page' }) => {
+const ConnectedDevicesSettings: React.FC<ConnectedDevicesSettingsProps> = ({ surface = 'page', initialRuleId }) => {
   const { connectedDevicesService } = useServices();
   const connectedDevicesServiceRef = useRef(connectedDevicesService);
   const { theme } = useTheme();
@@ -459,12 +460,28 @@ const ConnectedDevicesSettings: React.FC<ConnectedDevicesSettingsProps> = ({ sur
     return enqueueFleetRead(overviewInFlight, fetchOverviewCommands);
   }, [fetchOverviewCommands]);
 
+  const loadFleetRules = useCallback(async () => {
+    const limit = 100;
+    const service = connectedDevicesServiceRef.current;
+    const rules = await service.listEventRules({ limit });
+
+    if (initialRuleId && initialRuleId !== 'new' && !rules.some(rule => rule.id === initialRuleId)) {
+      for (let offset = limit; rules.length === offset; offset += limit) {
+        const more = await service.listEventRules({ limit, offset });
+        rules.push(...more);
+        if (more.some(rule => rule.id === initialRuleId)) break;
+      }
+    }
+
+    return rules;
+  }, [initialRuleId]);
+
   const fetchFleetState = useCallback(async (silent: boolean, includeRecentEvents: boolean) => {
     try {
       const [deviceList, runtimeList, rules] = await Promise.all([
         connectedDevicesServiceRef.current.listDevices(),
         connectedDevicesServiceRef.current.listDeviceRuntimes().catch(() => []),
-        connectedDevicesServiceRef.current.listEventRules({ limit: 100 }).catch(() => null),
+        loadFleetRules().catch(() => null),
       ]);
       setDevices(deviceList);
       setDevicesUpdatedAt(new Date().toISOString());
@@ -477,7 +494,7 @@ const ConnectedDevicesSettings: React.FC<ConnectedDevicesSettingsProps> = ({ sur
     } catch (loadError) {
       if (!silent) setFleetLoadError(loadError instanceof Error ? loadError.message : 'Failed to load connected devices.');
     }
-  }, [loadRecentEvents]);
+  }, [loadRecentEvents, loadFleetRules]);
 
   const load = useCallback((background = false, silent = false, includeRecentEvents = true) => {
     if (background && loadInFlight.current) return loadInFlight.current;
@@ -728,13 +745,13 @@ const ConnectedDevicesSettings: React.FC<ConnectedDevicesSettingsProps> = ({ sur
     }
   };
 
-  const openCreateRule = (deviceId = '') => {
+  const openCreateRule = useCallback((deviceId = '') => {
     setRuleForm(defaultRuleForm(deviceId, ''));
     setRuleError(null);
     setRuleDialogOpen(true);
-  };
+  }, []);
 
-  const openEditRule = (rule: ConnectedDeviceEventRule) => {
+  const openEditRule = useCallback((rule: ConnectedDeviceEventRule) => {
     setRuleForm({
       id: rule.id,
       name: rule.name,
@@ -752,7 +769,24 @@ const ConnectedDevicesSettings: React.FC<ConnectedDevicesSettingsProps> = ({ sur
     });
     setRuleError(null);
     setRuleDialogOpen(true);
-  };
+  }, []);
+
+  const openedRule = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialRuleId || activeFleetTab !== 'rules' || openedRule.current === initialRuleId) return;
+
+    if (initialRuleId === 'new') {
+      openedRule.current = initialRuleId;
+      openCreateRule();
+      return;
+    }
+
+    const rule = eventRules.find(item => item.id === initialRuleId);
+    if (rule) {
+      openedRule.current = initialRuleId;
+      openEditRule(rule);
+    }
+  }, [initialRuleId, activeFleetTab, eventRules, openEditRule, openCreateRule]);
 
   const buildParameterPayload = (effect: DeviceRuleEffectFormState): Record<string, unknown> | undefined => {
     const descriptor = findActionDescriptor(devices, ruleForm.deviceId, effect);

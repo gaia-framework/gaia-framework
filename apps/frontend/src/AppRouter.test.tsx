@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { MemoryRouter, Outlet, useParams } from 'react-router-dom';
+import { MemoryRouter, Outlet, useLocation, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AppRouter from './AppRouter';
 // Load the real page during setup; route assertions should not time module compilation.
@@ -87,5 +87,33 @@ describe('AppRouter native OAuth login', () => {
     );
 
     expect(await screen.findByText('Selected native sign-in')).toBeInTheDocument();
+  });
+});
+
+describe('integration returns while signed out', () => {
+  function LoginDestination() {
+    const { search } = useLocation();
+    return <output>{new URLSearchParams(search).get('redirect')}</output>;
+  }
+
+  it.each([
+    ['/#settings/integrations/spotify', '/integrations/spotify'],
+    [
+      '/?integrationProvider=google&integrationTxnId=example%2Btransaction#settings/integrations',
+      '/integrations/google?integrationProvider=google&integrationTxnId=example%2Btransaction',
+    ],
+    ['/#settings/integrations', '/integrations'],
+    ['/?redirect=%2Fwatchers#settings/integrations/spotify', '/watchers'],
+  ])('preserves the post-login destination for %s', async (callback, expected) => {
+    auth.loggedIn = false;
+    render(
+      <MemoryRouter initialEntries={[callback]}>
+        <AppRouter />
+        <LoginDestination />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Selected native sign-in')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(expected);
   });
 });

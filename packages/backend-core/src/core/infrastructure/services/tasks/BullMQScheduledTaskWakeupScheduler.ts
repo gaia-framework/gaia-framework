@@ -28,6 +28,7 @@ export class BullMQScheduledTaskWakeupScheduler implements ScheduledTaskWakeupSc
   private readonly workerFactory: WorkerFactory;
   private queue?: Queue<ScheduledTaskWakeupJobData>;
   private worker?: Worker<ScheduledTaskWakeupJobData>;
+  private readonly connections = new Set<ReturnType<typeof createRedisClient>>();
 
   constructor(
     @inject(CoreTypes.ConfigService)
@@ -36,8 +37,10 @@ export class BullMQScheduledTaskWakeupScheduler implements ScheduledTaskWakeupSc
     private readonly loggerService: LoggerService,
     @unmanaged() queueFactory?: QueueFactory,
     @unmanaged() workerFactory?: WorkerFactory,
+    @unmanaged() queueSuffix?: string,
   ) {
-    this.queueConfig = getScheduledTaskBullmqQueueConfig(configService);
+    const config = getScheduledTaskBullmqQueueConfig(configService);
+    this.queueConfig = queueSuffix ? { ...config, queueName: config.queueName + queueSuffix } : config;
     this.queueFactory = queueFactory ?? (() => {
       const runtimeOptions = {
         redisUrl: this.configService.getString("cache.redis.url"),
@@ -48,7 +51,7 @@ export class BullMQScheduledTaskWakeupScheduler implements ScheduledTaskWakeupSc
 
       return new Queue<ScheduledTaskWakeupJobData>(this.queueConfig.queueName, {
         prefix: this.queueConfig.queuePrefix,
-        connection: createRedisClient(
+        connection: this.connect(
           runtimeOptions.redisUrl,
           runtimeOptions.redisPassword,
           runtimeOptions.redisMode,
@@ -79,7 +82,7 @@ export class BullMQScheduledTaskWakeupScheduler implements ScheduledTaskWakeupSc
         },
         {
           prefix: this.queueConfig.queuePrefix,
-          connection: createRedisClient(
+          connection: this.connect(
             runtimeOptions.redisUrl,
             runtimeOptions.redisPassword,
             runtimeOptions.redisMode,
@@ -89,6 +92,12 @@ export class BullMQScheduledTaskWakeupScheduler implements ScheduledTaskWakeupSc
         },
       );
     });
+  }
+
+  private connect(...options: Parameters<typeof createRedisClient>): ReturnType<typeof createRedisClient> {
+    const connection = createRedisClient(...options);
+    this.connections.add(connection);
+    return connection;
   }
 
   async start(onWakeup: (trigger: ScheduledTaskWakeupTrigger) => Promise<void>): Promise<void> {
@@ -104,9 +113,11 @@ export class BullMQScheduledTaskWakeupScheduler implements ScheduledTaskWakeupSc
     ]);
     this.worker = undefined;
     this.queue = undefined;
+    for (const connection of this.connections) connection.disconnect();
+    this.connections.clear();
   }
 
-  async upsertTask(task: TaskDefinition): Promise<void> {
+  async upsertTask(task: Pick<TaskDefinition, "id" | "nextTriggerAt">): Promise<void> {
     const queue = this.getQueue();
     const existingJob = await queue.getJob(task.id);
     if (existingJob) {

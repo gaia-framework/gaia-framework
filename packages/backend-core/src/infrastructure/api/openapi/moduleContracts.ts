@@ -10,6 +10,7 @@ import { workspaceIntegrationHttpContracts } from '../../../modules/integrations
 import { notificationsHttpContract } from '../../../modules/notifications/infrastructure/api/v1/routers/openapi/NotificationsRouter.openapi.js';
 import { usersHttpContract } from '../../../modules/user/infrastructure/api/v1/routers/openapi/UsersRouter.openapi.js';
 import { webhookHttpContract } from '../../../modules/webhooks/infrastructure/api/openapi/WebhookRouter.openapi.js';
+import { watchersHttpContract } from '../../../modules/watchers/infrastructure/api/WatchersRouter.openapi.js';
 import { workspacesHttpContract } from '../../../modules/workspaces/infrastructure/api/openapi/WorkspacesRouter.openapi.js';
 import { computersHttpContract } from '../../../modules/workspaces/infrastructure/api/computers/openapi/ComputersRouter.openapi.js';
 import { machineAdministrationHttpContract } from '../../../modules/workspaces/infrastructure/api/machines/openapi/MachineAdministrationRouter.openapi.js';
@@ -27,6 +28,7 @@ export const moduleHttpContracts: readonly HttpApiContract[] = [
   notificationsHttpContract,
   usersHttpContract,
   webhookHttpContract,
+  watchersHttpContract,
   workspacesHttpContract,
   computersHttpContract,
   machineAdministrationHttpContract,

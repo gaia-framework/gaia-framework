@@ -155,12 +155,14 @@ describe('ApnsPushDeliveryProvider', () => {
       loggerService,
       connect,
     );
-    const result = await provider.deliver(buildEndpoint(), buildNotification());
+    const notification = { ...buildNotification(), type: 'watcher.match' };
+    const result = await provider.deliver(buildEndpoint(), notification);
 
     expect(result).to.deep.equal({ outcome: 'delivered' });
     expect(connect.firstCall.args[0]).to.equal('https://api.sandbox.push.apple.com');
     const headers = client.request.firstCall.args[0];
     expect(headers['apns-topic']).to.equal('com.example.gaia');
+    expect(headers['apns-collapse-id']).to.equal(notification.id);
     const [header, payload, signature] = headers.authorization.slice('bearer '.length).split('.');
     const rawSignature = Buffer.from(signature, 'base64url');
     expect(rawSignature).to.have.length(64);

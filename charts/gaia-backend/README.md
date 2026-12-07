@@ -83,7 +83,7 @@ in [release versioning](../../docs/docs/deployment/versioning.md).
 | `workspacePoolController.enabled` | Projects the rotating Kubernetes API credential into the API and worker processes that manage an in-cluster workspace pool. Bind their named service accounts to the execution namespace. Defaults to `false`. See [workspace pool deployment](../../docs/docs/deployment/kubernetes-workspaces.md). |
 | `runtimeConfig` | Mount your non-secret backend configuration. |
 | `volumes`, `volumeMounts`, `podSecurityContext` | Writable persistent data and storage permissions. |
-| `distributed.enabled`, `workers.combined`, `autoscaling` | Configure standalone or distributed mode. |
+| `distributed.enabled`, `workers.combined`, `autoscaling` | Configure standalone or distributed operation. For a standalone API with Redis and BullMQ, use the [same-pod worker example](examples/values-standalone-bullmq.yaml). |
 | `migrations.job`, `objectStoragePreparation.job` | Optional pre-install/pre-upgrade preparation hooks. |
 | `httpRoute`, `ingress` | Backend routes through an existing Gateway or Ingress controller. |
 | `voice`, `voiceMedia` | Optional supervised or externally hosted voice media. |

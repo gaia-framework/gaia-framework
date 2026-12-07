@@ -62,6 +62,25 @@ describe("ConnectedDeviceEventEvaluationWorkerService", () => {
     sinon.assert.notCalled(repository.deferEventEvaluation);
   });
 
+  it("durably hands events to Watchers before native evaluation and acknowledgement, retrying failed handoff", async () => {
+    const repository = createRepository();
+    const native = sinon.createStubInstance(ConnectedDeviceEventWatcherService);
+    const intake = { ingestEvent: sinon.stub() };
+    intake.ingestEvent.onFirstCall().rejects(new Error("temporary storage failure"));
+    intake.ingestEvent.onSecondCall().resolves();
+    repository.claimEventEvaluations.resolves({ leaseToken: "lease", items: [{ event, attempts: 1 }] });
+    repository.renewEventEvaluationLease.resolves(1);
+    repository.deferEventEvaluation.resolves(1);
+    repository.completeEventEvaluations.resolves(1);
+    const worker = new ConnectedDeviceEventEvaluationWorkerService(repository, native, logger, undefined, intake);
+
+    expect(await worker.runCycle("worker", 10, 30_000)).to.equal(0);
+    sinon.assert.notCalled(native.evaluateEvent);
+    sinon.assert.notCalled(repository.completeEventEvaluations);
+    expect(await worker.runCycle("worker", 10, 30_000)).to.equal(1);
+    sinon.assert.callOrder(intake.ingestEvent, native.evaluateEvent, repository.completeEventEvaluations);
+  });
+
   it("completes an expired event without executing device rules", async () => {
     const clock = sinon.useFakeTimers(new Date("2026-07-28T12:05:00.000Z"));
     const repository = createRepository();
@@ -69,6 +88,7 @@ describe("ConnectedDeviceEventEvaluationWorkerService", () => {
       ConnectedDeviceEventWatcherService,
     );
     const metricsService = { incrementCounter: sinon.stub() };
+    const intake = { ingestEvent: sinon.stub().resolves() };
     const expiredEvent = {
       ...event,
       expiresAt: new Date("2026-07-28T12:04:59.000Z"),
@@ -84,9 +104,12 @@ describe("ConnectedDeviceEventEvaluationWorkerService", () => {
       watcherService,
       logger,
       metricsService as never,
+      intake,
     );
 
     expect(await worker.runCycle("worker-1", 10, 30_000)).to.equal(1);
+    sinon.assert.calledOnceWithExactly(intake.ingestEvent, expiredEvent, sinon.match.instanceOf(AbortSignal));
+    sinon.assert.callOrder(intake.ingestEvent, repository.completeEventEvaluations);
     sinon.assert.notCalled(watcherService.evaluateEvent);
     sinon.assert.calledWithExactly(
       metricsService.incrementCounter,

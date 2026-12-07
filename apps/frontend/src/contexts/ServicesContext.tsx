@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { TasksClient, ProjectsClient } from '@gaia-framework/browser-sdk';
+import type { TasksClient, ProjectsClient, WatchersClient } from '@gaia-framework/browser-sdk';
 import { SubagentsService } from '../services/SubagentsService';
 import { AssistantService } from '../services/AssistantService';
 import { ConversationService } from '../services/ConversationService';
@@ -25,6 +25,7 @@ import { RealtimeMediaService } from '../services/RealtimeMediaService';
 
 export interface ServicesContextValue {
   tasksService: TasksClient;
+  watchersService: WatchersClient;
   projectsService: ProjectsClient;
   authService: AuthService;
   assistantService: AssistantService;

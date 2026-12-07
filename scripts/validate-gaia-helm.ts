@@ -242,6 +242,28 @@ assert(standaloneCombined.includes("name: USER_EVENTS_DELIVERY_MODE")
 
 assert(!standaloneCombined.includes("gaia-backend-worker"), "combined standalone must not render a worker Deployment");
 
+const sidecarProfile = ["-f", chart + "/examples/values-standalone-bullmq.yaml"];
+const sidecarManifest = render(sidecarProfile);
+assert(countKind(sidecarManifest, "Deployment") === 1, "standalone BullMQ shares one pod");
+assert(countKind(sidecarManifest, "Job") === 1, "the standalone BullMQ profile must migrate before rollout");
+const sidecarApi = load(render([...sidecarProfile, "--show-only", "templates/deployment.yaml"])) as {
+    spec: { strategy: { type: string }; template: { spec: { containers: {
+        name: string; command?: string[]; env: { name: string; value?: string }[];
+    }[] } } };
+};
+const containers = sidecarApi.spec.template.spec.containers;
+assert(sidecarApi.spec.strategy.type === "Recreate", "keep one standalone pod during upgrades");
+assert(containers.length === 2 && containers[1].name === "worker", "the API and worker must share the standalone pod");
+assert(containers[1].command?.includes("build/workers/index.js"), "use the configured combined worker entrypoint");
+for (const container of containers) {
+    const expectedRole = container.name === "worker" ? "worker" : "combined";
+    assert(container.env.some(entry => entry.name === "GAIA_PROCESS_ROLE" && entry.value === expectedRole), "only the API requires token-issuing authority");
+    assert(container.env.some(entry => entry.name === "QUEUE_PROVIDER" && entry.value === "bullmq"), "both containers must use the same queue");
+    assert(container.env.some(entry => entry.name === "GAIA_ROUTING_PROVIDER" && entry.value === "redis"), "the worker must reach devices connected to the API");
+}
+assertRenderFails([...sidecarProfile, "--set", "workers.combined.replicaCount=2"], "shares the single API pod");
+assertRenderFails([...sidecarProfile, "--set", "workers.combined.healthPort=3001"], "health port must differ");
+
 assert(countKind(distributed, "Deployment") === 2, "distributed must render API and worker Deployments");
 
 assert(countKind(distributed, "Job") === 1, "distributed must render one migration Job");

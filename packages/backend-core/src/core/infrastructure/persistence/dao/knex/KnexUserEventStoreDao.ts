@@ -63,6 +63,16 @@ export class KnexUserEventStoreDao implements UserEventStoreDao {
         occurredAt,
         createdAt,
       };
+    }).catch(async (error: unknown) => {
+      // A replay may follow a successful append whose acknowledgement was lost.
+      const code = (error as { code?: string } | null)?.code;
+      if (event.type !== "notification.created" || event.id !== event.aggregateId
+        || !["23505", "SQLITE_CONSTRAINT_PRIMARYKEY", "SQLITE_CONSTRAINT_UNIQUE"].includes(code ?? "")) throw error;
+      const stored = await this.knexClient("user_events")
+        .where({ id: event.id, userId: event.userId, type: event.type, aggregateType: event.aggregateType, aggregateId: event.aggregateId })
+        .first();
+      if (!stored) throw error;
+      return this.mapRow(stored);
     });
   }
 

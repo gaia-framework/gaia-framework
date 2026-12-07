@@ -1111,6 +1111,10 @@ class InMemoryConnectedDeviceRepository implements ConnectedDeviceRepository {
     return updated;
   }
 
+  async listEventWatcherExecutions(userId: string, watcherId: string): Promise<ConnectedDeviceEventWatcherExecution[]> {
+    return [...this.watcherExecutions.values()].filter(item => item.userId === userId && item.watcherId === watcherId);
+  }
+
   async countEventWatcherAttemptsSince(userId: string, watcherId: string, since: Date): Promise<number> {
     return [...this.watcherExecutions.values()].filter(execution =>
       execution.userId === userId
@@ -1230,6 +1234,7 @@ describe("ConnectedDeviceAppServiceImpl", () => {
     const artifactRepository = {
       summarizeActiveTransfers: sinon.stub().resolves(new Map()),
     };
+    const watcherIntake = { ingestEvent: sinon.stub().resolves() };
     const service = new ConnectedDeviceAppServiceImpl(
       repository,
       logger as any,
@@ -1239,8 +1244,10 @@ describe("ConnectedDeviceAppServiceImpl", () => {
       new ConnectedDeviceEventIngestionService(repository),
       mqttProvisioners,
       artifactRepository as any,
+      watcherIntake,
     );
     return {
+      watcherIntake,
       repository,
       service,
       configService,
@@ -3566,6 +3573,36 @@ describe("ConnectedDeviceAppServiceImpl", () => {
     expect(await service.ingestDeviceEvent(input)).to.deep.include({ status: "duplicate" });
     expect(repository.events.size).to.equal(1);
     expect(repository.eventEvaluations.size).to.equal(1);
+  });
+
+  it("reports an expired device delivery as metadata without admitting its payload to native rules", async () => {
+    const { repository, service, watcherIntake } = createService();
+    const registered = await service.registerLocalAgentConnection({
+      userId: "user-1", sessionId: "session-1",
+      hello: {
+        deviceName: "Pi", supportedEvents: ["sensor.temperature.reading"],
+        eventDescriptors: [{
+          event: "sensor.temperature.reading", capability: "temperature", capabilityLabel: "Sensor",
+          label: "Temperature", delivery: { mode: "latest_state", maximumAgeMs: 1000 },
+        }],
+      },
+    });
+    const input = {
+      userId: "user-1", sessionId: "session-1", eventType: "sensor.temperature.reading",
+      sourceEventId: "delayed-1", streamKey: "bench", occurredAt: new Date(Date.now() - 10_000).toISOString(),
+      deliveryMode: "latest_state" as const, ingressTransport: "local_agent_websocket" as const, payload: { celsius: 90 },
+    };
+
+    expect(await service.ingestDeviceEvent(input)).to.deep.equal({ status: "expired" });
+    expect(await service.ingestDeviceEvent(input)).to.deep.equal({ status: "expired" });
+    const first = watcherIntake.ingestEvent.firstCall.args[0];
+    expect(first).to.include({ deviceId: registered.device.id, streamKey: "bench", sourceEventId: "delayed-1", payload: undefined });
+    expect(watcherIntake.ingestEvent.secondCall.args[0].id).to.equal(first.id);
+    expect(repository.events.size).to.equal(0);
+    expect(repository.eventEvaluations.size).to.equal(0);
+
+    expect(await service.ingestDeviceEvent({ ...input, userId: "other" })).to.deep.equal({ status: "rejected" });
+    sinon.assert.calledTwice(watcherIntake.ingestEvent);
   });
 
   it("rejects malformed and excessively future event timestamps", async () => {

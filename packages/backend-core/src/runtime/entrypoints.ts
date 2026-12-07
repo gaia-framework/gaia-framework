@@ -16,7 +16,7 @@ import { PasskeyAaguidCatalogSyncService } from '../modules/auth/application/ser
 import AuthTypes from '../modules/auth/infrastructure/di/types.js';
 import { startWebhookWorkerHost } from '../modules/webhooks/infrastructure/workers/startWebhookWorkerHost.js';
 import { startRunsWorkerHost } from '../infrastructure/workers/runs/startRunsWorkerHost.js';
-import { startSchedulerWorkerHost } from '../core/infrastructure/workers/scheduler/startSchedulerWorkerHost.js';
+import { startSchedulerWorkerHost } from '../infrastructure/workers/startSchedulingWorkerHost.js';
 import { startUserEventsWorkerHost } from '../core/infrastructure/workers/user-events/startUserEventsWorkerHost.js';
 import { startMemoryIndexingWorkerHost } from '../infrastructure/workers/memory/startMemoryIndexingWorkerHost.js';
 import { startEmbeddingIndexingWorkerHost } from '../infrastructure/workers/embeddings/startEmbeddingIndexingWorkerHost.js';

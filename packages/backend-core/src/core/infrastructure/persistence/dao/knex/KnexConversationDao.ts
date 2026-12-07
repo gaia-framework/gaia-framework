@@ -9,6 +9,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
 import CoreTypes from '../../../di/types.js';
 import { readDatabaseTimestamp, type DatabaseTimestamp } from './DatabaseTimestamp.js';
+import { decodeStoredToolReferences } from "./StoredToolReferences.js";
 import type { ConversationRecallMutationRecorder } from '../../repositories/conversation-recall/KnexConversationRecallMutationRecorder.js';
 import type {
   MediaReferenceOwnerType,
@@ -54,6 +55,7 @@ export class KnexConversationDao implements ConversationDao {
     const { instructions: _hydratedInstructions, ...conversationFields } = convo;
     const row = {
       ...conversationFields,
+      ...(convo.tools != null ? { tools: JSON.stringify(decodeStoredToolReferences(convo.tools, "Conversation")) } : {}),
       delegation: convo.delegation ? JSON.stringify(convo.delegation) : null,
       id,
       instructionsId,
@@ -378,6 +380,7 @@ export class KnexConversationDao implements ConversationDao {
       ...row,
       delegation: typeof row.delegation === 'string' ? JSON.parse(row.delegation) : row.delegation ?? undefined,
       settings: decodeConversationSettings(row.settings),
+      tools: decodeStoredToolReferences(row.tools, "Conversation"),
       createdAt: row.createdAt == null ? row.createdAt : readDatabaseTimestamp(row.createdAt as DatabaseTimestamp),
       lastActivityAt: row.lastActivityAt == null ? row.lastActivityAt : readDatabaseTimestamp(row.lastActivityAt as DatabaseTimestamp),
     } as Conversation;

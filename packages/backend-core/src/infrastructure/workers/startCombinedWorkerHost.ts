@@ -1,6 +1,6 @@
 import { combinedWorkerRoles, type CombinedWorkerRole } from "./combinedWorkerRoles.js";
 import { startRunsWorkerHost } from "./runs/startRunsWorkerHost.js";
-import { startSchedulerWorkerHost } from "../../core/infrastructure/workers/scheduler/startSchedulerWorkerHost.js";
+import { startSchedulerWorkerHost } from "./startSchedulingWorkerHost.js";
 import { startUserEventsWorkerHost } from "../../core/infrastructure/workers/user-events/startUserEventsWorkerHost.js";
 import { startWebhookWorkerHost } from "../../modules/webhooks/infrastructure/workers/startWebhookWorkerHost.js";
 import { startMaintenanceWorkerHost } from "./maintenance/startMaintenanceWorkerHost.js";

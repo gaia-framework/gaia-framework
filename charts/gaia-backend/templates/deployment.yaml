@@ -9,6 +9,9 @@ metadata:
     {{- include "gaia-backend.labels" . | nindent 4 }}
     app.kubernetes.io/component: api
 spec:
+  {{- if and (not .Values.distributed.enabled) .Values.workers.combined.enabled }}
+  strategy: {type: Recreate}
+  {{- end }}
   revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
@@ -91,4 +94,8 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- include "gaia-backend.volumeMounts" (merge (dict "workspaceController" true "mcpCaller" $mcpCaller) .) | nindent 10 }}
+        {{- if and (not .Values.distributed.enabled) .Values.workers.combined.enabled }}
+        {{- $pod := merge (dict "workspaceController" true "mcpCaller" $mcpCaller) . }}
+        {{- include "gaia-backend.workerContainer" (dict "root" . "roles" (list) "group" (dict) "pod" $pod "mcpCaller" $mcpCaller) | nindent 8 }}
+        {{- end }}
       {{- include "gaia-backend.volumes" (merge (dict "workspaceController" true "mcpCaller" $mcpCaller) .) | nindent 6 }}

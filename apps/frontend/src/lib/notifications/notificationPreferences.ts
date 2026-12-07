@@ -11,6 +11,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORY_LABELS: Record<NotificationPrefere
   conversation_responses: 'Conversation responses',
   tool_approvals: 'Tool approvals',
   device_rules: 'Device rules',
+  watchers: 'Watchers',
 };
 
 export const NOTIFICATION_PREFERENCE_CATEGORY_DESCRIPTIONS: Record<NotificationPreferenceCategory, string> = {
@@ -21,6 +22,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORY_DESCRIPTIONS: Record<NotificationP
   conversation_responses: 'Future long-running response completions that should surface outside the thread itself.',
   tool_approvals: 'Approval requests that need your decision before a conversation can continue.',
   device_rules: 'Connected-device event rules, such as motion or sensor alerts.',
+  watchers: 'Alerts when a watcher finds the change you asked about.',
 };
 
 export const NOTIFICATION_PREFERENCE_CATEGORY_ORDER: NotificationPreferenceCategory[] = [
@@ -31,6 +33,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORY_ORDER: NotificationPreferenceCateg
   'conversation_responses',
   'tool_approvals',
   'device_rules',
+  'watchers',
 ];
 
 export const getNotificationPreferenceCategory = (notificationType: string): NotificationPreferenceCategory | null => {
@@ -62,6 +65,10 @@ export const getNotificationPreferenceCategory = (notificationType: string): Not
     return 'device_rules';
   }
 
+  if (notificationType === 'watcher.match') {
+    return 'watchers';
+  }
+
   return null;
 };
 
@@ -69,5 +76,5 @@ export const shouldDisplayNotificationToast = (
   preferences: NotificationPreferences,
   category: NotificationPreferenceCategory,
 ): boolean => {
-  return preferences.categories[category].toast;
+  return preferences.categories[category]?.toast ?? false;
 };

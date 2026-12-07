@@ -8,6 +8,7 @@ import type {
 } from "@gaia-framework/action-executor-core";
 import {
   encodeArtifactChunkFrame,
+  validateProtocolId,
   type DeviceArtifactControlMessage,
 } from "@gaia-framework/connected-device-protocol";
 import type { DeviceArtifactChannel } from "../transport/ConnectedDeviceRuntimeTransport.js";
@@ -402,9 +403,10 @@ export class DeviceArtifactPublisher implements ActionArtifactPublisher {
       || !Number.isSafeInteger(record.size) || record.size <= 0 || record.size > (this.options.maximumArtifactBytes ?? 5 * 1024 * 1024)
       || !/^[a-f0-9]{64}$/.test(record.sha256) || Number.isNaN(Date.parse(record.createdAt))
       || !PURPOSE_PATTERN.test(record.purpose) || !CONTENT_TYPE_PATTERN.test(record.contentType)
-      || !record.parent || !["command", "event"].includes(record.parent.type) || !UUID_PATTERN.test(record.parent.id)) {
+      || !record.parent || !["command", "event"].includes(record.parent.type) || typeof record.parent.id !== "string") {
       throw new Error("Artifact outbox record is invalid");
     }
+    validateProtocolId(record.parent.id, "artifact parent ID");
   }
 
   private async collect(data: Uint8Array | AsyncIterable<Uint8Array>, expectedSize: number): Promise<Uint8Array> {
@@ -455,8 +457,12 @@ export class DeviceArtifactPublisher implements ActionArtifactPublisher {
     if (!Number.isSafeInteger(input.size) || input.size <= 0 || input.size > maximum) throw new Error("Artifact size is invalid");
     if (!/^[a-f0-9]{64}$/i.test(input.sha256)) throw new Error("Artifact SHA-256 is invalid");
     if (!PURPOSE_PATTERN.test(input.purpose) || !CONTENT_TYPE_PATTERN.test(input.contentType)) throw new Error("Artifact metadata is invalid");
-    if (input.parent && (!UUID_PATTERN.test(input.parent.id) || !["command", "event"].includes(input.parent.type))) {
-      throw new Error("Artifact parent is invalid");
+    if (input.parent) {
+      if (typeof input.parent.id !== "string" || !["command", "event"].includes(input.parent.type)) {
+        throw new Error("Artifact parent is invalid");
+      }
+
+      validateProtocolId(input.parent.id, "artifact parent ID");
     }
   }
 

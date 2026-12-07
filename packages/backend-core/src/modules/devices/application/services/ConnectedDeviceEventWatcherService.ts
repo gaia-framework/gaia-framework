@@ -98,12 +98,13 @@ export class ConnectedDeviceEventWatcherService {
     private readonly realtimeMediaRuleEffects?: RealtimeMediaRuleEffectHandler,
   ) {}
 
-  async createRule(userId: string, input: UpsertConnectedDeviceEventRuleInput): Promise<ConnectedDeviceEventWatcher> {
+  async createRule(userId: string, input: UpsertConnectedDeviceEventRuleInput, managementScope?: ConnectedDeviceEventWatcher["managementScope"]): Promise<ConnectedDeviceEventWatcher> {
     const now = new Date();
     const rule = await this.normalizeRule(userId, input);
     const watcher: ConnectedDeviceEventWatcher = {
       id: uuidv4(),
       userId,
+      ...(managementScope ? { managementScope } : {}),
       name: this.normalizeName(input.name),
       enabled: input.enabled ?? true,
       rule,
