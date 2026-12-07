@@ -94,6 +94,12 @@ A workflow that reports an uncertain external effect needs evidence from the des
 
 Completed trees retain full step history for `WORKFLOWS_HISTORY_RETENTION_DAYS` (90 by default). Compaction preserves the terminal snapshot and receipt identities. A client with an expired history cursor can reload the execution and the available history.
 
+## Client compatibility
+
+A Run started by a workflow can carry `origin: "workflow"` and a workflow execution reference. Clients that switch on Run origin should handle this value and keep a fallback for future origins. Ship that reader support before enabling workflow-triggered Runs for those clients. Existing Watcher Runs keep their original Watcher and check IDs.
+
+The GitHub installation picker requests `scope=linked` and receives installation and account IDs as decimal strings. Settings requests without a scope keep numeric IDs for values that are exactly representable. The multi-account response can use a decimal string for a larger ID to preserve its identity. Treat GitHub IDs as opaque when comparing, storing or passing them back to GAIA. Converting a large ID to a JavaScript number can select the wrong installation.
+
 ## Review a GitHub pull request
 
 The [pull request review definition](pathname:///examples/github-pull-request-review.workflow.json) reads a signed GitHub pull request event and proposes one line comment. Use the JSON as the draft definition, publish it, then add a `github_webhook` binding for the linked installation, repository ID, repository name and `pull_request` event. Activate it for `opened` or `synchronize`; each action uses its own binding. Leave the input mapping empty to pass the verified observation fields through.

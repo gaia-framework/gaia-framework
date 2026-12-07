@@ -24,3 +24,9 @@ GET /api/v1/runs added the new `watcher` enum value to the `runs/items/origin/an
 GET /api/v1/runs/{runId} added the new `watcher` enum value to the `origin/anyOf[subschema #1]/` response property for the response status `200`
 GET /api/v1/subagents/{subagentId}/runs added the new `watcher` enum value to the `runs/items/origin/anyOf[subschema #1]/` response property for the response status `200`
 POST /api/v1/subagents/{subagentId}/runs added the new `watcher` enum value to the `origin/anyOf[subschema #1]/` response property for the response status `201`
+GET /api/v1/integrations/github/app/installations the `installations/items/accountId` response's property `type` was widened from `number` to `number, string` for status `200`
+GET /api/v1/integrations/github/app/installations the `installations/items/id` response's property `type` was widened from `number` to `number, string` for status `200`
+GET /api/v1/runs added the new `workflow` enum value to the `runs/items/origin/anyOf[subschema #1]/` response property for the response status `200`
+GET /api/v1/runs/{runId} added the new `workflow` enum value to the `origin/anyOf[subschema #1]/` response property for the response status `200`
+GET /api/v1/subagents/{subagentId}/runs added the new `workflow` enum value to the `runs/items/origin/anyOf[subschema #1]/` response property for the response status `200`
+POST /api/v1/subagents/{subagentId}/runs added the new `workflow` enum value to the `origin/anyOf[subschema #1]/` response property for the response status `201`
