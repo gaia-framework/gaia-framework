@@ -58,15 +58,21 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
       const mime = ['audio/webm;codecs=opus', 'audio/mp4'].find(type => MediaRecorder.isTypeSupported(type));
       const capture = new MediaRecorder(audio, mime ? { mimeType: mime } : undefined);
       recorder.current = capture; const chunks: Blob[] = []; let bytes = 0;
+      const limit = model?.maxUploadBytes ?? 26_214_400;
       capture.ondataavailable = event => {
         bytes += event.data.size;
-        if (bytes <= (model?.maxUploadBytes ?? 26_214_400)) chunks.push(event.data);
+        if (bytes <= limit) chunks.push(event.data);
         else if (capture.state === 'recording') capture.stop();
       };
       capture.onstop = () => {
         clearTimeout(recordTimer.current); audio.getTracks().forEach(track => track.stop());
         if (!mounted.current) return;
         setRecording(false);
+        if (bytes > limit) {
+          setFile(undefined);
+          setError('This recording exceeds the selected model upload limit. Record a shorter clip.');
+          return;
+        }
         setFile(new File(chunks, capture.mimeType.includes('mp4') ? 'recording.m4a' : 'recording.webm', { type: capture.mimeType }));
       };
       capture.start(1000); setRecording(true);
@@ -129,13 +135,13 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
     <div className={`transcription-drop${file ? ' has-file' : ''}`} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!controlsDisabled) acceptFile(event.dataTransfer.files[0]); }}>
       <UploadFileOutlinedIcon className="transcription-upload-icon" />
       <Form.Group controlId="transcription-file"><Form.Label>Upload or drop an audio file</Form.Label><Form.Control type="file" accept={model?.formats.map(format => `.${format}`).join(',')} disabled={controlsDisabled} onChange={event => acceptFile((event.target as HTMLInputElement).files?.[0])} /></Form.Group>
-      <p className="transcription-helper">{model?.formats.join(', ')} · up to {((model?.maxUploadBytes ?? 0) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 })} MB</p>
+      <p className="transcription-helper">{model?.formats.join(', ')} Â· up to {((model?.maxUploadBytes ?? 0) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 })} MB</p>
       {providerId === 'cohere' && <p className="transcription-helper">GAIA converts WebM, MP4 and M4A recordings to WAV. The upload limit also applies after conversion.</p>}
       {providerId === 'meta' && <p className="transcription-helper">GAIA converts supported recordings to mono 24 kHz WAV before sending them to Meta.</p>}
       {model?.maxAudioSeconds && <p className="transcription-helper">Provider duration ceiling: {Math.floor(((context.diarization || context.timestamps ? model.maxAnnotatedAudioSeconds : model.maxAudioSeconds) ?? model.maxAudioSeconds) / 60)} minutes. GAIA's upload size and request timeout still apply.</p>}
       {file && <p className="transcription-selected-file">{file.name}<span>{Math.ceil(file.size / 1024)} KB</span></p>}
     </div>
-    <div className="transcription-record-row"><Button variant={recording ? 'outline-danger' : 'outline-secondary'} disabled={busy || startingRecording} aria-label={startingRecording ? 'Waiting for microphone' : recording ? 'Finish recording' : 'Record audio (up to 60 seconds)'} onClick={() => recording ? recorder.current?.stop() : void record()}><MicNoneOutlinedIcon />{startingRecording ? 'Waiting for microphone…' : recording ? 'Finish recording' : 'Record audio'}</Button><span className="transcription-helper">Up to 60 seconds</span></div>
+    <div className="transcription-record-row"><Button variant={recording ? 'outline-danger' : 'outline-secondary'} disabled={busy || startingRecording} aria-label={startingRecording ? 'Waiting for microphone' : recording ? 'Finish recording' : 'Record audio (up to 60 seconds)'} onClick={() => recording ? recorder.current?.stop() : void record()}><MicNoneOutlinedIcon />{startingRecording ? 'Waiting for microphoneâ€¦' : recording ? 'Finish recording' : 'Record audio'}</Button><span className="transcription-helper">Up to 60 seconds</span></div>
     <TranscriptionContextControls model={model} value={context} change={setContext} disabled={controlsDisabled} />
     <div className="transcription-run-actions"><Button disabled={!file || !model || controlsDisabled} onClick={() => void transcribe()}>{busy ? <Spinner size="sm" /> : <ArrowForwardIcon />}Transcribe</Button>{busy && <Button variant="outline-danger" onClick={() => abort.current?.abort()}>Cancel</Button>}</div>
     {error && <Alert variant="danger" role="alert">{error}</Alert>}

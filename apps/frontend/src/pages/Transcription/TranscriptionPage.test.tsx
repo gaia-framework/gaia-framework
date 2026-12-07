@@ -38,8 +38,8 @@ describe('transcription page controls', () => {
     };
     render(<LiveTranscription capabilities={both} />);
 
-    expect(screen.getByRole('option', { name: 'Google Gemini · Gemini Live' })).toHaveValue(`google/${model}`);
-    expect(screen.getByRole('option', { name: 'Vertex AI · Gemini Live' })).toHaveValue(`vertex/${model}`);
+    expect(screen.getByRole('option', { name: 'Google Gemini Â· Gemini Live' })).toHaveValue(`google/${model}`);
+    expect(screen.getByRole('option', { name: 'Vertex AI Â· Gemini Live' })).toHaveValue(`vertex/${model}`);
     fireEvent.change(screen.getByLabelText('Transcription model'), { target: { value: `vertex/${model}` } });
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
@@ -65,7 +65,7 @@ describe('transcription page controls', () => {
     fireEvent.change(screen.getByLabelText('Output'), { target: { value: 'stream' } });
     fireEvent.change(screen.getByLabelText('Upload or drop an audio file'), { target: { files: [new File(['audio'], 'test.wav')] } });
     fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
-    await screen.findByText('[0.00–1.00s] Speaker A: Hello');
+    await screen.findByText('[0.00â€“1.00s] Speaker A: Hello');
     expect(screen.queryByText('HeHello')).not.toBeInTheDocument();
     expect(localStorage.length).toBe(0);
   });
@@ -231,6 +231,35 @@ describe('transcription page controls', () => {
     expect(screen.getByLabelText('Transcription model')).toHaveAccessibleDescription(/after each phrase ends/);
     expect(screen.getByLabelText('Turn boundaries')).toHaveAccessibleDescription(/No Commit button needed/);
   });
+  it('discards an oversized recording instead of submitting its first chunks', async () => {
+    const release = vi.fn();
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: release }] }) } });
+    vi.stubGlobal('MediaRecorder', class {
+      static isTypeSupported() { return true; }
+      state = 'recording';
+      ondataavailable?: (event: { data: Blob }) => void;
+      onstop?: () => void;
+
+      start() {
+        queueMicrotask(() => {
+          this.ondataavailable?.({ data: new Blob(['first chunk']) });
+          this.ondataavailable?.({ data: new Blob([new Uint8Array(1024)]) });
+        });
+      }
+
+      stop() {
+        this.state = 'inactive';
+        this.onstop?.();
+      }
+    });
+
+    render(<FileTranscription capabilities={capabilities} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Record audio (up to 60 seconds)' }));
+    await screen.findByText(/This recording exceeds the selected model upload limit/);
+    expect(screen.getByRole('button', { name: 'Transcribe' })).toBeDisabled();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('releases microphone tracks if the recording encoder cannot start', async () => {
     const stop = vi.fn();
     vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) } });
