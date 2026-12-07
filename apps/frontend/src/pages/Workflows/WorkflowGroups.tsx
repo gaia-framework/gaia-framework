@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button } from 'react-bootstrap';
 import { countLabel } from './workflowGraph';
 import type { WorkflowDefinition, WorkflowNode } from '@gaia-framework/browser-sdk';
 
@@ -44,7 +45,9 @@ export function WorkflowGroups({
 }) {
   const [label, setLabel] = useState('');
   const groups = graph.groups ?? [];
-  const groupId = groups.find((group) => group.nodeIds.includes(selected))?.id ?? '';
+  const step = graph.nodes.find((node) => node.id === selected);
+  const currentGroup = groups.find((group) => group.nodeIds.includes(selected));
+  const limitReached = groups.length >= 64;
 
   function update(id: string, values: Partial<Group>) {
     change({ ...graph, groups: groups.map((group) => (group.id === id ? { ...group, ...values } : group)) });
@@ -58,8 +61,8 @@ export function WorkflowGroups({
   }
   function create() {
     const name = label.trim();
-    if (!name || groups.length >= 64) return;
-    const group = { id: crypto.randomUUID(), label: name, nodeIds: selected ? [selected] : [] };
+    if (!name || limitReached) return;
+    const group = { id: crypto.randomUUID(), label: name, nodeIds: step ? [step.id] : [] };
     const others = groups.map((g) => ({ ...g, nodeIds: g.nodeIds.filter((id) => id !== selected) }));
     change({ ...graph, groups: [...others, group] });
     setLabel('');
@@ -67,32 +70,53 @@ export function WorkflowGroups({
   return (
     <details className="wf-groups">
       <summary>Step groups{groups.length > 0 && ' (' + groups.length + ')'}</summary>
-      <div className="wf-group-controls">
-        <label>
-          New group
-          <input value={label} maxLength={160} onChange={(e) => setLabel(e.target.value)} />
+      <p className="wf-group-help">Group related steps to collapse or expand them together in the designer.</p>
+      {step && (
+        <div className="wf-group-selection">
+          <span>Selected step <strong>{step.label || step.id}</strong></span>
+          {groups.length > 0 && (
+            <label className="wf-field">
+              <span>Assigned group</span>
+              <select value={currentGroup?.id ?? ''} onChange={(e) => assign(e.target.value)}>
+                <option value="">Ungrouped</option>
+                {groups.map((group) => (
+                  <option key={group.id} value={group.id}>{group.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+      <form
+        className="wf-group-controls"
+        onSubmit={(event) => {
+          event.preventDefault();
+          create();
+        }}
+      >
+        <label className="wf-field">
+          <span>New group name</span>
+          <input
+            value={label}
+            placeholder="e.g. Release checks"
+            maxLength={160}
+            disabled={limitReached}
+            onChange={(e) => setLabel(e.target.value)}
+          />
         </label>
-        <button type="button" disabled={!label.trim() || groups.length >= 64} onClick={create}>
+        <Button type="submit" size="sm" variant="outline-primary" disabled={!label.trim() || limitReached}>
           Create group
-        </button>
-        {selected && groups.length > 0 && (
-          <label>
-            Group for selected step
-            <select value={groupId} onChange={(e) => assign(e.target.value)}>
-              <option value="">Ungrouped</option>
-              {groups.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
+        </Button>
+      </form>
+      <p className="wf-group-help">
+        {limitReached ? 'This workflow has reached the limit of 64 groups.' :
+          currentGroup ? <>Creating a group moves the selected step out of <strong>{currentGroup.label}</strong> and into the new group.</> :
+          step ? 'The new group starts with the selected step.' : 'Select a step to add it after creating the group.'}
+      </p>
       {groups.map((group) => (
-        <div key={group.id} className="wf-group-controls">
-          <label>
-            Group name
+        <div key={group.id} className="wf-group-controls wf-group-existing">
+          <label className="wf-field">
+            <span>Group name · {countLabel(group.nodeIds.length, 'step')}</span>
             <input
               aria-label={'Rename ' + group.label}
               maxLength={160}
@@ -105,23 +129,29 @@ export function WorkflowGroups({
               }}
             />
           </label>
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant="outline-secondary"
+            aria-label={(group.collapsed ? 'Expand ' : 'Collapse ') + group.label}
             aria-expanded={!group.collapsed}
             onClick={() => {
               resetView();
               update(group.id, { collapsed: !group.collapsed });
             }}
           >
-            {group.collapsed ? 'Expand' : 'Collapse'} · {countLabel(group.nodeIds.length, 'step')}
-          </button>
-          <button
+            {group.collapsed ? 'Expand' : 'Collapse'}
+          </Button>
+          <Button
             type="button"
+            size="sm"
+            variant="outline-secondary"
+            title="Remove the group and keep its steps"
             aria-label={'Ungroup ' + group.label}
             onClick={() => change({ ...graph, groups: groups.filter((g) => g.id !== group.id) })}
           >
             Ungroup
-          </button>
+          </Button>
         </div>
       ))}
     </details>

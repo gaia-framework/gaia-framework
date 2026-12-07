@@ -38,6 +38,8 @@ await client.workflows.bind(workflowId, {
 
 Select a step to inspect its settings. The React designer shows the total numbers of steps and connections. A collapsed group appears as one card. Choose **Show all steps** or select a group card to see its members. You can bookmark the expanded view. To change the grouping saved in the draft, use **Step groups**.
 
+To group a series of related steps, select the first step, open **Step groups**, enter a **New group name**, and choose **Create group**. Select each additional step and choose the same **Assigned group**. Choose **Ungroup** to remove a group and keep its steps and connections. Grouping only changes how the designer displays the workflow.
+
 At **Fit**, a large workflow can shrink an individual card to a few pixels. In React and Windows, point to a card to read its full title at normal size. On a phone or tablet, tap a step to see its selected title, or use **Find step** to locate it by name. Use the controls below to center that step at reading size.
 
 The step count describes this definition. A group containing 32 steps contributes 32 to that count even when collapsed to one card. A subworkflow call contributes one step to its parent. Open its child execution to inspect the steps the child ran. A particular execution follows the branches chosen by its input and decisions.

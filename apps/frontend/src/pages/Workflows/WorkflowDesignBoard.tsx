@@ -147,7 +147,7 @@ export default function WorkflowDesignBoard({
               </div>
             </div>
             <GraphSummary graph={graph} view={groupView} />
-            <WorkflowGroups graph={graph} selected={selected} change={change} resetView={() => groupView.setAll(false)} />
+            <WorkflowGroups key={parent.id} graph={graph} selected={selected} change={change} resetView={() => groupView.setAll(false)} />
             {!outline && node && (
               <ConnectionControls
                 node={node}
