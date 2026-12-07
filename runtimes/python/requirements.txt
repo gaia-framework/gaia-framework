@@ -1,9 +1,9 @@
-numpy==2.4.6
-pandas==3.0.5
-matplotlib==3.11.1
-scikit-learn==1.9.0
-jupyterlab==4.6.4
+numpy==2.5.5
+pandas==3.1.2
+matplotlib==3.11.2
+scikit-learn==1.9.1
+jupyterlab==4.6.7
 requests==2.34.2
 beautifulsoup4==4.15.0
-imageio==2.37.4
+imageio==2.38.2
 Pillow==13.0.0
