@@ -101,7 +101,15 @@ test("rejects a stream whose declared size does not match", async () => {
   }), /size does not match/i);
 });
 
-test("resumes a spooled transfer after a process restart without recapturing bytes", async () => {
+test("resumes a spooled event transfer after a process restart without recapturing bytes", async () => {
+  await verifyArtifactRecovery({ type: "event", id: "10000000-0000-4000-8000-000000000001" });
+});
+
+test("resumes snapshot publication for the stable command ID assigned to a device rule", async () => {
+  await verifyArtifactRecovery({ type: "command", id: "10000000-0000-5000-8000-000000000001" });
+});
+
+async function verifyArtifactRecovery(parent: { type: "command" | "event"; id: string }): Promise<void> {
   const storageDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "gaia-artifact-outbox-"));
   const data = new TextEncoder().encode("restart-safe-camera-bytes");
   let originalTransferId: string | undefined;
@@ -125,7 +133,7 @@ test("resumes a spooled transfer after a process restart without recapturing byt
     data,
     size: data.length,
     sha256: createHash("sha256").update(data).digest("hex"),
-    parent: { type: "event", id: "10000000-0000-4000-8000-000000000001" },
+    parent,
   }), /timed out/i);
   assert.equal(fs.readdirSync(storageDirectory).length, 2);
 
@@ -171,7 +179,7 @@ test("resumes a spooled transfer after a process restart without recapturing byt
   assert.equal(received, data.length);
   assert.deepEqual(fs.readdirSync(storageDirectory), []);
   fs.rmSync(storageDirectory, { recursive: true, force: true });
-});
+}
 
 test("sends small artifacts in one binary frame and chunks artifacts above the inline threshold", async () => {
   async function publish(size: number): Promise<number[]> {

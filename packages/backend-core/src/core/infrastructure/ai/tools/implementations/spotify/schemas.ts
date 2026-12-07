@@ -1,5 +1,7 @@
 import { defineFunctionToolSchemas } from "../../../../../domain/models/tools/schemas/FunctionToolSchema.js";
 
+const accountId = { type: 'string', description: 'Linked Spotify account ID. Defaults to the primary or only connected account.' } as const;
+
 export const spotifyToolSchemas = defineFunctionToolSchemas({
   generate_spotify_authorization_url: {
     name: "generate_spotify_authorization_url",
@@ -28,17 +30,23 @@ export const spotifyToolSchemas = defineFunctionToolSchemas({
   get_user_playlists: {
     name: "get_user_playlists",
     description: "Get the playlists of the logged-in Spotify user.",
-    parameters: {}
+    parameters: {
+      type: "object",
+      properties: {
+        accountId
+      }
+    }
   },
   create_playlist: {
     name: "create_playlist",
-    description: "Create a new playlist for the logged-in Spotify user.",
+    description: "Create a Spotify playlist and choose whether to publish it on the account profile. If the user requests private access, explain that they must choose Make private in Spotify. Anyone with the link can access the playlist until then.",
     parameters: {
       type: "object",
       properties: {
         name: { type: "string", description: "The name of the playlist." },
         description: { type: "string", description: "The playlist description." },
-        public: { type: "boolean", description: "Whether the playlist is public." }
+        public: { type: "boolean", description: "Publish on the Spotify profile and in search results. Defaults to false. Link access is managed separately in Spotify." },
+        accountId
       },
       required: ["name"]
     }
@@ -49,7 +57,8 @@ export const spotifyToolSchemas = defineFunctionToolSchemas({
     parameters: {
       type: "object",
       properties: {
-        playlistId: { type: "string", description: "The Spotify playlist ID." }
+        playlistId: { type: "string", description: "The Spotify playlist ID." },
+        accountId
       },
       required: ["playlistId"]
     }
@@ -146,7 +155,8 @@ export const spotifyToolSchemas = defineFunctionToolSchemas({
       type: "object",
       properties: {
         query: { type: "string", description: "The search query (artist, song, etc.)." },
-        limit: { type: "integer", description: "Maximum number of results to return." }
+        limit: { type: "integer", description: "Maximum number of results. Defaults to 5. Spotify Development Mode supports up to 10." },
+        accountId
       },
       required: ["query"]
     }
@@ -170,8 +180,9 @@ export const spotifyToolSchemas = defineFunctionToolSchemas({
       type: "object",
       properties: {
         playlistId: { type: "string", description: "The Spotify playlist ID." },
-        trackUris: { type: "array", items: { type: "string" }, description: "An array of Spotify track URIs to add (max 100)." },
-        position: { type: "integer", description: "The position to insert the tracks (0-based). If omitted, tracks are appended." }
+        trackUris: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 100, description: "Spotify track URIs to add in order." },
+        position: { type: "integer", minimum: 0, description: "The position to insert the tracks (0-based). If omitted, tracks are appended." },
+        accountId
       },
       required: ["playlistId", "trackUris"]
     }

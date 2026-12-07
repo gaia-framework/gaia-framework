@@ -14,6 +14,7 @@ import {
   down as downConnectionAuthority,
   up as upConnectionAuthority,
 } from "../../db/knex/migrations/connected_devices/20260802000100_add_connection_and_watcher_authority.js";
+import { up as addManagementScope, down as removeManagementScope } from "../../db/knex/migrations/connected_devices/20261206000210_add_device_rule_management_scope.js";
 import type { MediaReferenceRecorder } from "../../../../../../core/infrastructure/persistence/repositories/media/KnexMediaReferenceRecorder.js";
 
 describe("KnexConnectedDeviceDao", () => {
@@ -45,6 +46,24 @@ describe("KnexConnectedDeviceDao", () => {
     await downLivenessLease(knexClient);
     await down(knexClient);
     await knexClient.destroy();
+  });
+
+  it("persists native rule management scope independently of its optional delivery conversation", async () => {
+    await addManagementScope(knexClient);
+    const now = new Date();
+    const managementScope = { version: 1, projectId: "project", mode: "project-only" } as const;
+    const saved = await dao.createEventWatcher({
+      id: "rule-scope", userId: "owner", name: "Sensor", enabled: true,
+      rule: { deviceId: null, eventType: "motion", cooldownSeconds: 60, failureBackoffSeconds: 60, hourlyAttemptLimit: 12, effects: [] },
+      managementScope, triggerCount: 0, attemptCount: 0, createdAt: now, updatedAt: now,
+    });
+    expect(saved.managementScope).to.deep.equal(managementScope);
+
+    await dao.updateEventWatcher("owner", saved.id, { enabled: false });
+    const reloaded = await dao.findEventWatcherById("owner", saved.id);
+    expect(reloaded?.managementScope).to.deep.equal(managementScope);
+    expect(reloaded?.rule.originConversationId).to.equal(null);
+    await removeManagementScope(knexClient);
   });
 
   it("fetches only the latest event per requested device", async () => {

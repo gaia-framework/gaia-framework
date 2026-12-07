@@ -465,6 +465,7 @@ implements RoutedSocketInvocationRouter {
         undefined,
         errorCode,
       );
+      request.abortSignal?.throwIfAborted();
       throw error;
     }
   }

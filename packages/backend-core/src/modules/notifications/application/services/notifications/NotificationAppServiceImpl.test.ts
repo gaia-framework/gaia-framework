@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import sinon from "sinon";
+import { rejects } from "node:assert/strict";
 import { NotificationAppServiceImpl } from "./NotificationAppServiceImpl.js";
 import { NotificationRepository } from "../../../domain/ports/repositories/NotificationRepository.js";
 import { UserEventDispatcher } from "../../../../../core/domain/services/user-events/UserEventDispatcher.js";
@@ -31,6 +32,33 @@ describe("NotificationAppServiceImpl", () => {
     updatedCount: 3,
     unreadCount: 0,
     updatedAt: new Date("2026-04-17T17:36:41.000Z"),
+  });
+
+  it("resumes a failed creation event and an interrupted push without inserting another alert", async () => {
+    const notification = buildNotification();
+    let pending: "event" | "push" | null = "event";
+    const repository = {
+      createOrGet: async () => ({ notification, pending }),
+      advanceCreationDelivery: async (_owner: string, _id: string, from: typeof pending, next: typeof pending) => {
+        if (pending !== from) return false;
+        pending = next;
+        return true;
+      },
+    } as unknown as NotificationRepository;
+    const dispatch = sinon.stub().resolves();
+    dispatch.onFirstCall().rejects(new Error("event unavailable"));
+    const push = sinon.stub().resolves();
+    push.onFirstCall().rejects(new Error("provider unavailable"));
+    const service = new NotificationAppServiceImpl(repository, { deliverNotification: push } as unknown as PushDeliveryService,
+      { dispatch } as unknown as UserEventDispatcher, { info() {} } as unknown as LoggerService);
+
+    await rejects(service.createNotificationOnce(notification.id, notification), /event unavailable/);
+    await rejects(service.createNotificationOnce(notification.id, notification), /provider unavailable/);
+    await service.createNotificationOnce(notification.id, notification);
+    await service.createNotificationOnce(notification.id, notification);
+    expect(dispatch.getCalls().map(call => call.args[0].id)).to.deep.equal([notification.id, notification.id]);
+    expect(push.callCount).to.equal(2);
+    expect(pending).to.equal(null);
   });
 
   it("does not block markNotificationRead on notification event dispatch", async () => {

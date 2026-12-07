@@ -51,6 +51,10 @@ function* fieldScenarios(fields: Map<string, Setting>): Generator<Scenario> {
 function* scenarios(fields: Map<string, Setting>): Generator<Scenario> {
   yield* fieldScenarios(fields);
   yield* workspaceScenarios();
+  yield {
+    when: [['runtime.processRole', 'worker'], ['queues.defaultProvider', 'bullmq'], ['cache.redis.enabled', true]],
+    with: { 'runtime.deploymentMode': 'standalone', 'database.type': 'sqlite', 'queues.providers': {} },
+  };
   yield { when: [['workspace-execution.desktopStreaming.provider', 'livekit'], ['workspace-execution.desktopStreaming.connectionSource', 'explicit']] };
   yield { when: [['workspace-execution.profiles.reference.provider', 'kubernetes']] };
   yield { when: [['objectStorage.enabled', true], ['objectStorage.provider', 'azure'], ['objectStorage.azure.mode', 'cloud']] };

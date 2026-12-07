@@ -1,5 +1,19 @@
 # @gaia-framework/cli-core
 
+## 1.0.5
+
+### Patch Changes
+
+- Updated dependencies [849f453]
+  - @gaia-framework/core-sdk@2.14.0
+
+## 1.0.5-rc.0
+
+### Patch Changes
+
+- Updated dependencies [849f453]
+  - @gaia-framework/core-sdk@2.14.0-rc.0
+
 ## 1.0.4
 
 ### Patch Changes

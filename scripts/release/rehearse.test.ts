@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
 
 import { assertEntryPoints } from './archive.ts';
 import { publicationTag } from './registry.ts';
@@ -30,7 +33,7 @@ test('npm retries preserve published bytes and never move rc or latest backward'
 
 const root = resolve(import.meta.dirname, '../..');
 
-test('review, RC, retry and stable release against a disposable Git remote', { timeout: 240_000 }, t => {
+test('review, RC, retry and stable release against a disposable Git remote', { timeout: 240_000 }, async t => {
   const temp = mkdtempSync(join(tmpdir(), 'gaia-package-release-'));
   const cwd = join(temp, 'work');
   const remote = join(temp, 'remote.git');
@@ -54,6 +57,101 @@ test('review, RC, retry and stable release against a disposable Git remote', { t
   const checkRef = (kind: string, ref: string, revision: string) =>
     run(bash, ['scripts/release/check-container-ref.sh', kind, ref, revision]);
   const note = (id: string, bump: string) => put('.changeset/' + id + '.md', `---\n"@gaia-framework/sample": ${bump}\n---\n\n${id}\n`);
+
+  async function verifyBetaGate(ref: string, push: string) {
+    const sha = git('rev-parse', 'HEAD');
+    let evidenceSha = sha;
+    let conclusion: string | null = null;
+    let receiptConclusion = 'success';
+    let status = 200;
+
+    const server = createServer((req, res) => {
+      if (req.headers.authorization !== 'Bearer fixture') {
+        res.writeHead(401).end();
+        return;
+      }
+
+      const url = new URL(req.url!, 'http://localhost');
+      const params = url.searchParams;
+      res.statusCode = status;
+
+      if (url.pathname === '/repos/test/gaia/actions/workflows/package-versions.yml/runs') {
+        const matches =
+          params.get('branch') === ref &&
+          params.get('event') === 'push' &&
+          params.get('head_sha') === push;
+
+        res.end(JSON.stringify({ workflow_runs: matches ? [{ id: 42 }] : [] }));
+      } else if (
+        url.pathname === '/repos/test/gaia/actions/runs/42/jobs' &&
+        params.get('filter') === 'latest'
+      ) {
+        const job = {
+          name: 'publish-container-beta / publish',
+          conclusion,
+          steps: [
+            {
+              name: 'Upload the container release manifest for ' + evidenceSha,
+              conclusion: receiptConclusion,
+            },
+          ],
+        };
+
+        res.end(JSON.stringify({ jobs: [job] }));
+      } else {
+        res.writeHead(404).end();
+      }
+    });
+
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+
+    try {
+      const address = server.address();
+      assert(address && typeof address !== 'string');
+
+      const finalize = () => promisify(execFile)(bash, ['scripts/release/prepare.sh'], {
+        cwd,
+        env: {
+          ...env,
+          GITHUB_REPOSITORY: 'test/gaia',
+          BETA_PUBLICATION_TOKEN: 'fixture',
+          GITHUB_API_URL: 'http://127.0.0.1:' + address.port,
+          GITHUB_REF_NAME: ref,
+          GITHUB_SHA: sha,
+          MODE: 'stable',
+          REQUIRE_PUBLISHED_BETA: 'true',
+        },
+      });
+
+      for (conclusion of [null, 'failure', 'cancelled', 'skipped']) {
+        await assert.rejects(finalize(), /Wait for the Package versions beta publish job/);
+      }
+
+      conclusion = 'success';
+      evidenceSha = git('rev-parse', 'HEAD^');
+      await assert.rejects(finalize(), /Wait for the Package versions beta publish job/);
+
+      evidenceSha = sha;
+      receiptConclusion = 'skipped';
+      await assert.rejects(finalize(), /Wait for the Package versions beta publish job/);
+
+      receiptConclusion = 'success';
+      status = 503;
+      await assert.rejects(finalize(), /HTTP 503/);
+
+      assert.equal(git('ls-remote', 'origin', 'refs/heads/' + ref).split(/\s+/)[0], sha);
+      assert.equal(git('status', '--porcelain'), '');
+
+      status = 200;
+      await finalize();
+
+      assert.equal(git('rev-parse', 'HEAD^'), sha);
+      assert.equal(git('ls-remote', 'origin', 'refs/heads/' + ref).split(/\s+/)[0], git('rev-parse', 'HEAD'));
+    } finally {
+      server.close();
+    }
+  }
 
   git('init', '--bare', remote);
   git('init', '-b', 'main');
@@ -113,6 +211,17 @@ test('review, RC, retry and stable release against a disposable Git remote', { t
   put('.changeset/device-firmware.md', '---\n"@gaia-framework/device-runtime-cli": patch\n---\n\nFix the bundled firmware.\n');
   commit('Describe the firmware fix');
   assert.match(node('scripts/release/plan.ts', '--release', initial), /device-runtime-cli.*1\.0\.1/);
+
+  const hotfixPush = git('rev-parse', 'HEAD');
+  git('push', 'origin', hotfix);
+  run(bash, ['scripts/release/prepare.sh'], {
+    GITHUB_REF_NAME: hotfix,
+    GITHUB_SHA: hotfixPush,
+    MODE: 'rc',
+  });
+
+  // The run belongs to the parent of the prepared RC.
+  await verifyBetaGate(hotfix, hotfixPush);
 
   git('checkout', '-b', 'manual-version', initial);
   const sampleManifest = 'packages/sample/package.json';
@@ -241,7 +350,10 @@ test('review, RC, retry and stable release against a disposable Git remote', { t
   put('docs/rc.md', 'Validated the latest candidate.\n');
   const ready = commit('Document the tested candidate');
   git('push', 'origin', branch);
-  prepare(ready, 'stable');
+
+  // A push without a new package bump publishes its own revision.
+  await verifyBetaGate(branch, ready);
+
   run(bash, ['scripts/release/check-stable.sh'], { RELEASE_BRANCH: branch });
   const finalized = git('rev-parse', 'HEAD');
   assert.equal(committedExampleRange(finalized), '^1.1.0');

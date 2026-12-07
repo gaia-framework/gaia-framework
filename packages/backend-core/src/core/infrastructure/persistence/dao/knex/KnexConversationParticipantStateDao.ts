@@ -93,6 +93,19 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
         ? latestPersistedSequence
         : Math.min(readThroughSequence, latestPersistedSequence);
 
+      const [inserted] = await trx('conversation_participant_state')
+        .insert({
+          conversationId, userId, summaryVersion: 1,
+          lastReadMessageSequence: resolvedSequence, lastReadAt, createdAt: now, updatedAt: now,
+        })
+        .onConflict(['conversationId', 'userId'])
+        .ignore()
+        .returning('*');
+
+      if (inserted) {
+        return { latestPersistedSequence, state: inserted, didAdvance: true };
+      }
+
       const updatedRows = await trx('conversation_participant_state')
         .where({ conversationId, userId })
         .andWhere(builder => builder
@@ -107,24 +120,7 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
         .returning('*');
 
       let state = updatedRows[0];
-      let didAdvance = Boolean(state);
-      if (!state) {
-        const insertedRows = await trx('conversation_participant_state')
-          .insert({
-            conversationId,
-            userId,
-            summaryVersion: 1,
-            lastReadMessageSequence: resolvedSequence,
-            lastReadAt,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .onConflict(['conversationId', 'userId'])
-          .ignore()
-          .returning('*');
-        state = insertedRows[0];
-        didAdvance = Boolean(state);
-      }
+      const didAdvance = Boolean(state);
       if (!state) {
         await trx('conversation_participant_state')
           .where({ conversationId, userId })
@@ -152,6 +148,17 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
     const now = new Date();
 
     return await this.knexClient.transaction(async (trx) => {
+      const [inserted] = await trx('conversation_participant_state')
+        .insert({
+          conversationId, userId, summaryVersion: 0,
+          lastReadMessageSequence, lastReadAt, createdAt: now, updatedAt: now,
+        })
+        .onConflict(['conversationId', 'userId'])
+        .ignore()
+        .returning('*');
+
+      if (inserted) return inserted;
+
       const updatedRows = await trx('conversation_participant_state')
         .where({ conversationId, userId })
         .andWhere(builder => builder
@@ -170,20 +177,7 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
         .returning('*');
       if (updatedRows[0]) return updatedRows[0];
 
-      const insertedRows = await trx('conversation_participant_state')
-          .insert({
-            conversationId,
-            userId,
-            summaryVersion: 0,
-            lastReadMessageSequence,
-            lastReadAt,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .onConflict(['conversationId', 'userId'])
-          .ignore()
-          .returning('*');
-      return insertedRows[0] ?? await trx('conversation_participant_state')
+      return await trx('conversation_participant_state')
         .where({ conversationId, userId })
         .first();
     });

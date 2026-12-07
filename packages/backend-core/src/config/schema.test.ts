@@ -814,6 +814,27 @@ describe("BackendConfigSchema", () => {
     expect(parsed.database.migrations.mode).to.equal("auto");
   });
 
+  it("allows verifier-only standalone workers with Redis and BullMQ", () => {
+    const config = {
+      database: { type: "sqlite", sqlite: { filename: "shared.db" } },
+      cache: { redis: { enabled: true, url: "redis://redis:6379" } },
+      queues: { defaultProvider: "bullmq", providers: { bullmq: {}, memory: {} } },
+      runtime: { deploymentMode: "standalone", processRole: "worker" },
+      auth: {
+        jwtIssuer: AUTHORIZATION_SESSION_CONFIG.jwtIssuer,
+        accessTokens: { publicKeysJson: AUTHORIZATION_SESSION_CONFIG.accessTokens.publicKeysJson },
+      },
+    };
+
+    expect(BackendConfigSchema.parse(config).runtime.processRole).to.equal("worker");
+    for (const database of [undefined, { type: "sqlite" }, { type: "sqlite", sqlite: { filename: ":memory:" } }]) {
+      expect(BackendConfigSchema.safeParse({ ...config, database }).success).to.equal(false);
+    }
+    expect(BackendConfigSchema.safeParse({ ...config, queues: { ...config.queues, defaultProvider: "memory" } }).success).to.equal(false);
+    expect(BackendConfigSchema.safeParse({ ...config, cache: { redis: { enabled: false } } }).success).to.equal(false);
+    expect(BackendConfigSchema.safeParse({ ...config, runtime: { processRole: "combined" } }).success).to.equal(false);
+  });
+
   it("requires a separate application migration history with room for the PostgreSQL lock suffix", () => {
     const config = (tableName: string) => ({
       database: { migrations: { application: { directory: "build/migrations", tableName } } },

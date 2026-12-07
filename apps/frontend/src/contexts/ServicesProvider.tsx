@@ -69,6 +69,7 @@ export const ServicesProvider: React.FC<ServicesProviderProps> = ({ children }) 
 
     const sharedServices = {
       tasksService: gaiaFrameworkClient.tasks,
+      watchersService: gaiaFrameworkClient.watchers,
       projectsService: gaiaFrameworkClient.projects,
       authService,
       assistantService,

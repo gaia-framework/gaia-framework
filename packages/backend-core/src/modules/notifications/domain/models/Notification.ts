@@ -106,3 +106,11 @@ export interface PushDeliveryResult {
   outcome: 'delivered' | 'temporary_failure' | 'permanent_failure' | 'skipped';
   reason?: string;
 }
+
+/** The watcher delivery lease resumes the pending channel after a restart. */
+export type CreationDeliveryStage = "event" | "push";
+
+export interface NotificationCreationReceipt {
+  notification: Notification;
+  pending: CreationDeliveryStage | null;
+}

@@ -2,6 +2,8 @@ import { inject, injectable } from "inversify";
 import NotificationTypes from "../../di/types.js";
 import type {
   CreateNotificationInput,
+  NotificationCreationReceipt,
+  CreationDeliveryStage,
   ListNotificationsOptions,
   MarkAllNotificationsReadResult,
   Notification,
@@ -19,6 +21,14 @@ export class NotificationRepositoryImpl implements NotificationRepository {
 
   create(input: CreateNotificationInput): Promise<Notification> {
     return this.notificationDao.create(input);
+  }
+
+  createOrGet(id: string, input: CreateNotificationInput): Promise<NotificationCreationReceipt> {
+    return this.notificationDao.createOrGet(id, input);
+  }
+
+  advanceCreationDelivery(userId: string, id: string, from: CreationDeliveryStage, next: CreationDeliveryStage | null) {
+    return this.notificationDao.advanceCreationDelivery(userId, id, from, next);
   }
 
   listForUser(userId: string, options?: ListNotificationsOptions): Promise<Notification[]> {

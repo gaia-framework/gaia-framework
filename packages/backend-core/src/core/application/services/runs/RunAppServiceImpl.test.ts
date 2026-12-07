@@ -651,6 +651,29 @@ describe("RunAppServiceImpl", () => {
     });
   }
 
+  it('reuses a linked watcher Run after admission, with only the persisted tool selection', async () => {
+    runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+    runOrchestrator.dispatchRun.resolves({ executionId: 'execution' });
+    const request = {
+      userId: 'user-1', conversationId: 'conversation-1', content: [{ type: 'text' as const, text: 'Investigate this match' }],
+      tools: [{ name: 'lookup_sku' }],
+    };
+    chatSessionService.getRecentMessages.resolves([{ id: 'other', conversationId: 'conversation-1', role: 'user', content: [{ type: 'text', text: 'Unrelated request' }] }]);
+    const identity = { watcherId: 'watcher', checkId: 'check', phase: 'evaluate' as const };
+    const first = await service.createWatcherRun(request, identity);
+    const persisted = runRepository.saveWithTrigger.firstCall.args[0];
+    expect(persisted).to.include({ origin: 'watcher', watcherId: 'watcher', watcherCheckId: 'check' });
+    expect(runExecutionSnapshotRepository.save.firstCall.args[1].tools).to.deep.equal(request.tools);
+    expect(runExecutionSnapshotRepository.save.firstCall.args[1].watcherEvaluation).to.equal(true);
+    expect(runExecutionSnapshotRepository.save.firstCall.args[1].trimmedMessageHistory).to.have.length(1);
+    sinon.assert.notCalled(chatSessionService.getRecentMessages);
+
+    runRepository.getById.resolves({ ...persisted, engineExecutionId: 'execution' });
+    expect((await service.createWatcherRun(request, identity)).runId).to.equal(first.runId);
+    sinon.assert.calledOnce(runRepository.saveWithTrigger);
+    sinon.assert.calledOnce(runOrchestrator.dispatchRun);
+  });
+
   it('preserves authorized full history for durable compaction and freezes execution policy', async () => {
     executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({ enabled: true, maximumDurationMs: 60_000 });
     executionConfig.getOptionalNumber.withArgs('ai.llm.options.maxToolCallIterations').returns(100);

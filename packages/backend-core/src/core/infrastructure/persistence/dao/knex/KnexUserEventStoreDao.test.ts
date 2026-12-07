@@ -43,6 +43,22 @@ describe("KnexUserEventStoreDao", () => {
     await knexClient.destroy();
   });
 
+  it("recovers the original sequence on replay of a watcher notification", async () => {
+    const event = {
+      id: "receipt-1", userId: "user-1", type: "notification.created" as const, family: "notification" as const,
+      aggregateType: "notification" as const, aggregateId: "receipt-1", payloadVersion: 1,
+      payload: { notification: {
+        id: "receipt-1", userId: "user-1", type: "watcher.match", title: "Weather", preview: "49°F",
+        read: false, archived: false, priority: "normal" as const, createdAt: new Date(), updatedAt: new Date(),
+      } },
+      occurredAt: new Date(), createdAt: new Date(),
+    };
+    const first = await dao.append(event);
+    const replay = await dao.append(event);
+    expect(replay.sequence).to.equal(first.sequence);
+    expect(await dao.listAfter("user-1", 0, 10)).to.have.length(1);
+  });
+
   it("leases one pending event to only one concurrent claimant", async () => {
     const now = new Date("2026-07-28T12:00:00.000Z");
     await dao.append({

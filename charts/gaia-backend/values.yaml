@@ -136,6 +136,8 @@ workers:
 
   # Optional named Deployments sharing the combined worker image and entrypoint.
   groups: {}
+  # Distributed creates worker Deployments. In standalone, enabling the worker
+  # runs this entrypoint alongside the API in its single pod (for BullMQ).
   combined:
     workingDir: /app/apps/backend
     command: ["node", "build/workers/index.js"]

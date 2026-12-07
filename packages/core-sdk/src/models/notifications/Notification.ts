@@ -8,6 +8,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORIES = [
   'conversation_responses',
   'tool_approvals',
   'device_rules',
+  'watchers',
 ] as const;
 
 export type NotificationPreferenceCategory = (typeof NOTIFICATION_PREFERENCE_CATEGORIES)[number];

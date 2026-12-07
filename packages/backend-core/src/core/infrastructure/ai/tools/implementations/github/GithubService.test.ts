@@ -72,6 +72,92 @@ describe("GithubService human GitHub authority", () => {
     });
   });
 
+  describe("pull request observations", () => {
+    const scope = { owner: "owner", repo: "repo", state: "open" };
+    const credential = sinon.stub();
+    const service = createService(credential, {});
+    const signal = new AbortController().signal;
+
+    function pull(number: number) {
+      const url = `https://api.github.com/repos/owner/repo/pulls/${number}`;
+      return {
+        node_id: `PR_${number}`, number, title: `Change ${number}`, state: "open",
+        url, commits_url: url + "/commits", html_url: `https://github.com/owner/repo/pull/${number}`,
+      };
+    }
+
+    function page(records: ReturnType<typeof pull>[], more: boolean) {
+      return Response.json(records, {
+        headers: more ? { link: '<https://api.github.com/repositories/42/pulls?page=2>; rel="next"' } : {},
+      });
+    }
+
+    beforeEach(() => {
+      credential.reset();
+      credential.resolves({ token: "user-token", strategy: "github_app_user" });
+    });
+    afterEach(() => sinon.restore());
+
+    it("reads every page through the authorized route and preserves stable PR identity across title edits", async () => {
+      const requests = sinon.stub(globalThis, "fetch");
+      requests.onFirstCall().resolves(page([pull(4)], true));
+      requests.onSecondCall().resolves(page([pull(3)], false));
+      requests.onThirdCall().resolves(page([pull(4)], true));
+      requests.onCall(3).resolves(page([{ ...pull(4), title: "Renamed title" }], false));
+
+      const results = await service.getPullRequests(scope, "user-1", signal);
+      assert.deepEqual(results.map(result => result.id), ["PR_4", "PR_3"]);
+      assert.deepEqual(results[0], {
+        id: "PR_4", number: 4, title: "Change 4", state: "open",
+        htmlUrl: "https://github.com/owner/repo/pull/4",
+        url: "https://api.github.com/repos/owner/repo/pulls/4",
+        commitsUrl: "https://api.github.com/repos/owner/repo/pulls/4/commits",
+      });
+
+      const pages = [1, 2, 1];
+      sinon.assert.calledThrice(requests);
+      for (const [index, call] of requests.getCalls().entries()) {
+        const url = new URL(String(call.args[0]));
+        assert.equal(url.pathname, "/repos/owner/repo/pulls");
+        assert.deepEqual(Object.fromEntries(url.searchParams), { state: "open", per_page: "100", page: String(pages[index]) });
+        assert.equal(call.args[1]?.signal, signal);
+      }
+      sinon.assert.calledOnceWithExactly(credential, { userId: "user-1", repository: { owner: "owner", name: "repo" }, operation: "read" });
+      const renamed = await service.getPullRequests(scope, "user-1");
+      assert.equal(renamed[0]?.id, results[0]?.id);
+      assert.equal(renamed[0]?.title, "Renamed title");
+    });
+
+    it("rejects incomplete and overlapping reads without returning a partial list", async () => {
+      const requests = sinon.stub(globalThis, "fetch");
+      requests.onFirstCall().resolves(page([pull(4)], true));
+      requests.onSecondCall().resolves(Response.json({ message: "temporarily unavailable" }, { status: 503 }));
+      await assert.rejects(service.getPullRequests(scope, "user-1"), { status: 503 });
+
+      requests.onThirdCall().resolves(page([pull(4)], true));
+      requests.onCall(3).resolves(page([pull(4)], false));
+      await assert.rejects(service.getPullRequests(scope, "user-1"), /incomplete or changing/);
+    });
+
+    it("rejects a displaced page boundary after an earlier PR closes without any duplicate IDs", async () => {
+      const open = Array.from({ length: 301 }, (_, index) => pull(301 - index));
+      const requestedPages: number[] = [];
+      sinon.stub(globalThis, "fetch").callsFake(async input => {
+        const current = Number(new URL(String(input)).searchParams.get("page"));
+        requestedPages.push(current);
+        if (requestedPages.length === 3) {
+          open.splice(150, 1); // A PR on page two closes before page three is fetched.
+        }
+
+        const offset = (current - 1) * 100;
+        return page(open.slice(offset, offset + 100), offset + 100 < open.length);
+      });
+
+      await assert.rejects(service.getPullRequests(scope, "user-1", signal), /incomplete or changing/);
+      assert.deepEqual(requestedPages, [1, 2, 3, 1, 2]);
+    });
+  });
+
   it("rejects an untrusted content URL before resolving credentials", async () => {
     const resolve = sinon.stub();
     const service = createService(resolve, { getTokens: sinon.stub().resolves([]) });
@@ -212,7 +298,7 @@ function createService(
   profiles?: GitHubAppProfileResolver,
 ): GithubService {
   return new GithubService(
-    {} as LoggerService,
+    { info: sinon.stub() } as unknown as LoggerService,
     {} as OAuthTempStateStore,
     tokenStore as OAuthTokenStore,
     config,

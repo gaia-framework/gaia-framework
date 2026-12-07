@@ -1357,6 +1357,13 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
     return deleted > 0;
   }
 
+  async listEventWatcherExecutions(userId: string, watcherId: string): Promise<ConnectedDeviceEventWatcherExecution[]> {
+    const rows = await this.knex("connected_device_event_watcher_executions").where({ userId, watcherId })
+      .orderBy("createdAt", "desc").orderBy("id", "desc").limit(100);
+
+    return rows.map(row => this.fromEventWatcherExecutionRow(row));
+  }
+
   async findEventWatcherById(userId: string, watcherId: string): Promise<ConnectedDeviceEventWatcher | null> {
     const row = await this.knex("connected_device_event_watchers")
       .where({ id: watcherId, userId })
@@ -1983,6 +1990,7 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
     delete state.rule;
     return this.removeUndefined({
       ...state,
+      managementScope: watcher.managementScope ? this.stringifyJson(watcher.managementScope) : undefined,
       enabled: watcher.enabled,
       deviceId: rule?.deviceId,
       eventType: rule?.eventType,
@@ -1997,6 +2005,7 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
 
   private fromEventWatcherRow(row: any): ConnectedDeviceEventWatcher {
     return {
+      ...(row.managementScope ? { managementScope: this.parseJson(row.managementScope, undefined) } : {}),
       id: row.id,
       userId: row.userId,
       name: row.name,

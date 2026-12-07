@@ -2356,6 +2356,10 @@ export const BackendConfigSchema = z.object({
   realtimeMedia: RealtimeMediaConfig.prefault({}),
   voiceMedia: VoiceMediaConfig,
   scheduledTasks: ScheduledTasksConfig.optional(),
+  watchers: z.object({
+    enabled: zBool.default(true),
+    pollIntervalMs: zNum.pipe(z.number().int().min(250).max(3_600_000)).default(15_000),
+  }).optional(),
   notifications: NotificationsConfig.optional(),
   maintenance: MaintenanceSchema.optional(),
 })
@@ -2421,11 +2425,21 @@ export const BackendConfigSchema = z.object({
     }
 
 
-    if (runtime.deploymentMode === "standalone" && runtime.processRole !== "combined") {
+    const standaloneWorker = runtime.processRole === "worker"
+      && cfg.cache.redis.enabled && cfg.queues?.defaultProvider === "bullmq";
+    if (runtime.deploymentMode === "standalone" && standaloneWorker && cfg.database.type === "sqlite"
+      && (!cfg.database.sqlite?.filename?.trim() || cfg.database.sqlite.filename === ":memory:")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["database", "sqlite", "filename"],
+        message: "Standalone workers require a shared SQLite file or PostgreSQL.",
+      });
+    }
+    if (runtime.deploymentMode === "standalone" && runtime.processRole !== "combined" && !standaloneWorker) {
       ctx.addIssue({
         code: "custom",
         path: ["runtime", "processRole"],
-        message: "standalone deploymentMode requires processRole=combined",
+        message: "Standalone APIs require processRole=combined. A separate worker requires Redis and BullMQ.",
       });
     }
 

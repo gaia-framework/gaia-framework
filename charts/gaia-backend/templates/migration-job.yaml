@@ -33,7 +33,7 @@ spec:
             - name: GAIA_DEPLOYMENT_MODE
               value: {{ ternary "distributed" "standalone" .Values.distributed.enabled | quote }}
             - name: GAIA_PROCESS_ROLE
-              value: {{ ternary "worker" "combined" .Values.distributed.enabled | quote }}
+              value: {{ ternary "worker" "combined" .Values.workers.combined.enabled | quote }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

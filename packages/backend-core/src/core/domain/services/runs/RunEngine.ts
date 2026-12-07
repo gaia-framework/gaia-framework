@@ -18,6 +18,8 @@ export interface RunExecutionControl {
 }
 
 export interface StartRunInput {
+  /** A scoped evaluation Run can request approval. Its check owns any match notification. */
+  watcherEvaluation?: true;
   readonly imageEditSelection?: ImageEditSelection;
   contextScope?: ContextScope;
   subagentBudgetReservation?: {
