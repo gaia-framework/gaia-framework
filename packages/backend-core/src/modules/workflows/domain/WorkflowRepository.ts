@@ -1,6 +1,5 @@
 import type {
   Workflow,
-  WorkflowDefinition,
   WorkflowVersion,
   WorkflowExecution,
   WorkflowEvent,

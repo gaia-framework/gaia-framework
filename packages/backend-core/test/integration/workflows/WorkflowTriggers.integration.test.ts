@@ -261,7 +261,9 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
       await sources.sweep();
       await cycle();
       assert.equal((await executions()).length, 3);
-      while (await worker.advanceNextNative()) {}
+      while (await worker.advanceNextNative()) {
+        // Advance every admitted execution through its terminal step before reading outputs.
+      }
       assert.deepEqual((await executions()).map((r) => (r.output as { id: string }).id).sort(), expected);
       await db('watcher_match_facts').where({ watcherId: w.id, sequence: 1 }).del();
       await db('workflow_bindings').where({ id: b.id }).update({ cursor: 0, readyAt: date().toISOString() });
