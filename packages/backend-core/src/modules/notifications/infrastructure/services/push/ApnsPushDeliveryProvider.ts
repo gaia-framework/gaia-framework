@@ -117,6 +117,7 @@ export class ApnsPushDeliveryProvider implements PushDeliveryProvider {
           ':path': `/3/device/${endpoint.address}`,
           authorization: `bearer ${token}`,
           'apns-topic': bundleId,
+          ...(notification.type === 'watcher.match' && { 'apns-collapse-id': notification.id }),
           'apns-push-type': 'alert',
         });
 

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import createKnex, { type Knex } from "knex";
 import sinon from "sinon";
 import type { Watcher, WatcherDecision, WatcherEventInput, WatcherInput } from "../../domain/Watcher.js";
-import { LEASE_MS, MAX_EVIDENCE_BYTES, WINDOW_LATENESS_MS } from "../../domain/WatcherPolicy.js";
+import { LEASE_MS, MAX_EVENT_BATCH, MAX_EVIDENCE_BYTES, WINDOW_LATENESS_MS } from "../../domain/WatcherPolicy.js";
 import { WatcherAttentionRequired, WatcherEvaluationPending, type WatcherRuntime } from "../../application/WatcherRuntime.js";
 import { WatcherService } from "../../application/WatcherService.js";
 import { up } from "./db/knex/migrations/watchers/20261206000100_create_watchers.js";
@@ -506,6 +506,41 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     expect((await service.get(owner, watcher.id)).lastGoodCheckId).to.equal(null);
     expect(evaluate.called).to.equal(false);
     expect(sent).to.have.length(0);
+  });
+
+  it("records one gap for an overflowing window and resumes from the last complete batch", async () => {
+    const watcher = await service.create(owner, { ...device, schedule: { intervalSeconds: 60 } });
+    const evaluate = sinon.stub(runtime, "evaluate").resolves({ decision: "quiet", summary: "Stable" });
+
+    async function closeWindow(index: number, count: number) {
+      now = start + index * 60_000 + WINDOW_LATENESS_MS + 1;
+      for (let i = 0; i < count; i++) {
+        await service.ingestEvent(event(`window-${index}-reading-${i}`));
+      }
+      now = start + (index + 1) * 60_000 + WINDOW_LATENESS_MS;
+      await service.runCycle();
+    }
+
+    await closeWindow(0, MAX_EVENT_BATCH);
+    expect(evaluate.firstCall.args[2]).to.have.length(MAX_EVENT_BATCH);
+    const baseline = (await service.get(owner, watcher.id)).lastGoodCheckId;
+
+    await closeWindow(1, MAX_EVENT_BATCH + 1);
+    const [gap] = await listChecks(watcher);
+    expect(gap).to.include({
+      decision: "insufficient_evidence",
+      gapStartedAt: new Date(start + 60_000).toISOString(),
+      gapEndedAt: new Date(start + 120_000).toISOString(),
+    });
+    expect((await service.get(owner, watcher.id)).lastGoodCheckId).to.equal(baseline);
+    expect(evaluate.callCount).to.equal(1);
+    expect(sent).to.have.length(0);
+
+    await closeWindow(2, 1);
+    expect(evaluate.secondCall.args[1]).to.have.length(MAX_EVENT_BATCH);
+    expect(evaluate.secondCall.args[2]).to.have.length(1);
+    expect((await listChecks(watcher)).map(row => row.decision))
+      .to.deep.equal(["quiet", "insufficient_evidence", "quiet"]);
   });
 
   it("orders a closed event window by occurrence, ignores late closed inputs and identifies missing readings", async () => {

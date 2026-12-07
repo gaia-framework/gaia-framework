@@ -127,7 +127,7 @@ export class FcmPushDeliveryProvider implements PushDeliveryProvider {
       token: address,
       data,
       android: {
-        collapse_key: collapseKey,
+        ...(data.type === 'watcher.match' ? {} : { collapse_key: collapseKey }),
         priority: this.androidPriority(notification),
         ttl: `${ttlSeconds}s`,
       },

@@ -115,6 +115,21 @@ describe('FcmPushDeliveryProvider', () => {
     expect(observedPriorities).to.deep.equal(['HIGH', 'NORMAL']);
   });
 
+  it('keeps independently matched watchers separate while offline', async () => {
+    const messages: { data: { notificationId: string }; android: { collapse_key?: string } }[] = [];
+    const send = sinon.stub().callsFake(async (_url: string, init: RequestInit) => {
+      messages.push(JSON.parse(String(init.body)).message);
+      return new Response('{}', { status: 200 });
+    });
+    const provider = new FcmPushDeliveryProvider(buildConfig(), buildLogger(), send as typeof fetch,
+      { getAccessToken: sinon.stub().resolves('token') }, sinon.stub().resolves(), () => 0);
+    for (const id of ['first', 'second']) {
+      await provider.deliver(buildEndpoint(), { ...buildNotification(), id, type: 'watcher.match' });
+    }
+    expect(messages.map(message => message.data.notificationId)).to.deep.equal(['first', 'second']);
+    expect(messages.every(message => message.android.collapse_key === undefined)).to.equal(true);
+  });
+
   it('refreshes authentication once after 401 and succeeds', async () => {
     const accessTokens = { getAccessToken: sinon.stub().onFirstCall().resolves('old').onSecondCall().resolves('new') };
     const fetchStub = sinon.stub()

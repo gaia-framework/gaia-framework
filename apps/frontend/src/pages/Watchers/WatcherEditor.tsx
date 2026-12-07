@@ -117,6 +117,7 @@ export default function WatcherEditor({ watcher, watchAgain, onCreate, onUpdate,
     setError('');
 
     try {
+      if (editing && watcher?.name && !name.trim()) throw new Error('Enter a name to replace the current watcher name.');
       const input: CreateWatcherParams = {
         ...(name.trim() && { name: name.trim() }),
         instruction: instruction.trim(),
@@ -315,11 +316,11 @@ export default function WatcherEditor({ watcher, watchAgain, onCreate, onUpdate,
                 )}
               </div>
             </details>
-            {error && <Alert variant="danger">{error}</Alert>}
           </fieldset>
         </Form>
       </Modal.Body>
       <Modal.Footer>
+        {error && <Alert role="alert" variant="danger" className="watcher-save-error">{error}</Alert>}
         <Button variant="outline-secondary" disabled={saving} onClick={onClose}>Cancel</Button>
         <Button type="submit" form="watcher-form" disabled={saving}>{editing ? 'Save changes' : 'Create watcher'}</Button>
       </Modal.Footer>

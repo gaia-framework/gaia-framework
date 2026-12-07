@@ -259,6 +259,7 @@ for (const container of containers) {
     const expectedRole = container.name === "worker" ? "worker" : "combined";
     assert(container.env.some(entry => entry.name === "GAIA_PROCESS_ROLE" && entry.value === expectedRole), "only the API requires token-issuing authority");
     assert(container.env.some(entry => entry.name === "QUEUE_PROVIDER" && entry.value === "bullmq"), "both containers must use the same queue");
+    assert(container.env.some(entry => entry.name === "GAIA_ROUTING_PROVIDER" && entry.value === "redis"), "the worker must reach devices connected to the API");
 }
 assertRenderFails([...sidecarProfile, "--set", "workers.combined.replicaCount=2"], "shares the single API pod");
 assertRenderFails([...sidecarProfile, "--set", "workers.combined.healthPort=3001"], "health port must differ");

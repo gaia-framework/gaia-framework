@@ -618,7 +618,7 @@ Pin an image that includes the watcher migrations, and use the same application 
 | Deployment | Helm configuration | Where the scheduler runs |
 | --- | --- | --- |
 | Standalone, memory queues | Default single API pod. Set `QUEUE_PROVIDER=memory` explicitly if Redis is enabled for other services. | In the API process |
-| Standalone, Redis and BullMQ | Layer `charts/gaia-backend/examples/values-standalone-bullmq.yaml` over your standalone values. Supply the shared PostgreSQL and Redis connections. | In a second container in the same pod. The chart uses a recreate rollout and separate readiness probes. |
+| Standalone, Redis and BullMQ | Layer `charts/gaia-backend/examples/values-standalone-bullmq.yaml` over your standalone values. Supply the shared PostgreSQL and Redis connections. The profile enables Redis routing so the worker can send commands to devices connected to the API. | In a second container in the same pod. The chart uses a recreate rollout and separate readiness probes. |
 | Distributed, Redis and BullMQ | Load `values-distributed.yaml`. Use the combined worker or include `scheduler` when splitting workers into groups. | In the worker Deployment assigned the scheduler role |
 
 Keep the `device-events` role for connected-device input and the `runs` role for watchers that start a Run. Extended applications must register the observation tools in the worker entrypoint as well as the API. If you also host Temporal for other workflows, GAIA's scheduler still owns watcher checks.

@@ -35,6 +35,7 @@ export class WebPushDeliveryProvider implements PushDeliveryProvider {
 
     try {
       await webpush.sendNotification(endpoint.subscription as unknown as webpush.PushSubscription, JSON.stringify(buildNotificationPushPayload(notification)), {
+        ...(notification.type === 'watcher.match' && { topic: notification.id.replaceAll('-', '').slice(0, 32) }),
         TTL: this.configService.getOptionalNumber('notifications.push.webPush.ttlSeconds') ?? 60,
       });
       return { outcome: 'delivered' };

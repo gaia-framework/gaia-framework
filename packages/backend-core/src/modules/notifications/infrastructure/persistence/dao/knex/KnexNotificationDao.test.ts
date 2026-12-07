@@ -1,6 +1,7 @@
 import { expect } from "chai";
 import { rejects } from "node:assert/strict";
 import createKnex, { type Knex } from "knex";
+import { up as addCreationDelivery } from "../../db/knex/migrations/notifications/20261206000200_notification_creation_delivery.js";
 import { KnexNotificationDao } from "./KnexNotificationDao.js";
 
 describe("KnexNotificationDao", () => {
@@ -28,6 +29,7 @@ describe("KnexNotificationDao", () => {
       table.timestamp("readAt").nullable();
       table.timestamp("archivedAt").nullable();
     });
+    await addCreationDelivery(knex);
     dao = new KnexNotificationDao(knex);
   });
 
@@ -39,7 +41,12 @@ describe("KnexNotificationDao", () => {
     const input = { userId: "owner", type: "watcher.match", title: "Weather", preview: "49°F", sourceType: "watcher", sourceId: "watcher-1" };
     const attempts = await Promise.all([dao.createOrGet("receipt", input), dao.createOrGet("receipt", input)]);
 
-    expect(attempts.filter(result => result.created)).to.have.length(1);
+    expect(attempts.map(result => result.pending)).to.deep.equal(["event", "event"]);
+    expect(await dao.advanceCreationDelivery("other", "receipt", "event", "push")).to.equal(false);
+    expect(await dao.advanceCreationDelivery("owner", "receipt", "event", "push")).to.equal(true);
+    expect((await dao.createOrGet("receipt", input)).pending).to.equal("push");
+    expect(await dao.advanceCreationDelivery("owner", "receipt", "push", null)).to.equal(true);
+    expect((await dao.createOrGet("receipt", input)).pending).to.equal(null);
     expect((await dao.listForUser("owner")).map(item => item.id)).to.deep.equal(["receipt"]);
     await rejects(dao.createOrGet("receipt", { ...input, userId: "other" }), /identity conflict/);
   });

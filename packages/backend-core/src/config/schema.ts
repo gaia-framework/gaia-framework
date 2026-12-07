@@ -2427,6 +2427,14 @@ export const BackendConfigSchema = z.object({
 
     const standaloneWorker = runtime.processRole === "worker"
       && cfg.cache.redis.enabled && cfg.queues?.defaultProvider === "bullmq";
+    if (runtime.deploymentMode === "standalone" && standaloneWorker && cfg.database.type === "sqlite"
+      && (!cfg.database.sqlite?.filename?.trim() || cfg.database.sqlite.filename === ":memory:")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["database", "sqlite", "filename"],
+        message: "Standalone workers require a shared SQLite file or PostgreSQL.",
+      });
+    }
     if (runtime.deploymentMode === "standalone" && runtime.processRole !== "combined" && !standaloneWorker) {
       ctx.addIssue({
         code: "custom",

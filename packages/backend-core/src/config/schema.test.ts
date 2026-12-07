@@ -827,6 +827,9 @@ describe("BackendConfigSchema", () => {
     };
 
     expect(BackendConfigSchema.parse(config).runtime.processRole).to.equal("worker");
+    for (const database of [undefined, { type: "sqlite" }, { type: "sqlite", sqlite: { filename: ":memory:" } }]) {
+      expect(BackendConfigSchema.safeParse({ ...config, database }).success).to.equal(false);
+    }
     expect(BackendConfigSchema.safeParse({ ...config, queues: { ...config.queues, defaultProvider: "memory" } }).success).to.equal(false);
     expect(BackendConfigSchema.safeParse({ ...config, cache: { redis: { enabled: false } } }).success).to.equal(false);
     expect(BackendConfigSchema.safeParse({ ...config, runtime: { processRole: "combined" } }).success).to.equal(false);
