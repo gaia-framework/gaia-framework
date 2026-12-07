@@ -1,5 +1,6 @@
 import { githubDatabaseId, githubPullRequestRef } from "../../../../../../shared/integrations/github/GitHubPullRequestRef.js";
 import { GithubPinnedReview } from "./GithubPinnedReview.js";
+import { ToolExecutionFailure } from "../../executors/ToolExecutionFailure.js";
 import { trimTrailingSlashes } from "../../../../../../shared/utils/trimSlashes.js";
 import { inject, injectable, optional } from "inversify";
 import { Octokit } from "@octokit/core";
@@ -14,9 +15,10 @@ import {
 } from "../../../../../../shared/interfaces/OauthTokenStore.js";
 import { randomBytes } from "node:crypto";
 import { createAppAuth } from "@octokit/auth-app";
-import type {
-  GitHubInteractiveCredentialOperation,
-  GitHubInteractiveCredentialProvider,
+import {
+  GitHubInteractiveCredentialError,
+  type GitHubInteractiveCredentialOperation,
+  type GitHubInteractiveCredentialProvider,
 } from "../../../../../../shared/integrations/github/GitHubInteractiveCredentialProvider.js";
 import type { GitHubAppProfileResolver } from '../../../../../../shared/integrations/github/GitHubAppProfile.js';
 import type { GitHubCommitIdentityProvider } from "../../../../../../shared/integrations/github/GitHubCommitIdentityProvider.js";
@@ -524,21 +526,25 @@ export class GithubService {
     params: { owner: string; repo: string; pull_request_number: number },
     userId: string
   ) {
-    const octokit = await this.getOctokit(userId, repositoryFrom(params), "read");
-
-    const response = await octokit.request('GET /repos/{owner}/{repo}/pulls/{pull_request_number}', {
-      owner: params.owner,
-      repo: params.repo,
-      pull_request_number: params.pull_request_number
-    });
-
-    return {
-      url: response.data.url,
-      body: response.data.body,
-      title: response.data.title,
-      commitsUrl: response.data.commits_url,
-      state: response.data.state,
-    };
+    try {
+      const octokit = await this.getOctokit(userId, repositoryFrom(params), "read");
+      const { data } = await octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        owner: params.owner,
+        repo: params.repo,
+        pull_number: params.pull_request_number,
+      });
+      return { url: data.url, body: data.body, title: data.title, commitsUrl: data.commits_url, state: data.state };
+    } catch (error) {
+      if (error instanceof GitHubInteractiveCredentialError) {
+        throw new ToolExecutionFailure("github_" + error.code, false, "not_executed",
+          "Could not read this pull request using the connected GitHub account.", { cause: error });
+      }
+      if (error instanceof Error && "status" in error && error.status === 404) {
+        throw new ToolExecutionFailure("github_pull_request_unavailable", false, "not_executed",
+          "The pull request could not be found using the connected GitHub account.", { cause: error });
+      }
+      throw error;
+    }
   }
 
   async createUserRepository(params: { name: string; description: string }, userId: string) {

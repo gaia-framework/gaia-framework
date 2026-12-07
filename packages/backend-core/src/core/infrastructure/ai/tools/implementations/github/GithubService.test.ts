@@ -9,10 +9,33 @@ import type { GitHubAppProfileResolver } from '../../../../../../shared/integrat
 import type { GitHubCommitIdentityProvider } from "../../../../../../shared/integrations/github/GitHubCommitIdentityProvider.js";
 import type { GitHubInteractiveCredentialProvider } from "../../../../../../shared/integrations/github/GitHubInteractiveCredentialProvider.js";
 import { GithubService } from "./GithubService.js";
+import { GitHubInteractiveCredentialError } from "../../../../../../shared/integrations/github/GitHubInteractiveCredentialProvider.js";
 
 use(chaiAsPromised);
 
 describe("GithubService human GitHub authority", () => {
+  it("reports a denied private pull request lookup as a failed read", async () => {
+    const denied = new GitHubInteractiveCredentialError("repository_denied", "Fixture access denied");
+    const service = createService(sinon.stub().rejects(denied), {});
+    await assert.rejects(service.getPullRequest({ owner: "owner", repo: "private", pull_request_number: 2 }, "user"), {
+      code: "github_repository_denied",
+      outcome: "not_executed",
+    });
+  });
+
+  it("reports an inaccessible or missing pull request without flagging an uncertain write", async () => {
+    const service = createService(sinon.stub().resolves({ token: "test", strategy: "oauth" }), {});
+    const fetchStub = sinon.stub(globalThis, "fetch").resolves(Response.json({ message: "Not Found" }, { status: 404 }));
+    try {
+      await assert.rejects(service.getPullRequest({ owner: "owner", repo: "private", pull_request_number: 2 }, "user"), {
+        code: "github_pull_request_unavailable",
+        outcome: "not_executed",
+      });
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
   it("uses a user-scoped credential and requests repository read authority", async () => {
     const resolve = sinon.stub().resolves({ token: "user-token", strategy: "github_app_user" });
     const service = new GithubService(
