@@ -38,7 +38,7 @@ import { up as evaluations } from '../../../src/modules/devices/infrastructure/p
 import { up as deviceSequence } from '../../../src/modules/devices/infrastructure/persistence/db/knex/migrations/connected_devices/20261206000600_order_admitted_device_events.js';
 import { KnexConnectedDeviceDao } from '../../../src/modules/devices/infrastructure/persistence/dao/knex/KnexConnectedDeviceDao.js';
 import { up as webhookDeliveries } from '../../../src/modules/webhooks/infrastructure/persistence/db/knex/migrations/webhook_deliveries/20260221022219_create_webhook_deliveries_table.js';
-import { up as subscriptionOwners } from '../../../src/modules/webhooks/infrastructure/persistence/db/knex/migrations/webhook_deliveries/20261206001500_github_subscription_owners.js';
+import * as subscriptionOwners from '../../../src/modules/webhooks/infrastructure/persistence/db/knex/migrations/webhook_deliveries/20261206001500_github_subscription_owners.js';
 import { up as observations } from '../../../src/modules/webhooks/infrastructure/persistence/db/knex/migrations/webhook_deliveries/20261206001200_verified_github_observations.js';
 import { KnexWebhookDeliveryDao } from '../../../src/modules/webhooks/infrastructure/persistence/dao/knex/KnexWebhookDeliveryDao.js';
 import { WebhookAppService } from '../../../src/modules/webhooks/application/services/WebhookAppService.js';
@@ -115,7 +115,9 @@ async function upgradeLegacySubscription(db: Knex) {
   });
   await db('github_webhook_streams').insert({ sourceKey });
   await db('github_webhook_subscriptions').insert({ bindingId, sourceKey });
-  await subscriptionOwners(db);
+  await subscriptionOwners.up(db);
+  await subscriptionOwners.down();
+  await subscriptionOwners.up(db);
   assert.equal((await db('github_webhook_subscriptions').where({ bindingId }).first()).userId, userId);
   await db('users').where({ id: userId }).del();
   assert.equal(await db('github_webhook_subscriptions').where({ bindingId }).first(), undefined);

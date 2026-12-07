@@ -5,6 +5,8 @@ const owned = 'github_webhook_subscriptions_owned';
 
 /** Bind the earliest preview subscriptions to their actual GAIA owners before enforcing cascading deletion. */
 export async function up(db: Knex): Promise<void> {
+  if (await db.schema.hasColumn(subscriptions, 'userId')) return;
+
   await db.schema.createTable(owned, (table) => {
     table.uuid('bindingId').primary().references('id').inTable('workflow_bindings').onDelete('CASCADE');
     table
