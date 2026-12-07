@@ -2,6 +2,8 @@
 
 A workflow runs a published graph with a specific input. GAIA records the version, owner, runtime profile, steps and decisions for each execution. A conversation Run can author a workflow or perform one agent step within it.
 
+You can publish a workflow once and run that version on any runtime your installation offers. To configure Native, Temporal Self-Hosted, or Temporal Cloud, see [Deploying workflow runtimes](../deployment/workflows.md).
+
 ## Build and run a workflow
 
 1. Open **Workflows** and choose **New workflow** or **Use template**. A project-scoped workflow requires access to that project.

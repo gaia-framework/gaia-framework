@@ -1,6 +1,6 @@
 # Deploying workflow runtimes
 
-The native engine is enabled by default. The same GAIA installation can also offer either Temporal profile or both. Each execution records its runtime profile and a deployment identity derived from the address, namespace and task queue. Keep the old deployment reachable while draining existing executions. Credentials can rotate at the same address.
+GAIA saves and publishes the same workflow definition for all three profiles. Choose the runtime when starting a run or creating a trigger. The stock configuration uses `native`. To change the default for new runs and bindings, set `WORKFLOWS_DEFAULT_PROFILE` to an enabled profile. Existing executions and bindings keep their selected runtime.
 
 | Profile | What to run | GAIA configuration |
 | --- | --- | --- |
@@ -8,7 +8,11 @@ The native engine is enabled by default. The same GAIA installation can also off
 | `temporal-self-hosted` | A private Temporal service and its persistence stores | Set the self-hosted address, namespace and queue |
 | `temporal-cloud` | A GAIA worker connected to an authorized Cloud namespace | Set the Cloud address, namespace and API key or client certificate |
 
-## Compose
+## Native
+
+Start GAIA with its normal database and worker configuration. A standalone backend can run workflows with SQLite or PostgreSQL and in-memory wakeups. A distributed installation uses PostgreSQL and BullMQ with a scheduling worker. The native engine needs no Temporal service or Temporal credentials. [Background worker configuration](./workers.md)
+
+## Temporal Self-Hosted with Compose {#compose}
 
 The root development Compose file, self-hosted recipe and distributed recipe expose an optional `temporal` profile. Set a random `GAIA_TEMPORAL_DB_PASSWORD` in the Compose environment. Start the two services with the same project and Compose files used for GAIA.
 
@@ -27,9 +31,19 @@ WORKFLOWS_TEMPORAL_TASK_QUEUE=gaia-workflows-v1
 
 For a host-based Yarn backend, use `127.0.0.1:7233`. For an existing Temporal cluster, use its private frontend address and namespace. Configure `WORKFLOWS_TEMPORAL_TLS=true` and a client certificate or API key as required. The Compose auto-setup image is for development and single-host evaluation. Operators running a production Temporal cluster should manage its persistence, schema upgrades, TLS and availability using Temporal's deployment procedures. [Temporal deployment guide](https://docs.temporal.io/self-hosted-guide/deployment)
 
-## Cloud
+## Temporal Cloud {#cloud}
 
-Create or select a namespace and grant the GAIA service identity namespace access to start workflows, signal them, inspect history and poll the configured task queue. Set `WORKFLOWS_TEMPORAL_CLOUD_ENABLED=true`, `WORKFLOWS_TEMPORAL_CLOUD_ADDRESS`, `WORKFLOWS_TEMPORAL_CLOUD_NAMESPACE` and `WORKFLOWS_TEMPORAL_CLOUD_API_KEY` through deployment secrets. For mTLS, mount the client identity and set the `WORKFLOWS_TEMPORAL_CLOUD_CERT_FILE` and `WORKFLOWS_TEMPORAL_CLOUD_KEY_FILE` paths. Cloud connections use TLS. Set `WORKFLOWS_DEFAULT_PROFILE` to select the default shown at admission.
+Create or select a namespace and grant the GAIA service identity namespace access to start workflows, signal them, inspect history and poll the task queue. Copy the gRPC endpoint and full namespace from your Temporal Cloud console. Configure GAIA with those values and inject the API key through your deployment's secret store.
+
+```dotenv
+WORKFLOWS_TEMPORAL_CLOUD_ENABLED=true
+WORKFLOWS_TEMPORAL_CLOUD_ADDRESS=<gRPC endpoint with port>
+WORKFLOWS_TEMPORAL_CLOUD_NAMESPACE=<full namespace>
+WORKFLOWS_TEMPORAL_CLOUD_TASK_QUEUE=gaia-workflows-v1
+# Supply WORKFLOWS_TEMPORAL_CLOUD_API_KEY through your secret store.
+```
+
+For mTLS authentication, mount the client identity and set `WORKFLOWS_TEMPORAL_CLOUD_CERT_FILE` and `WORKFLOWS_TEMPORAL_CLOUD_KEY_FILE`. Cloud connections use TLS. Keep a GAIA worker polling the configured queue to execute the steps.
 
 ## Kubernetes and Helm
 
@@ -101,7 +115,7 @@ When OpenTelemetry is enabled, scheduling workers report `workflow_runtime_avail
 
 ## Rolling a Temporal workflow build
 
-An execution records its deployment identity when GAIA admits it. An operator can run overlapping worker builds against one namespace. Set the following per profile on the API and scheduling workers.
+A Temporal execution records its deployment identity when GAIA admits it. GAIA derives this identity from the address, namespace and task queue. Credentials can rotate at the same address. An operator can run overlapping worker builds against one namespace. Set the following per profile on the API and scheduling workers.
 
 | Setting | Self-hosted environment variable | Cloud environment variable |
 | --- | --- | --- |
