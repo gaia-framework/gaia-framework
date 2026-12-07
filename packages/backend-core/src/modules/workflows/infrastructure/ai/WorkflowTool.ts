@@ -237,7 +237,9 @@ export class WorkflowTool extends BaseTool {
         'Start one execution of this published workflow version.',
         byWorkflow.extend({
           version: revision,
-          input: z.record(z.string(), z.unknown()).optional(),
+          input: z
+            .union([z.record(z.string(), z.unknown()), z.array(z.unknown()), z.string(), z.number(), z.boolean(), z.null()])
+            .optional(),
           runtimeProfile: identifier.optional(),
         }),
         async (d, c) => {
@@ -247,7 +249,7 @@ export class WorkflowTool extends BaseTool {
             d.workflowId,
             {
               version: d.version,
-              input: d.input ?? {},
+              input: d.input === undefined ? {} : d.input,
               ...(c.conversationId ? { conversationId: c.conversationId } : {}),
               ...(d.runtimeProfile ? { runtimeProfile: d.runtimeProfile } : {}),
             },

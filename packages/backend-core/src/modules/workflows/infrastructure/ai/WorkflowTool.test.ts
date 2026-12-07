@@ -96,4 +96,16 @@ describe('Workflow authoring tools', () => {
       /invocation identity/,
     );
   });
+
+  it('preserves JSON input values and defaults an omitted input to an empty object', async () => {
+    const f = fixture();
+    const start = f.get('start_workflow');
+    const data = { workflowId: w.id, version: 1 };
+    for (const input of [null, false, 0, '', ['item', { nested: true }]]) {
+      await start.handler({ ...data, input }, 'alice', 'chat', caller);
+      assert.deepEqual(f.service.start.lastCall.args[2].input, input);
+    }
+    await start.handler(data, 'alice', 'chat', caller);
+    assert.deepEqual(f.service.start.lastCall.args[2].input, {});
+  });
 });
