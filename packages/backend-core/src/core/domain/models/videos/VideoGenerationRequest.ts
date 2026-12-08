@@ -9,12 +9,37 @@ export const miniMaxH3VideoModels = [
   'minimax/MiniMax-H3-Lite',
 ] as const;
 
+export const viduVideoModels = [
+  'vidu/viduq3-pro',
+  'vidu/viduq3-turbo',
+  'vidu/viduq4-preview',
+] as const;
+
+export const VIDU_MAX_DURATION = 16;
+export const VIDU_DEFAULT_DURATION = 5;
+
+export function viduDurationRange(model: string, mode: 'textToVideo' | 'imageToVideo') {
+  const isQ4 = model === 'vidu/viduq4-preview';
+
+  // The preview text endpoint accepts discrete lengths at 720p and rejects the documented 16 seconds.
+  if (isQ4 && mode === 'textToVideo') {
+    return { min: 5, max: 15, default: VIDU_DEFAULT_DURATION, allowedValues: [5, 10, 15] };
+  }
+
+  return { min: isQ4 ? 3 : 1, max: VIDU_MAX_DURATION, default: VIDU_DEFAULT_DURATION };
+}
+
+export function isViduVideoModel(model: string): boolean {
+  return viduVideoModels.some(id => id === model);
+}
+
 export function isOmniVideoModel(model: string): boolean {
   return model === OMNI_VIDEO_MODEL || model === VERTEX_OMNI_VIDEO_MODEL;
 }
 
 export function supportsSavedVideoReferences(model: string): boolean {
   return (
+    isViduVideoModel(model) ||
     wanVideoModels.has(model) ||
     isOmniVideoModel(model) ||
     miniMaxH3VideoModels.some((id) => id === model)
@@ -126,10 +151,28 @@ export function validateVideoOptions(model: string, options: VideoGenerationOpti
   }
   if (
     options.audio !== undefined ||
-    options.operation !== undefined ||
-    options.duration !== undefined
+    options.operation !== undefined
   )
     throw invalidVideoOptions();
+  if (options.duration !== undefined) {
+    if (!isViduVideoModel(model)) {
+      throw new VideoGenerationFailure('invalid_video_options', 400, 'This video model does not accept a duration.');
+    }
+
+    const mode = options.references?.length ? 'imageToVideo' : 'textToVideo';
+    const { min, max, allowedValues } = viduDurationRange(model, mode);
+
+    if (allowedValues && !allowedValues.includes(options.duration)) {
+      throw new VideoGenerationFailure('invalid_video_options', 400,
+        `Use ${allowedValues.join(' or ')} seconds for ${model} text-to-video at 720p.`);
+    }
+
+    if (!Number.isInteger(options.duration) || options.duration < min || options.duration > max) {
+      throw new VideoGenerationFailure('invalid_video_options', 400,
+        `Duration must be a whole number from ${min} to ${max} seconds for ${model}.`);
+    }
+  }
+
   const hasOptions =
     options.aspectRatio !== undefined ||
     options.resolution !== undefined ||
@@ -156,6 +199,22 @@ export function validateVideoOptions(model: string, options: VideoGenerationOpti
 
   if (options.references !== undefined) {
     validateVideoReferences(options.references);
+  }
+
+  if (isViduVideoModel(model)) {
+    const refs = options.references ?? [];
+    const q4 = model === 'vidu/viduq4-preview';
+    const hasFrames = refs.some(ref => ref.role !== 'reference');
+    const hasReferences = refs.some(ref => ref.role === 'reference');
+    const invalidFrame = q4 ? hasFrames && hasReferences : refs.length > 1 || hasReferences;
+
+    const invalidResolution = options.resolution !== undefined && options.resolution !== '720p';
+
+    if (invalidFrame || invalidResolution || (hasFrames && options.aspectRatio !== undefined)) {
+      throw invalidVideoOptions();
+    }
+
+    return;
   }
 
   if (!isOmniVideoModel(model)) {

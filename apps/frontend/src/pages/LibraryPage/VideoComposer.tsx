@@ -17,16 +17,25 @@ function preferredModel(models: VideoGenerationModelInfo[], provider = models[0]
   return candidates.find((model) => model.capabilities?.referenceImages) ?? candidates[0];
 }
 
+function startFrameOnly(caps: VideoGenerationModelInfo['capabilities']) {
+  return !!caps?.imageToVideo && !caps.firstLastFrames && !caps.referenceImages;
+}
+
 function selectionError(model: VideoGenerationModelInfo | undefined, mode: Mode, items: Choice[]) {
   const caps = model?.capabilities;
   const limits = caps?.referenceLimits;
-  if (items.length && !caps?.referenceImages && !caps?.firstLastFrames)
+  if (items.length && startFrameOnly(caps)) {
+    if (mode !== 'frames' || items.length !== 1 || items[0].role !== 'firstFrame') {
+      return 'Choose a single start frame for this model.';
+    }
+  }
+  if (items.length && !caps?.imageToVideo && !caps?.referenceImages && !caps?.firstLastFrames)
     return 'Remove the saved media to use this text-only model.';
   if (caps && items.length > caps.maxReferences) return 'Too many references for this model.';
   if (!limits && items.some((i) => i.media.type !== 'image'))
     return 'This model accepts image references only.';
   if (mode === 'frames') {
-    if (!items.length) return 'Choose a start or end frame.';
+    if (!items.length) return startFrameOnly(caps) ? 'Choose a start frame.' : 'Choose a start or end frame.';
     if (items.some((i) => i.media.type !== 'image' || i.role === 'reference'))
       return 'Assign each selected image a frame role, or remove it.';
     if (new Set(items.map((i) => i.role)).size !== items.length)
@@ -80,14 +89,15 @@ export default function VideoComposer({
   const caps = model?.capabilities;
   const limits = caps?.referenceLimits;
   const providers = Array.from(new Set(models.map((m) => m.provider)));
-  const canReference = !!(caps?.referenceImages || caps?.firstLastFrames);
+  const singleFrame = startFrameOnly(caps);
+  const canReference = !!caps?.referenceImages || !!caps?.firstLastFrames || (singleFrame && mode === 'frames');
   function chooseModel(nextId: string) {
     const next = models.find((m) => m.id === nextId)?.capabilities;
     setModelId(nextId);
     if (
       (mode === 'edit' && !next?.videoEditing) ||
       (mode === 'extend' && !next?.videoExtension) ||
-      (mode === 'frames' && !next?.firstLastFrames)
+      (mode === 'frames' && !next?.firstLastFrames && !startFrameOnly(next))
     )
       setMode('reference');
     setResult(undefined);
@@ -96,14 +106,19 @@ export default function VideoComposer({
   const smartEdit = mode === 'edit' && caps?.editPreservesDuration;
   const adaptive =
     (mode === 'frames' && !!limits) || smartEdit || (mode === 'extend' && caps?.extensionVideoOnly);
-  const fixedFrameRatio = mode === 'frames' && model?.id.startsWith('minimax/');
+  const fixedFrameRatio = mode === 'frames' && (singleFrame || model?.id.startsWith('minimax/') || model?.id.startsWith('vidu/'));
   const selectedRatio = adaptive ? 'adaptive' : caps?.aspectRatios.includes(ratio) ? ratio : '';
   const selectedResolution = caps?.resolutions.includes(resolution) ? resolution : '';
-  const durationUnavailable =
-    !!caps?.durationControl && !smartEdit && Number(duration) > (caps.maxDuration ?? 45);
+  const range = caps?.durationSeconds?.[mode === 'frames' || items.length ? 'imageToVideo' : 'textToVideo'];
+  const durationOptions = range?.allowedValues ?? Array.from(
+    { length: (range?.max ?? caps?.maxDuration ?? 2) - (range?.min ?? 2) + 1 },
+    (_, index) => index + (range?.min ?? 2),
+  );
+  const durationUnavailable = !!caps?.durationControl && !smartEdit &&
+    !(duration === '-1' && !range) && !durationOptions.includes(Number(duration));
   const invalid =
     selectionError(model, mode, items) ||
-    (durationUnavailable ? 'Choose a shorter duration for this model.' : '');
+    (durationUnavailable ? 'Choose an available duration for this model.' : '');
   useEffect(() => {
     let mounted = true;
     mediaService
@@ -243,11 +258,12 @@ export default function VideoComposer({
                 </Form.Select>
               </label>
             </div>
-            {(caps?.firstLastFrames || caps?.videoEditing || caps?.videoExtension) && (
+            {(caps && (singleFrame || caps.firstLastFrames || caps.videoEditing || caps.videoExtension)) && (
               <label>
                 Task
                 <Form.Select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
-                  <option value="reference">Generate from text or references</option>
+                  <option value="reference">{singleFrame && !caps.referenceImages ? 'Generate from text' : 'Generate from text or references'}</option>
+                  {singleFrame && <option value="frames">Animate a start frame</option>}
                   {caps.firstLastFrames && <option value="frames">Start/end frames</option>}
                   {caps.videoEditing && <option value="edit">Edit video</option>}
                   {caps.videoExtension && <option value="extend">Extend video</option>}
@@ -277,6 +293,7 @@ export default function VideoComposer({
                 Saved media
                 <Form.Select
                   value=""
+                  disabled={singleFrame && mode === 'frames' && items.length > 0}
                   onChange={(e) => {
                     const media = library.find((i) => i.id === e.target.value);
                     if (media)
@@ -354,7 +371,8 @@ export default function VideoComposer({
                     )
                   }
                 >
-                  <option value="reference">Reference</option>
+                  {singleFrame && mode === 'frames' && <option value="firstFrame">Start frame</option>}
+                  {(!singleFrame || mode !== 'frames' || item.role === 'reference') && <option value="reference">Reference</option>}
                   {caps?.firstLastFrames && item.media.type === 'image' && (
                     <>
                       <option value="firstFrame">Start frame</option>
@@ -373,10 +391,10 @@ export default function VideoComposer({
             ))}
             {canReference && mode === 'frames' && (
               <small>
-                Select one image per frame.{' '}
-                {limits?.standaloneLastFrame
+                {singleFrame ? 'Select one saved image to animate.' : 'Select one image per frame.'}{' '}
+                {!singleFrame && (limits?.standaloneLastFrame
                   ? 'Either frame can be used alone.'
-                  : 'An end frame requires a start frame.'}
+                  : 'An end frame requires a start frame.')}
               </small>
             )}
             {canReference && !limits && mode === 'reference' && (
@@ -432,10 +450,10 @@ export default function VideoComposer({
                         {duration} seconds (unavailable)
                       </option>
                     )}
-                    <option value="-1">Automatic</option>
-                    {Array.from({ length: (caps?.maxDuration ?? 2) - 1 }, (_, i) => (
-                      <option key={i} value={i + 2}>
-                        {i + 2} seconds
+                    {!range && <option value="-1">Automatic</option>}
+                    {durationOptions.map((seconds) => (
+                      <option key={seconds} value={seconds}>
+                        {seconds} seconds
                       </option>
                     ))}
                   </Form.Select>

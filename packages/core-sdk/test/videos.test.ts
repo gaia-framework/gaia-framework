@@ -64,6 +64,19 @@ test('video controls and canonical references are serialized with cancellation',
   );
 });
 
+test('serializes a Vidu duration in seconds', async () => {
+  const client = new VideosClient({
+    request: async (_, init) => {
+      assert.deepEqual(JSON.parse(init.body as string), {
+        model: 'vidu/viduq3-pro', prompt: 'A sailboat.', duration: 16,
+      });
+      return Response.json({ videos: [], media: [] });
+    },
+  });
+
+  await client.generateVideo({ model: 'vidu/viduq3-pro', prompt: 'A sailboat.', duration: 16 });
+});
+
 test('provider default omits model; uncertain outcomes are not retried', async () => {
   let calls = 0;
   const transport = {

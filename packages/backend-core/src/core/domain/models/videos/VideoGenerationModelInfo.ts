@@ -13,6 +13,12 @@ export interface VideoGenerationModelInfo extends BaseModelInfo {
     videoEditing: boolean;
     videoExtension: boolean;
     durationControl: boolean;
+    durationSeconds?: Record<'textToVideo' | 'imageToVideo', {
+      min: number;
+      max: number;
+      default: number;
+      allowedValues?: number[];
+    }>;
     maxDuration?: number;
     outputAudio?: boolean;
     editPreservesDuration?: boolean;

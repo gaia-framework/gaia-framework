@@ -4,6 +4,8 @@ import { VideoGenerationRequestSchema } from '../../../requests/videos/VideoGene
 import {
   miniMaxH3VideoModels,
   OMNI_VIDEO_MODEL,
+  viduVideoModels,
+  viduDurationRange,
 } from '../../../../../../domain/models/videos/VideoGenerationRequest.js';
 import { describeTrimmedNonblankText } from '../../../../../../../shared/http/openapi/normalizedTextHttpSchema.js';
 import {
@@ -25,6 +27,11 @@ const role = (value: string) => ({
   properties: { role: { const: value } },
 });
 
+function durationBounds(model: string, mode: 'textToVideo' | 'imageToVideo') {
+  const { min, max, allowedValues } = viduDurationRange(model, mode);
+  return allowedValues ? { enum: allowedValues } : { minimum: min, maximum: max };
+}
+
 const videoHttpRequest = VideoGenerationRequestSchema.extend({
   prompt: describeTrimmedNonblankText(VideoGenerationRequestSchema.shape.prompt),
   references: z
@@ -37,7 +44,7 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
     .optional()
     .meta({
       description:
-        'Distinct references after media ID trimming. At most one firstFrame and lastFrame. Only HappyWan accepts a last frame alone. Gemini Omni and MiniMax H3 accept up to four images. Wan and HappyWan accept ordered image, video and audio references, or frame images. H3 accepts either frames or reference images per request.',
+        'Distinct references after media ID trimming. At most one firstFrame and lastFrame. Vidu accepts a first frame. Q4 also supports paired start/end frames or up to four image references. Only HappyWan accepts a last frame alone. Gemini Omni and MiniMax H3 accept up to four images. Wan and HappyWan accept ordered image, video and audio references, or frame images. H3 accepts either frames or reference images per request.',
       override: ({ jsonSchema }) => {
         jsonSchema.uniqueItems = true;
         jsonSchema.allOf = [
@@ -59,7 +66,6 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
           properties: {
             references: { maxItems: 4 },
             operation: false,
-            duration: false,
             audio: false,
             resolution: { enum: ['360p', '720p', '1080p', '4k'] },
             aspectRatio: { enum: ['16:9', '9:16'] },
@@ -80,6 +86,35 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
             },
           },
         },
+      },
+      ...viduVideoModels.map(model => ({
+        if: { required: ['model'], properties: { model: { const: model } } },
+        then: {
+          properties: {
+            resolution: { const: '720p' },
+            references: model === 'vidu/viduq4-preview'
+              ? { oneOf: [
+                { minItems: 1, maxItems: 2, items: { anyOf: [role('firstFrame'), role('lastFrame')] } },
+                { maxItems: 4, items: role('reference') },
+              ] }
+              : { maxItems: 1, items: role('firstFrame') },
+          },
+          if: { required: ['references'], properties: { references: { minItems: 1 } } },
+          then: {
+            properties: { duration: durationBounds(model, 'imageToVideo') },
+            if: { properties: { references: { contains: role('firstFrame') } } },
+            then: { properties: { aspectRatio: false } },
+          },
+          else: { properties: { duration: durationBounds(model, 'textToVideo') } },
+        },
+      })),
+      {
+        if: { required: ['duration', 'model'] },
+        then: { properties: { model: { enum: [...viduVideoModels, ...wanVideoModels.keys()] } } },
+      },
+      {
+        if: { required: ['model'], properties: { model: { enum: [...wanVideoModels.keys()] } } },
+        then: { properties: { duration: { not: { const: 1 } } } },
       },
       {
         if: { required: ['model'], properties: { model: { enum: [...miniMaxH3VideoModels] } } },
@@ -117,7 +152,7 @@ export const videosHttpContract: HttpApiContract = {
           aspectRatio: '16:9',
         }),
         description:
-          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Omit aspect ratio when using H3 frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. Client disconnection stops local work. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
+          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Omit aspect ratio for H3 and Vidu frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. Client disconnection stops local work. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
         responses: {
           200: jsonResponse(
             z.object({

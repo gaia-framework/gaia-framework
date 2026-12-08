@@ -111,7 +111,7 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
     }
     if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
       response.resume();
-      throw new Error("Remote media request failed");
+      throw Object.assign(new Error("Remote media request failed"), { status: response.statusCode });
     }
 
     const declaredLength = Number(response.headers["content-length"]);
