@@ -289,17 +289,17 @@ it('labels the saved HappyWan extension and keeps its meaning when switching tas
   expect(screen.getByText(/this download contains only the new segment/)).toBeVisible();
 });
 
-it('offers verified Vidu text lengths and sends a single owned start frame for animation', async () => {
+it('offers verified Q4 text lengths and sends saved start and end frames for animation', async () => {
   service.listMedia.mockResolvedValue({
-    items: [{ id: 'sail', fileName: 'Sail.png', type: 'image' }],
+    items: [{ id: 'sail', fileName: 'Sail.png', type: 'image' }, { id: 'end', fileName: 'Pier.png', type: 'image' }],
   });
   service.generateVideo.mockResolvedValue({ media: [{ id: 'clip', signedUrl: '/clip.mp4' }] });
   const model = {
     id: 'vidu/viduq4-preview', provider: 'Vidu', providerModel: 'viduq4-preview',
     type: 'video' as const, displayName: 'Vidu Q4 Preview',
     capabilities: {
-      textToVideo: true, imageToVideo: true, referenceImages: false, firstLastFrames: false,
-      maxReferences: 1, videoEditing: false, videoExtension: false, durationControl: true,
+      textToVideo: true, imageToVideo: true, referenceImages: true, firstLastFrames: true,
+      maxReferences: 4, videoEditing: false, videoExtension: false, durationControl: true,
       resolutions: ['720p'], aspectRatios: ['16:9', '9:16'],
       durationSeconds: {
         textToVideo: { min: 5, max: 15, default: 5, allowedValues: [5, 10, 15] },
@@ -323,12 +323,51 @@ it('offers verified Vidu text lengths and sends a single owned start frame for a
   await user.selectOptions(screen.getByLabelText('Task'), 'frames');
   expect(screen.getByRole('button', { name: 'Generate video' })).toBeDisabled();
   await user.selectOptions(screen.getByLabelText('Saved media'), 'sail');
-  expect(screen.getByLabelText('Saved media')).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText('Saved media'), 'end');
   expect(screen.queryByLabelText('Aspect ratio')).toBeNull();
   await user.selectOptions(duration, '16');
   await user.click(screen.getByRole('button', { name: 'Generate video' }));
   expect(service.generateVideo).toHaveBeenLastCalledWith({
     model: model.id, prompt: 'Follow the sailboat.', duration: 16,
-    references: [{ mediaId: 'sail', role: 'firstFrame' }],
+    references: [{ mediaId: 'sail', role: 'firstFrame' }, { mediaId: 'end', role: 'lastFrame' }],
   }, expect.any(AbortSignal));
+});
+
+it('offers only a start frame for Vidu Q3 animation', async () => {
+  service.listMedia.mockResolvedValue({
+    items: [{ id: 'frame', fileName: 'Sail.png', type: 'image' }],
+  });
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'clip', signedUrl: '/clip.mp4' }] });
+
+  render(
+    <VideoComposer
+      models={[{
+        id: 'vidu/viduq3-pro', provider: 'Vidu', providerModel: 'viduq3-pro',
+        type: 'video', displayName: 'Q3 Pro',
+        capabilities: {
+          textToVideo: true, imageToVideo: true, firstLastFrames: false, referenceImages: false,
+          videoEditing: false, videoExtension: false, durationControl: true, maxReferences: 1,
+          durationSeconds: {
+            textToVideo: { min: 1, max: 16, default: 5 },
+            imageToVideo: { min: 1, max: 16, default: 5 },
+          },
+          resolutions: ['720p'], aspectRatios: ['16:9', '9:16'],
+        },
+      }]}
+      onClose={() => {}}
+      onGenerated={() => {}}
+    />,
+  );
+
+  const user = userEvent.setup();
+  expect(screen.queryByLabelText('Saved media')).toBeNull();
+  await user.selectOptions(screen.getByLabelText('Task'), 'frames');
+  await user.selectOptions(await screen.findByLabelText('Saved media'), 'frame');
+  await user.type(screen.getByLabelText('Prompt'), 'Animate the sail.');
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+
+  expect(service.generateVideo).toHaveBeenCalledWith(expect.objectContaining({
+    model: 'vidu/viduq3-pro',
+    references: [{ mediaId: 'frame', role: 'firstFrame' }],
+  }), expect.any(AbortSignal));
 });

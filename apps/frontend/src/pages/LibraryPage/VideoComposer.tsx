@@ -24,8 +24,11 @@ function startFrameOnly(caps: VideoGenerationModelInfo['capabilities']) {
 function selectionError(model: VideoGenerationModelInfo | undefined, mode: Mode, items: Choice[]) {
   const caps = model?.capabilities;
   const limits = caps?.referenceLimits;
-  if (items.length && startFrameOnly(caps) && (mode !== 'frames' || items.some((i) => i.role !== 'firstFrame')))
-    return 'Choose a single start frame for this model.';
+  if (items.length && startFrameOnly(caps)) {
+    if (mode !== 'frames' || items.length !== 1 || items[0].role !== 'firstFrame') {
+      return 'Choose a single start frame for this model.';
+    }
+  }
   if (items.length && !caps?.imageToVideo && !caps?.referenceImages && !caps?.firstLastFrames)
     return 'Remove the saved media to use this text-only model.';
   if (caps && items.length > caps.maxReferences) return 'Too many references for this model.';
@@ -87,7 +90,7 @@ export default function VideoComposer({
   const limits = caps?.referenceLimits;
   const providers = Array.from(new Set(models.map((m) => m.provider)));
   const singleFrame = startFrameOnly(caps);
-  const canReference = singleFrame ? mode === 'frames' : !!(caps?.referenceImages || caps?.firstLastFrames);
+  const canReference = !!caps?.referenceImages || !!caps?.firstLastFrames || (singleFrame && mode === 'frames');
   function chooseModel(nextId: string) {
     const next = models.find((m) => m.id === nextId)?.capabilities;
     setModelId(nextId);
@@ -103,10 +106,10 @@ export default function VideoComposer({
   const smartEdit = mode === 'edit' && caps?.editPreservesDuration;
   const adaptive =
     (mode === 'frames' && !!limits) || smartEdit || (mode === 'extend' && caps?.extensionVideoOnly);
-  const fixedFrameRatio = mode === 'frames' && (singleFrame || model?.id.startsWith('minimax/'));
+  const fixedFrameRatio = mode === 'frames' && (singleFrame || model?.id.startsWith('minimax/') || model?.id.startsWith('vidu/'));
   const selectedRatio = adaptive ? 'adaptive' : caps?.aspectRatios.includes(ratio) ? ratio : '';
   const selectedResolution = caps?.resolutions.includes(resolution) ? resolution : '';
-  const range = caps?.durationSeconds?.[mode === 'frames' ? 'imageToVideo' : 'textToVideo'];
+  const range = caps?.durationSeconds?.[mode === 'frames' || items.length ? 'imageToVideo' : 'textToVideo'];
   const durationOptions = range?.allowedValues ?? Array.from(
     { length: (range?.max ?? caps?.maxDuration ?? 2) - (range?.min ?? 2) + 1 },
     (_, index) => index + (range?.min ?? 2),
@@ -259,7 +262,7 @@ export default function VideoComposer({
               <label>
                 Task
                 <Form.Select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
-                  <option value="reference">{singleFrame ? 'Generate from text' : 'Generate from text or references'}</option>
+                  <option value="reference">{singleFrame && !caps.referenceImages ? 'Generate from text' : 'Generate from text or references'}</option>
                   {singleFrame && <option value="frames">Animate a start frame</option>}
                   {caps.firstLastFrames && <option value="frames">Start/end frames</option>}
                   {caps.videoEditing && <option value="edit">Edit video</option>}
@@ -290,7 +293,7 @@ export default function VideoComposer({
                 Saved media
                 <Form.Select
                   value=""
-                  disabled={singleFrame && items.length > 0}
+                  disabled={singleFrame && mode === 'frames' && items.length > 0}
                   onChange={(e) => {
                     const media = library.find((i) => i.id === e.target.value);
                     if (media)
@@ -368,8 +371,8 @@ export default function VideoComposer({
                     )
                   }
                 >
-                  {singleFrame && <option value="firstFrame">Start frame</option>}
-                  {(!singleFrame || item.role === 'reference') && <option value="reference">Reference</option>}
+                  {singleFrame && mode === 'frames' && <option value="firstFrame">Start frame</option>}
+                  {(!singleFrame || mode !== 'frames' || item.role === 'reference') && <option value="reference">Reference</option>}
                   {caps?.firstLastFrames && item.media.type === 'image' && (
                     <>
                       <option value="firstFrame">Start frame</option>

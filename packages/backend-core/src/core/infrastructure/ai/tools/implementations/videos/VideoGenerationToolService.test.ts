@@ -144,6 +144,21 @@ describe('Video tool selection and canonical persistence', () => {
     sinon.assert.calledOnceWithMatch(test.originals.downloadImage, 'frame', 'owner');
   });
 
+  it('preserves explicit Q4 frame roles and ordered guidance through generate_video', async () => {
+    for (const roles of [['lastFrame', 'firstFrame'], ['reference', 'reference']] as const) {
+      const test = setup();
+      const references = roles.map((role, index) => ({ mediaId: 'owned-' + index, role }));
+      await test.service.generateVideo({
+        prompt: 'A sailboat by the lighthouse', model: 'vidu/viduq4-preview', references,
+      }, 'owner');
+
+      const prepared = test.vidu.generateVideo.firstCall.args[0].references;
+      expect(prepared?.map(({ mediaId, role }) => ({ mediaId, role }))).to.deep.equal(references);
+      sinon.assert.calledTwice(test.originals.downloadImage);
+      sinon.assert.calledOnce(test.vidu.generateVideo);
+    }
+  });
+
   it('uses the Google tool default and returns only saved canonical media references', async () => {
     const test = setup();
 

@@ -203,10 +203,14 @@ export function validateVideoOptions(model: string, options: VideoGenerationOpti
 
   if (isViduVideoModel(model)) {
     const refs = options.references ?? [];
-    const invalidFrame = refs.length > 1 || refs.some(ref => ref.role !== 'firstFrame');
+    const q4 = model === 'vidu/viduq4-preview';
+    const hasFrames = refs.some(ref => ref.role !== 'reference');
+    const hasReferences = refs.some(ref => ref.role === 'reference');
+    const invalidFrame = q4 ? hasFrames && hasReferences : refs.length > 1 || hasReferences;
+
     const invalidResolution = options.resolution !== undefined && options.resolution !== '720p';
 
-    if (invalidFrame || invalidResolution || (refs.length && options.aspectRatio !== undefined)) {
+    if (invalidFrame || invalidResolution || (hasFrames && options.aspectRatio !== undefined)) {
       throw invalidVideoOptions();
     }
 

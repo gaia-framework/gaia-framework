@@ -1374,6 +1374,10 @@ ai:
       timeoutMs: 180000
       concurrency: 2
     providers:
+      vidu:
+        enabled: ${VIDU_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${VIDU_API_KEY:-""}
+        apiUrl: ${VIDU_API_URL:-https://api.vidu.com/ent/v2}
       requesty:
         enabled: ${REQUESTY_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${REQUESTY_API_KEY:-""}

@@ -118,6 +118,29 @@ describe('Media request contracts preserve HTTP boundary checks', () => {
     assert.throws(() => validateVideoOptions(OMNI_VIDEO_MODEL, withDefault));
   });
 
+  it('keeps Q4 guidance and positional frames distinct in the runtime and OpenAPI contract', () => {
+    const validate = requestValidator(videosHttpContract, '/');
+    const model = 'vidu/viduq4-preview';
+    const first = { mediaId: 'opening', role: 'firstFrame' } as const;
+    const last = { mediaId: 'closing', role: 'lastFrame' } as const;
+    const guidance = Array.from({ length: 5 }, (_, i) => ({ mediaId: String(i), role: 'reference' as const }));
+
+    for (const [references, accepted] of [
+      [[last, first], true], [guidance.slice(0, 4), true], [guidance, false],
+      [[last], false], [[first, guidance[0]], false], [[first, { ...first, mediaId: 'another' }], false],
+    ] as const) {
+      const body = { prompt: 'A sailboat at sunset.', model, references: [...references] };
+      assert.equal(validate(body), accepted, JSON.stringify(body.references));
+
+      const parsed = VideoGenerationRequestSchema.safeParse(body);
+      if (accepted) assert(parsed.success);
+      if (parsed.success) {
+        if (accepted) assert.doesNotThrow(() => validateVideoOptions(model, parsed.data));
+        else assert.throws(() => validateVideoOptions(model, parsed.data));
+      }
+    }
+  });
+
   it('describes H3 frame, aspect ratio and resolution constraints', () => {
     const validate = requestValidator(videosHttpContract, '/');
     const first = { mediaId: 'frame', role: 'firstFrame' } as const;

@@ -44,7 +44,7 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
     .optional()
     .meta({
       description:
-        'Distinct references after media ID trimming. At most one firstFrame and lastFrame. Vidu accepts a single first frame. Only HappyWan accepts a last frame alone. Gemini Omni and MiniMax H3 accept up to four images. Wan and HappyWan accept ordered image, video and audio references, or frame images. H3 accepts either frames or reference images per request.',
+        'Distinct references after media ID trimming. At most one firstFrame and lastFrame. Vidu accepts a first frame. Q4 also supports paired start/end frames or up to four image references. Only HappyWan accepts a last frame alone. Gemini Omni and MiniMax H3 accept up to four images. Wan and HappyWan accept ordered image, video and audio references, or frame images. H3 accepts either frames or reference images per request.',
       override: ({ jsonSchema }) => {
         jsonSchema.uniqueItems = true;
         jsonSchema.allOf = [
@@ -92,10 +92,19 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
         then: {
           properties: {
             resolution: { const: '720p' },
-            references: { maxItems: 1, items: role('firstFrame') },
+            references: model === 'vidu/viduq4-preview'
+              ? { oneOf: [
+                { minItems: 1, maxItems: 2, items: { anyOf: [role('firstFrame'), role('lastFrame')] } },
+                { maxItems: 4, items: role('reference') },
+              ] }
+              : { maxItems: 1, items: role('firstFrame') },
           },
           if: { required: ['references'], properties: { references: { minItems: 1 } } },
-          then: { properties: { aspectRatio: false, duration: durationBounds(model, 'imageToVideo') } },
+          then: {
+            properties: { duration: durationBounds(model, 'imageToVideo') },
+            if: { properties: { references: { contains: role('firstFrame') } } },
+            then: { properties: { aspectRatio: false } },
+          },
           else: { properties: { duration: durationBounds(model, 'textToVideo') } },
         },
       })),

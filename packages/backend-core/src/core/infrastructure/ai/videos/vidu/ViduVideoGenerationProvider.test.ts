@@ -75,7 +75,28 @@ describe('Vidu video generation', () => {
       assert.equal(image.body.is_rec, false);
       assert.equal('aspect_ratio' in image.body, false);
 
-      await assert.rejects(createViduRequest(model, { prompt: 'x', references: [{ ...frame, role: 'reference' }] }));
+      const guidance = createViduRequest(model, {
+        prompt: 'Combine the images', aspectRatio: '9:16',
+        references: [{ ...frame, role: 'reference' }, { ...frame, mediaId: 'second', role: 'reference' }],
+      });
+      if (model === 'vidu/viduq4-preview') {
+        const guided = await guidance;
+        assert.equal(guided.route, 'reference2video');
+        assert.ok('images' in guided.body);
+        assert.equal(guided.body.images.length, 2);
+        assert.equal(guided.body.aspect_ratio, '9:16');
+
+        const finalBytes = await sharp(bytes).negate().png().toBuffer();
+        const last = { ...frame, bytes: finalBytes, mediaId: 'last', role: 'lastFrame' as const };
+        const paired = await createViduRequest(model, { prompt: 'Dissolve', references: [last, frame] });
+        assert.equal(paired.route, 'start-end2video');
+        assert.ok('images' in paired.body);
+        assert.deepEqual(paired.body.images, [bytes, finalBytes].map(b => 'data:image/png;base64,' + b.toString('base64')));
+        await assert.rejects(createViduRequest(model, { prompt: 'Dissolve', references: [last] }));
+        await assert.rejects(createViduRequest(model, { prompt: 'Mix', references: [frame, { ...last, role: 'reference' }] }));
+      } else {
+        await assert.rejects(guidance);
+      }
       await assert.rejects(createViduRequest(model, { prompt: 'x', references: [frame], aspectRatio: '9:16' }));
     });
   }
