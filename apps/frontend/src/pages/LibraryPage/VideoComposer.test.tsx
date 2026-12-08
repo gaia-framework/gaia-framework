@@ -1,0 +1,334 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+import VideoComposer from './VideoComposer';
+
+const service = vi.hoisted(() => ({
+  listMedia: vi.fn(),
+  generateVideo: vi.fn(),
+}));
+vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService: service }) }));
+vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
+
+it('keeps an end frame on model change and sends it only when supported', async () => {
+  service.listMedia.mockResolvedValue({
+    items: [{ id: 'photo', fileName: 'Lake.png', type: 'image' }],
+  });
+  const models = ['Wan', 'HappyWan'].map((name) => ({
+    id: name,
+    provider: 'Alibaba Cloud',
+    type: 'video' as const,
+    providerModel: name,
+    displayName: name,
+    capabilities: {
+      aspectRatios: ['adaptive'],
+      resolutions: ['480p'],
+      maxDuration: name === 'HappyWan' ? 45 : 30,
+      textToVideo: true,
+      imageToVideo: true,
+      referenceImages: true,
+      firstLastFrames: true,
+      maxReferences: 20,
+      videoEditing: true,
+      videoExtension: true,
+      durationControl: true,
+      outputAudio: true,
+      referenceLimits: {
+        maxImages: 10,
+        maxVideos: 5,
+        maxAudio: 5,
+        maxClipSeconds: 15,
+        standaloneLastFrame: name === 'HappyWan',
+      },
+    },
+  }));
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'result', signedUrl: '/result.mp4' }] });
+  const generated = vi.fn();
+  render(<VideoComposer models={models} onClose={() => {}} onGenerated={generated} />);
+  const user = userEvent.setup();
+  await user.selectOptions(await screen.findByLabelText('Video model'), 'HappyWan');
+  await user.selectOptions(screen.getByLabelText('Duration'), '45');
+  await user.click(screen.getByRole('checkbox', { name: 'Generate soundtrack' }));
+  await user.selectOptions(screen.getByLabelText('Task'), 'frames');
+  await user.selectOptions(screen.getByLabelText('Saved media'), 'photo');
+  await user.selectOptions(screen.getByLabelText('Role for Lake.png'), 'lastFrame');
+  await user.type(screen.getByLabelText('Prompt'), 'End at the lake.');
+  await user.selectOptions(screen.getByLabelText('Video model'), 'Wan');
+  expect(screen.getByLabelText('Duration')).toHaveDisplayValue('45 seconds (unavailable)');
+  expect(screen.getByText('This model requires a start frame.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Generate video' })).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText('Video model'), 'HappyWan');
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+  expect(service.generateVideo).toHaveBeenCalledWith(
+    expect.objectContaining({
+      duration: 45,
+      audio: false,
+      references: [{ role: 'lastFrame', mediaId: 'photo' }],
+      model: 'HappyWan',
+      resolution: '480p',
+      aspectRatio: 'adaptive',
+    }),
+    expect.any(AbortSignal),
+  );
+  expect(await screen.findByLabelText('Generated video')).toHaveAttribute('src', '/result.mp4');
+  expect(generated).toHaveBeenCalledOnce();
+});
+
+it('groups models by provider and submits only controls accepted by the selected model', async () => {
+  const user = userEvent.setup();
+  service.listMedia.mockResolvedValue({ items: [] });
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'saved', signedUrl: '/saved.mp4' }] });
+  const base = { type: 'video' as const, providerModel: 'fixture' };
+  const models = [
+    {
+      ...base,
+      provider: 'Alibaba Cloud',
+      id: 'alibaba/happyhorse-1.1-t2v',
+      displayName: 'HappyHorse',
+    },
+    { ...base, provider: 'Azure', id: 'azure/sora-2', displayName: 'Sora 2' },
+    ...[
+      ['Together AI', 'togetherai/ByteDance/Seedance-1.0-lite'],
+      ['Google', 'google/veo'],
+      ['Vertex AI', 'vertex/veo'],
+    ].map(([provider, id]) => ({ ...base, provider, id, displayName: 'Video model' })),
+    {
+      ...base,
+      provider: 'MiniMax',
+      id: 'minimax/MiniMax-H3',
+      displayName: 'H3',
+      capabilities: {
+        textToVideo: true,
+        imageToVideo: true,
+        referenceImages: true,
+        firstLastFrames: true,
+        maxReferences: 4,
+        videoEditing: false,
+        videoExtension: false,
+        durationControl: false,
+        resolutions: [],
+        aspectRatios: ['16:9', '9:16'],
+      },
+    },
+  ];
+  render(<VideoComposer models={models} onClose={() => {}} onGenerated={() => {}} />);
+  await user.type(screen.getByLabelText('Prompt'), 'Waves at sunrise');
+  for (const [provider, id] of [
+    ['Alibaba Cloud', 'alibaba/happyhorse-1.1-t2v'],
+    ['Azure', 'azure/sora-2'],
+    ['Together AI', 'togetherai/ByteDance/Seedance-1.0-lite'],
+    ['Google', 'google/veo'],
+    ['Vertex AI', 'vertex/veo'],
+    ['MiniMax', 'minimax/MiniMax-H3'],
+  ]) {
+    await user.selectOptions(screen.getByLabelText('Provider', { exact: true }), provider);
+    expect(screen.queryByLabelText('Duration')).toBeNull();
+    expect(screen.getByLabelText('Video model')).toHaveValue(id);
+    await user.click(screen.getByRole('button', { name: 'Generate video' }));
+    expect(service.generateVideo).toHaveBeenLastCalledWith(
+      { model: id, prompt: 'Waves at sunrise' },
+      expect.any(AbortSignal),
+    );
+  }
+});
+
+it('opens on a reference-capable model while keeping the provider�s text-only model selectable', async () => {
+  const base = { provider: 'Google', type: 'video' as const };
+  const models = [
+    { ...base, id: 'veo', providerModel: 'veo', displayName: 'Veo' },
+    {
+      ...base,
+      id: 'omni',
+      providerModel: 'omni',
+      displayName: 'Omni',
+      capabilities: {
+        textToVideo: true,
+        imageToVideo: true,
+        referenceImages: true,
+        firstLastFrames: true,
+        maxReferences: 4,
+        videoEditing: false,
+        videoExtension: false,
+        durationControl: false,
+        resolutions: [],
+        aspectRatios: [],
+      },
+    },
+  ];
+  service.listMedia.mockResolvedValue({ items: [] });
+  render(<VideoComposer models={models} onClose={() => {}} onGenerated={() => {}} />);
+  const picker = screen.getByLabelText('Video model');
+  expect(picker).toHaveValue('omni');
+  await userEvent.selectOptions(picker, 'veo');
+  expect(picker).toHaveValue('veo');
+});
+
+it('announces long requests, prevents duplicate submissions, and stops waiting without retrying', async () => {
+  service.listMedia.mockResolvedValue({ items: [] });
+  const cancel = vi.fn();
+  service.generateVideo.mockImplementationOnce(
+    (_params, signal: AbortSignal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          cancel();
+          reject(new Error('Cancelled'));
+        });
+      }),
+  );
+  const user = userEvent.setup();
+  const generated = vi.fn();
+  render(
+    <VideoComposer
+      models={[
+        {
+          id: 'alibaba/happywan',
+          provider: 'Alibaba Cloud',
+          type: 'video',
+          providerModel: 'happywan',
+          displayName: 'HappyWan',
+        },
+      ]}
+      onClose={() => {}}
+      onGenerated={generated}
+    />,
+  );
+  const start = screen.getByRole('button', { name: 'Generate video' });
+  expect(start).toBeDisabled();
+  await user.type(screen.getByLabelText('Prompt'), 'Follow the sailboat');
+  const before = service.generateVideo.mock.calls.length;
+  await user.click(start);
+  expect(screen.getByRole('button', { name: 'Generating…' })).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Longer clips can take several minutes');
+  await user.click(screen.getByRole('button', { name: 'Stop waiting' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'submitted generation may still finish',
+  );
+  expect(screen.getByLabelText('Prompt')).toHaveValue('Follow the sailboat');
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(generated).not.toHaveBeenCalled();
+  expect(service.generateVideo.mock.calls.length - before).toBe(1);
+});
+
+it.each([
+  { code: undefined, expected: 'Sign in again' },
+  { code: 'video_provider_rejected', expected: 'provider rejected its configured credential' },
+])('explains the 401 for $code and preserves the prompt', async ({ code, expected }) => {
+  service.listMedia.mockResolvedValue({ items: [] });
+  service.generateVideo.mockRejectedValueOnce(
+    Object.assign(new Error('Authentication required.'), { status: 401, code }),
+  );
+  render(
+    <VideoComposer
+      models={[
+        {
+          id: 'azure/sora-2',
+          provider: 'Azure',
+          type: 'video',
+          providerModel: 'sora-2',
+          displayName: 'Sora 2',
+        },
+      ]}
+      onClose={() => {}}
+      onGenerated={() => {}}
+    />,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText('Prompt'), 'Lakeside sunrise');
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(expected);
+  expect(screen.getByLabelText('Prompt')).toHaveValue('Lakeside sunrise');
+});
+it('labels the saved HappyWan extension and keeps its meaning when switching tasks', async () => {
+  const user = userEvent.setup();
+  service.listMedia.mockResolvedValue({
+    items: [{ id: 'source', fileName: 'Sail.mp4', type: 'video' }],
+  });
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'new', signedUrl: '/extension.mp4' }] });
+  render(
+    <VideoComposer
+      models={[
+        {
+          id: 'alibaba/happywan',
+          provider: 'Alibaba Cloud',
+          providerModel: 'happywan',
+          displayName: 'HappyWan',
+          type: 'video',
+          capabilities: {
+            textToVideo: true,
+            imageToVideo: true,
+            referenceImages: true,
+            firstLastFrames: true,
+            maxReferences: 70,
+            videoEditing: true,
+            videoExtension: true,
+            extensionVideoOnly: true,
+            durationControl: true,
+            maxDuration: 45,
+            aspectRatios: ['adaptive'],
+            resolutions: ['480p'],
+            referenceLimits: {
+              maxImages: 50,
+              maxVideos: 10,
+              maxAudio: 10,
+              maxClipSeconds: 30,
+              standaloneLastFrame: true,
+            },
+          },
+        },
+      ]}
+      onClose={() => {}}
+      onGenerated={() => {}}
+    />,
+  );
+  await user.selectOptions(screen.getByLabelText('Task'), 'extend');
+  await user.selectOptions(await screen.findByLabelText('Saved media'), 'source');
+  await user.type(screen.getByLabelText('Prompt'), 'Continue the sailboat forward.');
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+  expect(await screen.findByLabelText('Video extension')).toHaveAttribute('src', '/extension.mp4');
+  await user.selectOptions(screen.getByLabelText('Task'), 'reference');
+  expect(screen.getByText(/this download contains only the new segment/)).toBeVisible();
+});
+
+it('offers verified Vidu text lengths and sends a single owned start frame for animation', async () => {
+  service.listMedia.mockResolvedValue({
+    items: [{ id: 'sail', fileName: 'Sail.png', type: 'image' }],
+  });
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'clip', signedUrl: '/clip.mp4' }] });
+  const model = {
+    id: 'vidu/viduq4-preview', provider: 'Vidu', providerModel: 'viduq4-preview',
+    type: 'video' as const, displayName: 'Vidu Q4 Preview',
+    capabilities: {
+      textToVideo: true, imageToVideo: true, referenceImages: false, firstLastFrames: false,
+      maxReferences: 1, videoEditing: false, videoExtension: false, durationControl: true,
+      resolutions: ['720p'], aspectRatios: ['16:9', '9:16'],
+      durationSeconds: {
+        textToVideo: { min: 5, max: 15, default: 5, allowedValues: [5, 10, 15] },
+        imageToVideo: { min: 3, max: 16, default: 5 },
+      },
+    },
+  };
+
+  render(<VideoComposer models={[model]} onClose={() => {}} onGenerated={() => {}} />);
+  const user = userEvent.setup();
+  const duration = await screen.findByLabelText<HTMLSelectElement>('Duration');
+  expect(Array.from(duration.options, (option) => option.value)).toEqual(['5', '10', '15']);
+  await user.type(screen.getByLabelText('Prompt'), 'Follow the sailboat.');
+  await user.selectOptions(duration, '10');
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+  expect(service.generateVideo).toHaveBeenLastCalledWith(
+    { model: model.id, prompt: 'Follow the sailboat.', duration: 10 }, expect.any(AbortSignal),
+  );
+  await screen.findByLabelText('Generated video');
+
+  await user.selectOptions(screen.getByLabelText('Task'), 'frames');
+  expect(screen.getByRole('button', { name: 'Generate video' })).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText('Saved media'), 'sail');
+  expect(screen.getByLabelText('Saved media')).toBeDisabled();
+  expect(screen.queryByLabelText('Aspect ratio')).toBeNull();
+  await user.selectOptions(duration, '16');
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+  expect(service.generateVideo).toHaveBeenLastCalledWith({
+    model: model.id, prompt: 'Follow the sailboat.', duration: 16,
+    references: [{ mediaId: 'sail', role: 'firstFrame' }],
+  }, expect.any(AbortSignal));
+});

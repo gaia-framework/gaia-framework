@@ -1,3 +1,8 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import { createHash } from "node:crypto";
 import { open, stat } from "node:fs/promises";
 import { inject, injectable, optional } from "inversify";
@@ -23,6 +28,7 @@ import type {
   IngestConnectedDeviceMediaFileInput,
   MediaAppService,
   MediaListInput,
+  VideoReferenceClipInfo,
   RetryPendingMediaDeletionResult,
 } from "./MediaAppService.js";
 import type { MediaUploadService } from "./MediaUploadService.js";
@@ -32,6 +38,7 @@ import type { ImageEditOperationRepository } from "../../../domain/ports/reposit
 export class MediaAppServiceImpl implements MediaAppService {
   private activeImageDownloads = 0;
   private activeAudioDownloads = 0;
+  private activeClipInspections = 0;
 
   constructor(
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
@@ -66,6 +73,47 @@ export class MediaAppServiceImpl implements MediaAppService {
 
   async getMedia(id: string, userId: string): Promise<MediaDto> {
     return this.toDto(await this.requireOwnedMedia(id, userId));
+  }
+
+  async inspectVideoReferenceClip(id: string, userId: string, maximumBytes: number, signal?: AbortSignal): Promise<VideoReferenceClipInfo> {
+    const media = await this.requireOwnedMedia(id, userId);
+    const formats: Record<string, string> = {
+      'video/mp4': 'mov', 'video/quicktime': 'mov', 'audio/wav': 'wav', 'audio/mpeg': 'mp3',
+    };
+    const format = formats[media.mimeType];
+    if (!format || media.fileSize > maximumBytes) throw new AppError(415, 'Unsupported reference clip.');
+    const deadline = AbortSignal.timeout(30_000);
+    const abortSignal = signal ? AbortSignal.any([deadline, signal]) : deadline;
+    if (this.activeClipInspections >= 2) throw new AppError(429, 'Too many clip inspections. Try again shortly.');
+    this.activeClipInspections++;
+    let directory: string | undefined;
+    try {
+      directory = await mkdtemp(join(tmpdir(), 'gaia-video-reference-'));
+      const bytes = await this.objectStorage.getObject({key: media.key, bucket: media.bucket}, {maxBytes: maximumBytes, abortSignal});
+      if (bytes.length !== media.fileSize || !bytes.length) throw new Error('Incomplete clip');
+      const path = join(directory, 'source');
+      await writeFile(path, bytes, { mode: 0o600, signal: abortSignal });
+      const { stdout } = await promisify(execFile)('ffprobe', [
+        '-v', 'error', '-protocol_whitelist', 'file', '-f', format,
+        '-show_entries', 'stream=codec_type,codec_name,width,height,avg_frame_rate:format=duration', '-of', 'json', path,
+      ], { signal: abortSignal, windowsHide: true, maxBuffer: 64 * 1024 });
+      const result = JSON.parse(stdout);
+      const duration = Number(result.format?.duration);
+      const streams: {codec_type: string; codec_name: string; width: number; height: number; avg_frame_rate: string}[] = result.streams ?? [];
+      const stream = streams.find(item => item.codec_type === media.type);
+      if (!stream || !Number.isFinite(duration) || duration <= 0) throw new Error('Invalid clip');
+      if (media.type !== 'video') return {duration};
+      const [numerator, denominator] = stream.avg_frame_rate.split('/').map(Number);
+      return {duration, video: {codec: stream.codec_name, width: stream.width, height: stream.height,
+        frameRate: numerator / denominator, audioCodec: streams.find(item => item.codec_type === 'audio')?.codec_name}};
+    } catch (error) {
+      abortSignal.throwIfAborted();
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new AppError(503, 'Install ffprobe to use video or audio references.');
+      throw new AppError(415, 'The saved clip could not be inspected.');
+    } finally {
+      this.activeClipInspections--;
+      if (directory) await rm(directory, { recursive: true, force: true });
+    }
   }
 
   /** Bounded original WAV delivery through GAIA, independent of object-store browser CORS. */

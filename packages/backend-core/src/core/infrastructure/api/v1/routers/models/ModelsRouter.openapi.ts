@@ -77,6 +77,14 @@ const modelInfoSchema = (expanded: boolean) => z
           videoExtension: z.boolean(),
           durationControl: z.boolean(),
           durationSeconds: z.object({ textToVideo: durationRange, imageToVideo: durationRange }).optional(),
+          maxDuration: z.number().optional(),
+          outputAudio: z.boolean().optional(),
+          editPreservesDuration: z.boolean().optional(),
+          extensionVideoOnly: z.boolean().optional(),
+          referenceLimits: z.object({
+            maxImages: z.number(), maxVideos: z.number(), maxAudio: z.number(), maxClipSeconds: z.number(),
+            standaloneLastFrame: z.boolean(),
+          }).optional(),
         })
         .optional(),
     }),

@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { inject, injectable } from 'inversify';
 import CoreTypes from '../../../infrastructure/di/types.js';
 import type { MediaAppService } from './MediaAppService.js';
@@ -11,6 +12,11 @@ import {
   throwIfVideoAborted,
   type VideoGenerationOptions,
   type VideoGenerationContext,
+} from '../../../domain/models/videos/VideoGenerationRequest.js';
+import { wanVideoModels } from '../../../domain/models/videos/WanVideoModels.js';
+import type {
+  VideoReference,
+  ResolvedVideoReference,
 } from '../../../domain/models/videos/VideoGenerationRequest.js';
 import { AppError } from '../../../../shared/types/errorTypes.js';
 
@@ -39,6 +45,7 @@ export class VideoGenerationRequestService {
 
     const references: NonNullable<GenerateVideoParams['references']> = [];
     throwIfVideoAborted(context.abortSignal);
+    const counts = {image: 0, audio: 0, video: 0};
     let total = 0;
 
     for (const reference of options.references ?? []) {
@@ -52,6 +59,12 @@ export class VideoGenerationRequestService {
         );
       }
 
+      if (wanVideoModels.has(normalized)) {
+        const source = await this.readWanReference(reference, normalized, context, total, counts);
+        if ('bytes' in source) total += source.bytes.length;
+        references.push(source);
+        continue;
+      }
       const source = await this.readReference(reference.mediaId, context); // NOSONAR -- Resolve originals sequentially to enforce the cumulative byte budget before the next read.
 
       total += source.bytes.length;
@@ -70,12 +83,126 @@ export class VideoGenerationRequestService {
     return {
       prompt,
       model: normalized,
+      ...(options.operation !== undefined && { operation: options.operation }),
+      ...(options.duration !== undefined && { duration: options.duration }),
+      ...(options.audio !== undefined && { audio: options.audio }),
       aspectRatio: options.aspectRatio,
       resolution: options.resolution,
-      ...(options.duration !== undefined && { duration: options.duration }),
       references: options.references === undefined ? undefined : references,
       ...context,
     };
+  }
+
+  private async readWanReference(
+    reference: VideoReference,
+    model: string,
+    context: VideoGenerationContext,
+    inlineBytes: number,
+    counts: {image: number; video: number; audio: number},
+  ): Promise<ResolvedVideoReference> {
+    try {
+      const owner = context.userId!;
+      const item = await this.media.getMedia(reference.mediaId, owner);
+      const limits = wanVideoModels.get(model)!;
+      if (item.type === 'image' || item.type === 'video' || item.type === 'audio') {
+        const limit = {image:limits.maxImages, video:limits.maxVideos, audio:limits.maxAudio}[item.type];
+        if (++counts[item.type] > limit)
+          throw new VideoGenerationFailure('invalid_video_options', 400, 'Too many references of this media type for the selected model.');
+      }
+      if (item.type === 'image') {
+        if (inlineBytes + item.fileSize > 20 * 1024 ** 2)
+          throw new VideoGenerationFailure(
+            'video_reference_limit',
+            413,
+            'Inline images exceed the 20 MiB request limit.',
+          );
+        const image = await this.readReference(reference.mediaId, context);
+        if (inlineBytes + image.bytes.length > 20 * 1024 ** 2)
+          throw new VideoGenerationFailure(
+            'video_reference_limit',
+            413,
+            'Inline images exceed the 20 MiB request limit.',
+          );
+        return { ...reference, bytes: image.bytes, mimeType: image.mimeType };
+      }
+      if (reference.role !== 'reference' || !['audio', 'video'].includes(item.type)) {
+        throw new VideoGenerationFailure(
+          'invalid_video_options',
+          400,
+          'Use images for frames, or images, audio and video for references.',
+        );
+      }
+      const url = URL.parse(item.signedUrl);
+      if (
+        !url ||
+        url.protocol !== 'https:' ||
+        url.username ||
+        url.password ||
+        !url.hostname.includes('.') ||
+        isIP(url.hostname) !== 0 ||
+        /(?:^|\.)(?:localhost|local|internal)$/i.test(url.hostname)
+      ) {
+        throw new VideoGenerationFailure(
+          'video_reference_unavailable',
+          422,
+          'Clip references require a public HTTPS media delivery URL.',
+        );
+      }
+      const expiresAt = Date.parse(item.signedUrlExpiresAt);
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now())
+        throw new VideoGenerationFailure(
+          'video_reference_unavailable',
+          422,
+          'The clip delivery URL has expired.',
+        );
+      const maximumBytes =
+        (item.type === 'audio'
+          ? 15
+          : limits.family === 'happywan'
+            ? 200
+            : 100) * 1_000_000;
+      const { duration, video } = await this.media.inspectVideoReferenceClip(
+        item.id,
+        owner,
+        maximumBytes,
+        context.abortSignal,
+      );
+      if (video) {
+        const { width, height, frameRate, codec, audioCodec } = video;
+        const happy = limits.family === 'happywan';
+        const unsupportedCodec =
+          happy &&
+          (!['hevc', 'h264'].includes(codec) ||
+            (audioCodec &&
+              !['aac', 'mp3'].includes(audioCodec) &&
+              !(item.mimeType === 'video/quicktime' && audioCodec.startsWith('pcm_'))));
+        if (
+          !Number.isFinite(frameRate) ||
+          frameRate < (happy ? 24 : 16) ||
+          (happy && frameRate > 60) ||
+          Math.min(width, height) < 240 ||
+          Math.max(width, height) > 4096 ||
+          Math.max(width, height) / Math.min(width, height) > 8 ||
+          unsupportedCodec
+        ) {
+          throw new VideoGenerationFailure(
+            'invalid_video_options',
+            400,
+            'The clip dimensions, frame rate or codec are unsupported for this video model.',
+          );
+        }
+      }
+      return { ...reference, mimeType: item.mimeType, duration, deliveryUrl: item.signedUrl };
+    } catch (error) {
+      throwIfVideoAborted(context.abortSignal);
+      if (error instanceof AppError)
+        throw new VideoGenerationFailure(
+          'video_reference_unavailable',
+          error.statusCode,
+          error.message,
+        );
+      throw error;
+    }
   }
 
   private async readReference(mediaId: string, context: VideoGenerationContext) {

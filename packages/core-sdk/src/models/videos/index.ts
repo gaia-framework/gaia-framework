@@ -8,11 +8,12 @@ export interface VideoReference {
 
 export interface GenerateVideoParams {
   prompt: string;
-  /** Whole seconds for Vidu models. Defaults to five when omitted. */
-  duration?: number;
   model?: string;
-  aspectRatio?: '16:9' | '9:16';
-  resolution?: '360p' | '720p' | '1080p' | '4k';
+  operation?: 'generate' | 'edit' | 'extend';
+  duration?: number;
+  audio?: boolean;
+  aspectRatio?: 'adaptive' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9';
+  resolution?: '360p' | '480p' | '720p' | '1080p' | '4k';
   references?: VideoReference[];
 }
 
@@ -40,5 +41,16 @@ export interface VideoGenerationModelInfo extends BaseModelInfo {
       default: number;
       allowedValues?: number[];
     }>;
+    maxDuration?: number;
+    outputAudio?: boolean;
+    editPreservesDuration?: boolean;
+    extensionVideoOnly?: boolean;
+    referenceLimits?: {
+      maxImages: number;
+      maxVideos: number;
+      maxAudio: number;
+      maxClipSeconds: number;
+      standaloneLastFrame: boolean;
+    };
   };
 }

@@ -21,6 +21,8 @@ Vidu documents 3–16 seconds for Q4 Preview. Its 720p text endpoint generated c
 
 In chat, ask a tool-capable chat model to “Use Vidu Q3 Turbo to generate a video of a toy sailboat crossing a pond.” To animate an image, attach one PNG, JPEG or WebP and ask “Use Vidu Q4 Preview to animate this image. Keep the camera still and make the sail ripple.” The video model is an argument to `generate_video`. Use `get_video_models` to discover the models configured on your server.
 
+In **Library → Create video**, choose **Vidu** and a model. Choose **Generate from text** or **Animate a start frame**. For animation, pick one saved image. The duration list follows the selected model and task. The result is saved in your Library.
+
 Both the `generate_video` tool and `POST /api/v1/videos` accept an optional integer `duration` in seconds for Vidu. Omit it for a five-second clip, or ask in chat for a specific length, such as “Animate this image for 16 seconds using Vidu Q4 Preview.” Your Vidu balance must cover the selected model and task type.
 
 API clients can pass one saved image owned by the caller in `references` with role `firstFrame`. Text-only requests accept `16:9` or `9:16`. For a first frame, omit the aspect ratio so the image determines the framing. Q3 requires a frame smaller than 10 MB with a long-to-short edge ratio below 4:1. The complete request with Base64-encoded media must fit within 20 MB.

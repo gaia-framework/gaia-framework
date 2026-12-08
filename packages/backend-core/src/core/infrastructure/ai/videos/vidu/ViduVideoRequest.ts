@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import {
+  inlineReferenceBytes,
   validateVideoOptions,
   VIDU_DEFAULT_DURATION,
   VideoGenerationFailure,
@@ -27,20 +28,22 @@ export async function createViduRequest(model: string, input: GenerateVideoParam
     return { route: 'text2video', body: { ...common, aspect_ratio: input.aspectRatio ?? '16:9' } };
   }
 
+  const bytes = inlineReferenceBytes(frame);
+
   // Q3 also limits decoded Base64 input. Q4 limits the entire encoded request.
-  if (model !== 'vidu/viduq4-preview' && frame.bytes.byteLength >= 10_000_000) {
+  if (model !== 'vidu/viduq4-preview' && bytes.byteLength >= 10_000_000) {
     throw new VideoGenerationFailure('video_reference_limit', 413, 'Vidu Q3 requires an image smaller than 10 MB.');
   }
 
   const imagePrefix = `data:${frame.mimeType};base64,`;
   const body = { ...common, is_rec: false, images: [imagePrefix] };
-  const encodedSize = 4 * Math.ceil(frame.bytes.byteLength / 3);
+  const encodedSize = 4 * Math.ceil(bytes.byteLength / 3);
 
   if (encodedSize + Buffer.byteLength(JSON.stringify(body)) > 20_000_000) {
     throw new VideoGenerationFailure('video_reference_limit', 413, 'The encoded Vidu request exceeds 20 MB.');
   }
 
-  const metadata = await sharp(frame.bytes).metadata().catch(() => undefined);
+  const metadata = await sharp(bytes).metadata().catch(() => undefined);
   const { format, width, height, pages } = metadata ?? {};
   if (!width || !height || !['png', 'jpeg', 'webp'].includes(format ?? '') ||
       frame.mimeType !== `image/${format}` || (pages ?? 1) !== 1) {
@@ -51,6 +54,6 @@ export async function createViduRequest(model: string, input: GenerateVideoParam
     throw new VideoGenerationFailure('invalid_video_options', 400, 'Vidu Q3 requires a frame aspect ratio below 4:1.');
   }
 
-  body.images[0] += Buffer.from(frame.bytes.buffer, frame.bytes.byteOffset, frame.bytes.byteLength).toString('base64');
+  body.images[0] += Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
   return { route: 'img2video', body };
 }
