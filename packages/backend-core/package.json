@@ -22,7 +22,7 @@
     "eval:code-review": "node --env-file-if-exists=../../apps/backend/.env --import tsx test/evals/code-review/runCodeReviewEval.ts",
     "test:conversation-recall-postgres": "cross-env GAIA_RUN_POSTGRES_RECALL_TESTS=true node --env-file-if-exists=../../apps/backend/.env --import tsx ../../node_modules/mocha/bin/mocha.js --no-config test/integration/persistence/ConversationRecallPostgres.integration.test.ts --exit",
     "test:code-review-postgres": "cross-env GAIA_RUN_POSTGRES_CODE_REVIEW_TESTS=true node --env-file-if-exists=../../apps/backend/.env --import tsx ../../node_modules/mocha/bin/mocha.js --no-config test/integration/persistence/CodeReviewPostgres.integration.test.ts --exit",
-    "test:workflow-native-deployments": "node --import tsx test/acceptance/workflows/native-deployments.acceptance.mts",
+    "test:workflow-native-deployments": "node --import tsx test/acceptance/workflows/native-deployments.acceptance.ts",
     "test:owner-bootstrap-live": "node --import tsx test/acceptance/OwnerBootstrapLive.acceptance.ts",
     "test:event-grid-mqtt-live": "node --import tsx test/acceptance/AzureEventGridMqttLive.acceptance.ts",
     "test:local-llm-providers": "node --env-file-if-exists=../../apps/backend/.env --import tsx test/local-llm-providers/runLocalLLMProviders.ts",

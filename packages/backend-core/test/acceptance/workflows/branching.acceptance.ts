@@ -12,21 +12,29 @@ import type {
 import type { WorkflowTarget } from '../../../src/modules/workflows/domain/WorkflowChildren.js';
 import * as examples from './BranchingExamples.fixture.js';
 import { dispatchCases, dispatchGraph, dispatchInput, dispatchName } from './DispatchTree.fixture.js';
-import { loginWorkflowTestOwner, type WorkflowRequest } from './WorkflowTestHttp.mts';
+import {
+  loginWorkflowTestOwner,
+  type WorkflowCapabilitiesResponse,
+  type WorkflowEventsResponse,
+  type WorkflowRequest,
+  type WorkflowSignalsResponse,
+  type WorkflowValidationResponse,
+} from './WorkflowTestHttp.ts';
 
 const command = () => ({ 'Idempotency-Key': randomUUID() });
 const route = (id: string) => 'workflow-executions/' + id;
 
 async function publish(request: WorkflowRequest, name: string, draft: WorkflowDefinition): Promise<WorkflowTarget> {
-  const matches: Workflow[] = (await request('workflows?status=active&limit=100&search=' + encodeURIComponent(name)))
+  const matches: Workflow[] = (await request<{ workflows: Workflow[] }>('workflows?status=active&limit=100&search=' + encodeURIComponent(name)))
     .workflows;
   const exact = matches.filter((workflow) => workflow.name === name && !workflow.projectId);
   assert.ok(exact.length < 2, 'Choose a unique GAIA_WORKFLOW_EXAMPLE_PREFIX for ' + name);
+
   const existing = exact[0];
-  const workflow: Workflow = existing ?? (await request('workflows', 'POST', { name, draft })).workflow;
+  const workflow: Workflow = existing ?? (await request<{ workflow: Workflow }>('workflows', 'POST', { name, draft })).workflow;
   const path = 'workflows/' + workflow.id;
   if (workflow.publishedVersion) {
-    const version: WorkflowVersion = (await request(path + '/versions/' + workflow.publishedVersion)).version;
+    const version: WorkflowVersion = (await request<{ version: WorkflowVersion }>(path + '/versions/' + workflow.publishedVersion)).version;
     assert.deepEqual(
       version.definition,
       draft,
@@ -35,9 +43,11 @@ async function publish(request: WorkflowRequest, name: string, draft: WorkflowDe
     return { workflowId: workflow.id, version: version.version };
   }
   assert.deepEqual(workflow.draft, draft, 'Existing draft differs: ' + name);
-  const validation = await request(path + '/validations', 'POST', { draft });
+
+  const validation = await request<WorkflowValidationResponse>(path + '/validations', 'POST', { draft });
   assert.ok(validation.valid, JSON.stringify(validation.diagnostics));
-  const { version } = await request(path + '/versions', 'POST', { revision: workflow.revision }, command());
+
+  const { version } = await request<{ version: WorkflowVersion }>(path + '/versions', 'POST', { revision: workflow.revision }, command());
   return { workflowId: workflow.id, version: version.version };
 }
 
@@ -152,23 +162,26 @@ export const scenarios: Scenario[] = [
   ...dispatchCases.map(({ title, flags, expected }): Scenario => {
     const path = ['intake'];
     let index = 1;
+
     for (const bit of flags) {
       path.push('gate-' + index);
       index = index * 2 + Number(bit);
     }
+
     path.push('route-' + (expected.route - 1));
     return { title, workflow: 'dispatch', input: dispatchInput(flags), expected, path };
   }),
 ];
 
 async function signal(request: WorkflowRequest, id: string, decision: 'approve' | 'reject') {
-  const { steps } = (await request(route(id) + '/steps')) as { steps: WorkflowStep[] };
+  const { steps } = await request<{ steps: WorkflowStep[] }>(route(id) + '/steps');
   const occurrence = steps.find((s) => s.nodeId === 'panel' && s.status === 'waiting');
   assert.ok(occurrence, 'Expected a persisted panel wait');
+
   const key = command();
   const body = { stepId: occurrence.id, decision };
-  const accepted = await request(route(id) + '/signals', 'POST', body, key);
-  const replay = await request(route(id) + '/signals', 'POST', body, key);
+  const accepted = await request<WorkflowSignalsResponse>(route(id) + '/signals', 'POST', body, key);
+  const replay = await request<WorkflowSignalsResponse>(route(id) + '/signals', 'POST', body, key);
   assert.ok(accepted.command.id);
   assert.equal(replay.command.id, accepted.command.id);
 }
@@ -176,8 +189,9 @@ async function signal(request: WorkflowRequest, id: string, decision: 'approve' 
 async function finish(request: WorkflowRequest, id: string, scenario: Scenario) {
   const deadline = Date.now() + 8 * 60_000;
   let signalled = false;
+
   while (Date.now() < deadline) {
-    const execution: WorkflowExecution = (await request(route(id))).execution;
+    const execution: WorkflowExecution = (await request<{ execution: WorkflowExecution }>(route(id))).execution;
     if (execution.status === 'completed') {
       assert.equal(signalled, !!scenario.decision, 'Human wait was bypassed');
       return execution;
@@ -192,6 +206,7 @@ async function finish(request: WorkflowRequest, id: string, scenario: Scenario) 
     }
     await delay(450);
   }
+
   throw Error('Timed out waiting for ' + scenario.title + ' ' + id);
 }
 
@@ -201,9 +216,11 @@ async function childExecutions(
   parent: WorkflowExecution,
   occurrence: WorkflowStep,
 ) {
-  const result = await request('workflow-executions?limit=100&parentExecutionId=' + parent.id);
+  const result = await request<{ executions: WorkflowExecution[]; nextCursor: string | null }>('workflow-executions?limit=100&parentExecutionId=' + parent.id);
   assert.equal(result.nextCursor, null);
+
   const rows: WorkflowExecution[] = result.executions;
+
   for (const child of rows) {
     assert.equal(child.parentExecutionId, parent.id);
     assert.equal(child.rootExecutionId, root.id);
@@ -211,6 +228,7 @@ async function childExecutions(
     assert.equal(child.runtimeProfile, root.runtimeProfile);
     assert.equal(child.depth, (parent.depth ?? 0) + 1);
   }
+
   return rows;
 }
 
@@ -236,6 +254,7 @@ async function verifyPanel(
 ) {
   const children = await childExecutions(request, root, root, occurrence);
   assert.equal(children.length, 2);
+
   const review = verifyChild(children, 'references', targets.references, 'completed');
   const budget = verifyChild(children, 'budget', targets.budget, 'completed');
   const ordered = ['West library', 'follow-up', 'Town museum'];
@@ -243,15 +262,19 @@ async function verifyPanel(
   assert.deepEqual(review.output, ordered);
   assert.equal(budget.output, budgetLabel);
   assert.deepEqual(occurrence.output, [ordered, budgetLabel]);
-  const steps: WorkflowStep[] = (await request(route(review.id) + '/steps')).steps;
+
+  const steps: WorkflowStep[] = (await request<{ steps: WorkflowStep[] }>(route(review.id) + '/steps')).steps;
   const collection = steps.find((s) => s.nodeId === 'collect');
   assert.ok(collection);
+
   const items = await childExecutions(request, root, review, collection);
   assert.equal(items.length, ordered.length);
+
   for (const [index, expected] of ordered.entries()) {
     const item = verifyChild(items, String(index), targets.reference, 'completed');
     assert.equal(item.output, expected);
   }
+
   return [...children, ...items].map((row) => ({
     id: row.id,
     key: row.branchKey,
@@ -270,7 +293,7 @@ async function verifyRace(
   assert.equal(children.length, 2);
   verifyChild(children, 'published', targets.quote, 'completed');
   const standby = verifyChild(children, 'dispatcher', targets.standby, 'cancelled');
-  const history: WorkflowEvent[] = (await request(route(standby.id) + '/events')).events;
+  const history: WorkflowEvent[] = (await request<WorkflowEventsResponse>(route(standby.id) + '/events')).events;
   const cancel = history.filter((event) => event.type === 'command.cancel');
   assert.equal(cancel.length, 1, 'The parent must publish one cancel command for the losing estimate');
   assert.ok(history.some((event) => event.type === 'execution.cancelled' && event.sequence > cancel[0].sequence));
@@ -280,7 +303,8 @@ async function verifyRace(
 
 async function verifyRun(request: WorkflowRequest, root: WorkflowExecution, scenario: Scenario, targets: Targets) {
   assert.deepEqual(root.output, scenario.expected, scenario.title);
-  const steps: WorkflowStep[] = (await request(route(root.id) + '/steps')).steps;
+
+  const steps: WorkflowStep[] = (await request<{ steps: WorkflowStep[] }>(route(root.id) + '/steps')).steps;
   assert.deepEqual(
     steps.map((s) => s.nodeId).sort((a, b) => a.localeCompare(b)),
     [...scenario.path].sort((a, b) => a.localeCompare(b)),
@@ -295,8 +319,9 @@ async function verifyRun(request: WorkflowRequest, root: WorkflowExecution, scen
       'All seven dispatch decisions must match the requested service',
     );
   }
-  const events: WorkflowEvent[] = (await request(route(root.id) + '/events?limit=200')).events;
+  const events: WorkflowEvent[] = (await request<WorkflowEventsResponse>(route(root.id) + '/events?limit=200')).events;
   assert.ok(events.length >= steps.length);
+
   const occurrences = new Map(steps.map((s) => [s.id, s.nodeId]));
   const transitions = events.filter((event) => event.type === 'step.advance' || event.type === 'execution.completed');
   assert.deepEqual(
@@ -310,6 +335,7 @@ async function verifyRun(request: WorkflowRequest, root: WorkflowExecution, scen
     assert.deepEqual(transitions.find((event) => event.stepId === wait.id)?.payload, { outcome: scenario.decision });
   }
   assert.ok(events.every((event, index) => index === 0 || event.sequence > events[index - 1].sequence));
+
   const diligence = steps.find((s) => s.nodeId === 'diligence');
   const race = steps.find((s) => s.nodeId === 'race');
   const timer = steps.find((s) => s.nodeId === 'window');
@@ -319,13 +345,13 @@ async function verifyRun(request: WorkflowRequest, root: WorkflowExecution, scen
   }
   if (diligence) return verifyPanel(request, root, diligence, targets);
   if (race) return verifyRace(request, root, race, targets);
-  assert.equal((await request('workflow-executions?parentExecutionId=' + root.id)).executions.length, 0);
+  assert.equal((await request<{ executions: WorkflowExecution[]; nextCursor: string | null }>('workflow-executions?parentExecutionId=' + root.id)).executions.length, 0);
   return [];
 }
 
 export async function runScenario(request: WorkflowRequest, targets: Targets, profile: string, scenario: Scenario) {
   const target = targets[scenario.workflow];
-  const { execution } = await request(
+  const { execution } = await request<{ execution: WorkflowExecution }>(
     'workflows/' + target.workflowId + '/executions',
     'POST',
     { version: target.version, runtimeProfile: profile, input: scenario.input },
@@ -333,6 +359,7 @@ export async function runScenario(request: WorkflowRequest, targets: Targets, pr
   );
   assert.equal(execution.runtimeProfile, profile);
   assert.equal(execution.version, target.version);
+
   const root = await finish(request, execution.id, scenario);
   const descendants = await verifyRun(request, root, scenario, targets);
   return {
@@ -350,12 +377,14 @@ export async function runBranchingAcceptance(request: WorkflowRequest, profiles:
   const targets = await publishBranchingExamples(request, prefix);
   console.log(JSON.stringify({ examples: targets }));
   await verifyGraphLimit(request, targets.dispatch);
-  const { runtimeProfiles } = await request('workflow-capabilities');
+  const { runtimeProfiles } = await request<WorkflowCapabilitiesResponse>('workflow-capabilities');
+
   for (const id of profiles)
     assert.ok(
       runtimeProfiles.some((profile: { id: string }) => profile.id === id),
       'Missing runtime ' + id,
     );
+
   await Promise.all(
     profiles.map(async (profile) => {
       for (const scenario of scenarios)
@@ -366,16 +395,17 @@ export async function runBranchingAcceptance(request: WorkflowRequest, profiles:
 
 export async function verifyGraphLimit(request: WorkflowRequest, target: WorkflowTarget) {
   const path = 'workflows/' + target.workflowId;
-  const { version } = await request(path + '/versions/' + target.version);
+  const { version } = await request<{ version: WorkflowVersion }>(path + '/versions/' + target.version);
   const graph: WorkflowDefinition = version.definition;
   assert.equal(graph.nodes.length, 256);
+
   const overflow: WorkflowDefinition = {
     ...graph,
     entry: 'extra',
     nodes: [{ id: 'extra', kind: 'transform', value: { from: 'input' } }, ...graph.nodes],
     edges: [{ id: 'extra-entry', from: 'extra', to: graph.entry, outcome: 'success' }, ...graph.edges],
   };
-  const result = await request(path + '/validations', 'POST', { draft: overflow });
+  const result = await request<WorkflowValidationResponse>(path + '/validations', 'POST', { draft: overflow });
   assert.equal(result.valid, false);
   assert.ok(
     result.diagnostics.some((d: { path: string; message: string }) => d.path === 'nodes' && d.message.includes('256')),

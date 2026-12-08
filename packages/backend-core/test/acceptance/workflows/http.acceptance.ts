@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { loginWorkflowTestOwner } from './WorkflowTestHttp.mts';
+import type {
+  Workflow, WorkflowExecution, WorkflowStep, WorkflowVersion,
+} from '../../../src/modules/workflows/domain/Workflow.js';
+import type {
+  WorkflowCapabilitiesResponse, WorkflowEventsResponse, WorkflowSignalsResponse, WorkflowValidationResponse,
+} from './WorkflowTestHttp.ts';
+import { loginWorkflowTestOwner } from './WorkflowTestHttp.ts';
 
 await using session = await loginWorkflowTestOwner();
 const { request } = session;
@@ -10,7 +16,7 @@ const { request } = session;
 async function waitFor(id: string, status: string) {
   const timeout = Date.now() + 120_000;
   while (Date.now() < timeout) {
-    const { execution } = await request('workflow-executions/' + id);
+    const { execution } = await request<{ execution: WorkflowExecution }>('workflow-executions/' + id);
     if (execution.status === status) return execution;
     if (['failed', 'needs_attention', 'cancelled'].includes(execution.status))
       throw Error('Unexpected execution state ' + execution.status + ' ' + execution.reason);
@@ -21,12 +27,13 @@ async function waitFor(id: string, status: string) {
 
 async function reachWorkerMilestone(sent: string, expected: string) {
   assert.ok(process.send, 'Worker replacement requires the matrix child process');
+
   const response = new Promise<unknown>((resolve) => process.once('message', resolve));
   process.send(sent);
   assert.equal(await response, expected);
 }
 
-const { workflow } = await request('workflows', 'POST', {
+const { workflow } = await request<{ workflow: Workflow }>('workflows', 'POST', {
   name: 'Release review ' + randomUUID().slice(0, 8),
   draft: {
     schemaVersion: 1,
@@ -45,43 +52,48 @@ const { workflow } = await request('workflows', 'POST', {
 });
 const key = () => ({ 'Idempotency-Key': randomUUID() });
 const root = 'workflows/' + workflow.id;
-const validation = await request(root + '/validations', 'POST', { draft: workflow.draft });
+const validation = await request<WorkflowValidationResponse>(root + '/validations', 'POST', { draft: workflow.draft });
 assert.equal(validation.valid, true);
-const { version } = await request(root + '/versions', 'POST', { revision: workflow.revision }, key());
-const { runtimeProfiles } = await request('workflow-capabilities');
+const { version } = await request<{ version: WorkflowVersion }>(root + '/versions', 'POST', { revision: workflow.revision }, key());
+const { runtimeProfiles } = await request<WorkflowCapabilitiesResponse>('workflow-capabilities');
 const names = (process.env.GAIA_WORKFLOW_TEST_PROFILES ?? 'native,temporal-self-hosted,temporal-cloud').split(',');
 for (const profile of names) {
   assert.ok(
     runtimeProfiles.some((r: { id: string }) => r.id === profile),
     'Missing profile ' + profile,
   );
+
   const input = { input: { release: 'release-42' }, version: version.version, runtimeProfile: profile };
   const admission = key();
-  const { execution } = await request(root + '/executions', 'POST', input, admission);
-  const replay = await request(root + '/executions', 'POST', input, admission);
+  const { execution } = await request<{ execution: WorkflowExecution }>(root + '/executions', 'POST', input, admission);
+  const replay = await request<{ execution: WorkflowExecution }>(root + '/executions', 'POST', input, admission);
   assert.equal(replay.execution.id, execution.id);
+
   const id = execution.id;
   await waitFor(id, 'waiting');
   const replacingWorker = process.env.GAIA_WORKFLOW_TEST_REPLACE_WORKER === 'offline-command';
   if (replacingWorker) await reachWorkerMilestone('workflow-decision-durable', 'workflow-worker-offline');
-  const { steps } = await request('workflow-executions/' + id + '/steps');
+  const { steps } = await request<{ steps: WorkflowStep[] }>('workflow-executions/' + id + '/steps');
   const decision = key();
   const command = { stepId: steps[0].id, decision: 'approve' };
-  const accepted = await request('workflow-executions/' + id + '/signals', 'POST', command, decision);
+  const accepted = await request<WorkflowSignalsResponse>('workflow-executions/' + id + '/signals', 'POST', command, decision);
   assert.equal(accepted.execution.id, id);
   assert.ok(accepted.command.id);
-  const replayedCommand = await request('workflow-executions/' + id + '/signals', 'POST', command, decision);
+
+  const replayedCommand = await request<WorkflowSignalsResponse>('workflow-executions/' + id + '/signals', 'POST', command, decision);
   assert.equal(replayedCommand.command.id, accepted.command.id);
   if (replacingWorker) {
     await delay(1500);
-    const parked = await request('workflow-executions/' + id);
+    const parked = await request<{ execution: WorkflowExecution }>('workflow-executions/' + id);
     assert.equal(parked.execution.status, 'waiting', 'The API must admit commands while the worker is offline');
     await reachWorkerMilestone('workflow-decision-queued', 'workflow-worker-replaced');
   }
   assert.equal((await waitFor(id, 'completed')).output, 'release-42');
-  const history = await request('workflow-executions/' + id + '/events?limit=2');
+
+  const history = await request<WorkflowEventsResponse>('workflow-executions/' + id + '/events?limit=2');
   assert.equal(history.events.length, 2);
-  const next = await request('workflow-executions/' + id + '/events?after=' + history.nextCursor);
+
+  const next = await request<WorkflowEventsResponse>('workflow-executions/' + id + '/events?after=' + history.nextCursor);
   assert.ok(next.events.length > 0);
   assert.ok(next.events.every((e: { sequence: number }) => e.sequence > history.nextCursor));
   console.log(
@@ -97,12 +109,13 @@ for (const profile of names) {
 
 /** Exercise pinned nested execution and branch joins on the public API. */
 async function publishFixture(name: string, draft: unknown) {
-  const { workflow } = await request('workflows', 'POST', { name, draft });
+  const { workflow } = await request<{ workflow: Workflow }>('workflows', 'POST', { name, draft });
   const route = 'workflows/' + workflow.id;
-  const validation = await request(route + '/validations', 'POST', { draft });
+  const validation = await request<WorkflowValidationResponse>(route + '/validations', 'POST', { draft });
   assert.ok(validation.valid, JSON.stringify(validation.diagnostics));
-  const { version } = await request(route + '/versions', 'POST', { revision: workflow.revision }, key());
-  return { workflowId: workflow.id as string, version: version.version as number };
+
+  const { version } = await request<{ version: WorkflowVersion }>(route + '/versions', 'POST', { revision: workflow.revision }, key());
+  return { workflowId: workflow.id, version: version.version };
 }
 
 async function largerGraph(profiles: string[]) {
@@ -162,7 +175,7 @@ async function largerGraph(profiles: string[]) {
   });
   await Promise.all(
     profiles.map(async (runtimeProfile) => {
-      const { execution } = await request(
+      const { execution } = await request<{ execution: WorkflowExecution }>(
         'workflows/' + parent.workflowId + '/executions',
         'POST',
         {
@@ -174,7 +187,7 @@ async function largerGraph(profiles: string[]) {
       );
       const end = Date.now() + 12 * 60_000;
       for (;;) {
-        const { execution: current } = await request('workflow-executions/' + execution.id);
+        const { execution: current } = await request<{ execution: WorkflowExecution }>('workflow-executions/' + execution.id);
         if (current.status === 'completed') {
           assert.deepEqual(current.output, [1, 2, 3, 4, 5, 6]);
           console.log(
@@ -200,7 +213,7 @@ async function largerGraph(profiles: string[]) {
 if (process.env.GAIA_WORKFLOW_LARGE_ACCEPTANCE === '1') await largerGraph(names);
 
 async function notificationDelivery(profiles: string[]) {
-  const { categories } = await request('notifications/preferences');
+  const { categories } = await request<{ categories: { workflows: { toast: boolean; push: boolean } } }>('notifications/preferences');
   assert.equal(typeof categories.workflows.toast, 'boolean');
   assert.equal(categories.workflows.push, false, 'Use a disposable owner with workflow push disabled');
 
@@ -220,14 +233,22 @@ async function notificationDelivery(profiles: string[]) {
   });
 
   for (const runtimeProfile of profiles) {
-    const { execution } = await request(
+    const { execution } = await request<{ execution: WorkflowExecution }>(
       'workflows/' + published.workflowId + '/executions',
       'POST',
       { version: published.version, runtimeProfile, input: {} },
       key(),
     );
     const completed = await waitFor(execution.id, 'completed');
-    const notice = await request('notifications/' + encodeURIComponent(completed.output));
+    assert(typeof completed.output === 'string');
+    const notice = await request<{
+      id: string;
+      type: string;
+      sourceId: string;
+      action: { type: string; targetId: string; href: string };
+    }>(
+      'notifications/' + encodeURIComponent(completed.output),
+    );
     assert.equal(notice.type, 'workflow.notification');
     assert.equal(notice.sourceId, execution.id);
     assert.equal(notice.action.type, 'open_workflow_run');

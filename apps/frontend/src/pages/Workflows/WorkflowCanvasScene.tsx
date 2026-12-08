@@ -1,10 +1,16 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, type ButtonHTMLAttributes } from 'react';
 import DragIndicatorRoundedIcon from '@mui/icons-material/DragIndicatorRounded';
 import type { WorkflowDefinition, WorkflowNode, WorkflowPosition } from '@gaia-framework/browser-sdk';
 import { edgePath, portPoint, workflowCardSize } from './workflowLayout';
 import { countLabel, stepKinds } from './workflowGraph';
 
+export type WorkflowCardHandlers = Pick<ButtonHTMLAttributes<HTMLButtonElement>,
+  'onClick' | 'onDoubleClick' | 'onKeyDown' | 'onLostPointerCapture' |
+  'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel'
+>;
+
 interface SceneProps {
+  handlers: WorkflowCardHandlers;
   graph: WorkflowDefinition;
   selected: string;
   connecting: boolean;
@@ -20,7 +26,7 @@ interface SceneProps {
 
 // The viewport applies a single transform. Camera motion leaves the graph's DOM and geometry intact.
 export const WorkflowCanvasScene = memo(function WorkflowCanvasScene({
-  graph, selected, connecting, positions, incoming, outlets, wires, width, height, minX, minY,
+  graph, selected, connecting, positions, incoming, outlets, wires, width, height, minX, minY, handlers,
 }: SceneProps) {
   const groups = useMemo(() => new Map(graph.groups?.map(group => ['@group:' + group.id, group])), [graph.groups]);
   return (
@@ -38,6 +44,7 @@ export const WorkflowCanvasScene = memo(function WorkflowCanvasScene({
       {graph.nodes.map(node => (
         <Card
           key={node.id}
+          handlers={handlers}
           node={node}
           entry={graph.entry === node.id}
           group={groups.get(node.id)}
@@ -68,6 +75,7 @@ export const WorkflowCanvasScene = memo(function WorkflowCanvasScene({
 type Placed = Pick<SceneProps, 'minX' | 'minY'> & { position: WorkflowPosition };
 type StepGroup = NonNullable<WorkflowDefinition['groups']>[number];
 type CardProps = Placed & {
+  handlers: WorkflowCardHandlers;
   node: WorkflowNode;
   entry: boolean;
   group?: StepGroup;
@@ -75,11 +83,12 @@ type CardProps = Placed & {
   selected: boolean;
 };
 
-const Card = memo(function Card({ node, entry, group, selected, connecting, position, minX, minY }: CardProps) {
+const Card = memo(function Card({ node, entry, group, selected, connecting, position, minX, minY, handlers }: CardProps) {
   const { title, subtitle } = nodeCaption(node, entry, group);
 
   return (
     <button
+      {...handlers}
       data-workflow-node={node.id}
       type="button"
       className={'wf-node ' + (group ? 'wf-node-group' : 'wf-kind-' + node.kind)}

@@ -1,4 +1,25 @@
 import assert from 'node:assert/strict';
+import type { WorkflowDiagnostic, WorkflowEvent, WorkflowExecution } from '../../../src/modules/workflows/domain/Workflow.js';
+
+export interface WorkflowValidationResponse {
+  valid: boolean;
+  diagnostics: WorkflowDiagnostic[];
+}
+
+export interface WorkflowSignalsResponse {
+  execution: WorkflowExecution;
+  command: { id: string };
+}
+
+export interface WorkflowEventsResponse {
+  events: WorkflowEvent[];
+  nextCursor: number;
+  highWater: number;
+}
+
+export interface WorkflowCapabilitiesResponse {
+  runtimeProfiles: { id: string }[];
+}
 
 export async function loginWorkflowTestOwner() {
   const api = new URL(process.env.GAIA_WORKFLOW_TEST_API ?? 'http://localhost:3411/api/v1/');
@@ -14,13 +35,19 @@ export async function loginWorkflowTestOwner() {
     body: JSON.stringify({ email, password }),
   });
   assert.equal(login.status, 200);
+
   const { csrfToken } = (await login.json()) as { csrfToken: string };
   const cookie = login.headers
     .getSetCookie()
     .map((line) => line.split(';')[0])
     .join('; ');
 
-  async function request(route: string, method = 'GET', body?: unknown, headers?: Record<string, string>) {
+  async function request<T>(
+    route: string,
+    method = 'GET',
+    body?: unknown,
+    headers?: Record<string, string>,
+  ): Promise<T> {
     const response = await fetch(new URL(route, api), {
       method,
       headers: {
@@ -34,15 +61,22 @@ export async function loginWorkflowTestOwner() {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(20000),
     });
-    const output = await response.json();
+    const output: unknown = await response.json();
+    const failure = output as { error?: { message?: string }; message?: string } | null;
+
     assert.ok(
       response.ok,
-      `${method} ${route} failed (${response.status}) ${output.error?.message ?? output.message ?? ''}`,
+      `${method} ${route} failed (${response.status}) ${failure?.error?.message ?? failure?.message ?? ''}`,
     );
-    return output;
+    return output as T;
   }
 
-  return { request, async [Symbol.asyncDispose]() { await request('auth/logout', 'POST'); } };
+  return {
+    request,
+    async [Symbol.asyncDispose]() {
+      await request('auth/logout', 'POST');
+    },
+  };
 }
 
 export type WorkflowRequest = Awaited<ReturnType<typeof loginWorkflowTestOwner>>['request'];

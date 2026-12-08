@@ -93,6 +93,7 @@ async function qualify(workflowId: string, profile: string, decision: 'approve' 
   assert(approval);
   assert.equal(approval.name, calculator);
   assert.equal(approval.status, 'pending');
+
   const reviewed =
     typeof approval.argumentsPreview === 'string' ? JSON.parse(approval.argumentsPreview) : approval.argumentsPreview;
   assert.deepEqual(reviewed, args);

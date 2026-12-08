@@ -6,7 +6,7 @@ import { createCorsOptions, isGoogleIdentityRedirectPost } from './cors.js';
 import { AppError } from '../../shared/types/errorTypes.js';
 
 describe('createCorsOptions', () => {
-  it('allows the session and passkey headers required by browser clients', () => {
+  it('allows the session, passkey, and workflow revision headers required by browser clients', () => {
     const logger = {
       info: () => undefined,
       debug: () => undefined,
@@ -23,6 +23,7 @@ describe('createCorsOptions', () => {
     expect(options.allowedHeaders).not.to.include('X-GAIA-Capabilities');
     expect(options.allowedHeaders).to.include('X-GAIA-CSRF');
     expect(options.allowedHeaders).to.include('Idempotency-Key');
+    expect(options.allowedHeaders).to.include('If-Match');
     expect(options.allowedHeaders).to.include('X-Passkey-Verification-Token');
   });
 

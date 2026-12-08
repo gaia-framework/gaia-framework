@@ -52,6 +52,7 @@ async function localTemporal(filename: string, address: string) {
     ],
     { windowsHide: true, stdio: 'ignore' },
   );
+
   try {
     await wait(async () => {
       if (child.exitCode !== null) throw Error('Fixture Temporal exited ' + child.exitCode);
@@ -105,6 +106,7 @@ async function qualifyRepeat() {
     res.end(JSON.stringify({ id: 'replacement' }));
   }).listen(0, '127.0.0.1');
   await once(destination, 'listening');
+
   try {
     await migrate(db);
     const endpoint = 'http://127.0.0.1:' + (destination.address() as { port: number }).port;
@@ -130,6 +132,7 @@ async function qualifyRepeat() {
     const run = await service.start('qa', doc.id, {}, 'start');
     await worker.advanceNextNative();
     assert.equal((await service.execution('qa', run.id)).status, 'needs_attention');
+
     const [prior] = await service.steps('qa', run.id);
     await service.resolve(
       'qa',
@@ -162,6 +165,7 @@ async function qualifyRepeat() {
       (await service.steps('qa', run.id)).find((step) => step.id === prior.id)?.supersededByOccurrenceId,
       replacement.id,
     );
+
     const linked = await service.rerun('qa', run.id, 'linked');
     assert.equal(linked.rerunOfExecutionId, run.id);
     console.log(
@@ -199,6 +203,7 @@ async function qualifyCut(mode: string, cut: string) {
   }).listen(0, '127.0.0.1');
   await once(destination, 'listening');
   const endpoint = 'http://127.0.0.1:' + (destination.address() as { port: number }).port;
+
   try {
     await migrate(db);
     if (mode !== 'native') server = await localTemporal(join(folder, 'temporal.sqlite'), address);
@@ -288,6 +293,7 @@ async function confirmPartition(
   const [step] = await service.steps('qa', run.id);
   const receipt = (await records()).find((row) => row.operation === step.operationId);
   assert.equal(Boolean(receipt), phase === 'partition-after-commit');
+
   const outcome = receipt ? 'completed' : 'failed';
   await service.resolve(
     'qa',
@@ -364,7 +370,9 @@ async function qualify(mode: string) {
   const destination = createServer(async (req, res) => {
     try {
       const chunks: Buffer[] = [];
+
       for await (const chunk of req) chunks.push(chunk as Buffer);
+
       const body = JSON.parse(Buffer.concat(chunks).toString());
       writes++;
       if (phase === 'partition-before-commit') {
@@ -373,12 +381,14 @@ async function qualify(mode: string) {
       }
       const receipt = { id: randomUUID(), operation: body.operation };
       const f = await open(ledger, 'a');
+
       try {
         await f.writeFile(JSON.stringify(receipt) + '\n');
         await f.sync();
       } finally {
         await f.close();
       }
+
       if (phase === 'partition-after-commit') {
         res.destroy();
         return;
@@ -404,6 +414,7 @@ async function qualify(mode: string) {
       throw error;
     }
   };
+
   try {
     await migrate(db);
     if (selfHosted) server = await localTemporal(remote, address);
@@ -431,10 +442,12 @@ async function qualify(mode: string) {
     });
     await service.publish('qa', workflow.id, workflow.revision, 'publish');
     worker = launchWorker([state, mode, endpoint, address, taskQueue, 'enabled']);
+
     for (const test of ['partition-before-commit', 'partition-after-commit']) {
       phase = test;
       await confirmPartition(test, service, workflow.id, records, ownedExecutions, cloud);
     }
+
     phase = 'hold-ack';
     const run = await service.start('qa', workflow.id, { input: 'snapshot' }, 'restore');
     ownedExecutions.push(run.id);
@@ -477,6 +490,7 @@ async function qualify(mode: string) {
     );
     const done = await awaitExecution(service, run.id, 'completed');
     assert.deepEqual(done.output, accepted);
+
     const temporalReceipt = await confirmTemporalRestore(profile, cloud, run.id, continuedCloudRunId);
     const externalWritesAfterRestore = writes - writesAtCheckpoint;
     assert.equal(externalWritesAfterRestore, 0);

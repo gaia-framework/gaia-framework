@@ -112,6 +112,7 @@ async function milestone(test: ChildProcess, done: Promise<unknown>, expected: s
 
 function isolatedUrl(raw: string | undefined, name: string) {
   assert.ok(raw, 'Provide an isolated local ' + name + ' URL');
+
   const url = new URL(raw);
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), name + ' must use a loopback address');
   return url;
@@ -119,11 +120,11 @@ function isolatedUrl(raw: string | undefined, name: string) {
 
 function spawnHost(role: string, env: NodeJS.ProcessEnv, label: string) {
   const log = openSync(path.join(folder, label + '.log'), 'a');
-  const child = fork(path.join(here, 'native-host.fixture.mts'), [role], {
+  const child = fork(path.join(here, 'native-host.fixture.ts'), [role], {
     cwd: path.join(framework, 'apps/backend'),
     execArgv:
       label === 'redis-memory-api'
-        ? ['--import', 'tsx', '--import', pathToFileURL(path.join(here, 'native-temporal-absent.fixture.mjs')).href]
+        ? ['--import', 'tsx', '--import', pathToFileURL(path.join(here, 'native-temporal-absent.fixture.ts')).href]
         : ['--import', 'tsx'],
     windowsHide: true,
     env: { ...hostEnvironment, ...common, ...env },
@@ -180,10 +181,11 @@ async function runDeployment(name: string, env: NodeJS.ProcessEnv, dedicated: bo
     );
     await healthy('http://localhost:' + workerPort + '/health/ready', worker);
   };
+
   try {
     await healthy(origin + '/health/ready', api);
     if (dedicated) await startWorker('worker-a');
-    const test = fork(path.join(here, 'http.acceptance.mts'), [], {
+    const test = fork(path.join(here, 'http.acceptance.ts'), [], {
       execArgv: ['--import', 'tsx'],
       cwd: framework,
       windowsHide: true,
@@ -217,6 +219,7 @@ async function main() {
   isolatedUrl(common.REDIS_URL, 'Redis');
   const stages = (process.env.GAIA_WORKFLOW_MATRIX_STAGES ?? 'redis-memory,redis-bullmq,distributed').split(',');
   console.log('Workflow deployment logs: ' + folder);
+
   for (const name of stages) {
     if (name === 'redis-memory' || name === 'redis-bullmq') {
       await runDeployment(
@@ -233,10 +236,12 @@ async function main() {
       continue;
     }
     assert.equal(name, 'distributed');
+
     const postgres = isolatedUrl(process.env.GAIA_WORKFLOW_MATRIX_POSTGRES_URL, 'PostgreSQL');
     const dbName = 'gaia_wf_matrix_' + randomUUID().replaceAll('-', '');
     const admin = new pg.Client({ connectionString: postgres.href });
     await admin.connect();
+
     try {
       await admin.query('CREATE DATABASE ' + dbName);
       const env = {
