@@ -27,18 +27,26 @@ const initialDraft: WorkflowDraftInput = {
 async function serveDesigner() {
   const dir = fileURLToPath(new URL('../../../../../apps/frontend/build/', import.meta.url));
   await access(join(dir, 'index.html'));
-  let apiUrl = '';
+  let backendPort: number | undefined;
   const app = express();
-  app.get('/env-config.js', (request, response) => {
+  app.disable('x-powered-by');
+  app.get('/env-config.js', (_request, response) => {
     const config = {
-      VITE_API_BASE_URL: 'http://' + request.get('host'),
       VITE_GAIA_AUTH_EMAIL_ENABLED: 'true',
     };
-    response.type('js').send('window._env_=' + JSON.stringify(config) + ';');
+    response.type('js').send('window._env_={...' + JSON.stringify(config) + ',VITE_API_BASE_URL:window.location.origin};');
   });
   app.use('/api/v1', (request, response) => {
-    const target = proxy(new URL(request.originalUrl, apiUrl), {
-      method: request.method, headers: request.headers,
+    if (backendPort === undefined) {
+      response.sendStatus(503);
+      return;
+    }
+    const target = proxy({
+      hostname: '127.0.0.1',
+      port: backendPort,
+      path: request.originalUrl,
+      method: request.method,
+      headers: request.headers,
     }, (upstream) => {
       response.writeHead(upstream.statusCode ?? 502, upstream.headers);
       upstream.pipe(response);
@@ -57,7 +65,9 @@ async function serveDesigner() {
   return {
     origin: 'http://127.0.0.1:' + location.port,
     pointAt(url: string) {
-      apiUrl = url;
+      const address = new URL(url);
+      assert(address.hostname === '127.0.0.1' && address.protocol === 'http:' && address.port);
+      backendPort = Number(address.port);
     },
     async close() {
       host.closeAllConnections();

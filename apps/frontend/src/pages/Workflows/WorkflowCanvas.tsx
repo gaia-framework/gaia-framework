@@ -200,15 +200,13 @@ export default function WorkflowCanvas({
     endDrag();
   }
   return (
-    <div className="wf-canvas-shell">
+    <div className="wf-canvas-shell" onKeyDown={zoomShortcut}>
       <div
         ref={canvas}
         className="wf-canvas"
         role="region"
-        tabIndex={0}
         aria-label="Workflow canvas"
         aria-keyshortcuts="= - 0 1"
-        onKeyDown={zoomShortcut}
         title="Ctrl or ⌘ + wheel to zoom. Right-drag to pan. Drag a step by its grip to move it."
         {...pan}
         onContextMenu={(event) => {
@@ -235,6 +233,8 @@ export default function WorkflowCanvas({
             <div
               ref={viewport.plane}
               className="wf-plane"
+              role="group"
+              aria-label="Workflow steps"
               style={{ width, height, transform: 'scale(' + zoom + ')' }}
               onClick={event => {
                 const id = nodeButton(event.target)?.dataset.workflowNode;

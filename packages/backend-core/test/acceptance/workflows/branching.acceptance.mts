@@ -282,8 +282,8 @@ async function verifyRun(request: WorkflowRequest, root: WorkflowExecution, scen
   assert.deepEqual(root.output, scenario.expected, scenario.title);
   const steps: WorkflowStep[] = (await request(route(root.id) + '/steps')).steps;
   assert.deepEqual(
-    steps.map((s) => s.nodeId).sort(),
-    [...scenario.path].sort(),
+    steps.map((s) => s.nodeId).sort((a, b) => a.localeCompare(b)),
+    [...scenario.path].sort((a, b) => a.localeCompare(b)),
     'Exactly the selected path must run once',
   );
   assert.ok(steps.every((s) => s.status === 'completed'));

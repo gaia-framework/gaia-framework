@@ -172,6 +172,6 @@ function boundValue(slot: WorkflowTemplateSlot, bindings: Record<string, unknown
 
 function collectArgumentSlots(node: WorkflowNode, expression: ExpressionPath) {
   if ('arguments' in node) {
-    for (const key of Object.keys(node.arguments).sort()) expression(['arguments', key], node.arguments[key]);
+    for (const key of Object.keys(node.arguments).sort((a, b) => a < b ? -1 : Number(a > b))) expression(['arguments', key], node.arguments[key]);
   }
 }
