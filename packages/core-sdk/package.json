@@ -9,7 +9,7 @@
     "sdk",
     "llm"
   ],
-  "version": "2.15.0-rc.0",
+  "version": "2.15.0",
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",
