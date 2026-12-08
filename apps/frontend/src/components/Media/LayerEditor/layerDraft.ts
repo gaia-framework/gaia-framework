@@ -7,7 +7,7 @@ async function database(): Promise<IDBDatabase> {
     const request = indexedDB.open('gaia-image-layer-drafts', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('drafts');
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(new Error('Could not open layer draft storage.', { cause: request.error }));
   });
 }
 
@@ -20,7 +20,7 @@ export async function layerDraft(key: string, value?: Draft): Promise<Draft | un
       const request = value ? store.put(value,key) : store.get(key);
       tx.oncomplete = () => resolve(value ?? request.result);
       tx.onabort = () => reject(tx.error ?? new Error('Draft storage unavailable.'));
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(new Error('Could not access the layer draft.', { cause: tx.error }));
     });
   } finally {
     db.close();

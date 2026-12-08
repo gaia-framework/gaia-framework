@@ -6,7 +6,7 @@ import { toast } from 'react-toastify';
 import { useTheme } from '../../hooks/useTheme';
 import { useServices } from '../../hooks/useServices';
 import DeleteItemDialog from '../../components/Modals/DeleteItemDialog';
-import LayerEditor from './LayerEditor';
+import LayerEditor from '../../components/Media/LayerEditor/LayerEditor';
 import ImageComposer from './ImageComposer';
 import VideoComposer from './VideoComposer';
 import PhotoViewer from './PhotoViewer';

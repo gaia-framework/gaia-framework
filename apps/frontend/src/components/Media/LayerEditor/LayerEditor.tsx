@@ -2,11 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Dropdown, Form, Modal, Spinner } from 'react-bootstrap';
 import { FiDownload, FiLink2, FiRotateCcw } from 'react-icons/fi';
 import type { MediaDto } from '@gaia-framework/browser-sdk';
-import { useServices } from '../../hooks/useServices';
-import { useAuth } from '../../hooks/useAuth';
-import { useTheme } from '../../hooks/useTheme';
-import { config } from '../../config/config';
-import { saveOriginalImage } from '../../utils/downloadOriginalImage';
+import { useServices } from '../../../hooks/useServices';
+import { useAuth } from '../../../hooks/useAuth';
+import { useTheme } from '../../../hooks/useTheme';
+import { config } from '../../../config/config';
+import { saveOriginalImage } from '../../../utils/downloadOriginalImage';
 import { layerDraft } from './layerDraft';
 import { readScene, renderScene, type Edits, type LayerEdit } from './layerDocument';
 import { canLink, exportScene, joinLayers, moveLayers, peers, unlinkLayer } from './layerLinks';
@@ -34,6 +34,7 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
   const [dragPreview,setDragPreview] = useState<Edits>();
   const [showSource, setShowSource] = useState(false);
   const [linking,setLinking] = useState(false);
+  const layerSelect = useRef<HTMLSelectElement>(null);
   const linkButton = useRef<HTMLButtonElement>(null);
   const [announcement,setAnnouncement] = useState('');
   const drag = useRef<{ pointer: number; controller: AbortController; finish: (x: number, y: number, up: boolean) => void } | null>(null);
@@ -137,12 +138,14 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
     } finally { setBusy(''); }
   }
 
-  function startGesture(event: React.PointerEvent<HTMLImageElement>) {
+  function startGesture(event: React.PointerEvent<HTMLButtonElement>) {
     if (!scene || !layer || !event.isPrimary || event.button !== 0) return;
     drag.current?.controller.abort();
     setDragPreview(undefined);
     const controller = new AbortController();
-    const rect = event.currentTarget.getBoundingClientRect();
+    const image = event.currentTarget.querySelector('img');
+    if (!image) return;
+    const rect = image.getBoundingClientRect();
     const startX = event.clientX, startY = event.clientY;
     let target: number | undefined;
     let ready = false, released = false;
@@ -250,8 +253,9 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
             }}><FiRotateCcw aria-hidden="true" /> Undo</Button>
           </div>
           <div className="layer-stage">
-          {showSource ? <img src={source.signedUrl} alt="Original image" className="layer-original" /> : <>
-          {preview && <img src={preview} alt="Edited layer preview" tabIndex={0} draggable={false}
+          {showSource ? <img src={source.signedUrl} alt="Original image" className="layer-original" /> : preview && <button
+            type="button" className="layer-surface" aria-label="Select or move a layer"
+            onClick={event => { if (event.detail === 0) layerSelect.current?.focus(); }}
             aria-describedby={id+'-move'} onPointerDown={startGesture}
             onPointerMove={event => {
               if (drag.current?.pointer === event.pointerId) drag.current.finish(event.clientX,event.clientY,false);
@@ -270,7 +274,9 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
               event.preventDefault();
               const step = event.shiftKey ? 10 : 1;
               if (!linking) commitEdit(moveLayers(scene, edits, layer.index, direction[0]*step, direction[1]*step));
-            }} />}</>}
+            }}>
+              <img src={preview} alt="Edited layer preview" draggable={false} />
+            </button>}
           </div>
           <small id={id+'-move'} className="layer-hint">{showSource
             ? 'Viewing the original. Choose Layers to continue editing.'
@@ -278,7 +284,7 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
         </div>
         <fieldset className="layer-controls" disabled={showSource} aria-label="Layer properties">
           <Form.Group controlId={id+'-layer'}><Form.Label>{linking ? 'Link with' : 'Layer'}</Form.Label>
-            <Form.Select value={linking ? '' : layer.index} onChange={e => choose(Number(e.target.value))}>
+            <Form.Select ref={layerSelect} value={linking ? '' : layer.index} onChange={e => choose(Number(e.target.value))}>
               {linking && <option value="" disabled>Choose a second layer</option>}
               {scene.layers.filter(l => !linking || canLink(scene,edits,layer.index,l.index)).map(l => (
                 <option key={l.index} value={l.index}>

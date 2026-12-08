@@ -20,7 +20,16 @@
   height: auto;
 }
 .layer-stage img { touch-action: none; cursor: move; }
-.layer-stage img:focus-visible { outline: 3px solid var(--bs-primary); outline-offset: -3px; }
+.layer-surface {
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+}
+.layer-surface:focus-visible { outline: 3px solid var(--bs-primary); outline-offset: -3px; }
 .layer-controls { display: grid; gap: 1rem; align-content: start; }
 .layer-controls .form-label { font-weight: 600; }
 .layer-controls .form-control-color { width: 100%; }

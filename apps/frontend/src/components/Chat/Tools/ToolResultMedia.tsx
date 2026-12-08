@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MediaDto } from '@gaia-framework/browser-sdk';
-import LayerEditor from '../../../pages/LibraryPage/LayerEditor';
+import LayerEditor from '../../Media/LayerEditor/LayerEditor';
 import DownloadIcon from '@mui/icons-material/Download';
 import UseImageForEditButton from '../Messages/UseImageForEditButton';
 
