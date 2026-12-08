@@ -27,22 +27,58 @@ Schedule a reminder to review the slides and confirm it appears in Upcoming.
 Open the rehearsal reminder’s original conversation.
 
 8
-00:00:46,900 --> 00:00:55,800
+00:00:46,900 --> 00:00:53,300
+Follow the release brief to a human decision. Approval and rejection take different paths.
+
+9
+00:00:53,300 --> 00:00:58,100
+Open the decision result to see how this release was approved.
+
+10
+00:00:58,100 --> 00:01:01,233
+The weekly digest has a schedule. Its trigger is currently paused.
+
+11
+00:01:01,233 --> 00:01:05,067
+This completed run on self-hosted Temporal took the all-clear branch.
+
+12
+00:01:05,067 --> 00:01:08,400
+Watch inventory and notify once when fewer than ten field sensor kits remain.
+
+13
+00:01:08,400 --> 00:01:13,000
+Open the notification: only four kits remain.
+
+14
+00:01:13,000 --> 00:01:18,533
+The check was quiet at 24 kits. At four, it matched and delivered an alert.
+
+15
+00:01:18,533 --> 00:01:22,767
+The completed restock run links directly to the watcher check that triggered it.
+
+16
+00:01:22,767 --> 00:01:28,633
+The workflow returned a restock note for 24 field sensor kits.
+
+17
+00:01:28,633 --> 00:01:37,533
 Transcribe a short recording of the opening line.
 [Recording] Here’s the plan for Friday’s demo.
 
-9
-00:00:55,800 --> 00:01:03,133
+18
+00:01:37,533 --> 00:01:44,866
 Find the paired Studio Monitor and check that its status command succeeded.
 
-10
-00:01:03,133 --> 00:01:06,467
+19
+00:01:44,866 --> 00:01:48,200
 Open Studio Desktop for the live rehearsal.
 
-11
-00:01:06,467 --> 00:01:14,767
+20
+00:01:48,200 --> 00:01:56,500
 Take control, then check off Live walkthrough in the remote Firefox window.
 
-12
-00:01:14,767 --> 00:01:20,033
+21
+00:01:56,500 --> 00:02:01,766
 Return control to the Run when the live checklist is updated.
