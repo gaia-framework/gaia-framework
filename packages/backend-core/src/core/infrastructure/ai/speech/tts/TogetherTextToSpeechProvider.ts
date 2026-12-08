@@ -2,7 +2,7 @@ import { requestSpeechWav } from './requestSpeechWav.js';
 import { inject, injectable } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import CoreTypes from '../../../di/types.js';
-import type { TextToSpeechProvider } from '../../../../domain/ports/speech/TextToSpeechProvider.js';
+import { SingleModelTextToSpeechProvider } from './SingleModelTextToSpeechProvider.js';
 import type { TextToSpeechModelInfo } from '../../../../domain/models/speech/SpeechModelInfo.js';
 import type { SpeechSynthesisOptions } from '../../../../domain/models/speech/SpeechSynthesis.js';
 import { createAIExecutionFailure } from '../../../../domain/errors/AIExecutionFailure.js';
@@ -17,26 +17,14 @@ const voices = [
 ];
 
 @injectable()
-export class TogetherTextToSpeechProvider implements TextToSpeechProvider {
+export class TogetherTextToSpeechProvider extends SingleModelTextToSpeechProvider {
   readonly id = 'togetherai';
 
-  constructor(@inject(CoreTypes.ConfigService) private readonly config: ConfigService) {}
+  protected readonly model = model;
+  protected readonly voices = voices;
 
-  private get key() {
-    return this.config.getOptionalBoolean('ai.speech.providers.togetherai.enabled')
-      ? this.config.getOptionalString('ai.speech.providers.togetherai.apiKey')?.trim() : undefined;
-  }
-
-  getModels() {
-    return this.key ? [model] : [];
-  }
-
-  async listVoices() {
-    return { name: this.id, voices: this.key ? voices : [] };
-  }
-
-  async synthesizeSpeech(text: string, voice?: string, selected?: string, instructions?: string, options?: SpeechSynthesisOptions) {
-    return (await this.synthesizeSpeechResult(text, voice, selected, instructions, options)).audio;
+  constructor(@inject(CoreTypes.ConfigService) config: ConfigService) {
+    super(config);
   }
 
   async synthesizeSpeechResult(

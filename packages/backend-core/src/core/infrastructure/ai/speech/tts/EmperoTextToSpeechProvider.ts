@@ -1,9 +1,10 @@
+import { trimTrailingSlashes } from '../../../../../shared/utils/trimSlashes.js';
 import { EMPERO_API_URL } from '../../llm/providers/empero/EmperoCatalog.js';
 import { requestSpeechWav } from './requestSpeechWav.js';
 import { inject, injectable } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import CoreTypes from '../../../di/types.js';
-import type { TextToSpeechProvider } from '../../../../domain/ports/speech/TextToSpeechProvider.js';
+import { SingleModelTextToSpeechProvider } from './SingleModelTextToSpeechProvider.js';
 import type { TextToSpeechModelInfo } from '../../../../domain/models/speech/SpeechModelInfo.js';
 import type { SpeechSynthesisOptions } from '../../../../domain/models/speech/SpeechSynthesis.js';
 import { SpeechSynthesisError } from '../../../../domain/errors/SpeechSynthesisError.js';
@@ -18,26 +19,14 @@ const voices = [
 ];
 
 @injectable()
-export class EmperoTextToSpeechProvider implements TextToSpeechProvider {
+export class EmperoTextToSpeechProvider extends SingleModelTextToSpeechProvider {
   readonly id = 'empero';
 
-  constructor(@inject(CoreTypes.ConfigService) private readonly config: ConfigService) {}
+  protected readonly model = model;
+  protected readonly voices = voices;
 
-  private get key() {
-    return this.config.getOptionalBoolean('ai.speech.providers.empero.enabled')
-      ? this.config.getOptionalString('ai.speech.providers.empero.apiKey')?.trim() : undefined;
-  }
-
-  getModels() {
-    return this.key ? [model] : [];
-  }
-
-  async listVoices() {
-    return { name: this.id, voices: this.key ? voices : [] };
-  }
-
-  async synthesizeSpeech(text: string, voice?: string, selected?: string, instructions?: string, options?: SpeechSynthesisOptions) {
-    return (await this.synthesizeSpeechResult(text, voice, selected, instructions, options)).audio;
+  constructor(@inject(CoreTypes.ConfigService) config: ConfigService) {
+    super(config);
   }
 
   async synthesizeSpeechResult(
@@ -51,7 +40,7 @@ export class EmperoTextToSpeechProvider implements TextToSpeechProvider {
       throw new SpeechSynthesisError('validation');
     }
 
-    const baseURL = (this.config.getOptionalString('ai.speech.providers.empero.apiUrl') || EMPERO_API_URL).replace(/\/+$/, '');
+    const baseURL = trimTrailingSlashes(this.config.getOptionalString('ai.speech.providers.empero.apiUrl') || EMPERO_API_URL);
     return requestSpeechWav(baseURL + '/audio/speech', key, model.providerModel, text, voice, options?.abortSignal);
   }
 }

@@ -1,3 +1,4 @@
+import { trimTrailingSlashes } from '../../../../../../shared/utils/trimSlashes.js';
 import { inject, injectable } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import CoreTypes from '../../../../di/types.js';
@@ -18,7 +19,7 @@ export class EmperoLLMProvider extends CatalogResponsesProvider {
     @inject(CoreTypes.ChatMessageTransformer) transformer: DefaultChatMessageTransformer,
   ) {
     const path = 'ai.llm.providers.empero';
-    const baseURL = (config.getOptionalString(path + '.apiUrl') || EMPERO_API_URL).replace(/\/+$/, '');
+    const baseURL = trimTrailingSlashes(config.getOptionalString(path + '.apiUrl') || EMPERO_API_URL);
     const apiKey = config.getOptionalBoolean(path + '.enabled')
       ? config.getOptionalString(path + '.apiKey')?.trim() : undefined;
     const catalog = apiKey ? new EmperoCatalog(baseURL) : undefined;
