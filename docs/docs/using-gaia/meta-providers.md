@@ -4,13 +4,13 @@ title: Meta models
 
 # Meta models
 
-GAIA integrates five **Standard** Meta models through existing provider factories. It does not
-change your default model, voice provider, translation model, or speech preferences.
+GAIA supports the following **Standard** Meta models.
 
 | GAIA model ID | Capability | Upstream endpoint |
 | --- | --- | --- |
 | `meta/muse-spark-1.3` | Text/image input, text output, function tools | `POST https://api.meta.ai/v1/responses` |
 | `meta/muse-wonder-1.0` | Text/image input, text output, function tools | `POST https://api.meta.ai/v1/responses` |
+| `meta/muse-ember-1.1` | Text/image input, text output, function tools | `POST https://api.meta.ai/v1/responses` |
 | `meta/muse-ember-1.0` | Text/image input, text output, function tools | `POST https://api.meta.ai/v1/responses` |
 | `meta/muse-image-1.0` | Image generation; separately enabled byte-based editing | `/v1/images/generations`, `/v1/images/edits` |
 | `meta/muse-voice-transcribe-1.0` | File and live speech-to-text | `/v1/asr/transcribe`, `wss://api.meta.ai/v1/asr/realtime` |
@@ -38,14 +38,11 @@ conversion uses the same FFmpeg executable as GAIA's other audio operations.
 
 ## Muse Wonder, Muse Spark, and Muse Ember
 
-Select `meta/muse-wonder-1.0`, `meta/muse-spark-1.3`, or `meta/muse-ember-1.0` in chat or submit that
-model on an authenticated Run. Wonder and Ember use the same configured provider and stateless
-Responses path as Spark, with a 1,048,576-token context window. Ember is the lower-cost execution
-model and accepts the same request body; its maximum output is 524,288 tokens. Spark's existing
-catalog position and defaults are unchanged. Ember has no Contributor variant.
-
-GAIA's Run input boundary remains text/images only: Meta's upstream audio, video and PDF inputs
-are **not** advertised.
+Select a Meta model in chat or set its full GAIA model ID on an authenticated Run. Muse Wonder,
+Muse Spark, and both Muse Ember versions share the stateless Responses path and a
+1,048,576-token context window. Select `meta/muse-ember-1.1` for new Ember workloads such as
+routing, classification, and tool calls. Both Ember versions support up to 524,288 output tokens.
+GAIA accepts text and image input for these models. [Meta’s Muse Ember guide](https://dev.meta.ai/docs/muse-ember)
 
 The existing LLM `json_object` structured-output contract is supported. There is no new Run field
 or schema editor for structured outputs in this change.

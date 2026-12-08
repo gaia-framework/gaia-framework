@@ -7,6 +7,7 @@ export const META_BASE_URL = 'https://api.meta.ai/v1';
 export const metaModelInfo: LLMInfo[] = [
   textModel('muse-spark-1.3', 'Muse Spark 1.3'),
   textModel('muse-wonder-1.0', 'Muse Wonder 1.0'),
+  textModel('muse-ember-1.1', 'Muse Ember 1.1', 524_288),
   textModel('muse-ember-1.0', 'Muse Ember 1.0', 524_288),
 ];
 

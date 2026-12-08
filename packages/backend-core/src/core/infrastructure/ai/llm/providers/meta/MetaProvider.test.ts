@@ -63,10 +63,11 @@ describe('Meta Responses policy', () => {
         expect(provider.supportsBoundedSubagentExecution('meta/muse-wonder-1.0')).to.equal(true);
       });
 
-  it('adds Standard Wonder and Ember without changing Spark capabilities or catalog precedence', () => {
+  it('lists Standard Wonder and both Ember versions with Spark first', () => {
     expect(metaModelInfo.map((model) => model.id)).to.deep.equal([
       'meta/muse-spark-1.3',
       'meta/muse-wonder-1.0',
+      'meta/muse-ember-1.1',
       'meta/muse-ember-1.0',
     ]);
 
@@ -103,19 +104,21 @@ describe('Meta Responses policy', () => {
       providerModel: 'muse-wonder-1.0',
       displayName: 'Muse Wonder 1.0',
     });
-    expect(metaModelInfo[2]).to.deep.equal({
-      ...capabilities,
-      id: 'meta/muse-ember-1.0',
-      providerModel: 'muse-ember-1.0',
-      displayName: 'Muse Ember 1.0',
-      maxOutputTokens: 524_288,
-    });
-    expect(() =>
-      validateMetaSettings('meta/muse-ember-1.0', { maxTokens: 524_288 }),
-    ).not.to.throw();
-    expect(() =>
-      validateMetaSettings('meta/muse-ember-1.0', { maxTokens: 524_289 }),
-    ).to.throw('Meta output-token limit');
+    for (const [index, version] of ['1.1', '1.0'].entries()) {
+      const providerModel = `muse-ember-${version}`;
+      const model = `meta/${providerModel}`;
+
+      expect(metaModelInfo[index + 2]).to.deep.equal({
+        ...capabilities,
+        id: model,
+        providerModel,
+        displayName: `Muse Ember ${version}`,
+        maxOutputTokens: 524_288,
+      });
+      expect(() => validateMetaSettings(model, { maxTokens: 524_288 })).not.to.throw();
+      expect(() => validateMetaSettings(model, { maxTokens: 524_289 })).to.throw('Meta output-token limit');
+    }
+
     expect(() =>
       validateMetaSettings('meta/muse-spark-1.3', { maxTokens: 524_289 }),
     ).not.to.throw();
@@ -125,6 +128,7 @@ describe('Meta Responses policy', () => {
       'meta/muse-wonder-1.0-contributor',
       'meta/muse-wonder-full',
       'meta/muse-ember-1.0-contributor',
+      'meta/muse-ember-1.1-contributor',
       'meta/unknown',
     ]) {
       expect(() => validateMetaSettings(unsupported)).to.throw('Unknown Meta');
