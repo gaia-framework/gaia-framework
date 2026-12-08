@@ -32,6 +32,8 @@ export class ModelAppServiceImpl implements ModelAppService {
   }
 
   async getModels(type?: string): Promise<ModelInfo[]> {
+    if (type === "video") return this.getVideoModels();
+
     const llmModels = await this.getLLMModels();
     const embeddingModels = await this.getEmbeddingModels();
     const imageModels = await this.getImageModels();

@@ -1,3 +1,4 @@
+import { inlineReferenceBytes } from '../../../../domain/models/videos/VideoGenerationRequest.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ConfigService } from '@gaia-framework/config';
 import { inject, injectable } from 'inversify';
@@ -50,7 +51,7 @@ async function taskBody(input: GenerateVideoParams, model: string) {
   }
 
   const references = input.references ?? [];
-  if (references.reduce((bytes, ref) => bytes + ref.bytes.byteLength, 0) > 20 * 1024 ** 2) {
+  if (references.reduce((bytes, ref) => bytes + inlineReferenceBytes(ref).byteLength, 0) > 20 * 1024 ** 2) {
     throw new VideoGenerationFailure(
       'video_reference_limit',
       413,
@@ -61,7 +62,7 @@ async function taskBody(input: GenerateVideoParams, model: string) {
   const images = await Promise.all(
     references.map(async ref => {
       try {
-        const url = await miniMaxReferenceData(ref.bytes, ref.mimeType, {
+        const url = await miniMaxReferenceData(inlineReferenceBytes(ref), ref.mimeType, {
           minEdge: 256,
           maxEdge: 5760,
           maxAspectRatio: 2.5,

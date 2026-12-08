@@ -102,6 +102,16 @@ describe("ModelAppServiceImpl", () => {
       ]);
     });
 
+    it("lists video models without contacting language model providers", async () => {
+      const video: VideoGenerationModelInfo = {
+        id: "video/test", providerModel: "test", displayName: "Test", provider: "Test", type: "video",
+      };
+      videoServiceMock.getModels.resolves([video]);
+      expect(await service.getModels("video")).to.deep.equal([video]);
+      expect(llmProviderMock1.getModels.called).to.equal(false);
+      expect(llmProviderMock2.getModels.called).to.equal(false);
+    });
+
     it("should filter speech models by type", async () => {
       const speechModel: SpeechToTextModelInfo = {
         id: "groq/whisper-large-v3",

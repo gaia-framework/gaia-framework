@@ -4,6 +4,11 @@ import {
 } from '../../../domain/models/videos/VideoGenerationRequest.js';
 
 export function videoCreationFailure(status: unknown): VideoGenerationFailure {
+  if (status === 410) {
+    return new VideoGenerationFailure(
+      'video_model_unavailable', 410, 'The provider has retired this video endpoint. Choose another video model.',
+    );
+  }
   const rejected = typeof status === 'number' && [400, 401, 403, 404, 422, 429].includes(status);
   return new VideoGenerationFailure(
     rejected ? 'video_provider_rejected' : 'video_provider_failed',

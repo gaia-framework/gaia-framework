@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { VideoGenerationRequestService } from './VideoGenerationRequestService.js';
@@ -70,6 +71,57 @@ describe('Video reference preparation', () => {
       status: 404,
       message: 'The saved image reference is unavailable.',
     });
+  });
+
+  it('only forwards unexpired provider-readable URLs for owned and inspected clips', async () => {
+    const media = sandbox.createStubInstance(MediaAppServiceImpl);
+    const service = new VideoGenerationRequestService(media);
+    const prepare = () =>
+      service.prepare(
+        'Extend the clip',
+        'alibaba/happywan',
+        { operation: 'extend', references: [{ mediaId: 'clip', role: 'reference' }] },
+        { userId: 'owner' },
+      );
+    const clip = {
+      id: 'clip',
+      type: 'video',
+      mimeType: 'video/mp4',
+      signedUrl: 'https://media.example/clip',
+      signedUrlExpiresAt: '2099-01-01T00:00:00Z',
+    } as Awaited<ReturnType<MediaAppServiceImpl['getMedia']>>;
+    media.getMedia.rejects(new AppError(404, 'Unavailable'));
+    await assert.rejects(prepare, { status: 404 });
+    for (const value of [
+      { signedUrl: 'http://localhost/clip' },
+      { signedUrl: 'https://169.254.1.1/clip' },
+      { signedUrlExpiresAt: '2001-01-01' },
+      { signedUrlExpiresAt: 'invalid' },
+    ]) {
+      media.getMedia.resolves({ ...clip, ...value });
+      await assert.rejects(prepare, { status: 422 });
+    }
+    assert.equal(media.inspectVideoReferenceClip.callCount, 0);
+    media.getMedia.resolves(clip);
+    media.inspectVideoReferenceClip.resolves({
+      duration: 3,
+      video: { codec: 'h264', width: 768, height: 512, frameRate: 24 },
+    });
+    const result = await prepare();
+    assert.deepEqual(result.references, [
+      {
+        mediaId: 'clip',
+        role: 'reference',
+        mimeType: 'video/mp4',
+        duration: 3,
+        deliveryUrl: clip.signedUrl,
+      },
+    ]);
+    assert.deepEqual(media.inspectVideoReferenceClip.firstCall.args.slice(0, 3), [
+      'clip',
+      'owner',
+      200_000_000,
+    ]);
   });
 
   it('enforces cumulative reference byte limits and already-cancelled requests', async () => {
