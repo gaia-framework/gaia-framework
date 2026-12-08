@@ -1,6 +1,6 @@
 {
   "name": "@gaia-framework/backend-core",
-  "version": "7.4.0-rc.0",
+  "version": "7.4.0",
   "description": "GAIA backend framework for AI runs, tools, devices and application services",
   "main": "build/src/index.js",
   "types": "build/src/index.d.ts",
