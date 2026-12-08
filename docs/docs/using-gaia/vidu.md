@@ -1,15 +1,14 @@
 # Vidu image and video generation
 
-Use Q3 or Q4 for 720p video and Q2 for still images. To enable video generation, set the following backend variables.
+Use Q3 or Q4 for 720p video and Q2 for still images. For a source or Compose install, put the following video settings in `apps/backend/.env`.
 
 ```dotenv
 VIDU_VIDEOS_PROVIDER_ENABLED=true
 VIDU_API_KEY=your-vidu-api-key
 VIDU_API_URL=https://api.vidu.com/ent/v2
-VIDEO_GENERATION_TOOL_ENABLED=true
 ```
 
-Restart the backend after changing its environment. The provider is disabled by default. The API URL defaults to the value above. Keep the key on the server.
+Restart the backend and any separate workers after changing their environment. Vidu is disabled by default. Keep the API key on the server. The API URL shown is the default. To generate video in chat, also set `VIDEO_GENERATION_TOOL_ENABLED=true` and enable **Video Generation** in **Settings → Tools**.
 
 | Model | GAIA model ID | Text to video (seconds) | First frame to video (seconds) |
 | --- | --- | --- | --- |
@@ -35,7 +34,12 @@ With Q4 Preview, select up to four saved images in the Library or pass their med
 
 ## Still images
 
-Enable `VIDU_IMAGES_PROVIDER_ENABLED=true` to register `vidu/viduq2` for still images with the same server-side API key. Select Vidu Q2 for `generate_image`, or enable `IMAGE_EDITING_ENABLED=true` and choose **Use for edit** with the Vidu Q2 editor. The editor accepts unmasked PNG, JPEG and WebP references. The server's configured editing limit applies up to Vidu's seven-image maximum. Q2 returns one 1080p PNG and accepts a prompt up to 2,000 characters. The video and image switches are independent.
+Enable `VIDU_IMAGES_PROVIDER_ENABLED=true` to register `vidu/viduq2` with the same server-side API key. The video and image provider switches are independent.
+
+- For image generation in chat, set `IMAGE_GENERATION_TOOL_ENABLED=true`, enable **Image Generation** in **Settings → Tools**, and ask GAIA to use Vidu Q2.
+- For editing, set `IMAGE_EDITING_ENABLED=true`. To use **Use for edit** in chat, also set `IMAGE_EDITING_TOOL_ENABLED=true`, enable **Image Editing** in **Settings → Tools**, and select Vidu Q2 as the editor.
+
+The editor accepts unmasked PNG, JPEG, and WebP references. The server's configured editing limit applies up to Vidu's seven-image maximum. Q2 returns one 1080p PNG and accepts a prompt up to 2,000 characters. See [GAIA image editing](./image-editing.md) for the editing workflow and API.
 
 [Vidu Q2 image API](https://platform.vidu.com/docs/api-reference/image-generation) · [Q4 reference images](https://platform.vidu.com/docs/api-reference/video-models/vidu-q4-preview/reference-to-video)
 
