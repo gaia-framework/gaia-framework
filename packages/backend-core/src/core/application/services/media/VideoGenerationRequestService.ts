@@ -72,6 +72,7 @@ export class VideoGenerationRequestService {
       model: normalized,
       aspectRatio: options.aspectRatio,
       resolution: options.resolution,
+      ...(options.duration !== undefined && { duration: options.duration }),
       references: options.references === undefined ? undefined : references,
       ...context,
     };

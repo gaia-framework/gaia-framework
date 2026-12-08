@@ -75,6 +75,49 @@ describe('Media request contracts preserve HTTP boundary checks', () => {
     }
   });
 
+  it('matches Vidu duration limits in the runtime and the published contract', () => {
+    const validate = requestValidator(videosHttpContract, '/');
+
+    for (const [model, minimum] of [
+      ['vidu/viduq3-pro', 1], ['vidu/viduq3-turbo', 1], ['vidu/viduq4-preview', 3],
+    ] as const) {
+      for (const duration of [minimum - 1, minimum, 5, 15.5, 16, 17, null, '8']) {
+        const body = { prompt: 'Animate a sailboat.', model, duration, references: [{ mediaId: 'boat', role: 'firstFrame' }] };
+        const valid = typeof duration === 'number' && Number.isInteger(duration) && duration >= minimum && duration <= 16;
+        const parsed = VideoGenerationRequestSchema.safeParse(body);
+
+        assert.equal(validate(body), valid);
+        if (valid) assert(parsed.success);
+        if (parsed.success) {
+          if (valid) assert.doesNotThrow(() => validateVideoOptions(model, parsed.data));
+          else assert.throws(() => validateVideoOptions(model, parsed.data));
+        }
+      }
+    }
+
+    for (const model of [OMNI_VIDEO_MODEL, 'minimax/MiniMax-H3', 'azure/sora-2']) {
+      const body = { prompt: 'A boat', model, duration: 5 };
+      assert.equal(validate(body), false);
+      assert.throws(() => validateVideoOptions(model, body));
+    }
+
+    for (const references of [undefined, []]) {
+      for (let duration = 1; duration <= 16; duration++) {
+        const model = 'vidu/viduq4-preview';
+        const body = { prompt: 'A boat', model, duration, references };
+        const accepted = [5, 10, 15].includes(duration);
+        assert.equal(validate(body), accepted);
+        if (accepted) assert.doesNotThrow(() => validateVideoOptions(model, body));
+        else assert.throws(() => validateVideoOptions(model, body));
+      }
+    }
+
+    const withDefault = { prompt: 'A boat', duration: 16 };
+    assert(validate(withDefault));
+    assert.doesNotThrow(() => validateVideoOptions('vidu/viduq3-pro', withDefault));
+    assert.throws(() => validateVideoOptions(OMNI_VIDEO_MODEL, withDefault));
+  });
+
   it('describes H3 frame, aspect ratio and resolution constraints', () => {
     const validate = requestValidator(videosHttpContract, '/');
     const first = { mediaId: 'frame', role: 'firstFrame' } as const;

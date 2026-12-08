@@ -1407,6 +1407,10 @@ ai:
 
   videos:
     providers:
+      vidu:
+        enabled: ${VIDU_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${VIDU_API_KEY:-""}
+        apiUrl: ${VIDU_API_URL:-https://api.vidu.com/ent/v2}
       minimax:
         enabled: ${MINIMAX_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${MINIMAX_API_KEY:-""}

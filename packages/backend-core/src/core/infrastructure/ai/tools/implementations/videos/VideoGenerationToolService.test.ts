@@ -4,6 +4,7 @@ import { rejects } from 'node:assert/strict';
 import sinon from 'sinon';
 import { VideoGenerationToolService } from './VideoGenerationToolService.js';
 import { GoogleVideoGenerationProvider } from '../../../videos/google/GoogleVideoGenerationProvider.js';
+import { ViduVideoGenerationProvider } from '../../../videos/vidu/ViduVideoGenerationProvider.js';
 import { AzureVideoGenerationProvider } from '../../../videos/azure/AzureVideoGenerationProvider.js';
 import { MiniMaxVideoGenerationProvider } from '../../../videos/minimax/MiniMaxVideoGenerationProvider.js';
 import { DefaultContentMediaService } from '../../../../../application/services/media/DefaultContentMediaService.js';
@@ -43,9 +44,9 @@ describe('Video tool selection and canonical persistence', () => {
     expect(videoGenerationToolSchemas.generate_video.parameters.additionalProperties).to.equal(
       false,
     );
-    expect(videoGenerationToolSchemas.generate_video.parameters.properties).not.to.have.property(
-      'duration',
-    );
+    expect(videoGenerationToolSchemas.generate_video.parameters.properties.duration).to.include({
+      type: 'integer', minimum: 1, maximum: 16,
+    });
   });
 
   function setup(googleEnabled = true) {
@@ -78,6 +79,13 @@ describe('Video tool selection and canonical persistence', () => {
     miniMax.getModels.returns(new MiniMaxVideoGenerationProvider(config, { fetch: sandbox.stub() }).getModels());
     miniMax.generateVideo.resolves(new Uint8Array([1, 2]));
 
+    const vidu = sandbox.createStubInstance(ViduVideoGenerationProvider);
+    Object.assign(vidu, { id: 'vidu' });
+    config.getOptionalBoolean.withArgs('ai.videos.providers.vidu.enabled').returns(true);
+    config.getOptionalString.withArgs('ai.videos.providers.vidu.apiKey').returns('test-key');
+    vidu.getModels.returns(new ViduVideoGenerationProvider(config, { fetch: sandbox.stub() }).getModels());
+    vidu.generateVideo.resolves(new Uint8Array([1, 2]));
+
     const media = sandbox.createStubInstance(DefaultContentMediaService);
 
     media.storeContentMedia.resolves([{ type: 'video', mediaId: 'saved-video' }]);
@@ -91,7 +99,7 @@ describe('Video tool selection and canonical persistence', () => {
 
     return {
       service: new VideoGenerationToolService(
-        [google, azure, miniMax],
+        [google, azure, miniMax, vidu],
         media,
         repository,
         logger,
@@ -100,12 +108,31 @@ describe('Video tool selection and canonical persistence', () => {
       google,
       azure,
       miniMax,
+      vidu,
       media,
       repository,
       prepare,
       originals,
     };
   }
+
+  it('passes the requested Vidu duration with the current user’s first frame', async () => {
+    const test = setup();
+    const model = 'vidu/viduq4-preview';
+    const args = { prompt: 'Animate the sail', model, duration: 16 };
+    const context = { userId: 'owner', triggerImageIds: ['frame'] };
+
+    await rejects(test.service.generateVideo({ ...args, duration: 2 }, 'owner', context),
+      { code: 'invalid_video_options', outcome: 'not_executed' });
+    sinon.assert.notCalled(test.originals.downloadImage);
+    sinon.assert.notCalled(test.vidu.generateVideo);
+
+    await test.service.generateVideo(args, 'owner', context);
+    const input = test.vidu.generateVideo.firstCall.args[0];
+    expect(input.duration).to.equal(16);
+    expect(input.references?.[0]).to.include({ mediaId: 'frame', role: 'firstFrame' });
+    sinon.assert.calledOnceWithMatch(test.originals.downloadImage, 'frame', 'owner');
+  });
 
   it('uses the Google tool default and returns only saved canonical media references', async () => {
     const test = setup();

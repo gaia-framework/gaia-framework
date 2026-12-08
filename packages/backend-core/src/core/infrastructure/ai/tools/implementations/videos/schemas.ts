@@ -17,21 +17,27 @@ export const videoGenerationToolSchemas = defineFunctionToolSchemas({
           description:
             'Omit to use Google Omni when enabled, or specify a model returned by get_video_models for your configured provider.',
         },
+        duration: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 16,
+          description: 'Vidu only. Whole seconds, default 5. Q3 accepts 1–16. Q4 Preview accepts 5, 10 or 15 for text and accepts 3–16 with a first frame.',
+        },
         aspectRatio: {
           type: 'string',
           enum: ['16:9', '9:16'],
-          description: 'Omni or MiniMax H3. Default 16:9 for text prompts. Omit for H3 first or last frame input.',
+          description: 'Omni, MiniMax H3 or Vidu. Default 16:9 for text prompts. Omit when supplying frames to H3 or Vidu.',
         },
         resolution: {
           type: 'string',
           enum: ['360p', '720p', '1080p', '4k'],
-          description: 'Omni only. Default 720p.',
+          description: 'Omni supports selectable resolutions. Vidu supports 720p.',
         },
         references: {
           type: 'array',
           maxItems: 4,
           description:
-            'Omni and MiniMax H3 use one attached image as the first frame when references are omitted. Specify saved GAIA media IDs and roles for multiple images, or [] for text only. lastFrame requires firstFrame. H3 accepts either frames or reference images in one request.',
+            'Vidu accepts one first frame only. Omni, MiniMax H3 and Vidu use one attached image as the first frame when references are omitted. Specify saved GAIA media IDs and roles for multiple images, or [] for text only. lastFrame requires firstFrame. H3 accepts either frames or reference images in one request.',
           items: {
             type: 'object',
             properties: {

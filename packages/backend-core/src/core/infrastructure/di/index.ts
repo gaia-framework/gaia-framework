@@ -369,6 +369,7 @@ import { ImageGenerationProviderFactory } from '../../domain/factories/images/Im
 import { ImageGenerationProviderFactoryImpl } from '../../domain/factories/images/ImageGenerationProviderFactoryImpl.js';
 import { VideoGenerationProvider } from '../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import { TogetherVideoGenerationProvider } from '../ai/videos/togetherai/TogetherVideoGenerationProvider.js';
+import { ViduVideoGenerationProvider } from '../ai/videos/vidu/ViduVideoGenerationProvider.js';
 import { MiniMaxVideoGenerationProvider } from '../ai/videos/minimax/MiniMaxVideoGenerationProvider.js';
 import { GoogleVideoGenerationProvider } from '../ai/videos/google/GoogleVideoGenerationProvider.js';
 import { GoogleAIEmbeddingService } from '../ai/embedding/providers/google/GoogleAIEmbeddingService.js';
@@ -843,6 +844,12 @@ export function registerCore(container: Container) {
   }
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AzureVideoGenerationProvider).inSingletonScope();
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(HappyHorseVideoProvider).inSingletonScope();
+
+  if (configService.getOptionalBoolean('ai.videos.providers.vidu.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider)
+      .to(ViduVideoGenerationProvider)
+      .inSingletonScope();
+  }
 
   if (configService.getOptionalBoolean('ai.videos.providers.minimax.enabled')) {
     container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider)

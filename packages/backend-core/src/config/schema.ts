@@ -2185,6 +2185,10 @@ const AiSchema = z.object({
 
   videos: z.object({
     providers: z.object({
+      vidu: Enabled.extend({
+        apiKey: z.string().optional(),
+        apiUrl: z.url({ protocol: /^https$/ }).default("https://api.vidu.com/ent/v2"),
+      }).strict().optional(),
       minimax: MiniMaxProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),

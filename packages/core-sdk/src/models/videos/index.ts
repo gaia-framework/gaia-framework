@@ -8,6 +8,8 @@ export interface VideoReference {
 
 export interface GenerateVideoParams {
   prompt: string;
+  /** Whole seconds for Vidu models. Defaults to five when omitted. */
+  duration?: number;
   model?: string;
   aspectRatio?: '16:9' | '9:16';
   resolution?: '360p' | '720p' | '1080p' | '4k';
@@ -32,5 +34,11 @@ export interface VideoGenerationModelInfo extends BaseModelInfo {
     videoEditing: boolean;
     videoExtension: boolean;
     durationControl: boolean;
+    durationSeconds?: Record<'textToVideo' | 'imageToVideo', {
+      min: number;
+      max: number;
+      default: number;
+      allowedValues?: number[];
+    }>;
   };
 }
