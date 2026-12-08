@@ -122,6 +122,8 @@ The VM timeout limits CPU hangs; `node:vm` does not provide a security sandbox.
 
 ## Text to speech
 
+Enable `EMPERO_SPEECH_PROVIDER_ENABLED=true` and set `EMPERO_API_KEY` to use **Empero → PiVo v1** with the **Pi** or **Vo** English voice. Each request accepts up to 2,000 characters and returns WAV audio. This works independently of Empero chat.
+
 Text-to-speech requests select a provider, model, and voice independently. Voices remain available through the voices API because a voice is a provider asset, not a model.
 
 Azure speech currently exposes provider and voice selection without a separate selectable model. Deepgram's current adapter likewise uses its voice identifier during synthesis. Those providers remain fully usable but do not advertise synthetic entries in the text-to-speech model catalog.

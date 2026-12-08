@@ -2,6 +2,7 @@ import type { Container } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
 import type { LLMProvider } from '../../domain/ports/ai/llm/LLMProvider.js';
 import CoreTypes from './types.js';
+import { EmperoLLMProvider } from '../ai/llm/providers/empero/EmperoLLMProvider.js';
 import { HuggingFaceLLMProvider } from '../ai/llm/providers/huggingface/HuggingFaceLLMProvider.js';
 import { AlibabaLLMProvider } from '../ai/llm/providers/alibaba/AlibabaLLMProvider.js';
 import { AnthropicLLMProvider } from '../ai/llm/providers/anthropic/AnthropicLLMProvider.js';
@@ -56,6 +57,7 @@ const builtInProviders = {
   xai: XAILLMProvider,
   'foundry-local': FoundryLocalLLMProvider,
   alibaba: AlibabaLLMProvider,
+  empero: EmperoLLMProvider,
   huggingface: HuggingFaceLLMProvider,
 } as const;
 

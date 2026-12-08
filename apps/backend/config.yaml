@@ -1298,6 +1298,10 @@ ai:
       mistral:
         enabled: ${MISTRAL_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${MISTRALAI_API_KEY:-""}
+      empero:
+        enabled: ${EMPERO_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${EMPERO_API_KEY:-""}
+        apiUrl: ${EMPERO_API_URL:-https://api.empero.org/v1}
       huggingface:
         enabled: ${HUGGINGFACE_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${HF_TOKEN:-""}
@@ -1492,6 +1496,10 @@ ai:
     transcription:
       maxUploadBytes: ${SPEECH_TO_TEXT_MAX_UPLOAD_BYTES:-26214400}
     providers:
+      empero:
+        enabled: ${EMPERO_SPEECH_PROVIDER_ENABLED:-false}
+        apiKey: ${EMPERO_API_KEY:-""}
+        apiUrl: ${EMPERO_API_URL:-https://api.empero.org/v1}
       togetherai:
         enabled: ${TOGETHERAI_SPEECH_PROVIDER_ENABLED:-false}
         apiKey: ${TOGETHERAI_API_KEY:-""}

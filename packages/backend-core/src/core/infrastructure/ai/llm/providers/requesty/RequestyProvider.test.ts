@@ -9,7 +9,7 @@ import { registerBuiltInLLMProviders } from '../../../../di/builtInLLMProviders.
 import CoreTypes from '../../../../di/types.js';
 import { parseRequestyCatalog, RequestyCatalog } from './RequestyCatalog.js';
 import { RequestyLLMProvider } from './RequestyLLMProvider.js';
-import { requestyRequest, requestyStream } from './RequestyResponses.js';
+import { portableRequest, portableStream } from '../compatible/PortableResponses.js';
 import type { Responses } from 'openai/resources/responses/responses.js';
 
 const route = {
@@ -53,12 +53,12 @@ describe('Requesty Responses provider', () => {
     const fn = { type: 'function' as const, name: 'lookup', parameters: null, strict: false };
     const request = { model: route.id, input: 'Hello', tool_choice: 'auto' as const, store: true };
 
-    const outgoing = requestyRequest({ ...request, tools: [{ type: 'web_search' }, fn] });
+    const outgoing = portableRequest({ ...request, tools: [{ type: 'web_search' }, fn] });
 
     assert.deepEqual(outgoing.tools, [fn]);
     assert.equal(outgoing.store, false);
     assert.equal(outgoing.model, route.id);
-    assert.equal(requestyRequest(request).tool_choice, undefined);
+    assert.equal(portableRequest(request).tool_choice, undefined);
   });
 
   it('requires a successful terminal event on streams', async () => {
@@ -74,8 +74,8 @@ describe('Requesty Responses provider', () => {
       };
     }
 
-    await assert.rejects(requestyStream(interrupted()).next(), { code: 'llm_response_incomplete' });
-    await assert.rejects(requestyStream(failed()).next(), { code: 'provider_unavailable' });
+    await assert.rejects(portableStream(interrupted()).next(), { code: 'llm_response_incomplete' });
+    await assert.rejects(portableStream(failed()).next(), { code: 'provider_unavailable' });
   });
 
   it('intersects verified and operator-tested routes with the live catalogs, preserving exact IDs', () => {
