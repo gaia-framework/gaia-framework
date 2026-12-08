@@ -1,5 +1,11 @@
 # @gaia-framework/backend-core
 
+## 7.4.0-rc.2
+
+### Patch Changes
+
+- d2b51b6: Allow workflow draft revision headers from configured web origins. Run the workflow acceptance fixtures as TypeScript and verify browser authoring directly against the disposable backend.
+
 ## 7.4.0-rc.1
 
 ### Patch Changes
