@@ -7,16 +7,17 @@ import { VideoGenerationFailure } from '../../../domain/models/videos/VideoGener
 describe('Video provider submission and completion failures', () => {
   it('distinguishes explicit creation rejections from later errors and ambiguous submission', async () => {
     for (const phase of ['creation', 'completion'] as const) {
-      for (const status of [400, 429, 500, undefined]) {
+      for (const status of [400, 410, 429, 500, undefined]) {
         const action = sinon
           .stub()
           .rejects(Object.assign(new Error('Private provider details'), { status }));
-        const rejected = phase === 'creation' && (status === 400 || status === 429);
+        const rejected = phase === 'creation' && (status === 400 || status === 410 || status === 429);
         await rejects(
           videoProviderRequest(action, new AbortController().signal, phase),
           (error) => {
             expect(error).to.be.instanceOf(VideoGenerationFailure);
             expect(error).to.include({ uncertain: !rejected, status: rejected ? status : 502 });
+            if (rejected && status === 410) expect(error).to.include({ code: 'video_model_unavailable' });
             expect((error as Error).message).not.to.include('Private');
             return true;
           },

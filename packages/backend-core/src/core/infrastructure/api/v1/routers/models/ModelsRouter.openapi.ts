@@ -9,6 +9,12 @@ import { LLMSettingsSchema } from '../../requests/chat/LLMSettingsSchema.js';
 import { imageOutputCapabilitiesSchema } from '../../requests/images/ImageOutputOptionsSchema.js';
 import { legacyInputModalities, modelCatalogMediaType } from './catalogRepresentation.js';
 
+const durationRange = z.object({
+  min: z.int(),
+  max: z.int(),
+  default: z.int(),
+  allowedValues: z.array(z.int()).optional().describe('When present, only the listed durations are accepted.'),
+});
 const baseModel = { id: z.string(), providerModel: z.string(), displayName: z.string(), provider: z.string() };
 const modelInfoSchema = (expanded: boolean) => z
   .discriminatedUnion('type', [
@@ -70,6 +76,15 @@ const modelInfoSchema = (expanded: boolean) => z
           videoEditing: z.boolean(),
           videoExtension: z.boolean(),
           durationControl: z.boolean(),
+          durationSeconds: z.object({ textToVideo: durationRange, imageToVideo: durationRange }).optional(),
+          maxDuration: z.number().optional(),
+          outputAudio: z.boolean().optional(),
+          editPreservesDuration: z.boolean().optional(),
+          extensionVideoOnly: z.boolean().optional(),
+          referenceLimits: z.object({
+            maxImages: z.number(), maxVideos: z.number(), maxAudio: z.number(), maxClipSeconds: z.number(),
+            standaloneLastFrame: z.boolean(),
+          }).optional(),
         })
         .optional(),
     }),

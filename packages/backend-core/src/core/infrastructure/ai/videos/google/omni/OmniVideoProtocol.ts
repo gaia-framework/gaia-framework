@@ -1,3 +1,4 @@
+import { inlineReferenceBytes } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
 import type { GenerateVideoParams } from '../../../../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import { VideoGenerationFailure } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
 
@@ -45,7 +46,7 @@ export function buildOmniRequest(params: GenerateVideoParams, model = OMNI_NATIV
     ? [
         ...references.map((reference) => ({
           type: 'image' as const,
-          data: Buffer.from(reference.bytes).toString('base64'),
+          data: Buffer.from(inlineReferenceBytes(reference)).toString('base64'),
           mime_type: reference.mimeType,
         })),
         { type: 'text' as const, text },

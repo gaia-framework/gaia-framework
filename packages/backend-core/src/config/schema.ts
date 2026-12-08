@@ -268,6 +268,11 @@ function requireNonEmpty(
 const Enabled = z.object({ enabled: zBool.optional() }).passthrough();
 const AlibabaWorkspaceProvider = Enabled.extend({ baseUrl: z.string().optional(), apiKey: z.string().optional() });
 
+const ViduProvider = Enabled.extend({
+  apiKey: z.string().optional(),
+  apiUrl: z.url({ protocol: /^https$/ }).default('https://api.vidu.com/ent/v2'),
+}).strict();
+
 const MiniMaxProvider = Enabled.extend({
   apiKey: z.string().trim().default(""),
   apiUrl: z.url({ protocol: /^https$/ })
@@ -2170,7 +2175,7 @@ const AiSchema = z.object({
         'requesty/openai/gpt-image-2', 'requesty/azure/openai/gpt-image-1', 'requesty/azure/openai/gpt-image-1.5',
         'requesty/azure/openai/gpt-image-2', 'requesty/azure/mai-image-2.5',
         'requesty/openai/gpt-image-2.5-flare', 'requesty/openai/gpt-image-2.5-sunburst',
-        'minimax/MiniMax-H3-Image', 'minimax/MiniMax-H3-Image-Highspeed'])
+        'minimax/MiniMax-H3-Image', 'minimax/MiniMax-H3-Image-Highspeed', 'vidu/viduq2'])
         .default('openai/gpt-image-2.5-sunburst'),
       maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
@@ -2191,6 +2196,7 @@ const AiSchema = z.object({
         apiUrl: z.url({ protocol: /^https$/ }).default("https://router.requesty.ai/v1"),
       }).strict().optional(),
       blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      vidu: ViduProvider.optional(),
       minimax: MiniMaxProvider.optional(),
     }).passthrough().optional(),
   }).passthrough().optional(),
@@ -2201,6 +2207,7 @@ const AiSchema = z.object({
 
   videos: z.object({
     providers: z.object({
+      vidu: ViduProvider.optional(),
       minimax: MiniMaxProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
@@ -2247,6 +2254,10 @@ const AiSchema = z.object({
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       deepgram: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       elevenlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      cohere: Enabled.extend({ apiKey: z.string().optional() }).strict().refine(
+        provider => !provider.enabled || !!provider.apiKey?.trim(),
+        { message: 'An API key is required when Cohere speech is enabled', path: ['apiKey'] },
+      ).optional(),
       minimax: MiniMaxProvider.optional(),
       vertex: Enabled.extend({ location: VertexLocation.optional(), realtimeLocation: VertexLocation.optional() }).strict().optional(),
       polly: z.object({

@@ -64,6 +64,19 @@ test('video controls and canonical references are serialized with cancellation',
   );
 });
 
+test('serializes a Vidu duration in seconds', async () => {
+  const client = new VideosClient({
+    request: async (_, init) => {
+      assert.deepEqual(JSON.parse(init.body as string), {
+        model: 'vidu/viduq3-pro', prompt: 'A sailboat.', duration: 16,
+      });
+      return Response.json({ videos: [], media: [] });
+    },
+  });
+
+  await client.generateVideo({ model: 'vidu/viduq3-pro', prompt: 'A sailboat.', duration: 16 });
+});
+
 test('provider default omits model; uncertain outcomes are not retried', async () => {
   let calls = 0;
   const transport = {
@@ -85,4 +98,16 @@ test('provider default omits model; uncertain outcomes are not retried', async (
     uncertain: true,
   });
   assert.equal(calls, 1);
+});
+
+test('sends HappyWan edit controls through the same videos endpoint', async () => {
+  const params = {model: 'alibaba/happywan', prompt: 'Change the sail to red.', operation: 'edit' as const,
+    resolution: '480p' as const, audio: false, duration: -1, aspectRatio: 'adaptive' as const,
+    references: [{mediaId: 'owned-clip',role: 'reference' as const}]};
+  const transport = { request: async (path: string, options: RequestInit) => {
+    assert.equal(path, '/videos');
+    assert.deepEqual(JSON.parse(String(options.body)), params);
+    return Response.json({videos: [], media: []});
+  }} as unknown as Transport;
+  await new VideosClient(transport).generateVideo(params);
 });

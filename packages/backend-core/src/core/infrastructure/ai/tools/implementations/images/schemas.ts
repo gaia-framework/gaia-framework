@@ -13,6 +13,7 @@ export const imageGenerationToolSchemas = defineFunctionToolSchemas({
           "type": "string",
           "description": [
             "Optional provider-qualified image model. Omit to use the configured generation default.",
+            "Vidu Q2 (vidu/viduq2) generates one still PNG.",
             "MiniMax H3 Image (minimax/MiniMax-H3-Image or minimax/MiniMax-H3-Image-Highspeed) generates PNG, JPEG or WebP.",
             "Alibaba Cloud Qwen Image 3.0 (alibaba/qwen-image-3.0) generates one PNG.",
             "Black Forest Labs FLUX 3.1 Image (bfl/flux-3.1-image) generates a single JPEG or PNG.",

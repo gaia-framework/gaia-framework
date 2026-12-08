@@ -45,7 +45,8 @@ describe('VideosController', () => {
 
   describe('generateVideoFromPrompt', () => {
     for (const extra of [
-      { duration: 5 },
+      { duration: 5.5 },
+      { duration: 46 },
       { aspectRation: '9:16' },
       { references: [{ mediaId: 'owned', role: 'firstFrame', url: 'https://untrusted.test' }] },
     ]) {
@@ -56,6 +57,21 @@ describe('VideosController', () => {
         expect(videoAppServiceStub.generateVideo.called).to.equal(false);
       });
     }
+
+    it('forwards a supported five-second duration to the selected Wan model', async () => {
+      const model = 'alibaba/happywan';
+      req.body = { prompt: 'A marble', model, duration: 5 };
+      videoAppServiceStub.generateVideo.resolves({ urls: ['/delivery'], media: [] });
+
+      await controller.generateVideoFromPrompt(req, res);
+
+      sinon.assert.calledOnceWithExactly(
+        videoAppServiceStub.generateVideo, 'user123', 'A marble', model, { duration: 5 },
+        sinon.match.instanceOf(AbortSignal),
+      );
+      expect(res.statusCode).to.equal(200);
+      expect(res._getJSON).to.deep.equal({ videos: ['/delivery'], media: [] });
+    });
 
     it('passes additive controls and cancellation without changing the binary-media response shape', async () => {
       req.body = {
@@ -74,6 +90,15 @@ describe('VideosController', () => {
       });
       expect(videoAppServiceStub.generateVideo.firstCall.args[4]).to.be.instanceOf(AbortSignal);
       expect(res._getJSON).to.deep.equal({ videos: ['/delivery'], media: [] });
+    });
+
+    it('passes a 16-second Vidu request to the application service', async () => {
+      req.body = { prompt: 'A boat', model: 'vidu/viduq3-pro', duration: 16 };
+      videoAppServiceStub.generateVideo.resolves({ urls: ['/delivery'], media: [] });
+
+      await controller.generateVideoFromPrompt(req, res);
+
+      expect(videoAppServiceStub.generateVideo.firstCall.args[3]).to.deep.equal({ duration: 16 });
     });
 
     it('returns sanitized typed uncertain outcomes without logging provider details', async () => {

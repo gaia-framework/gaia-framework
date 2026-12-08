@@ -12,7 +12,7 @@ const { LLMResponseIncompleteError }: typeof import('../../../../src/core/domain
   await import(new URL('../../../../build/src/core/domain/errors/LLMResponseIncompleteError.js', import.meta.url).href);
 const { OmniVideoAdapter }: typeof import('../../../../src/core/infrastructure/ai/videos/google/omni/OmniVideoAdapter.js') =
   await import(new URL('../../../../build/src/core/infrastructure/ai/videos/google/omni/OmniVideoAdapter.js', import.meta.url).href);
-const { VideoGenerationFailure }: typeof import('../../../../src/core/domain/models/videos/VideoGenerationRequest.js') =
+const { VideoGenerationFailure, inlineReferenceBytes }: typeof import('../../../../src/core/domain/models/videos/VideoGenerationRequest.js') =
   await import(new URL('../../../../build/src/core/domain/models/videos/VideoGenerationRequest.js', import.meta.url).href);
 
 export function syntheticVideoProvider(filePath: string) {
@@ -28,7 +28,7 @@ export function syntheticVideoProvider(filePath: string) {
     users.add(params.userId!);
     lastReferences = (params.references ?? []).map(reference => ({
       role: reference.role,
-      sha256: createHash('sha256').update(reference.bytes).digest('hex'),
+      sha256: createHash('sha256').update(inlineReferenceBytes(reference)).digest('hex'),
     }));
 
     try {
