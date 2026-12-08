@@ -85,6 +85,7 @@ import { KnexImageEditOperationRepository } from '../persistence/repositories/me
 import { ImageEditingController } from '../api/v1/controllers/media/ImageEditingController.js';
 import { ImageEditingTool } from '../ai/tools/implementations/images/ImageEditingTool.js';
 import { TogetherSpeechToTextProvider } from '../ai/speech/stt/TogetherSpeechToTextProvider.js';
+import { EmperoTextToSpeechProvider } from '../ai/speech/tts/EmperoTextToSpeechProvider.js';
 import { TogetherTextToSpeechProvider } from '../ai/speech/tts/TogetherTextToSpeechProvider.js';
 import { CohereSpeechToTextProvider } from '../ai/speech/stt/CohereSpeechToTextProvider.js';
 import { MiniMaxSpeechToTextProvider } from '../ai/speech/stt/MiniMaxSpeechToTextProvider.js';
@@ -1068,6 +1069,9 @@ export function registerCore(container: Container) {
       .inSingletonScope();
   }
 
+  if (configService.getOptionalBoolean('ai.speech.providers.empero.enabled')) {
+    container.bind<TextToSpeechProvider>(CoreTypes.TextToSpeechProvider).to(EmperoTextToSpeechProvider).inSingletonScope();
+  }
   if (configService.getOptionalBoolean('ai.speech.providers.togetherai.enabled')) {
     container.bind<SpeechToTextProvider>(CoreTypes.SpeechToTextProvider).to(TogetherSpeechToTextProvider).inSingletonScope();
     container.bind<TextToSpeechProvider>(CoreTypes.TextToSpeechProvider).to(TogetherTextToSpeechProvider).inSingletonScope();
