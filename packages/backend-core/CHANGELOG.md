@@ -1,5 +1,11 @@
 # @gaia-framework/backend-core
 
+## 7.4.0-rc.1
+
+### Patch Changes
+
+- 891821c: Pin the workflow designer acceptance proxy to its local test backend and make workflow template key ordering explicit.
+
 ## 7.4.0-rc.0
 
 ### Minor Changes
