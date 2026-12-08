@@ -28,7 +28,7 @@ Google chat, embeddings, image and video generation, speech, and Live audio are 
 
 <a href="docs/web-demo.md">
   <img src="docs/static/img/web-demo-cover.jpg" width="800" alt="GAIA web chat planning a release approval and an inventory alert demo, with Watchers and Workflows visible in the sidebar"><br>
-  Watch the web walkthrough (1:20)
+  Watch the 2:02 web walkthrough of chat, workflows, watcher alerts, and Computer control
 </a>
 
 ## Getting started
