@@ -113,8 +113,12 @@ export class IntegrationsService {
     window.location.href = url;
   }
 
-  async getGithubAppInstallations() {
-    return this.client.integrations.listGitHubAppInstallations();
+  getGithubAppRepositories(installationId: string, options?: { signal?: AbortSignal }) {
+    return this.client.integrations.listGitHubAppRepositories(installationId, options);
+  }
+
+  async getGithubAppInstallations(scope?: 'linked') {
+    return this.client.integrations.listGitHubAppInstallations(scope);
   }
 
   async linkGithubAppInstallationById(installationId: string, accountLogin: string, accountType?: string): Promise<void> {

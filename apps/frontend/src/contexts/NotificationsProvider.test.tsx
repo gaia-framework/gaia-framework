@@ -244,6 +244,43 @@ describe('NotificationsProvider', () => {
     expect(screen.getByTestId('unread-count')).toHaveTextContent('1');
   });
 
+  it('shows one toast for a live workflow notification and keeps its replay in the same inbox entry', async () => {
+    getNotificationPreferencesMock.mockResolvedValueOnce({
+      categories: { workflows: { toast: true, push: false } },
+    });
+    renderWithRouter();
+    await waitFor(() => expect(screen.getByTestId('preferences-state')).toHaveTextContent('ready'));
+
+    const notification = {
+      id: 'workflow-alert',
+      userId: 'user-1',
+      type: 'workflow.notification',
+      title: 'Review complete',
+      preview: 'The result is ready',
+      action: { type: 'open_workflow_run', targetId: 'run-1', href: '/workflow-executions/run-1' },
+      createdAt: '2026-12-06T04:00:00Z',
+      updatedAt: '2026-12-06T04:00:00Z',
+      read: false,
+      archived: false,
+      priority: 'normal',
+    };
+
+    await act(async () => {
+      const event = { type: 'notification.created', payload: { notification } };
+      await capturedHandler.current?.(event, { replayed: false });
+      await capturedHandler.current?.(event, { replayed: true });
+    });
+
+    expect(toastInfoMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('unread-count')).toHaveTextContent('1');
+
+    render(<MemoryRouter>{toastInfoMock.mock.calls[0][0]}</MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'View workflow run' })).toHaveAttribute(
+      'href',
+      '/workflow-executions/run-1?notificationId=workflow-alert',
+    );
+  });
+
   it('does not show a toast for replayed notification.created events during websocket catch-up', async () => {
     getNotificationPreferencesMock.mockResolvedValueOnce({
       userId: 'user-1',

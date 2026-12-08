@@ -27,8 +27,18 @@ describe("Personal endpoint dispatch authority", () => {
       const args = kind === "call" ? { id, name: "search", arguments: { q: "docs" } } : { id, ...(kind === "cursor" && { cursor: "page-2" }) };
       return Promise.resolve(spec.handler(args, "owner", undefined, context));
     };
-    return { client, session, invoke, saved, tokens, policy, id };
+    return { client, servers, session, invoke, saved, tokens, policy, id };
   }
+
+  it('exposes a credential revision for an owned enabled operation without opening an endpoint session', async () => {
+    const { servers, tokens, saved, id, client } = setup();
+    const prior = await servers.workflowGrantIdentity('owner', id, 'search');
+    tokens.getTokens.resolves([{ ...saved, credentialVersion: 2 }]);
+    assert.notEqual(await servers.workflowGrantIdentity('owner', id, 'search'), prior);
+    tokens.getTokens.resolves([]);
+    await assert.rejects(servers.workflowGrantIdentity('other', id, 'search'), { statusCode: 404 });
+    sinon.assert.notCalled(client.connect);
+  });
 
   for (const kind of ["call", "cursor"] as const) {
     it(`preserves revoked approval and sends no ${kind} after setup`, async () => {

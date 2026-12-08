@@ -13,6 +13,8 @@ import {
 import type { GithubAppInstallationRepository } from "../../../domain/ports/repositories/GithubAppInstallationRepository.js";
 
 const EXPIRY_SKEW_MS = 30_000;
+type InstallationLookup = (credential: OAuthToken) => Promise<readonly GitHubUserInstallation[]>;
+type InstallationAuthority = { credential: OAuthToken; installation: GitHubUserInstallation };
 
 @injectable()
 export class GitHubAppUserAuthorizationService {
@@ -40,7 +42,60 @@ export class GitHubAppUserAuthorizationService {
   }
 
   async requireLinkedAuthorization(userId: string, link: OAuthToken): Promise<OAuthToken> {
-    if (link.authType !== "app_installation" || link.userId !== userId) {
+    return (await this.linkedAuthority(userId, link, this.installationLookup())).credential;
+  }
+
+  async requireLinkedInstallation(userId: string, installationId: string): Promise<OAuthToken> {
+    const tokens = await this.tokens.getTokens(userId, "github", installationId);
+    const link = tokens.find(token => token.authType === "app_installation" && token.providerAccountId === installationId);
+    if (!link) throw new GitHubInteractiveCredentialError("installation_unavailable", "Link the selected GitHub installation");
+    return this.requireLinkedAuthorization(userId, link);
+  }
+
+  async listLinkedInstallations(userId: string): Promise<GitHubUserInstallation[]> {
+    const links = (await this.tokens.getTokens(userId, "github")).filter(token => token.authType === "app_installation");
+    const lookup = this.installationLookup();
+    const installations: GitHubUserInstallation[] = [];
+    for (const link of links) {
+      try {
+        installations.push((await this.linkedAuthority(userId, link, lookup)).installation);
+      } catch (error) {
+        // A stale or ambiguous link is unavailable. A provider outage must stay distinguishable from an empty catalog.
+        if (!isUnavailableGrant(error)) throw error;
+      }
+    }
+    return installations;
+  }
+
+  /** Settings can offer an unlinked installation when exactly one current GitHub identity can link it. */
+  async listLinkableInstallations(userId: string, tokens: OAuthToken[]): Promise<GitHubUserInstallation[]> {
+    const lookup = this.installationLookup();
+    const visible = new Map<string, Map<string, GitHubUserInstallation>>();
+    for (const token of tokens.filter(item => item.authType === "app_oauth")) {
+      try {
+        const credential = await this.requireUsableCredential(userId, token.id);
+        for (const installation of await lookup(credential)) {
+          const candidates = visible.get(installation.id) ?? new Map<string, GitHubUserInstallation>();
+          candidates.set(credential.id, installation);
+          visible.set(installation.id, candidates);
+        }
+      } catch (error) {
+        if (!isUnavailableGrant(error)) throw error;
+      }
+    }
+    const links = new Map(tokens.filter(item => item.authType === "app_installation")
+      .map(link => [link.providerAccountId, stringMetadata(link, "authorizingCredentialId")]));
+    const choices: GitHubUserInstallation[] = [];
+    for (const [id, candidates] of visible) {
+      const boundId = links.get(id);
+      const candidate = boundId ? candidates.get(boundId) : candidates.size === 1 ? [...candidates.values()][0] : undefined;
+      if (candidate) choices.push(candidate);
+    }
+    return choices;
+  }
+
+  private async linkedAuthority(userId: string, link: OAuthToken, lookup: InstallationLookup): Promise<InstallationAuthority> {
+    if (link.provider !== "github" || link.authType !== "app_installation" || link.userId !== userId) {
       throw new GitHubInteractiveCredentialError(
         "authorization_required",
         "GitHub user authorization is required for this installation",
@@ -57,22 +112,27 @@ export class GitHubAppUserAuthorizationService {
     const boundCredentialId = stringMetadata(link, "authorizingCredentialId");
     if (boundCredentialId) {
       const credential = await this.requireUsableCredential(userId, boundCredentialId);
-      await this.requireInstallationVisible(credential, link.providerAccountId);
-      return credential;
+      const installation = (await lookup(credential)).find(item => item.id === link.providerAccountId);
+      if (!installation) throw authorizationRequired();
+      return { credential, installation };
     }
 
+    const { credential, installation: visible } = await this.uniqueVisibleAuthority(userId, link.providerAccountId, lookup);
+    await this.bindLegacyLink(userId, link, credential);
+    return { credential, installation: visible };
+  }
+
+  private async uniqueVisibleAuthority(userId: string, installationId: string, lookup: InstallationLookup): Promise<InstallationAuthority> {
     const candidates = (await this.tokens.getTokens(userId, "github"))
       .filter(token => token.authType === "app_oauth");
-    const matches: OAuthToken[] = [];
+    const matches: InstallationAuthority[] = [];
     for (const candidate of candidates) {
       try {
-        const usable = await this.requireUsableCredential(userId, candidate.id);
-        if (await this.isInstallationVisible(usable, link.providerAccountId)) matches.push(usable);
+        const credential = await this.requireUsableCredential(userId, candidate.id);
+        const installation = (await lookup(credential)).find(item => item.id === installationId);
+        if (installation) matches.push({ credential, installation });
       } catch (error) {
-        if (!(error instanceof GitHubInteractiveCredentialError)
-          || error.code !== "authorization_required") {
-          throw error;
-        }
+        if (!isUnavailableGrant(error)) throw error;
       }
     }
     if (matches.length !== 1) {
@@ -81,7 +141,10 @@ export class GitHubAppUserAuthorizationService {
         "Reconnect GitHub to authorize this installation for your account",
       );
     }
-    const credential = matches[0]!;
+    return matches[0]!;
+  }
+
+  private async bindLegacyLink(userId: string, link: OAuthToken, credential: OAuthToken): Promise<void> {
     const updated = await this.tokens.updateCredentialMetadata(link, {
       ...link.metadata,
       authorizingCredentialId: credential.id,
@@ -98,7 +161,6 @@ export class GitHubAppUserAuthorizationService {
         );
       }
     }
-    return credential;
   }
 
   async requireInstallation(
@@ -106,8 +168,16 @@ export class GitHubAppUserAuthorizationService {
     installationId: string,
     credentialId?: string,
   ): Promise<{ readonly credential: OAuthToken; readonly installation: GitHubUserInstallation }> {
+    if (!credentialId) {
+      const tokens = await this.tokens.getTokens(userId, "github");
+      if (tokens.filter(item => item.authType === "app_oauth").length > 1) {
+        const link = tokens.find(item => item.authType === "app_installation" && item.providerAccountId === installationId);
+        const lookup = this.installationLookup();
+        return link ? this.linkedAuthority(userId, link, lookup) : this.uniqueVisibleAuthority(userId, installationId, lookup);
+      }
+    }
     const credential = await this.requireUsableCredential(userId, credentialId);
-    const installation = await this.findInstallation(credential, installationId);
+    const installation = (await this.installationLookup()(credential)).find(item => item.id === installationId);
     if (!installation) {
       throw new GitHubInteractiveCredentialError(
         "repository_denied",
@@ -117,6 +187,21 @@ export class GitHubAppUserAuthorizationService {
     return { credential, installation };
   }
 
+  private repositoriesForUser(credential: OAuthToken, installationId: string) {
+    return this.callAsUser(
+      credential,
+      () => this.github.listInstallationRepositories(credential.accessToken!, installationId),
+    );
+  }
+
+  async listReadableRepositories(userId: string, installationId: string) {
+    const credential = await this.requireLinkedInstallation(userId, installationId);
+    const repositories = await this.repositoriesForUser(credential, installationId);
+    return repositories.flatMap(repository => repository.canRead && repository.id
+      ? [{ id: repository.id, fullName: repository.fullName }]
+      : []);
+  }
+
   async requireRepository(
     credential: OAuthToken,
     installationId: string,
@@ -124,10 +209,7 @@ export class GitHubAppUserAuthorizationService {
     repository: string,
     write: boolean,
   ): Promise<GitHubUserRepository> {
-    const repositories = await this.callAsUser(
-      credential,
-      () => this.github.listInstallationRepositories(credential.accessToken!, installationId),
-    );
+    const repositories = await this.repositoriesForUser(credential, installationId);
     const expected = `${owner}/${repository}`.toLowerCase();
     const match = repositories.find(candidate => candidate.fullName.toLowerCase() === expected);
     if (!match || !match.canRead || (write && !match.canWrite)) {
@@ -231,28 +313,17 @@ export class GitHubAppUserAuthorizationService {
     }
   }
 
-  private async requireInstallationVisible(credential: OAuthToken, installationId: string): Promise<void> {
-    if (!(await this.isInstallationVisible(credential, installationId))) {
-      throw new GitHubInteractiveCredentialError(
-        "authorization_required",
-        "The connected GitHub user can no longer access this installation",
-      );
-    }
-  }
-
-  private async isInstallationVisible(credential: OAuthToken, installationId: string): Promise<boolean> {
-    return (await this.findInstallation(credential, installationId)) !== undefined;
-  }
-
-  private async findInstallation(
-    credential: OAuthToken,
-    installationId: string,
-  ): Promise<GitHubUserInstallation | undefined> {
-    const installations = await this.callAsUser(
-      credential,
-      () => this.github.listInstallations(credential.accessToken!),
-    );
-    return installations.find(candidate => candidate.id === installationId);
+  private installationLookup(): InstallationLookup {
+    // Share pagination only within this request. A later admission or dispatch rechecks GitHub.
+    const seen = new Map<string, Promise<readonly GitHubUserInstallation[]>>();
+    return credential => {
+      const key = JSON.stringify([credential.id, credential.credentialVersion ?? 0]);
+      const existing = seen.get(key);
+      if (existing) return existing;
+      const listing = this.callAsUser(credential, () => this.github.listInstallations(credential.accessToken!));
+      seen.set(key, listing);
+      return listing;
+    };
   }
 
   private async callAsUser<T>(credential: OAuthToken, operation: () => Promise<T>): Promise<T> {
@@ -294,4 +365,8 @@ function authorizationRequired(): GitHubInteractiveCredentialError {
     "authorization_required",
     "GitHub user authorization is required",
   );
+}
+
+function isUnavailableGrant(error: unknown): boolean {
+  return error instanceof GitHubInteractiveCredentialError && error.code !== "credential_unavailable";
 }

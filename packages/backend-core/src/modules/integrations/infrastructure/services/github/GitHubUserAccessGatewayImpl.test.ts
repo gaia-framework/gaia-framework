@@ -1,4 +1,5 @@
-import { expect } from "chai";
+import { expect, use } from "chai";
+import chaiAsPromised from "chai-as-promised";
 import sinon from "sinon";
 import type { ConfigService } from "@gaia-framework/config";
 import {
@@ -8,6 +9,7 @@ import {
 import { GitHubUserAccessGatewayImpl } from "./GitHubUserAccessGatewayImpl.js";
 
 describe("GitHubUserAccessGatewayImpl", () => {
+  before(() => use(chaiAsPromised));
   const config = {
     getString(key: string): string {
       return key.endsWith("clientId") ? "client-id" : "client-secret";
@@ -15,6 +17,14 @@ describe("GitHubUserAccessGatewayImpl", () => {
   } as ConfigService;
 
   afterEach(() => sinon.restore());
+
+  it("keeps the original decimal digits of a large repository ID", async () => {
+    sinon.stub(globalThis, "fetch").resolves(new Response(
+      '{"id":9007199254740993,"name":"tests","owner":{"login":"gaia"},"full_name":"gaia/tests","html_url":"https://github.com/gaia/tests"}',
+    ));
+    const repository = await new GitHubUserAccessGatewayImpl(config).getRepository("user-token", "gaia", "tests");
+    expect(repository?.id).to.equal("9007199254740993");
+  });
 
   it("lists only installations visible to the App user token", async () => {
     const request = sinon.stub(globalThis, "fetch").resolves(jsonResponse({ installations: [{

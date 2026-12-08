@@ -29,6 +29,13 @@ export interface Tool {
   /** Bind mutable defaults before persisting a durable tool-call checkpoint. */
   prepareArguments?(functionName: string, args: unknown, userId: string): Promise<unknown>;
 
+  /** Resolve a workflow's explicit principal through this integration's owned grants. */
+  workflowAccountSource?(functionName: string): "github-installation" | "spotify-account" | "mcp-connection" | undefined;
+  resolveWorkflowAccount?(functionName: string, userId: string, accountId: string): Promise<{ argument: string; id: string } | undefined>;
+
+  /** Non-secret revision of the external grant used to authorize these exact workflow arguments. */
+  workflowGrantIdentity?(functionName: string, userId: string, args: Record<string, unknown>): Promise<string | undefined>;
+
   getFunctionMappings(): { [functionName: string]: (args: any, userId: string, conversationId?: string, context?: ToolExecutionContext) => Promise<any> };
 
   /**

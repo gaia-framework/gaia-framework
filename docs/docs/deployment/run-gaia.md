@@ -14,6 +14,8 @@ Choose where your backend will run, then choose whose application code it will r
 | **3. Keep an installation on one machine with Compose** | A dedicated recipe runs the frontend, backend, PostgreSQL and Redis. The initializer creates a private installation directory and keys. Docker volumes retain application data. Localhost is a complete deployment. Public access and Admin are optional. | [Install with Compose](./self-hosted.md) → [back up and rehearse restore](./self-hosted-backup.md) → optionally [publish with Cloudflare](./mac-cloudflare.md) or [connect integrations](./self-hosted-integrations.md) |
 | **4. Deploy to Kubernetes with Helm** | Use the backend chart with your cluster's values, secrets, storage and ingress. Choose standalone or distributed roles. Deploy the frontend separately. | [Install with Helm](./kubernetes.md) · [Multi-instance operation](./multi-instance.md) · [Argo CD](./argocd.md) |
 
+The native workflow engine uses GAIA’s existing database. To connect a self-hosted Temporal service or Temporal Cloud to any of these deployments, follow the [workflow runtime guide](./workflows.md).
+
 ## Provision infrastructure
 
 For Terraform roots that provision Azure App Service, PostgreSQL or AKS, and for Kustomize overlays that deploy GAIA through Argo CD, start with [GAIA Infrastructure](https://github.com/gaia-framework/gaia-infrastructure). Its guides show where to supply your own images, resource names, secrets and environment settings.

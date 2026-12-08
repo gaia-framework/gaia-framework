@@ -35,6 +35,8 @@ describe('NotificationPreferenceAppServiceImpl', () => {
 
     const existing = await service.getPreferences('owner');
     expect(resolveNotificationPreferenceCategory('watcher.match')).to.equal('watchers');
+    expect(resolveNotificationPreferenceCategory('workflow.notification')).to.equal('workflows');
+    expect(existing.categories.workflows).to.deep.equal({ toast: true, push: false });
     expect(existing.categories.watchers).to.deep.equal({ toast: true, push: false });
     expect(existing.categories.device_rules).to.deep.equal({ toast: false, push: true });
 

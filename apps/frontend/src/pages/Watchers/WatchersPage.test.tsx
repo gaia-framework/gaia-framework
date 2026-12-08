@@ -5,7 +5,7 @@ import type { Watcher } from '@gaia-framework/browser-sdk';
 import WatchersPage from './WatchersPage';
 
 const mocks = vi.hoisted(() => ({
-  service: { list: vi.fn(), listChecks: vi.fn(), create: vi.fn(), update: vi.fn(), pause: vi.fn(), resume: vi.fn(), delete: vi.fn() },
+  service: { list: vi.fn(), listChecks: vi.fn(), getCheck: vi.fn(), create: vi.fn(), update: vi.fn(), pause: vi.fn(), resume: vi.fn(), delete: vi.fn() },
   tools: { listTools: vi.fn() },
   devices: { listDevices: vi.fn() },
   auth: { currentUser: { id: 'owner' } },
@@ -233,6 +233,33 @@ describe('Watchers page', () => {
     expect(input.observe).toEqual({ kind: 'device_event', deviceId: 'pi1', eventType: 'temperature', streamKey: 'bench' });
     expect(input.schedule).toBeUndefined();
     expect(input.firstCheck).toBe('baseline');
+  });
+
+  it('opens the originating check directly and lets the owner return to recent checks', async () => {
+    mocks.service.getCheck.mockResolvedValue({
+      id: 'older', watcherId: weather.id, decision: 'notify', scheduledAt: weather.createdAt,
+      summary: 'The originating observation',
+    });
+    render(view('/watchers?watcher=weather&check=older'));
+    expect(await screen.findByText('The originating observation')).toBeInTheDocument();
+    expect(mocks.service.getCheck).toHaveBeenCalledWith(weather.id, 'older', { signal: expect.any(AbortSignal) });
+    expect(mocks.service.listChecks).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show recent checks' }));
+    expect(await screen.findByRole('heading', { name: 'Check history' })).toBeInTheDocument();
+    await waitFor(() => expect(mocks.service.listChecks).toHaveBeenCalled());
+    expect(screen.queryByText('The originating observation')).not.toBeInTheDocument();
+  });
+
+  it('shows only the requested check when an older server offers recent history', async () => {
+    mocks.service.getCheck.mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
+    mocks.service.listChecks.mockResolvedValue([
+      { id: 'other', summary: 'Different observation', scheduledAt: weather.createdAt },
+      { id: 'original', summary: 'Original observation', scheduledAt: weather.createdAt, decision: 'notify' },
+    ]);
+    render(view('/watchers?watcher=weather&check=original'));
+    expect(await screen.findByText('Original observation')).toBeInTheDocument();
+    expect(screen.queryByText('Different observation')).not.toBeInTheDocument();
   });
 
   it('shows saved decisions and delivery outcomes after reopening the watcher', async () => {

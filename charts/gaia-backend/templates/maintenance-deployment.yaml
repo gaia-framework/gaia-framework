@@ -49,6 +49,7 @@ spec:
                   fieldPath: metadata.uid
             - name: DATABASE_MIGRATIONS_MODE
               value: {{ ternary "validate" "auto" .Values.migrations.job.enabled | quote }}
+            {{- include "gaia-backend.workflowEnvironment" (dict "workflows" .Values.workflows "connects" false) | nindent 12 }}
             {{- range .Values.extraEnv }}
             {{- if ne .name "MAINTENANCE_HOST_MODE" }}
             {{- toYaml (list .) | nindent 12 }}

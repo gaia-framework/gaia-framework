@@ -10,6 +10,7 @@ Use this procedure for the [single-host Docker Compose installation](./self-host
 | What to keep | Where the Compose installation stores it |
 | --- | --- |
 | Conversations, accounts and other application records | PostgreSQL volume |
+| Temporal histories for the optional bundled service | `temporal-db` volume at `/var/lib/postgresql/data` |
 | Redis persistence | Redis volume |
 | Original uploads saved to the filesystem | Backend data volume |
 | Configuration, credentials, signing and encryption keys | `~/.gaia/self-hosted/` |
@@ -42,7 +43,10 @@ Open bash or zsh in the self-hosted Compose directory. For a framework checkout,
 ```sh
 . ./compose.sh
 volume_tar() { dc run --rm --no-deps -T --user 0 --entrypoint tar "$@"; }
+bundled_temporal() { case ",${COMPOSE_PROFILES:-}," in *,temporal,*|*,\*,*) return 0 ;; *) return 1 ;; esac; }
 ```
+
+If this installation uses the bundled `temporal` Compose profile, enable it in this shell during both backup and restore. Run `export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}temporal"` and include any other profiles you normally use. This includes `temporal` and `temporal-db` in the stop and restart commands. Native workflows use the GAIA database. Temporal Cloud retains its own history. If you operate a separate Temporal cluster, coordinate its backup with the GAIA recovery point.
 
 ## Back up a running installation
 
@@ -89,17 +93,26 @@ Save a copy of **every locally built image or image whose registry may disappear
 
 ### Copy the data
 
-After the deployment files and images have been saved, run this block in the same shell. The exit trap restarts the services if copying a volume fails. Use only a complete, successful backup for recovery.
+After saving the deployment files and images, run this block in the same shell. With the bundled Temporal profile, it stops both services before copying either database. Keep `db.tgz` and `temporal-db.tgz` from this recovery point together and restore them as a pair. The exit trap restarts the services if copying a volume fails. Use only a complete, successful backup for recovery.
 
 ```sh
 (
   set -eu
   umask 077
+  if bundled_temporal; then
+    grep -q '^temporal-db ' "$backup/images.txt" || { echo 'Start temporal-db and record its image before backup.' >&2; exit 1; }
+  elif grep -q '^temporal-db ' "$backup/images.txt"; then
+    echo 'Enable the temporal profile before backing up this installation.' >&2
+    exit 1
+  fi
   trap 'dc up -d --wait' EXIT
   dc stop
 
   tar -czf "$backup/config.tgz" -C "$gaia_dir" .
   volume_tar db -czf - -C /var/lib/postgresql . > "$backup/db.tgz"
+  if bundled_temporal; then
+    volume_tar temporal-db -czf - -C /var/lib/postgresql/data . > "$backup/temporal-db.tgz"
+  fi
   volume_tar redis -czf - -C /data . > "$backup/redis.tgz"
   volume_tar backend -czf - -C /app/data . > "$backup/backend.tgz"
 )
@@ -113,12 +126,19 @@ For an older backup that contains only a revision identifier alongside the data 
 
 1. Copy the backup to a fresh host. For the default installation, run `docker volume ls -q --filter label=com.docker.compose.project=gaia-self-hosted` there. Continue only if it prints nothing. If you set a custom Compose project name, use that name in the filter. For a rehearsal, isolate the host from production webhooks, queues and integrations before starting GAIA.
 2. Set `backup` to the copied directory, for example `backup="$HOME/gaia-backup-20261123-090000"`. Use your actual directory name. In an empty recovery directory, extract the deployment files with `tar -xzf "$backup/deployment.tgz"` and run [Prepare your shell](#prepare-your-shell) there. Restore the same Compose project name and any environment overrides used at startup. The project name also determines the default locally built image tags.
-3. Restore the private configuration into a **new** directory. Include any extra archive names (such as `neo4j`) in the loop. Run the whole block together so it stops if the destination already exists or an archive is unreadable.
+3. Restore the private configuration into a **new** directory. Add any extra archive names (such as `neo4j`) to `set -- config db redis backend`. Run the whole block together so it stops if the destination already exists or an archive is unreadable.
 
 ```sh
 (
   set -eu
-  for archive in config db redis backend; do
+  set -- config db redis backend
+  if bundled_temporal; then
+    set -- "$@" temporal-db
+  elif grep -q '^temporal-db ' "$backup/images.txt"; then
+    echo 'Enable the temporal profile and use its paired database archive before restore.' >&2
+    exit 1
+  fi
+  for archive do
     tar -tzf "$backup/$archive.tgz" > /dev/null
   done
   mkdir -p "$(dirname "$gaia_dir")"
@@ -129,12 +149,16 @@ For an older backup that contains only a revision identifier alongside the data 
 ```
 
 4. After that succeeds, check `GAIA_HOST_DIR` in the restored `.env`. Set it to the absolute path of `gaia_dir` on this host. Keep the restored signing and encryption keys. Load any saved images with `docker image load -i "$backup/local-images.tar"` and pull the remaining images by their recorded registry digests. For each service, verify that `docker image inspect --format '{{.Id}}' <image-reference>` returns the ID in `images.txt` on the same architecture. If an original reference cannot be used offline, point the service at its loaded recovery tag in the private Compose override. Run `dc config --quiet` before restoring volumes. No build or initializer is needed.
-5. Restore the volumes and start the services. Use a fresh Compose project with empty volumes. For the Neo4j example, insert `volume_tar neo4j -xzpf - -C /data < "$backup/neo4j.tgz"` immediately before the final startup command below.
+5. **Before the first restored backend or worker starts**, set `WORKFLOWS_SUSPEND_EXTERNAL_WRITES=true` in the restored `$gaia_dir/backend.env` if the installation uses workflows. Check private Compose overrides and separately deployed workers for conflicting settings. Keep the old installation’s workers stopped during recovery. The hold applies to native and Temporal executions. Preserve the original Temporal deployment settings so execution identities still resolve to their namespace and queue.
+6. Restore the volumes and start the services. Use a fresh Compose project with empty volumes. For the Neo4j example, insert `volume_tar neo4j -xzpf - -C /data < "$backup/neo4j.tgz"` immediately before the final startup command below.
 
 ```sh
 (
   set -eu
   volume_tar db -xzpf - -C /var/lib/postgresql < "$backup/db.tgz"
+  if bundled_temporal; then
+    volume_tar temporal-db -xzpf - -C /var/lib/postgresql/data < "$backup/temporal-db.tgz"
+  fi
   volume_tar redis -xzpf - -C /data < "$backup/redis.tgz"
   volume_tar backend -xzpf - -C /app/data < "$backup/backend.tgz"
   dc up --no-build --pull never -d --wait
@@ -142,5 +166,7 @@ For an older backup that contains only a revision identifier alongside the data 
 ```
 
 Run `dc ps`, sign in with an existing account, open a known conversation and download a previously uploaded document. These checks exercise the restored credentials, database and original files before you switch traffic.
+
+Keep the workflow write hold in place while reconciling the restored execution and step histories against the **actual destination receipts** for operations around or after the recovery point. For example, compare an approved GitHub comment with the comment ID, repository and commit GitHub recorded. For Temporal executions, also compare the namespace, workflow ID and run ID against the service’s history. A Cloud history can be ahead of the restored database. If an outcome is uncertain, keep the hold and investigate before retrying it. Once you have accounted for the affected operations, set `WORKFLOWS_SUSPEND_EXTERNAL_WRITES=false` in `backend.env` and recreate the backend with `dc up --no-build --pull never -d --wait backend`. Apply the same setting and recreate any separate workflow workers. [Workflow runtime recovery](./workflows.md#recover-a-temporal-execution)
 
 For a localhost deployment, keep using the restored installation or resume the original after an isolated rehearsal. To publish a Mac installation, continue with [Cloudflare Tunnel and Zero Trust](./mac-cloudflare.md). [Devices, bots and live media](./self-hosted-integrations.md) are optional on either path.

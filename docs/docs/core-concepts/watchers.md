@@ -61,6 +61,8 @@ Connect a GitHub account with read access to the repository. Ask GAIA, “Watch 
 
 For “tell me once when PR #12 closes,” GAIA can instead select `get_pull_request` for that number and compare its `state` to `"closed"`. The owner can see the matching check and its delivery in Watchers.
 
+A settled check can also start a published workflow. The [pull request review example](./workflows.md#review-a-github-pull-request) shows how to start one execution per new PR and pass its repository, number and observed commit to the workflow.
+
 ### Pi events and polling
 
 Ask GAIA, “Tell me once when my workbench Pi publishes its next temperature reading.” With `connected_device_list_devices` and `create_watcher` available in chat, GAIA can discover the Pi and create the watcher. The Raspberry Pi runtime advertises **Temperature reading (stream key: bench)**. That descriptor supplies the stream key even when the Pi-specific read tool is absent. A bench observation looks like this.

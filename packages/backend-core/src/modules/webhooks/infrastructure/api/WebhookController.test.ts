@@ -1,4 +1,7 @@
 import sinon from "sinon";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { githubObservation } from "../../domain/models/GitHubPullRequestObservation.js";
 import { WebhookController } from "./WebhookController.js";
 import { LoggerService } from "../../../../core/domain/ports/services/LoggerService.js";
 import { ConfigService } from "@gaia-framework/config";
@@ -112,6 +115,33 @@ describe("WebhookController", () => {
       sinon.assert.calledWith(loggerService.error, "Webhook Error:", sinon.match.instanceOf(Error));
       sinon.assert.calledWith(res.status as sinon.SinonStub, 400);
       sinon.assert.calledWith(res.send as sinon.SinonStub, sinon.match((msg: string) => msg.includes("fail!")));
+    });
+
+    it("keeps distinct database IDs from the signed JSON when admitting a pull request observation", async () => {
+      const body = [
+        '{"action":"opened","number":2,"installation":{"id":42},',
+        '"repository":{"id":9007199254740993,"full_name":"owner/repo"},',
+        '"pull_request":{"id":9007199254740995,"number":2,"title":"Review","state":"open",',
+        '"base":{"repo":{"id":9007199254740993}}}}',
+      ].join("");
+      controller = new WebhookController(loggerService, configService, webhookAppService);
+      req.body = Buffer.from(body);
+      req.headers = {
+        ...req.headers,
+        "x-github-event": "pull_request",
+        "x-hub-signature-256": "sha256=" + createHmac("sha256", "secret").update(body).digest("hex"),
+      };
+
+      await controller.handleGithubWebhook(req as Request, res as Response);
+
+      sinon.assert.calledWith(res.sendStatus as sinon.SinonStub, 202);
+      const { event, payload } = webhookAppService.processGithubWebhook.firstCall.args[0];
+      const observation = githubObservation(event, payload);
+      assert.equal(payload.installation.id, 42);
+      assert.equal(observation?.repositoryId, "9007199254740993");
+      assert.equal(observation?.payload.pullRequestId, "9007199254740995");
+      payload.pull_request.base.repo.id = "9007199254740992";
+      assert.equal(githubObservation(event, payload), undefined);
     });
   });
 });

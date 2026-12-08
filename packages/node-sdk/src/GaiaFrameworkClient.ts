@@ -9,6 +9,7 @@ import {
   EmbeddingsClient,
   TasksClient,
   WatchersClient,
+  WorkflowsClient,
   ProjectsClient,
   ExternalIdentitiesClient,
   ImagesClient,
@@ -41,6 +42,7 @@ export class GaiaFrameworkClient {
   public embeddings: EmbeddingsClient;
   public tasks: TasksClient;
   public watchers: WatchersClient;
+  public workflows: WorkflowsClient;
   public projects: ProjectsClient;
   public images: ImagesClient;
   public videos: VideosClient;
@@ -79,6 +81,7 @@ export class GaiaFrameworkClient {
     this.embeddings = new EmbeddingsClient(this.transport);
     this.tasks = new TasksClient(this.transport);
     this.watchers = new WatchersClient(this.transport);
+    this.workflows = new WorkflowsClient(this.transport);
     this.projects = new ProjectsClient(this.transport);
     this.images = new ImagesClient(this.transport);
     this.videos = new VideosClient(this.transport);

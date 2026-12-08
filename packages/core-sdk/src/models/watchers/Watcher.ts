@@ -46,6 +46,7 @@ export interface Watcher extends Omit<CreateWatcherParams, 'observe' | 'conversa
   id: string;
   userId: string;
   conversationId: string | null;
+  contextScope?: { version: 1; projectId: string | null; mode: 'default' | 'project-only' };
   engine?: 'watcher' | 'device_rule';
   name: string;
   repeat: NonNullable<CreateWatcherParams['repeat']>;

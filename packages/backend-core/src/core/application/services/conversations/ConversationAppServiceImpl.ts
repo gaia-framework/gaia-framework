@@ -13,7 +13,6 @@ import {
   type ConversationCreationAuthority,
   type InternalConversationRoute,
 } from "./ConversationAppService.js";
-import { Assistant } from "../../../domain/models/assistants/Assistant.js";
 import type { ProjectRepository } from '../../../domain/ports/repositories/conversations/ProjectRepository.js';
 import type { Conversation } from '../../../domain/models/conversation/Conversation.js';
 import { SubagentAppService } from '../subagents/SubagentAppService.js';
@@ -54,28 +53,8 @@ export class ConversationAppServiceImpl implements ConversationAppService {
 
       this.loggerService.info(`Backend convo externalConversationId: ${externalConversationId}`);
 
-      let assistant: Assistant | null = null;
-      let finalModel = dto.model;
-      let finalTools = undefined;
       externalConversationId = dto.sourceConversationId;
-      
-      const requestedAssistantId = dto.assistantId === '' ? undefined : dto.assistantId;
-      const defaultAssistantId = dto.projectId && requestedAssistantId === undefined
-        ? (await this.projects.get(dto.projectId, dto.userId))?.defaultAssistantId
-        : undefined;
-      const assistantId = requestedAssistantId ?? defaultAssistantId;
-
-      if (assistantId) {
-        const assistantLookupStartedAt = Date.now();
-        assistant = await this.assistantService.getAssistantForUser(assistantId, dto.userId);
-        timings.assistantLookup = Date.now() - assistantLookupStartedAt;
-        if (!assistant) {
-          throw new AppError(404, "Assistant not found");
-        }
-        // Fallback to assistant values if not explicitly provided
-        finalModel = defaultAssistantId ? assistant.model : finalModel ?? assistant.model;
-        finalTools = assistant.tools;
-      }
+      const { assistant, assistantId, model } = await this.resolveConversationAssistant(dto, timings);
 
       const sourceServiceUserId = this.resolveSourceServiceBinding(dto, authority);
       const personalizationInstructions = await this.instructionResolver.resolveConversationPersonalizationSnapshot(
@@ -85,18 +64,19 @@ export class ConversationAppServiceImpl implements ConversationAppService {
 
       const saveConversationStartedAt = Date.now();
       const convo = await this.conversationService.saveConversation({
+        ...(authority.conversationId ? { id: authority.conversationId } : {}),
         title: dto.title,
         projectId: dto.projectId,
         delegation: dto.delegation ?? assistant?.delegation,
         userId: dto.userId,
-        model: finalModel!,
+        model: model!,
         assistantId,
         externalConversationId,
         settings: dto.settings,
         source: dto.source,
         sourceConversationId: dto.sourceConversationId,
         sourceServiceUserId,
-        tools: finalTools,
+        tools: assistant?.tools,
         instructions: personalizationInstructions,
       });
       timings.saveConversation = Date.now() - saveConversationStartedAt;
@@ -112,7 +92,7 @@ export class ConversationAppServiceImpl implements ConversationAppService {
         userId: dto.userId,
         conversationId: convo.id,
         assistantId: assistantId ?? null,
-        model: finalModel ?? null,
+        model: model ?? null,
         hasAssistantInstructions: !!assistant?.instructions,
         hasPersonalizationInstructions: !!personalizationInstructions,
         timings,
@@ -127,6 +107,22 @@ export class ConversationAppServiceImpl implements ConversationAppService {
       if (err instanceof AppError) throw err;
       throw new Error(`Error creating conversation: ${err}`, { cause: err });
     }
+  }
+
+  private async resolveConversationAssistant(dto: CreateConversationDto, timings: Record<string, number>) {
+    const requestedAssistantId = dto.assistantId === '' ? undefined : dto.assistantId;
+    const defaultAssistantId = dto.projectId && requestedAssistantId === undefined
+      ? (await this.projects.get(dto.projectId, dto.userId))?.defaultAssistantId
+      : undefined;
+    const assistantId = requestedAssistantId ?? defaultAssistantId;
+    if (!assistantId) return { assistant: null, assistantId, model: dto.model };
+
+    const lookupStartedAt = Date.now();
+    const assistant = await this.assistantService.getAssistantForUser(assistantId, dto.userId);
+    timings.assistantLookup = Date.now() - lookupStartedAt;
+    if (!assistant) throw new AppError(404, "Assistant not found");
+    const model = defaultAssistantId ? assistant.model : dto.model ?? assistant.model;
+    return { assistant, assistantId, model };
   }
 
   async getInternalConversationRoute(conversationId: string): Promise<InternalConversationRoute> {

@@ -6,6 +6,9 @@ import { CreateWatcherHttpSchema, ManagedSourceSchema, WatcherInputSchema, Watch
 const timestamp = z.iso.datetime();
 const watcher = WatcherInputSchema.extend({
   observe: ManagedSourceSchema,
+  contextScope: z.object({
+    version: z.literal(1), projectId: z.string().nullable(), mode: z.enum(['default', 'project-only']),
+  }).optional(),
   engine: z.enum(['watcher', 'device_rule']).optional(),
   id: z.string(),
   userId: z.string(),
@@ -82,6 +85,26 @@ export const watchersHttpContract = {
     },
     '/{id}/pause': { post: { operationId: 'pauseWatcher', summary: 'Pause future checks', tags, parameters, security: writeSecurity, responses: { 200: item, ...errors } } },
     '/{id}/resume': { post: { operationId: 'resumeWatcher', summary: 'Resume future checks', tags, parameters, security: writeSecurity, responses: { 200: item, ...errors } } },
+    '/{id}/checks/{checkId}': {
+      get: {
+        operationId: 'getWatcherCheck',
+        summary: 'Get one retained check from an owned Watcher',
+        tags,
+        parameters: [pathParameter('id', z.uuid()), pathParameter('checkId', z.uuid())],
+        security: readSecurity,
+        responses: {
+          200: jsonResponse(z.object({ check }), 'Check outcome and delivery status', {
+            check: {
+              id: '7db20130-5eef-4b7d-9fba-1fa031f77db1', watcherId: '98cfec9c-d81e-48c6-b6a4-d1344fffd204', revision: 1, scheduledAt: example.createdAt,
+              observedAt: example.createdAt, gapStartedAt: null, gapEndedAt: null, priorCheckId: null,
+              status: 'completed', decision: 'quiet', summary: null, deliveryStatus: null, deliveryId: null,
+              completedAt: example.createdAt,
+            },
+          }),
+          ...errors,
+        },
+      },
+    },
     '/{id}/checks': {
       get: {
         operationId: 'listWatcherChecks', summary: 'List recent check outcomes and delivery status', tags, parameters, security: readSecurity,

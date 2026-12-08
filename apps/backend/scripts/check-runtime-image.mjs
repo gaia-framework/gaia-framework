@@ -103,6 +103,11 @@ await checkNativeMedia();
 await Promise.all(['logs', 'data', 'tmp'].map(directory => access(`/app/apps/backend/${directory}`, constants.W_OK)));
 await access('/var/lib/gaia-voice', constants.W_OK);
 if (kind === 'backend') {
+  assert.deepEqual(
+    await readFile('/app/workflows/canary.mjs'),
+    await readFile(`${coreRoot}/bin/gaia-workflow-canary.mjs`),
+    'The runtime user must be able to read the packaged workflow canary',
+  );
   await checkPasskeySignature();
   for (const [executable, flag] of [
     ['/usr/bin/ffmpeg', '-version'],

@@ -20,6 +20,7 @@ import { useSidebar } from '../../hooks/useSidebar';
 import { useAssistant } from '../../hooks/useAssistant';
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 import { useLocation, useNavigate } from 'react-router-dom';
 import logger from '../../utils/logger';
@@ -238,6 +239,16 @@ export const Sidebar: React.FC = () => {
           isActive={location.pathname === '/prompts'}
           onClick={() => {
             navigate('/prompts');
+            finishNavigation();
+          }}
+        />
+
+        <SimpleSection
+          title="Workflows"
+          icon={<AccountTreeOutlinedIcon className="section-icon" />}
+          isActive={location.pathname.startsWith('/workflows') || location.pathname.startsWith('/workflow-executions/')}
+          onClick={() => {
+            navigate('/workflows');
             finishNavigation();
           }}
         />

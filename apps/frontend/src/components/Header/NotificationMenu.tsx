@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useNotifications } from '../../hooks';
 import type { Notification, NotificationAction } from '../../services/NotificationService';
 import { buildSettingsHash, getSettingsTabFromHash } from '../Modals/Settings/settingsRoute';
+import { workflowNotificationPath } from '../../lib/notifications/workflowNotificationPath';
 import './NotificationMenu.css';
 
 interface ResolvedNotificationAction {
@@ -25,6 +26,8 @@ const getActionLabel = (action: NotificationAction): string => {
       return 'Open account recovery';
     case 'open_settings':
       return 'Open settings';
+    case 'open_workflow_run':
+      return 'View workflow run';
     default:
       return 'Open';
   }
@@ -135,16 +138,17 @@ const NotificationMenu: React.FC = () => {
       };
     }
 
-    if (action.href) {
+    const href = workflowNotificationPath(action) ?? action.href;
+    if (href) {
       return {
         label: getActionLabel(action),
         run: () => {
-          if (action.href!.startsWith('/')) {
-            navigate(action.href!);
+          if (href.startsWith('/')) {
+            navigate(href);
             return;
           }
 
-          window.open(action.href!, '_blank', 'noopener,noreferrer');
+          window.open(href, '_blank', 'noopener,noreferrer');
         },
       };
     }

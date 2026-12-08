@@ -1,3 +1,4 @@
+import { pinnedReviewSchemas } from "./pinnedReviewSchemas.js";
 import { defineFunctionToolSchemas } from "../../../../../domain/models/tools/schemas/FunctionToolSchema.js";
 
 export const githubToolSchemas = defineFunctionToolSchemas({
@@ -244,10 +245,12 @@ export const githubToolSchemas = defineFunctionToolSchemas({
   },
   get_repo_pull_requests: {
     "name": "get_repo_pull_requests",
-    "description": "Get the pull requests of a repository",
+    "description": "Get the pull requests of a repository. Supply both installationId and repositoryId to include the observed immutable review target for each pull request.",
     "parameters": {
       "type": "object",
       "properties": {
+        "installationId": { "type": "string", "pattern": "^[1-9][0-9]{0,19}$", "description": "Selected linked GitHub App installation. Supply with repositoryId." },
+        "repositoryId": { "type": "string", "pattern": "^[1-9][0-9]{0,19}$", "description": "Stable GitHub repository database ID. Supply with installationId." },
         "owner": {
           "type": "string",
           "description": "The owner of the repository to get pull requests from, e.g."
@@ -390,6 +393,7 @@ export const githubToolSchemas = defineFunctionToolSchemas({
       "required": ["owner", "repo", "pull_request_number"],
     }
   },
+  ...pinnedReviewSchemas,
   get_pull_request_file_content: {
     "name": "get_pull_request_file_content",
     "description": "Get the content of a file in a pull request",

@@ -11,6 +11,7 @@ import { InMemoryScheduledTaskWakeupScheduler } from "../../../../core/infrastru
 import { BullMQScheduledTaskWakeupScheduler } from "../../../../core/infrastructure/services/tasks/BullMQScheduledTaskWakeupScheduler.js";
 import { WatcherService } from "../../application/WatcherService.js";
 import { up } from "../persistence/db/knex/migrations/watchers/20261206000100_create_watchers.js";
+import { up as addMatchFacts } from "../persistence/db/knex/migrations/watchers/20261206000200_create_watcher_match_facts.js";
 import { KnexWatcherRepository } from "../persistence/KnexWatcherRepository.js";
 import { WatcherWakeups } from "./WatcherWakeups.js";
 import { startWatcherWorkerHost } from "./startWatcherWorkerHost.js";
@@ -57,6 +58,7 @@ for (const mode of modes) describe("Watcher " + mode + " host", () => {
       await db.schema.createTable("users", table => table.string("id").primary());
       await db("users").insert({ id: "owner" });
       await up(db);
+      await addMatchFacts(db);
       const watcher = await service.create("owner", {
         observe: { kind: "tool", function: "sample", arguments: {} }, schedule: { intervalSeconds: 1 },
         instruction: "Tell me once after two readings", repeat: "once",

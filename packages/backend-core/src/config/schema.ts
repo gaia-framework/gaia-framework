@@ -9,6 +9,7 @@ import { ASSURANCE_LEVELS, ASSURANCE_PRINCIPAL_CLASSES } from '../core/domain/mo
 import { defaultImageEditLimits } from '../core/domain/models/images/ImageEditing.js';
 import { WorkspaceMachineProfileSchema, WorkspaceMachinesSchema } from './WorkspaceMachinesConfig.js';
 import { AzureHostedComputersSchema, hostedSizePolicies } from './AzureHostedComputersConfig.js';
+import { checkWorkflowConnection } from './WorkflowConnectionSettings.js';
 
 const zBool = z.preprocess(v => {
   if (typeof v === "boolean")
@@ -39,6 +40,21 @@ const zNum = z.preprocess(v => {
 
   return v;
 }, z.number());
+
+const workflowBuild = z.preprocess(value => value === '' || value === null ? undefined : value, z.string().regex(/^[a-zA-Z0-9._-]{1,48}$/).optional());
+const WorkflowTemporalProfile = z.object({
+  enabled: zBool.default(false),
+  address: z.string().default(''),
+  namespace: z.string().default(''),
+  taskQueue: z.string().min(1).default('gaia-workflows-v1'),
+  admissionBuild: workflowBuild,
+  workerBuild: workflowBuild,
+  draining: zBool.default(false),
+  tls: zBool.default(false),
+  apiKey: z.string().nullish(),
+  certificateFile: z.string().nullish(),
+  privateKeyFile: z.string().nullish(),
+});
 
 const zBoundedNum = (minimum: number, maximum: number) => z.preprocess(v => {
   if (typeof v === "number")
@@ -2266,6 +2282,37 @@ const AiSchema = z.object({
   }).passthrough().prefault({}),
 }).passthrough();
 
+const WorkflowsConfigSchema = z.object({
+  enabled: zBool.default(true),
+  historyRetentionDays: zNum.pipe(z.number().int().min(1).max(3650)).default(90),
+  defaultProfile: z.enum(['native', 'temporal-self-hosted', 'temporal-cloud']).default('native'),
+  pollIntervalMs: zNum.pipe(z.number().int().min(100).max(60_000)).default(1500),
+  suspendExternalWrites: zBool.default(false),
+  'temporal-self-hosted': WorkflowTemporalProfile.optional(),
+  'temporal-cloud': WorkflowTemporalProfile.extend({ tls: zBool.default(true) }).optional(),
+}).superRefine((value, ctx) => {
+  if (!value.enabled) return;
+  if (value.defaultProfile !== 'native' && !value[value.defaultProfile]?.enabled) {
+    ctx.addIssue({ code: 'custom', path: [value.defaultProfile, 'enabled'], message: 'The default workflow profile must be enabled' });
+  }
+});
+
+function validateWorkflowProfiles(
+  config: z.infer<typeof WorkflowsConfigSchema> | undefined,
+  connectsInline: boolean,
+  ctx: z.RefinementCtx,
+) {
+  if (!config?.enabled) return;
+  // Dedicated worker entry points validate credentials when they start the scheduling host.
+  const usage = connectsInline ? 'connection' : 'admission';
+  for (const id of ['temporal-self-hosted', 'temporal-cloud'] as const) {
+    const profile = config[id];
+    if (profile?.enabled) checkWorkflowConnection(id, profile, usage, (field, message) => {
+      ctx.addIssue({ code: 'custom', path: ['workflows', id, field], message });
+    });
+  }
+}
+
 /*
  * Backend Configuration Schema
  */
@@ -2367,6 +2414,7 @@ export const BackendConfigSchema = z.object({
   realtimeMedia: RealtimeMediaConfig.prefault({}),
   voiceMedia: VoiceMediaConfig,
   scheduledTasks: ScheduledTasksConfig.optional(),
+  workflows: WorkflowsConfigSchema.optional(),
   watchers: z.object({
     enabled: zBool.default(true),
     pollIntervalMs: zNum.pipe(z.number().int().min(250).max(3_600_000)).default(15_000),
@@ -2379,6 +2427,8 @@ export const BackendConfigSchema = z.object({
     const runtimeExecutorEnabled = cfg.runtimeExecutorEnabled ?? cfg.runtimeExecutor.enabled;
     const runtimeExecutorMode = cfg.runtimeExecutorMode ?? cfg.runtimeExecutor.mode;
     const runtime = cfg.runtime;
+    const dedicatedScheduling = cfg.cache.redis.enabled && cfg.queues?.defaultProvider === 'bullmq';
+    validateWorkflowProfiles(cfg.workflows, runtime.processRole === 'combined' && !dedicatedScheduling, ctx);
 
     validateVoiceHostingConfiguration(cfg, ctx);
     if ((['llm', 'embeddings', 'images', 'videos', 'speech'] as const).some(kind => cfg.ai[kind]?.providers?.vertex?.enabled)) {

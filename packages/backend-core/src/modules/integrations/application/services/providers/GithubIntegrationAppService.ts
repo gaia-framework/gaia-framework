@@ -350,10 +350,32 @@ export class GithubIntegrationAppService {
     return { oauthUrl: githubUrl.url };
   }
 
-  async listAppInstallations(userId: string): Promise<{ installations: any[] }> {
+  async listAppRepositories(userId: string, installationId: string) {
     requireGitHubIntegrationMethod(this.configService, 'appOAuth');
+    try {
+      return await this.appUserAuthorization.listReadableRepositories(userId, installationId);
+    } catch (error) {
+      if (!(error instanceof GitHubInteractiveCredentialError)) throw error;
+      const status = error.code === "credential_unavailable" ? 503 : 403;
+      throw new AppError(status, error.message, { code: error.code });
+    }
+  }
+
+  async listAppInstallations(userId: string, scope?: "linked"): Promise<{ installations: any[] }> {
+    requireGitHubIntegrationMethod(this.configService, 'appOAuth');
+    if (scope === "linked") {
+      return this.installationCatalog(() => this.appUserAuthorization.listLinkedInstallations(userId));
+    }
     const tokens = await this.tokenStore.getTokens(userId, 'github');
-    let appOAuth = tokens.find(t => t.authType === 'app_oauth');
+    if (tokens.filter(token => token.authType === "app_oauth").length > 1) {
+      const catalog = await this.installationCatalog(() => this.appUserAuthorization.listLinkableInstallations(userId, tokens));
+      return { installations: catalog.installations.map(settingsInstallation) };
+    }
+    return this.discoverForSettings(userId, tokens.find(t => t.authType === 'app_oauth'));
+  }
+
+  private async discoverForSettings(userId: string, authorization?: OAuthToken) {
+    let appOAuth = authorization;
     if (!appOAuth || !appOAuth.accessToken) {
       throw new AppError(404, "No GitHub App OAuth credential found.", { code: "no_app_oauth_credential" });
     }
@@ -422,6 +444,16 @@ export class GithubIntegrationAppService {
       accountType: installation.accountType,
     });
     return { success: true };
+  }
+
+  private async installationCatalog(load: () => Promise<GitHubUserInstallation[]>) {
+    try {
+      return { installations: await load() };
+    } catch (cause) {
+      throw new AppError(503, "GitHub installation discovery is temporarily unavailable", {
+        code: "fetch_installations_failed", cause: cause instanceof Error ? cause : undefined,
+      });
+    }
   }
 
   async handleAppInstallation(userId: string, redirectUri: string): Promise<{ installUrl: string }> {
@@ -585,6 +617,14 @@ export class GithubIntegrationAppService {
       });
     }
   }
+}
+
+function settingsInstallation(installation: GitHubUserInstallation) {
+  const identifier = (value: string): string | number => {
+    const number = Number(value);
+    return Number.isSafeInteger(number) && String(number) === value ? number : value;
+  };
+  return { ...installation, id: identifier(installation.id), accountId: identifier(installation.accountId) };
 }
 
 function isInstallationContinuation(

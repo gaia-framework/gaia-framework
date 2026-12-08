@@ -57,6 +57,11 @@ export class UserMcpServers {
 
   async remove(userId: string, id: string) { await this.tokens.deleteTokens(userId, provider, id); }
 
+  async workflowGrantIdentity(userId: string, id: string, toolName?: string): Promise<string> {
+    const { account } = await this.selectedConnection(userId, id, toolName);
+    return JSON.stringify([account.id, account.credentialVersion]);
+  }
+
   private async selectedConnection(userId: string, id: string, name?: string) {
     const [account] = await this.tokens.getTokens(userId, provider, id);
     const fields = customServerFields.safeParse(account?.metadata);

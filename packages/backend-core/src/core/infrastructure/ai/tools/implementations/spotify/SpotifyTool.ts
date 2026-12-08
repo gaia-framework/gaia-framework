@@ -31,6 +31,15 @@ export class SpotifyTool extends BaseTool {
     return { ...input, accountId: await this.spotifyToolService.resolvePlaylistAccount(userId, input.accountId) };
   }
 
+  workflowAccountSource(name: string) {
+    return accountBoundFunctions.has(name) ? 'spotify-account' as const : undefined;
+  }
+
+  async resolveWorkflowAccount(functionName: string, userId: string, accountId: string) {
+    if (!accountBoundFunctions.has(functionName)) return undefined;
+    return { argument: 'accountId', id: await this.spotifyToolService.resolvePlaylistAccount(userId, accountId) };
+  }
+
   getFunctions(): ToolFunctionSpec[] {
     return [
       {

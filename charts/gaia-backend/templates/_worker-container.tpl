@@ -43,6 +43,7 @@
     - name: DATABASE_MIGRATIONS_MODE
       value: {{ ternary "validate" "auto" (or .Values.migrations.job.enabled (not .Values.distributed.enabled)) | quote }}
     {{- include "gaia-backend.voiceEnvironment" . | nindent 4 }}
+    {{- include "gaia-backend.workflowEnvironment" (dict "workflows" .Values.workflows "connects" (or (empty $roles) (has "scheduler" $roles))) | nindent 4 }}
     {{- if $mcpCaller }}
     {{- include "gaia-backend.mcpClientEnv" . | nindent 4 }}
     {{- else if .Values.mcpGateway.enabled }}

@@ -1,4 +1,5 @@
 import type { ContextScope } from "../../../core/domain/models/projects/ContextScope.js";
+import type { GitHubPullRequestRef } from "../../../shared/integrations/github/GitHubPullRequestRef.js";
 
 export type WatcherSource =
   | { kind: "tool"; function: string; arguments: Record<string, unknown>; toolId?: string }
@@ -61,6 +62,17 @@ export interface Watcher extends WatcherInput {
 export interface WatcherDecision {
   decision: "notify" | "quiet" | "insufficient_evidence";
   summary: string;
+  items?: WatcherMatchItem[];
+}
+
+/** A bounded projection of an identified addition explicitly selected by the evaluator. */
+export interface WatcherMatchItem {
+  reviewTarget?: GitHubPullRequestRef;
+  id: string;
+  number?: number;
+  title?: string;
+  htmlUrl?: string;
+  state?: string;
 }
 
 export interface WatcherCheck {

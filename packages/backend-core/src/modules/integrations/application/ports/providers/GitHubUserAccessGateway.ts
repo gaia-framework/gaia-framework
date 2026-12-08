@@ -7,6 +7,7 @@ export interface GitHubUserInstallation {
 }
 
 export interface GitHubUserRepository {
+  readonly id?: string;
   readonly owner: string;
   readonly name: string;
   readonly fullName: string;

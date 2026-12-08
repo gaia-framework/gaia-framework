@@ -22,7 +22,7 @@ export class ConversationServiceImpl implements ConversationService {
     const startedAt = Date.now();
     this.loggerService.info(`Creating convo with settings: ${JSON.stringify(params.settings)}`)
     const conversation = ConversationFactory.create({
-      id: uuidv4(),
+      id: params.id ?? uuidv4(),
       title: params.title,
       projectId: params.projectId,
       delegation: params.delegation,

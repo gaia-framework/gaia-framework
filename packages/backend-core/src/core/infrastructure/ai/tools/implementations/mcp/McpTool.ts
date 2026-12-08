@@ -7,6 +7,7 @@ import { BaseTool } from "../../base/BaseTool.js";
 import { ToolFunctionSpec } from "../../base/ToolSpec.js";
 import CoreTypes from "../../../../di/types.js";
 import { McpService } from "../../../../mcp/services/McpService.js";
+import { AppError } from '../../../../../../shared/types/errorTypes.js';
 
 @injectable()
 export class McpTool extends BaseTool {
@@ -34,6 +35,25 @@ export class McpTool extends BaseTool {
     const policy = custom?.policy();
     const userTools = custom && (policy?.mode === "any-public-https" || policy?.origins.length) ? userMcpFunctions(custom) : [];
     return personal ? [...shared, ...userTools, ...personal.ids().flatMap(id => personalMcpToolFunctions(personal, id))] : shared;
+  }
+
+  workflowAccountSource(name: string) {
+    return ['user_mcp_call_tool', 'user_mcp_list_tools'].includes(name) ? 'mcp-connection' as const : undefined;
+  }
+
+  async resolveWorkflowAccount(functionName: string, userId: string, connectionId: string) {
+    if (functionName !== 'user_mcp_call_tool' && functionName !== 'user_mcp_list_tools') return undefined;
+    const grants = await this.personal?.custom?.list(userId, true);
+    const grant = grants?.find(candidate => candidate.id === connectionId);
+    return grant ? { argument: 'id', id: grant.id } : undefined;
+  }
+
+  async workflowGrantIdentity(functionName: string, userId: string, args: Record<string, unknown>) {
+    if (functionName !== 'user_mcp_call_tool' && functionName !== 'user_mcp_list_tools') return undefined;
+    if (!this.personal?.custom || typeof args.id !== 'string')
+      throw new AppError(422, 'The selected MCP connection is unavailable.');
+    const toolName = functionName === 'user_mcp_call_tool' && typeof args.name === 'string' ? args.name : undefined;
+    return this.personal.custom.workflowGrantIdentity(userId, args.id, toolName);
   }
 
   async isAvailableForUser(name: string, userId: string, request?: ToolAvailabilityRequest) {
