@@ -1,5 +1,6 @@
 const providerNames: Record<string, string> = {
   azure: 'Azure Speech',
+  cohere: 'Cohere',
   elevenlabs: 'ElevenLabs',
   google: 'Google Gemini',
   groq: 'Groq',

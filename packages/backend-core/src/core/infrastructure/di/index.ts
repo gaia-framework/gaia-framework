@@ -86,6 +86,7 @@ import { ImageEditingController } from '../api/v1/controllers/media/ImageEditing
 import { ImageEditingTool } from '../ai/tools/implementations/images/ImageEditingTool.js';
 import { TogetherSpeechToTextProvider } from '../ai/speech/stt/TogetherSpeechToTextProvider.js';
 import { TogetherTextToSpeechProvider } from '../ai/speech/tts/TogetherTextToSpeechProvider.js';
+import { CohereSpeechToTextProvider } from '../ai/speech/stt/CohereSpeechToTextProvider.js';
 import { MiniMaxSpeechToTextProvider } from '../ai/speech/stt/MiniMaxSpeechToTextProvider.js';
 import { MiniMaxTextToSpeechProvider } from '../ai/speech/tts/MiniMaxTextToSpeechProvider.js';
 import { MiniMaxCloningProvider } from '../ai/speech/cloning/MiniMaxCloningProvider.js';
@@ -1180,6 +1181,12 @@ export function registerCore(container: Container) {
   container.bind<SpeechToTextProvider>(CoreTypes.SpeechToTextProvider)
     .to(ElevenLabsSpeechToTextProvider)
     .inSingletonScope();
+
+  if (configService.getOptionalBoolean('ai.speech.providers.cohere.enabled')) {
+    container.bind<SpeechToTextProvider>(CoreTypes.SpeechToTextProvider)
+      .to(CohereSpeechToTextProvider)
+      .inSingletonScope();
+  }
 
   container.bind<SpeechCloningProvider>(CoreTypes.SpeechCloningProvider)
     .to(ElevenLabsCloningProvider)
