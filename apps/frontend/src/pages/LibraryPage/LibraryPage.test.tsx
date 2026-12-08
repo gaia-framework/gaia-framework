@@ -14,7 +14,7 @@ describe('Library media downloads', () => {
   });
 });
 
-const { mediaService } = vi.hoisted(() => ({ mediaService: { listMedia: vi.fn() } }));
+const { mediaService } = vi.hoisted(() => ({ mediaService: { listMedia: vi.fn(), getMedia: vi.fn(), listVideoModels: vi.fn().mockResolvedValue({models:[]}) } }));
 vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService }) }));
 vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 
@@ -56,4 +56,21 @@ it('advances the image with Enter and returns focus to the original thumbnail', 
   expect(viewer.getByRole('img', { name: 'Second.png' })).toBeVisible();
   await user.keyboard('{Escape}');
   expect(opener).toHaveFocus();
+});
+
+it('reopens a blank video player even when the refreshed delivery URL is identical', async () => {
+  const clip = {
+    id: 'clip', type: 'video', fileName: 'Lake.mp4', mimeType: 'video/mp4', origin: 'generated',
+    fileSize: 500, signedUrl: '/media/lake.mp4', signedUrlExpiresAt: '2099-01-01', createdAt: '2026-12-07',
+  };
+  mediaService.listMedia.mockResolvedValue({ items: [clip], nextCursor: null });
+  mediaService.getMedia.mockResolvedValue(clip);
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  const original = await screen.findByLabelText('Lake.mp4', { selector: 'video' });
+  await user.click(screen.getByRole('button', { name: 'More actions for Lake.mp4' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Reload video' }));
+  expect(mediaService.getMedia).toHaveBeenCalledWith('clip');
+  expect(screen.getByLabelText('Lake.mp4', { selector: 'video' })).not.toBe(original);
+  expect(screen.getByLabelText('Lake.mp4', { selector: 'video' })).toHaveAttribute('src', clip.signedUrl);
 });

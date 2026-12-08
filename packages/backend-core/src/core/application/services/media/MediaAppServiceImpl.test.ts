@@ -111,6 +111,23 @@ describe("MediaAppServiceImpl", () => {
     return bytes;
   };
 
+  it("inspects owned WAV references using the stored bytes and rejects oversized clips before reading them", async () => {
+    const sampleRate = 8000;
+    const dataSize = sampleRate * 2 * 3;
+    const wav = Buffer.alloc(44 + dataSize);
+    wav.write("RIFF"); wav.writeUInt32LE(wav.length - 8, 4); wav.write("WAVEfmt ", 8);
+    wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(sampleRate, 24); wav.writeUInt32LE(sampleRate * 2, 28);
+    wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write("data", 36); wav.writeUInt32LE(dataSize, 40);
+    repository.findByIdForUser.resolves(media({type:"audio", mimeType:"audio/wav", fileSize:wav.length}));
+    storage.getObject.resolves(wav);
+    await expect(service.inspectVideoReferenceClip("media-1","user-1",200)).to.be.rejectedWith(AppError);
+    expect(storage.getObject.called).to.equal(false);
+    const result = await service.inspectVideoReferenceClip("media-1","user-1",wav.length);
+    expect(result.duration).to.equal(3);
+    expect(result.video).to.equal(undefined);
+  });
+
   it('delivers original WAV samples through owned storage and rechecks deletion before returning', async () => {
     const bytes = wav();
     const audio = media({ type: 'audio', mimeType: 'audio/wav', fileSize: bytes.length });

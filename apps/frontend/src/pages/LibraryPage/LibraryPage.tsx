@@ -1,12 +1,14 @@
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CircularProgress, Menu, MenuItem, Typography } from '@mui/material';
-import type { ApiClientError, MediaDto, MediaType } from '@gaia-framework/browser-sdk';
+import type { ApiClientError, MediaDto, MediaType, VideoGenerationModelInfo } from '@gaia-framework/browser-sdk';
 import { toast } from 'react-toastify';
 import { useTheme } from '../../hooks/useTheme';
 import { useServices } from '../../hooks/useServices';
 import DeleteItemDialog from '../../components/Modals/DeleteItemDialog';
+import VideoComposer from './VideoComposer';
 import PhotoViewer from './PhotoViewer';
+import AddIcon from '@mui/icons-material/Add';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { useSelectImageForEdit } from '../../hooks/useSelectImageForEdit';
 import './LibraryPage.css';
@@ -18,6 +20,16 @@ const PAGE_SIZE = 48;
 const LibraryPage: React.FC = () => {
   const { theme } = useTheme();
   const { mediaService } = useServices();
+  const [libraryRevision, setLibraryRevision] = useState(0);
+  const [videoModels, setVideoModels] = useState<VideoGenerationModelInfo[]>([]);
+  useEffect(() => {
+    let active = true;
+    void mediaService.listVideoModels().then(({models}) => {
+      if (active) setVideoModels(models);
+    }).catch(() => { if (active) setVideoModels([]); });
+    return () => { active = false; };
+  }, [mediaService]);
+  const [videoComposer, setVideoComposer] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<MediaDto | null>(null);
   const [items, setItems] = useState<MediaDto[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -59,16 +71,18 @@ const LibraryPage: React.FC = () => {
         setNextCursor(response.nextCursor);
         mediaRecoveryGate.current.reset();
       })
-      .catch(() => {
+      .catch((cause: unknown) => {
         if (generation !== queryGeneration.current) return;
         setItems([]);
         setNextCursor(null);
-        setError('Media Library is unavailable right now.');
+        setError(cause instanceof Error && 'status' in cause && cause.status === 401
+          ? 'Your session expired. Sign in again to open your Media Library.'
+          : 'Media Library is unavailable right now.');
       })
       .finally(() => {
         if (generation === queryGeneration.current) setLoading(false);
       });
-  }, [fetchPage]);
+  }, [fetchPage, libraryRevision]);
 
   const imageItems = useMemo(() => items.filter(item => item.type === 'image'), [items]);
   const activeViewerIndex = viewerIndex !== null && viewerIndex < imageItems.length ? viewerIndex : null;
@@ -184,7 +198,9 @@ const LibraryPage: React.FC = () => {
   return (
     <div className={`library-page ${theme}`}>
       <div className="library-content workspace-page-scroll">
-        <WorkspacePageHeader title="Media Library" />
+        <WorkspacePageHeader title="Media Library">
+          {videoModels.length > 0 && <button type="button" className="library-create-video" onClick={() => setVideoComposer(true)}><AddIcon aria-hidden="true" fontSize="small" />Create video</button>}
+        </WorkspacePageHeader>
         <div className="library-toolbar">
           <label className="library-toolbar-search">
             <span className="library-toolbar-label">Search</span>
@@ -221,6 +237,8 @@ const LibraryPage: React.FC = () => {
         )}
       </div>
 
+      {videoComposer && <VideoComposer models={videoModels} onClose={() => setVideoComposer(false)}
+        onGenerated={() => setLibraryRevision(value => value + 1)} />}
       {deleteTarget && <DeleteItemDialog kind="media item" name={deleteTarget.fileName || mediaTitle(deleteTarget)} onDismiss={() => setDeleteTarget(null)}
         onConfirm={() => deletePermanently(deleteTarget.id)} />}
       {activeViewerIndex !== null && (
@@ -245,7 +263,7 @@ const LibraryPage: React.FC = () => {
 interface MediaCardProps {
   item: MediaDto;
   onOpenImage: () => void;
-  onRefresh: (failedUrl: string) => Promise<MediaDto | null>;
+  onRefresh: (failedUrl?: string) => Promise<MediaDto | null>;
   onDeliveryReady: () => void;
   onDownload: (pendingWindow: Window | null) => Promise<void>;
   onRemove: () => void;
@@ -261,6 +279,7 @@ function mediaTitle(item: MediaDto) {
 const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onRefresh, onDeliveryReady, onDownload, onRemove, onDelete }) => {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const menuId = useId();
+  const [videoRevision, setVideoRevision] = useState(0);
   const selectImage = useSelectImageForEdit();
   const title = mediaTitle(item);
   const prompt = item.prompt?.trim();
@@ -283,7 +302,7 @@ const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onRefresh, onD
       <div className={`media-card-image-wrapper media-card-image-wrapper-${item.type} loaded`}>
         {item.type === 'image' && <button type="button" onClick={onOpenImage} className="media-image-button" aria-label={`Open image viewer for ${title}`}><img src={item.signedUrl} alt="" className="media-image loaded" loading="lazy" onLoad={onDeliveryReady} onError={handleMediaError} /></button>}
         {item.type === 'audio' && <audio controls preload="metadata" src={item.signedUrl} onLoadedMetadata={onDeliveryReady} onError={handleMediaError} />} {/* NOSONAR -- user media has no caption-track contract yet. */}
-        {item.type === 'video' && <video controls preload="metadata" src={item.signedUrl} onLoadedMetadata={onDeliveryReady} onError={handleMediaError} />} {/* NOSONAR -- user media has no caption-track contract yet. */}
+        {item.type === 'video' && <video key={videoRevision} aria-label={title} controls playsInline preload="metadata" src={item.signedUrl} onLoadedData={onDeliveryReady} onError={handleMediaError} />} {/* NOSONAR -- user media has no caption-track contract yet. */}
         {(item.type === 'document' || item.type === 'file') && <div className="media-document-preview">{item.mimeType}</div>}
 
       </div>
@@ -318,6 +337,9 @@ const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onRefresh, onD
             container={anchor?.closest('.library-page')}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
             slotProps={{ paper: { className: 'library-menu' }, list: { id: menuId, 'aria-label': `Actions for ${title}` } }}>
+            {item.type === 'video' && <MenuItem onClick={() => closeAndRun(async () => {
+              if (await onRefresh()) setVideoRevision(revision => revision + 1);
+            })}>Reload video</MenuItem>}
             {item.type === 'image' && ['image/png', 'image/jpeg', 'image/webp'].includes(item.mimeType) &&
               <MenuItem onClick={() => closeAndRun(() => selectImage(item.id))}>Use for edit</MenuItem>}
             <MenuItem onClick={() => closeAndRun(onRemove)}>

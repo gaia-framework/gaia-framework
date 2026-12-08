@@ -13,5 +13,16 @@ export interface VideoGenerationModelInfo extends BaseModelInfo {
     videoEditing: boolean;
     videoExtension: boolean;
     durationControl: boolean;
+    maxDuration?: number;
+    outputAudio?: boolean;
+    editPreservesDuration?: boolean;
+    extensionVideoOnly?: boolean;
+    referenceLimits?: {
+      maxImages: number;
+      maxVideos: number;
+      maxAudio: number;
+      maxClipSeconds: number;
+      standaloneLastFrame: boolean;
+    };
   };
 }

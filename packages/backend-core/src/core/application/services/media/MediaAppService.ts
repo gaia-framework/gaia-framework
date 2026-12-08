@@ -53,9 +53,15 @@ export interface CleanupOrphanMediaResult {
   deferred: number;
 }
 
+export interface VideoReferenceClipInfo {
+  duration: number;
+  video?: { codec: string; width: number; height: number; frameRate: number; audioCodec?: string };
+}
+
 export interface MediaAppService {
   listMedia(userId: string, input?: MediaListInput): Promise<MediaListResponseDto>;
   getMedia(id: string, userId: string): Promise<MediaDto>;
+  inspectVideoReferenceClip(id: string, userId: string, maximumBytes: number, signal?: AbortSignal): Promise<VideoReferenceClipInfo>;
   downloadImage(
     id: string,
     userId: string,

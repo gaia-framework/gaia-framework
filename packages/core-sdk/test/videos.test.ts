@@ -86,3 +86,15 @@ test('provider default omits model; uncertain outcomes are not retried', async (
   });
   assert.equal(calls, 1);
 });
+
+test('sends HappyWan edit controls through the same videos endpoint', async () => {
+  const params = {model: 'alibaba/happywan', prompt: 'Change the sail to red.', operation: 'edit' as const,
+    resolution: '480p' as const, audio: false, duration: -1, aspectRatio: 'adaptive' as const,
+    references: [{mediaId: 'owned-clip',role: 'reference' as const}]};
+  const transport = { request: async (path: string, options: RequestInit) => {
+    assert.equal(path, '/videos');
+    assert.deepEqual(JSON.parse(String(options.body)), params);
+    return Response.json({videos: [], media: []});
+  }} as unknown as Transport;
+  await new VideosClient(transport).generateVideo(params);
+});

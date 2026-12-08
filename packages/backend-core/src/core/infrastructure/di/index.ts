@@ -354,7 +354,7 @@ import { FilesystemBlobStorageService } from '../services/storage/filesystem/Fil
 import type { SignedBlobContentService } from '../../domain/ports/services/storage/SignedBlobContentService.js';
 import { MediaContentController } from '../api/v1/controllers/media/MediaContentController.js';
 import { MediaContentRouter } from '../api/v1/routers/media/library/MediaContentRouter.js';
-import { HappyHorseVideoProvider } from '../ai/videos/alibaba/HappyHorseVideoProvider.js';
+import { AlibabaVideoProvider } from '../ai/videos/alibaba/AlibabaVideoProvider.js';
 import { QwenImageGenerationProvider, QwenImageEditingProvider } from '../ai/images/alibaba/QwenImageProviders.js';
 import { AzureVideoGenerationProvider } from '../ai/videos/azure/AzureVideoGenerationProvider.js';
 import { VideoGenerationToolService } from '../ai/tools/implementations/videos/VideoGenerationToolService.js';
@@ -842,7 +842,7 @@ export function registerCore(container: Container) {
     container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).toDynamicValue(() => new GoogleVideoGenerationProvider(configService, 'vertex')).inSingletonScope();
   }
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AzureVideoGenerationProvider).inSingletonScope();
-  container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(HappyHorseVideoProvider).inSingletonScope();
+  container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AlibabaVideoProvider).inSingletonScope();
 
   if (configService.getOptionalBoolean('ai.videos.providers.minimax.enabled')) {
     container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider)
