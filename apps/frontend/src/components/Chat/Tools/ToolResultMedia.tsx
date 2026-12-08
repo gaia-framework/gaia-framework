@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import type { MediaDto } from '@gaia-framework/browser-sdk';
+import LayerEditor from '../../../pages/LibraryPage/LayerEditor';
 import DownloadIcon from '@mui/icons-material/Download';
 import UseImageForEditButton from '../Messages/UseImageForEditButton';
 
@@ -95,9 +97,31 @@ const ToolResultMedia: React.FC<{
       .filter(item => !videoResult || item.type === 'video')
       .map(item => [item.mediaId, item]),
   ).values());
+  const [layerSource, setLayerSource] = useState<MediaDto>();
+  const [layerModels, setLayerModels] = useState<string[]>([]);
+  const hasLayerCandidate = imageResult === 'generated' && items.some(item =>
+    item.generationModel === 'google/nano-banana-3' || item.generationModel === 'vertex/nano-banana-3');
+  useEffect(() => {
+    if (!hasLayerCandidate) return;
+    let active = true;
+    void mediaService.listImageModels().then(({models}) => {
+      if (active) setLayerModels(models.filter(m => m.capabilities?.supportsLayerEditor).map(m => m.id));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [hasLayerCandidate, mediaService]);
+
   const [refreshedUrls, setRefreshedUrls] = useState<Record<string, string>>({});
   const refreshes = useRef(new Map<string, Promise<string | null>>());
   const downloads = useRef(new Map<string, AbortController>());
+  const [editorError,setEditorError] = useState('');
+  async function openLayers(mediaId: string) {
+    try {
+      setEditorError('');
+      setLayerSource(await mediaService.getMedia(mediaId));
+    } catch {
+      setEditorError('Could not open this library image.');
+    }
+  }
   const [downloading, setDownloading] = useState<Record<string, boolean>>({});
   const [downloadErrors, setDownloadErrors] = useState<Record<string, boolean>>({});
   useEffect(() => {
@@ -156,6 +180,8 @@ const ToolResultMedia: React.FC<{
   return (
     <section className="tool-result-media" aria-label="Tool output files">
       <div className="tool-result-media__title">{getResultTitle(items.length, imageResult, videoResult)}</div>
+      {layerSource && <LayerEditor source={layerSource} onClose={() => setLayerSource(undefined)} />}
+      {editorError && <span role="alert">{editorError}</span>}
       {items.map(item => {
         const url = refreshedUrls[item.mediaId] ?? item.url;
         const label = item.fileName ?? `${item.type} output`;
@@ -170,7 +196,10 @@ const ToolResultMedia: React.FC<{
           <div className={`tool-result-media__item${item.type === 'image' ? ' tool-result-media__item--image' : ''}`} key={item.mediaId}>
             {item.type === 'image' && <ToolImagePreview url={url} label={label} recover={() => refresh(item.mediaId)} />}
             {item.type === 'image' && <div className="tool-result-media__image-actions">
-              {canUseForEdit && <UseImageForEditButton mediaId={item.mediaId} />}{downloadLink}
+              {canUseForEdit && <UseImageForEditButton mediaId={item.mediaId} />}
+              {imageResult === 'generated' && item.generationModel && layerModels.includes(item.generationModel) &&
+                <button type="button" onClick={() => void openLayers(item.mediaId)}>Edit layers</button>}
+              {downloadLink}
             </div>}
             {item.type === 'audio' && <audio controls preload="metadata" src={url} onError={retry} />} {/* NOSONAR -- tool media has no caption-track contract yet. */}
             {item.type === 'video' && <ToolVideoPreview url={url} recover={() => refresh(item.mediaId)} />}

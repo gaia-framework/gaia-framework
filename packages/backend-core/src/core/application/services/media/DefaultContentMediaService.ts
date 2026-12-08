@@ -182,7 +182,11 @@ export class DefaultContentMediaService implements ContentMediaService {
           };
         }
 
-        return await this.resolveMedia(media, purpose) as unknown as JsonObject;
+        const resolved = await this.resolveMedia(media, purpose) as unknown as JsonObject;
+        if (purpose === 'delivery' && media.type === 'image' && media.generationModel) {
+          return { ...resolved, generationModel: media.generationModel };
+        }
+        return resolved;
       }
 
       return undefined;

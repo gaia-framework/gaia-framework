@@ -4,6 +4,9 @@ import { ImageAppService } from "../../../../../application/services/media/Image
 import CoreTypes from "../../../../di/types.js";
 import { ImageGenerationRequestSchema } from "../../requests/images/ImageGenerationRequestSchema.js";
 import { ImageGenerationDto } from "../../../../../application/dtos/images/requests/ImageGenerationDto.js";
+import { ImageSourceGenerationService } from '../../../../../application/services/media/ImageSourceGenerationService.js';
+import { ImageEditingError } from '../../../../../domain/models/images/ImageEditing.js';
+import { layerDocumentRequest } from '../../requests/images/ImageGenerationRequestSchema.js';
 import { Response } from "express";
 import { AuthenticatedRequest } from "../../../../../../shared/types/authTypes.js";
 import { AppError } from "../../../../../../shared/types/errorTypes.js";
@@ -14,8 +17,31 @@ import { AIExecutionFailure } from "../../../../../domain/errors/AIExecutionFail
 export class ImagesController {
   constructor(
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
-    @inject(CoreTypes.ImageAppService) private readonly imageAppService: ImageAppService
+    @inject(CoreTypes.ImageAppService) private readonly imageAppService: ImageAppService,
+    @inject(ImageSourceGenerationService) private readonly sourceImages?: ImageSourceGenerationService
   ) {
+  }
+
+  async createLayerDocument(req: AuthenticatedRequest, res: Response) {
+    const body = layerDocumentRequest.safeParse(req.body);
+    if (!req.userId) return void res.status(401).json({ error: 'Authentication required.' });
+    if (!body.success) return void res.status(400).json({ error: 'Choose a saved image.' });
+    if (!this.sourceImages) return void res.status(503).json({ error: 'Image editing unavailable.' });
+    const controller = new AbortController();
+    const cancel = () => { if (!res.writableEnded) controller.abort(); };
+    res.once('close', cancel);
+    try {
+      const svg = await this.sourceImages.createLayerDocument(req.userId, body.data.sourceMediaId, controller.signal);
+      res.set('Cache-Control', 'no-store').json({ svg });
+    } catch (error) {
+      if (error instanceof ImageEditingError || error instanceof AIExecutionFailure || error instanceof AppError && error.expose) {
+        res.status(error.statusCode).json({ error: error.message });
+      } else {
+        res.status(502).json({ error: 'Could not prepare editable layers.' });
+      }
+    } finally {
+      res.off('close', cancel);
+    }
   }
 
   async generateImagesFromPrompt(req: AuthenticatedRequest, res: Response) {
@@ -41,7 +67,7 @@ export class ImagesController {
       }
 
       const response = await this.imageAppService.generateImages(userId, prompt, model, requestBody.numberOfImages,
-        { size: requestBody.size, quality: requestBody.quality, background: requestBody.background,
+        { operation: requestBody.operation, sourceMediaId: requestBody.sourceMediaId, size: requestBody.size, quality: requestBody.quality, background: requestBody.background,
           outputFormat: requestBody.outputFormat, outputCompression: requestBody.outputCompression,
           frameCount: requestBody.frameCount, frameDurationMs: requestBody.frameDurationMs, abortSignal: abort.signal });
       res.json({ images: response.urls, media: response.media });
