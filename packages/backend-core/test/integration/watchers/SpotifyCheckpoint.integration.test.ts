@@ -10,6 +10,7 @@ import { GaiaWatcherRuntime } from '../../../src/modules/watchers/infrastructure
 import { WatcherService } from '../../../src/modules/watchers/application/WatcherService.js';
 import { KnexWatcherRepository } from '../../../src/modules/watchers/infrastructure/persistence/KnexWatcherRepository.js';
 import { up } from '../../../src/modules/watchers/infrastructure/persistence/db/knex/migrations/watchers/20261206000100_create_watchers.js';
+import { up as addMatchFacts } from '../../../src/modules/watchers/infrastructure/persistence/db/knex/migrations/watchers/20261206000200_create_watcher_match_facts.js';
 
 describe('Spotify watcher checkpoints across days', () => {
   it('reads every page, preserves the baseline on failure, and gives the evaluator only the newly present songs', async () => {
@@ -55,6 +56,7 @@ describe('Spotify watcher checkpoints across days', () => {
       await db.schema.createTable('users', table => table.string('id').primary());
       await db('users').insert({ id: 'owner' });
       await up(db);
+      await addMatchFacts(db);
       const repository = new KnexWatcherRepository(db);
       const createWorker = () => new WatcherService(repository, runtime, () => new Date(now));
       const worker = createWorker();

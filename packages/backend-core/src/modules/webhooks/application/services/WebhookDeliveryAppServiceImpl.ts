@@ -1,3 +1,4 @@
+import type { GitHubPullRequestObservation } from '../../domain/models/GitHubPullRequestObservation.js';
 import { injectable, inject } from "inversify";
 import { WebhookDeliveryAppService } from "./WebhookDeliveryAppService.js";
 import { WebhookTypes } from "../../infrastructure/di/types.js";
@@ -10,8 +11,8 @@ export class WebhookDeliveryAppServiceImpl implements WebhookDeliveryAppService 
     @inject(WebhookTypes.WebhookDeliveryRepository) private readonly repo: WebhookDeliveryRepository
   ) {}
 
-  upsertDelivery(delivery: WebhookDelivery): Promise<WebhookDelivery> {
-    return this.repo.upsertDelivery(delivery);
+  upsertDelivery(delivery: WebhookDelivery, observation?: GitHubPullRequestObservation): Promise<WebhookDelivery> {
+    return this.repo.upsertDelivery(delivery, observation);
   }
 
   getById(id: string): Promise<WebhookDelivery | undefined> {

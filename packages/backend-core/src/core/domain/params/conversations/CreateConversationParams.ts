@@ -2,6 +2,7 @@ import { LLMSettings } from "../../models/llms/LLMSettings.js";
 import { ToolReference } from "../../models/tools/ToolReference.js";
 
 export interface CreateConversationParams {
+  id?: string;
   delegation?: { enabled: boolean };
   title: string;
   userId: string;

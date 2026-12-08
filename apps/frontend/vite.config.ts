@@ -1,16 +1,15 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
-
+function hotReloadSettings(env: Record<string, string>) {
   const hmrHost = env.VITE_HMR_HOST;
   const hmrProtocol = env.VITE_HMR_PROTOCOL;
   const hmrClientPort = env.VITE_HMR_CLIENT_PORT ? Number(env.VITE_HMR_CLIENT_PORT) : undefined;
   const hmrPort = env.VITE_HMR_PORT ? Number(env.VITE_HMR_PORT) : undefined;
   const hmrPath = env.VITE_HMR_PATH;
 
-  const hmr = hmrHost || hmrProtocol || hmrClientPort || hmrPort || hmrPath
+  return hmrHost || hmrProtocol || hmrClientPort || hmrPort || hmrPath
     ? {
         ...(hmrHost ? { host: hmrHost } : {}),
         ...(hmrProtocol ? { protocol: hmrProtocol } : {}),
@@ -19,9 +18,20 @@ export default defineConfig(({ mode }) => {
         ...(hmrPath ? { path: hmrPath } : {}),
       }
     : undefined;
+}
 
+export default defineConfig(({ mode, command }) => {
+  const env = loadEnv(mode, process.cwd(), "");
   return {
     plugins: [react()],
+    // Vite watches workspace sources in development. Release builds consume the published package entry points.
+    ...(command === 'serve' && mode !== 'test' ? {
+      resolve: { alias: [
+        { find: /^@gaia-framework\/browser-sdk$/, replacement: fileURLToPath(new URL('../../packages/browser-sdk/src/index.ts', import.meta.url)) },
+        { find: /^@gaia-framework\/core-sdk$/, replacement: fileURLToPath(new URL('../../packages/core-sdk/src/index.ts', import.meta.url)) },
+      ] },
+      optimizeDeps: { exclude: ['@gaia-framework/browser-sdk', '@gaia-framework/core-sdk'] },
+    } : {}),
 
     // Optional: deploy under subpath via VITE_BASE (ex: /gaia/)
     base: env.VITE_BASE || "/",
@@ -41,7 +51,11 @@ export default defineConfig(({ mode }) => {
       port: Number(env.VITE_PORT || 3000),
       strictPort: true,
       allowedHosts: env.VITE_ALLOWED_HOSTS ? env.VITE_ALLOWED_HOSTS.split(',') : undefined,
-      hmr,
+      // Local previews can keep cookie sessions and the API on the same origin.
+      proxy: env.GAIA_DEV_API_PROXY_TARGET ? {
+        [env.VITE_API_BASE_PATH || '/api/v1']: { target: env.GAIA_DEV_API_PROXY_TARGET, ws: true },
+      } : undefined,
+      hmr: hotReloadSettings(env),
     },
 
     preview: {

@@ -1,6 +1,6 @@
 {
   "name": "@gaia-framework/backend-core",
-  "version": "7.3.0",
+  "version": "7.4.0",
   "description": "GAIA backend framework for AI runs, tools, devices and application services",
   "main": "build/src/index.js",
   "types": "build/src/index.d.ts",
@@ -22,6 +22,7 @@
     "eval:code-review": "node --env-file-if-exists=../../apps/backend/.env --import tsx test/evals/code-review/runCodeReviewEval.ts",
     "test:conversation-recall-postgres": "cross-env GAIA_RUN_POSTGRES_RECALL_TESTS=true node --env-file-if-exists=../../apps/backend/.env --import tsx ../../node_modules/mocha/bin/mocha.js --no-config test/integration/persistence/ConversationRecallPostgres.integration.test.ts --exit",
     "test:code-review-postgres": "cross-env GAIA_RUN_POSTGRES_CODE_REVIEW_TESTS=true node --env-file-if-exists=../../apps/backend/.env --import tsx ../../node_modules/mocha/bin/mocha.js --no-config test/integration/persistence/CodeReviewPostgres.integration.test.ts --exit",
+    "test:workflow-native-deployments": "node --import tsx test/acceptance/workflows/native-deployments.acceptance.ts",
     "test:owner-bootstrap-live": "node --import tsx test/acceptance/OwnerBootstrapLive.acceptance.ts",
     "test:event-grid-mqtt-live": "node --import tsx test/acceptance/AzureEventGridMqttLive.acceptance.ts",
     "test:local-llm-providers": "node --env-file-if-exists=../../apps/backend/.env --import tsx test/local-llm-providers/runLocalLLMProviders.ts",
@@ -58,10 +59,12 @@
   },
   "bin": {
     "gaia-backend": "bin/gaia-backend.js",
-    "gaia-recovery": "./build/src/modules/workspaces/infrastructure/recovery/operator/RunRecoveryDeployment.js"
+    "gaia-recovery": "./build/src/modules/workspaces/infrastructure/recovery/operator/RunRecoveryDeployment.js",
+    "gaia-workflow-canary": "bin/gaia-workflow-canary.mjs"
   },
   "files": [
     "bin/gaia-backend.js",
+    "bin/gaia-workflow-canary.mjs",
     "build/src/**",
     "build/openapi/**",
     "build/knexfile.*",
@@ -297,7 +300,13 @@
     "express": "^5.2.1"
   },
   "optionalDependencies": {
-    "@gaia-framework/voice-media-runtime": "workspace:^"
+    "@gaia-framework/voice-media-runtime": "workspace:^",
+    "@temporalio/activity": "1.27.0",
+    "@temporalio/client": "1.27.0",
+    "@temporalio/worker": "1.27.0",
+    "@temporalio/workflow": "1.27.0",
+    "long": "^5.3.2",
+    "protobufjs": "^8.7.1"
   },
   "repository": {
     "type": "git",

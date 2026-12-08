@@ -32,6 +32,9 @@ export interface FixtureReply {
 }
 
 export interface SubagentBackendFixtureOptions {
+  workflowAuthoringQualification?: boolean;
+  workflowReviewQualification?: boolean;
+  workflowReviewProfile?: 'native' | 'temporal-self-hosted' | 'temporal-cloud';
   scriptedVoice?: boolean;
   spokenToolEffort?: 'low' | 'high';
   driveThroughCart?: boolean;
@@ -342,6 +345,7 @@ export async function startSubagentBackendFixture(options: SubagentBackendFixtur
         return apiChild?.pid ?? child?.pid;
       },
       diagnosticsDirectory: directory,
+      workflowReviewTaskQueue: env[reviewRuntimePrefix(options.workflowReviewProfile) + 'TASK_QUEUE'],
       close,
       credentials: { email: env.INITIAL_OWNER_EMAIL, password: env.INITIAL_OWNER_PASSWORD },
       readRunSnapshot(runId: string): Promise<Record<string, unknown>> {
@@ -650,7 +654,46 @@ export async function startSubagentBackendFixture(options: SubagentBackendFixtur
   }
 }
 
+function configureWorkflowFixture(options: SubagentBackendFixtureOptions, env: Record<string, string>, directory: string): void {
+  if (!options.workflowReviewQualification && !options.workflowAuthoringQualification) return;
+  assert(!options.liveProvider && options.profile !== 'distributed', 'Workflow fixtures use isolated local tools');
+  env.WORKFLOWS_ENABLED = 'true';
+  env.WORKFLOWS_POLL_INTERVAL_MS = '300';
+
+  if (options.workflowReviewQualification) {
+    env.WATCHERS_ENABLED = 'true';
+    configureReviewRuntime(options.workflowReviewProfile, env);
+    env.GAIA_WORKFLOW_REVIEW_FIXTURE = directory;
+    env.DEFAULT_MODEL = 'workflow-review-fixture/reviewer';
+  }
+
+  if (options.workflowAuthoringQualification) {
+    env.GAIA_WORKFLOW_AUTHORING_FIXTURE = directory;
+    env.WORKFLOWS_TOOL_ENABLED = 'true';
+  }
+}
+
+function reviewRuntimePrefix(profile: SubagentBackendFixtureOptions['workflowReviewProfile']): string {
+  return profile === 'temporal-cloud' ? 'WORKFLOWS_TEMPORAL_CLOUD_' : 'WORKFLOWS_TEMPORAL_';
+}
+
+function configureReviewRuntime(profile: SubagentBackendFixtureOptions['workflowReviewProfile'], env: Record<string, string>) {
+  if (!profile || profile === 'native') return;
+  const cloud = profile === 'temporal-cloud';
+  const prefix = reviewRuntimePrefix(profile);
+  for (const key of ['ADDRESS', 'NAMESPACE', 'API_KEY', 'TLS', 'CERT_FILE', 'KEY_FILE']) {
+    const value = process.env[prefix + key];
+    if (value) env[prefix + key] = value;
+    else delete env[prefix + key];
+  }
+  assert(env[prefix + 'ADDRESS'] && env[prefix + 'NAMESPACE'], 'Configure an isolated Temporal frontend and namespace');
+  env[prefix + 'TASK_QUEUE'] = 'gaia-review-' + randomUUID();
+  env[cloud ? 'WORKFLOWS_TEMPORAL_CLOUD_ENABLED' : 'WORKFLOWS_TEMPORAL_SELF_HOSTED_ENABLED'] = 'true';
+}
+
 function configureFixtureFaults(options: SubagentBackendFixtureOptions, env: Record<string, string>, directory: string): void {
+  configureWorkflowFixture(options, env, directory);
+
   if (options.pauseAfterProgressUpdate) {
     assert(!options.liveProvider, 'Progress crash injection is synthetic only');
     env.GAIA_SUBAGENT_PROGRESS_CLAIM_BARRIER = join(directory, 'progress-update-claim.json');

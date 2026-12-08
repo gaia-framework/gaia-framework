@@ -170,6 +170,12 @@ export class IntegrationsRouter {
       );
 
       this.router.get(
+        '/github/app/installations/:installationId/repositories',
+        this.authMiddleware.authenticate,
+        (req, res) => this.integrationsController.listGithubAppRepositories(req, res)
+      );
+
+      this.router.get(
         '/github/app/installations',
         this.authMiddleware.authenticate,
         (req, res) => this.integrationsController.listGithubAppInstallations(req, res)

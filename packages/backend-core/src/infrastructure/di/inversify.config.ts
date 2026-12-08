@@ -56,6 +56,7 @@ import { registerWorkspacesModule } from '../../modules/workspaces/infrastructur
 import { registerWorkspaceMachineManagement } from './registerWorkspaceMachineManagement.js';
 import { registerDevicesModule } from '../../modules/devices/infrastructure/di/index.js';
 import { registerWatchersModule } from '../../modules/watchers/infrastructure/di/index.js';
+import { registerWorkflowsModule } from '../../modules/workflows/infrastructure/di/index.js';
 import { WebsocketRunnerAgentResponseHandler } from '../websockets/handlers/runner/WebsocketRunnerAgentResponseHandler.js';
 import { WebSocketBotDeliveryResponseHandler } from '../websockets/handlers/bot/WebSocketBotDeliveryResponseHandler.js';
 import { WebsocketRunnerAgentCommand } from '../websockets/commands/runner/WebsocketRunnerAgentCommand.js';
@@ -185,6 +186,7 @@ export function createContainer(
         .toConstantValue(new RealtimeMediaRuleEffectBridge());
     registerDevicesModule(container);
     registerWatchersModule(container);
+    registerWorkflowsModule(container);
     registerRealtimeMediaModule(container);
 
     registerSocketInvocationRouters(container, configService);

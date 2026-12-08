@@ -177,6 +177,18 @@ if (process.env.GAIA_COORDINATION_QUALIFICATION_DIRECTORY) {
 
   backend.addTool(await createCoordinationWorkspaceTool(process.env.GAIA_COORDINATION_QUALIFICATION_DIRECTORY));
 }
+if (process.env.GAIA_WORKFLOW_REVIEW_FIXTURE) {
+  assert(!isWorker && !liveProvider);
+  const { fixtureReviewTool, reviewProvider } = await import('../../../../acceptance/workflows/GitHubReviewFixture.ts');
+  backend.addTool(await fixtureReviewTool(process.env.GAIA_WORKFLOW_REVIEW_FIXTURE));
+  backend.addLLMProviderFactory(reviewProvider);
+}
+if (process.env.GAIA_WORKFLOW_AUTHORING_FIXTURE) {
+  assert(!isWorker && !liveProvider);
+  const { authoringProvider, createInventoryTool } = await import('../../../../acceptance/workflows/WorkflowAuthoringFixture.ts');
+  backend.addTool(await createInventoryTool(process.env.GAIA_WORKFLOW_AUTHORING_FIXTURE));
+  backend.addLLMProviderFactory(authoringProvider);
+}
 if (!liveProvider) backend.addLLMProviderFactory(subagentFixtureProvider);
 const unified = process.env.GAIA_UNIFIED_QUALIFICATION_DIRECTORY !== undefined;
 assert(!unified || !liveProvider);

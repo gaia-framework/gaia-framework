@@ -58,7 +58,7 @@ export class WebhookController {
       }
 
       await this.webhookAppService.processGithubWebhook({
-        payload: JSON.parse(bodyStr),
+        payload: JSON.parse(bodyStr, preserveGitHubDatabaseId),
         event: event as string,
         externalId: externalId as string
       });
@@ -69,4 +69,10 @@ export class WebhookController {
       res.status(400).send(`Webhook Error: ${error.message}`);
     }
   }
+}
+
+function preserveGitHubDatabaseId(key: string, value: unknown, context?: { source?: string }): unknown {
+  if (key !== "id" || typeof value !== "number" || Number.isSafeInteger(value)) return value;
+  const token = context?.source;
+  return token && /^[1-9]\d*$/.test(token) ? token : value;
 }

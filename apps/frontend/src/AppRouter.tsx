@@ -18,6 +18,7 @@ const IntegrationsPage = lazy(() => import('./components/Modals/Settings/integra
 const ProjectsPage = lazy(() => import('./pages/Projects/ProjectsPage'));
 const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'));
 const WatchersPage = lazy(() => import('./pages/Watchers/WatchersPage'));
+const WorkflowsPage = lazy(() => import('./pages/Workflows/WorkflowsPage'));
 const KnowledgePage = lazy(() => import('./pages/Knowledge/KnowledgePage'));
 const PromptsPage = lazy(() => import('./pages/Prompts/PromptsPage'));
 const SpeechPage = lazy(() => import('./pages/Speech/SpeechPage'));
@@ -107,6 +108,9 @@ const pageTitles: Record<string, string> = {
   '/projects': 'Projects', '/projects/:projectId': 'Project', '/speech/:mode': 'Speech',
   '/computers': 'Computers',
   '/watchers': 'Watchers',
+  '/workflows': 'Workflows',
+  '/workflows/:workflowId': 'Workflow designer',
+  '/workflow-executions/:executionId': 'Workflow execution',
   '/connected-devices': 'Connected Devices', '/login': 'Sign in', '/auth/logout': 'Sign out',
   '/reset-password': 'Reset password', '/recover-account': 'Recover account',
   '/confirm-account-email': 'Confirm account email', '/account-access/google/link': 'Link Google account',
@@ -154,6 +158,9 @@ const AppRouter: React.FC = () => {
         <Route path="projects/:projectId" element={<ProjectsPage />} />
         <Route path="tasks" element={<Suspense fallback={<RouteFallback />}><TasksPage /></Suspense>} />
         <Route path="watchers" element={<Suspense fallback={<RouteFallback />}><WatchersPage /></Suspense>} />
+        <Route path="workflows" element={<Suspense fallback={<RouteFallback />}><WorkflowsPage /></Suspense>} />
+        <Route path="workflows/:workflowId" element={<Suspense fallback={<RouteFallback />}><WorkflowsPage /></Suspense>} />
+        <Route path="workflow-executions/:executionId" element={<Suspense fallback={<RouteFallback />}><WorkflowsPage /></Suspense>} />
         <Route path="knowledge" element={<Suspense fallback={<RouteFallback />}><KnowledgePage /></Suspense>} />
         <Route path="/prompts" element={<Suspense fallback={<RouteFallback />}><PromptsPage /></Suspense>} />
         <Route path="speech" element={<Navigate to="/speech/transcription" replace />} />

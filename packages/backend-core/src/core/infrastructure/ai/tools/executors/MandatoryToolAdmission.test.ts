@@ -5,11 +5,32 @@ import { NewsTool } from '../implementations/search/NewsTool.js';
 import { RunApprovalRepositoryImpl } from '../../../persistence/repositories/runs/RunApprovalRepositoryImpl.js';
 import { DefaultRunApprovalService } from '../../../services/runs/approval/DefaultRunApprovalService.js';
 import { FunctionToolExecutor } from './FunctionToolExecutor.js';
+import { ConfigService } from '@gaia-framework/config';
+import { RunRepositoryImpl } from '../../../persistence/repositories/runs/RunRepositoryImpl.js';
 import type { RunApprovalCheckpoint, RunApprovalRequest } from '../../../../domain/models/runs/RunApproval.js';
 
 describe('Mandatory tool admission', () => {
   const sandbox = sinon.createSandbox();
   afterEach(() => sandbox.restore());
+
+  it('blocks both fixed workflow tools and restored child Run tools before the handler', async () => {
+    const config = sandbox.createStubInstance(ConfigService);
+    config.getOptionalBoolean.withArgs('workflows.suspendExternalWrites').returns(true);
+    const registry = sandbox.createStubInstance(ToolRegistry);
+    const runs = sandbox.createStubInstance(RunRepositoryImpl);
+    const tool = sandbox.createStubInstance(NewsTool);
+    registry.findToolForFunction.returns(tool);
+    runs.getById.resolves({ id: 'r', userId: 'u', origin: 'workflow', conversationId: 'c', triggerMessageId: 'm',
+      engineType: 'native', status: 'running', createdAt: new Date(), updatedAt: new Date() });
+    runs.getById.withArgs('subagent').resolves({ id: 'subagent', userId: 'u', rootRunId: 'r', conversationId: 'c', triggerMessageId: 'm',
+      engineType: 'native', status: 'running', createdAt: new Date(), updatedAt: new Date() });
+    const executor = new FunctionToolExecutor(registry, undefined, undefined, undefined, config, runs);
+    for (const identity of [{ workflowOperationId: 'op' }, { runId: 'r' }, { runId: 'subagent' }]) {
+      await assert.rejects(executor.execute({ toolName: 'news', toolArguments: {}, context: { userId: 'u', ...identity } }),
+        { code: 'workflow_external_writes_suspended' });
+    }
+    sinon.assert.notCalled(tool.handle);
+  });
 
   function fixture() {
     const registry = sandbox.createStubInstance(ToolRegistry);

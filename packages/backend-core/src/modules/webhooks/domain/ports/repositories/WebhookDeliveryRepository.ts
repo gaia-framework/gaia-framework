@@ -1,3 +1,4 @@
+import type { GitHubPullRequestObservation } from '../../models/GitHubPullRequestObservation.js';
 import { WebhookDelivery } from "../../models/WebhookDelivery.js";
 
 export interface WebhookProcessingAuthorityInput {
@@ -11,7 +12,7 @@ export interface WebhookProcessingAuthorityInput {
 }
 
 export interface WebhookDeliveryRepository {
-  upsertDelivery(delivery: Partial<WebhookDelivery>): Promise<WebhookDelivery>;
+  upsertDelivery(delivery: Partial<WebhookDelivery>, observation?: GitHubPullRequestObservation): Promise<WebhookDelivery>;
   getById(id: string): Promise<WebhookDelivery | undefined>;
   getByProviderAndExternalId(provider: string, externalId: string): Promise<WebhookDelivery | undefined>;
   markQueued(input: { runId: string; deliveryId: string; jobId: string; now: Date }): Promise<boolean>;

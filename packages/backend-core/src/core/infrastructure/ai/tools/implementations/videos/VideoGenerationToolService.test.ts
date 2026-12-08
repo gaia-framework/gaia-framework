@@ -1,9 +1,12 @@
+import { wanModelCatalog, wanVideoRequest } from '../../../videos/alibaba/WanVideoRequest.js';
+import { AlibabaVideoProvider } from '../../../videos/alibaba/AlibabaVideoProvider.js';
 import { expect } from 'chai';
 import { ConfigService } from '@gaia-framework/config';
 import { rejects } from 'node:assert/strict';
 import sinon from 'sinon';
 import { VideoGenerationToolService } from './VideoGenerationToolService.js';
 import { GoogleVideoGenerationProvider } from '../../../videos/google/GoogleVideoGenerationProvider.js';
+import { ViduVideoGenerationProvider } from '../../../videos/vidu/ViduVideoGenerationProvider.js';
 import { AzureVideoGenerationProvider } from '../../../videos/azure/AzureVideoGenerationProvider.js';
 import { MiniMaxVideoGenerationProvider } from '../../../videos/minimax/MiniMaxVideoGenerationProvider.js';
 import { DefaultContentMediaService } from '../../../../../application/services/media/DefaultContentMediaService.js';
@@ -43,12 +46,15 @@ describe('Video tool selection and canonical persistence', () => {
     expect(videoGenerationToolSchemas.generate_video.parameters.additionalProperties).to.equal(
       false,
     );
+    expect(videoGenerationToolSchemas.generate_video.parameters.properties.duration).to.include({
+      type: 'integer',
+    });
     expect(videoGenerationToolSchemas.generate_video.parameters.properties).not.to.have.property(
-      'duration',
+      'input_reference',
     );
   });
 
-  function setup(googleEnabled = true) {
+  function setup(googleEnabled = true, includeAlibaba = false) {
     const google = sandbox.createStubInstance(GoogleVideoGenerationProvider);
 
     Object.assign(google, { id: 'google' });
@@ -78,6 +84,13 @@ describe('Video tool selection and canonical persistence', () => {
     miniMax.getModels.returns(new MiniMaxVideoGenerationProvider(config, { fetch: sandbox.stub() }).getModels());
     miniMax.generateVideo.resolves(new Uint8Array([1, 2]));
 
+    const vidu = sandbox.createStubInstance(ViduVideoGenerationProvider);
+    Object.assign(vidu, { id: 'vidu' });
+    config.getOptionalBoolean.withArgs('ai.videos.providers.vidu.enabled').returns(true);
+    config.getOptionalString.withArgs('ai.videos.providers.vidu.apiKey').returns('test-key');
+    vidu.getModels.returns(new ViduVideoGenerationProvider(config, { fetch: sandbox.stub() }).getModels());
+    vidu.generateVideo.resolves(new Uint8Array([1, 2]));
+
     const media = sandbox.createStubInstance(DefaultContentMediaService);
 
     media.storeContentMedia.resolves([{ type: 'video', mediaId: 'saved-video' }]);
@@ -86,12 +99,16 @@ describe('Video tool selection and canonical persistence', () => {
     const logger = sandbox.createStubInstance(WinstonLoggerService);
     const originals = sandbox.createStubInstance(MediaAppServiceImpl);
     originals.downloadImage.resolves({ bytes: Buffer.from([1, 2]), mimeType: 'image/png', fileName: 'frame.png' });
+    const alibaba = sandbox.createStubInstance(AlibabaVideoProvider);
+    Object.assign(alibaba, { id: 'alibaba' });
+    alibaba.getModels.returns(wanModelCatalog());
+    alibaba.generateVideo.resolves(Buffer.from([1, 2]));
     const requestService = new VideoGenerationRequestService(originals);
     const prepare = sandbox.spy(requestService, 'prepare');
 
     return {
       service: new VideoGenerationToolService(
-        [google, azure, miniMax],
+        [google, azure, miniMax, vidu, ...(includeAlibaba ? [alibaba] : [])],
         media,
         repository,
         logger,
@@ -100,12 +117,47 @@ describe('Video tool selection and canonical persistence', () => {
       google,
       azure,
       miniMax,
+      vidu,
       media,
       repository,
       prepare,
       originals,
+      alibaba,
     };
   }
+
+  it('passes the requested Vidu duration with the current user’s first frame', async () => {
+    const test = setup();
+    const model = 'vidu/viduq4-preview';
+    const args = { prompt: 'Animate the sail', model, duration: 16 };
+    const context = { userId: 'owner', triggerImageIds: ['frame'] };
+
+    await rejects(test.service.generateVideo({ ...args, duration: 2 }, 'owner', context),
+      { code: 'invalid_video_options', outcome: 'not_executed' });
+    sinon.assert.notCalled(test.originals.downloadImage);
+    sinon.assert.notCalled(test.vidu.generateVideo);
+
+    await test.service.generateVideo(args, 'owner', context);
+    const input = test.vidu.generateVideo.firstCall.args[0];
+    expect(input.duration).to.equal(16);
+    expect(input.references?.[0]).to.include({ mediaId: 'frame', role: 'firstFrame' });
+    sinon.assert.calledOnceWithMatch(test.originals.downloadImage, 'frame', 'owner');
+  });
+
+  it('preserves explicit Q4 frame roles and ordered guidance through generate_video', async () => {
+    for (const roles of [['lastFrame', 'firstFrame'], ['reference', 'reference']] as const) {
+      const test = setup();
+      const references = roles.map((role, index) => ({ mediaId: 'owned-' + index, role }));
+      await test.service.generateVideo({
+        prompt: 'A sailboat by the lighthouse', model: 'vidu/viduq4-preview', references,
+      }, 'owner');
+
+      const prepared = test.vidu.generateVideo.firstCall.args[0].references;
+      expect(prepared?.map(({ mediaId, role }) => ({ mediaId, role }))).to.deep.equal(references);
+      sinon.assert.calledTwice(test.originals.downloadImage);
+      sinon.assert.calledOnce(test.vidu.generateVideo);
+    }
+  });
 
   it('uses the Google tool default and returns only saved canonical media references', async () => {
     const test = setup();
@@ -187,6 +239,82 @@ describe('Video tool selection and canonical persistence', () => {
         'saved-video',
         { prompt: 'A marble', generationModel: OMNI_VIDEO_MODEL },
       ]);
+    });
+  }
+
+  it('routes a chat image to the requested HappyWan model as a first frame or explicit reference', async () => {
+    const test = setup(true, true);
+    test.originals.getMedia.resolves({
+      id: 'photo',
+      type: 'image',
+      fileSize: 2,
+    } as Awaited<ReturnType<MediaAppServiceImpl['getMedia']>>);
+    const context = { userId: 'owner', triggerImageIds: ['photo'] };
+    for (const role of ['firstFrame', 'reference'] as const) {
+      await test.service.generateVideo(
+        {
+          prompt: 'Animate the sailboat',
+          model: 'alibaba/happywan',
+          ...(role === 'reference' && {
+            references: [{ mediaId: 'photo', role }],
+          }),
+        },
+        'owner',
+        context,
+      );
+      expect(
+        test.alibaba.generateVideo.lastCall.args[0].references,
+      ).to.deep.equal([
+        {
+          mediaId: 'photo',
+          role,
+          mimeType: 'image/png',
+          bytes: Buffer.from([1, 2]),
+        },
+      ]);
+    }
+    sinon.assert.calledTwice(test.originals.getMedia);
+    sinon.assert.notCalled(test.google.generateVideo);
+  });
+
+  for (const { id: model } of wanModelCatalog()) {
+    it(`dispatches mixed references, edits and extensions through the chat tool for ${model}`, async () => {
+      const test = setup(true, true);
+      type Media = Awaited<ReturnType<MediaAppServiceImpl['getMedia']>>;
+      const ref = (mediaId: string) => ({ mediaId, role: 'reference' as const });
+      for (const [id, type, mimeType] of [
+        ['boat', 'image', 'image/png'],
+        ['lake', 'video', 'video/mp4'],
+        ['waves', 'audio', 'audio/mpeg'],
+      ] as const) {
+        test.originals.getMedia.withArgs(id, 'owner').resolves({
+          id, type, mimeType, fileSize: 2, signedUrl: `https://media.example/${id}`,
+          signedUrlExpiresAt: '2099-01-01T00:00:00Z',
+        } as Media);
+      }
+      test.originals.inspectVideoReferenceClip.resolves({ duration: 3 });
+      for (const operation of ['generate', 'edit', 'extend'] as const) {
+        const mixed = operation === 'generate';
+        const references = (mixed ? ['lake', 'boat', 'waves'] : ['lake']).map(ref);
+        const prompt = 'Follow the sailboat';
+        const result = await test.service.generateVideo({
+          model, prompt, operation, references, duration: operation === 'edit' ? -1 : 2, audio: false,
+        }, 'owner', { userId: 'owner', triggerImageIds: ['unrelated'] });
+        const payload = wanVideoRequest(test.alibaba.generateVideo.lastCall.args[0], model);
+        expect(payload.input.media?.map(entry => entry.type)).to.deep.equal(
+          mixed ? ['reference_video', 'reference_image', 'reference_audio'] : ['reference_video'],
+        );
+        expect(payload.input.media?.[0].url).to.equal('https://media.example/lake');
+        expect(payload.parameters.audio).to.equal(false);
+        if (model.startsWith('alibaba/happywan')) {
+          expect(payload.parameters).to.have.property('reference_task_type', mixed ? 'reference' : operation);
+        } else if (!mixed) {
+          expect(payload.input.prompt).to.equal(`${operation === 'edit' ? 'Edit' : 'Extend'} Video 1. ${prompt}`);
+        }
+        expect(result.videos[0].mediaId).to.equal('saved-video');
+      }
+      sinon.assert.calledThrice(test.alibaba.generateVideo);
+      sinon.assert.notCalled(test.google.generateVideo);
     });
   }
 

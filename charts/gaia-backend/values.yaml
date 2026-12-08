@@ -1,6 +1,8 @@
 # values.yaml (generic, backward-compatible standalone defaults)
 
 replicaCount: 1
+# Set type to Recreate when a standalone API owns a persistent SQLite database.
+deploymentStrategy: {}
 revisionHistoryLimit: 3
 nodeEnv: production
 
@@ -16,6 +18,35 @@ componentEnvSecretNames:
   maintenance: ""
   migration: ""
 extraEnv: []
+workflows:
+  defaultProfile: native
+  canary:
+    enabled: false
+    schedule: "*/15 * * * *"
+    profiles: [native]
+    api: "" # Defaults to the API service's versioned HTTP endpoint
+    origin: "" # An allowed browser origin for the dedicated test account
+    existingSecret: "" # Contains email, password, workflow-id
+    version: 1
+  temporalSelfHosted:
+    admissionBuild: ""
+    workerBuild: ""
+    draining: false
+    enabled: false
+    address: ""
+    namespace: gaia-workflows
+    taskQueue: gaia-workflows-v1
+    tls: false
+    apiKeySecret: {}
+  temporalCloud:
+    admissionBuild: ""
+    workerBuild: ""
+    draining: false
+    enabled: false
+    address: ""
+    namespace: ""
+    taskQueue: gaia-workflows-v1
+    apiKeySecret: {}
 automountServiceAccountToken: false
 
 # Project a rotating API credential only into processes that operate native workspaces.

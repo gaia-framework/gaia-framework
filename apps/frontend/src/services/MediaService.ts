@@ -1,5 +1,6 @@
 import type {
   GaiaFrameworkClient,
+  GenerateVideoParams,
   MediaDto,
   MediaListParams,
   MediaListResponse,
@@ -7,6 +8,14 @@ import type {
 
 export class MediaService {
   constructor(private readonly client: GaiaFrameworkClient) {}
+
+  listVideoModels() {
+    return this.client.models.getModels('video');
+  }
+
+  generateVideo(params: GenerateVideoParams, signal: AbortSignal) {
+    return this.client.videos.generateVideo(params, { signal });
+  }
 
   listMedia(params?: MediaListParams): Promise<MediaListResponse> {
     return this.client.media.listMedia(params);

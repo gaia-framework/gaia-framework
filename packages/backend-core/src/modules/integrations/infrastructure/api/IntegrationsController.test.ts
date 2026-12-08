@@ -1187,6 +1187,28 @@ describe("IntegrationsController", () => {
     });
   });
 
+  describe("listGithubAppRepositories", () => {
+    it("returns the signed-in user's repository choices and prevents caching", async () => {
+      req.userId = "u1";
+      req.params = { installationId: "45" };
+      const repositories = [{ id: "99", fullName: "workspace/app" }];
+      githubIntegrationAppServiceStub.listAppRepositories.withArgs("u1", "45").resolves(repositories);
+
+      await controller.listGithubAppRepositories(req, res);
+
+      expect(res._getJSON).to.deep.equal({ repositories });
+      sinon.assert.calledWith(res.setHeader as sinon.SinonStub, "Cache-Control", "no-store");
+    });
+
+    it("rejects invalid installation IDs before requesting a catalog", async () => {
+      req.userId = "u1";
+      req.params = { installationId: "invalid" };
+      await controller.listGithubAppRepositories(req, res);
+      expect(res.statusCode).to.equal(400);
+      sinon.assert.notCalled(githubIntegrationAppServiceStub.listAppRepositories);
+    });
+  });
+
   describe("listGithubAppInstallations", () => {
     it("should return 401 if userId missing", async () => {
       req.userId = undefined;

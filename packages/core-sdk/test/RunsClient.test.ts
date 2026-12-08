@@ -34,6 +34,14 @@ test('Run detail and list retain watcher provenance for SDK and bot consumers', 
   }
 });
 
+test('Run detail retains workflow execution and exact step operation provenance', async () => {
+  const run = { id: 'child-run', conversationId: 'chat', status: 'completed', origin: 'workflow',
+    workflowRunId: 'execution', workflowStepId: 'summary', workflowOperationId: 'operation' };
+  const detail = await createClient(Response.json(run)).getRun(run.id);
+  assert.deepEqual([detail.origin, detail.workflowRunId, detail.workflowStepId, detail.workflowOperationId],
+    ['workflow', 'execution', 'summary', 'operation']);
+});
+
 test('Run listings opt into active filtering without changing default requests', async () => {
   const paths: string[] = [];
   const client = new RunsClient({

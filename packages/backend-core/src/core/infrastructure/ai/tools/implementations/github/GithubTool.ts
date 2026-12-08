@@ -17,6 +17,21 @@ export class GithubTool extends BaseTool {
     super();
   }
 
+  workflowAccountSource(name: string) {
+    return isPinnedReview(name) ? 'github-installation' as const : undefined;
+  }
+
+  async resolveWorkflowAccount(name: string, owner: string, id: string) {
+    if (!isPinnedReview(name)) return undefined;
+    await this.githubService.pinnedReviews.verifyInstallation(owner, id);
+    return { argument: "installationId", id };
+  }
+
+  async workflowGrantIdentity(name: string, owner: string, args: Record<string, unknown>) {
+    if (!isPinnedReview(name)) return undefined;
+    return this.githubService.pinnedReviews.grantIdentity(name, owner, args);
+  }
+
   getFunctions(): ToolFunctionSpec[] {
     return [
       {
@@ -116,9 +131,36 @@ export class GithubTool extends BaseTool {
         handler: (args: any, userId: string) => this.githubService.getPullRequestFiles(args, userId),
       },
       {
+        schema: githubToolSchemas.get_pinned_pull_request_review,
+        outputSchema: { type: "object", properties: {
+          repository: {type: "string"}, repositoryId: {type: "string"}, number: {type: "number"},
+          headSha: {type: "string"}, title: {type: "string"}, totalFiles: {type: "number"},
+          filesOmitted: {type: "boolean"}, files: {type: "array"}, reviewText: {type: "string"},
+        } },
+        handler: (args, owner, _conversation, context) => this.githubService.pinnedReviews.read(owner, args, context),
+      },
+      {
+        schema: githubToolSchemas.create_pinned_pull_request_review_comment,
+        outputSchema: { type: "object", properties: {
+          id: {type: "string"}, url: {type: "string"}, headSha: {type: "string"}, repositoryId: {type: "string"}, number: {type: "number"},
+        } },
+        approval: {
+          mode: "always",
+          mandatory: true,
+          preview: "exact",
+          approvalCategory: "github_review_comment",
+          summary: "Post this exact line comment on the reviewed GitHub pull request?",
+        },
+        handler: (args, owner, _conversation, context) => this.githubService.pinnedReviews.comment(owner, args, context),
+      },
+      {
         schema: githubToolSchemas.get_pull_request_file_content,
         handler: (args: any, userId: string) => this.githubService.getDataFromContentUrl(args, userId),
       },
     ];
   }
+}
+
+function isPinnedReview(name: string) {
+  return name === "get_pinned_pull_request_review" || name === "create_pinned_pull_request_review_comment";
 }

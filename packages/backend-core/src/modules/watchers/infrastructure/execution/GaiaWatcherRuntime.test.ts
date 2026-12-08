@@ -41,6 +41,12 @@ function setup() {
 }
 
 describe("GaiaWatcherRuntime", () => {
+  it("projects only model-selected additions from the saved evidence", async () => {
+    const additions = [{ id: "pr:1", number: 12, title: "First", privateMetadata: "omit" }, { id: "pr:2", number: 42 }];
+    const content = (matchedIds: string[]) => [{ type: "text", text: JSON.stringify({ decision: "notify", summary: "First PR", matchedIds }) }];
+    assert.deepEqual((await readDecision(content(["pr:1", "pr:1"]), undefined, additions)).items, [{ id: "pr:1", number: 12, title: "First" }]);
+    assert.equal((await readDecision(content(["pr:1", "invented"]), undefined, additions)).items, undefined);
+  });
   it("binds a normally registered function without a naming convention and parses its JSON result", async () => {
     const { runtime, executor } = setup();
     const prepared = await runtime.prepare("owner", { ...watcher, observe: source }, "chat", [source.function]);

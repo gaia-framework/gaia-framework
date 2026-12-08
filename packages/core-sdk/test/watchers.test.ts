@@ -35,6 +35,7 @@ test('watcher management and history use escaped ids, action routes and response
     async request(path, init) {
       calls.push(`${init.method} ${path}`);
       if (path === '/watchers') return Response.json({ watchers: [{ id: 'list-id' }] });
+      if (path.endsWith('/checks/a%2Fb')) return Response.json({ check: { id: 'a/b' } });
       if (path.endsWith('/checks')) return Response.json({ checks: [{ id: 'history-id' }] });
       if (init.method === 'DELETE') return new Response(null, { status: 204 });
 
@@ -51,12 +52,13 @@ test('watcher management and history use escaped ids, action routes and response
   await client.pause('one/two');
   await client.resume('one/two');
   assert.equal((await client.listChecks('one/two'))[0].id, 'history-id');
+  assert.equal((await client.getCheck('one/two', 'a/b')).id, 'a/b');
   await client.delete('one/two');
 
   assert.deepEqual(calls, [
     'GET /watchers', 'GET /watchers/one%2Ftwo', 'PATCH /watchers/one%2Ftwo',
     'POST /watchers/one%2Ftwo/pause', 'POST /watchers/one%2Ftwo/resume',
-    'GET /watchers/one%2Ftwo/checks', 'DELETE /watchers/one%2Ftwo',
+    'GET /watchers/one%2Ftwo/checks', 'GET /watchers/one%2Ftwo/checks/a%2Fb', 'DELETE /watchers/one%2Ftwo',
   ]);
 });
 

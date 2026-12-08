@@ -68,6 +68,11 @@ describe('Video HTTP, approval and saved-media integration', function() {
       model: 'google/gemini-omni-1.1-flash',
       references: [{ mediaId: 'missing-owner-image', role: 'firstFrame' }]
     })).status, 404);
+    const unsupportedDuration = await request('/videos', {
+      prompt: 'Synthetic', model: 'google/gemini-omni-1.1-flash', duration: 5,
+    });
+    assert.equal(unsupportedDuration.status, 400);
+    assert.equal(unsupportedDuration.value.code, 'invalid_video_options');
     assert.equal((await request('/fixture/video-stats')).value.calls, 0);
   });
 

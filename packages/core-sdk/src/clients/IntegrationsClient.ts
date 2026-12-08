@@ -97,8 +97,9 @@ export interface GoogleIntegrationTransaction {
   error?: string;
 }
 
-export interface GitHubAppInstallation {
-  installationId: string;
+export interface GitHubAppInstallation<Id extends string | number = string | number> {
+  id: Id;
+  accountId: Id;
   accountLogin: string;
   accountType?: string;
   [key: string]: unknown;
@@ -304,10 +305,20 @@ export class IntegrationsClient {
     if (!response.ok) throw await createApiClientError(response, `Failed to set primary integration: ${response.status}`);
   }
 
-  async listGitHubAppInstallations(): Promise<GitHubAppInstallation[]> {
-    const response = await this.transport.request('/integrations/github/app/installations', { method: 'GET' });
+  listGitHubAppInstallations(scope: 'linked'): Promise<GitHubAppInstallation<string>[]>;
+  listGitHubAppInstallations(scope?: 'linked'): Promise<GitHubAppInstallation[]>;
+  async listGitHubAppInstallations(scope?: 'linked'): Promise<GitHubAppInstallation[]> {
+    const path = '/integrations/github/app/installations' + (scope ? '?scope=linked' : '');
+    const response = await this.transport.request(path, { method: 'GET' });
     if (!response.ok) throw await createApiClientError(response, `Failed to fetch installations: ${response.status}`);
     return (await response.json() as { installations: GitHubAppInstallation[] }).installations;
+  }
+
+  async listGitHubAppRepositories(installationId: string, options?: RequestOptions): Promise<Array<{ id: string; fullName: string }>> {
+    const path = '/integrations/github/app/installations/' + encodeURIComponent(installationId) + '/repositories';
+    const response = await this.transport.request(path, { method: 'GET', signal: options?.signal, cache: 'no-store' }, options?.token);
+    if (!response.ok) throw await createApiClientError(response, 'Failed to fetch GitHub repositories');
+    return (await response.json()).repositories;
   }
 
   async linkGitHubAppInstallation(input: {

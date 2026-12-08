@@ -1,4 +1,5 @@
 import { scheduleRunDeadline } from './RunDeadline.js';
+import { requiresWorkflowRestoreHold } from './WorkflowRunLineage.js';
 import type { RunExecutionInputBoundary, RunExecutionSession, RunExecutionSessionFactory } from './RunExecutionSession.js';
 import { RunRecoveryRequiredError } from '../../errors/RunRecoveryRequiredError.js';
 import { runRecoveryExplanation } from '../../errors/RunRecoveryExplanation.js';
@@ -447,11 +448,12 @@ export class NativeRunEngine implements RunEngine {
         proposal = input.firstToolProposal;
       }
 
-      const trigger = input.trimmedMessageHistory.find(message => message.id === input.triggerMessageId && message.role === 'user');
-      const triggerImageIds = trigger?.content.flatMap(item => item.type === 'image' ? [item.mediaId] : []);
-      if (input.imageEditSelection && triggerImageIds?.[0] !== input.imageEditSelection.maskSourceMediaId) {
-        throw classifyStoredAIExecutionFailure('provider_request_rejected');
+      const triggerImageIds = this.triggerImageIds(input);
+      if (await this.workflowWritesSuspended(run)) {
+        await this.parkForRecovery(run, { code: 'workflow_external_writes_suspended' }, authority);
+        return;
       }
+
       for await (const event of this.llmExecutionService.executeEvents({
         triggerImageIds,
         contextScope: input.contextScope,
@@ -1279,6 +1281,23 @@ export class NativeRunEngine implements RunEngine {
     this.scheduleCancellationFinalizer(run.id);
 
     return { runId: run.id, status: "cancelling" };
+  }
+
+  private triggerImageIds(input: StartRunInput) {
+    const trigger = input.trimmedMessageHistory.find(
+      message => message.id === input.triggerMessageId && message.role === 'user'
+    );
+    const ids = trigger?.content.flatMap(item => item.type === 'image' ? [item.mediaId] : []);
+    if (input.imageEditSelection && ids?.[0] !== input.imageEditSelection.maskSourceMediaId) {
+      throw classifyStoredAIExecutionFailure('provider_request_rejected');
+    }
+    return ids;
+  }
+
+  private async workflowWritesSuspended(run: Run): Promise<boolean> {
+    if (run.origin !== 'workflow' && !run.rootRunId) return false;
+    if (this.configService.getOptionalBoolean('workflows.suspendExternalWrites') !== true) return false;
+    return requiresWorkflowRestoreHold(run, this.runRepository);
   }
 
   private async restoreRunEventSequence(runId: string): Promise<void> {

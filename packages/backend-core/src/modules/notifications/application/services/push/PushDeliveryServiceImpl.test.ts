@@ -204,6 +204,14 @@ describe('PushDeliveryServiceImpl', () => {
     preferences.categories.watchers.push = true;
     await service.deliverNotification(watcherAlert);
     sinon.assert.calledTwice(provider.deliver as sinon.SinonStub);
+
+    const workflowAlert = buildNotification({ type: 'workflow.notification' });
+    await service.deliverNotification(workflowAlert);
+    sinon.assert.calledTwice(provider.deliver as sinon.SinonStub);
+
+    preferences.categories.workflows.push = true;
+    await service.deliverNotification(workflowAlert);
+    sinon.assert.calledThrice(provider.deliver as sinon.SinonStub);
   });
 
   it('logs when no active push endpoints exist for the user', async () => {

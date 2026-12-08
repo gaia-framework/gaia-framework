@@ -1,6 +1,10 @@
 {{- include "gaia-backend.validateDeploymentProfile" . -}}
 {{- include "gaia-backend.validateRuntimeConfig" . -}}
 {{- $mcpCaller := .Values.mcpGateway.enabled }}
+{{- $strategy := .Values.deploymentStrategy }}
+{{- if and (not .Values.distributed.enabled) .Values.workers.combined.enabled }}
+{{- $strategy = dict "type" "Recreate" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -9,10 +13,16 @@ metadata:
     {{- include "gaia-backend.labels" . | nindent 4 }}
     app.kubernetes.io/component: api
 spec:
-  {{- if and (not .Values.distributed.enabled) .Values.workers.combined.enabled }}
-  strategy: {type: Recreate}
-  {{- end }}
   revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  {{- with $strategy }}
+  strategy:
+    {{- if eq .type "Recreate" }}
+    type: Recreate
+    rollingUpdate: null
+    {{- else }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
   {{- end }}
@@ -68,6 +78,7 @@ spec:
             - name: DATABASE_MIGRATIONS_MODE
               value: {{ ternary "validate" "auto" .Values.migrations.job.enabled | quote }}
             {{- include "gaia-backend.voiceEnvironment" . | nindent 12 }}
+            {{- include "gaia-backend.workflowEnvironment" (dict "workflows" .Values.workflows "connects" (and (not .Values.distributed.enabled) (not .Values.workers.combined.enabled))) | nindent 12 }}
             {{- if $mcpCaller }}
             {{- include "gaia-backend.mcpClientEnv" . | nindent 12 }}
             {{- end }}

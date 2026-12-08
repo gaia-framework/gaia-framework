@@ -9,8 +9,11 @@ export interface VideoReference {
 export interface GenerateVideoParams {
   prompt: string;
   model?: string;
-  aspectRatio?: '16:9' | '9:16';
-  resolution?: '360p' | '720p' | '1080p' | '4k';
+  operation?: 'generate' | 'edit' | 'extend';
+  duration?: number;
+  audio?: boolean;
+  aspectRatio?: 'adaptive' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9';
+  resolution?: '360p' | '480p' | '720p' | '1080p' | '4k';
   references?: VideoReference[];
 }
 
@@ -32,5 +35,22 @@ export interface VideoGenerationModelInfo extends BaseModelInfo {
     videoEditing: boolean;
     videoExtension: boolean;
     durationControl: boolean;
+    durationSeconds?: Record<'textToVideo' | 'imageToVideo', {
+      min: number;
+      max: number;
+      default: number;
+      allowedValues?: number[];
+    }>;
+    maxDuration?: number;
+    outputAudio?: boolean;
+    editPreservesDuration?: boolean;
+    extensionVideoOnly?: boolean;
+    referenceLimits?: {
+      maxImages: number;
+      maxVideos: number;
+      maxAudio: number;
+      maxClipSeconds: number;
+      standaloneLastFrame: boolean;
+    };
   };
 }

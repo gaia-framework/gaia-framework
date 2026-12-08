@@ -4,6 +4,7 @@ import type { Watcher, WatcherEventInput } from "../../domain/Watcher.js";
 import { advanceSchedule, LEASE_MS, readyAt, WINDOW_LATENESS_MS } from "../../domain/WatcherPolicy.js";
 import type { CheckClaim, CheckSettlement, DeliveryClaim, WatcherRepository } from "../../domain/WatcherRepository.js";
 import { WatcherEventInputs } from "./WatcherEventInputs.js";
+import { recordWatcherMatch } from "./WatcherMatchFacts.js";
 import { readEvidence, storeEvidence } from "./WatcherEvidence.js";
 import { definitionOf, fromRow, historyColumns, sourceColumns, type CheckRow, type InputRow, type WatcherRow } from "./WatcherRows.js";
 
@@ -119,11 +120,13 @@ export class KnexWatcherRepository implements WatcherRepository {
     });
   }
 
-  async history(userId: string, id: string) {
-    return this.db<CheckRow>("watcher_checks").select(historyColumns)
+  async history(userId: string, id: string, checkId?: string) {
+    const query = this.db<CheckRow>("watcher_checks").select(historyColumns)
       .where("watcherId", id)
-      .whereExists(this.db("watchers").where({ userId, id }).select("id"))
-      .orderBy("scheduledAt", "desc").orderBy("id").limit(100);
+      .whereExists(this.db("watchers").where({ userId, id }).select("id"));
+
+    if (checkId !== undefined) query.andWhere("id", checkId);
+    return query.orderBy("scheduledAt", "desc").orderBy("id").limit(100);
   }
 
   ingestEvent(event: WatcherEventInput, now: Date) {
@@ -274,6 +277,7 @@ export class KnexWatcherRepository implements WatcherRepository {
         : outcome.decision;
       const advanceBaseline = outcome.advanceBaseline && !expired;
       const notify = decision.decision === "notify";
+      await recordWatcherMatch(trx, claim, decision, stamp);
       const completed = notify && claim.watcher.repeat === "once";
       const next = completed ? null : await this.scheduleAfter(trx, claim, now);
 

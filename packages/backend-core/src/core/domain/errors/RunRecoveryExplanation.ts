@@ -4,6 +4,7 @@ import { RunRecoveryRequiredError } from './RunRecoveryRequiredError.js';
 
 /** Recovery explanations are operational metadata, never provider text or an assistant answer. */
 export function storedRunRecoveryExplanation(code?: string | null) {
+  if (code === 'workflow_external_writes_suspended') return createAIExecutionFailure(code);
   if (code === 'workspace_command_recovery_required') return createAIExecutionFailure(code);
   if (code === 'run_continuation_unavailable') return createAIExecutionFailure(code);
   if (code === 'context_management_failed') return createAIExecutionFailure(code);

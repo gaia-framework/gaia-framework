@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "entry": "snapshot",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "installationId": {
+        "type": "string"
+      },
+      "repositoryId": {
+        "type": "string"
+      },
+      "repository": {
+        "type": "string"
+      },
+      "number": {
+        "type": "number"
+      },
+      "headSha": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "installationId",
+      "repositoryId",
+      "repository",
+      "number",
+      "headSha"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "snapshot",
+      "kind": "tool",
+      "function": {
+        "kind": "registered",
+        "name": "get_pinned_pull_request_review"
+      },
+      "arguments": {
+        "installationId": {
+          "from": "input",
+          "path": [
+            "installationId"
+          ]
+        },
+        "repositoryId": {
+          "from": "input",
+          "path": [
+            "repositoryId"
+          ]
+        },
+        "repository": {
+          "from": "input",
+          "path": [
+            "repository"
+          ]
+        },
+        "number": {
+          "from": "input",
+          "path": [
+            "number"
+          ]
+        },
+        "headSha": {
+          "from": "input",
+          "path": [
+            "headSha"
+          ]
+        }
+      }
+    },
+    {
+      "id": "review",
+      "kind": "agent",
+      "prompt": {
+        "from": "step",
+        "nodeId": "snapshot",
+        "path": [
+          "reviewText"
+        ]
+      },
+      "tools": []
+    },
+    {
+      "id": "finding",
+      "kind": "condition",
+      "when": {
+        "from": "step",
+        "nodeId": "review",
+        "path": [
+          "data",
+          "hasFinding"
+        ]
+      }
+    },
+    {
+      "id": "comment",
+      "kind": "tool",
+      "function": {
+        "kind": "registered",
+        "name": "create_pinned_pull_request_review_comment"
+      },
+      "arguments": {
+        "installationId": {
+          "from": "step",
+          "nodeId": "snapshot",
+          "path": [
+            "installationId"
+          ]
+        },
+        "repositoryId": {
+          "from": "step",
+          "nodeId": "snapshot",
+          "path": [
+            "repositoryId"
+          ]
+        },
+        "repository": {
+          "from": "step",
+          "nodeId": "snapshot",
+          "path": [
+            "repository"
+          ]
+        },
+        "number": {
+          "from": "step",
+          "nodeId": "snapshot",
+          "path": [
+            "number"
+          ]
+        },
+        "headSha": {
+          "from": "step",
+          "nodeId": "snapshot",
+          "path": [
+            "headSha"
+          ]
+        },
+        "path": {
+          "from": "step",
+          "nodeId": "review",
+          "path": [
+            "data",
+            "path"
+          ]
+        },
+        "line": {
+          "from": "step",
+          "nodeId": "review",
+          "path": [
+            "data",
+            "line"
+          ]
+        },
+        "side": {
+          "from": "step",
+          "nodeId": "review",
+          "path": [
+            "data",
+            "side"
+          ]
+        },
+        "body": {
+          "from": "step",
+          "nodeId": "review",
+          "path": [
+            "data",
+            "body"
+          ]
+        }
+      },
+      "requireApproval": true
+    },
+    {
+      "id": "receipt",
+      "kind": "output",
+      "value": {
+        "from": "step",
+        "nodeId": "comment",
+        "path": []
+      }
+    },
+    {
+      "id": "clear",
+      "kind": "output",
+      "value": {
+        "literal": "No line comment proposed."
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "read",
+      "from": "snapshot",
+      "outcome": "success",
+      "to": "review"
+    },
+    {
+      "id": "reviewed",
+      "from": "review",
+      "outcome": "success",
+      "to": "finding"
+    },
+    {
+      "id": "proposal",
+      "from": "finding",
+      "outcome": "true",
+      "to": "comment"
+    },
+    {
+      "id": "no-proposal",
+      "from": "finding",
+      "outcome": "false",
+      "to": "clear"
+    },
+    {
+      "id": "posted",
+      "from": "comment",
+      "outcome": "success",
+      "to": "receipt"
+    }
+  ]
+}

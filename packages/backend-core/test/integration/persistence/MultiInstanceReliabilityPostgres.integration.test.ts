@@ -14,6 +14,7 @@ import { KnexConnectedDeviceDao } from "../../../src/modules/devices/infrastruct
 import { up as createConnectedDevices } from "../../../src/modules/devices/infrastructure/persistence/db/knex/migrations/connected_devices/20260526000100_create_connected_devices_tables.js";
 import { up as addConnectedDeviceEvaluationQueue } from "../../../src/modules/devices/infrastructure/persistence/db/knex/migrations/connected_devices/20260728000300_add_device_event_evaluation_queue.js";
 import { up as addConnectedDeviceAuthority } from "../../../src/modules/devices/infrastructure/persistence/db/knex/migrations/connected_devices/20260802000100_add_connection_and_watcher_authority.js";
+import { up as orderAdmittedDeviceEvents } from "../../../src/modules/devices/infrastructure/persistence/db/knex/migrations/connected_devices/20261206000600_order_admitted_device_events.js";
 import { KnexExecutionRunDao } from "../../../src/modules/executions/infrastructure/persistence/dao/knex/KnexExecutionRunDao.js";
 import { up as createExecutionRuns } from "../../../src/modules/executions/infrastructure/persistence/db/knex/migrations/execution_runs/20260221023111_create_execution_runs_table.js";
 import { up as addExecutionRunIdempotency } from "../../../src/modules/executions/infrastructure/persistence/db/knex/migrations/execution_runs/20260728000100_add_execution_run_idempotency_key.js";
@@ -131,6 +132,7 @@ describePostgres("multi-instance PostgreSQL reliability", function () {
     await createConnectedDevices(first);
     await addConnectedDeviceEvaluationQueue(first);
     await addConnectedDeviceAuthority(first);
+    await orderAdmittedDeviceEvents(first);
     await createScheduledTasks(first);
     await addScheduledTaskVersions(first);
   });

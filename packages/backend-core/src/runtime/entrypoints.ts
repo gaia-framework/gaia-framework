@@ -566,11 +566,7 @@ export async function startCombinedWorkers(options?: GaiaBackendOptions): Promis
       let healthHost: WorkerHostHandle;
       try {
         healthHost = await startWorkerHealthServer(
-          runtime.runtimeProfile.processRole === "worker"
-            ? getActiveContainer()
-                .get<ConfigService>(CoreTypes.ConfigService)
-                .getNumber("runtime.health.workerPort")
-            : 3002,
+          getActiveContainer().get<ConfigService>(CoreTypes.ConfigService).getNumber("runtime.health.workerPort"),
           getLoggerService(),
           selection === undefined ? undefined : workerHost.roleStatus,
         );

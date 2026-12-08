@@ -11,6 +11,7 @@ import { notificationsHttpContract } from '../../../modules/notifications/infras
 import { usersHttpContract } from '../../../modules/user/infrastructure/api/v1/routers/openapi/UsersRouter.openapi.js';
 import { webhookHttpContract } from '../../../modules/webhooks/infrastructure/api/openapi/WebhookRouter.openapi.js';
 import { watchersHttpContract } from '../../../modules/watchers/infrastructure/api/WatchersRouter.openapi.js';
+import { workflowsHttpContract, workflowExecutionsHttpContract, workflowCapabilitiesHttpContract, toolOperationsHttpContract } from '../../../modules/workflows/infrastructure/api/WorkflowsRouter.openapi.js';
 import { workspacesHttpContract } from '../../../modules/workspaces/infrastructure/api/openapi/WorkspacesRouter.openapi.js';
 import { computersHttpContract } from '../../../modules/workspaces/infrastructure/api/computers/openapi/ComputersRouter.openapi.js';
 import { machineAdministrationHttpContract } from '../../../modules/workspaces/infrastructure/api/machines/openapi/MachineAdministrationRouter.openapi.js';
@@ -29,6 +30,10 @@ export const moduleHttpContracts: readonly HttpApiContract[] = [
   usersHttpContract,
   webhookHttpContract,
   watchersHttpContract,
+  workflowsHttpContract,
+  workflowExecutionsHttpContract,
+  workflowCapabilitiesHttpContract,
+  toolOperationsHttpContract,
   workspacesHttpContract,
   computersHttpContract,
   machineAdministrationHttpContract,

@@ -1,3 +1,6 @@
+import { githubDatabaseId, githubPullRequestRef } from "../../../../../../shared/integrations/github/GitHubPullRequestRef.js";
+import { GithubPinnedReview } from "./GithubPinnedReview.js";
+import { ToolExecutionFailure } from "../../executors/ToolExecutionFailure.js";
 import { trimTrailingSlashes } from "../../../../../../shared/utils/trimSlashes.js";
 import { inject, injectable, optional } from "inversify";
 import { Octokit } from "@octokit/core";
@@ -12,9 +15,10 @@ import {
 } from "../../../../../../shared/interfaces/OauthTokenStore.js";
 import { randomBytes } from "node:crypto";
 import { createAppAuth } from "@octokit/auth-app";
-import type {
-  GitHubInteractiveCredentialOperation,
-  GitHubInteractiveCredentialProvider,
+import {
+  GitHubInteractiveCredentialError,
+  type GitHubInteractiveCredentialOperation,
+  type GitHubInteractiveCredentialProvider,
 } from "../../../../../../shared/integrations/github/GitHubInteractiveCredentialProvider.js";
 import type { GitHubAppProfileResolver } from '../../../../../../shared/integrations/github/GitHubAppProfile.js';
 import type { GitHubCommitIdentityProvider } from "../../../../../../shared/integrations/github/GitHubCommitIdentityProvider.js";
@@ -27,6 +31,7 @@ const RESERVED_COMMIT_TRAILER = /^(?:co-authored-by|gaia-run-id|gaia-run-url)\s*
 
 @injectable()
 export class GithubService {
+  readonly pinnedReviews: GithubPinnedReview;
   constructor(
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
     @inject(SharedTypes.OAuthTempStateStore) private readonly tempStateStore: OAuthTempStateStore,
@@ -39,6 +44,7 @@ export class GithubService {
     @inject(SharedTypes.GitHubAppProfileResolver) @optional()
     private readonly appProfiles?: GitHubAppProfileResolver,
   ) {
+    this.pinnedReviews = new GithubPinnedReview(this.interactiveCredentials);
   }
 
   async generateAuthorizationUrl(userId: string, postConnectRedirectUri?: string, txnId?: string): Promise<{ url: string }> {
@@ -211,8 +217,11 @@ export class GithubService {
     userId: string,
     repository?: { owner: string; name: string },
     operation: GitHubInteractiveCredentialOperation = "list",
+    installation?: { id: string; repositoryId: string },
   ): Promise<Octokit> {
-    const credential = await this.interactiveCredentials.resolve({ userId, repository, operation });
+    const credential = await this.interactiveCredentials.resolve({
+      userId, repository, operation, ...(installation && { installation }),
+    });
     return new Octokit({ auth: credential.token });
   }
 
@@ -390,11 +399,12 @@ export class GithubService {
   }
 
   async getPullRequests(
-    params: { owner: string; repo: string; state?: string },
+    params: { owner: string; repo: string; state?: string; installationId?: string; repositoryId?: string },
     userId: string,
     signal?: AbortSignal,
   ) {
-    const octokit = await this.getOctokit(userId, repositoryFrom(params), "read");
+    const installation = reviewListScope(params);
+    const octokit = await this.getOctokit(userId, repositoryFrom(params), "read", installation);
     this.loggerService.info(`Getting pull requests for repo: ${params.repo}`);
     const pulls = [];
     const seen = new Set<string>();
@@ -426,6 +436,7 @@ export class GithubService {
           title: pr.title,
           commitsUrl: pr.commits_url,
           state: pr.state,
+          ...(installation && { reviewTarget: listReviewTarget(params, installation, pr) }),
         });
       }
 
@@ -515,21 +526,25 @@ export class GithubService {
     params: { owner: string; repo: string; pull_request_number: number },
     userId: string
   ) {
-    const octokit = await this.getOctokit(userId, repositoryFrom(params), "read");
-
-    const response = await octokit.request('GET /repos/{owner}/{repo}/pulls/{pull_request_number}', {
-      owner: params.owner,
-      repo: params.repo,
-      pull_request_number: params.pull_request_number
-    });
-
-    return {
-      url: response.data.url,
-      body: response.data.body,
-      title: response.data.title,
-      commitsUrl: response.data.commits_url,
-      state: response.data.state,
-    };
+    try {
+      const octokit = await this.getOctokit(userId, repositoryFrom(params), "read");
+      const { data } = await octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        owner: params.owner,
+        repo: params.repo,
+        pull_number: params.pull_request_number,
+      });
+      return { url: data.url, body: data.body, title: data.title, commitsUrl: data.commits_url, state: data.state };
+    } catch (error) {
+      if (error instanceof GitHubInteractiveCredentialError) {
+        throw new ToolExecutionFailure("github_" + error.code, false, "not_executed",
+          "Could not read this pull request using the connected GitHub account.", { cause: error });
+      }
+      if (error instanceof Error && "status" in error && error.status === 404) {
+        throw new ToolExecutionFailure("github_pull_request_unavailable", false, "not_executed",
+          "The pull request could not be found using the connected GitHub account.", { cause: error });
+      }
+      throw error;
+    }
   }
 
   async createUserRepository(params: { name: string; description: string }, userId: string) {
@@ -826,6 +841,40 @@ export class GithubService {
     const frontendBaseUrl = trimTrailingSlashes(this.configService.getString("frontendBaseUrl"));
     return `${frontendBaseUrl}/conversations/${encodeURIComponent(conversationId)}`;
   }
+}
+
+function reviewListScope(params: { installationId?: string; repositoryId?: string }) {
+  if (params.installationId === undefined && params.repositoryId === undefined) return undefined;
+  return {
+    id: githubDatabaseId.parse(params.installationId),
+    repositoryId: githubDatabaseId.parse(params.repositoryId),
+  };
+}
+
+function listReviewTarget(
+  requested: { owner: string; repo: string },
+  installation: { id: string; repositoryId: string },
+  pr: {
+    number: number;
+    base: { repo: { id: number; full_name: string } | null };
+    head: { sha: string };
+  },
+) {
+  const repository = pr.base.repo;
+  const requestedName = `${requested.owner}/${requested.repo}`.toLowerCase();
+  if (
+    !repository || String(repository.id) !== installation.repositoryId ||
+    repository.full_name.toLowerCase() !== requestedName
+  ) {
+    throw new Error("The pull request list no longer belongs to the selected repository.");
+  }
+  return githubPullRequestRef.parse({
+    installationId: installation.id,
+    repositoryId: installation.repositoryId,
+    repository: repository.full_name,
+    number: pr.number,
+    headSha: pr.head.sha,
+  });
 }
 
 function repositoryFrom(params: { owner: string; repo: string }): { owner: string; name: string } {

@@ -8,6 +8,7 @@ export type AIExecutionFailureCode =
   | "subagent_budget_capacity_unknown"
   | "subagent_budget_pricing_unknown"
   | "run_recovery_required"
+  | "workflow_external_writes_suspended"
   | "workspace_command_recovery_required"
   | "run_continuation_unavailable"
   | "context_management_failed"
@@ -90,6 +91,12 @@ const FAILURE_DETAILS: Record<AIExecutionFailureCode, Omit<AIExecutionFailureDet
   },
   run_recovery_required: {
     message: 'This Run paused because its saved execution state needs review before it can safely continue. Recorded work has been retained. Verify any unresolved action outcomes before resuming.',
+    retryable: false,
+    category: 'operation_recovery_required',
+    statusCode: 409,
+  },
+  workflow_external_writes_suspended: {
+    message: 'The operator suspended workflow actions. Resume after the deployment is ready.',
     retryable: false,
     category: 'operation_recovery_required',
     statusCode: 409,

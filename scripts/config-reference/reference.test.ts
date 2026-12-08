@@ -130,6 +130,10 @@ test('generated reference preserves literal bindings and distinguishes condition
   assert.equal(fields.get(pool + '.architecture')?.core, 'linux/amd64');
   assert.equal(fields.get(pool + '.admission.maxActive')?.core, 8);
   for (const [path, trigger] of [
+    ['workflows.temporal-cloud.address', 'workflows.temporal-cloud.enabled = true'],
+    ['workflows.temporal-cloud.apiKey', 'Temporal Cloud requires an API key or a client certificate'],
+    ['workflows.temporal-cloud.privateKeyFile', 'A client certificate requires its private key file'],
+    ['workflows.temporal-self-hosted.tls', 'Temporal credentials and Cloud connections require TLS'],
     ['ai.llm.providers.ollama-cloud.apiKey', 'ai.llm.providers.ollama-cloud.enabled = true — An API key is required'],
     ['ai.llm.providers.amazon.apiKey', 'ai.llm.providers.amazon.enabled = true — An API key is required'],
     ['ai.llm.providers.opencode.apiKey', 'ai.llm.providers.opencode.enabled = true — An API key is required'],

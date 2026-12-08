@@ -461,7 +461,7 @@ describe('integration provider navigation', () => {
     const discovery = { provider: 'github', providerAccountId: 'user', providerAccountUsername: 'Owner', authType: 'app_oauth' };
     service.getConnectedIntegrations.mockResolvedValue([discovery]);
     service.getGithubAppInstallations.mockResolvedValue([
-      { installationId: '42', accountLogin: 'Workshop', accountType: 'Organization' },
+      { id: 42, accountId: 10, accountLogin: 'Workshop', accountType: 'Organization' },
     ]);
 
     render(<MemoryRouter initialEntries={['/integrations/github']}><IntegrationsSettings /></MemoryRouter>);
@@ -479,8 +479,8 @@ describe('integration provider navigation', () => {
     const discovery = { provider: 'github', providerAccountId: 'user', providerAccountUsername: 'Owner', authType: 'app_oauth' };
     service.getConnectedIntegrations.mockResolvedValue([discovery]);
     service.getGithubAppInstallations.mockResolvedValue([
-      { installationId: '42', accountLogin: 'Workshop', accountType: 'Organization' },
-      { installationId: '43', accountLogin: 'OtherOrg', accountType: 'Organization' },
+      { id: 42, accountId: 10, accountLogin: 'Workshop', accountType: 'Organization' },
+      { id: 43, accountId: 11, accountLogin: 'OtherOrg', accountType: 'Organization' },
     ]);
     let rejectLink!: (reason: Error) => void;
     service.linkGithubAppInstallationById.mockImplementationOnce(() => new Promise((_, reject) => { rejectLink = reject; }))

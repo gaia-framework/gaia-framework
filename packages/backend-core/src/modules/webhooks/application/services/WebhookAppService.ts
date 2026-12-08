@@ -1,4 +1,5 @@
 import { injectable, inject, optional } from "inversify";
+import { githubObservation } from "../../domain/models/GitHubPullRequestObservation.js";
 import { v4 as uuidv4 } from "uuid";
 import { WebhookDeliveryAppService } from "./WebhookDeliveryAppService.js";
 import { ConfigService } from "@gaia-framework/config";
@@ -51,7 +52,7 @@ export class WebhookAppService {
       payloadRef,
       receivedAt: new Date(),
       attempts: 0,
-    });
+    }, githubObservation(event, payload));
 
     const runId = uuidv4();
     const queueProvider = this.webhookJobQueue.provider;

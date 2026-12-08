@@ -72,6 +72,7 @@ export function createCorsOptions(
       'X-Requested-With',
       'Client-Mutation-Id',
       'Idempotency-Key',
+      'If-Match',
       'X-GAIA-Client',
       'X-GAIA-CSRF',
       'X-Passkey-Verification-Token',

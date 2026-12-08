@@ -1,5 +1,40 @@
 # @gaia-framework/backend-core
 
+## 7.4.0
+
+### Minor Changes
+
+- 0e8f801: Add opt-in Cohere Transcribe 2 and Nano file transcription with word timestamps.
+- 456a30d: Add optional Vidu Q3 Pro, Q3 Turbo and Q4 Preview video generation from text or a saved first frame, with model- and mode-specific duration limits. Q4 Preview text-to-video supports five, ten or fifteen seconds at 720p. Q4 Preview also supports start/end frames and image guidance, and Vidu Q2 supports still-image generation and reference editing.
+- de10731: Add Wan 3.0 and HappyWan video models with frame guidance, saved image, video and audio references, editing and extension.
+- 5f3a308: Add versioned workflow definitions, visual and chat authoring, trigger bindings, and execution history. Run a published workflow with the native engine, a self-hosted Temporal service, or Temporal Cloud. Expose workflow authoring, versioned account and device bindings, scope-aware function discovery, and approval recovery controls in the JavaScript SDKs. Discover linked GitHub installations and their readable repositories when configuring a workflow.
+
+### Patch Changes
+
+- d2b51b6: Allow workflow draft revision headers from configured web origins. Run the workflow acceptance fixtures as TypeScript and verify browser authoring directly against the disposable backend.
+- 891821c: Pin the workflow designer acceptance proxy to its local test backend and make workflow template key ordering explicit.
+
+## 7.4.0-rc.2
+
+### Patch Changes
+
+- d2b51b6: Allow workflow draft revision headers from configured web origins. Run the workflow acceptance fixtures as TypeScript and verify browser authoring directly against the disposable backend.
+
+## 7.4.0-rc.1
+
+### Patch Changes
+
+- 891821c: Pin the workflow designer acceptance proxy to its local test backend and make workflow template key ordering explicit.
+
+## 7.4.0-rc.0
+
+### Minor Changes
+
+- 0e8f801: Add opt-in Cohere Transcribe 2 and Nano file transcription with word timestamps.
+- 456a30d: Add optional Vidu Q3 Pro, Q3 Turbo and Q4 Preview video generation from text or a saved first frame, with model- and mode-specific duration limits. Q4 Preview text-to-video supports five, ten or fifteen seconds at 720p. Q4 Preview also supports start/end frames and image guidance, and Vidu Q2 supports still-image generation and reference editing.
+- de10731: Add Wan 3.0 and HappyWan video models with frame guidance, saved image, video and audio references, editing and extension.
+- 5f3a308: Add versioned workflow definitions, visual and chat authoring, trigger bindings, and execution history. Run a published workflow with the native engine, a self-hosted Temporal service, or Temporal Cloud. Expose workflow authoring, versioned account and device bindings, scope-aware function discovery, and approval recovery controls in the JavaScript SDKs. Discover linked GitHub installations and their readable repositories when configuring a workflow.
+
 ## 7.3.0
 
 ### Minor Changes

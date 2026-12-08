@@ -29,5 +29,6 @@ export interface WatcherManagement {
   pause(userId: string, id: string, caller?: WatcherCaller): Promise<ManagedWatcher>;
   resume(userId: string, id: string, caller?: WatcherCaller): Promise<ManagedWatcher>;
   remove(userId: string, id: string, caller?: WatcherCaller): Promise<void>;
+  getCheck(userId: string, id: string, checkId: string, caller?: WatcherCaller): Promise<WatcherCheck>;
   history(userId: string, id: string, caller?: WatcherCaller): Promise<WatcherCheck[]>;
 }

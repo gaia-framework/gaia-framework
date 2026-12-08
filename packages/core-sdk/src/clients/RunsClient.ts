@@ -64,7 +64,10 @@ export interface PendingRunApproval {
 }
 
 export interface RunDto {
-  origin?: 'interactive' | 'schedule' | 'device_rule' | 'watcher' | null;
+  origin?: 'interactive' | 'schedule' | 'device_rule' | 'watcher' | 'workflow' | null;
+  workflowRunId?: string | null;
+  workflowStepId?: string | null;
+  workflowOperationId?: string | null;
   watcherId?: string | null;
   watcherCheckId?: string | null;
   /** Project at admission, preserved after later moves or deletion. */

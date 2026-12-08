@@ -4,6 +4,8 @@ import { ConversationDto } from "../../dtos/conversations/responses/Conversation
 import type { BotExternalIdentityProvider } from '../../../../shared/types/BotServiceAuthority.js';
 
 export interface ConversationCreationAuthority {
+  /** Stable database identity for a server-admitted conversation. */
+  conversationId?: string;
   sourceServiceUserId?: string;
   sourceExternalProvider?: BotExternalIdentityProvider;
 }

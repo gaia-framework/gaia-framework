@@ -40,6 +40,8 @@ function* fieldScenarios(fields: Map<string, Setting>): Generator<Scenario> {
     }
   }
   yield { when: [['auth', {}]] };
+  yield { when: [['workflows.temporal-self-hosted.enabled', true], ['workflows.temporal-self-hosted.apiKey', 'example']] };
+  yield { when: [['workflows.temporal-cloud.enabled', true], ['workflows.temporal-cloud.certificateFile', '/mounted/client.crt']] };
   for (const row of concreteFields) {
     if (!/^"[^"]+"(?: \| "[^"]+")+$/.test(row.type)) continue;
     for (const literal of row.type.split(' | ')) {

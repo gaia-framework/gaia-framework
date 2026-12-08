@@ -44,6 +44,7 @@ import { KnexOAuthTokenDao } from '../../../src/modules/integrations/infrastruct
 import { OAuthTokenRepositoryImpl } from '../../../src/modules/integrations/infrastructure/persistence/repositories/OAuthTokenRepositoryImpl.js';
 import { OAuthTokenAppService } from '../../../src/modules/integrations/application/services/oauth/OAuthTokenAppService.js';
 import { IntegrationAppServiceImpl } from '../../../src/modules/integrations/application/services/integrations/IntegrationAppServiceImpl.js';
+import { GithubIntegrationAppService } from '../../../src/modules/integrations/application/services/providers/GithubIntegrationAppService.js';
 import { IntegrationsController } from '../../../src/modules/integrations/infrastructure/api/IntegrationsController.js';
 import { IntegrationsRouter } from '../../../src/modules/integrations/infrastructure/api/IntegrationsRouter.js';
 import { integrationsHttpContract } from '../../../src/modules/integrations/infrastructure/api/openapi/IntegrationsRouter.openapi.js';
@@ -304,6 +305,25 @@ describe('Persisted HTTP responses match OpenAPI contracts', () => {
     assert.equal(response.body.runs[0].lastError, null);
     assertContractResponse(executionRunHttpContract, '/', 'get', response);
   });
+  it('lists GitHub repositories through the enabled owner route', async () => {
+    const config = sandbox.createStubInstance(ConfigService);
+    config.getOptionalBoolean.withArgs('integrations.github.enabled').returns(true);
+    const logger = sandbox.createStubInstance(WinstonLoggerService);
+    const github = sandbox.createStubInstance(GithubIntegrationAppService);
+    const repositories = [{ id: '719', fullName: 'example/app' }];
+    github.listAppRepositories.withArgs(owner, '42').resolves(repositories);
+    const controller = new IntegrationsController(
+      unused(), logger, unused(), config, unused(), github, unused(), unused(),
+    );
+    const auth = { authenticate: (_req, _res, next) => Promise.resolve(next()) } as AuthMiddleware;
+    const app = authenticatedApp(new IntegrationsRouter(controller, auth, config, logger).router);
+
+    const response = await request(app).get('/github/app/installations/42/repositories').expect(200);
+    assert.deepEqual(response.body.repositories, repositories);
+    assert.equal(response.headers['cache-control'], 'no-store');
+    assertContractResponse(integrationsHttpContract, '/github/app/installations/{installationId}/repositories', 'get', response);
+  });
+
   it('normalizes persisted SQLite primary flags in connected-account responses', async () => {
     await createOAuthTokens(database);
     await database('oauth_tokens').insert({

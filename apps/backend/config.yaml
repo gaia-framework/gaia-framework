@@ -954,6 +954,37 @@ integrations:
     openWeather:
       apiKey: ${OPENWEATHER_API_KEY:-""}
 
+workflows:
+  enabled: ${WORKFLOWS_ENABLED:-true}
+  pollIntervalMs: ${WORKFLOWS_POLL_INTERVAL_MS:-1500}
+  historyRetentionDays: ${WORKFLOWS_HISTORY_RETENTION_DAYS:-90}
+  defaultProfile: ${WORKFLOWS_DEFAULT_PROFILE:-native}
+  suspendExternalWrites: ${WORKFLOWS_SUSPEND_EXTERNAL_WRITES:-false}
+  temporal-self-hosted:
+    enabled: ${WORKFLOWS_TEMPORAL_SELF_HOSTED_ENABLED:-false}
+    address: ${WORKFLOWS_TEMPORAL_ADDRESS:-127.0.0.1:7233}
+    namespace: ${WORKFLOWS_TEMPORAL_NAMESPACE:-default}
+    taskQueue: ${WORKFLOWS_TEMPORAL_TASK_QUEUE:-gaia-workflows-v1}
+    admissionBuild: ${WORKFLOWS_TEMPORAL_ADMISSION_BUILD:-}
+    workerBuild: ${WORKFLOWS_TEMPORAL_WORKER_BUILD:-}
+    draining: ${WORKFLOWS_TEMPORAL_DRAINING:-false}
+    tls: ${WORKFLOWS_TEMPORAL_TLS:-false}
+    apiKey: ${WORKFLOWS_TEMPORAL_API_KEY:-}
+    certificateFile: ${WORKFLOWS_TEMPORAL_CERT_FILE:-}
+    privateKeyFile: ${WORKFLOWS_TEMPORAL_KEY_FILE:-}
+  temporal-cloud:
+    enabled: ${WORKFLOWS_TEMPORAL_CLOUD_ENABLED:-false}
+    address: ${WORKFLOWS_TEMPORAL_CLOUD_ADDRESS:-}
+    namespace: ${WORKFLOWS_TEMPORAL_CLOUD_NAMESPACE:-}
+    taskQueue: ${WORKFLOWS_TEMPORAL_CLOUD_TASK_QUEUE:-gaia-workflows-v1}
+    admissionBuild: ${WORKFLOWS_TEMPORAL_CLOUD_ADMISSION_BUILD:-}
+    workerBuild: ${WORKFLOWS_TEMPORAL_CLOUD_WORKER_BUILD:-}
+    draining: ${WORKFLOWS_TEMPORAL_CLOUD_DRAINING:-false}
+    tls: true
+    apiKey: ${WORKFLOWS_TEMPORAL_CLOUD_API_KEY:-}
+    certificateFile: ${WORKFLOWS_TEMPORAL_CLOUD_CERT_FILE:-}
+    privateKeyFile: ${WORKFLOWS_TEMPORAL_CLOUD_KEY_FILE:-}
+
 watchers:
   enabled: ${WATCHERS_ENABLED:-true}
   pollIntervalMs: ${WATCHERS_POLL_INTERVAL_MS:-15000}
@@ -962,6 +993,8 @@ tools:
   defaults:
     enabled: ${TOOLS_DEFAULTS_ENABLED:-false}
   capabilities:
+    workflows:
+      enabled: ${WORKFLOWS_TOOL_ENABLED:-true}
     watchers:
       enabled: ${WATCHERS_TOOL_ENABLED:-true}
     integrations:
@@ -1374,6 +1407,10 @@ ai:
       timeoutMs: 180000
       concurrency: 2
     providers:
+      vidu:
+        enabled: ${VIDU_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${VIDU_API_KEY:-""}
+        apiUrl: ${VIDU_API_URL:-https://api.vidu.com/ent/v2}
       requesty:
         enabled: ${REQUESTY_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${REQUESTY_API_KEY:-""}
@@ -1407,6 +1444,10 @@ ai:
 
   videos:
     providers:
+      vidu:
+        enabled: ${VIDU_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${VIDU_API_KEY:-""}
+        apiUrl: ${VIDU_API_URL:-https://api.vidu.com/ent/v2}
       minimax:
         enabled: ${MINIMAX_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${MINIMAX_API_KEY:-""}
@@ -1467,6 +1508,9 @@ ai:
       elevenlabs:
         enabled: ${ELEVENLABS_PROVIDER_ENABLED:-false}
         apiKey: ${ELEVENLABS_API_KEY:-""}
+      cohere:
+        enabled: ${COHERE_SPEECH_PROVIDER_ENABLED:-false}
+        apiKey: ${COHERE_API_KEY:-""}
       minimax:
         enabled: ${MINIMAX_SPEECH_PROVIDER_ENABLED:-false}
         apiKey: ${MINIMAX_API_KEY:-""}

@@ -46,6 +46,8 @@ export interface ToolExecutionContext {
   readonly voiceAnswerOnResume?: VoiceFirstToolProposal | VoiceCorrectedToolAnswer;
   readonly voiceTaskCoordination?: true;
   readonly userId: string;
+  /** Server-issued operation ID for an exact tool step admitted by Workflows. */
+  readonly workflowOperationId?: string;
   readonly runId?: string;
   /** Trusted durable lease identity for this execution; never a tool argument. */
   readonly leaseOwnerId?: string;
@@ -59,7 +61,7 @@ export interface ToolExecutionContext {
   /** Transient execution control. This value must never be persisted. */
   readonly abortSignal?: AbortSignal;
   /** Transient authority supplied by common admission; rechecked just before dispatch. */
-  readonly authorizeDispatch?: () => Promise<void>;
+  readonly authorizeDispatch?: (grantIdentity?: string) => Promise<void>;
   readonly conversation?: {
     readonly id: string;
     readonly workingContext?: ToolWorkingContext;

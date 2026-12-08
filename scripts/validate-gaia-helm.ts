@@ -470,6 +470,44 @@ const split = render([...groupProfile, "--set-string", perRole]);
 if (countKind(split, "Deployment") !== 1 + combinedWorkerRoles.length) {
     throw new Error("Expected an API Deployment and one Deployment per combined-worker role");
 }
+assert(render(["--set", "workflows=null"]) === standalone, "Existing releases without workflow values must keep the native profile");
+const workflowProfiles = [
+    "--set", "workflows.defaultProfile=temporal-cloud,workflows.temporalCloud.enabled=true,workflows.temporalSelfHosted.enabled=true",
+    "--set-string", "workflows.temporalCloud.address=cloud.example:7233,workflows.temporalCloud.namespace=gaia.test",
+    "--set-string", "workflows.temporalCloud.apiKeySecret.name=cloud-key,workflows.temporalCloud.apiKeySecret.key=key",
+    "--set-string", "workflows.temporalSelfHosted.address=temporal:7233,workflows.temporalSelfHosted.namespace=default",
+    "--set", "workflows.temporalSelfHosted.tls=true",
+    "--set-string", "workflows.temporalSelfHosted.apiKeySecret.name=self-hosted-key,workflows.temporalSelfHosted.apiKeySecret.key=key",
+];
+const workflowSidecar = load(render([
+    ...sidecarProfile,
+    ...workflowProfiles,
+    "--set", "deploymentStrategy.type=RollingUpdate",
+    "--show-only", "templates/deployment.yaml",
+])) as typeof sidecarApi;
+assert(workflowSidecar.spec.strategy.type === "Recreate", "a standalone worker must remain single-instance during rollout");
+for (const container of workflowSidecar.spec.template.spec.containers) {
+    const envNames = new Set(container.env.map(entry => entry.name));
+    for (const prefix of ["WORKFLOWS_TEMPORAL", "WORKFLOWS_TEMPORAL_CLOUD"]) {
+        assert(envNames.has(prefix + "_ADDRESS"), "standalone API and worker must agree on the Temporal endpoint");
+        assert(envNames.has(prefix + "_API_KEY") === (container.name === "worker"), "only the scheduling sidecar needs Temporal credentials");
+    }
+}
+
+for (const args of [[], groupProfile, maintenanceExample, [...groupProfile, "--set-string", perRole]]) {
+    const manifest = render([...args, ...workflowProfiles]);
+    const workloads = manifest.split(/^---\s*$/m).filter(doc => /^kind: Deployment$/m.test(doc));
+    for (const workload of workloads) {
+        assert(countEnvironmentValue(workload, "WORKFLOWS_DEFAULT_PROFILE", "temporal-cloud") === 1, "Every GAIA pod needs the same default workflow profile");
+        const connects = countEnvironmentValue(workload, "GAIA_PROCESS_ROLE", "combined") === 1 ||
+            countEnvironmentValue(workload, "GAIA_WORKER_ROLES", "scheduler") === 1 ||
+            (workload.includes("app.kubernetes.io/component: worker\n") && !workload.includes("name: GAIA_WORKER_ROLES"));
+        for (const prefix of ["WORKFLOWS_TEMPORAL", "WORKFLOWS_TEMPORAL_CLOUD"]) {
+            assert(workload.includes("name: " + prefix + "_NAMESPACE"), "Every GAIA pod needs the Temporal deployment identity");
+            assert(workload.includes("name: " + prefix + "_API_KEY") === connects, "Only workflow scheduling hosts should receive Temporal credentials");
+        }
+    }
+}
 assertRenderFails([...groupProfile, "--set", "workers.groups.one.roles={runs}"], "Unassigned worker roles");
 assertRenderFails([...groupProfile, "--set", "workers.groups.one.roles={runs,runs}"], "assigned multiple times");
 assertRenderFails([...groupProfile, "--set", "workers.groups.one.roles={typo}"], "Unknown worker role");

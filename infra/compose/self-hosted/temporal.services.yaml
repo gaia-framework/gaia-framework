@@ -1,0 +1,31 @@
+services:
+  temporal-db:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: ${GAIA_TEMPORAL_DB_PASSWORD:-}
+    volumes:
+      - temporal-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "temporal"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  temporal:
+    image: temporalio/auto-setup:1.29.7@sha256:f14912b699cf73015ad5c4fc18d522d4b014db90e794039214dfb7c022c2644f
+    restart: unless-stopped
+    depends_on:
+      temporal-db:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: temporal-db
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${GAIA_TEMPORAL_DB_PASSWORD:-}
+      DEFAULT_NAMESPACE: ${WORKFLOWS_TEMPORAL_NAMESPACE:-gaia-workflows}
+      DEFAULT_NAMESPACE_RETENTION: 72h
+    ports:
+      - "127.0.0.1:${GAIA_TEMPORAL_PORT:-7233}:7233"

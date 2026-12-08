@@ -16,6 +16,12 @@ export class WatchersClient {
     return (await response.json()).checks;
   }
 
+  async getCheck(id: string, checkId: string, options?: RequestOptions): Promise<WatcherCheck> {
+    const path = '/watchers/' + encodeURIComponent(id) + '/checks/' + encodeURIComponent(checkId);
+    const response = await this.request(path, 'GET', options);
+    return (await response.json()).check;
+  }
+
   get(id: string, options?: RequestOptions): Promise<Watcher> {
     return this.readWatcher(`/watchers/${encodeURIComponent(id)}`, 'GET', options);
   }

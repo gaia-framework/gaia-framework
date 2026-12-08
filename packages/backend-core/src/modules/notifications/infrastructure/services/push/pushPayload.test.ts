@@ -24,6 +24,15 @@ const buildNotification = (overrides: Partial<Notification> = {}): Notification 
 });
 
 describe('buildNotificationPushPayload', () => {
+  it('builds the workflow execution URL from a structured target', () => {
+    const payload = buildNotificationPushPayload(buildNotification({
+      type: 'workflow.notification',
+      action: { type: 'open_workflow_run', targetId: 'run/42' },
+    }));
+
+    expect(payload.data.url).to.equal('/workflow-executions/run%2F42');
+  });
+
   it('includes run and approval request query params for tool approval conversation links', () => {
     const payload = buildNotificationPushPayload(buildNotification({
       action: {

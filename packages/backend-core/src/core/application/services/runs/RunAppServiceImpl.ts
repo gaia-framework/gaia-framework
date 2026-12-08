@@ -38,8 +38,11 @@ import { MessageRepository } from "../../../domain/ports/repositories/conversati
 import { ConversationRepository } from "../../../domain/ports/repositories/conversations/ConversationRepository.js";
 import { Run } from "../../../domain/models/runs/Run.js";
 import { RunEvent } from "../../../domain/models/runs/RunEvent.js";
-import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
-import type { WatcherRunIdentity } from "./RunAppService.js";
+import { v4 as uuidv4 } from "uuid";
+import {
+  automationChildRunId, automationRunOrigin, isMatchingAutomationRun,
+  type AutomationRunIdentity, type WatcherRunIdentity, type WorkflowRunIdentity,
+} from "./AutomationRunIdentity.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { Message, MessageContentInput } from "../../../domain/models/messages/Message.js";
 import { MessageMapper } from "../../mappers/index.js";
@@ -176,16 +179,23 @@ export class RunAppServiceImpl implements RunAppService {
   ) {}
 
 
-  async createWatcherRun(dto: CreateRunRequestDto, identity: WatcherRunIdentity) {
-    const runId = uuidv5(JSON.stringify([dto.userId, identity.watcherId, identity.checkId, identity.phase]),
-      'f7fa135b-01ba-4587-a56c-36787648c781');
+  createWatcherRun(dto: CreateRunRequestDto, identity: WatcherRunIdentity) {
+    return this.createAutomationRun(dto, identity);
+  }
+
+  createWorkflowRun(dto: CreateRunRequestDto, identity: WorkflowRunIdentity) {
+    return this.createAutomationRun(dto, identity);
+  }
+
+  private async createAutomationRun(dto: CreateRunRequestDto, identity: AutomationRunIdentity) {
+    const runId = automationChildRunId(dto.userId, identity);
     const existing = await this.runRepository.getById(runId);
 
     if (!existing) return this.createRunFromInput(dto, undefined, { ...identity, runId });
 
     if (existing.userId !== dto.userId || existing.conversationId !== dto.conversationId ||
-        existing.watcherId !== identity.watcherId || existing.watcherCheckId !== identity.checkId) {
-      throw new Error('Watcher Run identity conflict');
+        !isMatchingAutomationRun(existing, identity)) {
+      throw new Error('Automation Run identity conflict');
     }
 
     if (existing.status === 'queued' && !existing.engineExecutionId && !existing.statusDetail) {
@@ -195,7 +205,7 @@ export class RunAppServiceImpl implements RunAppService {
         await this.runOrchestrator.dispatchRun(snapshot.input, { dispatchClass: 'interactive' });
       } else {
         const trigger = await this.messageRepository.getMessage(existing.triggerMessageId);
-        if (!trigger || trigger.conversationId !== dto.conversationId) throw new Error('Watcher Run trigger unavailable');
+        if (!trigger || trigger.conversationId !== dto.conversationId) throw new Error('Automation Run trigger unavailable');
         return this.createRunFromInput(dto, undefined, { ...identity, runId, trigger });
       }
     }
@@ -377,7 +387,7 @@ export class RunAppServiceImpl implements RunAppService {
   private async createRunFromInput(
     dto: CreateRunRequestDto,
     voice?: VoiceRunAdmission,
-    watcher?: WatcherRunIdentity & { runId: string; trigger?: Message },
+    automation?: AutomationRunIdentity & { runId: string; trigger?: Message },
   ) {
     return measureLatency(this.loggerService, 'run.admission', { conversationId: dto.conversationId }, async () => {
       const startedAt = Date.now();
@@ -408,8 +418,8 @@ export class RunAppServiceImpl implements RunAppService {
         throw new AppError(409, 'Create a Run through the Subagent resource.', { code: 'subagent_admission_required' });
       }
 
-      const runId = watcher?.runId ?? voice?.admission.runId ?? uuidv4();
-      const placement = await this.resolveRunPlacement(dto, startedAt, Boolean(voice || watcher));
+      const runId = automation?.runId ?? voice?.admission.runId ?? uuidv4();
+      const placement = await this.resolveRunPlacement(dto, startedAt, Boolean(voice || automation));
       dto = placement.request;
       const execution = placement.execution;
 
@@ -429,7 +439,7 @@ export class RunAppServiceImpl implements RunAppService {
         contextScope,
       } = await timeStep(
         "prepareRunExecutionContext",
-        () => this.prepareRunExecutionContext(dto, conversation, runId, voice, execution, watcher),
+        () => this.prepareRunExecutionContext(dto, conversation, runId, voice, execution, automation),
       );
 
       this.metricsService.incrementModelRequest(model);
@@ -441,8 +451,8 @@ export class RunAppServiceImpl implements RunAppService {
         triggerMessageId: internalMessage.id!,
         projectId: conversation.projectId ?? null,
         userId: dto.userId,
-        origin: watcher ? "watcher" : dto.origin ?? "interactive",
-        ...(watcher ? { watcherId: watcher.watcherId, watcherCheckId: watcher.checkId } : {}),
+        origin: dto.origin ?? "interactive",
+        ...(automation ? automationRunOrigin(automation) : {}),
         deviceEventWatcherId: dto.deviceEventWatcherId,
         deviceEventId: dto.deviceEventId,
         status: "queued",
@@ -453,7 +463,7 @@ export class RunAppServiceImpl implements RunAppService {
 
       // The mask belongs to the displayed user attachment, independent of the Run's execution snapshot.
       const displayMessage = attachSelectionToTrigger(internalMessage, dto.imageEditSelection);
-      const savedTriggerMessage = watcher?.trigger ?? await timeStep('saveRunWithTrigger', () => this.saveAdmissionTrigger(run, displayMessage, voice));
+      const savedTriggerMessage = automation?.trigger ?? await timeStep('saveRunWithTrigger', () => this.saveAdmissionTrigger(run, displayMessage, voice));
 
       await timeStep(
         "invalidateConversationContext",
@@ -498,7 +508,7 @@ export class RunAppServiceImpl implements RunAppService {
         model, settings, instructions, tools, trimmedMessageHistory, contextScope,
       });
       const startRunInput = {
-        ...(watcher?.phase === "evaluate" ? { watcherEvaluation: true as const } : {}),
+        ...(automation && 'phase' in automation && automation.phase === "evaluate" ? { watcherEvaluation: true as const } : {}),
         ...(firstToolProposal ? { firstToolProposal } : {}),
         ...(dto.imageEditSelection ? { imageEditSelection: dto.imageEditSelection } : {}),
         runId,

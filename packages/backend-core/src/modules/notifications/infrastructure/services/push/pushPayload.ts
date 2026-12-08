@@ -1,5 +1,18 @@
 import type { Notification } from '../../../domain/models/Notification.js';
 
+function conversationUrl(targetId: string, data: NonNullable<Notification['action']>['data']): string {
+  const search = new URLSearchParams();
+  for (const field of ['runId', 'approvalRequestId']) {
+    const value = data?.[field];
+    if (typeof value === 'string' && value.length > 0) {
+      search.set(field, value);
+    }
+  }
+
+  const path = '/conversations/' + encodeURIComponent(targetId);
+  return search.size ? path + '?' + search.toString() : path;
+}
+
 const resolveNotificationUrl = (notification: Notification): string | null => {
   const action = notification.action;
 
@@ -8,20 +21,11 @@ const resolveNotificationUrl = (notification: Notification): string | null => {
   }
 
   if (action.type === 'open_conversation' && action.targetId) {
-    const runId = typeof action.data?.runId === 'string' ? action.data.runId : null;
-    const approvalRequestId = typeof action.data?.approvalRequestId === 'string' ? action.data.approvalRequestId : null;
-    const searchParams = new URLSearchParams();
+    return conversationUrl(action.targetId, action.data);
+  }
 
-    if (runId) {
-      searchParams.set('runId', runId);
-    }
-
-    if (approvalRequestId) {
-      searchParams.set('approvalRequestId', approvalRequestId);
-    }
-
-    const query = searchParams.toString();
-    return `/conversations/${encodeURIComponent(action.targetId)}${query ? `?${query}` : ''}`;
+  if (action.type === 'open_workflow_run' && action.targetId) {
+    return '/workflow-executions/' + encodeURIComponent(action.targetId);
   }
 
   if (action.type === 'open_account_recovery') {

@@ -30,5 +30,6 @@ export * from "./SubagentsClient";
 
 export * from "./TasksClient";
 export * from "./WatchersClient";
+export * from "./WorkflowsClient";
 
 export * from "./ProjectsClient";

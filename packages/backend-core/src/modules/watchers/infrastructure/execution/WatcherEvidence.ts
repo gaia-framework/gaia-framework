@@ -1,9 +1,11 @@
 import { z } from "zod";
-import type { Watcher, WatcherComparison, WatcherDecision } from "../../domain/Watcher.js";
+import { githubPullRequestRef } from "../../../../shared/integrations/github/GitHubPullRequestRef.js";
+import type { Watcher, WatcherComparison, WatcherDecision, WatcherMatchItem } from "../../domain/Watcher.js";
 
 const decisionSchema = z.object({
   decision: z.enum(["notify", "quiet", "insufficient_evidence"]),
   summary: z.union([z.string(), z.record(z.string(), z.unknown()), z.array(z.unknown())]),
+  matchedIds: z.array(z.string().min(1).max(255)).max(100).optional(),
 }).strict();
 
 const fallbackSummary: Record<WatcherDecision["decision"], string> = {
@@ -25,6 +27,7 @@ function plainSummary(value: unknown): string | undefined {
 export async function readDecision(
   content: readonly { type: string; text?: string }[],
   rewrite?: (draft: string) => Promise<string | undefined>,
+  additions: readonly { id: string }[] = [],
 ): Promise<WatcherDecision> {
   const output = content.filter(item => item.type === "text").map(item => item.text).join("").trim();
   const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(output);
@@ -38,14 +41,35 @@ export async function readDecision(
   const parsed = decisionSchema.safeParse(envelope);
   if (!parsed.success) return { decision: "insufficient_evidence", summary: "The model did not return a valid watcher decision." };
 
-  const { decision, summary } = parsed.data;
+  const { decision, summary, matchedIds } = parsed.data;
+  const items = decision === "notify" ? projectMatchedItems(matchedIds, additions) : undefined;
+  const projection = items ? { items } : {};
   const plain = plainSummary(summary);
-  if (plain) return { decision, summary: plain };
+  if (plain) return { decision, summary: plain, ...projection };
 
   // Formatting cannot change an accepted decision or invalidate its checkpoint.
   const draft = typeof summary === "string" ? summary : JSON.stringify(summary);
   const rewritten = draft.trim() && rewrite ? await rewrite(draft.slice(0, 8192)) : undefined;
-  return { decision, summary: plainSummary(rewritten) ?? fallbackSummary[decision] };
+  return { decision, summary: plainSummary(rewritten) ?? fallbackSummary[decision], ...projection };
+}
+
+function projectMatchedItems(ids: string[] | undefined, additions: readonly { id: string }[]): WatcherMatchItem[] | undefined {
+  if (!ids?.length) return undefined;
+  const byId = new Map(additions.map(item => [item.id, item]));
+  const selected = [...new Set(ids)];
+  if (!selected.every(id => byId.has(id))) return undefined;
+
+  return selected.map(id => {
+    const raw: Record<string, unknown> = { ...byId.get(id)! };
+    const item: WatcherMatchItem = { id };
+    if (typeof raw.number === "number" && Number.isSafeInteger(raw.number)) item.number = raw.number;
+    if (typeof raw.title === "string") item.title = raw.title.slice(0, 256);
+    if (typeof raw.state === "string") item.state = raw.state.slice(0, 64);
+    if (typeof raw.htmlUrl === "string" && raw.htmlUrl.length <= 1024) item.htmlUrl = raw.htmlUrl;
+    const review = githubPullRequestRef.safeParse(raw.reviewTarget);
+    if (review.success && review.data.number === item.number) item.reviewTarget = review.data;
+    return item;
+  });
 }
 
 export function objectValue(value: unknown): value is Record<string, unknown> {

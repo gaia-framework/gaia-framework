@@ -50,6 +50,9 @@ export const integrationsExamples: Record<string, HttpOperationExamples> = {
   },
   integrationsStartGithubAppOAuth: { request: flow, response: transaction },
   integrationsGetGithubAppOAuthUrl: { response: oauthUrl },
+  integrationsListGithubAppRepositories: {
+    response: { repositories: [{ id: '421', fullName: 'example-org/app' }] },
+  },
   integrationsListGithubAppInstallations: {
     responses: {
       409: { error: 'GitHub App OAuth token refresh is already in progress.', code: 'refresh_in_progress' },
