@@ -1,5 +1,18 @@
 # @gaia-framework/browser-sdk
 
+## 2.11.0-rc.0
+
+### Minor Changes
+
+- 5f3a308: Add versioned workflow definitions, visual and chat authoring, trigger bindings, and execution history. Run a published workflow with the native engine, a self-hosted Temporal service, or Temporal Cloud. Expose workflow authoring, versioned account and device bindings, scope-aware function discovery, and approval recovery controls in the JavaScript SDKs. Discover linked GitHub installations and their readable repositories when configuring a workflow.
+
+### Patch Changes
+
+- Updated dependencies [456a30d]
+- Updated dependencies [de10731]
+- Updated dependencies [5f3a308]
+  - @gaia-framework/core-sdk@2.15.0-rc.0
+
 ## 2.10.0
 
 ### Minor Changes

@@ -3348,7 +3348,7 @@ __metadata:
     "@types/node": "npm:24.19.2"
     typescript: "npm:5.9.3"
   peerDependencies:
-    "@gaia-framework/backend-core": ^7.3.0
+    "@gaia-framework/backend-core": ^7.4.0-rc.0
   languageName: unknown
   linkType: soft
 

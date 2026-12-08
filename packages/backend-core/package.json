@@ -1,6 +1,6 @@
 {
   "name": "@gaia-framework/backend-core",
-  "version": "7.3.0",
+  "version": "7.4.0-rc.0",
   "description": "GAIA backend framework for AI runs, tools, devices and application services",
   "main": "build/src/index.js",
   "types": "build/src/index.d.ts",
@@ -59,8 +59,8 @@
   },
   "bin": {
     "gaia-backend": "bin/gaia-backend.js",
-    "gaia-workflow-canary": "bin/gaia-workflow-canary.mjs",
-    "gaia-recovery": "./build/src/modules/workspaces/infrastructure/recovery/operator/RunRecoveryDeployment.js"
+    "gaia-recovery": "./build/src/modules/workspaces/infrastructure/recovery/operator/RunRecoveryDeployment.js",
+    "gaia-workflow-canary": "bin/gaia-workflow-canary.mjs"
   },
   "files": [
     "bin/gaia-backend.js",
