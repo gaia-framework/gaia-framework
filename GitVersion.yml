@@ -11,10 +11,12 @@ branches:
     label: alpha
   release:
     label: beta
+    mode: ContinuousDelivery
     source-branches:
       - develop
       - main
   hotfix:
     label: beta
+    mode: ContinuousDelivery
     source-branches:
       - main

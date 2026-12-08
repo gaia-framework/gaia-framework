@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal } from 'react-bootstrap';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
@@ -189,6 +189,7 @@ function WorkflowLibrary() {
 }
 
 function CreateWorkflowDialog({ close }: { close: () => void }) {
+  const nameInput = useRef<HTMLInputElement>(null);
   const { theme } = useTheme();
   const { workflowsService: api } = useServices();
   const navigate = useNavigate();
@@ -204,6 +205,7 @@ function CreateWorkflowDialog({ close }: { close: () => void }) {
       centered
       data-bs-theme={theme}
       aria-labelledby="wf-new-title"
+      onEntered={() => nameInput.current?.focus()}
     >
       <form
         onSubmit={(e) => {
@@ -224,7 +226,7 @@ function CreateWorkflowDialog({ close }: { close: () => void }) {
         <Modal.Body>
           {action.error && <Alert variant="danger">{action.error}</Alert>}
           <Field label="Workflow name">
-            <input autoFocus required maxLength={160} value={name} onChange={(e) => setName(e.target.value)} />
+            <input ref={nameInput} required maxLength={160} value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <WorkflowProjectField value={project} change={setProject} />
         </Modal.Body>

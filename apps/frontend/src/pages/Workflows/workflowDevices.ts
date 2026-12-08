@@ -7,5 +7,5 @@ export function trustedWorkflowDevice(device: ConnectedDevice) {
 export function workflowDeviceEvents(device?: ConnectedDevice) {
   const names = device?.supportedEvents ?? [];
   const descriptors = device?.eventDescriptors ?? [];
-  return [...new Set([...names, ...descriptors.map((item) => item.event)])].sort();
+  return [...new Set([...names, ...descriptors.map((item) => item.event)])].sort((a, b) => a.localeCompare(b));
 }

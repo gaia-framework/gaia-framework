@@ -12,7 +12,7 @@ export function traceParent(span = trace.getSpanContext(context.active())) {
 function origin(parent?: string | null) {
   if (!parent) return [];
   const [traceId, spanId, flags] = parent.split('-');
-  const span = { traceId, spanId, traceFlags: parseInt(flags, 16), isRemote: true };
+  const span = { traceId, spanId, traceFlags: Number.parseInt(flags, 16), isRemote: true };
   return isSpanContextValid(span) ? [{ context: span }] : [];
 }
 

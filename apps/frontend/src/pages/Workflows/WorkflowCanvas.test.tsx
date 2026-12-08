@@ -15,6 +15,7 @@ describe('workflow canvas edits', () => {
     render(<WorkflowCanvas graph={graph} selected="" select={vi.fn()} move={vi.fn()} />);
     const canvas = screen.getByRole('region', { name: 'Workflow canvas' });
     const level = screen.getByLabelText('Zoom level');
+    const output = screen.getByRole('button', { name: /Output/ });
     const plain = fireEvent.wheel(canvas, { deltaY: -120, cancelable: true });
     expect(plain).toBe(true);
     expect(level).toHaveTextContent('100%');
@@ -22,11 +23,11 @@ describe('workflow canvas edits', () => {
     const modified = fireEvent.wheel(canvas, { deltaY: -120, ctrlKey: true, cancelable: true });
     expect(modified).toBe(false);
     expect(level).toHaveTextContent('130%');
-    fireEvent.keyDown(canvas, { key: '0' });
+    fireEvent.keyDown(output, { key: '0' });
     expect(level).toHaveTextContent('100%');
-    fireEvent.keyDown(canvas, { key: '=' });
+    fireEvent.keyDown(output, { key: '=' });
     expect(level).toHaveTextContent('125%');
-    fireEvent.keyDown(canvas, { key: '1' });
+    fireEvent.keyDown(output, { key: '1' });
     expect(level).toHaveTextContent('100%');
     for (let i = 0; i < 8; i++) fireEvent.wheel(canvas, { deltaY: -320, metaKey: true });
     expect(level).toHaveTextContent('300%');
@@ -56,7 +57,7 @@ describe('workflow canvas edits', () => {
     readLabel.mockClear();
 
     fireEvent.wheel(canvas, { deltaY: -120, ctrlKey: true });
-    fireEvent.keyDown(canvas, { key: '0' });
+    fireEvent.keyDown(node, { key: '0' });
     fireEvent.click(screen.getByRole('button', { name: 'Fit graph to canvas' }));
 
     expect(screen.getByRole('button', { name: /Return output/ })).toBe(node);

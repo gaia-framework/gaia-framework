@@ -2,7 +2,7 @@
 
 ## Cross-client draft editing
 
-Build the React app into `apps/frontend/build`, then run `node --import tsx test/acceptance/workflows/authoring-roundtrip.acceptance.mts` from `packages/backend-core`. Puppeteer uses its installed Chrome browser or the executable at `PUPPETEER_EXECUTABLE_PATH`. The test serves the production React assets on a private loopback port and starts a disposable SQLite GAIA instance.
+Build the React app into `apps/frontend/build`, then run `node --import tsx test/acceptance/workflows/authoring-roundtrip.acceptance.ts` from `packages/backend-core`. Puppeteer uses its installed Chrome browser or the executable at `PUPPETEER_EXECUTABLE_PATH`. The test serves the production React assets on a private loopback port and starts a disposable SQLite GAIA instance.
 
 The Node SDK creates a draft, the stock React designer saves a step label, and a GAIA chat Run uses the registered `get_workflow` and `update_workflow` tools to edit that saved revision. The test checks revision numbers, both labels, graph edges and node positions, and reads the result back in the designer. A deterministic local model supplies the tool calls.
 
@@ -34,7 +34,7 @@ Set `GAIA_WORKFLOW_LARGE_ACCEPTANCE=1` on the public HTTP suite to add the 37-st
 
 ## Branching examples on a running GAIA instance
 
-From `packages/backend-core`, run `node --import tsx test/acceptance/workflows/branching.acceptance.mts`. Use a dedicated owner with workflow authoring rights. Set `GAIA_WORKFLOW_TEST_API` to the API root ending in `/api/v1/`, `GAIA_WORKFLOW_TEST_ORIGIN` to its allowed browser origin, and `GAIA_WORKFLOW_TEST_EMAIL` and `GAIA_WORKFLOW_TEST_PASSWORD` to the test login. The default matrix includes native, Temporal Self-Hosted and Temporal Cloud. `GAIA_WORKFLOW_TEST_PROFILES` selects a comma-separated subset.
+From `packages/backend-core`, run `node --import tsx test/acceptance/workflows/branching.acceptance.ts`. Use a dedicated owner with workflow authoring rights. Set `GAIA_WORKFLOW_TEST_API` to the API root ending in `/api/v1/`, `GAIA_WORKFLOW_TEST_ORIGIN` to its allowed browser origin, and `GAIA_WORKFLOW_TEST_EMAIL` and `GAIA_WORKFLOW_TEST_PASSWORD` to the test login. The default matrix includes native, Temporal Self-Hosted and Temporal Cloud. `GAIA_WORKFLOW_TEST_PROFILES` selects a comma-separated subset.
 
 The runner creates three named examples and five reusable component workflows through GAIA’s public API. Subsequent runs reuse matching published definitions and fail if an existing name has different content. Set `GAIA_WORKFLOW_EXAMPLE_PREFIX` to create a separate collection. The published examples stay in the owner’s library. All three use uncollapsed layouts and operate on local synthetic data. Each output line records the actual workflow and execution IDs for inspection.
 
@@ -44,10 +44,10 @@ The runner creates three named examples and five reusable component workflows th
 | Shipment planning · Carrier race and exceptions | Three cases cover early customs hold, domestic standard service after a timer, and express service. The express route accepts the first quote and confirms that the other admitted execution has a single durable cancel command and reaches its terminal state. |
 | Regional delivery · 128 service routes | Seven binary decisions select among 128 promises in a 256-node definition. Three executions traverse the first, mixed and last routes and verify their intermediate decisions. Public validation rejects a connected 257-node draft. |
 
-For every case the runner compares the final output, ordered transition history and set of completed occurrences. To try a case in the designer, copy its named input from `branching.acceptance.mts`. The grant panel waits for the business decision on the occurrence. The carrier race never calls a shipping service.
+For every case the runner compares the final output, ordered transition history and set of completed occurrences. To try a case in the designer, copy its named input from `branching.acceptance.ts`. The grant panel waits for the business decision on the occurrence. The carrier race never calls a shipping service.
 
 Set `GAIA_WORKFLOW_NOTIFICATION_ACCEPTANCE=1` to publish a notification workflow and verify that each selected runtime delivers an inbox message pointing to its own execution. Use a disposable owner with workflow push disabled.
 
 The restore and fault qualifications exercise a loopback write before dispatch, after the destination commits, after the SQL receipt commits, and after step completion. Use a disposable database and an isolated Temporal task queue. Inspect the counts recorded at the destination and the GAIA occurrence before reconciling an uncertain write.
 
-Run `node --import tsx test/acceptance/workflows/faults.acceptance.mts temporal-cloud` from `packages/backend-core` with the Temporal Cloud connection environment configured. The test generates a unique task queue, starts a loopback receiver and takes a SQLite backup while the receiver holds an acknowledgment. It restarts the GAIA worker with writes suspended, reconciles its restored occurrence against the destination receipt and verifies that the same managed Temporal run completes. The final JSON records the queue, run ID, terminal receipt hash and destination write counts. The self-hosted test also restores its private Temporal database.
+Run `node --import tsx test/acceptance/workflows/faults.acceptance.ts temporal-cloud` from `packages/backend-core` with the Temporal Cloud connection environment configured. The test generates a unique task queue, starts a loopback receiver and takes a SQLite backup while the receiver holds an acknowledgment. It restarts the GAIA worker with writes suspended, reconciles its restored occurrence against the destination receipt and verifies that the same managed Temporal run completes. The final JSON records the queue, run ID, terminal receipt hash and destination write counts. The self-hosted test also restores its private Temporal database.

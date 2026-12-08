@@ -92,17 +92,17 @@ When GAIA prunes a completed Temporal execution, it retains a small receipt with
 From the framework checkout, set `GAIA_WORKFLOW_TEST_API` to the target URL ending in `/api/v1/`. Set `GAIA_WORKFLOW_TEST_ORIGIN` to the permitted web origin and supply a disposable owner's email and password using `GAIA_WORKFLOW_TEST_EMAIL` and `GAIA_WORKFLOW_TEST_PASSWORD`.
 
 ```sh
-node packages/backend-core/test/acceptance/workflows/http.acceptance.mts
+node --import tsx packages/backend-core/test/acceptance/workflows/http.acceptance.ts
 ```
 
 The check expects all three profiles by default. For a native-only deployment, set `GAIA_WORKFLOW_TEST_PROFILES=native`. The check publishes a decision workflow, runs the same version on each selected profile, approves each waiting execution, and verifies its output, history and idempotent start. It leaves the executions available for inspection.
 
-To test larger graphs, use the same isolated deployment and owner. From `packages/backend-core`, run `node --import tsx test/acceptance/workflows/branching.acceptance.mts`. The runner publishes reusable grant-review, shipment and regional-dispatch workflows. On each selected runtime it checks eleven cases, including a human approval, cancellation of a losing child and three distinct paths through a 256-node graph. You can open those definitions under **Workflows** in any client signed in as the test owner.
+To test larger graphs, use the same isolated deployment and owner. From `packages/backend-core`, run `node --import tsx test/acceptance/workflows/branching.acceptance.ts`. The runner publishes reusable grant-review, shipment and regional-dispatch workflows. On each selected runtime it checks eleven cases, including a human approval, cancellation of a losing child and three distinct paths through a 256-node graph. You can open those definitions under **Workflows** in any client signed in as the test owner.
 
 To verify the exact tool approval path on a local QA API, enable the registered `approval_required_calculator` function. Set `GAIA_WORKFLOW_TOOL_APPROVAL_ACCEPTANCE=1` and list the desired runtime profiles in `GAIA_WORKFLOW_TEST_PROFILES`, separated by commas. The test reviews the arguments, exercises a stale approval and repeats both the approve and reject decisions.
 
 ```sh
-node --import tsx packages/backend-core/test/acceptance/workflows/tool-approval.acceptance.mts
+node --import tsx packages/backend-core/test/acceptance/workflows/tool-approval.acceptance.ts
 ```
 
 The chat acceptance test starts a disposable local backend and a deterministic provider. It sends user messages through the GAIA Runs API, reviews the publication approval, and runs a registered inventory lookup. Build `packages/backend-core` first, set `GAIA_WORKFLOW_AGENT_ACCEPTANCE=1`, then run this command from that package directory.

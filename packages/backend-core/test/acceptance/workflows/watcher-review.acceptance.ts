@@ -214,7 +214,9 @@ const enabled = process.env.GAIA_WORKFLOW_REVIEW_ACCEPTANCE === '1';
             : undefined,
         'redelivery',
       );
-      assert.deepEqual((await list()).map((e) => e.id).sort(), admitted.map((e) => e.id).sort());
+      const sortedExecutionIds = (executions: { id: string }[]) =>
+        executions.map(({ id }) => id).sort((a, b) => a.localeCompare(b));
+      assert.deepEqual(sortedExecutionIds(await list()), sortedExecutionIds(admitted));
       assert.equal((await db('watcher_match_facts').where({ watcherId: watcher.id })).length, 1);
       await assert.rejects(readFile(join(dir, receiptFile)), { code: 'ENOENT' });
       const traces = [];

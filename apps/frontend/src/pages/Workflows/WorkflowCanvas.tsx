@@ -8,7 +8,7 @@ import type { WorkflowDefinition, WorkflowPosition } from '@gaia-framework/brows
 import { useWorkflowCanvasPan } from './useWorkflowCanvasPan';
 import { useWorkflowCanvasZoom } from './useWorkflowCanvasZoom';
 import { arrangeWorkflow, edgePath, workflowBounds, workflowCardSize } from './workflowLayout';
-import { WorkflowCanvasScene } from './WorkflowCanvasScene';
+import { WorkflowCanvasScene, type WorkflowCardHandlers } from './WorkflowCanvasScene';
 import { WorkflowOverviewCaption } from './WorkflowOverviewCaption';
 
 interface NodeDrag {
@@ -109,7 +109,7 @@ export default function WorkflowCanvas({
     }, targetZoom);
   }
 
-  function zoomShortcut(event: KeyboardEvent<HTMLDivElement>) {
+  function zoomShortcut(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
 
     switch (event.key) {
@@ -132,7 +132,7 @@ export default function WorkflowCanvas({
     event.preventDefault();
   }
 
-  function begin(event: PointerEvent<HTMLDivElement>) {
+  function begin(event: PointerEvent<HTMLButtonElement>) {
     if (
       drag.current ||
       event.button !== 0 ||
@@ -141,9 +141,11 @@ export default function WorkflowCanvas({
       !(event.target as Element).closest('[data-drag-handle]')
     )
       return;
-    const button = nodeButton(event.target);
-    const id = button?.dataset.workflowNode;
-    if (!button || !id) return;
+    const button = event.currentTarget;
+    const id = button.dataset.workflowNode;
+    const origin = id && positions.get(id);
+    if (!id || !origin) return;
+
     button.setPointerCapture(event.pointerId);
     drag.current = {
       id,
@@ -151,13 +153,13 @@ export default function WorkflowCanvas({
       clientX: event.clientX,
       clientY: event.clientY,
       zoom,
-      origin: positions.get(id)!,
+      origin,
     };
   }
-  function moveWithKeys(event: KeyboardEvent<HTMLDivElement>) {
+  function moveWithKeys(event: KeyboardEvent<HTMLButtonElement>) {
     if (!event.altKey || connectTarget) return;
     const delta = arrowSteps[event.key];
-    const id = nodeButton(event.target)?.dataset.workflowNode;
+    const id = event.currentTarget.dataset.workflowNode;
     const origin = id && positions.get(id);
     if (!delta || !id || !origin) return;
 
@@ -171,11 +173,11 @@ export default function WorkflowCanvas({
     drag.current = null;
     setPreview(undefined);
   }
-  function cancelDrag(event: PointerEvent<HTMLDivElement>) {
+  function cancelDrag(event: PointerEvent<HTMLButtonElement>) {
     if (drag.current?.pointer === event.pointerId) endDrag();
   }
 
-  function motion(event: PointerEvent<HTMLDivElement>) {
+  function motion(event: PointerEvent<HTMLButtonElement>) {
     const active = drag.current;
     if (!active || active.pointer !== event.pointerId) return;
     if (!(event.buttons & 1)) {
@@ -192,23 +194,56 @@ export default function WorkflowCanvas({
     });
   }
 
-  function finish(event: PointerEvent<HTMLDivElement>) {
+  function finish(event: PointerEvent<HTMLButtonElement>) {
     const active = drag.current;
     if (!active || active.pointer !== event.pointerId) return;
     const last = dragPosition(active, event);
     if (last && (last.x !== active.origin.x || last.y !== active.origin.y)) move(active.id, last);
     endDrag();
   }
+  const latestCardHandlers = useRef<WorkflowCardHandlers>({});
+  useLayoutEffect(() => {
+    latestCardHandlers.current = {
+      onClick(event) {
+        const id = event.currentTarget.dataset.workflowNode;
+        if (id) (connectTarget ?? select)(id);
+      },
+      onDoubleClick(event) {
+        const id = event.currentTarget.dataset.workflowNode;
+        if (id && !connectTarget && !id.startsWith('@group:')) focusStep(positions.get(id), 1);
+      },
+      onKeyDown(event) {
+        moveWithKeys(event);
+        if (!event.defaultPrevented) zoomShortcut(event);
+      },
+      onPointerDown: begin,
+      onPointerMove: motion,
+      onPointerUp: finish,
+      onPointerCancel: cancelDrag,
+      onLostPointerCapture: cancelDrag,
+    };
+  });
+
+  // Keep the callbacks on the memoized cards stable as the viewport moves.
+  const cardHandlers = useMemo<WorkflowCardHandlers>(() => ({
+    onClick: event => latestCardHandlers.current.onClick?.(event),
+    onDoubleClick: event => latestCardHandlers.current.onDoubleClick?.(event),
+    onKeyDown: event => latestCardHandlers.current.onKeyDown?.(event),
+    onPointerDown: event => latestCardHandlers.current.onPointerDown?.(event),
+    onPointerMove: event => latestCardHandlers.current.onPointerMove?.(event),
+    onPointerUp: event => latestCardHandlers.current.onPointerUp?.(event),
+    onPointerCancel: event => latestCardHandlers.current.onPointerCancel?.(event),
+    onLostPointerCapture: event => latestCardHandlers.current.onLostPointerCapture?.(event),
+  }), []);
+
   return (
     <div className="wf-canvas-shell">
       <div
         ref={canvas}
         className="wf-canvas"
         role="region"
-        tabIndex={0}
         aria-label="Workflow canvas"
         aria-keyshortcuts="= - 0 1"
-        onKeyDown={zoomShortcut}
         title="Ctrl or ⌘ + wheel to zoom. Right-drag to pan. Drag a step by its grip to move it."
         {...pan}
         onContextMenu={(event) => {
@@ -235,23 +270,12 @@ export default function WorkflowCanvas({
             <div
               ref={viewport.plane}
               className="wf-plane"
+              role="group"
+              aria-label="Workflow steps"
               style={{ width, height, transform: 'scale(' + zoom + ')' }}
-              onClick={event => {
-                const id = nodeButton(event.target)?.dataset.workflowNode;
-                if (id) (connectTarget ?? select)(id);
-              }}
-              onDoubleClick={event => {
-                const id = nodeButton(event.target)?.dataset.workflowNode;
-                if (id && !connectTarget && !id.startsWith('@group:')) focusStep(positions.get(id), 1);
-              }}
-              onPointerDown={begin}
-              onPointerMove={motion}
-              onPointerUp={finish}
-              onPointerCancel={cancelDrag}
-              onLostPointerCapture={cancelDrag}
-              onKeyDown={moveWithKeys}
             >
               <WorkflowCanvasScene
+                handlers={cardHandlers}
                 graph={graph}
                 selected={selected}
                 connecting={!!connectTarget}
@@ -274,6 +298,7 @@ export default function WorkflowCanvas({
       <div className="wf-zoom" role="group" aria-label="Canvas zoom">
         <button
           type="button"
+          onKeyDown={zoomShortcut}
           aria-label="Zoom out"
           title="Zoom out"
           disabled={zoom <= viewport.minimum}
@@ -283,6 +308,7 @@ export default function WorkflowCanvas({
         </button>
         <button
           type="button"
+          onKeyDown={zoomShortcut}
           className="wf-reset-zoom"
           aria-label="Read at 100% zoom"
           title="Read the selected step at 100% zoom (0)"
@@ -294,6 +320,7 @@ export default function WorkflowCanvas({
         </button>
         <button
           type="button"
+          onKeyDown={zoomShortcut}
           aria-label="Fit graph to canvas"
           title="Fit graph to canvas (1)"
           onClick={viewport.fitGraph}
@@ -302,6 +329,7 @@ export default function WorkflowCanvas({
         </button>
         <button
           type="button"
+          onKeyDown={zoomShortcut}
           aria-label="Center selected step"
           title="Center selected step at a readable zoom"
           disabled={!selectedPosition}
@@ -311,6 +339,7 @@ export default function WorkflowCanvas({
         </button>
         <button
           type="button"
+          onKeyDown={zoomShortcut}
           aria-label="Zoom in"
           title="Zoom in"
           disabled={zoom >= viewport.maximum}
@@ -331,10 +360,6 @@ function dragPosition(drag: NodeDrag, event: Pick<PointerEvent, 'clientX' | 'cli
     x: Math.round(drag.origin.x + dx / drag.zoom),
     y: Math.round(drag.origin.y + dy / drag.zoom),
   };
-}
-
-function nodeButton(target: EventTarget | null) {
-  return target instanceof Element ? target.closest<HTMLButtonElement>('button[data-workflow-node]') : null;
 }
 
 const arrowSteps: Record<string, WorkflowPosition> = {
