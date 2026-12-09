@@ -1,5 +1,13 @@
 # @gaia-framework/backend-core
 
+## 7.5.0-rc.0
+
+### Minor Changes
+
+- b21f691: Add Empero model discovery, streaming Responses chat and PiVo speech synthesis.
+- 9b13033: Add Meta Muse Ember 1.1 to the chat model catalog with reasoning, image input, and function tool support through the existing Responses integration.
+- 9304c47: Support Nano Banana 3 on Google AI and Vertex AI, including image generation, conversational and painted edits, raster operations on saved images, and editable layer documents for the Media Library and chat.
+
 ## 7.4.0
 
 ### Minor Changes
