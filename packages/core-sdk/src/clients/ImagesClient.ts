@@ -7,6 +7,19 @@ import type { EditImageParams, EditImageResponse, ImageEditingCapabilities } fro
 export class ImagesClient {
   constructor(private readonly transport: Transport) {}
 
+  /** Prepare an editable document using the saved image's original provider. Treat the SVG as untrusted. */
+  async createLayerDocument(sourceMediaId: string, options?: RequestOptions): Promise<{ svg: string }> {
+    const response = await this.transport.request('/images/layer-documents', {
+      method: 'POST', signal: options?.signal, body: JSON.stringify({ sourceMediaId }),
+      headers: { ...options?.headers, 'Content-Type': 'application/json' },
+    }, options?.token);
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({})) as { error?: string };
+      throw new Error(failure.error ?? 'Could not prepare editable layers.');
+    }
+    return response.json();
+  }
+
   /** Upload an unlisted PNG selection for a saved source. White pixels mark the region to edit. */
   async uploadEditMask(maskSourceMediaId: string, dataUrl: string, options?: RequestOptions): Promise<{ mediaId: string }> {
     const response = await this.transport.request('/images/edits/masks', {
@@ -42,6 +55,7 @@ export class ImagesClient {
 
   async generateImage(params: GenerateImageParams, options?: RequestOptions): Promise<GenerateImageResponse> {
     const body = {
+      operation: params.operation, sourceMediaId: params.sourceMediaId,
       prompt: params.prompt, model: params.model, numberOfImages: params.numberOfImages, size: params.size,
       quality: params.quality, background: params.background, outputFormat: params.outputFormat, outputCompression: params.outputCompression,
       frameCount: params.frameCount, frameDurationMs: params.frameDurationMs,
@@ -57,7 +71,9 @@ export class ImagesClient {
     }, options?.token);
 
     if (!response.ok) {
-      throw new Error(`Failed to generate image: ${response.status} ${response.statusText}`);
+      const failure = await response.json().catch(() => ({})) as { error?: string; code?: string };
+      throw Object.assign(new Error(failure.error ?? `Failed to generate image: ${response.status} ${response.statusText}`),
+        { status: response.status, code: failure.code });
     }
 
     return response.json();

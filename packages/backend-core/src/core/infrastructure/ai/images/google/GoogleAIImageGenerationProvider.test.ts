@@ -1,15 +1,83 @@
 import { expect } from "chai";
 import sinon from "sinon";
+import sharp from "sharp";
 import { rejects } from "node:assert/strict";
 import { GoogleAIImageGenerationProvider } from "./GoogleAIImageGenerationProvider.js";
 
 describe("GoogleAIImageGenerationProvider", () => {
+  it("advertises source operations only for Nano Banana 3 with image editing enabled", () => {
+    for (const enabled of [true, false]) {
+      const provider = new GoogleAIImageGenerationProvider({
+        getString: () => 'test', getOptionalBoolean: () => enabled,
+      } as never);
+      const models = provider.getModels();
+      expect(models.find(model => model.id.endsWith('-3'))?.capabilities?.sourceOperations)
+        .to.deep.equal(enabled ? ['upscale', 'layers', 'cutout'] : undefined);
+      expect(models.filter(model => !model.id.endsWith('-3')).every(model => !model.capabilities?.sourceOperations)).to.equal(true);
+    }
+  });
+
+  it("keeps exact dimensions, format and cancellation on the stateless Nano Banana 3 request", async () => {
+    const provider = createProvider();
+    const create = sinon.stub().resolves({ status: 'completed', output_image: { mime_type: 'image/png', data: 'fixture' } });
+    Object.assign(provider, { ai: { interactions: { create } } });
+    const signal = new AbortController().signal;
+    const params = { model: 'google/nano-banana-3', prompt: 'A leaf', size: '768x512',
+      background: 'transparent' as const, abortSignal: signal };
+
+    expect(await provider.generateImages(params)).to.deep.equal(['data:image/png;base64,fixture']);
+    expect(create.firstCall.args[0]).to.deep.include({ store: false, generation_config: { image_config: { image_size: '768x512' } } });
+    expect(create.firstCall.args[0].response_format).to.deep.equal({ type: 'image', background: 'transparent', mime_type: 'image/png' });
+    expect(create.firstCall.args[1]).to.include({ signal, maxRetries: 0 });
+    await rejects(provider.generateImages({ ...params, outputFormat: 'jpeg' }));
+    sinon.assert.calledOnce(create);
+  });
+
+  it("stops a multi-image request after its first provider rejection", async () => {
+    const provider = createProvider();
+    const create = sinon.stub().rejects(Object.assign(new Error('Capacity exhausted'), { status: 429 }));
+    Object.assign(provider, { ai: { interactions: { create } } });
+
+    await rejects(provider.generateImages({ model: 'google/nano-banana-3', prompt: 'A kite', numberOfImages: 3 }));
+    sinon.assert.calledOnce(create);
+  });
+
+  it("requests a transparent cutout from a saved image and rejects opaque or empty results", async () => {
+    const provider = createProvider();
+    const create = sinon.stub();
+    Object.assign(provider, { ai: { interactions: { create } } });
+    const pixels = Buffer.from([255, 0, 0, 255, 0, 0, 0, 0]);
+    const png = () => sharp(pixels, { raw: { width: 2, height: 1, channels: 4 } }).png().toBuffer();
+    const source = { mimeType: 'image/png', data: await png() };
+    const cutout = () => provider.generateFromSource({
+      prompt: 'Keep the sail', model: 'google/nano-banana-3', operation: 'cutout',
+    }, source);
+    const respond = async () => create.resolves({
+      status: 'completed', output_image: { mime_type: 'image/png', data: (await png()).toString('base64') },
+    });
+
+    await respond();
+    expect(await cutout()).to.have.length(1);
+    expect(create.firstCall.args[0].response_format).to.deep.equal({
+      type: 'image', mime_type: 'image/png', background: 'transparent',
+    });
+    expect(create.firstCall.args[0].input[0].data).to.equal(source.data.toString('base64'));
+
+    pixels[7] = 255;
+    await respond();
+    await rejects(cutout(), /transparent cutout/);
+    pixels[3] = pixels[7] = 0;
+    await respond();
+    await rejects(cutout(), /transparent cutout/);
+  });
+
   it("exposes distinct Nano Banana aliases", () => {
     const provider = createProvider();
     expect(provider.getModels().map(model => model.id)).to.deep.equal([
       "google/nano-banana-2-lite",
       "google/nano-banana-2",
       "google/nano-banana-2.1",
+      "google/nano-banana-3",
       "google/nano-banana-pro",
     ]);
   });

@@ -1,11 +1,13 @@
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CircularProgress, Menu, MenuItem, Typography } from '@mui/material';
-import type { ApiClientError, MediaDto, MediaType, VideoGenerationModelInfo } from '@gaia-framework/browser-sdk';
+import type { ApiClientError, MediaDto, MediaType, ImageGenerationModelInfo, VideoGenerationModelInfo } from '@gaia-framework/browser-sdk';
 import { toast } from 'react-toastify';
 import { useTheme } from '../../hooks/useTheme';
 import { useServices } from '../../hooks/useServices';
 import DeleteItemDialog from '../../components/Modals/DeleteItemDialog';
+import LayerEditor from '../../components/Media/LayerEditor/LayerEditor';
+import ImageComposer from './ImageComposer';
 import VideoComposer from './VideoComposer';
 import PhotoViewer from './PhotoViewer';
 import AddIcon from '@mui/icons-material/Add';
@@ -21,9 +23,15 @@ const LibraryPage: React.FC = () => {
   const { theme } = useTheme();
   const { mediaService } = useServices();
   const [libraryRevision, setLibraryRevision] = useState(0);
+  const [imageModels, setImageModels] = useState<ImageGenerationModelInfo[]>([]);
+  const [layerSource, setLayerSource] = useState<MediaDto>();
+  const [imageComposer, setImageComposer] = useState(false);
   const [videoModels, setVideoModels] = useState<VideoGenerationModelInfo[]>([]);
   useEffect(() => {
     let active = true;
+    void mediaService.listImageModels().then(({ models }) => {
+      if (active) setImageModels(models);
+    }).catch(() => { if (active) setImageModels([]); });
     void mediaService.listVideoModels().then(({models}) => {
       if (active) setVideoModels(models);
     }).catch(() => { if (active) setVideoModels([]); });
@@ -183,6 +191,8 @@ const LibraryPage: React.FC = () => {
           <MediaCard
             key={item.id}
             item={item}
+            onEditLayers={item.type === 'image' && imageModels.some(m => m.id === item.generationModel && m.capabilities?.supportsLayerEditor)
+              ? () => setLayerSource(item) : undefined}
             onOpenImage={() => setViewerIndex(imageItems.findIndex(image => image.id === item.id))}
             onRefresh={(failedUrl) => refreshMedia(item.id, failedUrl)}
             onDeliveryReady={() => mediaRecoveryGate.current.markDeliveryReady(item.id)}
@@ -199,6 +209,7 @@ const LibraryPage: React.FC = () => {
     <div className={`library-page ${theme}`}>
       <div className="library-content workspace-page-scroll">
         <WorkspacePageHeader title="Media Library">
+          {imageModels.length > 0 && <button type="button" className="library-create-video" onClick={() => setImageComposer(true)}><AddIcon aria-hidden="true" fontSize="small" />Create image</button>}
           {videoModels.length > 0 && <button type="button" className="library-create-video" onClick={() => setVideoComposer(true)}><AddIcon aria-hidden="true" fontSize="small" />Create video</button>}
         </WorkspacePageHeader>
         <div className="library-toolbar">
@@ -237,6 +248,9 @@ const LibraryPage: React.FC = () => {
         )}
       </div>
 
+      {layerSource && <LayerEditor source={layerSource} onClose={() => setLayerSource(undefined)} />}
+      {imageComposer && <ImageComposer models={imageModels} onClose={() => setImageComposer(false)}
+        onGenerated={() => setLibraryRevision(value => value + 1)} />}
       {videoComposer && <VideoComposer models={videoModels} onClose={() => setVideoComposer(false)}
         onGenerated={() => setLibraryRevision(value => value + 1)} />}
       {deleteTarget && <DeleteItemDialog kind="media item" name={deleteTarget.fileName || mediaTitle(deleteTarget)} onDismiss={() => setDeleteTarget(null)}
@@ -263,6 +277,7 @@ const LibraryPage: React.FC = () => {
 interface MediaCardProps {
   item: MediaDto;
   onOpenImage: () => void;
+  onEditLayers?: () => void;
   onRefresh: (failedUrl?: string) => Promise<MediaDto | null>;
   onDeliveryReady: () => void;
   onDownload: (pendingWindow: Window | null) => Promise<void>;
@@ -276,7 +291,7 @@ function mediaTitle(item: MediaDto) {
   return (item.origin === 'generated' && promptTitle) || item.fileName || promptTitle || item.type;
 }
 
-const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onRefresh, onDeliveryReady, onDownload, onRemove, onDelete }) => {
+const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onEditLayers, onRefresh, onDeliveryReady, onDownload, onRemove, onDelete }) => {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const menuId = useId();
   const [videoRevision, setVideoRevision] = useState(0);
@@ -328,6 +343,7 @@ const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onRefresh, onD
         </details>
         <div className="media-actions">
           <a href={createMediaDownloadUrl(item.signedUrl)} aria-label={`Download ${item.fileName || title}`} download={item.fileName} target="_blank" rel="noopener noreferrer" className="media-download-inline" onClick={handleDownload}>Download</a>
+          {onEditLayers && <button type="button" className="media-download-inline" onClick={onEditLayers}>Edit layers</button>}
           <button type="button" className="media-more" aria-label={`More actions for ${title}`}
             aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-controls={anchor ? menuId : undefined}
             onClick={event => setAnchor(event.currentTarget)}>

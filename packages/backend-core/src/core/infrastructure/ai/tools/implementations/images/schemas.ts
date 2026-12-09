@@ -9,10 +9,13 @@ export const imageGenerationToolSchemas = defineFunctionToolSchemas({
       "type": "object",
       "properties": {
         ...imageOutputToolProperties,
+        operation: { type: 'string', enum: ['upscale', 'layers', 'cutout'], description: 'Nano Banana 3 only. Use upscale for higher resolution, layers for separate raster layers, or cutout to isolate a subject on transparent PNG. Omit for ordinary generation.' },
+        sourceMediaId: { type: 'string', description: 'For a source operation, use the exact GAIA image ID selected in this conversation.' },
         "model": {
           "type": "string",
           "description": [
             "Optional provider-qualified image model. Omit to use the configured generation default.",
+            "Google or Vertex Nano Banana 3 (google/nano-banana-3 or vertex/nano-banana-3) supports transparent PNG and advanced source operations.",
             "Vidu Q2 (vidu/viduq2) generates one still PNG.",
             "MiniMax H3 Image (minimax/MiniMax-H3-Image or minimax/MiniMax-H3-Image-Highspeed) generates PNG, JPEG or WebP.",
             "Alibaba Cloud Qwen Image 3.0 (alibaba/qwen-image-3.0) generates one PNG.",

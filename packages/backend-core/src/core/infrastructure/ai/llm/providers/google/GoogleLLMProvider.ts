@@ -59,11 +59,14 @@ export class GoogleLLMProvider extends BaseLLMProvider {
     return !!profile;
   }
   resolveRequestSettings(model: string, settings?: LLMSettings | null): LLMSettings {
-    const info = this.requireProfile(model).info;
+    const profile = this.requireProfile(model);
+    const info = profile.info;
 
     return {
       ...settings,
-      maxTokens: settings?.maxTokens ?? info.defaultSettings?.maxTokens ?? info.maxOutputTokens ?? 8192
+      // Reserve the full possible output when Google has no parameter to bound the request.
+      maxTokens: profile.supportsOutputTokenLimit === false ? info.maxOutputTokens
+        : settings?.maxTokens ?? info.defaultSettings?.maxTokens ?? info.maxOutputTokens ?? 8192
     };
   }
 

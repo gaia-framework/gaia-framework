@@ -1,3 +1,5 @@
+import { ImageSourceGenerationService } from './ImageSourceGenerationService.js';
+import type { ImageGenerationWorkflow } from '../../../domain/ports/ai/images/ImageGenerationProvider.js';
 import type { ImageOutputOptions } from "../../../domain/models/images/ImageOutputOptions.js";
 import { inject, injectable } from "inversify";
 import type { ResolvedImageContentItem } from "../../../domain/models/messages/Message.js";
@@ -18,6 +20,7 @@ export class ImageAppServiceImpl implements ImageAppService {
     @inject(CoreTypes.ContentMediaService) private readonly contentMediaService: ContentMediaService,
     @inject(CoreTypes.MediaRepository) private readonly mediaRepository: MediaRepository,
     @inject(CoreTypes.MediaDeliveryService) private readonly mediaDeliveryService: MediaDeliveryService,
+    @inject(ImageSourceGenerationService) private readonly sourceGeneration?: ImageSourceGenerationService,
   ) {}
 
   async generateImages(
@@ -25,10 +28,13 @@ export class ImageAppServiceImpl implements ImageAppService {
     prompt: string,
     model?: string,
     numberOfImages?: number,
-    options?: ImageOutputOptions & { size?: string; abortSignal?: AbortSignal },
+    options?: ImageGenerationWorkflow & ImageOutputOptions & { size?: string; abortSignal?: AbortSignal },
   ): Promise<ImageGenerationResult> {
     this.loggerService.info("Generating images", { requestedCount: numberOfImages ?? 1 });
-    const generated = await this.imageService.generateImages(prompt, model, numberOfImages, options);
+    if ((options?.operation || options?.sourceMediaId) && !this.sourceGeneration) throw new Error('Source image generation is unavailable.');
+    const generated = this.sourceGeneration && (options?.operation || options?.sourceMediaId)
+      ? await this.sourceGeneration.generate(userId, { ...options, prompt, model, numberOfImages })
+      : await this.imageService.generateImages(prompt, model, numberOfImages, options);
     options?.abortSignal?.throwIfAborted();
     const stored = await this.contentMediaService.storeContentMedia(
       generated.map(url => ({ type: "image", url }) satisfies ResolvedImageContentItem),

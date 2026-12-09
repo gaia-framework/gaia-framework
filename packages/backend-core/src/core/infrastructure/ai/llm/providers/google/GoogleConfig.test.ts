@@ -19,6 +19,7 @@ describe("GoogleConfig", () => {
         "google/gemini-3.1-flash-lite-image",
         "google/gemini-3.1-flash-image",
         "google/gemini-nano-banana-2.1",
+        "google/gemini-nano-banana-3",
         "google/gemini-3-pro-image",
       ],
     );
@@ -35,7 +36,7 @@ describe("GoogleConfig", () => {
     const images = googleModelProfiles.filter(
       (profile) => profile.kind === "image",
     );
-    expect(images).to.have.length(4);
+    expect(images).to.have.length(5);
     expect(
       images.every((profile) => !profile.supportsNativeStreaming),
     ).to.equal(true);
@@ -48,7 +49,7 @@ describe("GoogleConfig", () => {
     expect(googleModelProfiles.filter(p => p.info.supportsAgenticVideo).map(p => p.info.providerModel)).to.have.members([
       "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon",
     ]);
-    expect(googleModelProfiles.every(p => (p.info.inputModalities?.includes("video") === true) === (p.kind === "text"))).to.equal(true);
+    expect(googleModelProfiles.every(p => (p.info.inputModalities?.includes("video") === true) === (p.kind === "text" || p.info.providerModel === "gemini-nano-banana-3"))).to.equal(true);
   });
 
   it("retires Argon from both native and qualified model selection", () => {

@@ -1,3 +1,5 @@
+import { ImageSourceGenerationService } from '../../../../../application/services/media/ImageSourceGenerationService.js';
+import type { ImageEditScope } from '../../../../../application/services/media/ImageEditingAppService.js';
 import { inject, injectable } from "inversify";
 import type { ResolvedImageContentItem } from "../../../../../domain/models/messages/Message.js";
 import type { ImageGenerationProviderFactory } from "../../../../../domain/factories/images/ImageGenerationProviderFactory.js";
@@ -18,23 +20,21 @@ export class ImageGenerationToolService {
     @inject(CoreTypes.ContentMediaService) private readonly contentMediaService: ContentMediaService,
     @inject(CoreTypes.MediaRepository) private readonly mediaRepository: MediaRepository,
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
+    @inject(ImageSourceGenerationService) private readonly sourceGeneration?: ImageSourceGenerationService,
   ) {}
 
-  async generateImage(params: GenerateImageParams, userId?: string): Promise<{ images: Array<{ type: "image"; mediaId: string }> }> {
+  async generateImage(params: GenerateImageParams, userId?: string, scope?: ImageEditScope): Promise<{ images: Array<{ type: "image"; mediaId: string }> }> {
     if (!userId) throw new Error("Image generation requires an authenticated user");
     try {
       params.abortSignal?.throwIfAborted();
       const selectedModel = params.model ?? this.imageGenerationServiceFactory.getDefaultModel();
       const provider = this.imageGenerationServiceFactory.getService(selectedModel);
       validateGenerationOutputOptions(params, provider.getModels()?.find(model => model.id === selectedModel)?.capabilities);
-      const generated = await provider.generateImages({
-        ...params,
-        prompt: params.prompt,
-        model: selectedModel,
-        numberOfImages: params.numberOfImages,
-        size: params.size,
-        abortSignal: params.abortSignal,
-      });
+      if ((params.operation || params.sourceMediaId) && !scope) throw new Error('A saved image requires a scoped GAIA run.');
+      if ((params.operation || params.sourceMediaId) && !this.sourceGeneration) throw new Error('Source image generation is unavailable.');
+      const generated = this.sourceGeneration && (params.operation || params.sourceMediaId)
+        ? await this.sourceGeneration.generate(userId, params, scope)
+        : await provider.generateImages({ ...params, model: selectedModel });
       params.abortSignal?.throwIfAborted();
       const stored = await this.contentMediaService.storeContentMedia(
         generated.map(url => ({ type: "image", url }) satisfies ResolvedImageContentItem),

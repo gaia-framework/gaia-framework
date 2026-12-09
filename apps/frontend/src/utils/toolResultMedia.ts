@@ -6,6 +6,7 @@ export type ToolResultMediaItem = {
   fileName?: string;
   mimeType?: string;
   fileSize?: number;
+  generationModel?: string;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => (

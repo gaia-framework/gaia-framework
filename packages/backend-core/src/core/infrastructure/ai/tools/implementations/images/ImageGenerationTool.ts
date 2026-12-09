@@ -20,7 +20,24 @@ export class ImageGenerationTool extends BaseTool {
     return [
       {
         schema: imageGenerationToolSchemas.generate_image,
-        handler: (args, userId, _conversationId, context) => this.imageGenerationToolService.generateImage({ ...args, abortSignal: context?.abortSignal }, userId),
+        // Chat displays must use the original Library IDs. The model may receive the same images as inline bytes.
+        resultDisplay: result => {
+          if (!result || typeof result !== 'object' || !('images' in result) || !Array.isArray(result.images)) return JSON.parse(JSON.stringify(result ?? null));
+          return { images: result.images.map((image: unknown) => {
+            if (image && typeof image === 'object' && 'type' in image && image.type === 'image' &&
+                'mediaId' in image && typeof image.mediaId === 'string') return { type: 'image', mediaId: image.mediaId };
+            return JSON.parse(JSON.stringify(image ?? null));
+          }) };
+        },
+        approval: { mode: 'allow', approvalCategory: 'external_action', summary: 'Send the selected image to the image provider',
+          mandatoryWhen: args => typeof args === 'object' && args !== null && 'sourceMediaId' in args },
+        handler: (args, userId, conversationId, context) => {
+          const conversation = context?.conversation;
+          const scope = context?.runId && context.userId === userId && conversation?.id === conversationId && conversation?.workingContext
+            ? { runId: context.runId, conversationId: conversation.id, messageIds: conversation.workingContext.messageIds }
+            : undefined;
+          return this.imageGenerationToolService.generateImage({ ...args, abortSignal: context?.abortSignal }, userId, scope);
+        },
       },
     ];
   }

@@ -477,6 +477,8 @@ import {
   MiniMaxImageGenerationProvider,
 } from '../ai/images/minimax/MiniMaxImageProviders.js';
 import { OpenAIImageGenerationProvider } from '../ai/images/openai/OpenAIImageGenerationProvider.js';
+import { ImageSourceGenerationService } from '../../application/services/media/ImageSourceGenerationService.js';
+import { NanoBanana3Editor } from '../ai/images/google/NanoBanana3Editor.js';
 import { GoogleAIImageGenerationProvider } from '../ai/images/google/GoogleAIImageGenerationProvider.js';
 import { ResponsesApiStreamService } from '../services/chat/ResponsesApiStreamService.js';
 import { ChatCompletionStreamService } from '../services/chat/ChatCompletionStreamService.js';
@@ -804,6 +806,7 @@ export function registerCore(container: Container) {
   container.bind(CoreTypes.ImageEditingProvider).to(BlackForestLabsImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProviderFactory).to(ImageEditingProviderFactoryImpl).inSingletonScope();
   container.bind(CoreTypes.ImageEditingAppService).to(ImageEditingAppServiceImpl).inSingletonScope();
+  container.bind(ImageSourceGenerationService).toSelf().inSingletonScope();
   container.bind(CoreTypes.ImageEditInputService).to(ImageEditInputServiceImpl).inSingletonScope();
   container.bind(CoreTypes.ImageEditOperationRepository).to(KnexImageEditOperationRepository).inSingletonScope();
   container.bind(CoreTypes.ImageEditingController).to(ImageEditingController).inTransientScope();
@@ -814,9 +817,11 @@ export function registerCore(container: Container) {
   if (configService.getOptionalBoolean('ai.images.providers.google.enabled')
     ?? Boolean(configService.getOptionalString('ai.images.providers.google.apiKey')?.trim())) {
     container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).toDynamicValue(() => new GoogleAIImageGenerationProvider(configService)).inSingletonScope();
+    container.bind(CoreTypes.ImageEditingProvider).toDynamicValue(() => new NanoBanana3Editor(configService, 'google')).inSingletonScope();
   }
   if (configService.getOptionalBoolean('ai.images.providers.vertex.enabled')) {
     container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).toDynamicValue(() => new GoogleAIImageGenerationProvider(configService, 'vertex')).inSingletonScope();
+    container.bind(CoreTypes.ImageEditingProvider).toDynamicValue(() => new NanoBanana3Editor(configService, 'vertex')).inSingletonScope();
   }
 
   if (configService.getOptionalBoolean('ai.images.providers.requesty.enabled')) {

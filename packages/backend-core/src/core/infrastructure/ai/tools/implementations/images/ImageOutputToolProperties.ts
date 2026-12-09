@@ -2,7 +2,7 @@ import { imageBackgrounds, imageOutputFormats, imageQualities } from '../../../.
 
 export const imageOutputToolProperties = {
   quality: { type: 'string', enum: [...imageQualities], description: 'Optional OpenAI GPT Image quality. xhigh/max require GPT Image 2.5 or 2.6; omit for other providers.' },
-  background: { type: 'string', enum: [...imageBackgrounds], description: 'Optional OpenAI GPT Image background. JPEG does not support transparency.' },
+  background: { type: 'string', enum: [...imageBackgrounds], description: 'Optional background on models that advertise it, including Nano Banana 3 and supported GPT Image models. For transparent output choose PNG.' },
   outputFormat: { type: 'string', enum: [...imageOutputFormats], description: 'Optional supported output encoding. GIF requires an OpenAI GPT Image 2.6 model. Meta editing supports PNG.' },
   outputCompression: {
     type: 'integer',
