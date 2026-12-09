@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { HttpApiContract } from '../../../../../../../shared/http/openapi/HttpApiContract.js';
-import { ImageGenerationRequestSchema } from '../../../requests/images/ImageGenerationRequestSchema.js';
+import { ImageGenerationRequestSchema, layerDocumentRequest } from '../../../requests/images/ImageGenerationRequestSchema.js';
 import { ImageEditMaskUploadSchema, ImageEditRequestSchema } from '../../../requests/images/ImageEditRequestSchema.js';
 import { imageOutputCapabilitiesSchema } from '../../../requests/images/ImageOutputOptionsSchema.js';
 import {
@@ -49,6 +49,17 @@ export const imagesHttpContract: HttpApiContract = {
             }),
           ),
           ...errorResponses([400, 401, 403, 413, 422, 429, 500, 502, 503, 504]),
+          402: jsonResponse(httpError, 'Insufficient provider credit'),
+        },
+      }),
+    },
+    '/layer-documents': {
+      post: mediaOperation('createImageLayerDocument', 'Prepare editable layers for an owned Nano Banana 3 image', {
+        tags: ['Images'], security: userWriteSecurity,
+        requestBody: jsonBody(layerDocumentRequest, { sourceMediaId: 'media-image-1' }),
+        responses: {
+          200: jsonResponse(z.object({ svg: z.string() })),
+          ...errorResponses([400, 401, 403, 404, 413, 415, 422, 429, 502, 503, 504]),
           402: jsonResponse(httpError, 'Insufficient provider credit'),
         },
       }),

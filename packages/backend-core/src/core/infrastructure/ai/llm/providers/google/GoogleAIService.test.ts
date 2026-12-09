@@ -13,6 +13,20 @@ import { buildGoogleTokenCountRequest } from "./GoogleTokenCountRequest.js";
 describe("GoogleAIService", () => {
   const outputSchema = { name: 'private_review', schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } };
 
+  it('omits unsupported Nano Banana 3 sampling and token controls and enforces its reservation', async () => {
+    const generate = sinon.stub().resolves({ candidates: [] });
+    const service = createService(generate);
+    const model = 'google/gemini-nano-banana-3';
+    const toolExecutionContext = { userId: 'owner', subagentBudget: true as const };
+    await rejects(service.getModelResponse([], model, { settings: { maxTokens: 1024 }, toolExecutionContext }));
+    sinon.assert.notCalled(generate);
+    await service.getModelResponse([], model, { settings: { maxTokens: 65536, temperature: 0.7, topP: 0.9 }, toolExecutionContext });
+    const config = generate.firstCall.args[0].config;
+    expect(config.maxOutputTokens).to.equal(undefined);
+    expect(config.temperature).to.equal(undefined);
+    expect(config.topP).to.equal(undefined);
+  });
+
   for (const streaming of [false, true]) {
     it(`maps an explicit schema without tools in ${streaming ? 'streaming' : 'buffered'} requests`, async () => {
       const generate = sinon.stub().resolves(streaming ? emptyResponseStream() : { candidates: [] });

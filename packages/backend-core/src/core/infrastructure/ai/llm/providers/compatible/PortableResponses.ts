@@ -1,7 +1,7 @@
 import type { Responses } from 'openai/resources/responses/responses.js';
 import { createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
 
-export function requestyRequest(request: Responses.ResponseCreateParamsNonStreaming) {
+export function portableRequest(request: Responses.ResponseCreateParamsNonStreaming) {
   const tools = request.tools?.filter(tool => tool.type === 'function');
 
   return {
@@ -18,7 +18,7 @@ export function requestyRequest(request: Responses.ResponseCreateParamsNonStream
   };
 }
 
-export function validateRequestyResponse(response: Pick<Responses.Response, 'status' | 'error'>) {
+export function validatePortableResponse(response: Pick<Responses.Response, 'status' | 'error'>) {
   if (response.error || response.status === 'failed') {
     throw createAIExecutionFailure('provider_unavailable');
   }
@@ -28,7 +28,7 @@ export function validateRequestyResponse(response: Pick<Responses.Response, 'sta
   }
 }
 
-export async function* requestyStream(events: AsyncIterable<Responses.ResponseStreamEvent>) {
+export async function* portableStream(events: AsyncIterable<Responses.ResponseStreamEvent>) {
   let completed = false;
 
   for await (const event of events) {
@@ -41,7 +41,7 @@ export async function* requestyStream(events: AsyncIterable<Responses.ResponseSt
       event.type === 'response.failed' ||
       event.type === 'response.incomplete'
     ) {
-      validateRequestyResponse(event.response);
+      validatePortableResponse(event.response);
       completed = true;
     }
 

@@ -10,6 +10,7 @@ export interface GoogleModelProfile {
   readonly kind: GoogleModelKind;
   readonly supportsFunctionCalling: boolean;
   readonly supportsNativeStreaming: boolean;
+  readonly supportsOutputTokenLimit?: boolean;
   readonly supportsSamplingParameters?: boolean;
   readonly generationPolicy?: "gemini4";
   readonly supportedThinkingLevels: readonly (
@@ -62,6 +63,9 @@ function imageModel(
   providerModel: string,
   displayName: string,
   options: {
+    readonly supportsVideo?: boolean;
+    readonly supportsOutputTokenLimit?: boolean;
+    readonly supportsSamplingParameters?: boolean;
     readonly maxContextLength: number;
     readonly maxOutputTokens: number;
     readonly thinkingLevels?: GoogleModelProfile["supportedThinkingLevels"];
@@ -83,10 +87,12 @@ function imageModel(
         : {}),
       maxContextLength: options.maxContextLength,
       maxOutputTokens: options.maxOutputTokens,
-      inputModalities: ["text", "image"],
+      inputModalities: options.supportsVideo ? ["text", "image", "video"] : ["text", "image"],
       outputModalities: ["text", "image"],
     },
     kind: "image",
+    supportsSamplingParameters: options.supportsSamplingParameters,
+    supportsOutputTokenLimit: options.supportsOutputTokenLimit,
     supportsFunctionCalling: false,
     supportsNativeStreaming: false,
     supportedThinkingLevels: options.thinkingLevels ?? [],
@@ -155,6 +161,14 @@ export const googleModelProfiles: readonly GoogleModelProfile[] = [
     maxContextLength: 65_536,
     maxOutputTokens: 32_768,
     thinkingLevels: ["minimal", "medium", "high"],
+  }),
+  imageModel("gemini-nano-banana-3", "Nano Banana 3", {
+    maxContextLength: 131_072,
+    maxOutputTokens: 65_536,
+    thinkingLevels: ["minimal", "medium", "high"],
+    supportsSamplingParameters: false,
+    supportsVideo: true,
+    supportsOutputTokenLimit: false,
   }),
   imageModel("gemini-3-pro-image", "Nano Banana Pro", {
     maxContextLength: 131_072,

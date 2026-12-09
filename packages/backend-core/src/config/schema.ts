@@ -268,6 +268,11 @@ function requireNonEmpty(
 const Enabled = z.object({ enabled: zBool.optional() }).passthrough();
 const AlibabaWorkspaceProvider = Enabled.extend({ baseUrl: z.string().optional(), apiKey: z.string().optional() });
 
+const EmperoProvider = Enabled.extend({
+  apiKey: z.string().optional(),
+  apiUrl: z.url({ protocol: /^https$/ }).default('https://api.empero.org/v1'),
+}).strict();
+
 const ViduProvider = Enabled.extend({
   apiKey: z.string().optional(),
   apiUrl: z.url({ protocol: /^https$/ }).default('https://api.vidu.com/ent/v2'),
@@ -2015,6 +2020,7 @@ const LlmProvidersSchema = z.object({
   }).passthrough().optional(),
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   minimax: MiniMaxProvider.optional(),
+  empero: EmperoProvider.optional(),
   huggingface: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
   requesty: Enabled.extend({
     apiKey: z.string().optional(),
@@ -2250,6 +2256,7 @@ const AiSchema = z.object({
       }).optional(),
     }).passthrough().default({ maxUploadBytes: 26_214_400 }),
     providers: z.object({
+      empero: EmperoProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       deepgram: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),

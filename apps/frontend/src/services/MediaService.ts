@@ -1,6 +1,7 @@
 import type {
   GaiaFrameworkClient,
   GenerateVideoParams,
+  GenerateImageParams,
   MediaDto,
   MediaListParams,
   MediaListResponse,
@@ -8,6 +9,18 @@ import type {
 
 export class MediaService {
   constructor(private readonly client: GaiaFrameworkClient) {}
+
+  listImageModels() {
+    return this.client.models.getModels('image');
+  }
+
+  generateImage(params: GenerateImageParams, signal: AbortSignal) {
+    return this.client.images.generateImage(params, { signal });
+  }
+
+  createLayerDocument(sourceMediaId: string, signal: AbortSignal) {
+    return this.client.images.createLayerDocument(sourceMediaId, { signal });
+  }
 
   listVideoModels() {
     return this.client.models.getModels('video');

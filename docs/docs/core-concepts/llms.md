@@ -10,6 +10,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - [Hosted and local model selection](#hosted-and-local-model-selection)
 - [Amazon Bedrock](#amazon-bedrock)
 - [NVIDIA hosted chat](#nvidia-hosted-chat)
+- [Empero](#empero)
 - [Hugging Face Inference Providers](#hugging-face-inference-providers)
 - [MiniMax](#minimax)
 - [Requesty](#requesty) and [Requesty images](#requesty-images)
@@ -42,6 +43,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - Cloudflare
 - Cohere
 - DeepSeek
+- [Empero](#empero)
 - Foundry Local
 - [Google Gemini](#google-gemini) and [Vertex AI](../using-gaia/google-vertex-ai.md)
 - Groq
@@ -74,6 +76,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
 | Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK` | Regional on-demand chat models and system inference profiles through Converse |
 | Alibaba Cloud | `ALIBABA_CLOUD_API_KEY`, `ALIBABA_CLOUD_API_URL` | Enable the workspace-scoped [Qwen Responses provider](../using-gaia/alibaba-model-studio.md). |
+| Empero | `EMPERO_API_KEY` | [Discover available chat models](#empero), including Otter Alpha, with tools and image inputs where advertised. |
 | Hugging Face | `HF_TOKEN` | [Live, provider-pinned Responses routes](#hugging-face-inference-providers), with function tools and image inputs where advertised. |
 | NVIDIA | `NVIDIA_API_KEY` | Set `NVIDIA_LLM_PROVIDER_ENABLED=true` to discover supported hosted chat models from the [NVIDIA catalog](https://integrate.api.nvidia.com/v1/models). Select a model by its `nvidia/<vendor>/<model>` ID. Lightning, Bolt and Super VL also remain available during catalog outages. |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
@@ -124,6 +127,12 @@ The key needs `bedrock:ListFoundationModels` and `bedrock:ListInferenceProfiles`
 GAIA reads the hosted model catalog every five minutes while NVIDIA is in use. An entry with chat model metadata (`llm` or `vlm`) and declared tool support can appear automatically. For entries that omit capability metadata, GAIA recognizes known chat model IDs. The picker excludes unrelated endpoints such as embeddings and classifiers. If a refresh fails, GAIA keeps the previous list and retries after 30 seconds.
 
 For example, use `nvidia/minimaxai/minimax-m3.1-flash` for MiniMax M3.1 Flash or `nvidia/nvidia/nemotron-3-ultra-550b-a55b` for Nemotron 3 Ultra. The first segment selects GAIA's provider. The remaining segments are the exact model ID sent to NVIDIA.
+
+## Empero
+
+Set `EMPERO_API_KEY` and `EMPERO_LLM_PROVIDER_ENABLED=true` on the backend. The default `EMPERO_API_URL` is `https://api.empero.org/v1`. GAIA discovers chat models from `GET /models` and calls the stateless Responses API with the conversation history. Streaming and GAIA function tools work through the same endpoint.
+
+Select an Empero model in the chat picker. Native routes keep IDs such as `empero/otter-alpha`. Other publishers keep their namespace, for example `empero/thinkingmachines/inkling-2-mini`. Image inputs and tools are offered according to the live catalog. Text-to-speech has its own enable flag. See [Speech](../using-gaia/speech.mdx#text-to-speech) and the [Empero API documentation](https://api.empero.org/docs).
 
 ## Hugging Face Inference Providers
 
@@ -414,7 +423,7 @@ GOOGLE_AI_API_KEY=replace-with-your-key
 
 The text catalog includes Gemini 4 Neon, Hydrogen, Carbon, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, 3.5 Flash, 3.5 Flash Lite, 3.1 Flash Lite,
 3.1 Pro Preview, and 3 Flash Preview. The conversational image catalog includes Nano Banana 2
-Lite, Nano Banana 2, Nano Banana 2.1, and Nano Banana Pro under their provider model IDs. Retired Gemini 2.x,
+Lite, Nano Banana 2, Nano Banana 2.1, Nano Banana 3, and Nano Banana Pro under their provider model IDs. Retired Gemini 2.x,
 Gemma, Imagen, and shut-down preview entries are not retained as aliases. A saved unsupported model
 selection therefore follows GAIA's normal model-resolution policy rather than silently invoking a
 different Google model under the old name.
@@ -504,13 +513,16 @@ combined model catalog:
 | `google/nano-banana-2-lite` | `gemini-3.1-flash-lite-image` |
 | `google/nano-banana-2` | `gemini-3.1-flash-image` |
 | `google/nano-banana-2.1` | `gemini-nano-banana-2.1` |
+| `google/nano-banana-3` | `gemini-nano-banana-3` |
 | `google/nano-banana-pro` | `gemini-3-pro-image` |
 
 On Vertex AI, use `vertex/nano-banana-pro` for standalone generation or
 `vertex/gemini-3-pro-image` for conversational editing. Both Pro routes require the `global`
 location. Nano Banana 2 is the default standalone model for both native providers.
 
-Standalone image requests support one to four ordered results and the configured 1:1, 3:2, and
+[Nano Banana 3](../using-gaia/nano-banana-3.md) adds custom sizes, transparent PNGs and source-image operations on both routes.
+
+Earlier standalone image models support one to four ordered results and the configured 1:1, 3:2, and
 2:3 sizes. Conversational image editing should use the corresponding Gemini chat model. For those
 models only, GAIA resolves prior Assistant image references from durable Media storage and sends
 the image bytes back to Gemini with the subsequent instruction. Each edit creates a new immutable

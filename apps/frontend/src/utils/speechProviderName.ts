@@ -7,6 +7,7 @@ const providerNames: Record<string, string> = {
   meta: 'Meta',
   minimax: 'MiniMax',
   openai: 'OpenAI',
+  empero: 'Empero',
   togetherai: 'Together AI',
   vertex: 'Vertex AI',
 };

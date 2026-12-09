@@ -4,7 +4,12 @@ import type { ImageOutputOptions } from "../../../models/images/ImageOutputOptio
 /**
  * Parameters for generating images using an image generation provider.
  */
-export interface GenerateImageParams extends ImageOutputOptions {
+export interface ImageGenerationWorkflow {
+  operation?: 'upscale' | 'layers' | 'cutout';
+  sourceMediaId?: string;
+}
+
+export interface GenerateImageParams extends ImageOutputOptions, ImageGenerationWorkflow {
   abortSignal?: AbortSignal;
   /**
    * The prompt or description to generate the image(s) from.
@@ -54,6 +59,13 @@ export interface ImageGenerationProvider {
    * @param params - The parameters for image generation.
    * @returns A promise that resolves to an array of image results (URLs or base64 strings).
    */
+  createLayerDocument?(source: import('./ImageEditingProvider.js').ImageEditBytes, signal: AbortSignal): Promise<string>;
+
+  generateFromSource?(
+    params: GenerateImageParams,
+    source: import('./ImageEditingProvider.js').ImageEditBytes,
+  ): Promise<string[]>;
+
   generateImages(params: GenerateImageParams): Promise<string[]>;
 
   /**

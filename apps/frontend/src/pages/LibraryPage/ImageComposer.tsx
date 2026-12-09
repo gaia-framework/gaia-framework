@@ -1,0 +1,202 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { Alert, Button, Form, Modal, Spinner } from 'react-bootstrap';
+import type { GenerateImageParams, ImageGenerationModelInfo, MediaDto } from '@gaia-framework/browser-sdk';
+import { useServices } from '../../hooks/useServices';
+import { useTheme } from '../../hooks/useTheme';
+
+type Props = {
+  models: ImageGenerationModelInfo[];
+  onClose: () => void;
+  onGenerated: () => void;
+};
+
+const operations = {
+  upscale: { label: 'Upscale a saved image', action: 'Upscale image' },
+  layers: { label: 'Separate raster layers', action: 'Separate layers' },
+  cutout: { label: 'Isolate a subject', action: 'Create cutout' },
+} as const;
+
+export default function ImageComposer({ models, onClose, onGenerated }: Readonly<Props>) {
+  const { mediaService } = useServices();
+  const { theme } = useTheme();
+  const id = useId();
+  const [modelId, setModelId] = useState(models[0]?.id ?? '');
+  const [operation, setOperation] = useState<GenerateImageParams['operation']>();
+  const [sources, setSources] = useState<MediaDto[]>([]);
+  const [nextCursor, setNextCursor] = useState<string>();
+  const [loadingSources, setLoadingSources] = useState(false);
+  const sourceRequest = useRef(0);
+  const [sourceId, setSourceId] = useState('');
+  const [prompt, setPrompt] = useState('');
+  const [size, setSize] = useState('');
+  const [background, setBackground] = useState('');
+  const [format, setFormat] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const active = useRef<AbortController | null>(null);
+  const caps = models.find(model => model.id === modelId)?.capabilities;
+
+  useEffect(() => () => active.current?.abort(), []);
+
+  useEffect(() => {
+    if (!operation) return;
+    let mounted = true;
+    sourceRequest.current++;
+    setNextCursor(undefined);
+    setLoadingSources(true);
+    setSources([]);
+    setSourceId('');
+    void mediaService.listMedia({ type: 'image', limit: 100 }).then(page => {
+      if (mounted) { setSources(page.items); setNextCursor(page.nextCursor ?? undefined); }
+    }).catch(() => {
+      if (mounted) setError('Could not load your saved images.');
+    }).finally(() => { if (mounted) setLoadingSources(false); });
+    return () => { mounted = false; sourceRequest.current++; };
+  }, [mediaService, operation]);
+
+  async function loadMoreSources() {
+    if (loadingSources || !nextCursor) return;
+    const current = sourceRequest.current;
+    setLoadingSources(true);
+    try {
+      const page = await mediaService.listMedia({ type: 'image', limit: 100, cursor: nextCursor });
+      if (current === sourceRequest.current) {
+        setSources(previous => [...previous, ...page.items]);
+        setNextCursor(page.nextCursor ?? undefined);
+      }
+    } catch {
+      if (current === sourceRequest.current) setError('Could not load more saved images.');
+    } finally {
+      if (current === sourceRequest.current) setLoadingSources(false);
+    }
+  }
+
+  function chooseOperation(value: GenerateImageParams['operation']) {
+    setOperation(value);
+    setSize('');
+    setFormat('');
+    setBackground('');
+    setError('');
+  }
+
+  function chooseModel(value: string) {
+    setModelId(value);
+    setOperation(undefined);
+    setSize('');
+    setBackground('');
+    setFormat('');
+    setError('');
+  }
+
+  const promptExample = operation === 'cutout' ? 'e.g. The green sail'
+    : operation === 'layers' ? 'e.g. Separate the sail, hull and background'
+    : caps?.sourceOperations?.includes('cutout') ? 'e.g. A poster with a #B995DB background and the title Harbor in Phudu Black'
+    : undefined;
+
+  const canGenerate = operation ? Boolean(sourceId) : Boolean(prompt.trim());
+
+  async function generate() {
+    if (active.current || !canGenerate) return;
+    const request = new AbortController();
+    active.current = request;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await mediaService.generateImage({
+        model: modelId,
+        prompt: operation === 'upscale' ? 'Upscale image' : prompt.trim(),
+        ...(operation && { operation, sourceMediaId: sourceId }),
+        ...(size && { size }),
+        ...(background && { background: background as GenerateImageParams['background'] }),
+        ...(format && { outputFormat: format as GenerateImageParams['outputFormat'] }),
+      }, request.signal);
+      if (!result.media?.length) throw new Error('The server returned no saved image. Check the library before retrying.');
+      if (!request.signal.aborted) {
+        onGenerated();
+        onClose();
+      }
+    } catch (cause) {
+      if (!request.signal.aborted) setError(cause instanceof Error ? cause.message : 'Image generation failed.');
+    } finally {
+      active.current = null;
+      if (!request.signal.aborted) setBusy(false);
+    }
+  }
+
+  return (
+    <Modal show centered scrollable onHide={onClose} data-bs-theme={theme} aria-labelledby={id}>
+      <Modal.Header closeButton><Modal.Title id={id}>Create image</Modal.Title></Modal.Header>
+      <Modal.Body>
+        <Form id={id + '-form'} onSubmit={event => { event.preventDefault(); void generate(); }}>
+          <fieldset disabled={busy} className="d-grid gap-3">
+            <Form.Group controlId={id + '-model'}>
+              <Form.Label>Model</Form.Label>
+              <Form.Select value={modelId} onChange={event => chooseModel(event.target.value)}>
+                {models.map(model => <option value={model.id} key={model.id}>{model.displayName.endsWith('(' + model.provider + ')') ? model.displayName : model.displayName + ' (' + model.provider + ')'}</option>)}
+              </Form.Select>
+            </Form.Group>
+            {caps?.sourceOperations?.length && <Form.Group controlId={id + '-operation'}>
+              <Form.Label>Operation</Form.Label>
+              <Form.Select value={operation ?? ''} onChange={event => chooseOperation(event.target.value as GenerateImageParams['operation'] || undefined)}>
+                <option value="">Generate image</option>
+                {caps.sourceOperations.map(value => <option key={value} value={value}>{operations[value].label}</option>)}
+              </Form.Select>
+            </Form.Group>}
+            {operation && <Form.Group controlId={id + '-source'}>
+              <Form.Label>Source image</Form.Label>
+              <Form.Select value={sourceId} onChange={event => setSourceId(event.target.value)}>
+                <option value="">Choose a library image</option>
+                {sources.map(item => <option key={item.id} value={item.id}>{item.prompt || item.fileName || item.id}</option>)}
+              </Form.Select>
+              {nextCursor && <Button variant="link" size="sm" disabled={loadingSources} onClick={() => void loadMoreSources()}>Load more images</Button>}
+            </Form.Group>}
+            {operation === 'upscale' && <Form.Group controlId={id + '-tier'}>
+              <Form.Label>Target resolution</Form.Label>
+              <Form.Select value={size || '2048x2048'} onChange={event => setSize(event.target.value)}>
+                <option value="2048x2048">2K</option><option value="4096x4096">4K</option><option value="8192x8192">8K</option>
+              </Form.Select>
+            </Form.Group>}
+            {operation !== 'upscale' && <Form.Group controlId={id + '-prompt'}>
+              <Form.Label>{operation === 'cutout' ? 'Subject to keep (optional)' : operation === 'layers' ? 'Layer instructions (optional)' : 'Prompt'}</Form.Label>
+              <Form.Control as="textarea" rows={3} placeholder={promptExample} required={!operation} value={prompt} onChange={event => setPrompt(event.target.value)} />
+            </Form.Group>}
+            {!operation && caps?.sizes?.length && <Form.Group controlId={id + '-size'}>
+              <Form.Label>Size</Form.Label>
+              <Form.Control as={caps.customSize ? 'input' : 'select'} list={caps.customSize ? id + '-sizes' : undefined}
+                placeholder="Model default" value={size} onChange={event => setSize(event.target.value)}>
+                {caps.customSize ? undefined : <><option value="">Model default</option>{caps.sizes.map(value => <option key={value}>{value}</option>)}</>}
+              </Form.Control>
+              {size === '8192x8192' && <Form.Text>An 8K PNG can exceed the server’s media limit. JPEG produces smaller opaque images.</Form.Text>}
+              {caps.customSize && <datalist id={id + '-sizes'}>{caps.sizes.map(value => <option key={value} value={value} />)}</datalist>}
+            </Form.Group>}
+            {!operation && caps?.backgrounds?.length && <Form.Group controlId={id + '-background'}>
+              <Form.Label>Background</Form.Label>
+              <Form.Select value={background} onChange={event => {
+                setBackground(event.target.value);
+                if (event.target.value === 'transparent' && format === 'jpeg') setFormat('png');
+              }}>
+                <option value="">Model default</option>
+                {caps.backgrounds.map(value => <option key={value}>{value}</option>)}
+              </Form.Select>
+            </Form.Group>}
+            {!operation && caps?.outputFormats?.length && <Form.Group controlId={id + '-format'}>
+              <Form.Label>File format</Form.Label>
+              <Form.Select value={format} onChange={event => setFormat(event.target.value)}>
+                <option value="">Model default</option>
+                {caps.outputFormats.filter(value => value !== 'jpeg' || background !== 'transparent').map(value =>
+                  <option key={value} value={value}>{value.toUpperCase()}</option>)}
+              </Form.Select>
+            </Form.Group>}
+          </fieldset>
+          {error && <Alert variant="danger" className="mt-3 mb-0">{error}</Alert>}
+        </Form>
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form={id + '-form'} disabled={busy || !canGenerate}>
+          {busy && <Spinner size="sm" className="me-2" />}{operation ? operations[operation].action : 'Generate image'}
+        </Button>
+      </Modal.Footer>
+    </Modal>
+  );
+}

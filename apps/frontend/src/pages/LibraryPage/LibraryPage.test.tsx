@@ -14,7 +14,7 @@ describe('Library media downloads', () => {
   });
 });
 
-const { mediaService } = vi.hoisted(() => ({ mediaService: { listMedia: vi.fn(), getMedia: vi.fn(), listVideoModels: vi.fn().mockResolvedValue({models:[]}) } }));
+const { mediaService } = vi.hoisted(() => ({ mediaService: { listMedia: vi.fn(), generateImage: vi.fn(), getMedia: vi.fn(), listImageModels: vi.fn().mockResolvedValue({models:[]}), listVideoModels: vi.fn().mockResolvedValue({models:[]}) } }));
 vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService }) }));
 vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 
@@ -73,4 +73,41 @@ it('reopens a blank video player even when the refreshed delivery URL is identic
   expect(mediaService.getMedia).toHaveBeenCalledWith('clip');
   expect(screen.getByLabelText('Lake.mp4', { selector: 'video' })).not.toBe(original);
   expect(screen.getByLabelText('Lake.mp4', { selector: 'video' })).toHaveAttribute('src', clip.signedUrl);
+});
+
+it('offers saved-image operations only for capable models and clears them when switching models', async () => {
+  mediaService.listImageModels.mockResolvedValueOnce({ models: [
+    { id: 'google/nano-banana-3', displayName: 'Nano Banana 3', provider: 'Google AI', capabilities: {
+      sourceOperations: ['upscale', 'layers', 'cutout'], sizes: ['auto', '2048x2048'], backgrounds: ['opaque', 'transparent'],
+      outputFormats: ['png', 'jpeg'], customSize: { multiple: 16 },
+    } },
+    { id: 'google/nano-banana-2', displayName: 'Nano Banana 2', provider: 'Google AI' },
+    { id: 'bfl/flux-3.1-image', displayName: 'FLUX 3.1 Image (BFL)', provider: 'BFL' },
+  ] });
+  mediaService.listMedia.mockResolvedValue({ items: [], nextCursor: null });
+  mediaService.generateImage.mockResolvedValue({ media: [{ id: 'generated' }] });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'Create image' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Create image' }));
+
+  await user.selectOptions(dialog.getByLabelText('Operation'), 'upscale');
+  expect(dialog.getByLabelText('Source image')).toBeVisible();
+  expect(dialog.getByRole('button', { name: 'Upscale image' })).toBeDisabled();
+
+  await user.selectOptions(dialog.getByLabelText('Operation'), 'cutout');
+  expect(dialog.getByLabelText('Subject to keep (optional)')).toBeVisible();
+  expect(dialog.getByRole('button', { name: 'Create cutout' })).toBeDisabled();
+
+  await user.selectOptions(dialog.getByLabelText('Model'), 'google/nano-banana-2');
+  expect(dialog.queryByLabelText('Operation')).toBeNull();
+  await user.selectOptions(dialog.getByLabelText('Model'), 'bfl/flux-3.1-image');
+  expect(dialog.getByRole('option', { selected: true })).toHaveTextContent(/^FLUX 3.1 Image \(BFL\)$/);
+  expect(dialog.queryByLabelText('Operation')).toBeNull();
+  expect(dialog.queryByLabelText('Source image')).toBeNull();
+  await user.type(dialog.getByLabelText('Prompt'), 'A lighthouse');
+  await user.click(dialog.getByRole('button', { name: 'Generate image' }));
+  expect(mediaService.generateImage).toHaveBeenCalledWith(
+    { model: 'bfl/flux-3.1-image', prompt: 'A lighthouse' }, expect.any(AbortSignal),
+  );
 });

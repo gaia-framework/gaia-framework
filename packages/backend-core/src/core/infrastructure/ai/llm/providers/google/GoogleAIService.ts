@@ -294,6 +294,8 @@ function buildSamplingConfig(
   GenerateContentConfig,
   "temperature" | "topP" | "frequencyPenalty" | "presencePenalty"
 > {
+  if (profile.kind === "image" && profile.supportsSamplingParameters === false) return {};
+
   return {
     ...(profile.supportsSamplingParameters !== false
       ? {
@@ -317,8 +319,14 @@ function buildOutputConfig(
   | "responseModalities"
   | "thinkingConfig"
 > {
+  const outputCap = delegatedOutputCap(options.settings?.maxTokens, options.toolExecutionContext);
+  if (profile.supportsOutputTokenLimit === false && isAccountedModelRequest(options.toolExecutionContext)
+      && (outputCap ?? 0) < (profile.info.maxOutputTokens ?? Infinity)) {
+    throw createAIExecutionFailure('provider_request_rejected');
+  }
+
   return {
-    maxOutputTokens: delegatedOutputCap(options.settings?.maxTokens, options.toolExecutionContext),
+    maxOutputTokens: profile.supportsOutputTokenLimit === false ? undefined : outputCap,
     responseMimeType:
       options.outputFormat === "json_object" || options.responseJsonSchema !== undefined
         ? "application/json" : undefined,
