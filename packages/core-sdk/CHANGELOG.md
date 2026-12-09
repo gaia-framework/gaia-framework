@@ -1,5 +1,11 @@
 # @gaia-framework/core-sdk
 
+## 2.16.0
+
+### Minor Changes
+
+- 9304c47: Support Nano Banana 3 on Google AI and Vertex AI, including image generation, conversational and painted edits, raster operations on saved images, and editable layer documents for the Media Library and chat.
+
 ## 2.16.0-rc.0
 
 ### Minor Changes

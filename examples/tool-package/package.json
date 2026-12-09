@@ -22,7 +22,7 @@
     "test": "yarn build && tsc -p tsconfig.test.json && node --test test/*.test.ts"
   },
   "peerDependencies": {
-    "@gaia-framework/backend-core": "^7.5.0-rc.0"
+    "@gaia-framework/backend-core": "^7.5.0"
   },
   "devDependencies": {
     "@gaia-framework/backend-core": "workspace:*",
