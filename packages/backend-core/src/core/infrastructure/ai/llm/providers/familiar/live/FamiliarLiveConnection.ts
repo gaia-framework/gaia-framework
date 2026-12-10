@@ -40,7 +40,6 @@ function startupError(httpStatus?: number): { code: string; message: string } {
 export class FamiliarLiveConnection implements VoiceProviderConnection {
   private readonly peer: VoiceMediaPeer;
   private readonly abort = new AbortController();
-  private readonly readyTimer: ReturnType<typeof setTimeout>;
   private readonly pendingMute = new Map<string, boolean>();
   private readonly onAbort = () => {
     void this.close();
@@ -49,26 +48,18 @@ export class FamiliarLiveConnection implements VoiceProviderConnection {
   private ready = false;
   private finished = false;
   private closing?: Promise<void>;
+  private readyTimer?: ReturnType<typeof setTimeout>;
   private disconnectTimer?: ReturnType<typeof setTimeout>;
   private resolveClosed!: () => void;
   private readonly closed = new Promise<void>(resolve => {
     this.resolveClosed = resolve;
   });
 
-  constructor(
-    baseUrl: string,
-    apiKey: string,
+  private constructor(
     private readonly input: VoiceProviderStart,
     createPeer: VoiceMediaPeerFactory,
     private readonly receive: (event: VoiceProviderEvent) => void,
   ) {
-    input.signal.throwIfAborted();
-
-    const url = new URL(baseUrl);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
-      throw new Error('Familiar requires an HTTPS API URL without credentials, query or fragment.');
-
-    url.pathname = url.pathname.replace(/\/$/, '') + '/live/sessions';
     this.peer = createPeer({
       control: value => this.onControl(value),
       audio: pcm => {
@@ -83,10 +74,30 @@ export class FamiliarLiveConnection implements VoiceProviderConnection {
         reason: reason ?? 'microphone_queue_limit',
       }),
     });
+  }
 
-    input.signal.addEventListener('abort', this.onAbort, { once: true });
-    this.readyTimer = setTimeout(() => this.fail('ready'), 24_000);
-    void this.start(url, apiKey).catch(() => this.fail('offer_or_answer'));
+  static connect(
+    baseUrl: string,
+    apiKey: string,
+    input: VoiceProviderStart,
+    createPeer: VoiceMediaPeerFactory,
+    receive: (event: VoiceProviderEvent) => void,
+  ): FamiliarLiveConnection {
+    input.signal.throwIfAborted();
+
+    const url = new URL(baseUrl);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
+      throw new Error('Familiar requires an HTTPS API URL without credentials, query or fragment.');
+
+    url.pathname = url.pathname.replace(/\/$/, '') + '/live/sessions';
+
+    const connection = new FamiliarLiveConnection(input, createPeer, receive);
+    input.signal.addEventListener('abort', connection.onAbort, { once: true });
+    connection.readyTimer = setTimeout(() => connection.fail('ready'), 24_000);
+
+    void connection.start(url, apiKey).catch(() => connection.fail('offer_or_answer'));
+
+    return connection;
   }
 
   private async start(url: URL, apiKey: string): Promise<void> {

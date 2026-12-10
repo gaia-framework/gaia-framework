@@ -23,7 +23,7 @@ describe('Familiar Live WebRTC', () => {
     };
 
     const fetch = sinon.stub(globalThis, 'fetch').resolves(response);
-    const connection = new FamiliarLiveConnection('https://api.example/v1/', 'test-key', {
+    const connection = FamiliarLiveConnection.connect('https://api.example/v1/', 'test-key', {
       model: 'familiar-1',
       voice: 'mia',
       instructions: 'Greet the caller.',

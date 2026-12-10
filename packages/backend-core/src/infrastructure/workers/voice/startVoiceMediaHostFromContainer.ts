@@ -82,7 +82,7 @@ export async function startVoiceMediaHostFromContainer(
 
   const connect: VoiceWorkerProviderFactory = providerFactory ?? ((input, peer, sink) => {
     if (input.model === FAMILIAR_LIVE_MODEL && familiarKey && !input.responsesPlan)
-      return new FamiliarLiveConnection(familiarUrl, familiarKey, input, peer, sink);
+      return FamiliarLiveConnection.connect(familiarUrl, familiarKey, input, peer, sink);
 
     if (input.model !== FAMILIAR_LIVE_MODEL && client)
       return new OpenAILiveRtcConnection(client, input, peer, sink, { standbyTimeoutSeconds });
