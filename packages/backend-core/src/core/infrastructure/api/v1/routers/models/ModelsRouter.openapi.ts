@@ -82,11 +82,14 @@ const modelInfoSchema = (expanded: boolean) => z
           durationSeconds: z.object({ textToVideo: durationRange, imageToVideo: durationRange }).optional(),
           maxDuration: z.number().optional(),
           outputAudio: z.boolean().optional(),
+          startFrameOnly: z.boolean().optional(),
+          automaticDuration: z.boolean().optional(),
+          renderModes: z.array(z.enum(['fast', 'quality'])).optional(),
           editPreservesDuration: z.boolean().optional(),
           extensionVideoOnly: z.boolean().optional(),
           referenceLimits: z.object({
             maxImages: z.number(), maxVideos: z.number(), maxAudio: z.number(), maxClipSeconds: z.number(),
-            standaloneLastFrame: z.boolean(),
+            standaloneLastFrame: z.boolean(), clipLimitPerReference: z.boolean().optional(),
           }).optional(),
         })
         .optional(),

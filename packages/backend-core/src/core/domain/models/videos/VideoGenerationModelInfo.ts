@@ -21,6 +21,9 @@ export interface VideoGenerationModelInfo extends BaseModelInfo {
     }>;
     maxDuration?: number;
     outputAudio?: boolean;
+    startFrameOnly?: boolean;
+    automaticDuration?: boolean;
+    renderModes?: ('fast' | 'quality')[];
     editPreservesDuration?: boolean;
     extensionVideoOnly?: boolean;
     referenceLimits?: {
@@ -28,6 +31,7 @@ export interface VideoGenerationModelInfo extends BaseModelInfo {
       maxVideos: number;
       maxAudio: number;
       maxClipSeconds: number;
+      clipLimitPerReference?: boolean;
       standaloneLastFrame: boolean;
     };
   };

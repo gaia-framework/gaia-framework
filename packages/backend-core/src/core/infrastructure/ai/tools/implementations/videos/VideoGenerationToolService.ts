@@ -8,6 +8,8 @@ import type { MediaRepository } from '../../../../../domain/ports/repositories/m
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
 import { VideoGenerationRequestService } from '../../../../../application/services/media/VideoGenerationRequestService.js';
 import {
+  FLUX_VIDEO_MODEL,
+  fluxVideoOutputByteLimit,
   normalizeVideoModel,
   OMNI_VIDEO_MODEL,
   VERTEX_OMNI_VIDEO_MODEL,
@@ -72,7 +74,7 @@ export class VideoGenerationToolService {
 
       generated = true;
       throwIfVideoAborted(signal, true);
-      const mediaId = await this.storeVideo(bytes, prompt, selectedModel, owner, signal, context);
+      const mediaId = await this.storeVideo(bytes, prompt, selectedModel, owner, prepared.resolution, signal, context);
       return { videos: [{ type: 'video', mediaId }] };
     } catch (error) {
       throw this.generationFailure(error, generated, signal);
@@ -125,6 +127,7 @@ export class VideoGenerationToolService {
     prompt: string,
     selectedModel: string,
     userId: string,
+    resolution: VideoGenerationOptions['resolution'],
     signal?: AbortSignal,
     context?: ToolExecutionContext,
   ): Promise<string> {
@@ -136,6 +139,7 @@ export class VideoGenerationToolService {
         runId: context?.runId,
         scope: 'tool-generated-video',
         origin: 'generated',
+        ...(selectedModel === FLUX_VIDEO_MODEL && { maximumGeneratedVideoBytes: fluxVideoOutputByteLimit(resolution) }),
         listed: true,
         required: true,
         abortSignal: signal,
