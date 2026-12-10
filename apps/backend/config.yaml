@@ -540,6 +540,13 @@ userEvents:
   claimLeaseDurationMs: ${USER_EVENTS_CLAIM_LEASE_DURATION_MS:-30000}
 
 memory:
+  consolidation:
+    enabled: ${MEMORY_CONSOLIDATION_ENABLED:-false}
+    model: ${MEMORY_CONSOLIDATION_MODEL:-""}
+    hostMode: ${MEMORY_CONSOLIDATION_HOST_MODE:-inline}
+    dailyLimit: ${MEMORY_CONSOLIDATION_DAILY_LIMIT:-100}
+    shadow: ${MEMORY_CONSOLIDATION_SHADOW:-false}
+    pollIntervalMs: ${MEMORY_CONSOLIDATION_INTERVAL_MS:-30000}
   context:
     enabled: ${MEMORY_CONTEXT_ENABLED:-true}
     fullSetMaxRecords: ${MEMORY_CONTEXT_FULL_SET_MAX_RECORDS:-20}
@@ -1411,6 +1418,10 @@ ai:
       timeoutMs: 180000
       concurrency: 2
     providers:
+      ideogram:
+        enabled: ${IDEOGRAM_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${IDEOGRAM_API_KEY:-""}
+        apiUrl: ${IDEOGRAM_API_URL:-https://api.ideogram.ai}
       vidu:
         enabled: ${VIDU_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${VIDU_API_KEY:-""}
@@ -1448,6 +1459,17 @@ ai:
 
   videos:
     providers:
+      sand-ai:
+        enabled: ${SAND_AI_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${SAND_AI_API_KEY:-""}
+        apiUrl: ${SAND_AI_API_URL:-https://api.sand.ai}
+      ideogram:
+        enabled: ${IDEOGRAM_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${IDEOGRAM_API_KEY:-""}
+        apiUrl: ${IDEOGRAM_API_URL:-https://api.ideogram.ai}
+      blackforestlabs:
+        enabled: ${BLACKFORESTLABS_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${BLACKFORESTLABS_API_KEY:-""}
       vidu:
         enabled: ${VIDU_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${VIDU_API_KEY:-""}
@@ -1484,6 +1506,10 @@ ai:
       maxTotalBytes: ${VOICE_CLONE_MAX_TOTAL_BYTES:-31457280}
     live:
       enabled: ${GPT_LIVE_ENABLED:-false}
+      familiar:
+        enabled: ${FAMILIAR_IO_LIVE_ENABLED:-false}
+        apiKey: ${FAMILIAR_IO_API_KEY:-""}
+        apiUrl: ${FAMILIAR_IO_API_URL:-https://api.familiar.io/v1}
       clientTransport: ${GPT_LIVE_CLIENT_TRANSPORT:-websocket}
       websocketFallbackEnabled: ${GPT_LIVE_WEBSOCKET_FALLBACK_ENABLED:-true}
       fullCallRecordingEnabled: ${GPT_LIVE_FULL_CALL_RECORDING_ENABLED:-false}

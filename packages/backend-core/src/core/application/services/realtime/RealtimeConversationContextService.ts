@@ -11,6 +11,7 @@ export interface RealtimeConversationContextInput {
 
 export interface RealtimeConversationContext {
   instructions: string;
+  checkMemory?:()=>Promise<boolean>;
   conversationHistory: Message[];
   timelineReplay: RealtimeTimelineReplay;
 }

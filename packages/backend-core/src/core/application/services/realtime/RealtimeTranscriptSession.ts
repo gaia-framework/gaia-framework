@@ -257,6 +257,10 @@ export class RealtimeTranscriptSession {
           }
         },
       }, userId);
+      if (conversationId && metadata.entryId && metadata.role === 'user' && status === 'completed') {
+        await this.workingContext.captureFinalSpeech(connectionId,conversationId,
+          { sessionId:metadata.sessionId, entryId:metadata.entryId, text });
+      }
       if (!message.id) throw new Error('Persistence returned no message identity');
 
       if (!this.closed) this.workingContext.completeMessagePersistence(connectionId, message.id);

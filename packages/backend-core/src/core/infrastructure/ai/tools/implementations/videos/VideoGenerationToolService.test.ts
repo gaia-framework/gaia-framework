@@ -9,6 +9,7 @@ import { GoogleVideoGenerationProvider } from '../../../videos/google/GoogleVide
 import { ViduVideoGenerationProvider } from '../../../videos/vidu/ViduVideoGenerationProvider.js';
 import { AzureVideoGenerationProvider } from '../../../videos/azure/AzureVideoGenerationProvider.js';
 import { MiniMaxVideoGenerationProvider } from '../../../videos/minimax/MiniMaxVideoGenerationProvider.js';
+import { SandVideoGenerationProvider } from '../../../videos/sand/SandVideoGenerationProvider.js';
 import { DefaultContentMediaService } from '../../../../../application/services/media/DefaultContentMediaService.js';
 import { AppError } from '../../../../../../shared/types/errorTypes.js';
 import { MediaAppServiceImpl } from '../../../../../application/services/media/MediaAppServiceImpl.js';
@@ -91,6 +92,13 @@ describe('Video tool selection and canonical persistence', () => {
     vidu.getModels.returns(new ViduVideoGenerationProvider(config, { fetch: sandbox.stub() }).getModels());
     vidu.generateVideo.resolves(new Uint8Array([1, 2]));
 
+    const sand = sandbox.createStubInstance(SandVideoGenerationProvider);
+    Object.assign(sand, { id: 'sand-ai' });
+    config.getOptionalBoolean.withArgs('ai.videos.providers.sand-ai.enabled').returns(true);
+    config.getOptionalString.withArgs('ai.videos.providers.sand-ai.apiKey').returns('test-key');
+    sand.getModels.returns(new SandVideoGenerationProvider(config, { fetch: sandbox.stub() }).getModels());
+    sand.generateVideo.resolves(new Uint8Array([1, 2]));
+
     const media = sandbox.createStubInstance(DefaultContentMediaService);
 
     media.storeContentMedia.resolves([{ type: 'video', mediaId: 'saved-video' }]);
@@ -108,7 +116,7 @@ describe('Video tool selection and canonical persistence', () => {
 
     return {
       service: new VideoGenerationToolService(
-        [google, azure, miniMax, vidu, ...(includeAlibaba ? [alibaba] : [])],
+        [google, azure, miniMax, vidu, sand, ...(includeAlibaba ? [alibaba] : [])],
         media,
         repository,
         logger,
@@ -118,6 +126,7 @@ describe('Video tool selection and canonical persistence', () => {
       azure,
       miniMax,
       vidu,
+      sand,
       media,
       repository,
       prepare,
@@ -274,6 +283,26 @@ describe('Video tool selection and canonical persistence', () => {
       ]);
     }
     sinon.assert.calledTwice(test.originals.getMedia);
+    sinon.assert.notCalled(test.google.generateVideo);
+  });
+
+  it('uses the attached chat image as MAGI-2 guidance', async () => {
+    const test = setup();
+    test.originals.getMedia.resolves({
+      id: 'photo',
+      type: 'image',
+      fileSize: 2,
+    } as Awaited<ReturnType<MediaAppServiceImpl['getMedia']>>);
+
+    await test.service.generateVideo(
+      { prompt: 'Animate the paper sailboat', model: 'sand-ai/magi-2' },
+      'owner',
+      { userId: 'owner', triggerImageIds: ['photo'] },
+    );
+
+    expect(test.sand.generateVideo.firstCall.args[0].references).to.deep.equal([
+      { mediaId: 'photo', role: 'reference', mimeType: 'image/png', bytes: Buffer.from([1, 2]) },
+    ]);
     sinon.assert.notCalled(test.google.generateVideo);
   });
 

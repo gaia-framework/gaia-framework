@@ -30,3 +30,5 @@ GET /api/v1/runs added the new `workflow` enum value to the `runs/items/origin/a
 GET /api/v1/runs/{runId} added the new `workflow` enum value to the `origin/anyOf[subschema #1]/` response property for the response status `200`
 GET /api/v1/subagents/{subagentId}/runs added the new `workflow` enum value to the `runs/items/origin/anyOf[subschema #1]/` response property for the response status `200`
 POST /api/v1/subagents/{subagentId}/runs added the new `workflow` enum value to the `origin/anyOf[subschema #1]/` response property for the response status `201`
+GET /api/v1/models added `subschema #3, subschema #4` to the `models/items/` response property `oneOf` list for the response status `200` (media type: application/json)
+GET /api/v1/models added `subschema #3, subschema #4` to the `models/items/` response property `oneOf` list for the response status `200` (media type: application/vnd.gaia.model-catalog+json)

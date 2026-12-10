@@ -3,7 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import OpenAI from 'openai';
 import { matchesReceiptSpeech } from './OpenAILiveReceiptVerification.js';
 import type { VoiceProviderEvent } from '../../../../../../domain/ports/speech/VoiceProvider.js';
-import { OpenAILiveReceiptPlayback, parseCommittedReceipt, renderOpenAIReceipt, trimReceiptLeadIn } from './OpenAILiveReceiptPlayback.js';
+import { OpenAILiveReceiptPlayback, ReceiptAudioError, parseCommittedReceipt, renderOpenAIReceipt, trimReceiptLeadIn } from './OpenAILiveReceiptPlayback.js';
 
 const frame = (value: number) => new Uint8Array(960).fill(value);
 const receipt = (revision: number, confirmation: string, resourceId = 'cart') => ({ resourceId, revision, confirmation });
@@ -211,6 +211,36 @@ describe('Fixed-text Live receipt playback', () => {
   it('preserves the spoken text and validates the resource revision at the worker boundary', () => {
     assert.deepEqual(parseCommittedReceipt(JSON.stringify(receipt(2, 'Six tacos.'))), receipt(2, 'Six tacos.'));
     assert.throws(() => parseCommittedReceipt('{"confirmation":"Six tacos."}'));
+  });
+
+  it('renders a prepared reply once without creating a resource revision', async () => {
+    const { playback, requests, events } = fixture();
+    const notifications: string[] = [];
+    const notify = (text: string) => { notifications.push(text); };
+    playback.playReply('reply:1', 'Azalea.', notify);
+    playback.playReply('reply:1', 'Changed.', notify);
+    assert.deepEqual(notifications, ['Azalea.']);
+    assert.equal(requests[0].text, 'Azalea.');
+    requests[0].resolve(frame(6));
+    await setImmediate();
+    assert.deepEqual(events.flatMap(e => e.type === 'transcript' ? [e.text] : []), ['Azalea.']);
+    assert(events.some(e => e.type === 'ack' && e.commandType === 'reply.audio.submitted'));
+    playback.playReply('reply:2', 'Tulip.', notify, 'active_call');
+    assert.equal(requests.length, 1);
+    assert.deepEqual(notifications, ['Azalea.', 'Tulip.']);
+    assert.throws(() => playback.playReply('reply:3', ' ', notify));
+  });
+
+  it('returns ordinary reply playback to the original call if verification fails', async () => {
+    const events: VoiceProviderEvent[] = [];
+    const playback = new OpenAILiveReceiptPlayback(async () => { throw new ReceiptAudioError('receipt_mismatch'); },
+      event => events.push(event));
+    let calls = 0;
+    playback.playReply('answer', 'Azalea.', () => {}, 'verified', () => { calls++; });
+    await setImmediate();
+    playback.observe({ type: 'audio', pcm: frame(2) });
+    assert.equal(calls, 1);
+    assert.deepEqual(events.map(e => e.type), ['audio']);
   });
 
   it('publishes only receipt samples and their matching transcript, then waits for a new user turn', async () => {

@@ -8,6 +8,7 @@ import { KnexVoiceSessionRepository } from '../../../../infrastructure/persisten
 import { RunAppServiceImpl } from '../../runs/RunAppServiceImpl.js';
 import { OpenAILiveTextPolicy } from '../../../../infrastructure/ai/llm/providers/openai/live/OpenAILiveTextPolicy.js';
 import { VoiceMediaWorkerSession } from '../../../../infrastructure/services/voice/media/VoiceMediaWorkerSession.js';
+import type { VoiceContextKind } from '../../../../domain/ports/speech/VoiceProvider.js';
 import type { VoiceChildApprovalOffer, VoiceDelegationRecord, VoiceSessionRecord } from '../../../../domain/models/voice/VoiceSession.js';
 
 describe('Child approval command identity at the real media worker boundary', () => {
@@ -137,7 +138,7 @@ describe('Child approval command identity at the real media worker boundary', ()
       },
       entries: () => [],
       emit() { },
-      context: (kind: 'thinking' | 'receipt' | 'commentary' | 'instructions', content: string, delegationId?: string | null, id?: string) => {
+      context: (kind: VoiceContextKind, content: string, delegationId?: string | null, id?: string) => {
         worker!.receiveControl({ type: 'context', kind, content, delegationId: delegationId ?? null, id });
       }
     };

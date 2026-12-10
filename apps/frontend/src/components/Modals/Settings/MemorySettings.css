@@ -1,22 +1,49 @@
-.memory-settings__summary,
-.memory-settings__recall {
+/* Match General settings: controls sit directly on the modal surface. */
+.memory-settings__preferences {
+  margin-top: 1.25rem;
+}
+.memory-settings__heading {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0 0 0.75rem;
+}
+.memory-settings__preferences .form-check {
+  margin-top: 0.85rem;
+}
+.memory-settings__preferences .settings-help-text {
+  margin: 0.25rem 0 0.75rem;
+}
+.memory-settings__section {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--settings-surface-border);
+}
+.memory-settings__organize {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+.memory-settings__organize .form-select {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.memory-settings__evidence {
+  border-top: 1px solid var(--settings-surface-border);
+  padding-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.memory-settings__summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  margin-top: 1rem;
-  padding: 1rem;
-  border: 1px solid var(--settings-surface-border, var(--settings-nested-border));
-  border-radius: 6px;
+  flex-wrap: wrap;
+  gap: 0.75rem;
 }
-
-.memory-settings__recall {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+.memory-settings__summary-copy {
+  flex: 1 1 13rem;
 }
-
 .memory-settings__summary-copy {
   display: grid;
   min-width: 0;
@@ -113,7 +140,8 @@
   position: relative;
   min-width: 0;
   padding: 0.9rem 10rem 0.9rem 1rem;
-  border: 1px solid var(--settings-surface-border, var(--settings-nested-border));
+  border: 1px solid
+    var(--settings-surface-border, var(--settings-nested-border));
   border-radius: 6px;
 }
 
@@ -176,8 +204,8 @@
     flex-direction: column;
   }
 
-  .memory-settings__recall {
-    align-items: flex-start;
+  .memory-settings__summary-copy {
+    flex-basis: auto;
   }
 
   .memory-settings__summary-actions {

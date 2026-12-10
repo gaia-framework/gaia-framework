@@ -35,6 +35,28 @@ describe('Voice hosting composition', () => {
     sinon.assert.neverCalledWith(config.getString, 'voiceMedia.worker.mode');
   });
 
+  for (const { name, gptLive, familiar, rollback, workerRequired } of [
+    { name: 'GPT Live normally', gptLive: true, familiar: false, rollback: false, workerRequired: true },
+    { name: 'GPT Live during rollback', gptLive: true, familiar: false, rollback: true, workerRequired: false },
+    { name: 'Familiar on its own', gptLive: false, familiar: true, rollback: false, workerRequired: true },
+    { name: 'Familiar during GPT Live rollback', gptLive: true, familiar: true, rollback: true, workerRequired: true },
+  ]) {
+    it(`applies the worker startup policy for ${name}`, async () => {
+      const config = sandbox.createStubInstance(ConfigService);
+      config.getOptionalBoolean.withArgs('ai.speech.live.enabled').returns(gptLive);
+      config.getOptionalBoolean.withArgs('ai.speech.live.familiar.enabled').returns(familiar);
+      config.getOptionalBoolean.withArgs('voiceMedia.primaryWebSocketRollback').returns(rollback);
+      config.getString.withArgs('runtime.processRole').returns('combined');
+      config.getString.withArgs('voiceMedia.worker.mode').returns('external');
+      config.getStringArray.withArgs('voiceMedia.worker.endpoints').returns([]);
+
+      const host = await startVoiceMediaHosting(new Container(), config, new VoiceMediaWorkerDirectory());
+      await host.stop();
+
+      assert.equal(config.getStringArray.calledWith('voiceMedia.worker.endpoints'), workerRequired);
+    });
+  }
+
   it('reports the inline launch flag before loading any native library', async () => {
     if (typeof global.gc === 'function')
       return;

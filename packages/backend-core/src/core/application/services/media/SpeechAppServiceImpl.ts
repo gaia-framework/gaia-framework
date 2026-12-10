@@ -1,4 +1,7 @@
-import { injectable, inject } from "inversify";
+import type { CognitiveMemoryStore } from '../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
+import { RealtimeWorkingContextRegistry } from '../realtime/RealtimeWorkingContextRegistry.js';
+import type { ConfigService } from '@gaia-framework/config';
+import { injectable, inject, optional } from "inversify";
 import { LoggerService } from "../../../domain/ports/services/LoggerService.js";
 import { SpeechService } from "../../../domain/services/media/SpeechService.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
@@ -24,6 +27,9 @@ export class SpeechAppServiceImpl implements SpeechAppService {
     @inject(CoreTypes.RealtimeConversationContextService)
     private readonly realtimeConversationContextService: RealtimeConversationContextService,
     @inject(CoreTypes.SpeechAudioInspector) private readonly audioInspector: SpeechAudioInspector,
+    @inject(CoreTypes.CognitiveMemoryStore) @optional() private readonly memory?: CognitiveMemoryStore,
+    @inject(CoreTypes.RealtimeWorkingContextRegistry) @optional() private readonly working?: RealtimeWorkingContextRegistry,
+    @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
   ) {}
 
   async synthesize(
@@ -174,6 +180,12 @@ export class SpeechAppServiceImpl implements SpeechAppService {
     const realtimeContext = abortSignal ? await waitForSharedPromise(preparation, abortSignal) : await preparation;
     abortSignal?.throwIfAborted();
 
+    const permit = conversationId && this.config?.getOptionalBoolean('memory.consolidation.enabled')
+      ? await this.memory?.openRealtimeSpeech(userId, conversationId).catch(() => {
+        this.loggerService.warn('Realtime speech learning unavailable for this call');
+        return undefined;
+      }) : undefined;
+    abortSignal?.throwIfAborted();
     const opening = this.speechService.openConnectionToProvider(connectionId, platform, {
       ...config,
       instructions: realtimeContext.instructions,
@@ -183,6 +195,11 @@ export class SpeechAppServiceImpl implements SpeechAppService {
     if (abortSignal) await waitForSharedPromise(opening, abortSignal);
     else await opening;
     abortSignal?.throwIfAborted();
+
+    if (conversationId) this.working?.setSpeechCapture(connectionId, conversationId, permit
+      ? input => this.memory!.captureRealtimeSpeech(permit, input).catch(() => {
+        this.loggerService.warn('Realtime speech could not be admitted for learning');
+      }) : undefined);
 
     return realtimeContext;
   }

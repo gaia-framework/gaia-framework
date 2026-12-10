@@ -24,7 +24,7 @@ export interface RunAppService {
   getPendingRunApproval(runId: string, userId: string): Promise<PendingRunApproval | null>;
   resumeVoiceTask(runId: string, userId: string): Promise<void>;
   notifyVoiceTaskInput(runId: string, userId: string): Promise<void>;
-  createRun(dto: CreateRunRequestDto): Promise<{
+  createRun(dto: CreateRunRequestDto, captureOwnerTurn?: true): Promise<{
     runId: string;
     conversationId: string;
     triggerMessageId: string;

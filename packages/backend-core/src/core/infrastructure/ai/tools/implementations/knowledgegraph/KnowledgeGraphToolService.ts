@@ -1,3 +1,4 @@
+import { requireChatMemory } from '../../../../../domain/services/memory/FreshChatPolicy.js';
 import type { ContextScopeResolver } from '../../../../../domain/ports/services/ContextScopeResolver.js';
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
 import { inject, injectable } from "inversify";
@@ -23,6 +24,7 @@ export class KnowledgeGraphToolService {
 
   private async assertAvailable(userId: string, conversationId?: string, context?: ToolExecutionContext): Promise<void> {
     const scope = await this.scopes!.resolve(userId, context?.conversation?.id ?? conversationId, context?.contextScope);
+    requireChatMemory(scope);
     if (scope.mode === 'project-only') throw new Error('Knowledge graph is unavailable in project-only conversations.');
   }
 }

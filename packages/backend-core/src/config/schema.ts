@@ -273,6 +273,11 @@ const EmperoProvider = Enabled.extend({
   apiUrl: z.url({ protocol: /^https$/ }).default('https://api.empero.org/v1'),
 }).strict();
 
+const IdeogramProvider = Enabled.extend({
+  apiKey: z.string().optional(),
+  apiUrl: z.url({ protocol: /^https$/ }).default('https://api.ideogram.ai'),
+}).strict();
+
 const ViduProvider = Enabled.extend({
   apiKey: z.string().optional(),
   apiUrl: z.url({ protocol: /^https$/ }).default('https://api.vidu.com/ent/v2'),
@@ -1688,6 +1693,14 @@ const MemoryCandidateLimit = zNum.pipe(z.number().int().positive().max(1_000));
 const MemoryPositiveInteger = zNum.pipe(z.number().int().positive());
 
 const MemorySchema = z.object({
+  consolidation: z.object({
+    enabled: zBool.default(false),
+    model: z.string().nullish(),
+    hostMode: z.enum(['inline','dedicated-worker']).default('inline'),
+    dailyLimit: MemoryPositiveInteger.default(100),
+    shadow: zBool.default(false),
+    pollIntervalMs: MemoryPositiveInteger.default(30000),
+  }).strict().optional(),
   context: z.object({
     enabled: zBool.default(true),
     fullSetMaxRecords: MemoryRecordLimit.default(20),
@@ -2181,7 +2194,10 @@ const AiSchema = z.object({
         'requesty/openai/gpt-image-2', 'requesty/azure/openai/gpt-image-1', 'requesty/azure/openai/gpt-image-1.5',
         'requesty/azure/openai/gpt-image-2', 'requesty/azure/mai-image-2.5',
         'requesty/openai/gpt-image-2.5-flare', 'requesty/openai/gpt-image-2.5-sunburst',
-        'minimax/MiniMax-H3-Image', 'minimax/MiniMax-H3-Image-Highspeed', 'vidu/viduq2'])
+        'minimax/MiniMax-H3-Image', 'minimax/MiniMax-H3-Image-Highspeed', 'vidu/viduq2',
+        'ideogram/ideogram-4-6', 'ideogram/ideogram-4-5', 'ideogram/ideogram-4', 'ideogram/ideogram-3', 'ideogram/ideogram-2', 'ideogram/ideogram-2a',
+        'ideogram/gpt-image-2-5-flare', 'ideogram/gpt-image-2-5-sunburst', 'ideogram/gpt-image-2',
+        'ideogram/nano-banana-2', 'ideogram/nano-banana-2-1', 'ideogram/nano-banana-pro'])
         .default('openai/gpt-image-2.5-sunburst'),
       maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
       maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
@@ -2202,6 +2218,7 @@ const AiSchema = z.object({
         apiUrl: z.url({ protocol: /^https$/ }).default("https://router.requesty.ai/v1"),
       }).strict().optional(),
       blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      ideogram: IdeogramProvider.optional(),
       vidu: ViduProvider.optional(),
       minimax: MiniMaxProvider.optional(),
     }).passthrough().optional(),
@@ -2213,6 +2230,12 @@ const AiSchema = z.object({
 
   videos: z.object({
     providers: z.object({
+      'sand-ai': Enabled.extend({
+        apiKey: z.string().optional(),
+        apiUrl: z.url({ protocol: /^https$/ }).default('https://api.sand.ai'),
+      }).strict().optional(),
+      ideogram: IdeogramProvider.optional(),
+      blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       vidu: ViduProvider.optional(),
       minimax: MiniMaxProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
@@ -2236,6 +2259,11 @@ const AiSchema = z.object({
     }).strict().optional(),
     live: z.object({
       enabled: zBool.default(false),
+      familiar: z.object({
+        enabled: zBool.default(false),
+        apiKey: z.string().trim().optional(),
+        apiUrl: z.url({ protocol: /^https$/ }).default('https://api.familiar.io/v1'),
+      }).strict().optional(),
       clientTransport: z.enum(['websocket', 'webrtc']).default('websocket'),
       websocketFallbackEnabled: zBool.default(true),
       fullCallRecordingEnabled: zBool.default(false),

@@ -25,6 +25,7 @@ export class ConversationServiceImpl implements ConversationService {
       id: params.id ?? uuidv4(),
       title: params.title,
       projectId: params.projectId,
+      fresh: params.fresh,
       delegation: params.delegation,
       userId: params.userId,
       model: params.model,
@@ -82,7 +83,7 @@ export class ConversationServiceImpl implements ConversationService {
     return await this.conversationRepository.getConversationsByUser(id);
   }
 
-  async updateConversation(id: string, title?: string, model?: string, instructions?: string | null, ownerUserId?: string, delegation?: Conversation['delegation'] | null): Promise<Conversation> {
-    return await this.conversationRepository.updateConversation(id, title, model, instructions, ownerUserId, delegation);
+  async updateConversation(id: string, title?: string, model?: string, instructions?: string | null, ownerUserId?: string, delegation?: Conversation['delegation'] | null, fresh?: boolean): Promise<Conversation> {
+    return await this.conversationRepository.updateConversation(id, title, model, instructions, ownerUserId, delegation, ...(fresh === undefined ? [] : [fresh]));
   }
 }

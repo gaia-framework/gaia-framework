@@ -33,6 +33,7 @@ describe("conversation recall SQLite persistence", () => {
     await knex.schema.createTable("users", table => table.string("id").primary());
     await createEmbeddings(knex);
     await knex.schema.createTable("conversations", table => {
+      table.boolean('fresh').notNullable().defaultTo(false);
       table.string('purpose').notNullable().defaultTo('chat');
       table.string("id").primary();
       table.string("userId");
@@ -186,11 +187,12 @@ describe("conversation recall SQLite persistence", () => {
     expect(semantic[0].score).to.equal(1);
   });
 
-  it('excludes child transcripts from dirty recording, indexing, lexical/semantic recall and canonical recap', async () => {
+  for (const [reason, change] of [['child', {purpose: 'subagent'}], ['Fresh', {fresh: true}]] as const)
+  it('excludes ' + reason + ' transcripts from dirty recording, indexing, lexical/semantic recall and canonical recap', async () => {
     const conversationId = '10000000-0000-0000-0000-000000000001';
     const chunkId = '20000000-0000-0000-0000-000000000099';
     await insertChunk(chunkId, 'User: private child docker findings', [1, 0]);
-    await knex('conversations').where({ id: conversationId }).update({ purpose: 'subagent' });
+    await knex('conversations').where({ id: conversationId }).update(change);
     const recorder = new KnexConversationRecallMutationRecorder();
     const before = await knex('conversation_recall_index_state').where({ conversationId }).first();
     await knex.transaction(trx => recorder.markDirty(trx, { conversationId, dirtyFromSequence: 1 }));

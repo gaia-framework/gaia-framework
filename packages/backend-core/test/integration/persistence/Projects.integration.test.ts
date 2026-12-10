@@ -1,3 +1,4 @@
+import { up as addCognition } from '../../../src/core/infrastructure/persistence/db/knex/migrations/memories/20261208000100_add_cognitive_memory.js';
 import { up as addDefaultAssistant, down as dropDefaultAssistant } from '../../../src/core/infrastructure/persistence/db/knex/migrations/conversations/20261116000300_add_project_default_assistant.js';
 import { up as addPins, down as dropPins } from '../../../src/core/infrastructure/persistence/db/knex/migrations/conversations/20261116000200_add_project_pinning.js';
 import { down as dropContextScope } from '../../../src/core/infrastructure/persistence/db/knex/migrations/conversations/20261116000100_add_project_context_scope.js';
@@ -204,6 +205,7 @@ describe(`Private projects persistence and HTTP contracts (${dialect})`, () => {
     await database('projects').insert(['a', 'b'].map(id => ({
       id, userId: 'owner', name: id, memoryMode: 'project-only', createdAt: now, updatedAt: now,
     })));
+    await addCognition(database);
     const dao = new KnexMemoryDao(database);
     const search = new KnexMemorySearchRepository(database, sandbox.createStubInstance(WinstonLoggerService));
     const a = { version: 1, projectId: 'a', mode: 'project-only' } as const;

@@ -2,6 +2,11 @@ import { z } from 'zod';
 import type { HttpApiContract } from '../../../../../../../shared/http/openapi/HttpApiContract.js';
 import { VideoGenerationRequestSchema } from '../../../requests/videos/VideoGenerationRequestSchema.js';
 import {
+  FLUX_VIDEO_MODEL,
+  FLUX_VIDEO_DURATION,
+  FLUX_VIDEO_MAX_REFERENCES,
+  fluxVideoRatios,
+  fluxVideoResolutions,
   miniMaxH3VideoModels,
   OMNI_VIDEO_MODEL,
   viduVideoModels,
@@ -18,6 +23,14 @@ import {
   userWriteSecurity,
 } from '../shared/openapi/MediaHttpSchemas.js';
 
+import {
+  SAND_MAGI_VIDEO_ASPECT_RATIOS,
+  SAND_MAGI_VIDEO_DURATION,
+  SAND_MAGI_VIDEO_MAX_REFERENCES,
+  SAND_MAGI_VIDEO_MODEL,
+  SAND_MAGI_VIDEO_RESOLUTION,
+} from '../../../../../../domain/models/videos/SandVideoModel.js';
+import { ideogramVideoModels } from '../../../../../../domain/models/videos/IdeogramVideoModels.js';
 import { wanVideoModels } from '../../../../../../domain/models/videos/WanVideoModels.js';
 
 const videoReference = VideoGenerationRequestSchema.shape.references.unwrap().element;
@@ -44,7 +57,7 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
     .optional()
     .meta({
       description:
-        'Distinct references after media ID trimming. At most one firstFrame and lastFrame. Vidu accepts a first frame. Q4 also supports paired start/end frames or up to four image references. Only HappyWan accepts a last frame alone. Gemini Omni and MiniMax H3 accept up to four images. Wan and HappyWan accept ordered image, video and audio references, or frame images. H3 accepts either frames or reference images per request.',
+        'Distinct references after media ID trimming. At most one firstFrame and lastFrame. Vidu accepts a first frame. Q4 also supports paired start/end frames or up to four image references. Only HappyWan accepts a last frame alone. Gemini Omni and MiniMax H3 accept up to four images. Wan and HappyWan accept ordered image, video and audio references, or frame images. H3 accepts either frames or reference images per request. FLUX accepts a single start frame or up to eight image, video or audio references.',
       override: ({ jsonSchema }) => {
         jsonSchema.uniqueItems = true;
         jsonSchema.allOf = [
@@ -60,7 +73,26 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
   override: ({ jsonSchema }) => {
     jsonSchema.allOf = [
       {
-        if: { required: ['model'], properties: { model: { enum: [...wanVideoModels.keys()] } } },
+        if: { required: ['model'], properties: { model: { const: FLUX_VIDEO_MODEL } } },
+        then: {
+          properties: {
+            operation: { enum: ['generate', 'edit'] },
+            audio: false,
+            aspectRatio: { enum: [...fluxVideoRatios] },
+            resolution: { enum: Object.keys(fluxVideoResolutions) },
+            duration: { anyOf: [{ const: -1 }, { minimum: FLUX_VIDEO_DURATION.min, maximum: FLUX_VIDEO_DURATION.max }] },
+            references: { oneOf: [
+              { minItems: 1, maxItems: 1, items: role('firstFrame') },
+              { maxItems: FLUX_VIDEO_MAX_REFERENCES, items: role('reference') },
+            ] },
+          },
+          if: { required: ['operation'], properties: { operation: { const: 'edit' } } },
+          then: { additionalProperties: true, required: ['references'], properties: { references: { minItems: 1, items: role('reference') } } },
+        },
+        else: { additionalProperties: true, properties: { renderMode: false } },
+      },
+      {
+        if: { required: ['model'], properties: { model: { enum: [FLUX_VIDEO_MODEL, SAND_MAGI_VIDEO_MODEL, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
         else: {
           additionalProperties: true,
           properties: {
@@ -109,8 +141,40 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
         },
       })),
       {
-        if: { required: ['duration', 'model'] },
-        then: { properties: { model: { enum: [...viduVideoModels, ...wanVideoModels.keys()] } } },
+        if: { required: ['model'], properties: { model: { const: SAND_MAGI_VIDEO_MODEL } } },
+        then: {
+          properties: {
+            operation: { const: 'generate' },
+            duration: { minimum: SAND_MAGI_VIDEO_DURATION.min, maximum: SAND_MAGI_VIDEO_DURATION.max },
+            aspectRatio: { enum: [...SAND_MAGI_VIDEO_ASPECT_RATIOS] },
+            resolution: { const: SAND_MAGI_VIDEO_RESOLUTION },
+            references: { maxItems: SAND_MAGI_VIDEO_MAX_REFERENCES, items: role('reference') },
+          },
+        },
+      },
+      ...Array.from(ideogramVideoModels, ([model, profile]) => ({
+        if: { required: ['model'], properties: { model: { const: model } } },
+        then: {
+          properties: {
+            operation: { const: 'generate' },
+            audio: profile.audio ? { type: 'boolean' as const } : false,
+            duration: { minimum: profile.duration.min, maximum: profile.duration.max },
+            aspectRatio: { enum: profile.ratios },
+            resolution: profile.resolutions.length ? { enum: profile.resolutions } : false,
+            references: profile.references
+              ? { oneOf: [
+                { maxItems: 4, items: role('reference') },
+                { minItems: 1, maxItems: 2, items: { anyOf: [role('firstFrame'), role('lastFrame')] } },
+              ] }
+              : { maxItems: 2, items: { anyOf: [role('firstFrame'), role('lastFrame')] } },
+          },
+          if: { required: ['references'], properties: { references: { contains: role('firstFrame') } } },
+          then: { properties: { aspectRatio: false } },
+        },
+      })),
+      {
+        if: { required: ['duration', 'model'], properties: { duration: {}, model: {} } },
+        then: { properties: { model: { enum: [FLUX_VIDEO_MODEL, SAND_MAGI_VIDEO_MODEL, ...viduVideoModels, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
       },
       {
         if: { required: ['model'], properties: { model: { enum: [...wanVideoModels.keys()] } } },
@@ -152,7 +216,7 @@ export const videosHttpContract: HttpApiContract = {
           aspectRatio: '16:9',
         }),
         description:
-          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Omit aspect ratio for H3 and Vidu frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. Client disconnection stops local work. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
+          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Sand AI MAGI-2 supports text, saved reference images and optional soundtrack at 1080p. Ideogram offers text generation, frame pairs and model-specific reference images, duration, resolution and audio settings. Omit aspect ratio for Ideogram, H3 and Vidu frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. FLUX 3.1 Video supports Fast or Quality rendering, text and mixed references, a single opening frame, or editing a saved clip. It always includes audio. Client disconnection stops local work. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
         responses: {
           200: jsonResponse(
             z.object({

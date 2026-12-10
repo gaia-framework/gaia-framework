@@ -70,6 +70,7 @@ export class ConversationsClient {
       projectId: params.projectId,
       model: params.model,
       ...(params.instructions && { instructions: params.instructions }),
+      ...(params.fresh !== undefined ? { fresh: params.fresh } : {}),
       ...(params.delegation ? { delegation: params.delegation } : {}),
       assistantId: params.assistantId === '' ? undefined : params.assistantId,
       ...(params.source && { source: params.source }),

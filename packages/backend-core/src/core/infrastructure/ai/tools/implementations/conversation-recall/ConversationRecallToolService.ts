@@ -1,3 +1,4 @@
+import { requireChatMemory } from '../../../../../domain/services/memory/FreshChatPolicy.js';
 import type { ContextScopeResolver } from '../../../../../domain/ports/services/ContextScopeResolver.js';
 import { inject, injectable } from "inversify";
 import type { ConfigService } from "@gaia-framework/config";
@@ -40,6 +41,7 @@ export class ConversationRecallToolService {
   ) {
     try {
       const contextScope = await this.scopes!.resolve(userId, toolExecutionContext?.conversation?.id ?? currentConversationId, toolExecutionContext?.contextScope);
+      requireChatMemory(contextScope);
       const activeContext = this.resolveActiveContext(userId, currentConversationId, toolExecutionContext);
       const dateRange = this.parseDateRange(input);
       this.recordActiveContextMetrics(activeContext);
@@ -112,6 +114,7 @@ export class ConversationRecallToolService {
   ) {
     try {
       const contextScope = await this.scopes!.resolve(userId, toolExecutionContext?.conversation?.id ?? currentConversationId, toolExecutionContext?.contextScope);
+      requireChatMemory(contextScope);
       const dateRange = this.parseDateRange(input);
       return await this.historyService.getRecent({
         userId,
@@ -130,6 +133,7 @@ export class ConversationRecallToolService {
   async getHistory(input: { conversationId: string; beforeSequence?: number; cursor?: string; maxMessages?: number }, userId: string, currentConversationId?: string, toolExecutionContext?: ToolExecutionContext) {
     try {
       const contextScope = await this.scopes!.resolve(userId, toolExecutionContext?.conversation?.id ?? currentConversationId, toolExecutionContext?.contextScope);
+      requireChatMemory(contextScope);
       const page = await this.historyService.getHistory({ userId, ...input, contextScope });
       return page ?? { error: "Conversation not found or conversation recall is disabled" };
     } catch (error) {
@@ -152,6 +156,7 @@ export class ConversationRecallToolService {
   ) {
     try {
       const contextScope = await this.scopes!.resolve(userId, toolExecutionContext?.conversation?.id ?? currentConversationId, toolExecutionContext?.contextScope);
+      requireChatMemory(contextScope);
       const dateRange = this.parseDateRange(input);
       return await this.recapService.summarize({
         userId,

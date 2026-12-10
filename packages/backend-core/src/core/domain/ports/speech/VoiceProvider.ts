@@ -69,7 +69,7 @@ export type VoiceProviderEvent =
   | { type: 'delegation'; id: string; offsetMs: number }
   | { type: 'ack'; commandId: string; commandType: string }
   | { type: 'usage'; seconds: number; final: boolean }
-  | { type: 'closed' }
+  | { type: 'closed'; reason?: 'expired' }
   | {
     type: 'error';
     code: string;
@@ -81,7 +81,7 @@ export type VoiceProviderEvent =
     diagnostic?: { stage: string; httpStatus?: number }
   };
 
-export const voiceContextKinds = ['thinking', 'commentary', 'instructions', 'receipt'] as const;
+export const voiceContextKinds = ['thinking', 'commentary', 'instructions', 'receipt', 'reply'] as const;
 export type VoiceContextKind = typeof voiceContextKinds[number];
 
 export interface VoiceProviderConnection {

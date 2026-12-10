@@ -53,12 +53,12 @@ export class WatcherManagementService implements WatcherManagement {
       const source = await this.nativeSource(userId, input.observe);
       const record = await this.devices.createEventRule(userId, {
         ...source, name: input.name ?? input.instruction.slice(0, 160), originConversationId: conversationId,
-      }, scope);
+      }, scope, ...(caller?.reservedId ? [caller.reservedId] : []));
 
       return projectRule(record);
     }
 
-    const watcher = await this.watchers.create(userId, { ...input, observe: input.observe, contextScope: scope }, conversationId, caller && (caller.selectedFunctions ?? []));
+    const watcher = await this.watchers.create(userId, { ...input, observe: input.observe, contextScope: scope }, conversationId, caller && (caller.selectedFunctions ?? []), ...(caller?.reservedId ? [caller.reservedId] : []));
     if (watcher.nextCheckAt) this.wakeups.request(watcher.id, new Date(watcher.nextCheckAt));
     return watcher;
   }

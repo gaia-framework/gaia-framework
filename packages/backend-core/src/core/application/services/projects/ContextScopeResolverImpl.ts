@@ -1,3 +1,5 @@
+import type { CognitiveMemoryStore } from '../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
+import type { SubagentRepository } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
 import { inject, injectable } from 'inversify';
 import type { ContextScopeResolver } from '../../../domain/ports/services/ContextScopeResolver.js';
 import type { ConversationRepository } from '../../../domain/ports/repositories/conversations/ConversationRepository.js';
@@ -11,6 +13,8 @@ export class ContextScopeResolverImpl implements ContextScopeResolver {
   constructor(
     @inject(CoreTypes.ConversationRepository) private readonly conversations: ConversationRepository,
     @inject(CoreTypes.ProjectRepository) private readonly projects: ProjectRepository,
+    @inject(CoreTypes.CognitiveMemoryStore) private readonly memory?: CognitiveMemoryStore,
+    @inject(CoreTypes.SubagentRepository) private readonly workers?: SubagentRepository,
   ) {}
 
   async forProject(userId: string, projectId?: string | null): Promise<ContextScope> {
@@ -29,20 +33,31 @@ export class ContextScopeResolverImpl implements ContextScopeResolver {
     }
 
     const selected = await this.forProject(userId, captured?.projectId);
-    if (captured && !sameContextScope(captured, selected)) {
+    if (captured && !sameContextScope({ ...captured, fresh: undefined }, selected)) {
       throw new AppError(409, 'Context scope changed. Start a new Run.');
     }
-    if (!conversationId) return captured ?? selected;
+    if (!conversationId) return captured ?? (await this.memory?.chatDefault(userId)
+      ? Object.freeze({ ...selected, fresh: true as const }) : selected);
 
     const conversation = await this.conversations.getConversationById(conversationId);
     if (conversation?.userId !== userId) throw new AppError(404, 'Conversation not found');
 
     if (conversation.purpose && conversation.purpose !== 'chat') {
       if (!captured) throw new AppError(409, 'Internal work requires its parent context scope.');
+      if (this.workers) {
+        const worker = await this.workers.getByConversationId(userId, conversationId);
+        if (!worker) throw new AppError(409, 'Missing parent context scope.');
+        if (worker.parentConversationId) {
+          const parent = await this.conversations.getConversationById(worker.parentConversationId);
+          if (!parent || parent.userId !== userId || !!parent.fresh !== !!captured.fresh || (parent.projectId ?? null) !== captured.projectId)
+            throw new AppError(409, 'Parent conversation scope changed. Start a new Run.');
+        }
+      }
       return captured;
     }
 
-    const current = await this.forProject(userId, conversation.projectId);
+    const projectScope = await this.forProject(userId, conversation.projectId);
+    const current = conversation.fresh ? Object.freeze({ ...projectScope, fresh: true as const }) : projectScope;
     if (captured && !sameContextScope(captured, current)) {
       throw new AppError(409, 'Conversation scope changed. Start a new Run.');
     }

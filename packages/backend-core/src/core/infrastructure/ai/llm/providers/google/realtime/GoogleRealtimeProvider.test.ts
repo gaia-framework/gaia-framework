@@ -107,7 +107,7 @@ describe('GoogleRealtimeProvider', () => {
   it('discovers only the configured Gemini route in Google-only and Vertex-only voice catalogs', () => {
     const vertex = new VertexRealtimeProvider(...dependencies);
     const factory = new SpeechProviderFactory([], [], [], [provider, vertex], []);
-    const catalog = new VoiceModelCatalogService(factory, new OpenAILiveProvider(config));
+    const catalog = new VoiceModelCatalogService(factory, [new OpenAILiveProvider(config)]);
     const configuredIds = () => catalog.list().filter(model => model.availability.configured).map(model => model.id);
 
     expect(configuredIds()).to.deep.equal(models.map(id => `google:${id}`));

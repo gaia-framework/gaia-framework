@@ -54,7 +54,7 @@ export const imagesHttpContract: HttpApiContract = {
       }),
     },
     '/layer-documents': {
-      post: mediaOperation('createImageLayerDocument', 'Prepare editable layers for an owned Nano Banana 3 image', {
+      post: mediaOperation('createImageLayerDocument', 'Prepare editable layers for an owned supported image', {
         tags: ['Images'], security: userWriteSecurity,
         requestBody: jsonBody(layerDocumentRequest, { sourceMediaId: 'media-image-1' }),
         responses: {

@@ -47,6 +47,7 @@ export interface StartRunInput {
   settings?: LLMSettings;
   tools?: ToolReference[];
   instructions: string;
+  memoryContextRange?: import('../../ports/services/RunMemoryContext.js').SavedMemoryContextRange;
   trimmedMessageHistory: Message[];
   firstToolProposal?: VoiceFirstToolProposal;
   providerStreamingEnabled?: boolean | null;

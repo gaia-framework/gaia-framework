@@ -50,6 +50,14 @@ describe('AddConversationModal', () => {
     expect(title).toHaveValue('');
     expect(instructions).toHaveValue('Keep answers concise.');
   });
+  it.each([['fresh', true], ['regular', false]] as const)('sends the explicit %s override', async (mode, fresh) => {
+    const add = vi.fn();
+    render(<AddConversationModal show onHide={vi.fn()} addConversation={add} />);
+    await userEvent.type(screen.getByLabelText('Title'), 'Research');
+    await userEvent.selectOptions(screen.getByLabelText('Memory'), mode);
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(add).toHaveBeenCalledWith('Research', 'model-current', '', undefined, { delegation: { enabled: false }, fresh });
+  });
   it('saves explicit delegation opt-in', async () => {
     const addConversation = vi.fn();
     render(<AddConversationModal show onHide={vi.fn()} addConversation={addConversation} />);

@@ -1,3 +1,4 @@
+import { startMemoryConsolidationHost } from './startMemoryConsolidationHost.js';
 import { ConfigService } from "@gaia-framework/config";
 import { MemoryIndexingWorker } from "../../../core/application/services/memory/MemoryIndexingWorker.js";
 import { MemorySearchAppService } from "../../../core/application/services/memory/MemorySearchAppService.js";
@@ -113,7 +114,17 @@ export function createMemoryIndexingWorkerHostStarter(
   };
 }
 
-export const startMemoryIndexingWorkerHost = createMemoryIndexingWorkerHostStarter();
+const startIndexing = createMemoryIndexingWorkerHostStarter();
+export async function startMemoryIndexingWorkerHost(options: MemoryIndexingHostOptions = {}): Promise<WorkerHostHandle | null> {
+  if ((options.mode ?? 'dedicated-worker') === 'inline') return startIndexing(options);
+  if (options.initializeRuntime ?? true) await initializeMaintenanceWorkerRuntime();
+  const indexing = await startIndexing({ ...options, initializeRuntime:false });
+  try {
+    const consolidation = await startMemoryConsolidationHost('dedicated-worker');
+    if (!consolidation) return indexing;
+    return { async stop() { try { await consolidation.stop(); } finally { await indexing?.stop(); } } };
+  } catch (error) { await indexing?.stop(); throw error; }
+}
 
 export async function startInlineMemoryIndexingHost(): Promise<WorkerHostHandle | null> {
   return startMemoryIndexingWorkerHost({ initializeRuntime: false, mode: "inline" });

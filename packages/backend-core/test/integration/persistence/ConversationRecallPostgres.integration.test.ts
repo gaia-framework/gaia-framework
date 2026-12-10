@@ -33,7 +33,7 @@ describePostgres("conversation recall PostgreSQL pagination", () => {
     await knex?.destroy();
   });
 
-  it("paginates microsecond timestamps without including worker conversations", async () => {
+  it("paginates microsecond timestamps without including Fresh or worker conversations", async () => {
     await knex.transaction(async transaction => {
       await createTemporaryTables(transaction);
       await seedMicrosecondConversations(transaction);
@@ -69,6 +69,7 @@ async function createTemporaryTables(knex: Knex.Transaction): Promise<void> {
       title varchar NOT NULL,
       "projectId" varchar,
       purpose varchar NOT NULL DEFAULT 'chat',
+      fresh boolean NOT NULL DEFAULT false,
       "createdAt" timestamptz NOT NULL,
       "lastActivityAt" timestamptz
     ) ON COMMIT DROP;
@@ -101,15 +102,19 @@ async function seedMicrosecondConversations(knex: Knex.Transaction): Promise<voi
       ('conversation-3', 'Third', '2026-07-15 12:00:00+00', '2026-07-15 12:00:00.123900+00');
     INSERT INTO conversations (id, title, purpose, "createdAt", "lastActivityAt") VALUES
       ('worker-conversation', 'Worker', 'subagent', '2026-07-15 12:00:00+00', '2026-07-15 12:00:00.123850+00');
+    INSERT INTO conversations (id, title, fresh, "createdAt", "lastActivityAt") VALUES
+      ('fresh-conversation', 'Fresh', true, '2026-07-15 12:00:00+00', '2026-07-15 12:00:00.123875+00');
     INSERT INTO conversation_participants ("conversationId", "userId", "participantType") VALUES
       ('conversation-1', 'user-1', 'user'),
       ('conversation-2', 'user-1', 'user'),
       ('conversation-3', 'user-1', 'user'),
-      ('worker-conversation', 'user-1', 'user');
+      ('worker-conversation', 'user-1', 'user'),
+      ('fresh-conversation', 'user-1', 'user');
     INSERT INTO messages (id, "conversationId", sequence, role, content, timestamp) VALUES
       ('message-1', 'conversation-1', 1, 'user', '[]'::jsonb, '2026-07-15 12:00:00.123700+00'),
       ('message-2', 'conversation-2', 1, 'user', '[]'::jsonb, '2026-07-15 12:00:00.123800+00'),
       ('message-3', 'conversation-3', 1, 'user', '[]'::jsonb, '2026-07-15 12:00:00.123900+00'),
-      ('worker-message', 'worker-conversation', 1, 'user', '[]'::jsonb, '2026-07-15 12:00:00.123850+00');
+      ('worker-message', 'worker-conversation', 1, 'user', '[]'::jsonb, '2026-07-15 12:00:00.123850+00'),
+      ('fresh-message', 'fresh-conversation', 1, 'user', '[]'::jsonb, '2026-07-15 12:00:00.123875+00');
   `);
 }

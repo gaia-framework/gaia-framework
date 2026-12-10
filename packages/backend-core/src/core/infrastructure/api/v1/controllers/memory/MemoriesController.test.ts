@@ -70,7 +70,7 @@ describe("MemoriesController", () => {
     it("should create memory and return success message", async () => {
       req.body = { memory: "my memory" };
       req.userId = "user1";
-      memoryAppServiceStub.createMemory.resolves({ id: "id1", userId: "user1", content: "my memory" });
+      memoryAppServiceStub.createMemory.resolves({ saveStatus: "created", id: "id1", userId: "user1", content: "my memory" });
 
       await controller.createMemory(req as any, res as any);
 

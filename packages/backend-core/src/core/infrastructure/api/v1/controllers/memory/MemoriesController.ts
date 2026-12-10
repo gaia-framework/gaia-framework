@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { durableKinds } from '../../../../../domain/models/memories/ConsolidatedMemory.js';
+import type { CognitiveMemoryStore } from '../../../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
+import type { ConfigService } from '@gaia-framework/config';
 import { MoveProjectResourceSchema } from '../../requests/projects/ProjectRequestSchemas.js';
 import { AppError } from '../../../../../../shared/types/errorTypes.js';
 import type { ContextScopeResolver } from '../../../../../domain/ports/services/ContextScopeResolver.js';
@@ -26,7 +30,82 @@ export class MemoriesController {
     @inject(CoreTypes.MemoryAppService) private readonly memoryAppService: MemoryAppService,
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
     @inject(CoreTypes.ContextScopeResolver) private readonly scopes?: ContextScopeResolver,
+    @inject(CoreTypes.CognitiveMemoryStore) private readonly learned?: CognitiveMemoryStore,
+    @inject(CoreTypes.ConfigService) private readonly config?: ConfigService,
   ) {
+  }
+
+  async chatDefault(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.sendStatus(401);
+    if (req.method === 'PUT') {
+      const body = z.object({ fresh: z.boolean() }).strict().safeParse(req.body);
+      if (!body.success) return res.sendStatus(400);
+      await this.learned!.setChatDefault(req.userId, body.data.fresh);
+    }
+    return res.json({ fresh: await this.learned!.chatDefault(req.userId) });
+  }
+
+  async learning(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.sendStatus(401);
+    const available = !!(this.config?.getOptionalBoolean('memory.consolidation.enabled') && this.config?.getOptional<string>('memory.consolidation.model'));
+    if (req.method === 'PUT') {
+      const body = z.object({ enabled: z.boolean() }).strict().safeParse(req.body);
+      if (!body.success) return res.sendStatus(400);
+      if (body.data.enabled && !available) return res.status(409).json({ error: 'Background memory learning is unavailable.' });
+      await this.learned!.setLearning(req.userId, body.data.enabled);
+    }
+    return res.json({ enabled: await this.learned!.learning(req.userId), available });
+  }
+
+  async organize(req:AuthenticatedRequest,res:Response) {
+    if (!req.userId) return res.sendStatus(401);
+    const body = z.object({projectId:z.uuid().nullable()}).strict().safeParse(req.body);
+    if (!body.success) return res.sendStatus(400);
+    if (!this.config?.getOptionalBoolean('memory.consolidation.enabled') || !await this.learned!.learning(req.userId))
+      return res.status(409).json({error:'Background learning must be enabled.'});
+    const queued = await this.learned!.prioritize(req.userId,body.data.projectId,Date.now());
+    return res.status(202).json({queued});
+  }
+
+  async revisions(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.sendStatus(401);
+    if (!z.uuid().safeParse(req.params.memoryId).success) return res.sendStatus(400);
+    const revisions = await this.learned!.revisions(req.userId,req.params.memoryId as string);
+    return revisions.length ? res.json({revisions}) : res.sendStatus(404);
+  }
+
+  async listLearned(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.sendStatus(401);
+    const params = z.object({kind:z.enum(durableKinds).optional(),query:z.string().max(256).optional(),
+      limit:z.coerce.number().int().min(1).max(100).default(50),cursor:z.string().max(90).optional()}).strict().safeParse(req.query);
+    if (!params.success) return res.sendStatus(400);
+    const {kind,query,limit,cursor}=params.data;
+    let after:{time:number;id:string}|undefined;
+    if(cursor!==undefined) {
+      const [time,id,extra]=cursor.split('.');
+      if(extra!==undefined || !/^\d{1,15}$/u.test(time) || !z.uuid().safeParse(id).success) return res.sendStatus(400);
+      after={time:Number(time),id};
+    }
+    const rows=await this.learned!.list(req.userId,undefined,kind,query,true,undefined,undefined,undefined,{limit:limit+1,after});
+    const memories=rows.slice(0,limit), last=memories.at(-1);
+    return res.json({memories,...(last && rows.length>limit && {nextCursor:last.recordedAt+'.'+last.id})});
+  }
+
+  async manageLearned(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.sendStatus(401);
+    const changes = z.object({ content:z.string().trim().min(1).max(1200).optional(), pinned:z.boolean().optional(),
+      state:z.enum(['open','completed','cancelled']).optional() }).strict().refine(body => Object.keys(body).length > 0).safeParse(req.body);
+    if (!changes.success || !z.uuid().safeParse(req.params.memoryId).success) return res.sendStatus(400);
+    try {
+      const id = await this.learned!.manage(req.userId,req.params.memoryId as string,changes.data);
+      return id ? res.json({id}) : res.sendStatus(404);
+    } catch (e) { if (e instanceof TypeError) return res.sendStatus(400); throw e; }
+  }
+
+  async forgetLearned(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.sendStatus(401);
+    if (!z.uuid().safeParse(req.params.memoryId).success) return res.sendStatus(400);
+    return res.sendStatus(await this.learned!.forget(req.userId, req.params.memoryId as string) ? 204 : 404);
   }
 
   async createMemory(req: AuthenticatedRequest, res: Response) {

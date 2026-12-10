@@ -1,3 +1,4 @@
+import { MemoryActionService } from '../../../../core/application/services/memory/MemoryActionService.js';
 import { inject, injectable } from 'inversify';
 import { z } from 'zod';
 import { ConfigService } from '@gaia-framework/config';
@@ -43,7 +44,7 @@ function functionSchema(name: string, description: string, input: z.ZodType): Fu
 
 const schemas = {
   create: functionSchema('create_watcher',
-    'Save a standing observation. Choose the relevant function from this conversation’s available tools, or use the one the user specifies. Bind exact resource arguments. Use device_rule for an advertised native event and its effects; use device_event for an AI evaluation or readings window. Use an ordinary scheduled task for an unconditional briefing.', WatcherInputSchema),
+    'Save a standing observation. Choose the relevant function from this conversation’s available tools, or use the one the user specifies. Bind exact resource arguments. Use device_rule for an advertised native event and its effects; use device_event for an AI evaluation or readings window. Use an ordinary scheduled task for an unconditional briefing. To activate a remembered commitment, include its commitmentMemoryId.', WatcherInputSchema.extend({ commitmentMemoryId: z.uuid().optional() })),
   list: functionSchema('list_watchers', 'List the user’s watchers and device rules.', z.strictObject({})),
   get: functionSchema('get_watcher', 'Read the current source, schedule and state of one watcher.', byId),
   update: functionSchema('update_watcher', 'Change the specified fields of a watcher.', edit),
@@ -61,6 +62,7 @@ export class WatcherTool extends BaseTool {
   constructor(
     @inject(Symbol.for('WatcherManagementService')) private readonly watchers: WatcherManagement,
     @inject(CoreTypes.ConfigService) private readonly config: ConfigService,
+    @inject(MemoryActionService) private readonly memoryActions?: MemoryActionService,
   ) {
     super();
   }
@@ -75,12 +77,21 @@ export class WatcherTool extends BaseTool {
         schema: schemas.create,
         approval: {
           mode: 'allow',
-          mandatoryWhen: args => WatcherInputSchema.safeParse(args).data?.observe.kind === 'device_rule',
+          mandatoryWhen: args => (!!args && typeof args === 'object' && 'commitmentMemoryId' in args) || WatcherInputSchema.safeParse(args).data?.observe.kind === 'device_rule',
           approvalCategory: 'connected_device_automation',
           summary: 'Create this connected-device automation',
         },
-        handler: (args, userId, conversationId, context) => submitDefinition(() =>
-          this.watchers.create(userId, parseWatcherRequest(WatcherInputSchema, args), conversationId, caller(userId, conversationId, context))),
+        handler: (args, userId, conversationId, context) => submitDefinition(async () => {
+          const { commitmentMemoryId, ...rest } = args;
+          const payload = parseWatcherRequest(WatcherInputSchema,rest);
+          const source = caller(userId,conversationId,context);
+          if (!commitmentMemoryId) return this.watchers.create(userId,payload,conversationId,source);
+          return this.memoryActions!.activate({ userId,conversationId,context,memoryId:commitmentMemoryId,kind:'watcher',payload,
+            create:reservedId => this.watchers.create(userId,payload,conversationId,{...source,reservedId}),
+            read:async id => { try { return await this.watchers.get(userId,id,source); }
+              catch (error) { if (error instanceof AppError && error.statusCode === 404) return null; throw error; } },
+          });
+        }),
       },
       {
         schema: schemas.update,

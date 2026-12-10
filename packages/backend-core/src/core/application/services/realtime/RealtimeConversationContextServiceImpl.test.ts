@@ -167,7 +167,9 @@ describe("RealtimeConversationContextServiceImpl", () => {
       instructions: "standalone",
     });
 
-    expect(context).to.deep.equal({
+    const { checkMemory, ...rest } = context;
+    expect(await checkMemory!()).to.equal(true);
+    expect(rest).to.deep.equal({
       instructions: "standalone\n\nMemory: remembered fact",
       conversationHistory: [],
       timelineReplay: { items: [] },

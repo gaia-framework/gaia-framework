@@ -7,7 +7,7 @@ import type { RunExecutionAuthority } from '../../../domain/models/runs/RunExecu
  * Provides methods to interact with the message persistence layer.
  */
 export interface MessageDao {
-  saveForRun(message: Message, run: Run): Promise<Message>;
+  saveForRun(message: Message, run: Run, captureOwnerTurn?: true): Promise<Message>;
 
   /**
    * Saves a message to the persistence layer.

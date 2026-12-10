@@ -1,3 +1,4 @@
+import { MemoryActionService } from '../../application/services/memory/MemoryActionService.js';
 import { ConversationContextGuard } from '../../application/services/projects/ConversationContextGuard.js';
 import { KnexConversationContextLeaseRepository } from '../persistence/repositories/projects/KnexConversationContextLeaseRepository.js';
 import { ContextScopeResolverImpl } from '../../application/services/projects/ContextScopeResolverImpl.js';
@@ -35,6 +36,7 @@ import { VoiceReviewPreparation } from '../../application/services/voice/review/
 import { Container } from 'inversify';
 import { VoiceToolSelection } from '../../application/services/voice/review/VoiceToolSelection.js';
 import { RegisteredToolSelectionCatalog } from '../services/tools/RegisteredToolSelectionCatalog.js';
+import { FamiliarLiveProvider } from '../ai/llm/providers/familiar/live/FamiliarLiveProvider.js';
 import { OpenAILiveMediaProvider } from '../ai/llm/providers/openai/live/OpenAILiveMediaProvider.js';
 import { VoiceMediaWorkerDirectory } from '../services/voice/media/VoiceMediaWorkerDirectory.js';
 import { KnexVoiceClipRepository } from '../persistence/repositories/voice/KnexVoiceClipRepository.js';
@@ -65,6 +67,7 @@ import { EmbeddingAppService } from '../../application/services/memory/Embedding
 import { ImageAppService } from '../../application/services/media/ImageAppService.js';
 import type { InstructionResolver } from '../../application/services/instructions/InstructionResolver.js';
 import { MediaAppService } from '../../application/services/media/MediaAppService.js';
+import { KnexCognitiveMemoryStore } from '../persistence/repositories/memory/KnexCognitiveMemoryStore.js';
 import { MemoryAppService } from '../../application/services/memory/MemoryAppService.js';
 import { MessageAppService } from '../../application/services/messages/MessageAppService.js';
 import { ModelAppService } from '../../application/services/models/ModelAppService.js';
@@ -371,7 +374,11 @@ import { ImageGenerationProviderFactory } from '../../domain/factories/images/Im
 import { ImageGenerationProviderFactoryImpl } from '../../domain/factories/images/ImageGenerationProviderFactoryImpl.js';
 import { VideoGenerationProvider } from '../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import { TogetherVideoGenerationProvider } from '../ai/videos/togetherai/TogetherVideoGenerationProvider.js';
+import { IdeogramImageGenerationProvider, IdeogramImageEditingProvider } from '../ai/images/ideogram/IdeogramImages.js';
+import { SandVideoGenerationProvider } from '../ai/videos/sand/SandVideoGenerationProvider.js';
+import { IdeogramVideoGenerationProvider } from '../ai/videos/ideogram/IdeogramVideoGenerationProvider.js';
 import { ViduImageGenerationProvider, ViduImageEditingProvider } from '../ai/images/vidu/ViduImages.js';
+import { BlackForestLabsVideoProvider } from '../ai/videos/blackforestlabs/BlackForestLabsVideoProvider.js';
 import { ViduVideoGenerationProvider } from '../ai/videos/vidu/ViduVideoGenerationProvider.js';
 import { MiniMaxVideoGenerationProvider } from '../ai/videos/minimax/MiniMaxVideoGenerationProvider.js';
 import { GoogleVideoGenerationProvider } from '../ai/videos/google/GoogleVideoGenerationProvider.js';
@@ -829,6 +836,10 @@ export function registerCore(container: Container) {
     container.bind(CoreTypes.ImageEditingProvider).to(RequestyImageEditingProvider).inSingletonScope();
   }
 
+  if (configService.getOptionalBoolean('ai.images.providers.ideogram.enabled')) {
+    container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(IdeogramImageGenerationProvider).inSingletonScope();
+    container.bind(CoreTypes.ImageEditingProvider).to(IdeogramImageEditingProvider).inSingletonScope();
+  }
   if (configService.getOptionalBoolean('ai.images.providers.vidu.enabled')) {
     container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(ViduImageGenerationProvider).inSingletonScope();
     container.bind(CoreTypes.ImageEditingProvider).to(ViduImageEditingProvider).inSingletonScope();
@@ -858,6 +869,16 @@ export function registerCore(container: Container) {
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AzureVideoGenerationProvider).inSingletonScope();
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AlibabaVideoProvider).inSingletonScope();
 
+  if (configService.getOptionalBoolean('ai.videos.providers.sand-ai.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(SandVideoGenerationProvider).inSingletonScope();
+  }
+  if (configService.getOptionalBoolean('ai.videos.providers.ideogram.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(IdeogramVideoGenerationProvider).inSingletonScope();
+  }
+  if (configService.getOptionalBoolean('ai.videos.providers.blackforestlabs.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider)
+      .to(BlackForestLabsVideoProvider).inSingletonScope();
+  }
   if (configService.getOptionalBoolean('ai.videos.providers.vidu.enabled')) {
     container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider)
       .to(ViduVideoGenerationProvider)
@@ -1016,6 +1037,7 @@ export function registerCore(container: Container) {
   // App Services
   container.bind(CoreTypes.VoiceMediaWorkerDirectory).to(VoiceMediaWorkerDirectory).inSingletonScope();
   container.bind(CoreTypes.LiveVoiceProvider).to(OpenAILiveMediaProvider).inSingletonScope();
+  container.bind(CoreTypes.LiveVoiceProvider).to(FamiliarLiveProvider).inSingletonScope();
   container.bind(CoreTypes.VoiceClipRepository).toDynamicValue(context => new KnexVoiceClipRepository(
     context.get(CoreTypes.KnexClient), context.get(CoreTypes.MediaReferenceRecorder))).inSingletonScope();
   container.bind(CoreTypes.VoiceTextPolicy).to(OpenAILiveTextPolicy).inSingletonScope();
@@ -1095,6 +1117,8 @@ export function registerCore(container: Container) {
   container.bind(CoreTypes.AzureDocumentExtractor).to(AzureDocumentExtractor).inSingletonScope();
   container.bind(CoreTypes.KnowledgeDocumentsController).to(KnowledgeDocumentsController).inSingletonScope();
   container.bind<ModelAppService>(CoreTypes.ModelAppService).to(ModelAppServiceImpl).inSingletonScope();
+  container.bind(MemoryActionService).toSelf().inSingletonScope();
+  container.bind(CoreTypes.CognitiveMemoryStore).to(KnexCognitiveMemoryStore).inSingletonScope();
   container.bind<MemoryAppService>(CoreTypes.MemoryAppService).to(MemoryAppServiceImpl).inSingletonScope();
   container.bind<ImageAppService>(CoreTypes.ImageAppService).to(ImageAppServiceImpl).inSingletonScope();
   container.bind<MediaAppService>(CoreTypes.MediaAppService).to(MediaAppServiceImpl).inSingletonScope();

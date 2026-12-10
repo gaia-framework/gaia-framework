@@ -9,7 +9,11 @@ export interface Memory {
   updatedAt?: Date;
 }
 
+export type MemorySaveResult<T = Memory> = T & { readonly assertionVersion?: number; readonly saveStatus: 'created' | 'already_saved' | 'reactivated' };
+
+export interface MemoryAssertionIdentity { readonly runId: string; readonly invocationId: string }
 export interface CreateMemoryInput {
+  readonly assertion?: MemoryAssertionIdentity;
   readonly contextScope?: ContextScope;
   readonly sourceConversationId?: string;
   readonly userId: string;

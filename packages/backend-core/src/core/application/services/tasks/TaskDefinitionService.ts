@@ -46,6 +46,8 @@ export type CreateTaskPayloadInput =
   | CreateTaskRunPayloadInput;
 
 export interface TaskDefinitionRequestContext {
+  /** Server-reserved resource ID for a retryable memory action. */
+  reservedId?: string;
   conversationId?: string;
 }
 
@@ -70,6 +72,7 @@ export interface TaskDefinitionService {
     input: CreateTaskDefinitionInput,
     context?: TaskDefinitionRequestContext,
   ): Promise<TaskDefinition>;
+  recoverReservedTask?(taskId:string,userId:string):Promise<TaskDefinition | null>;
   getTask(taskId: string, userId: string): Promise<TaskDefinition | null>;
   listTasks(userId: string): Promise<TaskDefinition[]>;
   updateTask(

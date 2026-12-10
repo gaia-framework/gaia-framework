@@ -10,6 +10,7 @@ export type ConversationActivityType =
   | 'system_message';
 
 export interface BaseConversation {
+  fresh?: boolean;
   delegation?: DelegationSettings;
   id: string;
   title: string;

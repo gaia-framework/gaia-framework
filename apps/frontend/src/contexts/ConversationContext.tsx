@@ -10,11 +10,11 @@ interface ConversationContextValue {
     model: string,
     instructions?: string,
     assistantId?: string | null,
-    options?: { activate?: boolean; delegation?: { enabled: boolean }; projectId?: string }
+    options?: { activate?: boolean; fresh?: boolean; delegation?: { enabled: boolean }; projectId?: string }
   ) => Promise<string>;
   setConversationProject: (id: string, projectId: string | null) => void;
   removeConversation: (id: string) => Promise<void>;
-  updateConversation: (id: string, title: string, model: string, instructions?: string | null, delegation?: UpdateConversationParams['delegation']) => void;
+  updateConversation: (id: string, title: string, model: string, instructions?: string | null, delegation?: UpdateConversationParams['delegation'], fresh?: boolean) => void;
   markConversationActivity: (
     id: string,
     activityType?: ConversationActivityType,

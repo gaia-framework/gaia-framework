@@ -1679,6 +1679,11 @@ export class OpenAIRealtimeEventHandlerRegistry {
     this.emitUserTranscriptCompleted(transcript, connectionId, timelineMetadata);
 
     const savedUserMessage = await this.saveUserTranscriptMessage(connectionId, timelineMetadata, transcript);
+    const conversationId = this.connectionContextService.getConversationId(connectionId);
+    if (conversationId && timelineMetadata.entryId) {
+      await this.realtimeWorkingContextRegistry.captureFinalSpeech(connectionId, conversationId,
+        { sessionId:timelineMetadata.sessionId, entryId:timelineMetadata.entryId, text:transcript });
+    }
     if (savedUserMessage) {
       this.emitCanonicalMessageCompleted(connectionId, timelineMetadata, savedUserMessage);
     }

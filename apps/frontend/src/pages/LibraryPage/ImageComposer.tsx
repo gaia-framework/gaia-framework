@@ -31,6 +31,7 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
   const [size, setSize] = useState('');
   const [background, setBackground] = useState('');
   const [format, setFormat] = useState('');
+  const [quality, setQuality] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
@@ -74,6 +75,7 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
   function chooseOperation(value: GenerateImageParams['operation']) {
     setOperation(value);
     setSize('');
+    setQuality('');
     setFormat('');
     setBackground('');
     setError('');
@@ -83,6 +85,7 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
     setModelId(value);
     setOperation(undefined);
     setSize('');
+    setQuality('');
     setBackground('');
     setFormat('');
     setError('');
@@ -92,6 +95,8 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
     : operation === 'layers' ? 'e.g. Separate the sail, hull and background'
     : caps?.sourceOperations?.includes('cutout') ? 'e.g. A poster with a #B995DB background and the title Harbor in Phudu Black'
     : undefined;
+
+  const upscaleSizes = caps?.upscaleSizes ?? ['2048x2048', '4096x4096', '8192x8192'];
 
   const canGenerate = operation ? Boolean(sourceId) : Boolean(prompt.trim());
 
@@ -106,7 +111,8 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
         model: modelId,
         prompt: operation === 'upscale' ? 'Upscale image' : prompt.trim(),
         ...(operation && { operation, sourceMediaId: sourceId }),
-        ...(size && { size }),
+        ...((size || operation === 'upscale') && { size: size || upscaleSizes[0] }),
+        ...(quality && { quality: quality as GenerateImageParams['quality'] }),
         ...(background && { background: background as GenerateImageParams['background'] }),
         ...(format && { outputFormat: format as GenerateImageParams['outputFormat'] }),
       }, request.signal);
@@ -139,7 +145,7 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
               <Form.Label>Operation</Form.Label>
               <Form.Select value={operation ?? ''} onChange={event => chooseOperation(event.target.value as GenerateImageParams['operation'] || undefined)}>
                 <option value="">Generate image</option>
-                {caps.sourceOperations.map(value => <option key={value} value={value}>{operations[value].label}</option>)}
+                {caps.sourceOperations.map(value => <option key={value} value={value}>{value === 'cutout' && modelId.startsWith('ideogram/') ? 'Remove background' : operations[value].label}</option>)}
               </Form.Select>
             </Form.Group>}
             {operation && <Form.Group controlId={id + '-source'}>
@@ -151,12 +157,14 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
               {nextCursor && <Button variant="link" size="sm" disabled={loadingSources} onClick={() => void loadMoreSources()}>Load more images</Button>}
             </Form.Group>}
             {operation === 'upscale' && <Form.Group controlId={id + '-tier'}>
-              <Form.Label>Target resolution</Form.Label>
-              <Form.Select value={size || '2048x2048'} onChange={event => setSize(event.target.value)}>
-                <option value="2048x2048">2K</option><option value="4096x4096">4K</option><option value="8192x8192">8K</option>
+              <Form.Label>{caps?.upscaleSizes ? 'Scale factor' : 'Target resolution'}</Form.Label>
+              <Form.Select value={size || upscaleSizes[0]} onChange={event => setSize(event.target.value)}>
+                {upscaleSizes.map(value => (
+                  <option key={value} value={value}>{caps?.upscaleSizes ? value.replace('x', '×') : Number(value.split('x')[0]) / 1024 + 'K'}</option>
+                ))}
               </Form.Select>
             </Form.Group>}
-            {operation !== 'upscale' && <Form.Group controlId={id + '-prompt'}>
+            {operation !== 'upscale' && !(operation === 'cutout' && modelId.startsWith('ideogram/')) && <Form.Group controlId={id + '-prompt'}>
               <Form.Label>{operation === 'cutout' ? 'Subject to keep (optional)' : operation === 'layers' ? 'Layer instructions (optional)' : 'Prompt'}</Form.Label>
               <Form.Control as="textarea" rows={3} placeholder={promptExample} required={!operation} value={prompt} onChange={event => setPrompt(event.target.value)} />
             </Form.Group>}
@@ -168,6 +176,13 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
               </Form.Control>
               {size === '8192x8192' && <Form.Text>An 8K PNG can exceed the server’s media limit. JPEG produces smaller opaque images.</Form.Text>}
               {caps.customSize && <datalist id={id + '-sizes'}>{caps.sizes.map(value => <option key={value} value={value} />)}</datalist>}
+            </Form.Group>}
+            {!operation && Boolean(caps?.qualities?.length) && <Form.Group controlId={id + '-quality'}>
+              <Form.Label>Quality</Form.Label>
+              <Form.Select value={quality} onChange={event => setQuality(event.target.value)}>
+                <option value="">Model default</option>
+                {caps?.qualities?.map(value => <option key={value} value={value}>{value}</option>)}
+              </Form.Select>
             </Form.Group>}
             {!operation && caps?.backgrounds?.length && <Form.Group controlId={id + '-background'}>
               <Form.Label>Background</Form.Label>
@@ -194,7 +209,7 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
       <Modal.Footer>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         <Button type="submit" form={id + '-form'} disabled={busy || !canGenerate}>
-          {busy && <Spinner size="sm" className="me-2" />}{operation ? operations[operation].action : 'Generate image'}
+          {busy && <Spinner size="sm" className="me-2" />}{operation === 'cutout' && modelId.startsWith('ideogram/') ? 'Remove background' : operation ? operations[operation].action : 'Generate image'}
         </Button>
       </Modal.Footer>
     </Modal>

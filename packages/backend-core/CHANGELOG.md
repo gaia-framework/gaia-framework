@@ -1,5 +1,33 @@
 # @gaia-framework/backend-core
 
+## 7.6.0
+
+### Minor Changes
+
+- 0ebb396: Add optional Familiar-1 speech-to-speech calls over GAIA voice media hosting.
+- 9a4de8a: Support FLUX 3.1 Video from Black Forest Labs, including mixed-media references, start-frame animation, video editing, and quality and speed controls.
+- ca4f875: Add opt-in background memory consolidation, typed recall, evidence and revision history, and owner controls. Existing saved-memory tools and REST operations remain available when learning is disabled.
+  
+  Regular managed voice calls can learn from caller speech when background learning is enabled. Fresh chats stay excluded. Explicit voice saves can speak the committed memory destination.
+  
+  Add source-backed historical lookup for a calendar day and scoped Organize now controls for Personal and project memory.
+- 3d8b039: Add opt-in Ideogram v2 image generation, editing and saved-image operations, plus video generation through Ideogram's partner models. Expose provider-specific upscale choices and reuse the Media Library layer editor for text reconstructed by Ideogram.
+- dfce2b1: Add Sand AI MAGI-2 video generation with native text and saved-image guidance in chat and the Media Library.
+
+## 7.6.0-rc.0
+
+### Minor Changes
+
+- 0ebb396: Add optional Familiar-1 speech-to-speech calls over GAIA voice media hosting.
+- 9a4de8a: Support FLUX 3.1 Video from Black Forest Labs, including mixed-media references, start-frame animation, video editing, and quality and speed controls.
+- ca4f875: Add opt-in background memory consolidation, typed recall, evidence and revision history, and owner controls. Existing saved-memory tools and REST operations remain available when learning is disabled.
+  
+  Regular managed voice calls can learn from caller speech when background learning is enabled. Fresh chats stay excluded. Explicit voice saves can speak the committed memory destination.
+  
+  Add source-backed historical lookup for a calendar day and scoped Organize now controls for Personal and project memory.
+- 3d8b039: Add opt-in Ideogram v2 image generation, editing and saved-image operations, plus video generation through Ideogram's partner models. Expose provider-specific upscale choices and reuse the Media Library layer editor for text reconstructed by Ideogram.
+- dfce2b1: Add Sand AI MAGI-2 video generation with native text and saved-image guidance in chat and the Media Library.
+
 ## 7.5.0
 
 ### Minor Changes

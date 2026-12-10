@@ -435,7 +435,7 @@ export class VoiceReviewDecisionService {
     record.status = 'completed';
     record.resultDelivered = true;
     const replied = intent.action === 'none' && !reviewOnly
-      && await this.replyToTypedConversation(session, record, intent.spokenReply);
+      && await this.replyToTypedConversation(session, record, intent.spokenReply, intent.preparedMemoryReply);
 
     if (!replied)
       await measureLatency(this.logger, 'dependency.repository.updateDelegation', {}, () => this.repository.updateDelegation(session.identity, record));
@@ -606,7 +606,7 @@ export class VoiceReviewDecisionService {
       session.context('commentary', question,
         this.providerId(session, record), record.delivery.commandId);
     if (!question)
-      await this.replyToTypedConversation(session, record, intent.spokenReply);
+      await this.replyToTypedConversation(session, record, intent.spokenReply, intent.preparedMemoryReply);
   }
 
   private async retainFailedTaskClarification(
@@ -774,7 +774,7 @@ export class VoiceReviewDecisionService {
         `request-cancel:${request.id}:${context.revision}`
       );
     if (context.state === 'resolved')
-      await this.replyToTypedConversation(session, review, intent.spokenReply);
+      await this.replyToTypedConversation(session, review, intent.spokenReply, intent.preparedMemoryReply);
 
     if (request.status === 'claimed')
       await actions.dispatch(request);
@@ -785,7 +785,8 @@ export class VoiceReviewDecisionService {
   private async replyToTypedConversation(
     session: VoiceDelegationSession,
     record: VoiceDelegationRecord,
-    reply?: string
+    reply?: string,
+    preparedMemoryReply = false
   ): Promise<boolean> {
     if (!record.providerDelegationId.startsWith('gaia-text:') || record.delivery || !reply)
       return false;
@@ -795,14 +796,14 @@ export class VoiceReviewDecisionService {
     if (saved?.status !== 'active' || saved.generation !== session.identity.generation || saved.epoch !== record.epoch)
       return false;
 
-    // Reuse GAIA's intake result without another Run or LLM call. Claim before sending so an
+    // Deliver the prepared reply once. Claim before sending so an
     // uncertain provider write cannot cause another spoken announcement during reconciliation.
     record.resultDelivered = false;
     record.delivery = { state: 'sent', epoch: session.identity.epoch, commandId: `reply:${record.id}:${session.identity.epoch}` };
 
     await measureLatency(this.logger, 'dependency.repository.updateDelegation', {}, () => this.repository.updateDelegation(session.identity, record));
 
-    session.context('commentary', reply, null, record.delivery.commandId);
+    session.context(preparedMemoryReply ? 'reply' : 'commentary', reply, null, record.delivery.commandId);
 
     return true;
   }

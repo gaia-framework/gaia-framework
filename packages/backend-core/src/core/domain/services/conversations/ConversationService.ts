@@ -7,6 +7,6 @@ export interface ConversationService {
   getConversation(filters: ConversationFilterParams): Promise<Conversation | null>;
   getConversationById(id: string): Promise<Conversation>;
   getConversationsByUser(id: string): Promise<any[]>;
-  updateConversation(id: string, title?: string, model?: string, instructions?: string | null, ownerUserId?: string, delegation?: Conversation['delegation'] | null): Promise<Conversation>;
+  updateConversation(id: string, title?: string, model?: string, instructions?: string | null, ownerUserId?: string, delegation?: Conversation['delegation'] | null, fresh?: boolean): Promise<Conversation>;
   getModelForConversation(conversationId: string): Promise<string>;
 }
