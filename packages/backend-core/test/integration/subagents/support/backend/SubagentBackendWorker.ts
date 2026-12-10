@@ -259,8 +259,12 @@ const scriptedVoice = process.env.GAIA_SUBAGENT_SCRIPTED_VOICE === 'true' ? awai
   assert(!liveProvider && !isWorker, 'Scripted voice is confined to the provider-free combined fixture');
   const container = getActiveContainer();
 
+  const provider = container.getAll<VoiceProvider>(types.LiveVoiceProvider)
+    .find(candidate => candidate.model().id === 'openai:gpt-live-1.1');
+  assert(provider, 'The scripted voice fixture requires the GPT-Live provider');
+
   return installSubagentScriptedVoiceFixture({
-    provider: container.get(types.LiveVoiceProvider) as VoiceProvider,
+    provider,
     providers: container.get(types.LLMProviderRegistry) as LLMProviderRegistry,
     runs: container.get(types.RunAppService) as RunAppService,
     database: container.get(types.KnexClient) as Knex,
