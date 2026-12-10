@@ -122,7 +122,7 @@ async function clientProbes(webOnly=false, freshOnly=false, organizeProject?:str
         ':core:network:testDebugUnitTest',
         '--rerun',
         '--tests',
-        'com.gaiaframework.gaia.core.network.FeatureApiContractTest.' + (organizeProject ? 'organizeScopes' : freshOnly ? 'freshChatContract' : 'memoryLearningContract'),
+        'com.gaiaframework.gaia.core.network.MemoryApiContractTest.' + (organizeProject ? 'organizeScopes' : freshOnly ? 'freshChatContract' : 'memoryLearningContract'),
         '--max-workers=3',
       ],
     },
