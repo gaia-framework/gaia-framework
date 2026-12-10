@@ -106,7 +106,9 @@ export default function VideoComposer({
   const smartEdit = mode === 'edit' && caps?.editPreservesDuration;
   const adaptive =
     (mode === 'frames' && !!limits) || smartEdit || (mode === 'extend' && caps?.extensionVideoOnly);
-  const fixedFrameRatio = mode === 'frames' && (singleFrame || model?.id.startsWith('minimax/') || model?.id.startsWith('vidu/'));
+  const fixedFrameRatio = mode === 'frames' && (
+    singleFrame || ['minimax/', 'vidu/', 'ideogram/'].some(prefix => model?.id.startsWith(prefix))
+  );
   const selectedRatio = adaptive ? 'adaptive' : caps?.aspectRatios.includes(ratio) ? ratio : '';
   const selectedResolution = caps?.resolutions.includes(resolution) ? resolution : '';
   const range = caps?.durationSeconds?.[mode === 'frames' || items.length ? 'imageToVideo' : 'textToVideo'];

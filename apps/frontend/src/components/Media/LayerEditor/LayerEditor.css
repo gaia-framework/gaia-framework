@@ -1,6 +1,16 @@
+.layer-dialog .modal-body {
+  container: layer-editor / inline-size;
+}
+
+@media (min-width: 768px) {
+  .layer-dialog.modal-dialog {
+    max-width: min(71.25rem, calc(100% - 2rem));
+  }
+}
+
 .layer-workspace, .layer-start {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.25rem;
 }
 .layer-stage, .layer-start > img { border-radius: .5rem; }
@@ -8,14 +18,13 @@
   display: grid;
   place-items: center;
   min-width: 0;
-  min-height: 15rem;
   background: var(--bs-tertiary-bg);
   overflow: hidden;
 }
 .layer-stage img, .layer-start img {
   display: block;
   max-width: 100%;
-  max-height: 65vh;
+  max-height: clamp(10rem, calc(100dvh - 22rem), min(28rem, 52dvh));
   width: auto;
   height: auto;
 }
@@ -33,18 +42,15 @@
 .layer-controls { display: grid; gap: 1rem; align-content: start; }
 .layer-controls .form-label { font-weight: 600; }
 .layer-controls .form-control-color { width: 100%; }
-.layer-position { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.layer-position { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .layer-start { align-items: center; }
-@media (max-width: 767px) {
-  .layer-workspace, .layer-start { grid-template-columns: minmax(0,1fr); }
-  .layer-stage img, .layer-start img { max-height: 45dvh; }
-}
+.layer-start > img { justify-self: center; }
 
-.layer-color { display: grid; grid-template-columns: 3rem 1fr; gap: .5rem; }
+.layer-color { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: .5rem; }
 
 .layer-canvas { min-width: 0; }
 .layer-toolbar, .layer-views { display: flex; align-items: center; }
-.layer-toolbar { justify-content: space-between; gap: .75rem; margin-bottom: .65rem; }
+.layer-toolbar { justify-content: space-between; flex-wrap: wrap; gap: .65rem; margin-bottom: .65rem; }
 .layer-views {
   gap: .15rem;
   padding: .15rem;
@@ -75,12 +81,17 @@
 .layer-feedback:not(:empty) { flex-basis: 100%; }
 .layer-position { border-top: 1px solid var(--bs-border-color); padding-top: .9rem; }
 .layer-position input { font-variant-numeric: tabular-nums; }
-@media (max-width: 767px) {
-  .layer-stage { min-height: 0; }
+.layer-footer small { flex: 1 1 7rem; color: var(--bs-secondary-color); }
+
+@container layer-editor (min-width: 48rem) {
+  .layer-workspace, .layer-start { grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem); }
+  .layer-stage { min-height: 15rem; }
+  .layer-stage img, .layer-start img { max-height: 65dvh; }
+}
+
+@container layer-editor (width < 48rem) {
   .layer-workspace { gap: 1rem; }
   .layer-views button, .layer-toolbar .btn, .layer-link-actions .btn { min-height: 2.75rem; }
-  .layer-footer { flex-wrap: wrap; }
-  .layer-footer small { flex: 1 1 6rem; color: var(--bs-secondary-color); }
 }
 
 @media (pointer: coarse) {

@@ -12,9 +12,8 @@ describe('image generation with a saved source', () => {
     return { service, inputs, generateFromSource };
   }
 
-  it('opens layer documents only through the owned image’s enabled Nano Banana 3 provider', async () => {
-    for (const route of ['google', 'vertex']) {
-      const model = route + '/nano-banana-3';
+  it('opens layer documents only through the owned image’s enabled layer-capable provider', async () => {
+    for (const model of ['google/nano-banana-3', 'vertex/nano-banana-3', 'ideogram/ideogram-4-6']) {
       const provider = {
         getModels: () => [{ id: model, capabilities: { supportsLayerEditor: true } }],
         createLayerDocument: sinon.stub().resolves('scene'),
@@ -27,8 +26,8 @@ describe('image generation with a saved source', () => {
       assert.equal(await service.createLayerDocument('owner', 'source', signal), 'scene');
       sinon.assert.calledWithExactly(inputs.authorize, 'owner', ['source']);
       sinon.assert.calledWithExactly(getService, model);
-      inputs.authorize.resolves([{ generationModel: route + '/nano-banana-2' }]);
-      await assert.rejects(service.createLayerDocument('owner','source',signal), /Nano Banana 3/);
+      inputs.authorize.resolves([{ generationModel: 'unavailable/model' }]);
+      await assert.rejects(service.createLayerDocument('owner','source',signal), /unavailable for layer editing/);
       inputs.authorize.rejects(new Error('Access denied'));
       await assert.rejects(service.createLayerDocument('someone-else','source',signal), /Access denied/);
       sinon.assert.calledOnce(provider.createLayerDocument);
