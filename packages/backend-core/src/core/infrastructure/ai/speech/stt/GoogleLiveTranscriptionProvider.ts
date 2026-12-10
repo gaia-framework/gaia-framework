@@ -12,6 +12,9 @@ import { googleLiveModel, openGoogleLiveSocket } from '../../llm/providers/googl
 import { googleSpeechConnection } from '../GoogleSpeechConnection.js';
 import { TranscriptionPcmResampler } from './TranscriptionPcmResampler.js';
 
+const gemini35Live = { providerModel: 'gemini-3.5-transcribe-live', displayName: 'Gemini 3.5 Transcribe Live' };
+const transcribeLive1 = { providerModel: 'gemini-transcribe-live-1', displayName: 'Gemini Transcribe Live 1' };
+
 @injectable()
 export class GoogleLiveTranscriptionProvider implements LiveTranscriptionProvider {
   readonly id: 'google' | 'vertex' = 'google';
@@ -25,14 +28,15 @@ export class GoogleLiveTranscriptionProvider implements LiveTranscriptionProvide
     };
   }
   capability(): TranscriptionProviderCapability {
-    return { id: this.id, configured: !!googleSpeechConnection(this.config, this.id), access: 'unverified', models: [{
-      id: `${this.id}/gemini-3.5-transcribe-live`, providerModel: 'gemini-3.5-transcribe-live', displayName: 'Gemini 3.5 Transcribe Live',
+    const profiles = this.id === 'google' ? [gemini35Live, transcribeLive1] : [gemini35Live];
+    return { id: this.id, configured: !!googleSpeechConnection(this.config, this.id), access: 'unverified', models: profiles.map(profile => ({
+      ...profile, id: `${this.id}/${profile.providerModel}`,
       modes: ['live'], settings: [...googleTranscriptionSettings], languageHintMode: 'multiple', languageHintFormat: 'bcp47', maxKeywords: 1000,
       formats: ['pcm16le-24000-mono'], liveBehavior: 'continuous', turnDetections: ['server_vad', 'manual'], maxSessionMs: this.limits().sessionMs,
-    }] };
+    })) };
   }
   async connect(config: LiveTranscriptionConfiguration, signal: AbortSignal, emit: (event: ProviderTranscriptionEvent) => void): Promise<LiveTranscriptionSession> {
-    const model = resolveTranscriptionModel(this.capability().models, config.model, 'gemini-3.5-transcribe-live');
+    const model = resolveTranscriptionModel(this.capability().models, config.model, gemini35Live.providerModel);
     validateTranscriptionContext(config, model);
     if (config.delay !== undefined) throw transcriptionRejection('Gemini transcription does not support delay settings.');
     if (config.turnDetection && !model.turnDetections?.includes(config.turnDetection)) throw transcriptionRejection('Unsupported turn detection.');
