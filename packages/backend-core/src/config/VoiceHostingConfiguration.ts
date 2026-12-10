@@ -1,7 +1,7 @@
 import type { RefinementCtx } from 'zod';
 
 interface VoiceHostingConfiguration {
-  ai?: { speech?: { live?: { enabled?: boolean } } };
+  ai?: { speech?: { live?: { enabled?: boolean; familiar?: { enabled?: boolean } } } };
   voiceMedia: {
     primaryWebSocketRollback: boolean;
     worker: { mode: 'inline' | 'supervised' | 'external' };
@@ -15,7 +15,8 @@ export function validateVoiceHostingConfiguration(
   config: VoiceHostingConfiguration,
   context: RefinementCtx
 ): void {
-  if (!config.ai?.speech?.live?.enabled || config.voiceMedia.primaryWebSocketRollback)
+  const live = config.ai?.speech?.live;
+  if (!live?.familiar?.enabled && (!live?.enabled || config.voiceMedia.primaryWebSocketRollback))
     return;
 
   const mode = config.voiceMedia.worker.mode;
@@ -25,7 +26,7 @@ export function validateVoiceHostingConfiguration(
     context.addIssue({
       code: 'custom',
       path: ['voiceMedia', 'worker', 'mode'],
-      message: 'Distributed GPT-Live requires external media workers; API and ordinary workers cannot host native media.'
+      message: 'Distributed Live voice requires external media workers; API and ordinary workers cannot host native media.'
     });
   }
 

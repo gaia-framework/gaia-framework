@@ -127,6 +127,27 @@ it.each(['modal', 'inline'])('offers the inherited mode and a per-call choice in
   expect(screen.queryByRole('combobox', { name: 'Tool handling' })).toBeNull();
 });
 
+it.each(['modal', 'inline'])('describes the Familiar call limits in the %s picker', async layout => {
+  const familiar: VoiceModel = {
+    ...live,
+    id: 'familiar:familiar-1',
+    displayName: 'Familiar-1',
+    provider: 'familiar',
+    providerModel: 'familiar-1',
+    defaultDelegationMode: undefined,
+    capabilities: { ...live.capabilities, textContext: false },
+  };
+  fixture.listModels.mockResolvedValue({ protocolVersions: [0, 1], models: [fallback, familiar] });
+  render(layout === 'modal' ? modal() : <VoiceCallInlinePanel backendUrl="ws://localhost" onClose={() => undefined} />);
+  await waitFor(() => expect(connect()).toBeEnabled());
+
+  fireEvent.change(picker(), { target: { value: familiar.id } });
+  expect(picker()).toHaveAccessibleDescription('Voice only. Calls last up to 5 minutes. Tools and transcripts are unavailable.');
+
+  fireEvent.change(picker(), { target: { value: fallback.id } });
+  expect(picker()).not.toHaveAttribute('aria-describedby');
+});
+
 it('keeps a typed correction in the modal until the native call is ready', async () => {
   const view = render(modal());
   await waitFor(() => expect(connect()).toBeEnabled());

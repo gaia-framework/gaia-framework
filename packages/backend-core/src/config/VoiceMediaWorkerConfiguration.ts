@@ -31,7 +31,7 @@ export function createVoiceMediaWorkerConfigService(options: LoadConfigOptions =
     speech?: { live?: unknown };
   } | undefined;
 
-  // The current media host connects GPT-Live; backend model providers and their
+  // The media host connects the voice providers; backend model providers and their
   // approval continuation credentials belong exclusively to API/Run processes.
   if (ai)
     mediaConfiguration.ai = {
@@ -56,9 +56,9 @@ function validateInheritedConnection(config: ConfigService): void {
   const connection = Object.fromEntries(connectionFields.map(field =>
     [field, config.getString(`realtimeMedia.${field}`)]));
   const configured = connectionFields.slice(1).some(field => Boolean(connection[field]));
-  const required = config.getOptionalBoolean('ai.speech.live.enabled') === true
-    && config.getOptionalString('ai.speech.live.clientTransport') === 'webrtc'
-    && !config.getBoolean('voiceMedia.primaryWebSocketRollback');
+  const requiresMediaWorker = config.getOptionalBoolean('ai.speech.live.familiar.enabled')
+    || (config.getOptionalBoolean('ai.speech.live.enabled') && !config.getBoolean('voiceMedia.primaryWebSocketRollback'));
+  const required = requiresMediaWorker && config.getOptionalString('ai.speech.live.clientTransport') === 'webrtc';
 
   if (configured || required)
     LiveKitConnectionConfig.parse(connection);

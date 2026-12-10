@@ -2,6 +2,7 @@ import type WebSocket from 'ws';
 import { voiceContextKinds, type VoiceProviderConnection, type VoiceProviderEvent, type VoiceProviderStart } from '../../../../domain/ports/speech/VoiceProvider.js';
 import { decodeVoiceMediaFrame, encodeVoiceMediaFrame } from '../../../../../shared/utils/voice/VoiceMediaFrame.js';
 import { z } from 'zod';
+import { FAMILIAR_LIVE_MODEL } from '../../../ai/llm/providers/familiar/live/FamiliarLiveConfig.js';
 import { OPENAI_LIVE_MODEL } from '../../../ai/llm/providers/openai/live/OpenAILiveConfig.js';
 
 export const MediaAdmissionSchema = z.object({
@@ -12,7 +13,7 @@ export const MediaAdmissionSchema = z.object({
   ownerId: z.string().min(1),
   epoch: z.number().int().positive(),
   generation: z.number().int().positive(),
-  model: z.literal(OPENAI_LIVE_MODEL),
+  model: z.enum([OPENAI_LIVE_MODEL, FAMILIAR_LIVE_MODEL]),
   voice: z.string().min(1).max(100),
   instructions: z.string().max(100000),
   responsesPlan: z.object({

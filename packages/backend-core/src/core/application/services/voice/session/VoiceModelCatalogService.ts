@@ -1,4 +1,4 @@
-import { inject, injectable } from 'inversify';
+import { inject, injectable, multiInject } from 'inversify';
 import CoreTypes from '../../../../infrastructure/di/types.js';
 import type { VoiceProvider } from '../../../../domain/ports/speech/VoiceProvider.js';
 import type { VoiceModel } from '../../../../domain/models/voice/VoiceSession.js';
@@ -9,7 +9,7 @@ import { AppError } from '../../../../../shared/types/errorTypes.js';
 export class VoiceModelCatalogService {
   constructor(
     @inject(CoreTypes.SpeechProviderFactory) private readonly legacy: SpeechProviderFactory,
-    @inject(CoreTypes.LiveVoiceProvider) private readonly live: VoiceProvider
+    @multiInject(CoreTypes.LiveVoiceProvider) private readonly live: readonly VoiceProvider[]
   ) {}
 
   list(): VoiceModel[] {
@@ -35,22 +35,24 @@ export class VoiceModelCatalogService {
       availability: { configured: provider.enabled, access: 'unverified' },
     })));
 
-    return [...models, this.live.model()];
+    return [...models, ...this.live.map(provider => provider.model())];
   }
 
-  resolveLive(modelId: string, voice?: string): { model: VoiceModel; voice: string } {
-    const model = this.live.model();
+  resolveLive(modelId: string, voice?: string): { model: VoiceModel; voice: string; provider: VoiceProvider } {
+    const selection = this.live.map(provider => ({ provider, model: provider.model() }))
+      .find(({ model }) => model.id === modelId && model.availability.configured);
 
-    if (model.id !== modelId || !model.availability.configured) {
+    if (!selection) {
       throw new AppError(400, 'The selected Live model is unavailable.', { code: 'voice_model_unavailable' });
     }
 
+    const { model } = selection;
     const selectedVoice = voice ?? model.defaultVoice;
 
     if (!model.voices.some(candidate => candidate.id === selectedVoice)) {
       throw new AppError(400, 'The selected voice is unavailable for this model.', { code: 'voice_invalid_voice' });
     }
 
-    return { model, voice: selectedVoice };
+    return { ...selection, voice: selectedVoice };
   }
 }

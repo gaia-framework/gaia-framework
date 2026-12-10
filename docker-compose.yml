@@ -164,6 +164,7 @@ services:
       NODE_ENV: development
       GAIA_DEPLOYMENT_MODE: standalone
       GAIA_PROCESS_ROLE: combined
+      DATABASE_TYPE: pg
       BLOB_STORAGE_ENABLED: "true"
       BLOB_STORAGE_PROVIDER: azure
       BLOB_STORAGE_BUCKET_NAME: private

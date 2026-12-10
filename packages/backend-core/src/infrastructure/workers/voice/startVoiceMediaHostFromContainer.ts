@@ -10,6 +10,8 @@ import type { VoiceMediaPeerFactory } from '../../../core/domain/ports/speech/Vo
 import type { VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart } from '../../../core/domain/ports/speech/VoiceProvider.js';
 import type { VoiceSessionRepository } from '../../../core/domain/ports/repositories/voice/VoiceSessionRepository.js';
 import type { LoggerService } from '../../../core/domain/ports/services/LoggerService.js';
+import { FamiliarLiveConnection } from '../../../core/infrastructure/ai/llm/providers/familiar/live/FamiliarLiveConnection.js';
+import { familiarLiveEnabled, FAMILIAR_LIVE_BASE_URL, FAMILIAR_LIVE_MODEL, FAMILIAR_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/familiar/live/FamiliarLiveConfig.js';
 import { OpenAILiveRtcConnection } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveRtcConnection.js';
 import { OPENAI_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveConfig.js';
 import CoreTypes from '../../../core/infrastructure/di/types.js';
@@ -70,8 +72,24 @@ export async function startVoiceMediaHostFromContainer(
 
   listener.signal?.throwIfAborted();
 
-  const client = new OpenAI({ apiKey: config.getString('ai.llm.providers.openai.apiKey'), maxRetries: 0, timeout: 15000 });
+  const openAIKey = config.getOptionalString('ai.llm.providers.openai.apiKey');
+  const client = openAIKey ? new OpenAI({ apiKey: openAIKey, maxRetries: 0, timeout: 15000 }) : undefined;
   const standbyTimeoutSeconds = config.getOptionalNumber('voiceMedia.standbyTimeoutSeconds');
+  const familiarKey = familiarLiveEnabled(config)
+    ? config.getOptionalString('ai.speech.live.familiar.apiKey')?.trim()
+    : undefined;
+  const familiarUrl = config.getOptionalString('ai.speech.live.familiar.apiUrl') ?? FAMILIAR_LIVE_BASE_URL;
+
+  const connect: VoiceWorkerProviderFactory = providerFactory ?? ((input, peer, sink) => {
+    if (input.model === FAMILIAR_LIVE_MODEL && familiarKey && !input.responsesPlan)
+      return new FamiliarLiveConnection(familiarUrl, familiarKey, input, peer, sink);
+
+    if (input.model !== FAMILIAR_LIVE_MODEL && client)
+      return new OpenAILiveRtcConnection(client, input, peer, sink, { standbyTimeoutSeconds });
+
+    throw new Error('The selected voice provider is unavailable.');
+  });
+
   const media = container.get<ContentMediaService>(CoreTypes.ContentMediaService);
   const clips = new KnexVoiceClipRepository(db, container.get<MediaReferenceRecorder>(CoreTypes.MediaReferenceRecorder));
   const spool = new VoiceSpoolBudget(
@@ -108,8 +126,13 @@ export async function startVoiceMediaHostFromContainer(
     port: listener.port ?? 0,
     host: listener.host ?? '127.0.0.1',
     failed: code => logger.warn('Voice media cleanup deferred to recovery', { code }),
-    authorize: async identity => OPENAI_LIVE_VOICES.some(voice => voice === identity.voice)
-      && await ownership.admitOrRenew(identity),
+    authorize: async identity => {
+      const validVoice = identity.model === FAMILIAR_LIVE_MODEL
+        ? !!familiarKey && !identity.responsesPlan && FAMILIAR_LIVE_VOICES.some(voice => voice === identity.voice)
+        : OPENAI_LIVE_VOICES.some(voice => voice === identity.voice);
+
+      return validVoice && await ownership.admitOrRenew(identity);
+    },
     retired: identity => ownership.retire(identity),
     provider: async (input, receive, admission) => {
       const record = await sessions.find(admission.sessionId, admission.userId);
@@ -119,14 +142,31 @@ export async function startVoiceMediaHostFromContainer(
 
       record.clientTransport = admission.transport;
       record.mediaGeneration = admission.mediaGeneration;
+
       const recordingState = new VoiceRecordingState();
-      const fullCall = new VoiceRecordingWriter(record, recordingOptions, media, sessions,
-        update => receive({ type: 'recording', update: recordingState.update('full_call', update) }));
-      const archive: TimedVoiceArchive | undefined = storageEnabled ? new TimedVoiceArchive(record, clips, media, sessions, recordingOptions,
-        update => receive({ type: 'recording', update: recordingState.update('assistant', update) }),
-        (start, end) => coordinator.reconsiderCoverage(start, end)) : undefined;
-      const coordinator: VoiceMessageClipCoordinator = new VoiceMessageClipCoordinator(record, clips, sessions, extractor, () => archive?.seal() ?? Promise.resolve(),
-        (entry, clip) => receive({ type: 'clip', entry, clip }), { logger, enabled: storageEnabled, groupingMs: config.getNumber('ai.speech.live.transcriptGroupingMs') });
+      const recordsSpeech = admission.model !== FAMILIAR_LIVE_MODEL;
+      const archiveEnabled = storageEnabled && recordsSpeech;
+      const fullCall = new VoiceRecordingWriter(
+        record,
+        { ...recordingOptions, fullCallAllowed: recordsSpeech && recordingOptions.fullCallAllowed },
+        media,
+        sessions,
+        update => receive({ type: 'recording', update: recordingState.update('full_call', update) })
+      );
+      const archive: TimedVoiceArchive | undefined = archiveEnabled
+        ? new TimedVoiceArchive(
+          record, clips, media, sessions, recordingOptions,
+          update => receive({ type: 'recording', update: recordingState.update('assistant', update) }),
+          (start, end) => coordinator.reconsiderCoverage(start, end)
+        )
+        : undefined;
+
+      const coordinator: VoiceMessageClipCoordinator = new VoiceMessageClipCoordinator(
+        record, clips, sessions, extractor,
+        () => archive?.seal() ?? Promise.resolve(),
+        (entry, clip) => receive({ type: 'clip', entry, clip }),
+        { logger, enabled: archiveEnabled, groupingMs: config.getNumber('ai.speech.live.transcriptGroupingMs') }
+      );
 
       const recoverCaptions = async () => {
         for (const entry of await sessions.entries(record.sessionId, record.userId))
@@ -141,9 +181,7 @@ export async function startVoiceMediaHostFromContainer(
         recoverCaptions,
         beginFinalization: () => ownership.finalizing(admission)
       },
-        (start, sink) => providerFactory
-          ? providerFactory(start, factory, sink)
-          : new OpenAILiveRtcConnection(client, start, factory, sink, { standbyTimeoutSeconds }), receive,
+        (start, sink) => connect(start, factory, sink), receive,
         admission.transport === 'webrtc' && roomFactory ? { grants: LiveKitVoiceGrants.fromConfig(config), room: roomFactory } : undefined, logger);
     }
   });

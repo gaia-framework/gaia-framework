@@ -35,6 +35,7 @@ import { VoiceReviewPreparation } from '../../application/services/voice/review/
 import { Container } from 'inversify';
 import { VoiceToolSelection } from '../../application/services/voice/review/VoiceToolSelection.js';
 import { RegisteredToolSelectionCatalog } from '../services/tools/RegisteredToolSelectionCatalog.js';
+import { FamiliarLiveProvider } from '../ai/llm/providers/familiar/live/FamiliarLiveProvider.js';
 import { OpenAILiveMediaProvider } from '../ai/llm/providers/openai/live/OpenAILiveMediaProvider.js';
 import { VoiceMediaWorkerDirectory } from '../services/voice/media/VoiceMediaWorkerDirectory.js';
 import { KnexVoiceClipRepository } from '../persistence/repositories/voice/KnexVoiceClipRepository.js';
@@ -1016,6 +1017,7 @@ export function registerCore(container: Container) {
   // App Services
   container.bind(CoreTypes.VoiceMediaWorkerDirectory).to(VoiceMediaWorkerDirectory).inSingletonScope();
   container.bind(CoreTypes.LiveVoiceProvider).to(OpenAILiveMediaProvider).inSingletonScope();
+  container.bind(CoreTypes.LiveVoiceProvider).to(FamiliarLiveProvider).inSingletonScope();
   container.bind(CoreTypes.VoiceClipRepository).toDynamicValue(context => new KnexVoiceClipRepository(
     context.get(CoreTypes.KnexClient), context.get(CoreTypes.MediaReferenceRecorder))).inSingletonScope();
   container.bind(CoreTypes.VoiceTextPolicy).to(OpenAILiveTextPolicy).inSingletonScope();

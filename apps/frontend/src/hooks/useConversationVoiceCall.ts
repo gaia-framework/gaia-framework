@@ -45,6 +45,7 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
     voiceCallCoordinator.setInput(
       owner.current,
       visible && conversationId && options.sessionModel?.runtime === 'live'
+        && options.sessionModel.capabilities?.textContext !== false
         && voice.connectionStatus !== 'Disconnected' ? {
         conversationId,
         sessionId: voice.live.sessionId,
@@ -56,6 +57,7 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
     visible,
     conversationId,
     options.sessionModel?.runtime,
+    options.sessionModel?.capabilities?.textContext,
     voice.connectionStatus,
     voice.live.sessionId,
     voice.live.sendText

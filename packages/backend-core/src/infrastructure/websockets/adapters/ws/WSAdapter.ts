@@ -316,7 +316,7 @@ export class WSAdapter implements WebSocketAdapter {
       const accessToken = getWebSocketQueryParam(requestUrl, 'token');
       ws.on('error', () => ws.terminate());
 
-      if (route === 'live' && (accessToken || (platform && platform !== 'openai'))) {
+      if (route === 'live' && (accessToken || (platform && platform !== 'openai' && platform !== 'familiar'))) {
         ws.close(1008, 'Invalid voice connection options');
         ws.resume();
 
