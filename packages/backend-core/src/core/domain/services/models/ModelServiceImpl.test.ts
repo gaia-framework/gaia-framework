@@ -323,6 +323,13 @@ describe("ModelServiceImpl", () => {
       await rejects(modelService.resolveModel("requesty/azure/model@eu"), { code: "run_model_unavailable" });
     });
 
+    it("keeps an unavailable Abliteration route from falling back to another provider", async () => {
+      setProviderId(providerMock1, "abliteration");
+      providerMock1.isValidModel.resolves(false);
+
+      await rejects(modelService.resolveModel("abliteration/abliterated-model"), { code: "run_model_unavailable" });
+    });
+
     it("preserves explicit regional Bedrock routes when discovery cannot resolve a model", async () => {
       setProviderId(providerMock1, "amazon");
       sandbox.stub(modelService, "getDefaultModel").returns("openai/other");

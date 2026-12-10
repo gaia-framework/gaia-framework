@@ -115,6 +115,23 @@ describe('built-in language model registration', () => {
     sinon.assert.calledOnceWithExactly(getModelInfo, model);
   });
 
+  it('registers Abliteration independently with the shared tool approval coordinator', () => {
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptionalBoolean.withArgs('ai.llm.providers.abliteration.enabled').returns(true);
+    const container = new Container();
+    container.bind(CoreTypes.ConfigService).toConstantValue(config);
+
+    for (const dependency of [CoreTypes.OpenAIResponsesApiService, CoreTypes.ResponsesApiStreamService,
+      CoreTypes.OpenAIResponsesApiMessageMapper, CoreTypes.ChatMessageTransformer]) {
+      container.bind(dependency).toConstantValue({});
+    }
+
+    registerBuiltInLLMProviders(container, config);
+    const providers = container.getAll<LLMProvider>(CoreTypes.LLMProvider);
+    assert.deepEqual(providers.map(provider => provider.id), ['abliteration']);
+    assert.equal(hasToolCoordinator(providers[0]), true);
+  });
+
   it('routes the same upstream tag to independently enabled local and cloud services', async () => {
     const config = sinon.createStubInstance(ConfigService);
     const container = new Container();
