@@ -1,4 +1,11 @@
+import type { ConfigService } from '@gaia-framework/config';
 import type { RefinementCtx } from 'zod';
+
+interface VoiceMediaWorkerFlags {
+  gptLiveEnabled?: boolean;
+  familiarEnabled?: boolean;
+  gptLiveRollback?: boolean;
+}
 
 interface VoiceHostingConfiguration {
   ai?: { speech?: { live?: { enabled?: boolean; familiar?: { enabled?: boolean } } } };
@@ -10,13 +17,31 @@ interface VoiceHostingConfiguration {
   database: { type: string; sqlite?: { filename: string } };
 }
 
+function requiresVoiceMediaWorker(flags: VoiceMediaWorkerFlags): boolean {
+  return flags.familiarEnabled === true || (flags.gptLiveEnabled === true && !flags.gptLiveRollback);
+}
+
+export function requiresConfiguredVoiceMediaWorker(config: ConfigService): boolean {
+  return requiresVoiceMediaWorker({
+    gptLiveEnabled: config.getOptionalBoolean('ai.speech.live.enabled'),
+    familiarEnabled: config.getOptionalBoolean('ai.speech.live.familiar.enabled'),
+    gptLiveRollback: config.getOptionalBoolean('voiceMedia.primaryWebSocketRollback'),
+  });
+}
+
 /** Configuration invariants apply before opening listeners or loading native libraries. */
 export function validateVoiceHostingConfiguration(
   config: VoiceHostingConfiguration,
   context: RefinementCtx
 ): void {
   const live = config.ai?.speech?.live;
-  if (!live?.familiar?.enabled && (!live?.enabled || config.voiceMedia.primaryWebSocketRollback))
+  const flags = {
+    gptLiveEnabled: live?.enabled,
+    familiarEnabled: live?.familiar?.enabled,
+    gptLiveRollback: config.voiceMedia.primaryWebSocketRollback,
+  };
+
+  if (!requiresVoiceMediaWorker(flags))
     return;
 
   const mode = config.voiceMedia.worker.mode;

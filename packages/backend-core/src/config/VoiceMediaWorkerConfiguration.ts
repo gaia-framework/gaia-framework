@@ -1,5 +1,5 @@
 import { createConfigService, loadConfigLayersFromFiles, type LoadConfigOptions } from './config.js';
-import { isMemorySqliteFilename } from './VoiceHostingConfiguration.js';
+import { isMemorySqliteFilename, requiresConfiguredVoiceMediaWorker } from './VoiceHostingConfiguration.js';
 import type { ConfigService } from '@gaia-framework/config';
 import { LiveKitConnectionConfig } from './LiveKitConnectionConfig.js';
 
@@ -56,9 +56,8 @@ function validateInheritedConnection(config: ConfigService): void {
   const connection = Object.fromEntries(connectionFields.map(field =>
     [field, config.getString(`realtimeMedia.${field}`)]));
   const configured = connectionFields.slice(1).some(field => Boolean(connection[field]));
-  const requiresMediaWorker = config.getOptionalBoolean('ai.speech.live.familiar.enabled')
-    || (config.getOptionalBoolean('ai.speech.live.enabled') && !config.getBoolean('voiceMedia.primaryWebSocketRollback'));
-  const required = requiresMediaWorker && config.getOptionalString('ai.speech.live.clientTransport') === 'webrtc';
+  const required = requiresConfiguredVoiceMediaWorker(config)
+    && config.getOptionalString('ai.speech.live.clientTransport') === 'webrtc';
 
   if (configured || required)
     LiveKitConnectionConfig.parse(connection);
