@@ -202,9 +202,37 @@ Explicit saves still work while background learning is off. An assistant with th
 | Prospective | Check backups tomorrow | An open, completed or cancelled commitment |
 | User model | I prefer to verify staging first | A stated preference or separately corroborated behavior |
 
-Enable `MEMORY_CONSOLIDATION_ENABLED=true` and set `MEMORY_CONSOLIDATION_MODEL` to a configured model that supports tool-free structured output. Restart the corresponding backend or worker. Each owner must also enable **Learn from future conversations**. The worker captures eligible text from new authenticated interactive chat turns and completed managed voice conversations. Enabling learning does not scan the owner's old chats. Conversation recall must be enabled. Synthetic Runs, assistant output, automation, shared attribution ambiguity and unsupported content are excluded.
+### Enable learning in a deployment
 
-The default host runs inline. Set `MEMORY_CONSOLIDATION_HOST_MODE=dedicated-worker` to use the memory worker. The poll interval defaults to 30 seconds and the daily inference limit to 100 requests per owner (UTC). Override these with `MEMORY_CONSOLIDATION_INTERVAL_MS` and `MEMORY_CONSOLIDATION_DAILY_LIMIT`. Set `MEMORY_CONSOLIDATION_SHADOW=true` to retain only decision metadata for new proposals without serving them. Disable consolidation to stop new background inference. Disabling the feature keeps the schema and preserves history. If you must downgrade to an older binary, stop all readers first and run the down migration. It removes superseded saved rows that older releases would otherwise serve. A schema downgrade discards learned history.
+Set the following backend environment variables. The example uses an OpenAI model. Configure its provider credentials before starting the host. Other configured models must support structured output without tools.
+
+```dotenv
+MEMORY_CONSOLIDATION_ENABLED=true
+MEMORY_CONSOLIDATION_MODEL=openai/gpt-5.4-mini
+CONVERSATION_RECALL_ENABLED=true
+```
+
+Restart the backend and any dedicated memory worker with the updated configuration. Each owner must also turn on **Learn from future conversations** and **Reference conversation history** in Memory settings. The worker processes new eligible text and attributable caller speech. Existing chat history stays available through conversation recall. Fresh chats, synthetic Runs, assistant output, and shared turns with ambiguous attribution are excluded from learning.
+
+| Environment variable | Default | Behavior |
+| --- | --- | --- |
+| `MEMORY_CONSOLIDATION_ENABLED` | `false` | Enables consolidation at the deployment level. |
+| `MEMORY_CONSOLIDATION_MODEL` | Empty | Selects the configured extraction model. A model is required to start the worker. |
+| `MEMORY_CONSOLIDATION_HOST_MODE` | `inline` | Runs the worker in the backend. For `dedicated-worker`, start `yarn workspace @gaia-framework/backend worker:memory-indexing` against the same database. |
+| `MEMORY_CONSOLIDATION_INTERVAL_MS` | `30000` | Controls the fallback polling interval. Eligible commits can wake the inline worker sooner. |
+| `MEMORY_CONSOLIDATION_DAILY_LIMIT` | `100` | Limits extraction requests per owner per UTC day. |
+| `MEMORY_CONSOLIDATION_SHADOW` | `false` | Records decision metadata for new proposals without publishing learned records. |
+
+Disable consolidation to stop new background inference while retaining the schema and learned history. If you must downgrade to an older binary, stop all readers first and run the down migration. It removes superseded saved rows that older releases would otherwise serve. A schema downgrade discards learned history.
+
+### Verify a local deployment
+
+1. Sign in as a test owner and enable the two Memory preferences above. Check that `GET /api/v1/memories/learning` returns both `available: true` and `enabled: true`.
+2. Start a regular test chat and state a concrete fact, such as “The test observatory uses Quartz hosting.” Optionally use **Organize now** for the chat's destination. Look for the observation in **Learned memories** and inspect its source. Ask about the fact from a second eligible chat.
+3. Repeat with a distinct fact in a **Fresh** chat. The first fact should be eligible for recall in ordinary chats. The Fresh fact should be absent from learned results. To verify a private project, check that its learned fact is accessible inside that Project-only project and excluded from queries outside it.
+4. If eligible test turns remain pending, check which host is running, the selected model, owner preferences, and shadow mode. Watch `memory_consolidation_queue_lag_ms`, `memory_consolidation_requests_total`, `memory_consolidation_processed_total`, and `memory_consolidation_failed_total`. **Organize now** reports the number of queued turns it prioritized. A receipt of zero can mean the worker has already processed the eligible turns.
+
+### Read and manage learned memory
 
 `GET /api/v1/memories/learning` reports availability and owner preference. Update the preference with `PUT` and `{"enabled":true}`. To prioritize eligible work, send `POST /api/v1/memories/organize` with `{"projectId":null}` for Personal or the exact owned project ID. Its 202 receipt reports the number of pending turns prioritized for the next poll. It preserves retry delays, budgets, and opt-in boundaries.
 
