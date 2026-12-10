@@ -2223,6 +2223,7 @@ const AiSchema = z.object({
   videos: z.object({
     providers: z.object({
       ideogram: IdeogramProvider.optional(),
+      blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       vidu: ViduProvider.optional(),
       minimax: MiniMaxProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),

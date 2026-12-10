@@ -1456,6 +1456,9 @@ ai:
         enabled: ${IDEOGRAM_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${IDEOGRAM_API_KEY:-""}
         apiUrl: ${IDEOGRAM_API_URL:-https://api.ideogram.ai}
+      blackforestlabs:
+        enabled: ${BLACKFORESTLABS_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${BLACKFORESTLABS_API_KEY:-""}
       vidu:
         enabled: ${VIDU_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${VIDU_API_KEY:-""}

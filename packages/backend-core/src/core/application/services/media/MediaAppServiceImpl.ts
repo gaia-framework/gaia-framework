@@ -75,7 +75,7 @@ export class MediaAppServiceImpl implements MediaAppService {
     return this.toDto(await this.requireOwnedMedia(id, userId));
   }
 
-  async inspectVideoReferenceClip(id: string, userId: string, maximumBytes: number, signal?: AbortSignal): Promise<VideoReferenceClipInfo> {
+  async inspectVideoReferenceClip(id: string, userId: string, maximumBytes: number, signal?: AbortSignal, includeBytes = false): Promise<VideoReferenceClipInfo> {
     const media = await this.requireOwnedMedia(id, userId);
     const formats: Record<string, string> = {
       'video/mp4': 'mov', 'video/quicktime': 'mov', 'audio/wav': 'wav', 'audio/mpeg': 'mp3',
@@ -102,9 +102,10 @@ export class MediaAppServiceImpl implements MediaAppService {
       const streams: {codec_type: string; codec_name: string; width: number; height: number; avg_frame_rate: string}[] = result.streams ?? [];
       const stream = streams.find(item => item.codec_type === media.type);
       if (!stream || !Number.isFinite(duration) || duration <= 0) throw new Error('Invalid clip');
-      if (media.type !== 'video') return {duration};
+      const clip = includeBytes ? { duration, bytes } : { duration };
+      if (media.type !== 'video') return clip;
       const [numerator, denominator] = stream.avg_frame_rate.split('/').map(Number);
-      return {duration, video: {codec: stream.codec_name, width: stream.width, height: stream.height,
+      return { ...clip, video: {codec: stream.codec_name, width: stream.width, height: stream.height,
         frameRate: numerator / denominator, audioCodec: streams.find(item => item.codec_type === 'audio')?.codec_name}};
     } catch (error) {
       abortSignal.throwIfAborted();
