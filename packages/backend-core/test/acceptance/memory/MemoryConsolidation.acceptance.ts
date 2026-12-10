@@ -468,7 +468,7 @@ try {
     const token = decodeURIComponent(cookie.split('; ').find(v => v.startsWith('gaia_access='))!.slice('gaia_access='.length));
     await withAppleMemorySimulator(base, token, clip, async port => {
       if (process.env.GAIA_MEMORY_APPLE_PROBE) {
-        const probe = spawn('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',['-NoProfile','-File',process.env.GAIA_MEMORY_APPLE_PROBE,String(port)],
+        const probe = spawn('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',['-NoProfile','-File',process.env.GAIA_MEMORY_APPLE_PROBE,String(port)],
           {stdio:'inherit',windowsHide:true,env:{...process.env,OPENAI_API_KEY:undefined}});
         assert.equal((await once(probe,'exit'))[0],0);
         return;
@@ -520,7 +520,7 @@ try {
       const {withMemoryClientRelay}=await import('./AppleMemorySimulator.js');
       const token=decodeURIComponent(cookie.split('; ').find(v=>v.startsWith('gaia_access='))!.slice('gaia_access='.length));
       await withMemoryClientRelay(base,token,async port=>{
-        const probe=spawn('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',['-NoProfile','-File',process.env.GAIA_MEMORY_ANDROID_UI_PROBE!,String(port)],
+        const probe=spawn('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',['-NoProfile','-File',process.env.GAIA_MEMORY_ANDROID_UI_PROBE!,String(port)],
           {windowsHide:true,stdio:'inherit',env:{...process.env,OPENAI_API_KEY:undefined}});
         assert.equal((await once(probe,'exit'))[0],0,'Android Compose loopback');
       });
