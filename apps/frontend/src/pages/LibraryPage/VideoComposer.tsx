@@ -18,13 +18,13 @@ function preferredModel(models: VideoGenerationModelInfo[], provider = models[0]
 }
 
 function startFrameOnly(caps: VideoGenerationModelInfo['capabilities']) {
-  return !!caps?.imageToVideo && !caps.firstLastFrames && !caps.referenceImages;
+  return caps?.startFrameOnly || (!!caps?.imageToVideo && !caps.firstLastFrames && !caps.referenceImages);
 }
 
 function selectionError(model: VideoGenerationModelInfo | undefined, mode: Mode, items: Choice[]) {
   const caps = model?.capabilities;
   const limits = caps?.referenceLimits;
-  if (items.length && startFrameOnly(caps)) {
+  if (items.length && startFrameOnly(caps) && (mode === 'frames' || !caps?.referenceImages)) {
     if (mode !== 'frames' || items.length !== 1 || items[0].role !== 'firstFrame') {
       return 'Choose a single start frame for this model.';
     }
@@ -78,7 +78,8 @@ export default function VideoComposer({
   const [prompt, setPrompt] = useState('');
   const [ratio, setRatio] = useState('adaptive');
   const [resolution, setResolution] = useState('480p');
-  const [duration, setDuration] = useState('5');
+  const [duration, setDuration] = useState(() => preferredModel(models)?.capabilities?.automaticDuration ? '-1' : '5');
+  const [renderMode, setRenderMode] = useState<NonNullable<GenerateVideoParams['renderMode']>>('quality');
   const [audio, setAudio] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -94,6 +95,7 @@ export default function VideoComposer({
   function chooseModel(nextId: string) {
     const next = models.find((m) => m.id === nextId)?.capabilities;
     setModelId(nextId);
+    if (next?.automaticDuration !== caps?.automaticDuration) setDuration(next?.automaticDuration ? '-1' : '5');
     if (
       (mode === 'edit' && !next?.videoEditing) ||
       (mode === 'extend' && !next?.videoExtension) ||
@@ -105,9 +107,9 @@ export default function VideoComposer({
   }
   const smartEdit = mode === 'edit' && caps?.editPreservesDuration;
   const adaptive =
-    (mode === 'frames' && !!limits) || smartEdit || (mode === 'extend' && caps?.extensionVideoOnly);
+    (mode === 'frames' && !!limits && !caps?.startFrameOnly) || smartEdit || (mode === 'extend' && caps?.extensionVideoOnly);
   const fixedFrameRatio = mode === 'frames' && (
-    singleFrame || ['minimax/', 'vidu/', 'ideogram/'].some(prefix => model?.id.startsWith(prefix))
+    (singleFrame && !caps?.startFrameOnly) || ['minimax/', 'vidu/', 'ideogram/'].some(prefix => model?.id.startsWith(prefix))
   );
   const selectedRatio = adaptive ? 'adaptive' : caps?.aspectRatios.includes(ratio) ? ratio : '';
   const selectedResolution = caps?.resolutions.includes(resolution) ? resolution : '';
@@ -116,8 +118,9 @@ export default function VideoComposer({
     { length: (range?.max ?? caps?.maxDuration ?? 2) - (range?.min ?? 2) + 1 },
     (_, index) => index + (range?.min ?? 2),
   );
+  const automaticDuration = caps?.automaticDuration || !range;
   const durationUnavailable = !!caps?.durationControl && !smartEdit &&
-    !(duration === '-1' && !range) && !durationOptions.includes(Number(duration));
+    !(duration === '-1' && automaticDuration) && !durationOptions.includes(Number(duration));
   const invalid =
     selectionError(model, mode, items) ||
     (durationUnavailable ? 'Choose an available duration for this model.' : '');
@@ -162,6 +165,7 @@ export default function VideoComposer({
           ...((mode === 'edit' || mode === 'extend') && { operation: mode }),
           ...(caps?.durationControl && { duration: smartEdit ? -1 : Number(duration) }),
           ...(caps?.outputAudio && { audio }),
+          ...(caps?.renderModes?.includes(renderMode) && { renderMode }),
           ...(!fixedFrameRatio &&
             selectedRatio && { aspectRatio: selectedRatio as GenerateVideoParams['aspectRatio'] }),
           ...(selectedResolution && {
@@ -231,7 +235,7 @@ export default function VideoComposer({
         )}
         {busy && <p role="status">Longer clips can take several minutes. Keep this dialog open.</p>}
         {model && (
-          <fieldset disabled={busy} className="d-grid gap-3">
+          <fieldset disabled={busy} className="video-composer-fields">
             <div className="video-model-pickers">
               <label>
                 Provider
@@ -278,7 +282,7 @@ export default function VideoComposer({
                 as="textarea"
                 value={prompt}
                 maxLength={
-                  limits
+                  limits && !limits.clipLimitPerReference
                     ? limits.standaloneLastFrame
                       ? 25000
                       : 20000
@@ -357,8 +361,8 @@ export default function VideoComposer({
               </Button>
             )}
             {items.map((item, index) => (
-              <div key={index} className="d-flex flex-wrap gap-2 align-items-center">
-                <span>
+              <div key={index} className="video-reference-row">
+                <span className="video-reference-name">
                   {index + 1}. {item.media.fileName}
                 </span>
                 <Form.Select
@@ -404,12 +408,23 @@ export default function VideoComposer({
             )}
             {limits && mode !== 'frames' && !(mode === 'extend' && caps?.extensionVideoOnly) && (
               <small>
-                Up to {limits.maxImages} images, {limits.maxVideos} videos and {limits.maxAudio}{' '}
-                audio clips. Video and audio each allow {limits.maxClipSeconds} seconds combined.
+                {limits.clipLimitPerReference
+                  ? `Up to ${caps?.maxReferences} images, videos, or audio clips in total. Only the first ${limits.maxClipSeconds} seconds of each clip are used.`
+                  : `Up to ${limits.maxImages} images, ${limits.maxVideos} videos and ${limits.maxAudio} audio clips. Video and audio each allow ${limits.maxClipSeconds} seconds combined.`}
               </small>
             )}
             {invalid && <div role="status">{invalid}</div>}
-            <div className="d-flex flex-wrap gap-3">
+            <div className="video-output-settings">
+              {!!caps?.renderModes?.length && (
+                <label>
+                  Render mode
+                  <Form.Select value={renderMode} onChange={(e) => setRenderMode(e.target.value as NonNullable<GenerateVideoParams['renderMode']>)}>
+                    {caps.renderModes.map((value) => (
+                      <option key={value} value={value}>{value === 'fast' ? 'Fast' : 'Quality'}</option>
+                    ))}
+                  </Form.Select>
+                </label>
+              )}
               {!!caps?.resolutions.length && (
                 <label>
                   Resolution
@@ -452,7 +467,7 @@ export default function VideoComposer({
                         {duration} seconds (unavailable)
                       </option>
                     )}
-                    {!range && <option value="-1">Automatic</option>}
+                    {automaticDuration && <option value="-1">Automatic</option>}
                     {durationOptions.map((seconds) => (
                       <option key={seconds} value={seconds}>
                         {seconds} seconds
@@ -481,7 +496,7 @@ export default function VideoComposer({
         {result && (
           <figure className="mt-3 mb-0">
             <video
-              className="w-100"
+              className="video-composer-preview"
               aria-label={result.extension ? 'Video extension' : 'Generated video'}
               playsInline
               controls

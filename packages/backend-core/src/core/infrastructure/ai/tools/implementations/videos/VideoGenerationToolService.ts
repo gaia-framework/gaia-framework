@@ -2,12 +2,15 @@ import { inject, multiInject } from 'inversify';
 import CoreTypes from '../../../../di/types.js';
 import { VideoGenerationProvider } from '../../../../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import { VideoGenerationProviderRegistryImpl } from '../../../videos/VideoGenerationProviderRegistryImpl.js';
+import { SAND_MAGI_VIDEO_MODEL } from '../../../../../domain/models/videos/SandVideoModel.js';
 import type { LoggerService } from '../../../../../domain/ports/services/LoggerService.js';
 import type { ContentMediaService } from '../../../../../domain/ports/services/media/ContentMediaService.js';
 import type { MediaRepository } from '../../../../../domain/ports/repositories/media/MediaRepository.js';
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
 import { VideoGenerationRequestService } from '../../../../../application/services/media/VideoGenerationRequestService.js';
 import {
+  FLUX_VIDEO_MODEL,
+  fluxVideoOutputByteLimit,
   normalizeVideoModel,
   OMNI_VIDEO_MODEL,
   VERTEX_OMNI_VIDEO_MODEL,
@@ -57,7 +60,7 @@ export class VideoGenerationToolService {
       const { service, selectedModel } = await this.selectModel(params.model);
       const usesSavedReferences = supportsSavedVideoReferences(selectedModel);
       const options = usesSavedReferences
-        ? this.withTriggerImage(params, context?.triggerImageIds, _context?.imageData)
+        ? this.withTriggerImage(params, selectedModel, context?.triggerImageIds, _context?.imageData)
         : params;
       const prepared = await this.requests.prepare(prompt, selectedModel, options, {
         userId: owner,
@@ -72,17 +75,18 @@ export class VideoGenerationToolService {
 
       generated = true;
       throwIfVideoAborted(signal, true);
-      const mediaId = await this.storeVideo(bytes, prompt, selectedModel, owner, signal, context);
+      const mediaId = await this.storeVideo(bytes, prompt, selectedModel, owner, prepared.resolution, signal, context);
       return { videos: [{ type: 'video', mediaId }] };
     } catch (error) {
       throw this.generationFailure(error, generated, signal);
     }
   }
 
-  private withTriggerImage(options: VideoGenerationOptions, imageIds: readonly string[] | undefined, adapterImage: unknown): VideoGenerationOptions {
+  private withTriggerImage(options: VideoGenerationOptions, model: string, imageIds: readonly string[] | undefined, adapterImage: unknown): VideoGenerationOptions {
     if (options.references !== undefined) return options;
     if (imageIds?.length === 1) {
-      return { ...options, references: [{ mediaId: imageIds[0], role: 'firstFrame' }] };
+      const role = model === SAND_MAGI_VIDEO_MODEL ? 'reference' : 'firstFrame';
+      return { ...options, references: [{ mediaId: imageIds[0], role }] };
     }
     if (imageIds?.length || (imageIds === undefined && adapterImage)) {
       throw new VideoGenerationFailure('video_reference_unavailable', 400,
@@ -125,6 +129,7 @@ export class VideoGenerationToolService {
     prompt: string,
     selectedModel: string,
     userId: string,
+    resolution: VideoGenerationOptions['resolution'],
     signal?: AbortSignal,
     context?: ToolExecutionContext,
   ): Promise<string> {
@@ -136,6 +141,7 @@ export class VideoGenerationToolService {
         runId: context?.runId,
         scope: 'tool-generated-video',
         origin: 'generated',
+        ...(selectedModel === FLUX_VIDEO_MODEL && { maximumGeneratedVideoBytes: fluxVideoOutputByteLimit(resolution) }),
         listed: true,
         required: true,
         abortSignal: signal,

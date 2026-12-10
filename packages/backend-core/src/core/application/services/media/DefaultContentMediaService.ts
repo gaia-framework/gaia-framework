@@ -329,7 +329,12 @@ export class DefaultContentMediaService implements ContentMediaService {
     this.requireStorage(context);
 
     try {
-      const { buffer, mimeType: declaredMimeType } = await this.readBinaryMedia(input, defaultMimeType, context.abortSignal);
+      const generatedVideoLimit = type === "video" && context.origin === "generated"
+        ? context.maximumGeneratedVideoBytes
+        : undefined;
+      const { buffer, mimeType: declaredMimeType } = await this.readBinaryMedia(
+        input, defaultMimeType, context.abortSignal, generatedVideoLimit,
+      );
       context.abortSignal?.throwIfAborted();
       const format = await this.mediaFormatPolicy.validate(type, declaredMimeType, buffer);
       const contentHash = this.hashBuffer(buffer);
@@ -545,13 +550,18 @@ export class DefaultContentMediaService implements ContentMediaService {
     return segments.join("/");
   }
 
-  private async readBinaryMedia(value: string | Uint8Array, defaultMimeType: string, abortSignal?: AbortSignal) {
+  private async readBinaryMedia(
+    value: string | Uint8Array, defaultMimeType: string, abortSignal?: AbortSignal, generatedVideoLimit?: number,
+  ) {
     abortSignal?.throwIfAborted();
     if (value instanceof Uint8Array) {
-      const buffer = Buffer.from(value);
-      this.assertInputMediaSize(buffer.length);
+      if (generatedVideoLimit === undefined) {
+        this.assertInputMediaSize(value.byteLength);
+      } else if (value.byteLength > generatedVideoLimit) {
+        throw new ContentMediaStorageError("Generated video exceeds its size limit");
+      }
 
-      return { buffer, mimeType: defaultMimeType };
+      return { buffer: Buffer.from(value), mimeType: defaultMimeType };
     }
 
     const parsed = this.parseDataUrl(value);

@@ -90,7 +90,7 @@ function validateVideoTiming(video: VideoStreamProbe, formatDuration: string | u
 }
 
 function validateVideoGeometry(video: VideoStreamProbe, params: GenerateVideoParams): void {
-  if (params.resolution === '480p') throw invalidMp4();
+  if (params.resolution === '480p' || params.resolution === '1440p') throw invalidMp4();
   const shortEdge = { '360p': 360, '720p': 720, '1080p': 1080, '4k': 2160 }[
     params.resolution ?? '720p'
   ];

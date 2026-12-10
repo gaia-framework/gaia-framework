@@ -20,6 +20,8 @@ export interface ContentMediaContext {
   required?: boolean;
   origin?: "uploaded" | "generated" | "conversation_attachment" | "connected_device" | "tool_output" | "realtime_audio" | "workspace_artifact";
   listed?: boolean;
+  /** Byte limit for provider-generated video buffers. User inputs retain their input limit. */
+  maximumGeneratedVideoBytes?: number;
   abortSignal?: AbortSignal;
 }
 

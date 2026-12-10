@@ -126,6 +126,22 @@ describe("DefaultContentMediaService", () => {
 
   afterEach(() => sandbox.restore());
 
+  it("uses the generated video limit only for binary video output", async () => {
+    const bytes = Buffer.alloc(1025);
+    const limits = { ...context, maximumGeneratedVideoBytes: 2048 };
+    const video = { type: "video" as const, data: bytes, mimeType: "video/mp4" };
+    await expect(service.storeBinaryMedia(video, limits)).to.be.rejectedWith(ContentMediaStorageError);
+    await expect(service.storeBinaryMedia({
+      type: "image", data: bytes, mimeType: "image/png",
+    }, { ...limits, origin: "generated" })).to.be.rejectedWith(ContentMediaStorageError);
+    await expect(service.storeBinaryMedia({
+      ...video, data: Buffer.alloc(2049),
+    }, { ...limits, origin: "generated" })).to.be.rejectedWith(ContentMediaStorageError);
+
+    await expect(service.storeBinaryMedia(video, { ...limits, origin: "generated" })).to.eventually.include({ type: "video" });
+    sinon.assert.calledOnce(mediaUploadService.store);
+  });
+
   describe('painted user image delivery', () => {
     const source = storedMedia();
     const mask = storedMedia({ id: 'mask', listedAt: null, origin: 'tool_output',

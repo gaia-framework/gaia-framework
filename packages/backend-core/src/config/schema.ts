@@ -2230,7 +2230,12 @@ const AiSchema = z.object({
 
   videos: z.object({
     providers: z.object({
+      'sand-ai': Enabled.extend({
+        apiKey: z.string().optional(),
+        apiUrl: z.url({ protocol: /^https$/ }).default('https://api.sand.ai'),
+      }).strict().optional(),
       ideogram: IdeogramProvider.optional(),
+      blackforestlabs: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
       vidu: ViduProvider.optional(),
       minimax: MiniMaxProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),

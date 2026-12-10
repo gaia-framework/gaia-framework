@@ -375,8 +375,10 @@ import { ImageGenerationProviderFactoryImpl } from '../../domain/factories/image
 import { VideoGenerationProvider } from '../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import { TogetherVideoGenerationProvider } from '../ai/videos/togetherai/TogetherVideoGenerationProvider.js';
 import { IdeogramImageGenerationProvider, IdeogramImageEditingProvider } from '../ai/images/ideogram/IdeogramImages.js';
+import { SandVideoGenerationProvider } from '../ai/videos/sand/SandVideoGenerationProvider.js';
 import { IdeogramVideoGenerationProvider } from '../ai/videos/ideogram/IdeogramVideoGenerationProvider.js';
 import { ViduImageGenerationProvider, ViduImageEditingProvider } from '../ai/images/vidu/ViduImages.js';
+import { BlackForestLabsVideoProvider } from '../ai/videos/blackforestlabs/BlackForestLabsVideoProvider.js';
 import { ViduVideoGenerationProvider } from '../ai/videos/vidu/ViduVideoGenerationProvider.js';
 import { MiniMaxVideoGenerationProvider } from '../ai/videos/minimax/MiniMaxVideoGenerationProvider.js';
 import { GoogleVideoGenerationProvider } from '../ai/videos/google/GoogleVideoGenerationProvider.js';
@@ -867,8 +869,15 @@ export function registerCore(container: Container) {
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AzureVideoGenerationProvider).inSingletonScope();
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AlibabaVideoProvider).inSingletonScope();
 
+  if (configService.getOptionalBoolean('ai.videos.providers.sand-ai.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(SandVideoGenerationProvider).inSingletonScope();
+  }
   if (configService.getOptionalBoolean('ai.videos.providers.ideogram.enabled')) {
     container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(IdeogramVideoGenerationProvider).inSingletonScope();
+  }
+  if (configService.getOptionalBoolean('ai.videos.providers.blackforestlabs.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider)
+      .to(BlackForestLabsVideoProvider).inSingletonScope();
   }
   if (configService.getOptionalBoolean('ai.videos.providers.vidu.enabled')) {
     container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider)

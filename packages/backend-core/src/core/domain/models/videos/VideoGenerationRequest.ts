@@ -1,5 +1,19 @@
 import { ideogramVideoModels } from './IdeogramVideoModels.js';
+import {
+  SAND_MAGI_VIDEO_ASPECT_RATIOS,
+  SAND_MAGI_VIDEO_DURATION,
+  SAND_MAGI_VIDEO_MAX_REFERENCES,
+  SAND_MAGI_VIDEO_MODEL,
+  SAND_MAGI_VIDEO_RESOLUTION,
+} from './SandVideoModel.js';
 import { wanAspectRatios, wanResolutions, wanVideoModels } from './WanVideoModels.js';
+
+export const FLUX_VIDEO_MODEL = 'blackforestlabs/flux-3.1-video';
+export const FLUX_VIDEO_MAX_REFERENCES = 8;
+export const FLUX_VIDEO_DURATION = { min: 5, max: 20, default: 5 };
+export const fluxVideoRenderModes = ['fast', 'quality'] as const;
+export const fluxVideoRatios = ['adaptive', '21:9', '2:1', '16:9', '4:3', '1:1', '3:4', '9:16', '9:21'] as const;
+export const fluxVideoResolutions = { '720p': 'hd', '1080p': 'fhd', '1440p': 'qhd', '4k': 'uhd' } as const;
 
 export const OMNI_VIDEO_MODEL = 'google/gemini-omni-1.1-flash';
 export const VERTEX_OMNI_VIDEO_MODEL = 'vertex/gemini-omni-1.2-flash';
@@ -40,8 +54,10 @@ export function isOmniVideoModel(model: string): boolean {
 
 export function supportsSavedVideoReferences(model: string): boolean {
   return (
+    model === FLUX_VIDEO_MODEL ||
     isViduVideoModel(model) ||
     ideogramVideoModels.has(model) ||
+    model === SAND_MAGI_VIDEO_MODEL ||
     wanVideoModels.has(model) ||
     isOmniVideoModel(model) ||
     miniMaxH3VideoModels.some((id) => id === model)
@@ -59,9 +75,14 @@ export interface VideoGenerationOptions {
   operation?: 'generate' | 'edit' | 'extend';
   duration?: number;
   audio?: boolean;
-  aspectRatio?: 'adaptive' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9';
-  resolution?: '360p' | '480p' | '720p' | '1080p' | '4k';
+  renderMode?: 'fast' | 'quality';
+  aspectRatio?: 'adaptive' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9' | '2:1' | '9:21';
+  resolution?: '360p' | '480p' | '720p' | '1080p' | '1440p' | '4k';
   references?: VideoReference[];
+}
+
+export function fluxVideoOutputByteLimit(resolution?: VideoGenerationOptions['resolution']): number {
+  return (resolution === '4k' ? 256 : 128) * 1024 ** 2;
 }
 
 export interface VideoGenerationContext {
@@ -112,11 +133,22 @@ export function throwIfVideoAborted(signal?: AbortSignal, uncertain = false): vo
 }
 
 export function validateVideoOptions(model: string, options: VideoGenerationOptions): void {
+  if (model === FLUX_VIDEO_MODEL) {
+    validateFluxVideoOptions(options);
+    return;
+  }
+  if (options.renderMode !== undefined) throw invalidVideoOptions();
+
+  if (model === SAND_MAGI_VIDEO_MODEL) {
+    validateSandVideoOptions(options);
+    return;
+  }
   const ideogram = ideogramVideoModels.get(model);
   if (ideogram) {
     validateIdeogramVideoOptions(ideogram, options);
     return;
   }
+
   const wan = wanVideoModels.get(model);
   if (wan) {
     if (
@@ -130,7 +162,7 @@ export function validateVideoOptions(model: string, options: VideoGenerationOpti
           options.duration > wan.maxDuration)) ||
       (options.resolution !== undefined &&
         !wanResolutions.some((value) => value === options.resolution)) ||
-      (options.aspectRatio !== undefined && !wanAspectRatios.includes(options.aspectRatio))
+      (options.aspectRatio !== undefined && !wanAspectRatios.some(value => value === options.aspectRatio))
     )
       throw invalidVideoOptions();
     const refs = options.references ?? [];
@@ -237,6 +269,20 @@ export function validateVideoOptions(model: string, options: VideoGenerationOpti
   }
 }
 
+function validateSandVideoOptions(options: VideoGenerationOptions): void {
+  const references = options.references ?? [];
+  validateVideoReferences(references, SAND_MAGI_VIDEO_MAX_REFERENCES);
+  const { min, max } = SAND_MAGI_VIDEO_DURATION;
+  if (references.some(reference => reference.role !== 'reference')
+    || (options.operation !== undefined && options.operation !== 'generate')
+    || (options.audio !== undefined && typeof options.audio !== 'boolean')
+    || (options.duration !== undefined && (!Number.isInteger(options.duration) || options.duration < min || options.duration > max))
+    || (options.aspectRatio !== undefined && !SAND_MAGI_VIDEO_ASPECT_RATIOS.some(ratio => ratio === options.aspectRatio))
+    || (options.resolution !== undefined && options.resolution !== SAND_MAGI_VIDEO_RESOLUTION)) {
+    throw invalidVideoOptions();
+  }
+}
+
 function validateIdeogramVideoOptions(
   profile: NonNullable<ReturnType<typeof ideogramVideoModels.get>>,
   options: VideoGenerationOptions,
@@ -254,6 +300,28 @@ function validateIdeogramVideoOptions(
     || (options.resolution !== undefined && !profile.resolutions.includes(options.resolution))
     || (options.duration !== undefined && (!Number.isInteger(options.duration) || options.duration < min || options.duration > max))) {
     throw invalidVideoOptions();
+  }
+}
+
+function validateFluxVideoOptions(options: VideoGenerationOptions): void {
+  const references = options.references ?? [];
+  validateVideoReferences(references, FLUX_VIDEO_MAX_REFERENCES);
+  const frames = references.filter(reference => reference.role !== 'reference');
+
+  if (
+    (options.operation !== undefined && options.operation !== 'generate' && options.operation !== 'edit') ||
+    options.audio !== undefined ||
+    (options.renderMode !== undefined && !fluxVideoRenderModes.includes(options.renderMode)) ||
+    (options.aspectRatio !== undefined && !fluxVideoRatios.includes(options.aspectRatio)) ||
+    (options.resolution !== undefined && !Object.hasOwn(fluxVideoResolutions, options.resolution)) ||
+    (frames.length > 0 && (references.length !== 1 || frames[0].role !== 'firstFrame' || options.operation === 'edit')) ||
+    (options.operation === 'edit' && references.length === 0)
+  ) throw invalidVideoOptions();
+
+  const { duration } = options;
+  if (duration !== undefined && duration !== -1 &&
+      (!Number.isInteger(duration) || duration < FLUX_VIDEO_DURATION.min || duration > FLUX_VIDEO_DURATION.max)) {
+    throw new VideoGenerationFailure('invalid_video_options', 400, 'FLUX 3.1 Video accepts 5–20 seconds or automatic duration.');
   }
 }
 

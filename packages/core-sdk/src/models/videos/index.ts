@@ -12,8 +12,9 @@ export interface GenerateVideoParams {
   operation?: 'generate' | 'edit' | 'extend';
   duration?: number;
   audio?: boolean;
-  aspectRatio?: 'adaptive' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9';
-  resolution?: '360p' | '480p' | '720p' | '1080p' | '4k';
+  renderMode?: 'fast' | 'quality';
+  aspectRatio?: 'adaptive' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9' | '2:1' | '9:21';
+  resolution?: '360p' | '480p' | '720p' | '1080p' | '1440p' | '4k';
   references?: VideoReference[];
 }
 
@@ -43,6 +44,9 @@ export interface VideoGenerationModelInfo extends BaseModelInfo {
     }>;
     maxDuration?: number;
     outputAudio?: boolean;
+    startFrameOnly?: boolean;
+    automaticDuration?: boolean;
+    renderModes?: ('fast' | 'quality')[];
     editPreservesDuration?: boolean;
     extensionVideoOnly?: boolean;
     referenceLimits?: {
@@ -50,6 +54,7 @@ export interface VideoGenerationModelInfo extends BaseModelInfo {
       maxVideos: number;
       maxAudio: number;
       maxClipSeconds: number;
+      clipLimitPerReference?: boolean;
       standaloneLastFrame: boolean;
     };
   };

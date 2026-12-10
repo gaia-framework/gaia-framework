@@ -10,6 +10,8 @@ import type { MediaDeliveryService } from './MediaDeliveryService.js';
 import type { VideoAppService, VideoGenerationResult } from './VideoAppService.js';
 import { VideoGenerationRequestService } from './VideoGenerationRequestService.js';
 import {
+  FLUX_VIDEO_MODEL,
+  fluxVideoOutputByteLimit,
   normalizeVideoModel,
   throwIfVideoAborted,
   VideoGenerationFailure,
@@ -55,7 +57,7 @@ export class VideoAppServiceImpl implements VideoAppService {
       prepared ?? { userId, abortSignal: signal },
     );
     try {
-      return await this.persistGeneratedVideo(userId, prompt, selectedModel, generated, signal);
+      return await this.persistGeneratedVideo(userId, prompt, selectedModel, generated, signal, options.resolution);
     } catch {
       throwIfVideoAborted(signal, true);
       throw new VideoGenerationFailure(
@@ -73,11 +75,15 @@ export class VideoAppServiceImpl implements VideoAppService {
     selectedModel: string,
     generated: Uint8Array,
     signal?: AbortSignal,
+    resolution?: VideoGenerationOptions['resolution'],
   ): Promise<VideoGenerationResult> {
     throwIfVideoAborted(signal, true);
     const [stored] = await this.contentMediaService.storeContentMedia(
       [{ type: 'video', url: generated } satisfies ResolvedVideoContentItem],
-      { userId, scope: 'generated-videos', origin: 'generated', listed: true, abortSignal: signal },
+      {
+        userId, scope: 'generated-videos', origin: 'generated', listed: true, abortSignal: signal,
+        ...(selectedModel === FLUX_VIDEO_MODEL && { maximumGeneratedVideoBytes: fluxVideoOutputByteLimit(resolution) }),
+      },
     );
     if (stored?.type !== 'video') {
       throw new Error('Generated video was not stored as video media');

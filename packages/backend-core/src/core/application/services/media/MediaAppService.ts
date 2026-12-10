@@ -55,13 +55,14 @@ export interface CleanupOrphanMediaResult {
 
 export interface VideoReferenceClipInfo {
   duration: number;
+  bytes?: Buffer;
   video?: { codec: string; width: number; height: number; frameRate: number; audioCodec?: string };
 }
 
 export interface MediaAppService {
   listMedia(userId: string, input?: MediaListInput): Promise<MediaListResponseDto>;
   getMedia(id: string, userId: string): Promise<MediaDto>;
-  inspectVideoReferenceClip(id: string, userId: string, maximumBytes: number, signal?: AbortSignal): Promise<VideoReferenceClipInfo>;
+  inspectVideoReferenceClip(id: string, userId: string, maximumBytes: number, signal?: AbortSignal, includeBytes?: boolean): Promise<VideoReferenceClipInfo>;
   downloadImage(
     id: string,
     userId: string,

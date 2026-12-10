@@ -111,3 +111,20 @@ test('sends HappyWan edit controls through the same videos endpoint', async () =
   }} as unknown as Transport;
   await new VideosClient(transport).generateVideo(params);
 });
+
+test('serializes FLUX render mode and extended sizing without modifying saved references', async () => {
+  const params = {
+    model: 'blackforestlabs/flux-3.1-video', prompt: 'Animate this illustration.',
+    renderMode: 'fast', duration: -1, resolution: '1440p', aspectRatio: '2:1',
+    references: [{ mediaId: 'owned-image', role: 'firstFrame' }],
+  } as const;
+  const request = { ...params, references: [...params.references] };
+  const client = new VideosClient({
+    request: async (path, init) => {
+      assert.equal(path, '/videos');
+      assert.deepEqual(JSON.parse(String(init.body)), request);
+      return Response.json({ videos: [], media: [] });
+    },
+  });
+  await client.generateVideo(request);
+});

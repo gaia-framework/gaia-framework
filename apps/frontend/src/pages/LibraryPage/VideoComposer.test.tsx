@@ -372,7 +372,6 @@ it('offers only a start frame for Vidu Q3 animation', async () => {
   }), expect.any(AbortSignal));
 });
 
-
 it('keeps the output aspect ratio implicit for Ideogram frame inputs', async () => {
   service.listMedia.mockResolvedValue({ items: [{ id: 'poster', fileName: 'Harbor.png', type: 'image' }] });
   service.generateVideo.mockResolvedValue({ media: [{ id: 'clip', signedUrl: '/clip.mp4' }] });
@@ -402,4 +401,38 @@ it('keeps the output aspect ratio implicit for Ideogram frame inputs', async () 
     resolution: '480p',
     references: [{ role: 'firstFrame', mediaId: 'poster' }],
   }, expect.any(AbortSignal));
+});
+
+it('offers FLUX render modes and sends a single start frame with the chosen settings', async () => {
+  const client = userEvent.setup();
+  service.listMedia.mockResolvedValue({ items: [{ id: 'photo', fileName: 'Lake.png', type: 'image' }] });
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'saved', signedUrl: '/saved.mp4' }] });
+  const range = { min: 5, max: 20, default: 5 };
+  render(<VideoComposer onClose={() => {}} onGenerated={() => {}} models={[{
+    type: 'video', providerModel: 'flux-3.1-video', provider: 'Black Forest Labs',
+    id: 'blackforestlabs/flux-3.1-video', displayName: 'FLUX 3.1 Video',
+    capabilities: {
+      textToVideo: true, imageToVideo: true, referenceImages: true, firstLastFrames: false,
+      videoEditing: true, videoExtension: false, startFrameOnly: true, durationControl: true,
+      automaticDuration: true, renderModes: ['fast', 'quality'], maxReferences: 8,
+      resolutions: ['720p', '1440p'], aspectRatios: ['adaptive', '2:1'],
+      durationSeconds: { textToVideo: range, imageToVideo: range },
+      referenceLimits: { maxImages: 8, maxVideos: 8, maxAudio: 8, maxClipSeconds: 20, clipLimitPerReference: true, standaloneLastFrame: false },
+    },
+  }]} />);
+  expect(screen.getByLabelText('Duration')).toHaveDisplayValue('Automatic');
+  expect(screen.queryByLabelText('Generate soundtrack')).not.toBeInTheDocument();
+  await client.selectOptions(screen.getByLabelText('Task'), 'frames');
+  await client.selectOptions(await screen.findByLabelText('Saved media'), 'photo');
+  await client.selectOptions(screen.getByLabelText('Render mode'), 'fast');
+  await client.selectOptions(screen.getByLabelText('Resolution'), '1440p');
+  await client.selectOptions(screen.getByLabelText('Aspect ratio'), '2:1');
+  await client.type(screen.getByLabelText('Prompt'), 'Animate the lake.');
+  await client.click(screen.getByRole('button', { name: 'Generate video' }));
+  expect(service.generateVideo).toHaveBeenCalledWith({
+    model: 'blackforestlabs/flux-3.1-video', prompt: 'Animate the lake.', duration: -1,
+    renderMode: 'fast', resolution: '1440p', aspectRatio: '2:1',
+    references: [{ mediaId: 'photo', role: 'firstFrame' }],
+  }, expect.any(AbortSignal));
+  expect(await screen.findByLabelText('Generated video')).toHaveAttribute('src', '/saved.mp4');
 });
