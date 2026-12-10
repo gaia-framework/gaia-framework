@@ -167,7 +167,7 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
   }
 
   async getCanonicalConversation(conversationId: string): Promise<ConversationRecallCanonicalConversation | null> {
-    const conversation = await this.knexClient("conversations").where({ id: conversationId }).first();
+    const conversation = await this.knexClient("conversations").where({ id: conversationId, fresh: false }).first();
     if (!conversation) return null;
     const rows = await this.knexClient("messages")
       .where({ conversationId })
@@ -378,6 +378,7 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
             .andOn("r.revision", "=", "s.activeLexicalRevision")
             .andOn("r.chunkId", "=", "e.chunkId");
         })
+        .join("conversations as origin", "origin.id", "e.conversationId").where("origin.fresh", false)
         .select("e.*", "c.embeddingText")
         .where("e.generationId", generationId)
         .where("e.model", input.model)
@@ -613,7 +614,7 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
       .select(database.raw("1"))
       .whereRaw("?? = ??", ["cp.conversationId", conversationColumn])
       .where("cp.participantType", "user")
-      .where('eligible.purpose', 'chat')
+      .where('eligible.purpose', 'chat').where('eligible.fresh', false)
       .whereRaw('COALESCE(p."enabled", ?) = ?', [defaultEnabled, true]);
   }
 

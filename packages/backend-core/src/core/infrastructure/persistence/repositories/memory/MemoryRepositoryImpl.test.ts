@@ -28,6 +28,7 @@ describe('MemoryRepositoryImpl', () => {
         content: 'Test memory',
       };
       const memory = {
+        saveStatus: "created" as const,
         id: '1',
         content: 'Test memory',
         userId: 'user1',

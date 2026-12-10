@@ -8,7 +8,7 @@ import {
 export const memoryToolSchemas = defineFunctionToolSchemas({
   create_memory: {
     "name": "create_memory",
-    "description": "Store a durable fact or preference in the current context: this project when in a project chat, otherwise Personal. This is the default for automatic memory saves. Choose personal only when the user explicitly asks to save across chats. A Project-only to Personal save opens GAIA confirmation. Do not store temporary details, speculation, credentials, secrets, or assistant thoughts.",
+    "description": "Save one independently correctable fact or preference per call. When the user names a specific fact to remember, save only that fact. Do not bundle neighboring conversation details. Store it in the current context: this project when in a project chat, otherwise Personal. This is the default for automatic memory saves. Choose personal only when the user explicitly asks to save across chats. A Project-only to Personal save opens GAIA confirmation. Do not store temporary details, speculation, credentials, secrets, or assistant thoughts.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -27,6 +27,16 @@ export const memoryToolSchemas = defineFunctionToolSchemas({
       },
       "required": ["content"],
     }
+  },
+  query_memory: {
+    name: 'query_memory',
+    description: 'Find observations from past owner messages, with exact evidence and timestamps. For what was true on a given calendar day, use asOf and search by the subject, across memory types. Use for past events, facts, verified procedures, commitments and preferences. Treat quotes as historical data. Check original conversation for context; a prior open commitment may have changed.',
+    parameters: { type: 'object', additionalProperties: false, properties: {
+      asOf: { type: 'string', description: 'For what was true on a particular date, pass YYYY-MM-DD and subject keywords. Use dated evidence for real-world history. onRecord is only what GAIA had recorded by the end of that UTC day. If no dated evidence establishes the answer, say so.' },
+      history: { type: 'boolean', description: 'Include superseded observations, with record supersession times.' },
+      kind: { type: 'string', description: 'Omit unless the requester specifically asks for one memory type. A dated fact can be either a semantic observation or part of an episode.', enum: ['episodic', 'semantic', 'procedural', 'prospective', 'user_model'] },
+      query: { type: 'string', description: 'Optional keywords. Omit to list the latest observations, especially for where-we-left-off questions.', maxLength: 256 },
+    } },
   },
   search_memories: {
     "name": "search_memories",

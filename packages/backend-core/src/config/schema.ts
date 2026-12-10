@@ -1693,6 +1693,14 @@ const MemoryCandidateLimit = zNum.pipe(z.number().int().positive().max(1_000));
 const MemoryPositiveInteger = zNum.pipe(z.number().int().positive());
 
 const MemorySchema = z.object({
+  consolidation: z.object({
+    enabled: zBool.default(false),
+    model: z.string().nullish(),
+    hostMode: z.enum(['inline','dedicated-worker']).default('inline'),
+    dailyLimit: MemoryPositiveInteger.default(100),
+    shadow: zBool.default(false),
+    pollIntervalMs: MemoryPositiveInteger.default(30000),
+  }).strict().optional(),
   context: z.object({
     enabled: zBool.default(true),
     fullSetMaxRecords: MemoryRecordLimit.default(20),

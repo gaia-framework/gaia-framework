@@ -34,6 +34,7 @@ export class ConversationService {
     clientMutationId?: string,
     delegation?: { enabled: boolean },
     projectId?: string,
+    fresh?: boolean,
   ) {
     return this.client.conversations.createConversation(
       {
@@ -41,6 +42,7 @@ export class ConversationService {
         model,
         instructions,
         assistantId,
+        ...(fresh !== undefined ? { fresh } : {}),
         ...(projectId ? { projectId } : {}),
         ...(delegation ? { delegation } : {}),
       },
@@ -58,12 +60,13 @@ export class ConversationService {
     return this.client.conversations.getConversationById(id);
   }
 
-  updateConversation(id: string, title: string, instructions?: string | null, model?: string, delegation?: UpdateConversationParams['delegation']) {
+  updateConversation(id: string, title: string, instructions?: string | null, model?: string, delegation?: UpdateConversationParams['delegation'], fresh?: boolean) {
     return this.client.conversations.updateConversation({
       conversationId: id,
       title,
       instructions,
       model,
+      ...(fresh !== undefined ? { fresh } : {}),
       ...(delegation !== undefined ? { delegation } : {}),
     });
   }

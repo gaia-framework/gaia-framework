@@ -42,7 +42,7 @@ export class ConversationRepositoryImpl implements ConversationRepository {
     await this.conversationDao.updateConversationActivity(id, lastActivityAt, lastActivityType);
   }
 
-  async updateConversation(id: string, title?: string, model?: string, instructions?: string | null, ownerUserId?: string, delegation?: Conversation['delegation'] | null) {
-    return await this.conversationDao.updateConversation(id, title, model, instructions, ownerUserId, delegation);
+  async updateConversation(id: string, title?: string, model?: string, instructions?: string | null, ownerUserId?: string, delegation?: Conversation['delegation'] | null, fresh?: boolean) {
+    return await this.conversationDao.updateConversation(id, title, model, instructions, ownerUserId, delegation, ...(fresh === undefined ? [] : [fresh]));
   }
 }

@@ -1,3 +1,4 @@
+import type { MemorySaveResult } from '../../../models/memories/Memory.js';
 import type { ContextScope } from '../../../models/projects/ContextScope.js';
 import {
   CreateMemoryInput,
@@ -18,7 +19,7 @@ export interface MemoryRepository {
    * @param memory - The memory object to be saved.
    * @returns A promise that resolves to the saved memory.
    */
-  saveMemory(input: CreateMemoryInput): Promise<Memory>;
+  saveMemory(input: CreateMemoryInput): Promise<MemorySaveResult>;
 
   /**
    * Retrieves memories for a specific user.

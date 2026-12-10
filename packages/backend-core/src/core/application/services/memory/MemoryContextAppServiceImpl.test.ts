@@ -35,6 +35,11 @@ describe("MemoryContextAppServiceImpl", () => {
 
   afterEach(() => sandbox.restore());
 
+  it("does not read any saved or learned memory in a Fresh conversation", async () => {
+    expect(await service.composeInstructions("owner", "Keep this instruction", { ...PERSONAL_CONTEXT_SCOPE, fresh: true })).to.equal("Keep this instruction");
+    sinon.assert.notCalled(repository.getCollectionSummary);
+    sinon.assert.notCalled(repository.getRecentMemories);
+  });
   it("returns the base instructions unchanged when no memories exist", async () => {
     repository.getCollectionSummary.resolves({ recordCount: 0, contentCharacters: 0 });
 

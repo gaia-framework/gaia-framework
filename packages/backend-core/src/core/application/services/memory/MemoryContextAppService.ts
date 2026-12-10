@@ -1,4 +1,2 @@
-import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
-export interface MemoryContextAppService {
-  composeInstructions(userId: string, instructions?: string | null, contextScope?: ContextScope): Promise<string>;
-}
+import type { RunMemoryContext } from '../../../domain/ports/services/RunMemoryContext.js';
+export type MemoryContextAppService = RunMemoryContext;

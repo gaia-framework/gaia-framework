@@ -1,3 +1,6 @@
+import { MemoryContextAppServiceImpl } from '../../memory/MemoryContextAppServiceImpl.js';
+import { ContextScopeResolverImpl } from '../../projects/ContextScopeResolverImpl.js';
+import { PERSONAL_CONTEXT_SCOPE } from '../../../../domain/models/projects/ContextScope.js';
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
 import { InstructionResolverImpl } from '../../instructions/InstructionResolverImpl.js';
@@ -50,6 +53,7 @@ for (const profile of ['legacy', 'scoped'] as const)
       };
 
       return {
+        text,
         registry,
         conversations,
         instructions,
@@ -988,6 +992,29 @@ for (const profile of ['legacy', 'scoped'] as const)
       await assert.rejects(s.resolver.resolve(s.session, [task], input, false, true, undefined, evidence), /supporting evidence/);
     });
 
+    it('uses saved context only for a separate tool-free reply and never passes it to the intent classifier', async () => {
+      const s = fixture({action: 'none', spokenReply: 'I do not know.'});
+      s.provider.supportsToolFreeCompletion.returns(true);
+      const memory = sandbox.createStubInstance(MemoryContextAppServiceImpl);
+      memory.composeInstructions.resolves('Reference data for this reply <memory>Gardenia</memory>');
+      const scopes = sandbox.createStubInstance(ContextScopeResolverImpl);
+      scopes.resolve.resolves(PERSONAL_CONTEXT_SCOPE);
+      const resolver = new VoiceTaskIntentResolver(s.registry, s.conversations, s.text, s.instructions, s.logger, undefined, memory, scopes);
+      s.provider.getResponse.onSecondCall().resolves({ role:'assistant', content:[{type:'text',text:'Gardenia.'}] });
+      const intent = await resolver.resolve(s.session, [], 'What did I name my telescope?', false, true);
+      assert.equal(intent.spokenReply, 'Gardenia.');
+      assert(!JSON.stringify(s.provider.getResponse.firstCall.args[0]).includes('Gardenia'));
+      assert(JSON.stringify(s.provider.getResponse.secondCall.args[0].messages).includes('Gardenia'));
+      assert(!JSON.stringify(s.provider.getResponse.secondCall.args[0].messages).includes('I do not know.'));
+      assert.equal(s.provider.getResponse.secondCall.args[0].messages.at(-1)?.content[0].type, 'text');
+      assert.deepEqual(s.provider.getResponse.secondCall.args[0].tools, []);
+      scopes.resolve.resolves({ ...PERSONAL_CONTEXT_SCOPE, fresh: true });
+      s.provider.getResponse.resetHistory();
+      memory.composeInstructions.resetHistory();
+      await resolver.resolve(s.session, [], 'What did I name my telescope?', false, true);
+      sinon.assert.calledOnce(s.provider.getResponse);
+      sinon.assert.notCalled(memory.composeInstructions);
+    });
     it('includes typed input before spoken transcript and reuses one reasoning request for an ordinary reply', async () => {
       const s = fixture({ action: 'none', spokenReply: 'You are welcome!' });
       const intent = await s.resolver.resolve(s.session, [], 'thank youu', false, true);

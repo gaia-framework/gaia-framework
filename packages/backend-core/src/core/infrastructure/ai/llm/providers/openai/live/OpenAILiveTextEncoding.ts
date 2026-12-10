@@ -14,6 +14,13 @@ export function truncateLiveText(text: string, tokens: number): string {
   return encoded.length <= tokens ? text : new TextDecoder().decode(encoder.decode(encoded.slice(0, tokens)));
 }
 
+export function liveReadbackInstructions(text: string): string {
+  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const instruction = 'Read the following exactly, without an introduction or explanation: <say>' + escaped + '</say>';
+  assertLiveContextBudget(instruction);
+  return instruction;
+}
+
 export function assertLiveContextBudget(text: string): void {
   if (countLiveTextTokens(text) > 500)
     throw new Error('Live context exceeds 500 tokens');

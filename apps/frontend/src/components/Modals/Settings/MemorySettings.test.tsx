@@ -14,15 +14,17 @@ const { listMock, updateMock, deleteMock, clearMock, memoryServiceMock, conversa
     updateMock: update,
     deleteMock: remove,
     clearMock: clear,
-    memoryServiceMock: { list, update, delete: remove, clear },
+    memoryServiceMock: { getChatDefault: vi.fn().mockResolvedValue({fresh:false}), setChatDefault: vi.fn(), getLearning: vi.fn().mockResolvedValue({ enabled: false, available: true }), setLearning: vi.fn(), listLearned: vi.fn(), manageLearned:vi.fn(), organize:vi.fn(), forgetLearned: vi.fn(), list, update, delete: remove, clear },
     conversationServiceMock: { getRecallPreference, updateRecallPreference },
     getRecallPreferenceMock: getRecallPreference,
     updateRecallPreferenceMock: updateRecallPreference,
   };
 });
 
+const projectFixture = { list: async () => [] };
 vi.mock("../../../hooks/useServices", () => ({
   useServices: () => ({
+    projectsService: projectFixture,
     memoryService: memoryServiceMock,
     conversationService: conversationServiceMock,
   }),
@@ -60,6 +62,33 @@ describe("MemorySettings", () => {
     listMock.mockResolvedValue({ memories: storedMemories, total: 2 });
     getRecallPreferenceMock.mockResolvedValue({ enabled: true, available: true });
     updateRecallPreferenceMock.mockImplementation(async enabled => ({ enabled, available: true }));
+  });
+
+  it("explains an observation, completes its commitment and forgets it", async () => {
+    const item={id:'commitment',kind:'prospective',state:'open',quote:'Check backups tomorrow.',projectId:null,basis:'owner_statement',
+      observedAt:1000,conversationId:'source-chat',support:[{messageId:'step',conversationId:'prior-chat',role:'context',quote:'Backup rotation changed.'}],actions:[]};
+    memoryServiceMock.listLearned.mockResolvedValueOnce({memories:[item]}).mockResolvedValue({memories:[{...item,state:'completed'}]});
+    render(<MemorySettings />);
+    fireEvent.click(await screen.findByRole('button',{name:'Review learned memories'}));
+    expect(await screen.findByText('Check backups tomorrow.')).toBeInTheDocument();
+    expect(screen.getAllByRole('link',{name:'Source conversation'}).map(e=>e.getAttribute('href'))).toEqual(['/conversations/source-chat','/conversations/prior-chat']);
+    fireEvent.click(screen.getByRole('button',{name:'Mark completed'}));
+    await waitFor(()=>expect(memoryServiceMock.manageLearned).toHaveBeenCalledWith('commitment',{state:'completed'}));
+    await waitFor(()=>expect(screen.queryByRole('button',{name:'Mark completed'})).not.toBeInTheDocument());
+    memoryServiceMock.listLearned.mockResolvedValueOnce({memories:[]});
+    fireEvent.click(screen.getByRole('button',{name:'Forget'}));
+    await waitFor(()=>expect(screen.queryByText('Check backups tomorrow.')).not.toBeInTheDocument());
+  });
+
+  it("loads older learned records using the returned cursor",async()=>{
+    const row={id:'new',kind:'semantic',state:'reported',quote:'Recent observation',projectId:null,basis:'owner_statement',observedAt:1000,conversationId:'c',actions:[]};
+    memoryServiceMock.listLearned.mockResolvedValueOnce({memories:[row],nextCursor:'next'}).mockResolvedValueOnce({memories:[{...row,id:'old',quote:'Older observation'}]});
+    render(<MemorySettings/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Review learned memories'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Load older learned memories'}));
+    expect(await screen.findByText('Older observation')).toBeInTheDocument();
+    expect(screen.getByText('Recent observation')).toBeInTheDocument();
+    expect(memoryServiceMock.listLearned).toHaveBeenCalledWith('next');
   });
 
   it("loads and updates the conversation recall preference", async () => {

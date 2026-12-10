@@ -59,6 +59,21 @@ describe('Live restoration context', () => {
     };
   }
 
+  it('keeps same-chat speech history on Fresh reconnect and revokes an already open regular call', async () => {
+    const s = fixture([message('spoken', 'We just discussed the microphone.')]);
+    const basic = {version: 1, mode: 'default', projectId: null} as const;
+    let fresh = false;
+    s.scopes.resolve.callsFake(async () => fresh ? {...basic, fresh: true} : basic);
+    s.memory.composeInstructions.callsFake(async (_, label, scope) =>
+      scope?.fresh ? label! : label + '<memory>outside fact</memory>');
+    const first = await s.service.prepare('owner', 'conversation', 'regular');
+    assert(first.history.some(item => item.text.includes('outside fact')));
+    fresh = true;
+    assert.equal(await first.checkMemory!(), false);
+    const next = await s.service.prepare('owner', 'conversation', 'fresh');
+    assert.deepEqual(next.history, [{role: 'user', text: 'We just discussed the microphone.'}]);
+    assert.equal(await next.checkMemory!(), true);
+  });
   it('does not read history or memory before ownership is established', async () => {
     const s = fixture();
     s.conversations.getConversationById.resolves(undefined);

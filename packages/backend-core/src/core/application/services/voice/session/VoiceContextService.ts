@@ -1,3 +1,5 @@
+import { sameContextScope } from '../../../../domain/models/projects/ContextScope.js';
+import { liveMemoryCheck } from '../../../../domain/ports/services/RunMemoryContext.js';
 import type { ContextScopeResolver } from '../../../../domain/ports/services/ContextScopeResolver.js';
 import { inject, injectable } from 'inversify';
 import CoreTypes from '../../../../infrastructure/di/types.js';
@@ -79,6 +81,10 @@ export class VoiceContextService {
 
     return {
       instructions,
+      checkMemory:liveMemoryCheck(memory,async () => {
+        await this.authorize(userId,conversationId);
+        return this.memory.composeInstructions(userId,MEMORY_LABEL,scope);
+      }, async () => sameContextScope(await this.scopes!.resolve(userId, conversationId), scope)),
       history: [...memoryItem, ...selected].map(({ role, text }) => ({ role, text })),
       conversation
     };

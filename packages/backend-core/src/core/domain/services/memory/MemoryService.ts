@@ -1,3 +1,4 @@
+import type { MemorySaveResult } from '../../models/memories/Memory.js';
 import type { ContextScope } from '../../models/projects/ContextScope.js';
 import {
   CreateMemoryInput,
@@ -8,7 +9,7 @@ import {
 } from "../../models/memories/Memory.js";
 
 export interface MemoryService {
-  createMemory(input: CreateMemoryInput): Promise<Memory>;
+  createMemory(input: CreateMemoryInput): Promise<MemorySaveResult>;
   getUserMemories(userId: string, contextScope?: ContextScope): Promise<Memory[]>;
   listMemories(input: ListMemoriesInput): Promise<MemoryPage>;
   updateMemory(input: UpdateMemoryInput): Promise<Memory>;

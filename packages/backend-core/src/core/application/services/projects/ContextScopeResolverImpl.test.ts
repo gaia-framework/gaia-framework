@@ -29,6 +29,25 @@ describe('Trusted project context resolution', () => {
     await assert.rejects(resolver.resolve('other', 'chat'), /not found/);
   });
 
+  it('rechecks Fresh status when a conversation changes after admission', async () => {
+    const { resolver, conversations } = fixture();
+    const regular = await resolver.resolve('owner', 'chat');
+    conversations.getConversationById.resolves({ id: 'chat', userId: 'owner', title: 'Chat', model: 'fixture', projectId: 'a', fresh: true });
+    await assert.rejects(resolver.resolve('owner', 'chat', regular), /scope changed/);
+    const fresh = await resolver.resolve('owner', 'chat');
+    assert.equal(fresh.fresh, true);
+    assert.deepEqual(await resolver.resolve('owner', 'chat', fresh), fresh);
+  });
+  it('checks the current parent when an old delegated worker tries to reuse its captured scope', async () => {
+    const { conversations, projects } = fixture();
+    conversations.getConversationById.withArgs('child').resolves({ id: 'child', title: 'Worker', userId: 'owner', model: 'fixture', purpose: 'subagent' });
+    conversations.getConversationById.withArgs('parent').resolves({ id: 'parent', title: 'Chat', userId: 'owner', model: 'fixture', fresh: true });
+    const workers = { getByConversationId: async () => ({ parentConversationId: 'parent' }) };
+    const resolver = new ContextScopeResolverImpl(conversations, projects, undefined, workers as unknown as ConstructorParameters<typeof ContextScopeResolverImpl>[3]);
+    await assert.rejects(resolver.resolve('owner', 'child', PERSONAL_CONTEXT_SCOPE), /scope changed/);
+    const fresh = { ...PERSONAL_CONTEXT_SCOPE, fresh: true as const };
+    assert.deepEqual(await resolver.resolve('owner', 'child', fresh), fresh);
+  });
   it('requires inherited scope for internal workers and rechecks project ownership', async () => {
     const { resolver, conversations, projects } = fixture();
     conversations.getConversationById.resolves({ id: 'worker', userId: 'owner', title: 'Worker', model: 'fixture', purpose: 'subagent' });

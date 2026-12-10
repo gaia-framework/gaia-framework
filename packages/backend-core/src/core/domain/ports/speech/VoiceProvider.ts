@@ -81,7 +81,7 @@ export type VoiceProviderEvent =
     diagnostic?: { stage: string; httpStatus?: number }
   };
 
-export const voiceContextKinds = ['thinking', 'commentary', 'instructions', 'receipt'] as const;
+export const voiceContextKinds = ['thinking', 'commentary', 'instructions', 'receipt', 'reply'] as const;
 export type VoiceContextKind = typeof voiceContextKinds[number];
 
 export interface VoiceProviderConnection {

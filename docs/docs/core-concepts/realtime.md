@@ -34,6 +34,12 @@ The direct WebRTC bootstrap endpoints require GAIA authentication:
 - `POST /api/v1/realtime/sessions` issues an ephemeral provider credential.
 - `POST /api/v1/realtime` exchanges an SDP offer for an answer.
 
+The Web, Windows, Android and iOS chat apps use GAIA's conversation sockets (`/realtime` or
+`/live`). Choosing WebRTC media in a GPT-Live call still connects the client to GAIA's
+media worker. The two HTTP bootstrap methods above are available to custom clients through
+the SDK. A direct provider call made with them has no GAIA conversation ID or transcript.
+Use a GAIA conversation socket for [opt-in learning from caller speech and Fresh chat controls](./memory.md#fresh-chats).
+
 Use your configured API prefix if it differs from `/api/v1`. Both endpoints accept a valid GAIA
 bearer session or a full API key. Browser cookie sessions also require an allowed `Origin` and the
 session-bound `X-GAIA-CSRF` token; the browser SDK obtains and sends that token automatically.

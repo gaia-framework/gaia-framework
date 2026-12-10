@@ -1,3 +1,4 @@
+import { monitorLiveMemory } from '../../../../core/domain/ports/services/RunMemoryContext.js';
 import { inject, injectable } from "inversify";
 import { BaseEmitterCommand } from "../../base/commands/BaseEmitterCommand.js";
 import { WebsocketEmitterCommand } from "../../base/commands/WebsocketEmitterCommand.js";
@@ -12,6 +13,7 @@ import { ToolReference } from "../../../../core/domain/models/tools/ToolReferenc
 
 @injectable()
 export class WebsocketRealtimeCommand extends BaseEmitterCommand<WebSocketHandlerContext> implements WebsocketEmitterCommand {
+  private readonly stopMemoryMonitor = new WeakMap<object,()=>void>();
   public readonly prefix = 'realtime';
 
   constructor(
@@ -100,6 +102,14 @@ export class WebsocketRealtimeCommand extends BaseEmitterCommand<WebSocketHandle
             context.socket.abortSignal,
           );
           context.socket.abortSignal?.throwIfAborted();
+          this.stopMemoryMonitor.get(context.socket)?.();
+          if (realtimeContext.checkMemory) {
+            const stop=monitorLiveMemory(realtimeContext.checkMemory,()=>context.socket.close(1012,'Memory changed. Reconnect to refresh context.'));
+            const lifetime=context.socket.abortSignal;
+            const dispose=()=>{stop();lifetime?.removeEventListener('abort',dispose);this.stopMemoryMonitor.delete(context.socket);};
+            if (lifetime) lifetime.addEventListener('abort',dispose,{once:true}); else context.socket.on('close',dispose);
+            this.stopMemoryMonitor.set(context.socket,dispose);
+          }
 
           return {
             type: 'realtime.configured',

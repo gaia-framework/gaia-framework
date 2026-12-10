@@ -84,8 +84,10 @@ describe('KnexConversationDao', () => {
       connection: { filename: ':memory:' },
       useNullAsDefault: true,
     });
+    await knexClient.schema.createTable('memory_chat_defaults', t => { t.string('userId').primary(); t.boolean('fresh'); });
     await up(knexClient);
     await knexClient.schema.alterTable('conversations', table => {
+      table.boolean('fresh').notNullable().defaultTo(false);
       table.string('purpose').notNullable().defaultTo('chat');
       table.json('delegation').nullable();
       table.string('sourceServiceUserId').nullable();

@@ -3,7 +3,7 @@ import { OpenAILiveResponsesDelegation } from './OpenAILiveResponsesDelegation.j
 import { LiveWS } from 'openai/resources/live/ws';
 import type { ClientEvent } from 'openai/resources/live/live';
 import { OpenAILiveReceiptPlayback, parseCommittedReceipt, renderOpenAIReceipt } from './OpenAILiveReceiptPlayback.js';
-import { assertLiveContextBudget } from './OpenAILiveTextEncoding.js';
+import { assertLiveContextBudget, liveReadbackInstructions } from './OpenAILiveTextEncoding.js';
 import type { VoiceContextKind, VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart } from '../../../../../../domain/ports/speech/VoiceProvider.js';
 import { mapLiveEvent } from './OpenAILiveEventMapper.js';
 
@@ -131,6 +131,14 @@ export class OpenAILiveConnection implements VoiceProviderConnection {
     delegationId: string | null,
     commandId: string
   ): void {
+    if (kind === 'reply') {
+      this.receipts.playReply(commandId, content, text => {
+        this.send({ type: 'session.thinking.append', content: JSON.stringify({ applicationReadback: text }),
+          delegation_id: this.responses ? null : delegationId, event_id: 'context-' + commandId });
+      }, 'verified', () => this.send({ type: 'session.instructions.append', content: liveReadbackInstructions(content),
+        delegation_id: this.responses ? null : delegationId, event_id: 'readback-' + commandId }));
+      return;
+    }
     if (kind === 'receipt') {
       this.receipts.play(commandId, parseCommittedReceipt(content), (text, current) => {
         if (current) {

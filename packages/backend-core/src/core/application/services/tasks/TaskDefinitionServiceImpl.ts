@@ -90,7 +90,7 @@ export class TaskDefinitionServiceImpl implements TaskDefinitionService {
     await this.validateNormalizedInput(userId, normalizedInput, normalizedSchedule);
 
     const task: TaskDefinition = {
-      id: uuidv4(),
+      id: context?.reservedId ?? uuidv4(),
       userId,
       triggerType: "schedule",
       executionMode: normalizedInput.executionMode,
@@ -123,6 +123,12 @@ export class TaskDefinitionServiceImpl implements TaskDefinitionService {
       executionMode: task.executionMode,
       nextTriggerAt: task.nextTriggerAt.toISOString(),
     });
+    return task;
+  }
+
+  async recoverReservedTask(taskId:string,userId:string) {
+    const task = await this.getTask(taskId,userId);
+    if (task?.status === 'active') await this.scheduledTaskWakeupService.scheduleTask(task);
     return task;
   }
 

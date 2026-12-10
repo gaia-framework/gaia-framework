@@ -1,3 +1,4 @@
+import type { MemorySaveResult } from '../../../../domain/models/memories/Memory.js';
 import type { ContextScope } from '../../../../domain/models/projects/ContextScope.js';
 import { inject, injectable } from "inversify";
 import { MemoryDao } from "../../dao/MemoryDao.js";
@@ -21,7 +22,7 @@ export class MemoryRepositoryImpl implements MemoryRepository {
   ) {
   }
 
-  async saveMemory(input: CreateMemoryInput): Promise<Memory> {
+  async saveMemory(input: CreateMemoryInput): Promise<MemorySaveResult> {
     return this.memoryDao.saveMemory({
       ...input,
       contentHash: computeMemoryContentHash(input.content),

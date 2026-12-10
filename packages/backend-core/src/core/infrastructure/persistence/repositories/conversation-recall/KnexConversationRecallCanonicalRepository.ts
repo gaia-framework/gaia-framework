@@ -127,7 +127,7 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
       })
       .leftJoin("conversation_recall_preferences as p", "p.userId", "cp.userId")
       .select("c.id", "c.title", "c.createdAt", "c.lastActivityAt")
-      .where('c.purpose', 'chat')
+      .where('c.purpose', 'chat').where('c.fresh', false)
       .modify(query => applyContextScope(query, 'c.projectId', input.userId, input.contextScope ?? PERSONAL_CONTEXT_SCOPE))
       .where("cp.participantType", "user")
       .whereRaw('COALESCE(p."enabled", ?) = ?', [input.defaultEnabled, true])
@@ -330,7 +330,7 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
 
   private async authorizeConversation(input: { contextScope?: ContextScope; userId: string; defaultEnabled: boolean; conversationId: string }): Promise<{ title: string } | undefined> {
     return this.knexClient("conversations as c")
-      .where('c.purpose', 'chat')
+      .where('c.purpose', 'chat').where('c.fresh', false)
       .modify(query => applyContextScope(query, 'c.projectId', input.userId, input.contextScope ?? PERSONAL_CONTEXT_SCOPE))
       .join("conversation_participants as cp", function participant() {
         this.on("cp.conversationId", "=", "c.id").andOnVal("cp.userId", "=", input.userId);
@@ -349,7 +349,7 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
     lastActivityAt?: Date | string;
   } | undefined> {
     return this.knexClient("conversations as c")
-      .where('c.purpose', 'chat')
+      .where('c.purpose', 'chat').where('c.fresh', false)
       .modify(query => applyContextScope(query, 'c.projectId', input.userId, input.contextScope ?? PERSONAL_CONTEXT_SCOPE))
       .join("conversation_participants as cp", function participant() {
         this.on("cp.conversationId", "=", "c.id").andOnVal("cp.userId", "=", input.userId);

@@ -19,5 +19,6 @@ export interface ConversationDao {
     instructions?: string | null,
     ownerUserId?: string,
     delegation?: Conversation['delegation'] | null,
+    fresh?: boolean,
   ): Promise<Conversation>;
 }

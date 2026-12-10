@@ -1,3 +1,4 @@
+import { up as addCognition } from '../../db/knex/migrations/memories/20261208000100_add_cognitive_memory.js';
 import { addProjectContextSchema } from '../../ProjectContextSchema.test.fixture.js';
 import { expect } from "chai";
 import createKnex, { Knex } from "knex";
@@ -24,6 +25,9 @@ describe("KnexMemoryDao", () => {
     });
     await createMemoriesTable(knex);
     await addProjectContextSchema(knex);
+    if (!await knex.schema.hasTable('messages')) await knex.schema.createTable('messages', t => { t.uuid('id').primary(); t.text('content'); t.string('role'); t.string('conversationId'); });
+    await knex.schema.createTable('memory_embeddings', t => t.uuid('memoryId'));
+    await addCognition(knex);
     await knex("users").insert([
       { id: "user-1" },
       { id: "user-2" },
@@ -89,6 +93,8 @@ describe("KnexMemoryDao", () => {
     expect(raw.updatedAt).to.be.a("number");
 
     const duplicate = await dao.saveMemory(input);
+    expect(saved.saveStatus).to.equal("created");
+    expect(duplicate.saveStatus).to.equal("already_saved");
     const all = await dao.getMemoriesByUserId("user-1");
     const recent = await dao.getRecentMemories("user-1", 1);
     const page = await dao.listMemories({ userId: "user-1", limit: 1 });

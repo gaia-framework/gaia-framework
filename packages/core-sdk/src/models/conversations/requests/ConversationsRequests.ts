@@ -1,6 +1,7 @@
 import type { DelegationSettings } from '../../subagents/DelegationSettings.js';
 
 export interface CreateConversationParams {
+  fresh?: boolean;
   delegation?: DelegationSettings;
   title: string;
   model: string
@@ -12,6 +13,7 @@ export interface CreateConversationParams {
 }
 
 export interface UpdateConversationParams {
+  fresh?: boolean;
   /** Omit to preserve the override; null clears it and uses the Assistant default. */
   delegation?: DelegationSettings | null;
   conversationId: string;

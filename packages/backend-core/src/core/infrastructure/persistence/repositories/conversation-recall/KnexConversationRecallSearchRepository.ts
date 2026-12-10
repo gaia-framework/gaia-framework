@@ -161,7 +161,7 @@ export class KnexConversationRecallSearchRepository implements ConversationRecal
       .leftJoin("conversation_recall_preferences as p", "p.userId", "cp.userId")
       .select("c.*")
       .where("cp.participantType", "user")
-      .where('eligible.purpose', 'chat')
+      .where('eligible.purpose', 'chat').where('eligible.fresh', false)
       .modify(query => applyContextScope(query, 'eligible.projectId', input.userId, input.contextScope ?? PERSONAL_CONTEXT_SCOPE))
       .whereRaw('COALESCE(p."enabled", ?) = ?', [input.defaultEnabled, true]);
     if (revisionColumn === "activeSemanticRevision") {

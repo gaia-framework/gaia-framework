@@ -1,3 +1,4 @@
+import { prepareMemoryRange } from '../../../domain/ports/services/RunMemoryContext.js';
 import { projectPendingRunApprovalForDelivery } from '../../../domain/services/runs/RunApprovalDeliveryProjection.js';
 import { projectMessageContentForDelivery } from '../../../domain/services/messages/MessageContentDeliveryProjection.js';
 import { projectRunEventForDelivery, projectRunRecoveryForDelivery } from '../../../domain/services/runs/RunEventDeliveryProjection.js';
@@ -68,6 +69,7 @@ import { projectConversationHistory } from '../../../domain/services/chat/Conver
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import type { ImageEditingAppService } from '../media/ImageEditingAppService.js';
 import { ImageEditingError, type ImageEditSelection } from '../../../domain/models/images/ImageEditing.js';
+import { isMemoryToolReference } from '../../../domain/services/memory/FreshChatPolicy.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { supportsPaintedImageEditing } from '../../../domain/services/runs/RunToolApprovalProviderCapability.js';
 import { ModelService } from "../../../domain/services/models/ModelService.js";
@@ -213,9 +215,9 @@ export class RunAppServiceImpl implements RunAppService {
     return { runId, conversationId: existing.conversationId, triggerMessageId: existing.triggerMessageId, status: existing.status };
   }
 
-  async createRun(dto: CreateRunRequestDto) {
+  async createRun(dto: CreateRunRequestDto, captureOwnerTurn?: true) {
     return this.createRunFromInput(dto.imageEditSelection
-      ? { ...dto, imageEditSelection: Object.freeze({ ...dto.imageEditSelection }) } : dto);
+      ? { ...dto, imageEditSelection: Object.freeze({ ...dto.imageEditSelection }) } : dto, undefined, undefined, captureOwnerTurn);
   }
 
   private async savedVoiceInput(
@@ -388,6 +390,7 @@ export class RunAppServiceImpl implements RunAppService {
     dto: CreateRunRequestDto,
     voice?: VoiceRunAdmission,
     automation?: AutomationRunIdentity & { runId: string; trigger?: Message },
+    captureOwnerTurn?: true,
   ) {
     return measureLatency(this.loggerService, 'run.admission', { conversationId: dto.conversationId }, async () => {
       const startedAt = Date.now();
@@ -433,6 +436,7 @@ export class RunAppServiceImpl implements RunAppService {
         tools,
         instructions,
         trimmedMessageHistory,
+        storedMemory,
         subagentCoordination,
         delegationTools,
         priorWorkUnexecuted,
@@ -463,7 +467,7 @@ export class RunAppServiceImpl implements RunAppService {
 
       // The mask belongs to the displayed user attachment, independent of the Run's execution snapshot.
       const displayMessage = attachSelectionToTrigger(internalMessage, dto.imageEditSelection);
-      const savedTriggerMessage = automation?.trigger ?? await timeStep('saveRunWithTrigger', () => this.saveAdmissionTrigger(run, displayMessage, voice));
+      const savedTriggerMessage = automation?.trigger ?? await timeStep('saveRunWithTrigger', () => this.saveAdmissionTrigger(run, displayMessage, voice, captureOwnerTurn));
 
       await timeStep(
         "invalidateConversationContext",
@@ -520,7 +524,8 @@ export class RunAppServiceImpl implements RunAppService {
         model,
         settings,
         tools,
-        instructions,
+        instructions: storedMemory?.instructions ?? instructions,
+        ...(storedMemory && {memoryContextRange:storedMemory.range}),
         trimmedMessageHistory,
         subagentCoordination,
         delegationTools,
@@ -681,7 +686,8 @@ export class RunAppServiceImpl implements RunAppService {
     return { request, execution };
   }
 
-  private async saveAdmissionTrigger(run: Run, message: Message, voice?: VoiceRunAdmission) {
+  private async saveAdmissionTrigger(run: Run, message: Message, voice?: VoiceRunAdmission, captureOwnerTurn?: true) {
+    if (captureOwnerTurn && !voice && run.origin === "interactive") return this.runRepository.saveWithTrigger(run, message, true);
     if (!voice) return this.runRepository.saveWithTrigger(run, message);
     if (voice.repair) return voice.trigger;
     const proposal = voice.admission.firstToolProposal;
@@ -1465,9 +1471,15 @@ export class RunAppServiceImpl implements RunAppService {
 
       const contextScope = await this.scopes!.resolve(dto.userId, dto.conversationId, watcher?.contextScope);
 
+      let memoryBase = '';
+      const includeLearned = !watcher && conversation.purpose !== 'subagent';
       const instructionsPromise = this.resolveRunInstructions(dto, conversation, assistant, timeStep)
-        .then(instructions => timeStep('composeMemoryInstructions', () =>
-          this.memoryContextAppService.composeInstructions(dto.userId, instructions, contextScope)));
+        .then(instructions => {
+          memoryBase = instructions ?? '';
+          return timeStep('composeMemoryInstructions', () => includeLearned
+            ? this.memoryContextAppService.composeInstructions(dto.userId,instructions,contextScope)
+            : this.memoryContextAppService.composeInstructions(dto.userId,instructions,contextScope,{includeLearned:false}));
+        });
       const voiceHistoryArgs: [trigger?: Message, includeEarlierVideo?: boolean] = voice
         ? [voice.preview || voice.admission.firstToolProposal ? existingTrigger : undefined, false] : [];
       // Each watcher Run has its own saved instruction and evidence. The originating
@@ -1529,6 +1541,11 @@ export class RunAppServiceImpl implements RunAppService {
         && (this.subagentPolicy?.isEnabled(conversation, assistant)
           ?? (conversation.delegation?.enabled ?? assistant?.delegation?.enabled ?? false));
       let selectedTools = this.resolveTools(dto.tools, conversation.tools, assistant?.tools);
+      if (contextScope.fresh) {
+        selectedTools = (selectedTools ?? [...(this.toolCatalog?.names() ?? [])].map(name => ({ name })))
+          .filter(tool => !isMemoryToolReference(tool.name));
+        instructions += '\nThis is a Fresh chat. Use only this conversation for memory. Saving memories and recalling other chats are disabled.';
+      }
       if (dto.imageEditSelection) {
         selectedTools = await this.resolvePaintedEditTools(dto, provider, model, contextScope, selectedTools);
         instructions = [instructions, 'Use edit_image on the painted area of the first attached image. Omit the optional model argument; GAIA applies the editor selected by the user.'].filter(Boolean).join('\n');
@@ -1606,6 +1623,7 @@ export class RunAppServiceImpl implements RunAppService {
         tools,
         contextScope,
         instructions: instructions || "",
+        storedMemory: prepareMemoryRange(instructions || "",resolvedInstructions,memoryBase,includeLearned),
         subagentCoordination: delegationEnabled ? true as const : undefined,
         delegationTools,
         priorWorkUnexecuted: reconciliation?.priorWorkUnexecuted,

@@ -13,6 +13,7 @@ export const scheduledTaskToolSchemas = defineFunctionToolSchemas({
     parameters: {
       type: "object",
       properties: {
+        commitmentMemoryId: { type: 'string', format: 'uuid', description: 'For an owner-requested reminder linked to an open commitment in this project, supply the ID from query_memory. Retries reuse one task.' },
         executionMode: { type: "string", enum: ["message", "run"], description: "Whether the task sends a message or launches an AI run." },
         conversationRoutingPolicy: {
           type: "string",

@@ -6,6 +6,7 @@ import { useServices } from "../../../hooks/useServices";
 import { useTheme } from "../../../hooks/useTheme";
 import "./SettingsModal.css";
 import "./MemorySettings.css";
+import { MemoryLearningSettings } from "./MemoryLearningSettings";
 import ResourceProjectDialog from "../../../pages/Projects/ResourceProjectDialog";
 import ProjectAssociation from "../../../pages/Projects/ProjectAssociation";
 
@@ -289,29 +290,20 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
     <section className={`memory-settings ${theme}`} aria-labelledby="memory-settings-title">
       <div>
         {projectId ? <h5 id="memory-settings-title">Memory</h5> : <h2 id="memory-settings-title" className="settings-panel-title">Memory</h2>}
-        <p className="settings-help-text mb-0">Review and control the durable facts GAIA remembers for you.</p>
+        <p className="settings-help-text mb-0">Choose what GAIA remembers and manage what it has saved.</p>
       </div>
 
-      {!projectId && <div className="settings-card memory-settings__recall">
-        <div className="memory-settings__summary-copy">
-          <strong>Reference conversation history</strong>
-          <span>Allow GAIA to search your previous conversations when you ask it to recall past work. Turning this off does not delete conversations.</span>
-          {recallError && <span className="text-danger" role="alert">{recallError}</span>}
-          {!recallLoading && !recallAvailable && !recallError && <span>Unavailable in this deployment.</span>}
-        </div>
-        {recallLoading ? <Spinner size="sm" aria-label="Loading conversation history preference" /> : (
-          <Form.Check
-            type="switch"
-            id="conversation-recall-toggle"
-            checked={recallEnabled && recallAvailable}
-            disabled={!recallAvailable || recallSaving}
-            onChange={event => void updateRecallPreference(event.target.checked)}
-            aria-label="Reference conversation history"
-          />
-        )}
-      </div>}
-
-      <div className="settings-card memory-settings__summary">
+      {!projectId && <MemoryLearningSettings>
+        <Form.Check type="switch" id="conversation-recall-toggle" label="Reference conversation history"
+          aria-describedby="recall-help" checked={recallEnabled && recallAvailable}
+          disabled={recallLoading || !recallAvailable || recallSaving}
+          onChange={event => void updateRecallPreference(event.target.checked)} />
+        <p id="recall-help" className="settings-help-text">Search past conversations when you ask about earlier work. Turning this off keeps your chats.</p>
+        {recallLoading && <Spinner size="sm" aria-label="Loading conversation history preference" />}
+        {recallError && <span role="alert">{recallError}</span>}
+        {!recallLoading && !recallAvailable && !recallError && <span>Unavailable in this deployment.</span>}
+      </MemoryLearningSettings>}
+      <div className="memory-settings__section memory-settings__summary">
         <div className="memory-settings__summary-copy">
           <strong>Stored memories</strong>
           <span>{projectId ? 'Manage memories saved in this project. Your other memories are unchanged.' : 'Manage your personal and project memories. This owner view includes Project-only memories.'}</span>

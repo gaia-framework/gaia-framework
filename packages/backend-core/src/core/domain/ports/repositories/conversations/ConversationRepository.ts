@@ -59,5 +59,6 @@ export interface ConversationRepository {
     instructions?: string | null,
     ownerUserId?: string,
     delegation?: Conversation['delegation'] | null,
+    fresh?: boolean,
   ): Promise<Conversation>;
 }

@@ -32,7 +32,7 @@ export class KnexMemorySearchRepository implements MemorySearchRepository {
   async revalidate(userId: string, memories: readonly Memory[], contextScope: ContextScope): Promise<readonly Memory[]> {
     if (memories.length === 0) return [];
 
-    const rows: Memory[] = await this.knexClient<Memory>('memories as m')
+    const rows: Memory[] = await this.knexClient<Memory>('eligible_memories as m')
       .select('m.*')
       .where('m.userId', userId)
       .whereIn('m.id', memories.map(memory => memory.id))
@@ -51,7 +51,7 @@ export class KnexMemorySearchRepository implements MemorySearchRepository {
         return [];
       }
       const queryExpression = tokens.map(() => "plainto_tsquery('simple', ?)").join(" || ");
-      const rows = await this.knexClient<ScoredMemoryRow>("memories as m")
+      const rows = await this.knexClient<ScoredMemoryRow>("eligible_memories as m")
         .select("m.*")
         .select(this.knexClient.raw(
           `ts_rank_cd(to_tsvector('simple', ??), (${queryExpression})) AS score`,
@@ -73,12 +73,13 @@ export class KnexMemorySearchRepository implements MemorySearchRepository {
         const ftsQuery = this.toSqliteFtsQuery(query);
         if (ftsQuery) {
           const rows = await this.knexClient<ScoredMemoryRow>("memory_fts as f")
-            .join("memories as m", "m.id", "f.memoryId")
+            .join("eligible_memories as m", "m.id", "f.memoryId")
             .select("m.*")
             .select(this.knexClient.raw("-bm25(memory_fts) AS score"))
             .where("f.userId", userId)
             .modify(query => applyContextScope(query, "m.projectId", userId, contextScope))
             .whereRaw('"memory_fts" MATCH ?', [ftsQuery])
+            .where(b=>this.tokenize(query).forEach(w=>b.orWhereRaw('LOWER(??) LIKE ?',['m.content','%'+w.toLowerCase()+'%'])))
             .orderBy("score", "desc")
             .orderBy("m.updatedAt", "desc")
             .orderBy("m.createdAt", "desc")
@@ -105,7 +106,7 @@ export class KnexMemorySearchRepository implements MemorySearchRepository {
     try {
       const vector = JSON.stringify(input.embedding);
       const rows = await this.knexClient<ScoredMemoryRow>("memory_embeddings as e")
-        .join("memories as m", function joinMemory() {
+        .join("eligible_memories as m", function joinMemory() {
           this.on("m.id", "=", "e.memoryId").andOn("m.userId", "=", "e.userId");
         })
         .select("m.*")
@@ -160,7 +161,7 @@ export class KnexMemorySearchRepository implements MemorySearchRepository {
     const distanceExpression = this.postgresDistanceExpression(metric, input.dimension);
     const scoreExpression = this.postgresScoreExpression(distanceExpression, metric);
     const rows = await database<ScoredMemoryRow>("memory_embeddings as e")
-      .join("memories as m", function joinMemory() {
+      .join("eligible_memories as m", function joinMemory() {
         this.on("m.id", "=", "e.memoryId").andOn("m.userId", "=", "e.userId");
       })
       .select("m.*")
@@ -206,7 +207,7 @@ export class KnexMemorySearchRepository implements MemorySearchRepository {
 
   private async searchSemanticFallback(input: MemorySemanticSearchInput): Promise<RankedMemoryCandidate[]> {
     const rows = await this.knexClient("memory_embeddings as e")
-      .join("memories as m", function joinMemory() {
+      .join("eligible_memories as m", function joinMemory() {
         this.on("m.id", "=", "e.memoryId").andOn("m.userId", "=", "e.userId");
       })
       .select("m.*", "e.embedding")
@@ -239,7 +240,7 @@ export class KnexMemorySearchRepository implements MemorySearchRepository {
       return [];
     }
 
-    const rows = await this.knexClient<Memory>("memories")
+    const rows = await this.knexClient<Memory>("eligible_memories as memories")
       .where({ userId })
       .modify(query => applyContextScope(query, "memories.projectId", userId, contextScope))
       .andWhere(builder => {

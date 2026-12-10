@@ -60,10 +60,10 @@ export class KnexRunDao implements RunDao {
     });
   }
 
-  async saveWithTrigger(run: Run, trigger: Message): Promise<Message> {
+  async saveWithTrigger(run: Run, trigger: Message, captureOwnerTurn?: true): Promise<Message> {
     if (!this.messages) throw new Error('Message persistence is required for Run admission');
 
-    return this.messages.saveForRun(trigger, run);
+    return captureOwnerTurn ? this.messages.saveForRun(trigger, run, true) : this.messages.saveForRun(trigger, run);
   }
 
   async getById(runId: string): Promise<Run | null> {

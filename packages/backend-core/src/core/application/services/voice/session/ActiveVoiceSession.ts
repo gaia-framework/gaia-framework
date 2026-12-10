@@ -1,3 +1,4 @@
+import { monitorLiveMemory } from '../../../../domain/ports/services/RunMemoryContext.js';
 import { observeLatency, latencyEnabled, measureLatency } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { randomUUID } from 'node:crypto';
 import { VoiceStateConflictError } from '../../../../domain/errors/VoiceStateConflictError.js';
@@ -40,6 +41,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
   private readonly durable: BoundedVoiceQueue;
   private readonly started = performance.now();
   private initialSpokenHandoff?: { userStartMs?: number; assistantStartMs?: number; lastUserCaptionAt?: number };
+  private readonly stopMemoryMonitor?:()=>void;
   private readonly heartbeat: ReturnType<typeof setInterval>;
   private readonly timeout: ReturnType<typeof setTimeout>;
   private sequence = 0;
@@ -74,6 +76,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     private readonly model: VoiceModel,
     config: {
       instructions: string;
+      checkMemory?:()=>Promise<boolean>;
       responsesPlan?: VoiceResponsesPlan;
       history: Array<{ role: 'user' | 'assistant'; text: string }>;
       signal: AbortSignal;
@@ -125,6 +128,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       this.identity.recordingStatus = update.fullCallActive && update.status === 'available' ? 'active' : update.status;
       this.emit('voice.recording.updated', { ...update, status: this.identity.recordingStatus });
     });
+    if (config.checkMemory) this.stopMemoryMonitor=monitorLiveMemory(config.checkMemory,()=>this.fail('voice_memory_changed'));
     this.heartbeat = setInterval(() => this.tick(config.idleMs), 40);
     this.timeout = setTimeout(() => {
       void this.close(false, 'duration_limit');
@@ -177,7 +181,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     if (presentation === 'task_result')
       this.projection.startAssistantMessage();
 
-    if (kind === 'receipt' || kind === 'commentary' || delegationId !== null)
+    if (kind === 'reply' || kind === 'receipt' || kind === 'commentary' || delegationId !== null)
       this.initialSpokenHandoff = undefined;
     this.provider.appendContext(kind, content, delegationId, commandId);
     observeLatency(this.dependencies.logger, 'voice.context.submitted', {
@@ -774,6 +778,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
 
     this.identity.status = 'closing';
     this.receiptTelemetry.close(reason);
+    this.stopMemoryMonitor?.();
     clearInterval(this.heartbeat);
     clearTimeout(this.timeout);
     this.emit('voice.playback.clear', { reason });

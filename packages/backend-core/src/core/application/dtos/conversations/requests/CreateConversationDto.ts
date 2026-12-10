@@ -1,4 +1,5 @@
 export interface CreateConversationDto {
+  fresh?: boolean;
   delegation?: { enabled: boolean };
   assistantId?: string | null;
   projectId?: string | null;
