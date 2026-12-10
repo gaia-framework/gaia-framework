@@ -18,6 +18,7 @@ import {
   userWriteSecurity,
 } from '../shared/openapi/MediaHttpSchemas.js';
 
+import { ideogramVideoModels } from '../../../../../../domain/models/videos/IdeogramVideoModels.js';
 import { wanVideoModels } from '../../../../../../domain/models/videos/WanVideoModels.js';
 
 const videoReference = VideoGenerationRequestSchema.shape.references.unwrap().element;
@@ -60,7 +61,7 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
   override: ({ jsonSchema }) => {
     jsonSchema.allOf = [
       {
-        if: { required: ['model'], properties: { model: { enum: [...wanVideoModels.keys()] } } },
+        if: { required: ['model'], properties: { model: { enum: [...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
         else: {
           additionalProperties: true,
           properties: {
@@ -108,9 +109,29 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
           else: { properties: { duration: durationBounds(model, 'textToVideo') } },
         },
       })),
+      ...Array.from(ideogramVideoModels, ([model, profile]) => ({
+        if: { required: ['model'], properties: { model: { const: model } } },
+        then: {
+          properties: {
+            operation: { const: 'generate' },
+            audio: profile.audio ? { type: 'boolean' as const } : false,
+            duration: { minimum: profile.duration.min, maximum: profile.duration.max },
+            aspectRatio: { enum: profile.ratios },
+            resolution: profile.resolutions.length ? { enum: profile.resolutions } : false,
+            references: profile.references
+              ? { oneOf: [
+                { maxItems: 4, items: role('reference') },
+                { minItems: 1, maxItems: 2, items: { anyOf: [role('firstFrame'), role('lastFrame')] } },
+              ] }
+              : { maxItems: 2, items: { anyOf: [role('firstFrame'), role('lastFrame')] } },
+          },
+          if: { required: ['references'], properties: { references: { contains: role('firstFrame') } } },
+          then: { properties: { aspectRatio: false } },
+        },
+      })),
       {
-        if: { required: ['duration', 'model'] },
-        then: { properties: { model: { enum: [...viduVideoModels, ...wanVideoModels.keys()] } } },
+        if: { required: ['duration', 'model'], properties: { duration: {}, model: {} } },
+        then: { properties: { model: { enum: [...viduVideoModels, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
       },
       {
         if: { required: ['model'], properties: { model: { enum: [...wanVideoModels.keys()] } } },
@@ -152,7 +173,7 @@ export const videosHttpContract: HttpApiContract = {
           aspectRatio: '16:9',
         }),
         description:
-          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Omit aspect ratio for H3 and Vidu frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. Client disconnection stops local work. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
+          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Ideogram offers text generation, frame pairs and model-specific reference images, duration, resolution and audio settings. Omit aspect ratio for Ideogram, H3 and Vidu frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. Client disconnection stops local work. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
         responses: {
           200: jsonResponse(
             z.object({

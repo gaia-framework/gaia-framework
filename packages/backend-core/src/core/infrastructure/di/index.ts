@@ -372,6 +372,8 @@ import { ImageGenerationProviderFactory } from '../../domain/factories/images/Im
 import { ImageGenerationProviderFactoryImpl } from '../../domain/factories/images/ImageGenerationProviderFactoryImpl.js';
 import { VideoGenerationProvider } from '../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import { TogetherVideoGenerationProvider } from '../ai/videos/togetherai/TogetherVideoGenerationProvider.js';
+import { IdeogramImageGenerationProvider, IdeogramImageEditingProvider } from '../ai/images/ideogram/IdeogramImages.js';
+import { IdeogramVideoGenerationProvider } from '../ai/videos/ideogram/IdeogramVideoGenerationProvider.js';
 import { ViduImageGenerationProvider, ViduImageEditingProvider } from '../ai/images/vidu/ViduImages.js';
 import { ViduVideoGenerationProvider } from '../ai/videos/vidu/ViduVideoGenerationProvider.js';
 import { MiniMaxVideoGenerationProvider } from '../ai/videos/minimax/MiniMaxVideoGenerationProvider.js';
@@ -830,6 +832,10 @@ export function registerCore(container: Container) {
     container.bind(CoreTypes.ImageEditingProvider).to(RequestyImageEditingProvider).inSingletonScope();
   }
 
+  if (configService.getOptionalBoolean('ai.images.providers.ideogram.enabled')) {
+    container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(IdeogramImageGenerationProvider).inSingletonScope();
+    container.bind(CoreTypes.ImageEditingProvider).to(IdeogramImageEditingProvider).inSingletonScope();
+  }
   if (configService.getOptionalBoolean('ai.images.providers.vidu.enabled')) {
     container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(ViduImageGenerationProvider).inSingletonScope();
     container.bind(CoreTypes.ImageEditingProvider).to(ViduImageEditingProvider).inSingletonScope();
@@ -859,6 +865,9 @@ export function registerCore(container: Container) {
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AzureVideoGenerationProvider).inSingletonScope();
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AlibabaVideoProvider).inSingletonScope();
 
+  if (configService.getOptionalBoolean('ai.videos.providers.ideogram.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(IdeogramVideoGenerationProvider).inSingletonScope();
+  }
   if (configService.getOptionalBoolean('ai.videos.providers.vidu.enabled')) {
     container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider)
       .to(ViduVideoGenerationProvider)
