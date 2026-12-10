@@ -1,6 +1,6 @@
 {
   "name": "@gaia-framework/cli",
-  "version": "1.1.6",
+  "version": "1.1.7-rc.0",
   "description": "GAIA Framework CLI",
   "main": "build/cli.js",
   "type": "module",
