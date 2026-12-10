@@ -13,10 +13,6 @@ export async function startVoiceMediaSupervisor(
   directory: VoiceMediaWorkerDirectory,
   entrypoint?: URL
 ): Promise<WorkerHostHandle> {
-  if (!config.getOptionalBoolean('ai.speech.live.enabled')
-    || config.getOptionalBoolean('voiceMedia.primaryWebSocketRollback'))
-    return { stop: async () => {} };
-
   if (config.getString('voiceMedia.worker.mode') === 'external') {
     return startExternalVoiceMediaDirectory(
       directory,

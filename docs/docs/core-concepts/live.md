@@ -135,6 +135,20 @@ voiceMedia:
     mode: supervised
 ```
 
+### Familiar-1 speech-to-speech
+
+Enable Familiar on the API and the voice media worker. For local or Compose installs, set the backend environment variables below.
+
+```dotenv
+FAMILIAR_IO_LIVE_ENABLED=true
+FAMILIAR_IO_API_KEY=your-familiar-api-key
+FAMILIAR_IO_API_URL=https://api.familiar.io/v1
+```
+
+Restart GAIA and the worker, then select **Familiar-1** in the voice model picker. Choose Leo, Mia, or Zoe. The model starts the conversation and supports spoken English. Familiar supplies audio only. Captions, typed input, delegation, and recording are unavailable for this model. Familiar ends a call after five minutes. [Familiar Live API](https://familiar.io/docs)
+
+The worker connects to Familiar over WebRTC and requires outbound UDP. The app connection follows `ai.speech.live.clientTransport`, which defaults to `websocket`. App WebSockets work without a LiveKit server. To use WebRTC between the app and the worker, configure LiveKit below. Familiar can run independently of GPT-Live.
+
 ### WebRTC audio with local/self-hosted LiveKit
 
 Use an existing LiveKit server and an explicit connection. Keep credentials in local configuration

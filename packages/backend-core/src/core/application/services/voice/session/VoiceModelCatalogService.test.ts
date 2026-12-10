@@ -4,8 +4,10 @@ import sinon from 'sinon';
 import { ConfigService } from '@gaia-framework/config';
 import { SpeechProviderFactory } from '../../../../domain/factories/speech/SpeechProviderFactory.js';
 import { AzureRealtimeProvider } from '../../../../infrastructure/ai/llm/providers/azure/realtime/AzureRealtimeProvider.js';
+import { FamiliarLiveProvider } from '../../../../infrastructure/ai/llm/providers/familiar/live/FamiliarLiveProvider.js';
 import { OpenAILiveProvider } from '../../../../infrastructure/ai/llm/providers/openai/live/OpenAILiveProvider.js';
 import { OpenAIRealtimeProvider } from '../../../../infrastructure/ai/llm/providers/openai/realtime/OpenAIRealtimeProvider.js';
+import { VoiceMediaWorkerDirectory } from '../../../../infrastructure/services/voice/media/VoiceMediaWorkerDirectory.js';
 import { VoiceModelCatalogService } from './VoiceModelCatalogService.js';
 
 describe('VoiceModelCatalogService supported OpenAI models', () => {
@@ -21,7 +23,7 @@ describe('VoiceModelCatalogService supported OpenAI models', () => {
       }
       const factory = new SpeechProviderFactory([], [], [], [openai, azure], []);
       const live = new OpenAILiveProvider(config);
-      const catalog = new VoiceModelCatalogService(factory, live);
+      const catalog = new VoiceModelCatalogService(factory, [live]);
 
       config.getOptional.withArgs('voiceMedia.delegationMode').returns('responses');
       const models = catalog.list();
@@ -55,6 +57,36 @@ describe('VoiceModelCatalogService supported OpenAI models', () => {
       expect(() => catalog.resolveLive('openai:gpt-live-unknown')).to.throw('model is unavailable');
     } finally {
       sandbox.restore();
+    }
+  });
+});
+
+describe('VoiceModelCatalogService Familiar models', () => {
+  it('requires opt-in and selects Familiar independently of GPT Live', () => {
+    const config = sinon.createStubInstance(ConfigService);
+    const workers = new VoiceMediaWorkerDirectory();
+    const available = sinon.stub(workers, 'available').get(() => true);
+
+    try {
+      const familiar = new FamiliarLiveProvider(config, workers);
+      const gptLive = new OpenAILiveProvider(config);
+      const factory = new SpeechProviderFactory([], [], [], [], []);
+      const catalog = new VoiceModelCatalogService(factory, [gptLive, familiar]);
+
+      const id = 'familiar:familiar-1';
+      config.getOptionalString.withArgs('ai.speech.live.familiar.apiKey').returns('test-key');
+      expect(() => catalog.resolveLive(id)).to.throw('model is unavailable');
+
+      config.getOptionalBoolean.withArgs('ai.speech.live.familiar.enabled').returns(true);
+      const selected = catalog.resolveLive(id);
+
+      expect(selected.provider).to.equal(familiar);
+      expect(selected.voice).to.equal('leo');
+      expect(selected.model.capabilities).to.include({ delegatedWork: false, textContext: false });
+      expect(() => catalog.resolveLive(id, 'marin')).to.throw('voice is unavailable');
+      expect(() => catalog.resolveLive('openai:gpt-live-1.1')).to.throw('model is unavailable');
+    } finally {
+      available.restore();
     }
   });
 });

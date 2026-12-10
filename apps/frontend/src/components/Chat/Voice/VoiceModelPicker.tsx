@@ -6,7 +6,9 @@ export function VoiceModelPicker({ selection, disabled, labelled = false, classN
   selection: ReturnType<typeof useVoiceSelection>; disabled: boolean; labelled?: boolean; className?: string;
 }) {
   const id = useId();
+  const voiceOnly = selection.model?.id === 'familiar:familiar-1';
   const modelPicker = <Form.Select id={`${id}-model`} size="sm" aria-label="Voice model" value={selection.model?.id ?? ''}
+      aria-describedby={voiceOnly ? `${id}-availability` : undefined}
       disabled={disabled || selection.loading} onChange={event => selection.selectModel(event.target.value)}>
       {!selection.model && <option value="">Select a voice model</option>}
       {selection.models.map(model => <option key={model.id} value={model.id}>
@@ -19,9 +21,15 @@ export function VoiceModelPicker({ selection, disabled, labelled = false, classN
         {voice.displayName}{voice.tone ? ` · ${voice.tone}` : ''}
       </option>)}
     </Form.Select>;
-  if (!labelled) return <>{modelPicker}{voicePicker}</>;
+  const availability = voiceOnly && <Form.Text id={`${id}-availability`} className="w-100 order-last mt-0 text-reset opacity-75"
+    style={{ gridColumn: '1 / -1' }}>
+    <strong>Voice only.</strong> Calls last up to 5 minutes. Tools and transcripts are unavailable.
+  </Form.Text>;
+
+  if (!labelled) return <>{modelPicker}{voicePicker}{availability}</>;
   return <div className={className ?? 'd-flex flex-column gap-3'}>
     <Form.Group><Form.Label htmlFor={`${id}-model`}>Voice model</Form.Label>{modelPicker}</Form.Group>
     <Form.Group><Form.Label htmlFor={`${id}-voice`}>Voice</Form.Label>{voicePicker}</Form.Group>
+    {availability}
   </div>;
 }

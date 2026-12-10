@@ -35,7 +35,7 @@ describe('Voice service process drain', () => {
     const config = sandbox.createStubInstance(ConfigService);
     const provider = sandbox.createStubInstance(OpenAILiveProvider);
     const catalog = sandbox.createStubInstance(VoiceModelCatalogService);
-    catalog.resolveLive.returns({ voice: 'marin', model: new OpenAILiveProvider(config).model() });
+    catalog.resolveLive.returns({ voice: 'marin', model: new OpenAILiveProvider(config).model(), provider });
     const context = sandbox.createStubInstance(VoiceContextService);
     const repository = sandbox.createStubInstance(KnexVoiceSessionRepository);
     const recordings = sandbox.createStubInstance(GaiaVoiceRecordingService);
@@ -44,7 +44,6 @@ describe('Voice service process drain', () => {
     const media = sandbox.createStubInstance(DefaultContentMediaService);
     const service = new VoiceSessionAppService(
       config,
-      provider,
       catalog,
       context,
       repository,

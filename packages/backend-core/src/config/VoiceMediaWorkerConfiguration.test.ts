@@ -183,6 +183,16 @@ describe('Dedicated media configuration boundary', () => {
     assert.throws(() => createVoiceMediaWorkerConfigService(options));
   });
 
+  it('requires LiveKit for Familiar WebRTC even during GPT Live rollback', async () => {
+    const options = await save({
+      ai: { speech: { live: { enabled: true, familiar: { enabled: true }, clientTransport: 'webrtc' } } },
+      voiceMedia: { primaryWebSocketRollback: true },
+      realtimeMedia: { apiUrl: '', websocketUrl: '', apiKey: '', apiSecret: '' }
+    });
+
+    assert.throws(() => createVoiceMediaWorkerConfigService(options));
+  });
+
   it('retains environment and explicit configuration-file precedence for media settings', async () => {
     await save({ voiceMedia: { worker: { maxSessions: 2 } } });
     await writeFile(path.join(directory, 'selected.yaml'), 'database:\n  type: sqlite\n  sqlite:\n    filename: ./selected.sqlite\nvoiceMedia:\n  worker:\n    maxSessions: 3\n');
