@@ -4,6 +4,7 @@ import type { MemoryActionKind } from '../../../domain/models/memories/Consolida
 import type { CognitiveMemoryStore } from '../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import type { ToolExecutionContext } from '../../../domain/models/tools/ToolExecutionContext.js';
 import type { ContextScopeResolver } from '../../../domain/ports/services/ContextScopeResolver.js';
+import { requireChatMemory } from '../../../domain/services/memory/FreshChatPolicy.js';
 import CoreTypes from '../../../infrastructure/di/types.js';
 
 function canonical(value: unknown): unknown {
@@ -46,6 +47,7 @@ export class MemoryActionService {
       await context.authorizeDispatch();
     }
     const scope = await this.scopes.resolve(userId, conversationId, context.contextScope);
+    requireChatMemory(scope);
     const key = createHash('sha256')
       .update(JSON.stringify(canonical(input.payload)))
       .digest('hex');

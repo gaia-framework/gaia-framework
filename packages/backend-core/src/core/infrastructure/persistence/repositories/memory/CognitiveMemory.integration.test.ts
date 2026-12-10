@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { expect } from 'chai';
 import knex, { type Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
@@ -687,6 +688,12 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
               throw new Error('lost response');
             },
           };
+          const freshActions = new MemoryActionService(store, {
+            resolve: async () => ({ ...personal, fresh: true }),
+            forProject: async () => personal,
+          });
+          await assert.rejects(freshActions.activate(request), /disabled for this Fresh chat/);
+          expect(receipts.size).to.equal(0);
           const first = await actions.activate(request);
           expect(await actions.activate(request)).to.equal(first);
           expect(receipts.size).to.equal(1);
