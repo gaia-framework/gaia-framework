@@ -29,8 +29,9 @@ const env: NodeJS.ProcessEnv = {
   // Deliberately exclude workstation database, auth, OAuth, and deployment credentials.
   PATH: process.env.PATH,
   SystemRoot: process.env.SystemRoot,
-  TEMP: process.env.TEMP,
-  TMP: process.env.TMP,
+  TEMP: directory,
+  TMP: directory,
+  TMPDIR: directory,
   HOME: process.env.HOME,
   USERPROFILE: process.env.USERPROFILE,
   ...createAcceptanceAuthEnvironment('isolated-memory-acceptance'),
@@ -467,12 +468,12 @@ try {
     const token = decodeURIComponent(cookie.split('; ').find(v => v.startsWith('gaia_access='))!.slice('gaia_access='.length));
     await withAppleMemorySimulator(base, token, clip, async port => {
       if (process.env.GAIA_MEMORY_APPLE_PROBE) {
-        const probe = spawn('powershell.exe',['-NoProfile','-File',process.env.GAIA_MEMORY_APPLE_PROBE,String(port)],
+        const probe = spawn('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',['-NoProfile','-File',process.env.GAIA_MEMORY_APPLE_PROBE,String(port)],
           {stdio:'inherit',windowsHide:true,env:{...process.env,OPENAI_API_KEY:undefined}});
         assert.equal((await once(probe,'exit'))[0],0);
         return;
       }
-      const child = spawn('xcodebuild', ['-project','gaia-ios.xcodeproj','-scheme','gaia-ios','-configuration','Debug',
+      const child = spawn('/usr/bin/xcodebuild', ['-project','gaia-ios.xcodeproj','-scheme','gaia-ios','-configuration','Debug',
         '-destination','id='+device,'-parallel-testing-enabled','NO',
         '-only-testing:GaiaUITests/GaiaUITests/testMemorySettingsPersistOnSimulator',
         '-only-testing:GaiaTests/LiveVoiceTests/testReturnedConfirmationFinishesNativePlayback','test'],
@@ -519,7 +520,7 @@ try {
       const {withMemoryClientRelay}=await import('./AppleMemorySimulator.js');
       const token=decodeURIComponent(cookie.split('; ').find(v=>v.startsWith('gaia_access='))!.slice('gaia_access='.length));
       await withMemoryClientRelay(base,token,async port=>{
-        const probe=spawn('powershell.exe',['-NoProfile','-File',process.env.GAIA_MEMORY_ANDROID_UI_PROBE!,String(port)],
+        const probe=spawn('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',['-NoProfile','-File',process.env.GAIA_MEMORY_ANDROID_UI_PROBE!,String(port)],
           {windowsHide:true,stdio:'inherit',env:{...process.env,OPENAI_API_KEY:undefined}});
         assert.equal((await once(probe,'exit'))[0],0,'Android Compose loopback');
       });
@@ -630,7 +631,7 @@ try {
       const r = await api<{ memories: Claim[] }>('/memories/learned');
       return r.memories.length ? r.memories : undefined;
     });
-    const kinds = [...new Set(records.map((r: { kind: string }) => r.kind))].sort();
+    const kinds = [...new Set(records.map((r: { kind: string }) => r.kind))].sort((a, b) => a.localeCompare(b));
     console.info('Live memory kinds', kinds);
     assert.deepEqual(kinds, ['episodic', 'procedural', 'prospective', 'semantic', 'user_model']);
     const paged: string[] = [];
@@ -643,7 +644,7 @@ try {
       assert(paged.length <= records.length);
       cursor = page.nextCursor;
     } while (cursor);
-    assert.deepEqual(paged.sort(), records.map((r) => r.id).sort());
+    assert.deepEqual(paged.sort((a, b) => a.localeCompare(b)), records.map((r) => r.id).sort((a, b) => a.localeCompare(b)));
     await assert.rejects(api('/memories/learned?cursor=invalid'), /400/);
     await stop();
     await start();

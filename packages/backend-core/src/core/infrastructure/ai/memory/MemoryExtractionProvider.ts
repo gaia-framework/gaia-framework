@@ -8,15 +8,20 @@ import type { LLMProviderRegistry } from '../../../domain/ports/ai/llm/LLMProvid
 export function memorySpans(text: string) {
   return [...new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(text)]
     .flatMap(({ segment }) =>
-      segment.split(/;\s+|\n+|(?=\s+and (?:then )?(?:I )?(?:verified|confirmed|tested)\b)/iu),
+      segment.split(/;\s+|\n+|(?=\sand (?:then )?(?:I )?(?:verified|confirmed|tested)\b)/iu),
     )
     // A caller may follow a statement with a request for acknowledgement. ASR
     // sometimes omits the period. Offer the original spans without turning a
     // question or a qualified/quoted claim into a new assertion.
     .flatMap(segment => {
       if (!/^\s*(?:I|we|my|our)\b/iu.test(segment) || /["“”]/u.test(segment)) return [segment];
-      const suffix = /[,\s]+(?=(?:could|can|would|will) you (?:please )?(?:acknowledge|repeat) (?:that|this)(?: (?:briefly|please|for me|back to me))?[?!.]?\s*$)/iu;
-      return segment.split(suffix);
+      const value = segment.trimEnd();
+      const request = /\b(?:could|can|would|will) you (?:please )?(?:acknowledge|repeat) (?:that|this)(?: (?:briefly|please|for me|back to me))?[?!.]?$/iu.exec(value);
+      if (!request) return [segment];
+      let boundary = request.index;
+      while (boundary > 0 && /[,\s]/u.test(value[boundary - 1])) boundary--;
+      if (boundary === request.index) return [segment];
+      return [value.slice(0, boundary), request[0]];
     })
     .map((s) => s.trim())
     .filter((s) => s.length > 0 && s.length <= 1200)

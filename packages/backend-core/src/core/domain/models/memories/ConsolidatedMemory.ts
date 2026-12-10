@@ -232,7 +232,7 @@ export function validateClaims(
 export function sameMemoryEnvironment(left: string, right: string) {
   const scope = (s: string) =>
     [...new Set(s.toLowerCase().match(/\b(staging|production|development|testing)\b/g) ?? [])]
-      .sort()
+      .sort((a, b) => a.localeCompare(b))
       .join(',');
   return scope(left) === scope(right);
 }
@@ -298,7 +298,7 @@ export function commitmentSubject(text: string): string | null {
           w === 'checking' || w === 'checked' ? 'check' : w.length > 3 ? w.replace(/s$/u, '') : w,
         ),
     ),
-  ].sort();
+  ].sort((a, b) => a.localeCompare(b));
   return terms.length >= 2 && terms.length <= 16 ? terms.join(' ') : null;
 }
 export function explicitOutcome(quote: string): 'completed' | 'cancelled' | null {
