@@ -14,9 +14,25 @@ GAIA separates five forms of context:
 
 Working context is bounded and immediate. Durable memory is intentionally curated user state. Conversation recall is derived search over canonical conversation history and does not create or modify memories. See [Conversation Recall](../using-gaia/conversation-recall.mdx) for indexing, trusted active-context coverage, authorization, ranking, and channel behavior.
 
+## Fresh chats
+
+Choose **Fresh chat** when creating a chat or turn it on in an existing chat’s settings. In account memory settings, **Start new chats Fresh by default** applies to future chats across clients. Each chat stores its choice. An explicit **Use memory** overrides the default. Existing chats retain their setting when the default changes.
+
+Fresh keeps the transcript, normal same-chat history, and explicit instructions. GAIA skips saved and learned memories, including project memories. Memory and cross-chat recall tools are unavailable. The recall indexer and background consolidation worker exclude this chat. Switching an existing chat to Fresh removes its recall projections and the evidence supporting observations learned from it. A previously saved independent fact stays in memory management where you can delete it separately. Prior messages can still contain information that GAIA or the user already included. Fresh does not delete recordings, erase conversations, or replace access controls on external tools.
+
+Turning Fresh off allows recall to index the existing transcript again, subject to your recall settings. Background learning resumes for eligible future turns if enabled. A queued Run rechecks its captured scope before dispatch. A live voice or native realtime connection periodically rechecks its memory policy and closes on a change. Reconnect to use the new policy. This cannot retract input an external provider has already received.
+
+In a regular managed voice call GAIA can use saved memory when answering a spoken question or a message typed during the call. A Fresh call uses neither saved facts nor cross-chat recall. With **Learn from future conversations** enabled, GAIA can also learn from what you say through the microphone in a regular, single-owner managed call. GPT-Live submits eligible caller entries after the call ends. GAIA’s realtime gateway submits each finalized caller transcript. An interrupted hypothesis is skipped. A direct provider connection that never sends GAIA a transcript cannot contribute evidence. The memory extractor receives text only. Assistant speech and shared chats are excluded. A learned item links to the original message so you can inspect or correct a transcription mistake.
+
+Turning learning off or switching to Fresh discards pending speech. If you enable learning during a call, reconnect to start an eligible connection. GAIA does not import earlier calls. The caller microphone is the source of attribution. It cannot distinguish the account holder from someone else speaking into the same microphone.
+
+You can explicitly ask GAIA to save a fact even when background learning is off. After the database confirms the save, GAIA can speak a confirmation naming the destination. A Fresh call cannot save or issue a success receipt.
+
+For ordinary typed questions during a call, a separate answer step can use eligible memory after GAIA classifies the request. This step cannot run tools or grant approval. The same-chat transcript remains available when background learning is off.
+
 ## Request Flow
 
-For interactive Runs, scheduled Runs, and realtime session initialization, GAIA resolves memory like this:
+For interactive Runs and realtime session initialization in a regular chat, GAIA resolves memory as follows. Scheduled Runs retain their separate instruction and tool policy.
 
 ```text
 authenticated user
@@ -26,7 +42,7 @@ authenticated user
   -> normal conversation history and LLM execution
 ```
 
-No memories leaves the instructions unchanged. A collection that fits within 20 records and 8,192 content characters is included in full. A larger collection receives a newest-first baseline of at most 8 records and 4,096 content characters. Runs persist this resolved instructions string in their snapshot, so recovery does not silently select a different baseline. Realtime resolves the baseline once when its session context is created; realtime message history remains a separate input.
+No memories leaves the instructions unchanged. A collection that fits within 20 records and 8,192 content characters is included in full. A larger collection receives a newest-first baseline of at most 8 records and 4,096 content characters. New native Runs store base instructions and fingerprints for the injected claims. Dispatch checks current memory. A continuation with removed claims requires a fresh Run. Live voice and realtime sessions with supplied memory periodically check those claims and disconnect on invalidation. Reconnecting builds fresh context.
 
 The model can invoke `search_memories` when it needs durable information beyond that baseline. GAIA always performs lexical search. Semantic search joins when configured and available, and reciprocal-rank fusion merges the two rankings. Query embeddings are created only for `search_memories`; ordinary user turns are not embedded automatically.
 
@@ -172,3 +188,49 @@ Rejection leaves it unsaved. The project still reads only its own memories after
 
 Owners can view all their saved memories in the memory manager. Clearing a project's memories
 affects only that project. Existing Personal records and memory preferences keep their behavior.
+
+## Background learning
+
+Explicit saves still work while background learning is off. An assistant with the memory tool can call `create_memory` during a conversation. The backend chooses the owner and destination and returns the saved identifier and status. Independent assertions can reactivate a superseded fact. Replaying an earlier tool operation cannot.
+
+| Type | Example | Where it lives |
+| --- | --- | --- |
+| Working | The file being discussed in the current turn | Existing conversation and Run context |
+| Episodic | Yesterday staging failed its health check | A dated observation linked to the owner's turn |
+| Semantic | Production uses Azure | Explicit saved facts and sourced observations |
+| Procedural | Renew the staging certificate, then verify HTTPS | A sourced step and an owner-reported success check |
+| Prospective | Check backups tomorrow | An open, completed or cancelled commitment |
+| User model | I prefer to verify staging first | A stated preference or separately corroborated behavior |
+
+Enable `MEMORY_CONSOLIDATION_ENABLED=true` and set `MEMORY_CONSOLIDATION_MODEL` to a configured model that supports tool-free structured output. Restart the corresponding backend or worker. Each owner must also enable **Learn from future conversations**. The worker captures eligible text from new authenticated interactive chat turns and completed managed voice conversations. Enabling learning does not scan the owner's old chats. Conversation recall must be enabled. Synthetic Runs, assistant output, automation, shared attribution ambiguity and unsupported content are excluded.
+
+The default host runs inline. Set `MEMORY_CONSOLIDATION_HOST_MODE=dedicated-worker` to use the memory worker. The poll interval defaults to 30 seconds and the daily inference limit to 100 requests per owner (UTC). Override these with `MEMORY_CONSOLIDATION_INTERVAL_MS` and `MEMORY_CONSOLIDATION_DAILY_LIMIT`. Set `MEMORY_CONSOLIDATION_SHADOW=true` to retain only decision metadata for new proposals without serving them. Disable consolidation to stop new background inference. Disabling the feature keeps the schema and preserves history. If you must downgrade to an older binary, stop all readers first and run the down migration. It removes superseded saved rows that older releases would otherwise serve. A schema downgrade discards learned history.
+
+`GET /api/v1/memories/learning` reports availability and owner preference. Update the preference with `PUT` and `{"enabled":true}`. To prioritize eligible work, send `POST /api/v1/memories/organize` with `{"projectId":null}` for Personal or the exact owned project ID. Its 202 receipt reports the number of pending turns prioritized for the next poll. It preserves retry delays, budgets, and opt-in boundaries.
+
+Interactive context includes a bounded selection of current facts, preferences, episodes, verified procedures and open commitments. An unfiltered current-memory query also returns a separate list of open commitments so a multi-part status question can include unfinished work. Use `query_memory` to recall past events, outstanding commitments, procedures, facts or preferences. It can use authorized conversation search to locate original turns. A match can return co-reported records as related evidence. Sharing a source does not establish causation. The extractor selects from numbered spans of eligible source messages. The backend supplies the actual text, checks that the evidence is still available, and rejects unsupported references. A learned record carries the source message and conversation, exact excerpts, applicable destination and any supporting steps or checks. Source time and recording time are distinct. Relative wording such as “tomorrow” stays anchored to the original message and does not become a scheduled deadline. Corrections retain earlier versions for historical queries. For a compound saved note, an exactly identified obsolete sentence can be retracted while unrelated sentences remain current. GAIA does not rewrite ambiguous passages. Delivery of a reminder does not complete a commitment. Linked watcher and workflow records can show the latest check or execution receipt. A completed workflow alone does not establish that the underlying repair succeeded. Creating a linked reminder or watcher requires the corresponding tool to be enabled and an owner approval. For reminders, set `tools.capabilities.scheduledTasks.enabled` in the deployment configuration. Enabling memory alone does not enable scheduling. Exporting a procedure creates a workflow draft.
+
+In **Manage memories**, review learned records, inspect sources, correct or pin a current item, mark a commitment completed, or forget it. Pausing learning discards pending work. Forgetting removes the derived data from eligible reads. An original transcript remains accessible through conversation recall until separately excluded or deleted. Conversely, an independently saved fact survives deletion of the conversation that prompted the save.
+
+For local acceptance, run the backend memory integration suite on SQLite and set `GAIA_MEMORY_TEST_PG` to an isolated PostgreSQL test database for the second dialect. From `packages/backend-core`, run `node --import tsx test/acceptance/memory/MemoryConsolidation.acceptance.ts` after building the backend. The acceptance test needs an enabled OpenAI key. It creates a disposable loopback server and database, restarts it, and checks tool invocations and assistant answers across chats, project isolation and an owner correction. Optionally set `GAIA_MEMORY_WINDOWS_WORKTREE` and `GAIA_MEMORY_ANDROID_WORKTREE` to run the native SDKs against that same server.
+
+
+### Evidence and uncertainty
+
+A later chat can supply the success check for an earlier procedure. GAIA keeps the original step, failed attempts and verification as individually sourced excerpts. Source times are observation times. A later statement can refer to an earlier event without supplying an exact event date. A completed Run proves only that GAIA finished that execution. A delivery receipt proves only the delivery status recorded by the task subsystem.
+
+When two independent messages repeat the same fact or stated preference verbatim in the same destination, the second message can corroborate the first. A tentative contradiction can be stored as an unresolved question without replacing a fact. A current typed query returns relevant unresolved questions separately. Pins and owner corrections take precedence over automatic supersession. Removing an older version from the owner history forgets the whole revision chain.
+
+The inline worker wakes after a source transaction commits. All hosts poll for overdue work. Consolidation ranks eligible earlier text within the exact destination and can reuse compatible active conversation-recall vectors when available. Two semantic nominations can augment the bounded evidence set. No embedding provider call is necessary for this step. Superseding a saved fact also invalidates pending and completed vectors. If a compound fact still has an eligible portion, the indexing worker can embed that portion on its next pass.
+
+Owner management pages learned records in recording order. Use the returned `nextCursor` with `GET /api/v1/memories/learned` to retrieve older records. The default page size is 50 and the maximum is 100.
+
+A direct completion such as “I completed the backup log check” can close the matching open commitment even when the model overlooks that sentence in a longer message. This narrow English-language rule compares the action and subject within the exact destination. Ambiguous matches, pins and owner edits keep their existing state. Inferred preferences need evidence of separate occasions. Repeating the same anecdote does not establish a pattern.
+
+### History on a particular date
+
+For a question such as “Which provider did Zephyr use on March 1, 2026?”, the assistant can call `query_memory` with `{"query":"Zephyr","asOf":"2026-03-01"}`. A statement reported in December can supply evidence for March. GAIA returns the source wording, supported dates and record times. The separate `onRecord` list shows assertions in GAIA's records at the close of the requested UTC day. Recording a statement in December alone does not establish when it became true.
+
+Supported evidence includes a full ISO or English calendar date with a year, a dated event, and explicitly dated ranges. “Through” includes the named final day. “Until” excludes it. GAIA conservatively omits the ambiguous final day of “to” and stops ongoing statements at their observation date. Unresolved relative dates, scheduled intentions and undated claims do not establish a calendar answer. A date query with no evidence returns `unknown`. It does not substitute recent memories. Large result sets carry a truncation flag. If the search reaches its limit without finding dated evidence, the result is `incomplete`.
+
+In Web, Windows, Android and iOS memory settings, choose **Personal** or a named project and select **Organize now**. Background learning must be enabled and available. The receipt counts eligible pending turns prioritized in that scope. The existing worker processes them. A zero count is normal when it has already caught up. Organize does not import old chats, include Fresh chats, reset retry delays or turn learning on.

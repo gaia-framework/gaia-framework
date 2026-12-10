@@ -1490,8 +1490,9 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
     userId: string,
     input: { name?: string; enabled?: boolean; deviceId?: string | null; eventType?: string; condition?: ConnectedDeviceEventRuleCondition | null; cooldownSeconds?: number; failureBackoffSeconds?: number; hourlyAttemptLimit?: number; effects?: ConnectedDeviceEventRuleEffect[]; originConversationId?: string | null },
     managementScope?: ConnectedDeviceEventWatcher["managementScope"],
+    reservedId?: string,
   ): Promise<ConnectedDeviceEventWatcher> {
-    return this.eventWatcherService.createRule(userId, input, managementScope);
+    return this.eventWatcherService.createRule(userId, input, managementScope, ...(reservedId ? [reservedId] : []));
   }
 
   updateEventRule(

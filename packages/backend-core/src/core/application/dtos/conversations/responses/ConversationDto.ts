@@ -3,6 +3,7 @@ import { ToolReference } from "../../../../domain/models/tools/ToolReference.js"
 import { ConversationActivityType } from "../../../../domain/models/conversation/Conversation.js";
 
 export interface BaseConversationDto {
+  fresh?: boolean;
   delegation?: { enabled: boolean };
   id?: string;
   title: string;

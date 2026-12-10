@@ -14,6 +14,7 @@ import {
 } from "../workers/maintenance/startMaintenanceWorkerHost.js";
 import { startUserEventsWorkerHost } from "../../core/infrastructure/workers/user-events/startUserEventsWorkerHost.js";
 import { startConnectedDeviceLivenessHost } from "../../modules/devices/infrastructure/workers/startConnectedDeviceLivenessHost.js";
+import { startMemoryConsolidationHost } from '../workers/memory/startMemoryConsolidationHost.js';
 import { startInlineMemoryIndexingHost } from "../workers/memory/startMemoryIndexingWorkerHost.js";
 import { startInlineEmbeddingIndexingHost } from "../workers/embeddings/startEmbeddingIndexingWorkerHost.js";
 import { startInlineConversationRecallIndexingHost } from "../workers/conversation-recall/startConversationRecallIndexingWorkerHost.js";
@@ -146,6 +147,7 @@ export async function startInlineWorkerHosts(): Promise<WorkerHostHandle[]> {
     startConnectedDeviceEventEvaluationHost,
     startConnectedDeviceMqttGatewayHost,
     startRealtimeMediaWorkerHost,
+    startMemoryConsolidationHost,
     startInlineMemoryIndexingHost,
     startInlineEmbeddingIndexingHost,
     startInlineConversationRecallIndexingHost,

@@ -67,6 +67,7 @@ export class ConversationAppServiceImpl implements ConversationAppService {
         ...(authority.conversationId ? { id: authority.conversationId } : {}),
         title: dto.title,
         projectId: dto.projectId,
+        fresh: dto.fresh,
         delegation: dto.delegation ?? assistant?.delegation,
         userId: dto.userId,
         model: model!,
@@ -248,7 +249,7 @@ export class ConversationAppServiceImpl implements ConversationAppService {
     }
   }
 
-  async updateConversation(conversationId: string, title?: string, instructions?: string | null, model?: string, userId?: string, delegation?: Conversation['delegation'] | null) {
+  async updateConversation(conversationId: string, title?: string, instructions?: string | null, model?: string, userId?: string, delegation?: Conversation['delegation'] | null, fresh?: boolean) {
     try {
       await this.requireMutable(conversationId, userId);
       const conversation = await this.conversationService.updateConversation(
@@ -257,7 +258,7 @@ export class ConversationAppServiceImpl implements ConversationAppService {
         model,
         instructions,
         userId,
-        delegation,
+        delegation, ...(fresh === undefined ? [] : [fresh]),
       );
 
       await this.userConversationEventPublisher.publishConversationUpdated(

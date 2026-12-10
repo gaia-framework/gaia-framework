@@ -89,7 +89,7 @@ export class KnexMemoryEmbeddingProjectionRepository implements MemoryEmbeddingP
   }
 
   async ensurePendingProjections(model: string, limit: number, generationId: string, embeddingSpaceKey: string, scopeKey: string): Promise<number> {
-    const rows = await this.knexClient("memories as m")
+    const rows = await this.knexClient("eligible_memories as m")
       .leftJoin("memory_embeddings as e", function joinProjection() {
         this.on("e.memoryId", "=", "m.id").andOnVal("e.generationId", "=", generationId);
       })
@@ -156,7 +156,7 @@ export class KnexMemoryEmbeddingProjectionRepository implements MemoryEmbeddingP
     const generationId = input.generationId;
     return this.knexClient.transaction(async transaction => {
       const query = transaction<ProjectionCandidateRow>("memory_embeddings as e")
-        .join("memories as m", function joinMemory() {
+        .join("eligible_memories as m", function joinMemory() {
           this.on("m.id", "=", "e.memoryId").andOn("m.userId", "=", "e.userId");
         })
         .select(
@@ -239,7 +239,7 @@ export class KnexMemoryEmbeddingProjectionRepository implements MemoryEmbeddingP
       })
       .whereExists(function currentMemoryStillMatches() {
         this.select(1)
-          .from("memories as m")
+          .from("eligible_memories as m")
           .whereRaw('m."id" = "memory_embeddings"."memoryId"')
           .whereRaw('m."userId" = "memory_embeddings"."userId"')
           .where("m.contentHash", input.contentHash);
@@ -303,10 +303,10 @@ export class KnexMemoryEmbeddingProjectionRepository implements MemoryEmbeddingP
   async getProjectionStats(generationId: string): Promise<MemoryEmbeddingProjectionStats> {
     const generation = await this.knexClient("embedding_projection_generations").where({ id: generationId }).first();
     const requiredRow = generation
-      ? await this.knexClient("memories").where({ userId: generation.scopeKey }).count<{ count: string | number }[]>({ count: "*" }).first()
+      ? await this.knexClient("eligible_memories").where({ userId: generation.scopeKey }).count<{ count: string | number }[]>({ count: "*" }).first()
       : undefined;
     const rows = await this.knexClient("memory_embeddings as e")
-      .join("memories as m", function joinCurrentMemory() {
+      .join("eligible_memories as m", function joinCurrentMemory() {
         this.on("m.id", "=", "e.memoryId").andOn("m.userId", "=", "e.userId").andOn("m.contentHash", "=", "e.contentHash");
       })
       .select("e.status as status")
@@ -314,7 +314,7 @@ export class KnexMemoryEmbeddingProjectionRepository implements MemoryEmbeddingP
       .where("e.generationId", generationId)
       .groupBy("e.status") as ProjectionStatusCountRow[];
     const counts = new Map(rows.map(row => [row.status, Number(row.count)]));
-    const oldestRow = await this.knexClient("memory_embeddings")
+    const oldestRow = await this.currentProjections()
       .min({ oldestPendingAt: "nextAttemptAt" })
       .where("generationId", generationId)
       .whereIn("status", ["pending", "failed"])
@@ -335,6 +335,13 @@ export class KnexMemoryEmbeddingProjectionRepository implements MemoryEmbeddingP
     };
   }
 
+  private currentProjections() {
+    return this.knexClient("memory_embeddings").whereExists(function eligibleHash() {
+      this.select(1).from("eligible_memories as m")
+        .whereRaw('m.id = "memory_embeddings"."memoryId" AND m."userId" = "memory_embeddings"."userId" AND m."contentHash" = "memory_embeddings"."contentHash"');
+    });
+  }
+
   async validateSelfRetrieval(generationId: string): Promise<boolean> {
     const generation = await this.knexClient("embedding_projection_generations as g")
       .join("embedding_spaces as s", "s.key", "g.embeddingSpaceKey")
@@ -344,7 +351,7 @@ export class KnexMemoryEmbeddingProjectionRepository implements MemoryEmbeddingP
     if (!generation) return false;
     const metric = generation.metric as EmbeddingMetric;
     const sample = await this.knexClient("memory_embeddings as e")
-      .join("memories as m", function joinCurrentMemory() {
+      .join("eligible_memories as m", function joinCurrentMemory() {
         this.on("m.id", "=", "e.memoryId").andOn("m.userId", "=", "e.userId").andOn("m.contentHash", "=", "e.contentHash");
       })
       .where({ "e.generationId": generationId, "e.status": "ready" })
@@ -356,14 +363,14 @@ export class KnexMemoryEmbeddingProjectionRepository implements MemoryEmbeddingP
     if (!Array.isArray(vector) || vector.length !== Number(sample.dimension) || vector.every(value => value === 0)) return false;
     if (this.isPostgres) {
       const operator = metric === "cosine" ? "<=>" : metric === "dot_product" ? "<#>" : "<->";
-      const nearest = await this.knexClient("memory_embeddings")
+      const nearest = await this.currentProjections()
         .where({ generationId, status: "ready", dimension: vector.length })
         .orderByRaw(`"embedding" ${operator} ?::vector`, [pgvector.toSql(vector)])
         .select("memoryId")
         .first();
       return nearest?.memoryId === sample.memoryId;
     }
-    const rows = await this.knexClient("memory_embeddings").where({ generationId, status: "ready", dimension: vector.length }).select("memoryId", "embedding");
+    const rows = await this.currentProjections().where({ generationId, status: "ready", dimension: vector.length }).select("memoryId", "embedding");
     const nearest = rows.map(row => ({ memoryId: row.memoryId, score: similarity(vector, JSON.parse(String(row.embedding)) as number[], metric) }))
       .sort((left, right) => right.score - left.score)[0];
     return nearest?.memoryId === sample.memoryId && Number.isFinite(nearest.score);

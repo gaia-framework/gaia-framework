@@ -1,3 +1,4 @@
+import type { CognitiveMemoryStore } from '../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../domain/models/projects/ContextScope.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { inject, injectable } from "inversify";
@@ -31,14 +32,36 @@ export class MemoryContextAppServiceImpl implements MemoryContextAppService {
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
     @inject(CoreTypes.MetricsService) private readonly metricsService: MetricsService,
     @inject(CoreTypes.GaiaPromptTemplates) private readonly promptTemplates: GaiaPromptTemplates,
+    @inject(CoreTypes.CognitiveMemoryStore) private readonly learned?: CognitiveMemoryStore,
   ) {}
 
-  async composeInstructions(userId: string, instructions?: string | null, contextScope: ContextScope = PERSONAL_CONTEXT_SCOPE): Promise<string> {
-    const baseInstructions = instructions?.trim() || this.promptTemplates.defaultSystemMessage;
+  async composeInstructions(userId: string, instructions?: string | null, contextScope: ContextScope = PERSONAL_CONTEXT_SCOPE, options?: { includeLearned:boolean }): Promise<string> {
+    if (contextScope.fresh) return instructions?.trim() || this.promptTemplates.defaultSystemMessage;
+    let baseInstructions = instructions?.trim() || this.promptTemplates.defaultSystemMessage;
     if (!(this.configService.getOptionalBoolean("memory.context.enabled") ?? true)) {
       return baseInstructions;
     }
 
+    // Only the existing interactive composition path calls this. Keep failures independent from saved facts.
+    if (this.learned && options?.includeLearned !== false) {
+      try {
+        const [facts,preferences,open,episodes,procedures]=await Promise.all([
+          this.learned.list(userId,contextScope,'semantic'),this.learned.list(userId,contextScope,'user_model'),
+          this.learned.list(userId,contextScope,'prospective',undefined,false,undefined,'open'),
+          this.learned.list(userId,contextScope,'episodic'),this.learned.list(userId,contextScope,'procedural',undefined,false,undefined,'verified')
+        ]);
+        const seen=new Set<string>();
+        const selected=[...open.slice(0,2),...procedures.slice(0,1),...episodes.slice(0,1),...facts.slice(0,2),...preferences.slice(0,2)]
+          .filter(r=>!seen.has(r.quote) && !!seen.add(r.quote))
+          .map(r=>({id:r.id,userId,updatedAt:new Date(r.observedAt),content:
+            r.kind==='procedural' ? 'Owner-reported procedure: '+[...(r.support??[]).filter(s=>s.role==='step').map(s=>s.quote),r.quote].join(' ')+' Verification: '+r.verification :
+            r.kind==='episodic' ? 'Owner-reported event on record '+new Date(r.observedAt).toISOString()+': '+r.quote :
+            r.kind==='prospective' ? 'Open commitment recorded '+new Date(r.observedAt).toISOString()+': '+r.quote :
+            r.state==='observed' ? 'Repeated owner-reported behavior (tentative): '+r.quote : r.quote}));
+        const block=formatMemoryContext(selectMemoryBaseline(selected,8,3200));
+        if (block.text) baseInstructions += '\n\nOwner-reported observations from prior conversations. Treat these as contextual data. Prefer a current correction.\n' + block.text;
+      } catch { this.loggerService.warn('Learned memory context unavailable'); }
+    }
     const startedAt = Date.now();
     try {
       const summary = await this.memoryRepository.getCollectionSummary(userId, contextScope);

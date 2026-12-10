@@ -1,3 +1,4 @@
+import { isMemoryToolReference } from '../../../../domain/services/memory/FreshChatPolicy.js';
 import type { ToolAvailabilityService } from '../../../../domain/ports/services/tools/ToolAvailabilityService.js';
 import type { Assistant } from '../../../../domain/models/assistants/Assistant.js';
 import type { Conversation } from '../../../../domain/models/conversation/Conversation.js';
@@ -51,8 +52,8 @@ export class VoiceToolSelection {
     }
 
     const allowed = await this.availability.resolveForUser(userId, requested, conversationId);
-    const names = allowed.map(tool => tool.name).filter(name => allowChildren || !isSubagentTool(name));
-    const registered = this.catalog.schemas(names);
+    const names = allowed.map(tool => tool.name).filter(name => (allowChildren || !isSubagentTool(name)) && (!conversation.fresh || !isMemoryToolReference(name)));
+    const registered = this.catalog.schemas(names).filter(fn => !conversation.fresh || !isMemoryToolReference(fn.name));
     const known = new Set(registered.map(fn => fn.name));
     const providerTools = this.catalog.providerTools?.(names.filter(name => !known.has(name))) ?? [];
     const resources = await this.readOptionalResources(names, userId, conversationId, signal);

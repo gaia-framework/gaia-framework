@@ -59,6 +59,7 @@ export const ConversationSchema = z
     id: z.string().optional(),
     title: z.string(),
     userId: z.string(),
+    fresh: z.boolean().optional(),
     delegation: z.object({ enabled: z.boolean() }).optional(),
     model: z.string(),
     createdAt: DateTimeSchema.optional(),

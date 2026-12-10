@@ -23,13 +23,14 @@ export class WatcherService {
     input: WatcherInput,
     conversationId?: string,
     selectedFunctionNames?: readonly string[],
+    reservedId?: string,
   ): Promise<Watcher> {
     const now = this.now();
     const definition = normalizeDefinition(input, now);
     const prepared = await this.runtime.prepare(userId, definition, conversationId, selectedFunctionNames);
     const watcher: Watcher = {
       ...normalizeDefinition(prepared, now),
-      id: randomUUID(),
+      id: reservedId ?? randomUUID(),
       userId,
       conversationId: conversationId ?? null,
       revision: 1,

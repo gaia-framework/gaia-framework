@@ -23,7 +23,8 @@ describe("MemoryServiceImpl", () => {
   describe("createMemory", () => {
     it("should create a memory", async () => {
       const input = { userId: "user1", content: "  Test memory  " };
-      const savedMemory: Memory = {
+      const savedMemory = {
+        saveStatus: "created" as const,
         id: "mem1",
         content: "Test memory",
         userId: "user1",

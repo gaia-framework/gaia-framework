@@ -36,6 +36,16 @@ describe("MemoryToolService", () => {
     service = new MemoryToolService(logger, memoryAppService, memorySearchAppService, { resolve: async (_user, _chat, scope) => scope ?? PERSONAL_CONTEXT_SCOPE, forProject: async () => PERSONAL_CONTEXT_SCOPE });
   });
 
+  it('issues a destination-specific receipt only for a committed assertion', async () => {
+    memoryAppService.createMemory.resolves({saveStatus:'created', assertionVersion:3, id:'saved', userId:'owner',content:'Charts',projectId:'p'});
+    const saved = await service.createUserMemory({content:'Charts'},'owner');
+    expect(saved).to.include({resourceId:'saved',revision:3,confirmation:'That fact is now in your project memory.'});
+    memoryAppService.createMemory.resolves({saveStatus:'already_saved', assertionVersion:4, id:'saved', userId:'owner',content:'Charts'});
+    expect(await service.createUserMemory({content:'Charts'},'owner')).to.include({confirmation:'That is already in your personal memory.'});
+    memoryAppService.createMemory.rejects(new Error('write failed'));
+    expect(await service.createUserMemory({content:'Charts'},'owner')).to.equal('Memory could not be stored at this time');
+  });
+
   afterEach(() => sandbox.restore());
 
   function personalContext(): ToolExecutionContext {
@@ -49,6 +59,26 @@ describe("MemoryToolService", () => {
     };
   }
 
+  it('denies memory use in Fresh chat even when invoked directly with a personal destination', async () => {
+    const context: ToolExecutionContext = { ...personalContext(), contextScope: { ...PERSONAL_CONTEXT_SCOPE, fresh: true } };
+    await assert.rejects(service.createUserMemory({ content: 'Fiction', destination: 'personal' }, 'user-1', undefined, context), /Fresh/);
+    await assert.rejects(service.queryMemory({ query: 'fiction' }, 'user-1', undefined, context), /Fresh/);
+    sinon.assert.notCalled(memoryAppService.createMemory);
+    sinon.assert.notCalled(memorySearchAppService.search);
+  });
+  it('does not return a learned record revoked while conversation recall was running',async()=>{
+    let visible=true;
+    const learned={list:async()=>visible?[{id:'old',messageId:'turn',quote:'Revoked fixture.'}]:[],runReceipts:async()=>[],explicitPreferences:async()=>[]};
+    const recall={search:async()=>{visible=false;return {results:[]};}};
+    const tool=new MemoryToolService(logger,memoryAppService,memorySearchAppService,
+      {resolve:async()=>PERSONAL_CONTEXT_SCOPE,forProject:async()=>PERSONAL_CONTEXT_SCOPE},
+      learned as unknown as NonNullable<ConstructorParameters<typeof MemoryToolService>[4]>,undefined,
+      recall as unknown as NonNullable<ConstructorParameters<typeof MemoryToolService>[6]>);
+    const result=await tool.queryMemory({kind:'procedural',query:'fixture'},'owner');
+    expect(result.memories).to.be.empty;
+    expect(JSON.stringify(result)).not.to.contain('Revoked fixture.');
+  });
+
   it('advertises one creation tool with an optional destination', () => {
     const functions = new MemoryTool(service).getFunctions();
     expect(functions.filter(fn => fn.schema.name.startsWith('create')).map(fn => fn.schema.name)).to.deep.equal(['create_memory']);
@@ -61,9 +91,11 @@ describe("MemoryToolService", () => {
       it(`saves ${destination ?? 'omitted'} directly from a ${mode} project`, async () => {
         const scope = { version: 1, projectId: 'project', mode } as const;
         const context = { userId: 'user-1', conversation: { id: 'chat' }, contextScope: scope };
+        const projectId = destination === 'personal' ? null : 'project';
+        memoryAppService.createMemory.resolves({ saveStatus: 'created', id: 'memory-1', content: 'Use metric', userId: 'user-1', projectId });
         const result = await service.createUserMemory({ content: 'Use metric', destination }, 'user-1', undefined, context);
 
-        expect(result).to.equal('Memory created successfully');
+        expect(result).to.deep.equal({ message: "Memory created successfully", memoryId: 'memory-1', status: 'created', destination: projectId ? 'project' : 'personal', projectId });
         sinon.assert.calledOnceWithExactly(memoryAppService.createMemory, 'user-1', 'Use metric',
           destination === 'personal' ? PERSONAL_CONTEXT_SCOPE : scope, 'chat');
       });
@@ -76,13 +108,13 @@ describe("MemoryToolService", () => {
     service = new MemoryToolService(logger, memoryAppService, memorySearchAppService, {
       resolve, forProject: async () => PERSONAL_CONTEXT_SCOPE,
     });
-    memoryAppService.createMemory.resolves({ id: 'memory-1', userId: 'user-1', content: 'Prefer concise answers' });
+    memoryAppService.createMemory.resolves({ saveStatus: 'created', id: 'memory-1', userId: 'user-1', content: 'Prefer concise answers' });
 
     const result = await service.createUserMemory({ destination: 'personal', content: 'Prefer concise answers' }, 'user-1', undefined, context);
 
-    expect(result).to.equal('Memory created successfully');
+    expect(result).to.deep.equal({ message: "Memory created successfully", memoryId: 'memory-1', status: 'created', destination: 'personal', projectId: null });
     sinon.assert.calledOnceWithExactly(resolve, 'user-1', 'conversation-1', context.contextScope);
-    sinon.assert.calledOnceWithExactly(memoryAppService.createMemory, 'user-1', 'Prefer concise answers', PERSONAL_CONTEXT_SCOPE, 'conversation-1');
+    sinon.assert.calledOnceWithExactly(memoryAppService.createMemory, 'user-1', 'Prefer concise answers', PERSONAL_CONTEXT_SCOPE, 'conversation-1', {runId:'run-1',invocationId:'call-1'});
     sinon.assert.callOrder(resolve, context.authorizeDispatch as sinon.SinonStub, memoryAppService.createMemory);
     expect(context.contextScope?.mode).to.equal('project-only');
     sinon.assert.notCalled(memorySearchAppService.search);
@@ -151,6 +183,7 @@ describe("MemoryToolService", () => {
 
   it("creates a memory through the user-scoped memory service", async () => {
     memoryAppService.createMemory.resolves({
+      saveStatus: "already_saved",
       id: "memory-1",
       userId: "user-1",
       content: "Use PowerShell",
@@ -158,7 +191,7 @@ describe("MemoryToolService", () => {
 
     const result = await service.createUserMemory({ content: "Use PowerShell" }, "user-1");
 
-    expect(result).to.equal("Memory created successfully");
+    expect(result).to.deep.equal({ message: "Memory created successfully", memoryId: "memory-1", status: "already_saved", destination: "personal", projectId: null });
     sinon.assert.calledOnceWithExactly(memoryAppService.createMemory, "user-1", "Use PowerShell", PERSONAL_CONTEXT_SCOPE, undefined);
     expect(logger.info.args.flat().join(" ")).not.to.contain("Use PowerShell");
   });

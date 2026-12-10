@@ -17,6 +17,8 @@ interface EditConversationModalProps {
 const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onHide, conversationId }) => {
   const [convoTitle, setConvoTitle] = useState('');
   const [customInstructions, setCustomInstructions] = useState('');
+  const [fresh, setFresh] = useState(false);
+  const [freshChange, setFreshChange] = useState<boolean>();
   const [delegationEnabled, setDelegationEnabled] = useState(false);
   const [delegationChanged, setDelegationChanged] = useState(false);
   const [delegationInherited, setDelegationInherited] = useState(false);
@@ -56,6 +58,8 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
 
         setConvoTitle(conversation.title);
         setAssistantId(conversation.assistantId);
+        setFresh(!!conversation.fresh);
+        setFreshChange(undefined);
         setDelegationEnabled((conversation.delegation ?? assistant?.delegation)?.enabled === true);
         setDelegationInherited(inherited);
         setDelegationChanged(false);
@@ -104,15 +108,15 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
     if (delegationChanged) delegation = delegationInherited ? null : { enabled: delegationEnabled };
 
     try {
-      await conversationService.updateConversation(conversationId, convoTitle, customInstructions, convoModel, delegation);
-      updateConversation(conversationId, convoTitle, convoModel, customInstructions, delegation);
+      await conversationService.updateConversation(conversationId, convoTitle, customInstructions, convoModel, delegation, ...(freshChange === undefined ? [] : [freshChange]));
+      updateConversation(conversationId, convoTitle, convoModel, customInstructions, delegation, ...(freshChange === undefined ? [] : [freshChange]));
       if (settingsRevision.current === revision) onHide();
     } catch {
       // The server may have accepted the update before the response was lost.
       // Refresh the shared state without replacing the user's editable draft.
       try {
         const canonical = await conversationService.getConversationById(conversationId);
-        updateConversation(conversationId, canonical.title, canonical.model || '', canonical.instructions, canonical.delegation ?? null);
+        updateConversation(conversationId, canonical.title, canonical.model || '', canonical.instructions, canonical.delegation ?? null, ...(canonical.fresh === undefined ? [] : [canonical.fresh]));
       } catch {
         // Retrying the same settings is safe; do not claim the change was rejected.
       }
@@ -177,6 +181,11 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
                 ))}
               </Form.Select>
             </Form.Group>
+            <Form.Check type="switch" id="edit-fresh" label="Fresh chat" checked={fresh} onChange={event => {
+              setFresh(event.target.checked); setFreshChange(event.target.checked);
+            }} />
+            <Form.Text>Fresh keeps this transcript out of cross-chat recall and removes observations learned from it.
+              Previously saved memories remain. Turning Fresh off allows recall to index this transcript again.</Form.Text>
             <Form.Check type="switch" id="edit-conversation-delegation" label="Allow subagents"
               checked={delegationEnabled} onChange={event => {
                 setDelegationEnabled(event.target.checked);

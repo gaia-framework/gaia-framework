@@ -1,3 +1,5 @@
+import type { ContextScopeResolver } from '../../ports/services/ContextScopeResolver.js';
+import { restoreMemoryRange, type RunMemoryContext } from '../../ports/services/RunMemoryContext.js';
 import { scheduleRunDeadline } from './RunDeadline.js';
 import { requiresWorkflowRestoreHold } from './WorkflowRunLineage.js';
 import type { RunExecutionInputBoundary, RunExecutionSession, RunExecutionSessionFactory } from './RunExecutionSession.js';
@@ -132,6 +134,8 @@ export class NativeRunEngine implements RunEngine {
     @inject(CoreTypes.RunExecutionSessionFactory) @optional() private readonly executionSessions?: RunExecutionSessionFactory,
     @inject(SharedTypes.WorkspaceRunAppService) @optional() private readonly workspaces?: WorkspaceRunAppService,
     @inject(CoreTypes.WebRetrievalService) @optional() private readonly webRetrieval?: WebRetrievalService,
+    @inject(CoreTypes.MemoryContextAppService) @optional() private readonly memory?:RunMemoryContext,
+    @inject(CoreTypes.ContextScopeResolver) @optional() private readonly scopes?: ContextScopeResolver,
   ) {}
 
   async startRun(input: StartRunInput): Promise<void> {
@@ -422,7 +426,15 @@ export class NativeRunEngine implements RunEngine {
       }
 
       const joinObservation = executionRequest.subagentJoinObservation;
-      const instructions = joinObservation ? `${input.instructions}\n\n${joinObservation}` : input.instructions;
+      if (input.contextScope && this.scopes)
+        await this.scopes.resolve(input.userId, input.conversationId, input.contextScope);
+      let refreshed = input.instructions;
+      if (input.memoryContextRange) {
+        if (!this.memory) throw new Error('Memory context cannot be verified');
+        refreshed = await restoreMemoryRange(this.memory,input.memoryContextRange,refreshed,input.userId,input.contextScope,
+          !!executionRequest.approvalResumeCheckpoint || executionRequest.hasDurableContinuation);
+      }
+      const instructions = joinObservation ? `${refreshed}\n\n${joinObservation}` : refreshed;
 
       if (recoveringVoiceRun)
         await this.assertVoiceRunCanRestart(input, !!executionRequest.approvalResumeCheckpoint);

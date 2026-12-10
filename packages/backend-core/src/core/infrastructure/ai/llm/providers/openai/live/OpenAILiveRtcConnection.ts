@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 import { OpenAILiveResponsesDelegation } from './OpenAILiveResponsesDelegation.js';
 import { OpenAILiveReceiptPlayback, parseCommittedReceipt, renderOpenAIReceipt, type synthesizeOpenAIReceipt } from './OpenAILiveReceiptPlayback.js';
-import { assertLiveContextBudget } from './OpenAILiveTextEncoding.js';
+import { assertLiveContextBudget, liveReadbackInstructions } from './OpenAILiveTextEncoding.js';
 import type { VoiceMediaPeer, VoiceMediaPeerFactory } from '../../../../../../domain/ports/speech/VoiceMediaPeer.js';
 import type { VoiceContextKind, VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart } from '../../../../../../domain/ports/speech/VoiceProvider.js';
 import { mapLiveRtcEvent } from './OpenAILiveRtcEventMapper.js';
@@ -209,6 +209,11 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
     commandId: string
   ): void {
     this.assertReady();
+    if (kind === 'reply') {
+      this.receipts.playReply(commandId, content, text => this.shareReceipt(text, delegationId, commandId), this.options.receiptReadback,
+        () => this.shareReceipt(content, delegationId, 'readback-' + commandId, true));
+      return;
+    }
     if (kind === 'receipt') {
       this.receipts.play(commandId, parseCommittedReceipt(content), (text, current) => {
         if (current) this.shareReceipt(text, delegationId, commandId);
@@ -225,12 +230,10 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
     if (kind === 'commentary') this.responses?.observeCommentary(delegationId, content, commandId);
   }
 
-  private shareReceipt(text: string, delegationId: string | null, commandId: string): void {
+  private shareReceipt(text: string, delegationId: string | null, commandId: string, useActiveCall = false): void {
     const delegation = this.responses ? null : delegationId;
-    if (this.options.receiptReadback === 'active_call') {
-      const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-      const instruction = 'Read the following exactly, without an introduction or explanation: <say>' + escaped + '</say>';
-      assertLiveContextBudget(instruction);
+    if (useActiveCall || this.options.receiptReadback === 'active_call') {
+      const instruction = liveReadbackInstructions(text);
       this.send({ type: 'session.instructions.append', content: instruction, delegation_id: delegation, event_id: commandId }, commandId);
 
       return;

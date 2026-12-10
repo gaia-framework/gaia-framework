@@ -36,6 +36,7 @@ export interface ConversationAppService {
     model?: string,
     userId?: string,
     delegation?: Conversation['delegation'] | null,
+    fresh?: boolean,
   ): Promise<void>;
   updateConversationModel(conversationId: string, model: string, userId?: string): Promise<void>;
   getConversation(filters: {

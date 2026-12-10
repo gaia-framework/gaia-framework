@@ -19,8 +19,8 @@ export class KnexConversationRecallMutationRecorder implements ConversationRecal
     transaction: Knex.Transaction,
     input: { conversationId: string; dirtyFromSequence?: number; fullRebuildRequired?: boolean },
   ): Promise<void> {
-    const conversation = await transaction('conversations').where({ id: input.conversationId }).first();
-    if (conversation?.purpose === 'subagent') return;
+    const conversation = await transaction('conversations').where({ id: input.conversationId }).forShare().first();
+    if (conversation?.fresh || conversation?.purpose === 'subagent') return;
     const now = new Date();
     const dirtyFromSequence = input.dirtyFromSequence === undefined
       ? null

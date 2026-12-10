@@ -1,3 +1,5 @@
+import { sameContextScope } from '../../../domain/models/projects/ContextScope.js';
+import { liveMemoryCheck } from '../../../domain/ports/services/RunMemoryContext.js';
 import type { ContextScopeResolver } from '../../../domain/ports/services/ContextScopeResolver.js';
 import { inject, injectable } from "inversify";
 import { MessageContextService } from "../../../domain/services/chat/MessageContextService.js";
@@ -28,11 +30,15 @@ export class RealtimeConversationContextServiceImpl implements RealtimeConversat
   ) {}
 
   async prepareContext(input: RealtimeConversationContextInput): Promise<RealtimeConversationContext> {
-    const instructions = await this.getFinalInstructions(input);
+    const scope = await this.scopes!.resolve(input.userId, input.conversationId);
+    const instructions = await this.getFinalInstructions(input, scope);
 
+    const checkMemory=liveMemoryCheck(instructions,()=>this.getFinalInstructions(input, scope),
+      async () => sameContextScope(await this.scopes!.resolve(input.userId, input.conversationId), scope));
+    const monitor=checkMemory ? {checkMemory} : {};
     if (!input.conversationId) {
       return {
-        instructions,
+        instructions,...monitor,
         conversationHistory: [],
         timelineReplay: { items: [] },
       };
@@ -43,7 +49,7 @@ export class RealtimeConversationContextServiceImpl implements RealtimeConversat
     const timelineReplay = this.buildTimelineReplay(trimmedHistory);
 
     return {
-      instructions,
+      instructions,...monitor,
       conversationHistory: trimmedHistory,
       timelineReplay,
     };
@@ -80,14 +86,13 @@ export class RealtimeConversationContextServiceImpl implements RealtimeConversat
       : [];
   }
 
-  private async getFinalInstructions(input: RealtimeConversationContextInput): Promise<string> {
+  private async getFinalInstructions(input: RealtimeConversationContextInput, scope: Awaited<ReturnType<ContextScopeResolver['resolve']>>): Promise<string> {
     const instructions = await this.instructionResolver.resolve({
       userId: input.userId,
       conversationId: input.conversationId,
       explicitInstructions: input.instructions,
       useUserInstructions: input.useUserInstructions ?? false,
     });
-    const scope = await this.scopes!.resolve(input.userId, input.conversationId);
     return this.memoryContextAppService.composeInstructions(input.userId, instructions, scope);
   }
 

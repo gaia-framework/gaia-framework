@@ -10,6 +10,7 @@ export type ConversationActivityType =
 
 export interface Conversation {
   purpose?: 'chat' | 'subagent';
+  fresh?: boolean;
   delegation?: DelegationSettings;
   id?: string;
   title: string;

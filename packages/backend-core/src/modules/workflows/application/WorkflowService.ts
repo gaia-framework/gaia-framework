@@ -81,11 +81,12 @@ export class WorkflowService {
   async create(
     owner: string,
     input: { name: string; draft?: unknown; resourceBindings?: WorkflowResourceBindings; projectId?: string | null },
+    reservedId?: string,
   ): Promise<Workflow> {
     await this.scope(owner, input.projectId ?? undefined);
     const now = new Date().toISOString();
     const workflow = {
-      id: randomUUID(),
+      id: reservedId ?? randomUUID(),
       userId: owner,
       name: name(input.name),
       projectId: input.projectId ?? null,

@@ -90,7 +90,7 @@ export const conversationsContract: HttpApiContract = {
         operationId: 'createConversation',
         summary: 'Create a conversation',
         description:
-          'The owner is taken from authentication. Bot source routing requires an authorized bot service session. A valid Client-Mutation-Id is echoed through conversation events. Omitting delegation copies the selected Assistant preference at creation; delegation.enabled:false saves an explicit disabled override, and true enables it. delegation:null is not accepted on creation. Server policy and Run client capabilities still apply.',
+          'Omit fresh to use the account default for new chats. Set fresh to true to keep the transcript out of cross-chat recall and background learning and to disable saved memories for this chat. The owner is taken from authentication. Bot source routing requires an authorized bot service session. A valid Client-Mutation-Id is echoed through conversation events. Omitting delegation copies the selected Assistant preference at creation; delegation.enabled:false saves an explicit disabled override, and true enables it. delegation:null is not accepted on creation. Server policy and Run client capabilities still apply.',
         tags: ['Conversations'],
         security: writeSecurity,
         parameters: [
@@ -114,6 +114,7 @@ export const conversationsContract: HttpApiContract = {
               assistantDefault: { value: { title: 'Research', model: 'configured-model', assistantId: '44444444-4444-4444-8444-444444444444' } },
               withoutProjectAssistant: { value: { title: 'Independent review', model: 'configured-model', projectId: '44444444-4444-4444-8444-444444444444', assistantId: null } },
               projectChat: { value: { title: 'Aurora planning', model: 'configured-model', projectId: '44444444-4444-4444-8444-444444444444', instructions: 'Keep replies concise.' } },
+              freshChat: { value: { title: 'Fresh chat', model: 'configured-model', fresh: true } },
               disableDelegation: { value: { title: 'Research', model: 'configured-model', delegation: { enabled: false } } },
             },
           } },
@@ -171,7 +172,7 @@ export const conversationsContract: HttpApiContract = {
       put: {
         operationId: 'updateConversation',
         summary: 'Update supplied conversation fields',
-        description: 'Omitting delegation preserves the saved override. delegation.enabled:false explicitly disables delegation; true enables it. delegation:null removes the override so future Runs fall back to the current selected Assistant preference (disabled when absent). Cleared delegation is omitted from Conversation reads, rather than returned as null. Server policy and Run client capabilities still apply.',
+        description: 'Omitting fresh preserves the current memory setting. Turning Fresh off allows recall to reindex the transcript. Omitting delegation preserves the saved override. delegation.enabled:false explicitly disables delegation; true enables it. delegation:null removes the override so future Runs fall back to the current selected Assistant preference (disabled when absent). Cleared delegation is omitted from Conversation reads, rather than returned as null. Server policy and Run client capabilities still apply.',
         tags: ['Conversations'],
         security: writeSecurity,
         requestBody: {
@@ -180,6 +181,7 @@ export const conversationsContract: HttpApiContract = {
             schema: UpdateConversationRequestSchema,
             examples: {
               updateTitle: { value: { title: 'Updated research' } },
+              optOutOfMemory: { value: { fresh: true } },
               disableDelegation: { value: { delegation: { enabled: false } } },
               inheritAssistant: { value: { delegation: null } },
             },

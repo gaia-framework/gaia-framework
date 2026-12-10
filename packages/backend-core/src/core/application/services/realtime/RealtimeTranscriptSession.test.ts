@@ -9,6 +9,20 @@ import { RealtimeTimelineProjector } from './RealtimeTimelineProjector.js';
 import { DefaultContentMediaService } from '../media/DefaultContentMediaService.js';
 
 describe('RealtimeTranscriptSession', () => {
+  it('offers only finalized caller text for learning and drops the binding on disconnect', async () => {
+    const {session, working} = fixture();
+    const captured: string[] = [];
+    working.setSpeechCapture('connection','conversation',async entry => { captured.push(entry.text); });
+    session.append('user','I prefer printed charts.');
+    session.append('assistant','I prefer electronic charts.');
+    await session.finishTurn();
+    session.replaceInputHypothesis('I might prefer');
+    await session.finishTurn(true);
+    working.clear('connection');
+    await working.captureFinalSpeech('connection','conversation',{sessionId:'old',entryId:'late',text:'late'});
+    expect(captured).to.deep.equal(['I prefer printed charts.']);
+  });
+
   it('rejects new approval cards on a closed timeline and accepts late terminal updates harmlessly', () => {
     const { session } = fixture();
     const item = { type: 'tool_invocation', toolInvocationId: 'call', toolId: 'test', functionName: 'action' } as const;

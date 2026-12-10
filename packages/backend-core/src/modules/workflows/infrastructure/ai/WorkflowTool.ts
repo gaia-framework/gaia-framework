@@ -7,6 +7,7 @@ import { BaseTool } from '../../../../core/infrastructure/ai/tools/base/BaseTool
 import type { ToolFunctionSpec } from '../../../../core/infrastructure/ai/tools/base/ToolSpec.js';
 import type { FunctionToolSchema } from '../../../../core/domain/models/tools/schemas/FunctionToolSchema.js';
 import type { ToolExecutionContext } from '../../../../core/domain/models/tools/ToolExecutionContext.js';
+import { MemoryActionService } from '../../../../core/application/services/memory/MemoryActionService.js';
 import { WorkflowService, parseWorkflowDraft } from '../../application/WorkflowService.js';
 
 import { resourceBindingsSchema } from '../../domain/WorkflowValidation.js';
@@ -123,6 +124,7 @@ export class WorkflowTool extends BaseTool {
     @inject(WorkflowService) private readonly service: WorkflowService,
     @inject(WorkflowBindingService) private readonly bindings: WorkflowBindingService,
     @inject(CoreTypes.ConfigService) private readonly config: ConfigService,
+    @inject(MemoryActionService) private readonly memoryActions?: MemoryActionService,
   ) {
     super();
   }
@@ -160,18 +162,21 @@ export class WorkflowTool extends BaseTool {
         'Create a private editable workflow draft in this conversation’s project.',
         z.strictObject({
           name: z.string().min(1).max(160),
+          procedureMemoryId: z.uuid().optional(),
           draft: graph,
           resourceBindings: resourceBindingsSchema.optional(),
         }),
-        async (data, c) =>
-          this.draftReceipt(
-            await this.service.create(c.owner, {
-              name: data.name,
-              projectId: c.projectId,
-              draft: parseWorkflowDraft(data.draft),
-              ...(data.resourceBindings && { resourceBindings: data.resourceBindings }),
-            }),
-          ),
+        async (data, c) => {
+          const payload = { name:data.name,projectId:c.projectId,draft:parseWorkflowDraft(data.draft),
+            ...(data.resourceBindings && { resourceBindings:data.resourceBindings }) };
+          const workflow = data.procedureMemoryId ? await this.memoryActions!.activate({
+            userId:c.owner,conversationId:c.conversationId,context:c.context,memoryId:data.procedureMemoryId,kind:'workflow_draft',payload,
+            create:id => this.service.create(c.owner,payload,id),
+            read:async id => { try { return await this.service.get(c.owner,id); }
+              catch (error) { if (error instanceof WorkflowError && error.status === 404) return null; throw error; } },
+          }) : await this.service.create(c.owner,payload);
+          return this.draftReceipt(workflow);
+        },
       ),
       spec(
         'list_workflows',

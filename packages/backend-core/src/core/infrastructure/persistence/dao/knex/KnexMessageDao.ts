@@ -1,3 +1,5 @@
+import { announceMemoryWork } from '../../repositories/memory/MemoryWorkNotification.js';
+import { recordAuthorizedMemoryTurn } from '../../repositories/memory/MemorySourceAdmission.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 import type { Run } from '../../../../domain/models/runs/Run.js';
 import { assertRunProjectAssignment } from './RunProjectAssignment.js';
@@ -38,21 +40,22 @@ export class KnexMessageDao implements MessageDao {
     return this.persist(message, authority);
   }
 
-  public async saveForRun(message: Message, run: Run): Promise<Message> {
+  public async saveForRun(message: Message, run: Run, captureOwnerTurn?: true): Promise<Message> {
     if (message.id !== run.triggerMessageId || message.conversationId !== run.conversationId) {
       throw new Error('Run trigger identity mismatch');
     }
 
-    return this.persist(message, undefined, run);
+    return this.persist(message, undefined, run, captureOwnerTurn);
   }
 
-  private async persist(message: Message, authority?: RunExecutionAuthority, run?: Run): Promise<Message> {
+  private async persist(message: Message, authority?: RunExecutionAuthority, run?: Run, captureOwnerTurn?: true): Promise<Message> {
     assertNoResolvedMediaForPersistence(message.content);
 
     let lastError: unknown;
 
     for (let attempt = 0; attempt < KnexMessageDao.MAX_SEQUENCE_RETRIES; attempt += 1) {
       try {
+        let captured=false;
         const result = await this.knexClient.transaction(async (trx) => {
           if (authority) await assertRunLeaseOwnership(trx, authority);
           if (run) await assertRunProjectAssignment(trx, run);
@@ -64,11 +67,14 @@ export class KnexMessageDao implements MessageDao {
             if (result.row.id !== run.triggerMessageId) throw new Error('Run trigger identity mismatch');
 
             await trx('runs').insert(run);
+            if (captureOwnerTurn && run.origin === 'interactive' && run.projectId !== undefined)
+              captured=!!await recordAuthorizedMemoryTurn(trx,run.userId,run.id,run.triggerMessageId,run.projectId);
           }
 
           return result;
         });
 
+        if(captured) announceMemoryWork(this.knexClient);
         this.loggerService.info(result.inserted ? 'Message saved successfully' : 'Existing message reused');
 
         return this.mapRowToMessage(result.row, { includeIntermediate: true });

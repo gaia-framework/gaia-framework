@@ -91,7 +91,8 @@ export class KnexConversationDao implements ConversationDao {
         });
       }
 
-      await trx('conversations').insert(row);
+      const fresh = convo.fresh ?? !!(await trx('memory_chat_defaults').where({ userId: convo.userId }).first())?.fresh;
+      await trx('conversations').insert({ ...row, fresh });
       await trx('conversation_participants')
         .insert({
           conversationId: id,
@@ -223,8 +224,11 @@ export class KnexConversationDao implements ConversationDao {
     instructions?: string | null,
     ownerUserId?: string,
     delegation?: Conversation['delegation'] | null,
+    fresh?: boolean,
   ): Promise<Conversation> {
-    const update: Partial<Pick<Conversation, 'title' | 'model'>> = {};
+    const update: Partial<Pick<Conversation, 'title' | 'model' | 'fresh'>> = {};
+
+    if (fresh !== undefined) update.fresh = fresh;
 
     if (title !== undefined)
       update.title = title;
@@ -247,6 +251,11 @@ export class KnexConversationDao implements ConversationDao {
       if (!current)
         return 0;
 
+      if (fresh === true && !current.fresh) {
+        await transaction('memory_sources').where({ conversationId: id }).delete();
+        await transaction('conversation_recall_index_state').where({ conversationId: id }).delete();
+        await transaction('conversation_recall_chunks').where({ conversationId: id }).delete();
+      }
       const parentUpdate = this.parentConversationUpdate(update, delegation);
       let instructionToDelete: string | null = null;
 
@@ -287,7 +296,7 @@ export class KnexConversationDao implements ConversationDao {
         await transaction('instructions').where({ id: instructionToDelete, userId: current.userId }).del();
       }
 
-      if (count > 0 && title !== undefined) {
+      if (count > 0 && (title !== undefined || (fresh === false && current.fresh))) {
         await this.recallMutationRecorder.markDirty(transaction, {
           conversationId: id,
           dirtyFromSequence: 1,
@@ -305,7 +314,7 @@ export class KnexConversationDao implements ConversationDao {
     return await this.getConversationById(id);
   }
 
-  private parentConversationUpdate(update: Partial<Pick<Conversation, 'title' | 'model'>>,
+  private parentConversationUpdate(update: Partial<Pick<Conversation, 'title' | 'model' | 'fresh'>>,
     delegation: Conversation['delegation'] | null): Record<string, unknown> {
     const values: Record<string, unknown> = { ...update };
 
@@ -378,6 +387,7 @@ export class KnexConversationDao implements ConversationDao {
   private mapRowToConversation(row: Record<string, unknown>): Conversation {
     return {
       ...row,
+      fresh: !!row.fresh,
       delegation: typeof row.delegation === 'string' ? JSON.parse(row.delegation) : row.delegation ?? undefined,
       settings: decodeConversationSettings(row.settings),
       tools: decodeStoredToolReferences(row.tools, "Conversation"),

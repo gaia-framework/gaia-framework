@@ -22,7 +22,7 @@ export interface RunRepository {
   save(run: Run): Promise<Run>;
   saveWithVoiceProposal?(run: Run, sessionId: string, proposal: VoiceFirstToolProposal): Promise<Run>;
   /** Atomically admit a Run and persist or reuse its trigger message. */
-  saveWithTrigger(run: Run, trigger: Message): Promise<Message>;
+  saveWithTrigger(run: Run, trigger: Message, captureOwnerTurn?: true): Promise<Message>;
   getById(runId: string): Promise<Run | null>;
   getRunState?(runId: string, userId: string): Promise<OwnedRunState | null>;
   update(run: Run, authority?: RunExecutionAuthority): Promise<Run>;

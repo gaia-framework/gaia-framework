@@ -1,3 +1,4 @@
+import { MemoryActionService } from '../../application/services/memory/MemoryActionService.js';
 import { ConversationContextGuard } from '../../application/services/projects/ConversationContextGuard.js';
 import { KnexConversationContextLeaseRepository } from '../persistence/repositories/projects/KnexConversationContextLeaseRepository.js';
 import { ContextScopeResolverImpl } from '../../application/services/projects/ContextScopeResolverImpl.js';
@@ -65,6 +66,7 @@ import { EmbeddingAppService } from '../../application/services/memory/Embedding
 import { ImageAppService } from '../../application/services/media/ImageAppService.js';
 import type { InstructionResolver } from '../../application/services/instructions/InstructionResolver.js';
 import { MediaAppService } from '../../application/services/media/MediaAppService.js';
+import { KnexCognitiveMemoryStore } from '../persistence/repositories/memory/KnexCognitiveMemoryStore.js';
 import { MemoryAppService } from '../../application/services/memory/MemoryAppService.js';
 import { MessageAppService } from '../../application/services/messages/MessageAppService.js';
 import { ModelAppService } from '../../application/services/models/ModelAppService.js';
@@ -1095,6 +1097,8 @@ export function registerCore(container: Container) {
   container.bind(CoreTypes.AzureDocumentExtractor).to(AzureDocumentExtractor).inSingletonScope();
   container.bind(CoreTypes.KnowledgeDocumentsController).to(KnowledgeDocumentsController).inSingletonScope();
   container.bind<ModelAppService>(CoreTypes.ModelAppService).to(ModelAppServiceImpl).inSingletonScope();
+  container.bind(MemoryActionService).toSelf().inSingletonScope();
+  container.bind(CoreTypes.CognitiveMemoryStore).to(KnexCognitiveMemoryStore).inSingletonScope();
   container.bind<MemoryAppService>(CoreTypes.MemoryAppService).to(MemoryAppServiceImpl).inSingletonScope();
   container.bind<ImageAppService>(CoreTypes.ImageAppService).to(ImageAppServiceImpl).inSingletonScope();
   container.bind<MediaAppService>(CoreTypes.MediaAppService).to(MediaAppServiceImpl).inSingletonScope();

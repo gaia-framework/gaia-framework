@@ -1,3 +1,4 @@
+import type { MemoryAssertionIdentity, MemorySaveResult } from '../../../domain/models/memories/Memory.js';
 import type { ContextScopeResolver } from '../../../domain/ports/services/ContextScopeResolver.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { inject, injectable } from "inversify";
@@ -32,10 +33,10 @@ export class MemoryAppServiceImpl implements MemoryAppService {
     @inject(CoreTypes.ContextScopeResolver) private readonly scopes?: ContextScopeResolver,
   ) {}
 
-  async createMemory(userId: string, memory: string, contextScope?: ContextScope, sourceConversationId?: string): Promise<MemoryDto> {
-    const savedMemory: Memory = await this.memoryService.createMemory({ userId, content: memory, contextScope, sourceConversationId });
+  async createMemory(userId: string, memory: string, contextScope?: ContextScope, sourceConversationId?: string, assertion?: MemoryAssertionIdentity): Promise<MemorySaveResult<MemoryDto>> {
+    const savedMemory = await this.memoryService.createMemory({ userId, content: memory, contextScope, sourceConversationId, ...(assertion && { assertion }) });
     await this.scheduleProjection(savedMemory);
-    return MemoryMapper.toDto(savedMemory);
+    return { ...MemoryMapper.toDto(savedMemory), saveStatus: savedMemory.saveStatus, ...(savedMemory.assertionVersion && { assertionVersion: savedMemory.assertionVersion }) };
   }
 
   async getUserMemories(userId: string): Promise<MemoryDto[]> {

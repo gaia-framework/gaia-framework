@@ -1,3 +1,5 @@
+import { MemoryActionService } from '../../../../../application/services/memory/MemoryActionService.js';
+import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
 import { inject, injectable } from "inversify";
 import { BaseTool } from "../../base/BaseTool.js";
 import { ToolFunctionSpec } from "../../base/ToolSpec.js";
@@ -13,6 +15,7 @@ export class ScheduledTaskTool extends BaseTool {
   constructor(
     @inject(CoreTypes.TaskDefinitionService)
     private readonly taskDefinitionService: TaskDefinitionService,
+    @inject(MemoryActionService) private readonly memoryActions?: MemoryActionService,
   ) {
     super();
   }
@@ -26,11 +29,17 @@ export class ScheduledTaskTool extends BaseTool {
             payload: { collapsed: true, label: "Task payload" },
           },
         },
-        handler: (args: any, userId: string, conversationId?: string) => this.taskDefinitionService.createTask(
-          userId,
-          args,
-          { conversationId },
-        ),
+        approval: {
+          mode: 'allow', mandatoryWhen: raw => !!raw && typeof raw === 'object' && 'commitmentMemoryId' in raw,
+          approvalCategory:'automation', preview:'exact', summary:'Schedule this reminder for the remembered commitment?',
+        },
+        handler: (args: any, userId: string, conversationId?: string, context?: ToolExecutionContext) => {
+          const { commitmentMemoryId, ...payload } = args;
+          if (!commitmentMemoryId) return this.taskDefinitionService.createTask(userId,payload,{conversationId});
+          if (payload.executionMode !== 'message') throw new Error('A remembered commitment can schedule a reminder message');
+          return this.memoryActions!.activate({ userId,conversationId,context,kind:'reminder',memoryId:commitmentMemoryId,payload,
+            read:id => this.taskDefinitionService.recoverReservedTask!(id,userId),create:reservedId => this.taskDefinitionService.createTask(userId,payload,{conversationId,reservedId}) });
+        },
       },
       {
         schema: scheduledTaskToolSchemas.update_scheduled_task,

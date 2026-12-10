@@ -38,6 +38,7 @@ export class MemoryTool extends BaseTool {
     return [
       {
         schema: memoryToolSchemas.create_memory,
+        voiceReceipt: { coverage: 'Whether the requested fact was saved to personal or project memory.' },
         approval: {
           mode: 'allow',
           mandatoryWhen: requiresPersonalMemoryApproval,
@@ -47,6 +48,11 @@ export class MemoryTool extends BaseTool {
         },
         handler: (args: CreateMemoryToolInput, userId: string, conversationId?: string, context?: ToolExecutionContext) =>
           this.memoryToolService.createUserMemory(args, userId, conversationId, context),
+      },
+      {
+        schema: memoryToolSchemas.query_memory,
+        handler: (args: unknown, userId: string, conversationId?: string, context?: ToolExecutionContext) =>
+          this.memoryToolService.queryMemory(args, userId, conversationId, context),
       },
       {
         schema: memoryToolSchemas.search_memories,

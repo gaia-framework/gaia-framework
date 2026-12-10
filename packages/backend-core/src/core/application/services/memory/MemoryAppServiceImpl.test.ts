@@ -90,10 +90,10 @@ describe("MemoryAppServiceImpl", () => {
         createdAt: new Date(),
         updatedAt: new Date()
       };
-      memoryServiceMock.createMemory.resolves(savedMemory);
+      memoryServiceMock.createMemory.resolves({ ...savedMemory, saveStatus: "created" });
 
       const result = await memoryAppService.createMemory("user1", memoryContent);
-      expect(result).to.deep.equal(MemoryMapper.toDto(savedMemory));
+      expect(result).to.deep.equal({ ...MemoryMapper.toDto(savedMemory), saveStatus: "created" });
       sinon.assert.calledOnceWithExactly(memoryServiceMock.createMemory, {
         userId: "user1",
         content: memoryContent,
@@ -113,6 +113,7 @@ describe("MemoryAppServiceImpl", () => {
     it("does not schedule a projection when semantic search is disabled", async () => {
       configService.getOptionalString.withArgs("memory.search.semantic.mode").returns("disabled");
       memoryServiceMock.createMemory.resolves({
+        saveStatus: "created",
         id: "mem1",
         content: "Test memory",
         userId: "user1",
@@ -129,11 +130,11 @@ describe("MemoryAppServiceImpl", () => {
         content: "Test memory",
         userId: "user1",
       };
-      memoryServiceMock.createMemory.resolves(savedMemory);
+      memoryServiceMock.createMemory.resolves({ ...savedMemory, saveStatus: "created" });
       projectionRepository.ensureProjection.rejects(new Error("projection unavailable"));
 
       expect(await memoryAppService.createMemory("user1", "Test memory"))
-        .to.deep.equal(MemoryMapper.toDto(savedMemory));
+        .to.deep.equal({ ...MemoryMapper.toDto(savedMemory), saveStatus: "created" });
       sinon.assert.calledWithExactly(
         loggerService.warn,
         "Memory was stored but its embedding projection could not be scheduled",

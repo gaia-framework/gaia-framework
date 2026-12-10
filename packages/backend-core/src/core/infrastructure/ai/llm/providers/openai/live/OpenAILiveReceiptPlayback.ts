@@ -68,7 +68,7 @@ function receiptVerificationParts(pcm: Buffer): Buffer[] {
   return longestPause >= 600 * bytesPerMs ? [pcm.subarray(0, split), pcm.subarray(split)] : [pcm];
 }
 
-class ReceiptAudioError extends Error {
+export class ReceiptAudioError extends Error {
   constructor(readonly stage: 'receipt_synthesis' | 'receipt_transcription' | 'receipt_mismatch', cause?: unknown) {
     super(stage === 'receipt_mismatch' ? 'Unable to verify spoken receipt' : 'Receipt audio request failed', { cause });
   }
@@ -133,7 +133,7 @@ export function renderOpenAIReceipt(client: OpenAI, voice: string, synthesize = 
 /** One output owner per turn. The conversation model gets the result as context only. */
 export class OpenAILiveReceiptPlayback {
   private active?: { controller: AbortController; resourceId: string };
-  private readonly pending: Array<{ id: string; receipt: VoiceToolReceipt }> = [];
+  private readonly pending: Array<{ id: string; resourceId: string; text: string; kind: 'reply' | 'receipt'; fallback?: () => void }> = [];
   private readonly latest = new Map<string, number>();
   private mutedFrom?: number;
   private readonly mutedRanges: Array<{ start: number; end: number }> = [];
@@ -199,12 +199,25 @@ export class OpenAILiveReceiptPlayback {
     // The original call owns its speech and barge-in. Only application-rendered audio mutes that stream.
     if (readback === 'active_call') return;
 
+    this.enqueue(id, resourceId, receipt.confirmation, 'receipt');
+  }
+
+  /** Play the prepared conversation answer without inventing a tool receipt or resource revision. */
+  playReply(id: string, text: string, notify: (text: string) => void, readback: 'verified' | 'active_call' = 'verified', fallback?: () => void): void {
+    if (this.closed || this.seen.has(id)) return;
+    if (!text.trim() || text.length > 2000 || this.seen.size >= 4096) throw new Error('Invalid live reply');
+    this.seen.add(id);
+    notify(text);
+    if (readback !== 'active_call') this.enqueue(id, id, text, 'reply', fallback);
+  }
+
+  private enqueue(id: string, resourceId: string, text: string, kind: 'reply' | 'receipt', fallback?: () => void): void {
     this.receiptBoundaryMs = this.clockMs();
     this.mutedFrom ??= this.receiptBoundaryMs;
 
-    const queued = this.pending.findIndex(item => item.receipt.resourceId === resourceId);
+    const queued = this.pending.findIndex(item => item.resourceId === resourceId);
     if (queued >= 0) this.pending.splice(queued, 1);
-    this.pending.push({ id, receipt });
+    this.pending.push({ id, resourceId, text, kind, fallback });
     if (this.active?.resourceId === resourceId) this.stopActive();
     this.next();
   }
@@ -216,10 +229,17 @@ export class OpenAILiveReceiptPlayback {
     if (!item) return;
 
     const controller = new AbortController();
-    this.active = { controller, resourceId: item.receipt.resourceId };
-    void this.emit(item.id, item.receipt.confirmation, controller).catch((cause: unknown) => {
-      if (!controller.signal.aborted) this.sink({ type: 'error', commandId: item.id, code: 'receipt_audio_unavailable',
-        message: 'The saved result could not be read aloud.', recoverable: true, fatal: false,
+    this.active = { controller, resourceId: item.resourceId };
+    void this.emit(item.id, item.text, item.kind, controller).catch((cause: unknown) => {
+      if (controller.signal.aborted) return;
+      // No playback samples have been submitted when synthesis or verification fails.
+      // Only an ordinary reply may fall back to the original call's voice.
+      if (item.fallback && cause instanceof ReceiptAudioError && !this.pending.length) {
+        this.releaseMute();
+        try { item.fallback(); return; } catch { /* Report a recoverable audio failure. */ }
+      }
+      this.sink({ type: 'error', commandId: item.id, code: item.kind === 'reply' ? 'reply_audio_unavailable' : 'receipt_audio_unavailable',
+        message: item.kind === 'reply' ? 'The reply could not be read aloud.' : 'The saved result could not be read aloud.', recoverable: true, fatal: false,
         diagnostic: cause instanceof ReceiptAudioError ? cause.diagnostic : undefined });
     }).finally(() => {
       if (this.active?.controller === controller) {
@@ -229,8 +249,10 @@ export class OpenAILiveReceiptPlayback {
     });
   }
 
-  private async emit(id: string, text: string, owner: AbortController): Promise<void> {
-    const pcm = await this.render(text, owner.signal);
+  private async emit(id: string, text: string, kind: 'reply' | 'receipt', owner: AbortController): Promise<void> {
+    const pcm = await this.render(text, owner.signal).catch((cause: unknown) => {
+      throw cause instanceof ReceiptAudioError ? cause : new ReceiptAudioError('receipt_synthesis', cause);
+    });
     owner.signal.throwIfAborted();
     if (!pcm.length || pcm.length % 2 || pcm.length > maxBytes)
       throw new Error('Invalid receipt audio');
@@ -252,7 +274,7 @@ export class OpenAILiveReceiptPlayback {
     }
     this.sink({ type: 'transcript', speaker: 'assistant', id, text, startMs,
       endMs: Math.ceil(startMs + pcm.length / bytesPerMs) });
-    this.sink({ type: 'ack', commandId: id, commandType: 'receipt.audio.submitted' });
+    this.sink({ type: 'ack', commandId: id, commandType: kind + '.audio.submitted' });
   }
 
   private stopActive(): void {
@@ -263,6 +285,10 @@ export class OpenAILiveReceiptPlayback {
   resume(): void {
     this.pending.length = 0;
     this.stopActive();
+    this.releaseMute();
+  }
+
+  private releaseMute(): void {
     if (this.mutedFrom !== undefined) {
       this.mutedRanges.push({ start: this.mutedFrom, end: this.clockMs() });
       this.mutedFrom = undefined;

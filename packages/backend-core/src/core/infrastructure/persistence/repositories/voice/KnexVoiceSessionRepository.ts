@@ -1,4 +1,7 @@
-import { inject, injectable } from 'inversify';
+import type { ConfigService } from '@gaia-framework/config';
+import { admitSpokenSession, finishSpokenEntries, stageSpokenEntries } from '../memory/MemorySourceAdmission.js';
+import { announceMemoryWork } from '../memory/MemoryWorkNotification.js';
+import { inject, injectable, optional } from 'inversify';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Knex } from 'knex';
@@ -83,8 +86,13 @@ function readbackLineage(records: VoiceDelegationRecord[], source: VoiceDelegati
 export class KnexVoiceSessionRepository implements VoiceSessionRepository {
   constructor(
     @inject(CoreTypes.KnexClient) private readonly db: Knex,
-    @inject(CoreTypes.MediaReferenceRecorder) private readonly references: MediaReferenceRecorder
+    @inject(CoreTypes.MediaReferenceRecorder) private readonly references: MediaReferenceRecorder,
+    @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
   ) { }
+
+  private get learnSpeech(): boolean {
+    return !!this.config?.getOptionalBoolean('memory.consolidation.enabled');
+  }
 
   async taskControl(sessionId: string, userId: string, taskId: string): Promise<VoiceTaskControl | undefined> {
     const found = await this.db('voice_task_controls').where({ sessionId, userId, taskId }).first('state');
@@ -180,6 +188,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
         startedAt: new Date(record.startedAt)
       });
       await trx('voice_sessions').insert(row(record));
+      if (this.learnSpeech) await admitSpokenSession(trx, record);
     });
   }
 
@@ -214,7 +223,10 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
   }
 
   async update(record: VoiceSessionRecord): Promise<boolean> {
-    return this.db.transaction(async trx => {
+    const terminal = ['closed', 'disconnected', 'failed'].includes(record.status) && this.learnSpeech;
+    let queued = false;
+    const result = await this.db.transaction(async trx => {
+      if (terminal) await trx('conversations').where({id:record.conversationId, userId:record.userId}).forShare().first('id');
       const updated = await trx('voice_sessions').where(fence(record)).update(row(record));
 
       if (!updated)
@@ -227,8 +239,11 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
         ...(record.status === 'closed' ? { endedAt: new Date(record.updatedAt) } : {})
       });
 
+      if (terminal) queued = await finishSpokenEntries(trx, record);
       return true;
     });
+    if (queued) announceMemoryWork(this.db);
+    return result;
   }
 
   async replace(sessionId: string, userId: string, ownerId: string, now: number): Promise<VoiceSessionRecord | undefined> {
@@ -261,6 +276,10 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
       const updated = await trx('voice_sessions').where(fence(previous)).whereNot('status', 'closed')
         .where('leaseExpiresAt', '<=', now).update(row(record));
 
+      if (updated && this.learnSpeech) {
+        await finishSpokenEntries(trx, previous);
+        await admitSpokenSession(trx, record);
+      }
       return updated ? record : undefined;
     });
   }
@@ -328,8 +347,9 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
         entry: JSON.stringify(entry)
       }))).onConflict('id').merge(['revision', 'entry']);
 
+      if (this.learnSpeech) await stageSpokenEntries(trx, identity, updates.filter(({ fragment }) => accepted.has(fragment.id)));
       return true;
-    });
+    }, this.learnSpeech && updates.some(({ entry }) => entry.speaker === 'user' && entry.revision === 1));
   }
 
   async entries(sessionId: string, userId: string, options?: { includeMessageSequence?: boolean }): Promise<VoiceTranscriptEntry[]> {
@@ -1113,9 +1133,11 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
 
   private async mutate<T>(
     identity: VoiceIdentity,
-    work: (trx: Knex.Transaction, session: { status: VoiceSessionRecord['status']; state: string | VoiceSessionRecord | null }) => Promise<T>
+    work: (trx: Knex.Transaction, session: { status: VoiceSessionRecord['status']; state: string | VoiceSessionRecord | null }) => Promise<T>,
+    lockConversation = false,
   ): Promise<T> {
     return this.db.transaction(async trx => {
+      if (lockConversation) await trx('conversations').where({id:identity.conversationId, userId:identity.userId}).forShare().first('id');
       let query = trx('voice_sessions').where(fence(identity));
 
       if (!String(trx.client.config.client).includes('sqlite'))

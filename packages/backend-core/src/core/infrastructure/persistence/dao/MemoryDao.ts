@@ -1,3 +1,4 @@
+import type { MemorySaveResult } from '../../../domain/models/memories/Memory.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import {
   CreateMemoryInput,
@@ -23,7 +24,7 @@ export interface MemoryDao {
    * @param input - The owned memory content to save.
    * @returns A promise that resolves to the saved memory.
    */
-  saveMemory(input: PersistMemoryInput): Promise<Memory>;
+  saveMemory(input: PersistMemoryInput): Promise<MemorySaveResult>;
 
   /**
    * Retrieves all memories for a specific user.

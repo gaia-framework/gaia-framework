@@ -1,3 +1,4 @@
+import type { FinalCallerTranscript } from '../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import { injectable } from "inversify";
 
 export type RealtimeWorkingContextSnapshot =
@@ -22,6 +23,8 @@ interface MutableRealtimeWorkingContext {
 export class RealtimeWorkingContextRegistry {
   private readonly contexts = new Map<string, MutableRealtimeWorkingContext>();
 
+  private readonly speechCaptures = new Map<string, { conversationId: string; capture: (input: FinalCallerTranscript) => Promise<void> }>();
+
   start(connectionId: string, conversationId?: string | null): void {
     this.contexts.set(this.requireId(connectionId, "connection"), {
       conversationId: this.normalizeId(conversationId),
@@ -29,6 +32,16 @@ export class RealtimeWorkingContextRegistry {
       messageIds: new Set(),
       pendingPersistenceCount: 0,
     });
+  }
+
+  setSpeechCapture(connectionId: string, conversationId: string, capture?: (input: FinalCallerTranscript) => Promise<void>): void {
+    if (capture) this.speechCaptures.set(connectionId, {conversationId, capture});
+    else this.speechCaptures.delete(connectionId);
+  }
+
+  async captureFinalSpeech(connectionId: string, conversationId: string, input: FinalCallerTranscript): Promise<void> {
+    const binding = this.speechCaptures.get(connectionId);
+    if (binding?.conversationId === conversationId) await binding.capture(input);
   }
 
   setKnownMessages(connectionId: string, messageIds: readonly string[]): void {
@@ -95,6 +108,7 @@ export class RealtimeWorkingContextRegistry {
   }
 
   clear(connectionId: string): void {
+    this.speechCaptures.delete(connectionId);
     this.contexts.delete(this.requireId(connectionId, "connection"));
   }
 

@@ -3236,7 +3236,7 @@ describe("RunAppServiceImpl", () => {
 
     assistantService.getAssistantForUser.resolves(assistant);
     instructionResolver.resolve.resolves("act like a cat");
-    memoryContextAppService.composeInstructions.resolves("act like a cat\nMEMORIES");
+    memoryContextAppService.composeInstructions.resolves("act like a cat\n<memory>Saved fact</memory>");
     runIntakePolicy.evaluateInteractiveDispatch.resolves({
       action: "dispatch",
       dispatchClass: "interactive",
@@ -3268,11 +3268,12 @@ describe("RunAppServiceImpl", () => {
 
     const executionSnapshot = runExecutionSnapshotRepository.save.getCall(0).args[1] as any;
 
-    expect(executionSnapshot.instructions).to.equal("act like a cat\nMEMORIES");
+    expect(executionSnapshot.instructions).to.equal("act like a cat");
+    expect(executionSnapshot.memoryContextRange?.claims).to.have.length(1);
 
     const dispatchInput = runOrchestrator.dispatchRun.getCall(0).args[0] as any;
 
-    expect(dispatchInput.instructions).to.equal("act like a cat\nMEMORIES");
+    expect(dispatchInput.instructions).to.equal("act like a cat");
   });
 
   it("snapshots project association with resolved instructions and memory before dispatch", async () => {
@@ -3299,7 +3300,7 @@ describe("RunAppServiceImpl", () => {
 
     assistantService.getAssistantForUser.resolves(assistant);
     instructionResolver.resolve.resolves("Assistant and project context");
-    memoryContextAppService.composeInstructions.resolves("Assistant and project context\nMEMORIES");
+    memoryContextAppService.composeInstructions.resolves("Assistant and project context\n<memory>Saved fact</memory>");
     runIntakePolicy.evaluateInteractiveDispatch.resolves({
       action: "dispatch",
       dispatchClass: "interactive",
@@ -3333,11 +3334,12 @@ describe("RunAppServiceImpl", () => {
 
     expect(runRepository.saveWithTrigger.firstCall.args[0].projectId).to.equal("project-1");
     expect(executionSnapshot.conversationSnapshot?.projectId).to.equal("project-1");
-    expect(executionSnapshot.instructions).to.equal("Assistant and project context\nMEMORIES");
+    expect(executionSnapshot.instructions).to.equal("Assistant and project context");
+    expect(executionSnapshot.memoryContextRange?.claims).to.have.length(1);
 
     const dispatchInput = runOrchestrator.dispatchRun.getCall(0).args[0];
 
-    expect(dispatchInput.instructions).to.equal("Assistant and project context\nMEMORIES");
+    expect(dispatchInput.instructions).to.equal("Assistant and project context");
   });
 
   it('leaves no read/activity effects or dispatch when project membership changes during preparation', async () => {

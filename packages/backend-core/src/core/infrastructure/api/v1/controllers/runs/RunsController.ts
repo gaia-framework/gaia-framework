@@ -30,7 +30,7 @@ type FlushableResponse = Response & {
 @injectable()
 export class RunsController {
   constructor(
-    @inject(CoreTypes.ConfigService) _configService: ConfigService,
+    @inject(CoreTypes.ConfigService) private readonly configService: ConfigService,
     @inject(CoreTypes.RunAppService) private readonly runAppService: RunAppService,
     @inject(CoreTypes.RunEventBus) private readonly runEventBus: RunEventBus,
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
@@ -68,7 +68,10 @@ export class RunsController {
     };
 
     try {
-      const result = await this.runAppService.createRun(dto);
+      const ownerTurn = req.authType === 'bearer' && !req.actorServiceUserId &&
+        (req.principalClass === 'end_user' || req.principalClass === 'admin_user') &&
+        this.configService.getOptionalBoolean('memory.consolidation.enabled');
+      const result = ownerTurn ? await this.runAppService.createRun(dto, true) : await this.runAppService.createRun(dto);
 
       this.loggerService.info("[RunsController] POST /runs completed", {
         userId,

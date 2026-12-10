@@ -1,3 +1,4 @@
+import { up as addCognition, down as dropCognition } from '../../db/knex/migrations/memories/20261208000100_add_cognitive_memory.js';
 import { up as addScope, down as dropScope } from '../../db/knex/migrations/conversations/20261116000100_add_project_context_scope.js';
 import { addProjectContextSchema } from '../../ProjectContextSchema.test.fixture.js';
 import { expect } from "chai";
@@ -39,6 +40,8 @@ describe("Memory search migrations and SQLite adapter", () => {
     await createMemories(knex);
     await createMemorySearch(knex);
     await addProjectContextSchema(knex);
+    if (!await knex.schema.hasTable('messages')) await knex.schema.createTable('messages',t => {t.uuid('id').primary();t.text('content');t.string('role');t.string('conversationId');});
+    await addCognition(knex);
     await knex("users").insert([{ id: "user-1" }, { id: "user-2" }]);
     await seedGeneration(GENERATION_ID);
   });
@@ -49,6 +52,7 @@ describe("Memory search migrations and SQLite adapter", () => {
   });
 
   it('preserves existing memories, projections and FTS triggers through the scope migration', async () => {
+    await dropCognition(knex);
     await dropScope(knex);
     await insertMemory('existing', 'user-1', 'Original personal marker');
     const memory = await knex('memories').where({ id: 'existing' }).first();

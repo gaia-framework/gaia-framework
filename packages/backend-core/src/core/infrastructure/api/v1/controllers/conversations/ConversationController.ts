@@ -308,9 +308,9 @@ export class ConversationController {
         return;
       }
 
-      const { title, instructions, model, delegation } = parseResult.data;
+      const { title, instructions, model, delegation, fresh } = parseResult.data;
 
-      await this.conversationAppService.updateConversation(id, title, instructions, model, req.userId, delegation);
+      await this.conversationAppService.updateConversation(id, title, instructions, model, req.userId, delegation, ...(fresh === undefined ? [] : [fresh]));
       res.status(200).json({ message: "Conversation updated successfully" });
     } catch (error) {
       this.loggerService.error('Error updating conversation:', error);

@@ -16,6 +16,7 @@ export type ManagedWatcher = Omit<Watcher, 'observe'> & {
 
 /** Supplied by the tool adapter from the server-issued invocation context. */
 export interface WatcherCaller {
+  reservedId?: string;
   conversationId?: string;
   contextScope?: ContextScope;
   selectedFunctions?: readonly string[];

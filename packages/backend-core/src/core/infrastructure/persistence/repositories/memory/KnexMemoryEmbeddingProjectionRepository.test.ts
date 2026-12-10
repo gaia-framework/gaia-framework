@@ -1,3 +1,5 @@
+import { up as addCognition } from '../../db/knex/migrations/memories/20261208000100_add_cognitive_memory.js';
+import { addProjectContextSchema } from '../../ProjectContextSchema.test.fixture.js';
 import { expect } from "chai";
 import createKnex, { Knex } from "knex";
 import { computeMemoryContentHash } from "../../../../domain/services/memory/MemoryPolicy.js";
@@ -25,6 +27,9 @@ describe("KnexMemoryEmbeddingProjectionRepository", () => {
     await createEmbeddings(knex);
     await createMemories(knex);
     await createMemorySearch(knex);
+    await addProjectContextSchema(knex);
+    await knex.schema.createTable('messages',t=>{t.uuid('id').primary();t.text('content');t.string('role');t.string('conversationId');});
+    await addCognition(knex);
     await knex("users").insert({ id: "user" });
     await knex("embedding_spaces").insert({
       key: space.key,
@@ -61,6 +66,27 @@ describe("KnexMemoryEmbeddingProjectionRepository", () => {
     await knex("memories").insert({ id: "memory", userId: "user", content, contentHash });
     return contentHash;
   }
+
+  it("invalidates an in-flight vector, indexes only the eligible remainder, and drops fully suppressed vectors", async () => {
+    const original = await insertMemory("Production runs on Azure. I prefer tea.");
+    const remainder = "I prefer tea.";
+    const reconcile = () => repository.ensurePendingProjections(model,50,generationId,space.key,"user");
+    const claim = () => repository.claimPendingProjections({model,generationId,limit:1,leaseDurationMs:60_000,now:new Date(Date.now()+1000)});
+    await reconcile();
+    const [first] = await claim();
+    expect(first.contentHash).to.equal(original);
+    await knex("memory_supersessions").insert({memoryId:"memory",remaining:remainder,remainingHash:computeMemoryContentHash(remainder),supersededAt:Date.now()});
+    expect(await repository.completeProjection({...first,embedding:[1,0],dimension:2,indexedAt:new Date()})).to.equal(false);
+    await reconcile();
+    const [second] = await claim();
+    expect(second.content).to.equal(remainder);
+    expect(await repository.completeProjection({...second,embedding:[0,1],dimension:2,indexedAt:new Date()})).to.equal(true);
+    await knex("memory_supersessions").where({memoryId:"memory"}).update({remaining:null,remainingHash:null});
+    await reconcile();
+    expect(await claim()).to.be.empty;
+    expect(await repository.getProjectionStats(generationId)).to.include({required:0,ready:0});
+    expect(await knex("memory_embeddings")).to.be.empty;
+  });
 
   it("reconciles, leases, and completes a projection with lease-token protection", async () => {
     const contentHash = await insertMemory();

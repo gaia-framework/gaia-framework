@@ -47,6 +47,7 @@ const mapConversationSummary = (item: any, existing?: Conversation | null): Conv
   instructions: item.instructions,
   assistantId: item.assistantId,
   projectId: item.projectId,
+  fresh: item.fresh,
   delegation: item.delegation,
   tools: item.tools,
   source: item.source,
@@ -595,14 +596,15 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     model: string,
     instructions?: string,
     assistantId?: string | null,
-    options?: { activate?: boolean; delegation?: { enabled: boolean }; projectId?: string }
+    options?: { activate?: boolean; fresh?: boolean; delegation?: { enabled: boolean }; projectId?: string }
   ) => {
     logger.log(`Creating conversation with model: ${model}`);
     const clientMutationId = createClientMutationId();
     pendingCreateMutationIdsRef.current.add(clientMutationId);
 
     try {
-      const creationOptions: [delegation?: { enabled: boolean }, projectId?: string] = options?.projectId
+      const creationOptions: [delegation?: { enabled: boolean }, projectId?: string, fresh?: boolean] = options?.fresh !== undefined
+        ? [options.delegation, options.projectId, options.fresh] : options?.projectId
         ? [options.delegation, options.projectId]
         : options?.delegation ? [options.delegation] : [];
       const data = await conversationService.createConversation(title, model, instructions, assistantId, clientMutationId,
@@ -640,11 +642,12 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     }
   };
 
-  const updateConversation = (id: string, title: string, model: string, instructions?: string | null, delegation?: UpdateConversationParams['delegation']) => {
+  const updateConversation = (id: string, title: string, model: string, instructions?: string | null, delegation?: UpdateConversationParams['delegation'], fresh?: boolean) => {
     const hydratedInstructions = instructions ?? undefined;
     const applySettings = (conversation: Conversation): Conversation => {
       if (conversation.id !== id) return conversation;
       const updated = { ...conversation, title, model, instructions: hydratedInstructions };
+      if (fresh !== undefined) updated.fresh = fresh;
       if (delegation === null) delete updated.delegation;
       else if (delegation !== undefined) updated.delegation = delegation;
       return updated;

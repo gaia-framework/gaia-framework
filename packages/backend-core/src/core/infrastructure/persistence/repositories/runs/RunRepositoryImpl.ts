@@ -21,8 +21,8 @@ export class RunRepositoryImpl implements RunRepository {
 
   save(run: Run) { return this.runDao.save(run); }
 
-  saveWithTrigger(run: Run, trigger: Message): Promise<Message> {
-    return this.runDao.saveWithTrigger(run, trigger);
+  saveWithTrigger(run: Run, trigger: Message, captureOwnerTurn?: true): Promise<Message> {
+    return captureOwnerTurn ? this.runDao.saveWithTrigger(run, trigger, true) : this.runDao.saveWithTrigger(run, trigger);
   }
 
   getById(runId: string) { return this.runDao.getById(runId); }

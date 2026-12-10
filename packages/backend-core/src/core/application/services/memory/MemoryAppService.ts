@@ -1,3 +1,4 @@
+import type { MemoryAssertionIdentity, MemorySaveResult } from '../../../domain/models/memories/Memory.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { MemoryDto } from "../../dtos/index.js";
 
@@ -15,7 +16,7 @@ export interface MemoryPageDto {
 }
 
 export interface MemoryAppService {
-  createMemory(userId: string, memory: string, contextScope?: ContextScope, sourceConversationId?: string): Promise<MemoryDto>;
+  createMemory(userId: string, memory: string, contextScope?: ContextScope, sourceConversationId?: string, assertion?: MemoryAssertionIdentity): Promise<MemorySaveResult<MemoryDto>>;
   getUserMemories(userId: string): Promise<MemoryDto[]>;
   listMemories(userId: string, options: ListMemoriesOptions): Promise<MemoryPageDto>;
   updateMemory(id: string, userId: string, content: string, contextScope?: ContextScope): Promise<MemoryDto>;

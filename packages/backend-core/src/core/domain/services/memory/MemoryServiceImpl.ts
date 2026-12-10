@@ -1,3 +1,4 @@
+import type { MemorySaveResult } from '../../models/memories/Memory.js';
 import type { ContextScope } from '../../models/projects/ContextScope.js';
 import { inject, injectable } from "inversify";
 import {
@@ -19,7 +20,7 @@ export class MemoryServiceImpl implements MemoryService {
     @inject(CoreTypes.MemoryRepository) private readonly memoryRepository: MemoryRepository
   ) {}
 
-  async createMemory(input: CreateMemoryInput): Promise<Memory> {
+  async createMemory(input: CreateMemoryInput): Promise<MemorySaveResult> {
     return this.memoryRepository.saveMemory({
       ...input,
       content: normalizeMemoryContent(input.content),
