@@ -4,6 +4,7 @@ import CoreTypes from '../../../infrastructure/di/types.js';
 import type { MediaAppService } from './MediaAppService.js';
 import type { GenerateVideoParams } from '../../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import {
+  FLUX_VIDEO_MODEL,
   normalizeVideoModel,
   validateVideoOptions,
   VideoGenerationFailure,
@@ -18,6 +19,7 @@ import type {
   VideoReference,
   ResolvedVideoReference,
 } from '../../../domain/models/videos/VideoGenerationRequest.js';
+import { readFluxVideoReference } from './readFluxVideoReference.js';
 import { AppError } from '../../../../shared/types/errorTypes.js';
 
 @injectable()
@@ -59,6 +61,13 @@ export class VideoGenerationRequestService {
         );
       }
 
+      if (normalized === FLUX_VIDEO_MODEL) {
+        const source = await readFluxVideoReference(this.media, reference, context.userId, total, context.abortSignal);
+        total += source.bytes.length;
+        references.push(source);
+        continue;
+      }
+
       if (wanVideoModels.has(normalized)) {
         const source = await this.readWanReference(reference, normalized, context, total, counts);
         if ('bytes' in source) total += source.bytes.length;
@@ -86,6 +95,7 @@ export class VideoGenerationRequestService {
       ...(options.operation !== undefined && { operation: options.operation }),
       ...(options.duration !== undefined && { duration: options.duration }),
       ...(options.audio !== undefined && { audio: options.audio }),
+      ...(options.renderMode !== undefined && { renderMode: options.renderMode }),
       aspectRatio: options.aspectRatio,
       resolution: options.resolution,
       references: options.references === undefined ? undefined : references,

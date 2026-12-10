@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { VideoGenerationRequestService } from './VideoGenerationRequestService.js';
 import { MediaAppServiceImpl } from './MediaAppServiceImpl.js';
-import { OMNI_VIDEO_MODEL } from '../../../domain/models/videos/VideoGenerationRequest.js';
+import { FLUX_VIDEO_MODEL, OMNI_VIDEO_MODEL } from '../../../domain/models/videos/VideoGenerationRequest.js';
 import { AppError } from '../../../../shared/types/errorTypes.js';
 
 describe('Video reference preparation', () => {
@@ -122,6 +122,30 @@ describe('Video reference preparation', () => {
       'owner',
       200_000_000,
     ]);
+  });
+
+  it('inlines inspected owned FLUX clips and rejects oversized or inaccessible sources before inspection', async () => {
+    const media = sandbox.createStubInstance(MediaAppServiceImpl);
+    const service = new VideoGenerationRequestService(media);
+    const bytes = Buffer.from('clip');
+    const item = { id: 'clip', type: 'video', mimeType: 'video/mp4', fileSize: bytes.length } as
+      Awaited<ReturnType<MediaAppServiceImpl['getMedia']>>;
+    const options = { operation: 'edit', renderMode: 'fast', references: [{ mediaId: 'clip', role: 'reference' }] } as const;
+    const prepare = () => service.prepare('Recolor the sail', FLUX_VIDEO_MODEL,
+      { ...options, references: [...options.references] }, { userId: 'owner' });
+
+    media.getMedia.rejects(new AppError(404, 'Unavailable'));
+    await assert.rejects(prepare, { status: 404 });
+    media.getMedia.resolves({ ...item, fileSize: 50_000_001 });
+    await assert.rejects(prepare, { status: 413 });
+    sinon.assert.notCalled(media.inspectVideoReferenceClip);
+
+    media.getMedia.resolves(item);
+    media.inspectVideoReferenceClip.resolves({ bytes, duration: 5 });
+    const result = await prepare();
+    assert.equal(result.renderMode, 'fast');
+    assert.deepEqual(result.references, [{ mediaId: 'clip', role: 'reference', mimeType: 'video/mp4', bytes }]);
+    sinon.assert.calledWithExactly(media.inspectVideoReferenceClip, 'clip', 'owner', 50_000_000, undefined, true);
   });
 
   it('enforces cumulative reference byte limits and already-cancelled requests', async () => {
