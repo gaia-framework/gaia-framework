@@ -1,6 +1,6 @@
 {
   "name": "@gaia-framework/admin-cli",
-  "version": "1.0.8-rc.0",
+  "version": "1.0.8",
   "description": "GAIA Framework administrator CLI",
   "author": "GAIA Framework",
   "keywords": [
