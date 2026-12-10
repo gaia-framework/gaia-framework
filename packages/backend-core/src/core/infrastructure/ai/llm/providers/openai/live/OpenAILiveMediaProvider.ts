@@ -4,8 +4,7 @@ import type { ConfigService } from '@gaia-framework/config';
 import type { VoiceProvider, VoiceProviderEvent, VoiceProviderStart } from '../../../../../../domain/ports/speech/VoiceProvider.js';
 import { OpenAILiveProvider } from './OpenAILiveProvider.js';
 import { VoiceMediaWorkerDirectory } from '../../../../../services/voice/media/VoiceMediaWorkerDirectory.js';
-import { MediaAdmissionSchema } from '../../../../../services/voice/media/VoiceMediaWorkerSession.js';
-import { VoiceMediaWorkerConnection } from '../../../../../services/voice/media/VoiceMediaWorkerConnection.js';
+import { connectVoiceMediaWorker } from '../../../../../services/voice/media/connectVoiceMediaWorker.js';
 
 @injectable()
 export class OpenAILiveMediaProvider implements VoiceProvider {
@@ -43,31 +42,6 @@ export class OpenAILiveMediaProvider implements VoiceProvider {
     if (this.rollback)
       return this.legacy.connect(input, receive);
 
-    if (input.responsesBackend)
-      throw new Error('Local Responses delegation requires an in-process gateway; the remote media worker cannot own it.');
-
-    const session = input.session;
-
-    if (!session)
-      throw new Error('GAIA voice session identity is required');
-
-    const worker = this.workers.select();
-
-    return new VoiceMediaWorkerConnection(worker.endpoint, worker.secret, {
-      version: 1,
-      type: 'start',
-      sessionId: session.sessionId,
-      userId: session.userId,
-      ownerId: session.ownerId,
-      epoch: session.epoch,
-      generation: session.generation,
-      model: MediaAdmissionSchema.shape.model.parse(input.model),
-      voice: input.voice,
-      instructions: input.instructions,
-      history: input.history,
-      responsesPlan: MediaAdmissionSchema.shape.responsesPlan.parse(input.responsesPlan),
-      transport: session.clientTransport ?? 'websocket',
-      mediaGeneration: session.mediaGeneration ?? session.generation
-    }, input.signal, receive);
+    return connectVoiceMediaWorker(this.workers, input, receive);
   }
 }

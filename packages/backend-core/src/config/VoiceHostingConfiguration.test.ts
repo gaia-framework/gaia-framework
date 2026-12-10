@@ -40,6 +40,20 @@ describe('Voice hosting configuration', () => {
     assert.equal(config.queues?.defaultProvider, 'memory');
   });
 
+  it('permits in-memory SQLite when GPT Live uses its WebSocket rollback', () => {
+    assert.doesNotThrow(() => BackendConfigSchema.parse({
+      ai: live,
+      voiceMedia: { primaryWebSocketRollback: true }
+    }));
+  });
+
+  it('still requires shared storage for Familiar when GPT Live uses its rollback', () => {
+    assert.throws(() => BackendConfigSchema.parse({
+      ai: { speech: { live: { enabled: true, familiar: { enabled: true } } } },
+      voiceMedia: { primaryWebSocketRollback: true }
+    }), /cannot share SQLite/);
+  });
+
   it('rejects inline and supervised media in a distributed runtime', () => {
     for (const mode of ['inline', 'supervised']) {
       const result = BackendConfigSchema.safeParse({

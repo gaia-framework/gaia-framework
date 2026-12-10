@@ -57,6 +57,7 @@ const modelInfoSchema = (expanded: boolean) => z
       capabilities: imageOutputCapabilitiesSchema
         .extend({
           supportsLayerEditor: z.boolean().optional(),
+          upscaleSizes: z.array(z.string()).optional(),
           sourceOperations: z.array(z.enum(['upscale', 'layers', 'cutout'])).optional(),
           sizes: z.array(z.string()).optional(),
           maxOutputImages: z.number().optional(),

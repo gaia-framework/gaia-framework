@@ -583,7 +583,7 @@ export function useLiveVoiceProtocol(options: Options) {
       modelId: model.id,
       voice,
       recoverSessionId: recoverySessionId.current,
-      delegationMode: recoverySessionId.current ? undefined : delegationMode,
+      delegationMode: recoverySessionId.current || model.capabilities?.delegatedWork === false ? undefined : delegationMode,
       // A replacement restores GAIA's original selection, even if settings changed during the call.
       tools: recoverySessionId.current ? undefined : tools,
       clientCapabilities: {

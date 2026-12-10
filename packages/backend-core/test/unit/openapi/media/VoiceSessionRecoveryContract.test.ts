@@ -51,7 +51,7 @@ describe('Voice session recovery HTTP contract', () => {
       const receipts = [{ resourceId: 'Cart', revision: 2, confirmation: 'One taco.' }];
       const invocations = sandbox.createStubInstance(DefaultToolInvocationService);
       invocations.recoverVoiceReceipts.withArgs('conversation', ['authorized-run']).resolves(receipts);
-      const service = new VoiceSessionAppService(unused(), unused(), unused(), unused(), repository,
+      const service = new VoiceSessionAppService(unused(), unused(), unused(), repository,
         unused(), unused(), delegations, unused(), unused(), unused(), undefined, undefined, invocations);
       const api = express().use((req, _res, next) => { Object.assign(req, { userId: 'owner' }); next(); },
         new VoiceSessionRouter(unused(), service, unused()).router);

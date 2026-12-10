@@ -32,7 +32,7 @@ const eventSchema = z.discriminatedUnion('type', [
     receivedAt: z.number().finite().nonnegative()
   }),
   z.object({ type: z.literal('usage'), seconds: z.number().nonnegative(), final: z.boolean() }),
-  z.object({ type: z.literal('closed') }),
+  z.object({ type: z.literal('closed'), reason: z.literal('expired').optional() }),
   z.object({
     type: z.literal('error'),
     code: z.string(),

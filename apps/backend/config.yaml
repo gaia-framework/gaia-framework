@@ -1418,6 +1418,10 @@ ai:
       timeoutMs: 180000
       concurrency: 2
     providers:
+      ideogram:
+        enabled: ${IDEOGRAM_IMAGES_PROVIDER_ENABLED:-false}
+        apiKey: ${IDEOGRAM_API_KEY:-""}
+        apiUrl: ${IDEOGRAM_API_URL:-https://api.ideogram.ai}
       vidu:
         enabled: ${VIDU_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${VIDU_API_KEY:-""}
@@ -1455,6 +1459,10 @@ ai:
 
   videos:
     providers:
+      ideogram:
+        enabled: ${IDEOGRAM_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${IDEOGRAM_API_KEY:-""}
+        apiUrl: ${IDEOGRAM_API_URL:-https://api.ideogram.ai}
       vidu:
         enabled: ${VIDU_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${VIDU_API_KEY:-""}
@@ -1491,6 +1499,10 @@ ai:
       maxTotalBytes: ${VOICE_CLONE_MAX_TOTAL_BYTES:-31457280}
     live:
       enabled: ${GPT_LIVE_ENABLED:-false}
+      familiar:
+        enabled: ${FAMILIAR_IO_LIVE_ENABLED:-false}
+        apiKey: ${FAMILIAR_IO_API_KEY:-""}
+        apiUrl: ${FAMILIAR_IO_API_URL:-https://api.familiar.io/v1}
       clientTransport: ${GPT_LIVE_CLIENT_TRANSPORT:-websocket}
       websocketFallbackEnabled: ${GPT_LIVE_WEBSOCKET_FALLBACK_ENABLED:-true}
       fullCallRecordingEnabled: ${GPT_LIVE_FULL_CALL_RECORDING_ENABLED:-false}

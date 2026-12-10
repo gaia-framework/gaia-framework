@@ -1,3 +1,4 @@
+import { ideogramVideoModels } from './IdeogramVideoModels.js';
 import { wanAspectRatios, wanResolutions, wanVideoModels } from './WanVideoModels.js';
 
 export const OMNI_VIDEO_MODEL = 'google/gemini-omni-1.1-flash';
@@ -40,6 +41,7 @@ export function isOmniVideoModel(model: string): boolean {
 export function supportsSavedVideoReferences(model: string): boolean {
   return (
     isViduVideoModel(model) ||
+    ideogramVideoModels.has(model) ||
     wanVideoModels.has(model) ||
     isOmniVideoModel(model) ||
     miniMaxH3VideoModels.some((id) => id === model)
@@ -110,6 +112,11 @@ export function throwIfVideoAborted(signal?: AbortSignal, uncertain = false): vo
 }
 
 export function validateVideoOptions(model: string, options: VideoGenerationOptions): void {
+  const ideogram = ideogramVideoModels.get(model);
+  if (ideogram) {
+    validateIdeogramVideoOptions(ideogram, options);
+    return;
+  }
   const wan = wanVideoModels.get(model);
   if (wan) {
     if (
@@ -227,6 +234,26 @@ export function validateVideoOptions(model: string, options: VideoGenerationOpti
     ) {
       throw invalidVideoOptions();
     }
+  }
+}
+
+function validateIdeogramVideoOptions(
+  profile: NonNullable<ReturnType<typeof ideogramVideoModels.get>>,
+  options: VideoGenerationOptions,
+) {
+  const references = options.references ?? [];
+  validateVideoReferences(references, profile.references ? 4 : 2);
+  const hasFrames = references.some(ref => ref.role !== 'reference');
+  const hasGuides = references.some(ref => ref.role === 'reference');
+  const { min, max } = profile.duration;
+
+  if ((hasGuides && (!profile.references || hasFrames))
+    || (options.operation !== undefined && options.operation !== 'generate')
+    || (options.audio !== undefined && (!profile.audio || typeof options.audio !== 'boolean'))
+    || (options.aspectRatio !== undefined && (hasFrames || !profile.ratios.includes(options.aspectRatio)))
+    || (options.resolution !== undefined && !profile.resolutions.includes(options.resolution))
+    || (options.duration !== undefined && (!Number.isInteger(options.duration) || options.duration < min || options.duration > max))) {
+    throw invalidVideoOptions();
   }
 }
 

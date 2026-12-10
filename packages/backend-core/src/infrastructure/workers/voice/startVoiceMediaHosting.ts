@@ -1,5 +1,6 @@
 import type { Container } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
+import { requiresConfiguredVoiceMediaWorker } from '../../../config/VoiceHostingConfiguration.js';
 import type { VoiceMediaWorkerDirectory } from '../../../core/infrastructure/services/voice/media/VoiceMediaWorkerDirectory.js';
 import type { WorkerHostHandle } from '../../../shared/runtime/workers/WorkerHostHandle.js';
 import { startVoiceMediaSupervisor } from './startVoiceMediaSupervisor.js';
@@ -10,8 +11,7 @@ export async function startVoiceMediaHosting(
   directory: VoiceMediaWorkerDirectory,
   entrypoint?: URL
 ): Promise<WorkerHostHandle> {
-  if (!config.getOptionalBoolean('ai.speech.live.enabled')
-    || config.getOptionalBoolean('voiceMedia.primaryWebSocketRollback'))
+  if (!requiresConfiguredVoiceMediaWorker(config))
     return { stop: async () => {} };
 
   if (config.getString('runtime.processRole') === 'worker')

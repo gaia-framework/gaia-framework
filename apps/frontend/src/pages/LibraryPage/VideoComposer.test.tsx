@@ -371,3 +371,35 @@ it('offers only a start frame for Vidu Q3 animation', async () => {
     references: [{ mediaId: 'frame', role: 'firstFrame' }],
   }), expect.any(AbortSignal));
 });
+
+
+it('keeps the output aspect ratio implicit for Ideogram frame inputs', async () => {
+  service.listMedia.mockResolvedValue({ items: [{ id: 'poster', fileName: 'Harbor.png', type: 'image' }] });
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'clip', signedUrl: '/clip.mp4' }] });
+  const model = {
+    id: 'ideogram/seedance-2-5',
+    provider: 'Ideogram',
+    providerModel: 'seedance-2-5',
+    displayName: 'Seedance 2.5',
+    type: 'video' as const,
+    capabilities: {
+      textToVideo: true, imageToVideo: true, firstLastFrames: true, referenceImages: true,
+      aspectRatios: ['adaptive', '16:9'], resolutions: ['480p'], maxReferences: 4,
+      videoEditing: false, videoExtension: false, durationControl: false,
+    },
+  };
+  render(<VideoComposer models={[model]} onClose={() => {}} onGenerated={() => {}} />);
+  const user = userEvent.setup();
+  expect(await screen.findByLabelText('Aspect ratio')).toHaveValue('adaptive');
+  await user.selectOptions(screen.getByLabelText('Task'), 'frames');
+  expect(screen.queryByLabelText('Aspect ratio')).toBeNull();
+  await user.selectOptions(screen.getByLabelText('Saved media'), 'poster');
+  await user.type(screen.getByLabelText('Prompt'), 'Animate the poster.');
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+  expect(service.generateVideo).toHaveBeenLastCalledWith({
+    model: 'ideogram/seedance-2-5',
+    prompt: 'Animate the poster.',
+    resolution: '480p',
+    references: [{ role: 'firstFrame', mediaId: 'poster' }],
+  }, expect.any(AbortSignal));
+});
