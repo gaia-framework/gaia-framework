@@ -86,7 +86,7 @@ const env: NodeJS.ProcessEnv = {
 const template = await readFile(join(app, 'config.yaml'), 'utf8');
 // Enable only the existing scheduledTasks capability for this disposable deployment.
 const configured = template.replace(
-  /(^tools:\r?\n  defaults:[\s\S]*?  capabilities:\r?\n)/m,
+  /(^tools:\r?\n {2}defaults:[\s\S]*? {2}capabilities:\r?\n)/m,
   '$1    scheduledTasks:\n      enabled: true\n',
 );
 assert.notEqual(configured, template);
