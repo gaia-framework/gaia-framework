@@ -32,6 +32,7 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({ show, onHide, backendUr
   });
   const { setPlatform } = call;
   const isLive = selection.model?.runtime === 'live';
+  const supportsText = selection.model?.capabilities?.textContext !== false;
   const idle = call.connectionStatus === 'Disconnected';
   const { refresh } = selection;
   const showLivePanel = isLive && (!idle || call.live.entries.length > 0 || !!call.live.error || !!call.live.sessionId);
@@ -85,7 +86,7 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({ show, onHide, backendUr
           <Form.Control as="textarea" rows={2} value={sessionInstructions}
             onChange={event => setSessionInstructions(event.target.value)}
             maxLength={isLive ? 8_000 : undefined} disabled={call.preparing}
-            placeholder={isLive ? 'Speech style or language for this call. Tasks use your assistant settings.' : 'Leave blank to use your existing settings.'} />
+            placeholder={isLive ? 'Set the greeting or speaking style for this call.' : 'Leave blank to use your existing settings.'} />
         </Form.Group>
         {isLive && selection.model?.defaultDelegationMode && <VoiceToolHandling value={call.delegationMode}
           inherited={selection.defaultDelegationMode} disabled={call.preparing} onChange={call.setDelegationMode} />}
@@ -111,9 +112,9 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({ show, onHide, backendUr
         {call.live.restoredContext && <div className="voice-call-status-note" role="status">Reconnected with context restored from GAIA. Full-call recording starts off.</div>}
         {Array.from(call.live.receipts ?? [], ([id, receipt]) =>
           <output key={id} data-resource={id} data-revision={receipt.revision}>{receipt.confirmation}</output>)}
-        <LiveVoiceControls compact showInput live={call.live} ready={call.connectionStatus === 'Ready'}
+        <LiveVoiceControls compact showInput={supportsText} live={call.live} ready={call.connectionStatus === 'Ready'}
           recordingAllowed={selection.model?.capabilities.fullCallRecording === true} />
-        <h3>Live captions</h3>
+        {supportsText && <><h3>Live captions</h3>
         <section className="messages-box" aria-label="Live captions" ref={captions}
           onScroll={({ currentTarget: box }) => {
             followCaptions.current = box.scrollHeight - box.clientHeight - box.scrollTop < 32;
@@ -126,7 +127,7 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({ show, onHide, backendUr
               content: [{ type: 'text', text: entry.text }]
             }} />
           </div>)}
-        </section>
+        </section></>}
       </section>}
       {!isLive && <div className="voice-call-panels">
         <section className="voice-call-panel"><h4>Messages</h4><div className="messages-box">

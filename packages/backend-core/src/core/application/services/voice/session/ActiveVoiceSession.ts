@@ -88,7 +88,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     private readonly ended: () => void
   ) {
     this.identity = record;
-    if (record.epoch === 1)
+    if (record.epoch === 1 && model.capabilities.delegatedWork)
       this.initialSpokenHandoff = {};
 
     this.receiptTelemetry = new VoiceReceiptTelemetry(record, sample => {
@@ -299,6 +299,9 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         break;
       case 'voice.input.text':
         {
+          if (!this.model.capabilities.textContext)
+            throw new Error('The selected voice model does not accept typed input.');
+
           this.initialSpokenHandoff = undefined;
           const input = await this.dependencies.inputs.persist(this.identity, command.payload.text, command.id, command.payload.imageMediaIds);
           this.identity.contextRevision++;
@@ -465,7 +468,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         break;
       case 'closed':
         if (!this.closing)
-          void this.close(true, 'provider_closed');
+          void this.close(event.reason !== 'expired', event.reason === 'expired' ? 'duration_limit' : 'provider_closed');
 
         break;
     }
@@ -493,7 +496,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         transport: this.identity.clientTransport ?? 'websocket',
         mediaGeneration: this.identity.mediaGeneration,
         toolSelection: { source: this.identity.tools === undefined ? 'conversation' : 'call', tools: this.identity.tools },
-        restoredContext: this.identity.epoch > 1,
+        restoredContext: this.model.capabilities.textContext && this.identity.epoch > 1,
         recording: {
           fullCallActive: this.identity.fullCallRecordingEnabled ?? false,
           allowed: this.model.capabilities.fullCallRecording,
@@ -504,7 +507,8 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       this.clientReady = true;
       this.flushPendingOutputAudio();
 
-      await this.dependencies.delegations.attach(this);
+      if (this.model.capabilities.delegatedWork)
+        await this.dependencies.delegations.attach(this);
     });
   }
 

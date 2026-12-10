@@ -16,7 +16,6 @@ describe('Supervised voice media process', () => {
     const count = path.join(root, 'count');
     const sandbox = sinon.createSandbox();
     const config = sandbox.createStubInstance(ConfigService);
-    config.getOptionalBoolean.withArgs('ai.speech.live.enabled').returns(true);
     config.getString.withArgs('voiceMedia.worker.mode').returns('supervised');
     const directory = new VoiceMediaWorkerDirectory();
 

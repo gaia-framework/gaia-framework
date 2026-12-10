@@ -1,7 +1,14 @@
+import type { ConfigService } from '@gaia-framework/config';
 import type { RefinementCtx } from 'zod';
 
+interface VoiceMediaWorkerFlags {
+  gptLiveEnabled?: boolean;
+  familiarEnabled?: boolean;
+  gptLiveRollback?: boolean;
+}
+
 interface VoiceHostingConfiguration {
-  ai?: { speech?: { live?: { enabled?: boolean } } };
+  ai?: { speech?: { live?: { enabled?: boolean; familiar?: { enabled?: boolean } } } };
   voiceMedia: {
     primaryWebSocketRollback: boolean;
     worker: { mode: 'inline' | 'supervised' | 'external' };
@@ -10,12 +17,31 @@ interface VoiceHostingConfiguration {
   database: { type: string; sqlite?: { filename: string } };
 }
 
+function requiresVoiceMediaWorker(flags: VoiceMediaWorkerFlags): boolean {
+  return flags.familiarEnabled === true || (flags.gptLiveEnabled === true && !flags.gptLiveRollback);
+}
+
+export function requiresConfiguredVoiceMediaWorker(config: ConfigService): boolean {
+  return requiresVoiceMediaWorker({
+    gptLiveEnabled: config.getOptionalBoolean('ai.speech.live.enabled'),
+    familiarEnabled: config.getOptionalBoolean('ai.speech.live.familiar.enabled'),
+    gptLiveRollback: config.getOptionalBoolean('voiceMedia.primaryWebSocketRollback'),
+  });
+}
+
 /** Configuration invariants apply before opening listeners or loading native libraries. */
 export function validateVoiceHostingConfiguration(
   config: VoiceHostingConfiguration,
   context: RefinementCtx
 ): void {
-  if (!config.ai?.speech?.live?.enabled || config.voiceMedia.primaryWebSocketRollback)
+  const live = config.ai?.speech?.live;
+  const flags = {
+    gptLiveEnabled: live?.enabled,
+    familiarEnabled: live?.familiar?.enabled,
+    gptLiveRollback: config.voiceMedia.primaryWebSocketRollback,
+  };
+
+  if (!requiresVoiceMediaWorker(flags))
     return;
 
   const mode = config.voiceMedia.worker.mode;
@@ -25,7 +51,7 @@ export function validateVoiceHostingConfiguration(
     context.addIssue({
       code: 'custom',
       path: ['voiceMedia', 'worker', 'mode'],
-      message: 'Distributed GPT-Live requires external media workers; API and ordinary workers cannot host native media.'
+      message: 'Distributed Live voice requires external media workers; API and ordinary workers cannot host native media.'
     });
   }
 

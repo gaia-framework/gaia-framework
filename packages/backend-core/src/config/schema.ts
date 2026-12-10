@@ -2247,6 +2247,11 @@ const AiSchema = z.object({
     }).strict().optional(),
     live: z.object({
       enabled: zBool.default(false),
+      familiar: z.object({
+        enabled: zBool.default(false),
+        apiKey: z.string().trim().optional(),
+        apiUrl: z.url({ protocol: /^https$/ }).default('https://api.familiar.io/v1'),
+      }).strict().optional(),
       clientTransport: z.enum(['websocket', 'webrtc']).default('websocket'),
       websocketFallbackEnabled: zBool.default(true),
       fullCallRecordingEnabled: zBool.default(false),

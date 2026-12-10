@@ -69,7 +69,7 @@ export type VoiceProviderEvent =
   | { type: 'delegation'; id: string; offsetMs: number }
   | { type: 'ack'; commandId: string; commandType: string }
   | { type: 'usage'; seconds: number; final: boolean }
-  | { type: 'closed' }
+  | { type: 'closed'; reason?: 'expired' }
   | {
     type: 'error';
     code: string;

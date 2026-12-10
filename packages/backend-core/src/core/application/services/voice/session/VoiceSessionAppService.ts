@@ -9,7 +9,6 @@ import type { LoggerService } from '../../../../domain/ports/services/LoggerServ
 import { randomUUID } from 'node:crypto';
 import CoreTypes from '../../../../infrastructure/di/types.js';
 import type { ConfigService } from '@gaia-framework/config';
-import type { VoiceProvider } from '../../../../domain/ports/speech/VoiceProvider.js';
 import type { VoiceRecordingService } from '../../../../domain/ports/speech/VoiceRecordingService.js';
 import type { VoiceSessionRepository } from '../../../../domain/ports/repositories/voice/VoiceSessionRepository.js';
 import type { ToolInvocationService } from '../../../../domain/services/tools/ToolInvocationService.js';
@@ -39,7 +38,6 @@ export class VoiceSessionAppService {
 
   constructor(
     @inject(CoreTypes.ConfigService) private readonly config: ConfigService,
-    @inject(CoreTypes.LiveVoiceProvider) private readonly provider: VoiceProvider,
     @inject(CoreTypes.VoiceModelCatalogService) private readonly catalog: VoiceModelCatalogService,
     @inject(CoreTypes.VoiceContextService) private readonly context: VoiceContextService,
     @inject(CoreTypes.VoiceSessionRepository) private readonly repository: VoiceSessionRepository,
@@ -96,7 +94,11 @@ export class VoiceSessionAppService {
         controller.signal.throwIfAborted();
         const assistant = conversation?.assistantId
           ? await this.assistants!.getAssistantForUser(conversation.assistantId, userId) : undefined;
-        record = await this.admit(userId, command, selection.voice, controller.signal, startupDeadline, assistant);
+
+        record = await this.admit(
+          userId, command, selection.voice, controller.signal, startupDeadline, assistant,
+          selection.model.capabilities.delegatedWork
+        );
 
         const preferred = selection.model.appTransports?.preferred ?? 'websocket';
         const capabilities = command.payload.clientCapabilities;
@@ -106,7 +108,8 @@ export class VoiceSessionAppService {
           throw new Error('This voice deployment requires app WebRTC');
 
         record.clientTransport = preferred === 'webrtc' && capabilities?.transports.includes('webrtc') ? 'webrtc' : 'websocket';
-        record.mediaGeneration = selection.model.capabilities.alignedAssistantRecording ? record.generation : undefined;
+        record.mediaGeneration = record.clientTransport === 'webrtc' || selection.model.capabilities.alignedAssistantRecording
+          ? record.generation : undefined;
 
         if (!await measureLatency(this.logger, 'dependency.repository.update', {}, () => this.repository.update(record!)))
           throw new Error('Voice ownership changed during transport admission');
@@ -115,8 +118,13 @@ export class VoiceSessionAppService {
 
         await this.transcripts.reconcile(record);
 
-        const context = await measureLatency(this.logger, 'dependency.context.prepare', {}, () =>
-          this.context.prepare(userId, command.payload.conversationId, connectionId, record!.voiceInstructions, record!.sessionId));
+        const context = selection.model.capabilities.textContext
+          ? await measureLatency(this.logger, 'dependency.context.prepare', {}, () =>
+            this.context.prepare(userId, command.payload.conversationId, connectionId, record!.voiceInstructions, record!.sessionId))
+          : {
+            instructions: record.voiceInstructions ?? 'Greet the caller briefly. Speak in English and respond conversationally.',
+            history: [],
+          };
         const entries = await measureLatency(this.logger, 'dependency.repository.entries', {}, () => this.repository.entries(record!.sessionId, userId));
         controller.signal.throwIfAborted();
         const hosted = record.delegationMode === 'responses' ? await this.toolSelection.hostedCatalog(
@@ -140,7 +148,7 @@ export class VoiceSessionAppService {
           groupingMs: this.config.getOptionalNumber('ai.speech.live.transcriptGroupingMs') ?? 1_500,
           entryOffset: entries.length ? Math.max(...entries.map(entry => entry.index)) + 1 : 0,
         }, {
-          provider: this.provider,
+          provider: selection.provider,
           sessions: this.repository,
           transcripts: this.transcripts,
           recordings: this.recordings,
@@ -175,11 +183,19 @@ export class VoiceSessionAppService {
     });
   }
 
-  private async admit(userId: string, command: ConfigureVoiceSession, voice: string, signal?: AbortSignal, startupDeadline = Date.now() + 25_000, assistant?: Pick<Assistant, 'voiceDelegationMode'> | null): Promise<VoiceSessionRecord> {
+  private async admit(
+    userId: string,
+    command: ConfigureVoiceSession,
+    voice: string,
+    signal?: AbortSignal,
+    startupDeadline = Date.now() + 25_000,
+    assistant?: Pick<Assistant, 'voiceDelegationMode'> | null,
+    delegatedWork = true
+  ): Promise<VoiceSessionRecord> {
     const now = Date.now();
-    const tools = this.toolSelection.resolve(command.payload.tools);
+    const tools = delegatedWork ? this.toolSelection.resolve(command.payload.tools) : [];
     const voiceInstructions = this.context.validateVoiceInstructions(command.payload.voiceInstructions);
-    const supportsSubagents = command.payload.clientCapabilities?.subagents === true;
+    const supportsSubagents = delegatedWork && command.payload.clientCapabilities?.subagents === true;
 
     if (command.payload.recoverSessionId) {
       let previous = await measureLatency(this.logger, 'dependency.repository.find', {}, () => this.repository.find(command.payload.recoverSessionId!, userId));
@@ -217,7 +233,9 @@ export class VoiceSessionAppService {
       userId,
       conversationId: command.payload.conversationId,
       supportsSubagents,
-      delegationMode: command.payload.delegationMode ?? assistant?.voiceDelegationMode ?? this.config.getOptional<'client' | 'responses'>('voiceMedia.delegationMode') ?? 'client',
+      delegationMode: delegatedWork
+        ? command.payload.delegationMode ?? assistant?.voiceDelegationMode ?? this.config.getOptional<'client' | 'responses'>('voiceMedia.delegationMode') ?? 'client'
+        : 'client',
       intentReviewProfile: this.config.get('voiceMedia.scopedIntentReview') === true ? 'scoped' : 'legacy',
       ...(this.config.getOptional('voiceMedia.backendModels') ? { backendModels: { ...this.config.get<NonNullable<VoiceSessionRecord['backendModels']>>('voiceMedia.backendModels') } } : {}),
       modelId: command.payload.modelId,
