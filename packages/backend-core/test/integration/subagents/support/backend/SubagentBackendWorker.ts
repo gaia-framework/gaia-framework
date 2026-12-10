@@ -258,7 +258,7 @@ if (process.env.GAIA_COORDINATION_QUALIFICATION_DIRECTORY) {
 const scriptedVoice = process.env.GAIA_SUBAGENT_SCRIPTED_VOICE === 'true' ? await (async () => {
   assert(!liveProvider && !isWorker, 'Scripted voice is confined to the provider-free combined fixture');
   const container = getActiveContainer();
-  const provider = container.getAll<VoiceProvider>(types.LiveVoiceProvider)
+  const provider = (container.getAll(types.LiveVoiceProvider) as VoiceProvider[])
     .find(candidate => candidate.model().provider === 'openai');
   assert(provider, 'The scripted fixture requires the OpenAI Live provider');
 
