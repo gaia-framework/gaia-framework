@@ -216,7 +216,7 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
     if (!scene || !dirty || window.confirm('Close without saving these layer edits?')) onClose();
   }
 
-  return <Modal show centered scrollable size="xl" fullscreen="md-down" data-bs-theme={theme} aria-labelledby={id} onHide={close}
+  return <Modal show centered scrollable size="xl" fullscreen="md-down" dialogClassName="layer-dialog" data-bs-theme={theme} aria-labelledby={id} onHide={close}
     onEscapeKeyDown={event => {
       if (linking) {
         event.preventDefault();
@@ -230,7 +230,9 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
       {error && <Alert variant="warning" role="alert">{error}</Alert>}
       {!scene && <div className="layer-start">
         <img src={source.signedUrl} alt="Source image" />
-        <div><p>Prepare editable layers with one Nano Banana 3 request on {source.generationModel?.startsWith('vertex/') ? 'Vertex AI' : 'Gemini'}. The model reconstructs the image. Fine textures and lighting can change.</p>
+        <div><p>{source.generationModel?.startsWith('ideogram/')
+          ? 'Ideogram makes detected text editable. Fonts and placement can differ from the original, and traces of the original lettering can remain in the background.'
+          : <>Prepare editable layers with Nano Banana 3 on {source.generationModel?.startsWith('vertex/') ? 'Vertex AI' : 'Gemini'}. Fine textures and lighting can change.</>}</p>
           <Button disabled={Boolean(busy) || !currentUser?.id} onClick={() => void prepare()}>{busy ? <><Spinner size="sm" /> {busy}…</> : 'Prepare layers'}</Button>
         </div>
       </div>}
