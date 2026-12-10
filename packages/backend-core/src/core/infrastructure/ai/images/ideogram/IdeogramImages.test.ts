@@ -32,6 +32,7 @@ describe('Ideogram images', () => {
     assert.deepEqual(generator.getModels(), []);
 
     config.getOptionalBoolean.withArgs('ai.images.providers.ideogram.enabled').returns(true);
+    config.getOptionalString.withArgs('ai.images.providers.ideogram.apiUrl').returns('https://api.ideogram.ai/v2///');
     const images = await generator.generateImages({ model: 'ideogram/nano-banana-2-1', prompt: 'Paper boat', size: '1536x1024' });
     assert.match(images[0], /^data:image\/png;base64,/);
     const [url, request] = http.firstCall.args;
@@ -76,6 +77,21 @@ describe('Ideogram images', () => {
       assert.deepEqual([...pixels], reverse ? [0, 255] : [255, 0]);
     });
   }
+
+  it('exports editable text as XML without markup or invalid characters', async () => {
+    const { http, generator, source } = await fixture();
+    const text = 'Harbor & <Lamps>' + String.fromCodePoint(0, 0xfffe, 0x1f6a2);
+    http.callsFake(async () => Response.json({ data: [{
+      base_image_url: 'https://media.example/background.png',
+      is_image_safe: true,
+      text_blocks: [{ text, x: 0, y: 0, width: 2, height: 1, alignment: 'left' }],
+    }] }));
+
+    const svg = await generator.createLayerDocument(source, signal);
+    assert.ok(svg.includes('Harbor &amp; &lt;Lamps&gt;' + String.fromCodePoint(0x1f6a2)));
+    assert.ok(!svg.includes(String.fromCodePoint(0)));
+    assert.ok(!svg.includes(String.fromCodePoint(0xfffe)));
+  });
 
   it('does not fetch media when the provider marks the result unsafe', async () => {
     const { http, download, generator } = await fixture();

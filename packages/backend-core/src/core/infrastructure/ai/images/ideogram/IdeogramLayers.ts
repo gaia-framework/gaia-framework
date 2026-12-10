@@ -17,7 +17,14 @@ const layerResult = z.object({ data: z.array(z.object({
 })).length(1) });
 
 function escapeXml(source: string) {
-  return source.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/[&<>"']/g, character =>
+  const printable = Array.from(source).filter(character => {
+    const code = character.codePointAt(0) ?? 0;
+    return code === 9 || code === 10 || code === 13
+      || (code >= 0x20 && code <= 0xd7ff)
+      || (code >= 0xe000 && code <= 0xfffd)
+      || code >= 0x10000;
+  });
+  return printable.join('').replace(/[&<>"']/g, character =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character]!);
 }
 
@@ -26,7 +33,7 @@ function renderBlock(item: z.infer<typeof block>, index: number) {
   const lines = item.text.split(/\r?\n/);
   const fontSize = Math.min(item.height / lines.length, item.font_size ? item.font_size * 96 / 72 : item.height);
   const lineHeight = fontSize * (item.line_height ?? 1.1);
-  const x = item.alignment === 'center' ? item.x + item.width / 2 : item.alignment === 'right' ? item.x + item.width : item.x;
+  const x = item.x + item.width * { left: 0, center: 0.5, right: 1 }[item.alignment];
   const anchor = { left: 'start', center: 'middle', right: 'end' }[item.alignment];
   const fill = /^#[\da-f]{6}$/i.test(item.color ?? '') ? item.color! : '#000000';
   const weight = item.formatting.includes('bold') ? 'bold' : 'normal';

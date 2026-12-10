@@ -1,5 +1,6 @@
 import type { ConfigService } from '@gaia-framework/config';
 import { setTimeout as delay } from 'node:timers/promises';
+import { trimTrailingSlashes } from '../../../../shared/utils/trimSlashes.js';
 import type { ImageEditBytes } from '../../../domain/ports/ai/images/ImageEditingProvider.js';
 
 type Section = 'images' | 'videos';
@@ -26,7 +27,8 @@ export class IdeogramApi {
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
       throw new Error('Invalid Ideogram API URL.');
     }
-    this.root = url.href.replace(/\/+$/, '').replace(/\/v2$/, '') + '/v2';
+    const root = trimTrailingSlashes(url.href);
+    this.root = root.endsWith('/v2') ? root : root + '/v2';
   }
 
   async request(path: string, signal: AbortSignal, payload?: FormData | Record<string, unknown>) {
