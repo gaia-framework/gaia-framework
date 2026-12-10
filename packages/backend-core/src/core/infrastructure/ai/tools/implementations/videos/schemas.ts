@@ -18,7 +18,7 @@ export const videoGenerationToolSchemas = defineFunctionToolSchemas({
             'Omit to use Google Omni when enabled, or specify a model returned by get_video_models for your configured provider.',
         },
         operation: { type: 'string', enum: ['generate', 'edit', 'extend'], description: 'Wan and HappyWan only. Supply saved video references to edit or extend. A one-direction HappyWan extension returns only the new segment.' },
-        duration: { type: 'integer', description: 'Wan: 2–30 seconds. HappyWan: 2–45. Use -1 for automatic Wan duration. Vidu defaults to 5 seconds. Q3 accepts 1–16. Q4 accepts 5, 10 or 15 for text and 3–16 with image references or frames. For Ideogram use the duration advertised by get_video_models.' },
+        duration: { type: 'integer', description: 'Wan: 2–30 seconds. HappyWan: 2–45. Use -1 for automatic Wan duration. Vidu defaults to 5 seconds. Q3 accepts 1–16. Q4 accepts 5, 10 or 15 for text and 3–16 with image references or frames. For Ideogram or Sand AI MAGI-2 use the duration advertised by get_video_models.' },
         audio: { type: 'boolean', description: 'Include a generated soundtrack on a model advertising output audio. This controls output audio independently of audio references.' },
         aspectRatio: {
           type: 'string',
@@ -34,7 +34,7 @@ export const videoGenerationToolSchemas = defineFunctionToolSchemas({
           type: 'array',
           maxItems: 70,
           description:
-            'Vidu accepts a first frame. Q4 Preview also accepts paired firstFrame and lastFrame, or up to four ordered images with role reference for guidance. Vidu, Omni, MiniMax H3, Ideogram, Wan and HappyWan use a single attached image as the first frame when references are omitted. Use saved GAIA media IDs and roles for explicit references, or [] for text only on these models. Omit references for text-only providers. Wan supports 10 images, 5 videos and 5 audio clips. HappyWan supports 50, 10 and 10 respectively. For clip inputs use saved video or audio media IDs with role reference. HappyWan extension takes video only. Use reference for guidance or firstFrame/lastFrame for exact frames. Only HappyWan supports lastFrame alone. H3 accepts either frames or reference images in one request.',
+            'Vidu accepts a first frame. Q4 Preview also accepts paired firstFrame and lastFrame, or up to four ordered images with role reference for guidance. Vidu, Omni, MiniMax H3, Ideogram, Wan and HappyWan use a single attached image as the first frame when references are omitted. Sand AI MAGI-2 accepts up to ten saved image references and treats a single attached image as guidance. Use saved GAIA media IDs and roles for explicit references, or [] for text only on these models. Omit references for text-only providers. Wan supports 10 images, 5 videos and 5 audio clips. HappyWan supports 50, 10 and 10 respectively. For clip inputs use saved video or audio media IDs with role reference. HappyWan extension takes video only. Use reference for guidance or firstFrame/lastFrame for exact frames. Only HappyWan supports lastFrame alone. H3 accepts either frames or reference images in one request.',
           items: {
             type: 'object',
             properties: {

@@ -1,4 +1,11 @@
 import { ideogramVideoModels } from './IdeogramVideoModels.js';
+import {
+  SAND_MAGI_VIDEO_ASPECT_RATIOS,
+  SAND_MAGI_VIDEO_DURATION,
+  SAND_MAGI_VIDEO_MAX_REFERENCES,
+  SAND_MAGI_VIDEO_MODEL,
+  SAND_MAGI_VIDEO_RESOLUTION,
+} from './SandVideoModel.js';
 import { wanAspectRatios, wanResolutions, wanVideoModels } from './WanVideoModels.js';
 
 export const OMNI_VIDEO_MODEL = 'google/gemini-omni-1.1-flash';
@@ -42,6 +49,7 @@ export function supportsSavedVideoReferences(model: string): boolean {
   return (
     isViduVideoModel(model) ||
     ideogramVideoModels.has(model) ||
+    model === SAND_MAGI_VIDEO_MODEL ||
     wanVideoModels.has(model) ||
     isOmniVideoModel(model) ||
     miniMaxH3VideoModels.some((id) => id === model)
@@ -112,6 +120,10 @@ export function throwIfVideoAborted(signal?: AbortSignal, uncertain = false): vo
 }
 
 export function validateVideoOptions(model: string, options: VideoGenerationOptions): void {
+  if (model === SAND_MAGI_VIDEO_MODEL) {
+    validateSandVideoOptions(options);
+    return;
+  }
   const ideogram = ideogramVideoModels.get(model);
   if (ideogram) {
     validateIdeogramVideoOptions(ideogram, options);
@@ -234,6 +246,20 @@ export function validateVideoOptions(model: string, options: VideoGenerationOpti
     ) {
       throw invalidVideoOptions();
     }
+  }
+}
+
+function validateSandVideoOptions(options: VideoGenerationOptions): void {
+  const references = options.references ?? [];
+  validateVideoReferences(references, SAND_MAGI_VIDEO_MAX_REFERENCES);
+  const { min, max } = SAND_MAGI_VIDEO_DURATION;
+  if (references.some(reference => reference.role !== 'reference')
+    || (options.operation !== undefined && options.operation !== 'generate')
+    || (options.audio !== undefined && typeof options.audio !== 'boolean')
+    || (options.duration !== undefined && (!Number.isInteger(options.duration) || options.duration < min || options.duration > max))
+    || (options.aspectRatio !== undefined && !SAND_MAGI_VIDEO_ASPECT_RATIOS.some(ratio => ratio === options.aspectRatio))
+    || (options.resolution !== undefined && options.resolution !== SAND_MAGI_VIDEO_RESOLUTION)) {
+    throw invalidVideoOptions();
   }
 }
 
