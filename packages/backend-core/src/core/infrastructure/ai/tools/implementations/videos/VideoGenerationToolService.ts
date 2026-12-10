@@ -2,6 +2,7 @@ import { inject, multiInject } from 'inversify';
 import CoreTypes from '../../../../di/types.js';
 import { VideoGenerationProvider } from '../../../../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import { VideoGenerationProviderRegistryImpl } from '../../../videos/VideoGenerationProviderRegistryImpl.js';
+import { SAND_MAGI_VIDEO_MODEL } from '../../../../../domain/models/videos/SandVideoModel.js';
 import type { LoggerService } from '../../../../../domain/ports/services/LoggerService.js';
 import type { ContentMediaService } from '../../../../../domain/ports/services/media/ContentMediaService.js';
 import type { MediaRepository } from '../../../../../domain/ports/repositories/media/MediaRepository.js';
@@ -59,7 +60,7 @@ export class VideoGenerationToolService {
       const { service, selectedModel } = await this.selectModel(params.model);
       const usesSavedReferences = supportsSavedVideoReferences(selectedModel);
       const options = usesSavedReferences
-        ? this.withTriggerImage(params, context?.triggerImageIds, _context?.imageData)
+        ? this.withTriggerImage(params, selectedModel, context?.triggerImageIds, _context?.imageData)
         : params;
       const prepared = await this.requests.prepare(prompt, selectedModel, options, {
         userId: owner,
@@ -81,10 +82,11 @@ export class VideoGenerationToolService {
     }
   }
 
-  private withTriggerImage(options: VideoGenerationOptions, imageIds: readonly string[] | undefined, adapterImage: unknown): VideoGenerationOptions {
+  private withTriggerImage(options: VideoGenerationOptions, model: string, imageIds: readonly string[] | undefined, adapterImage: unknown): VideoGenerationOptions {
     if (options.references !== undefined) return options;
     if (imageIds?.length === 1) {
-      return { ...options, references: [{ mediaId: imageIds[0], role: 'firstFrame' }] };
+      const role = model === SAND_MAGI_VIDEO_MODEL ? 'reference' : 'firstFrame';
+      return { ...options, references: [{ mediaId: imageIds[0], role }] };
     }
     if (imageIds?.length || (imageIds === undefined && adapterImage)) {
       throw new VideoGenerationFailure('video_reference_unavailable', 400,

@@ -235,7 +235,7 @@ export default function VideoComposer({
         )}
         {busy && <p role="status">Longer clips can take several minutes. Keep this dialog open.</p>}
         {model && (
-          <fieldset disabled={busy} className="d-grid gap-3">
+          <fieldset disabled={busy} className="video-composer-fields">
             <div className="video-model-pickers">
               <label>
                 Provider
@@ -361,8 +361,8 @@ export default function VideoComposer({
               </Button>
             )}
             {items.map((item, index) => (
-              <div key={index} className="d-flex flex-wrap gap-2 align-items-center">
-                <span>
+              <div key={index} className="video-reference-row">
+                <span className="video-reference-name">
                   {index + 1}. {item.media.fileName}
                 </span>
                 <Form.Select
@@ -414,7 +414,7 @@ export default function VideoComposer({
               </small>
             )}
             {invalid && <div role="status">{invalid}</div>}
-            <div className="d-flex flex-wrap gap-3">
+            <div className="video-output-settings">
               {!!caps?.renderModes?.length && (
                 <label>
                   Render mode
@@ -496,7 +496,7 @@ export default function VideoComposer({
         {result && (
           <figure className="mt-3 mb-0">
             <video
-              className="w-100"
+              className="video-composer-preview"
               aria-label={result.extension ? 'Video extension' : 'Generated video'}
               playsInline
               controls

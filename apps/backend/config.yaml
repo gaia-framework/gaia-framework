@@ -1452,6 +1452,10 @@ ai:
 
   videos:
     providers:
+      sand-ai:
+        enabled: ${SAND_AI_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${SAND_AI_API_KEY:-""}
+        apiUrl: ${SAND_AI_API_URL:-https://api.sand.ai}
       ideogram:
         enabled: ${IDEOGRAM_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${IDEOGRAM_API_KEY:-""}

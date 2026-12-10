@@ -23,6 +23,13 @@ import {
   userWriteSecurity,
 } from '../shared/openapi/MediaHttpSchemas.js';
 
+import {
+  SAND_MAGI_VIDEO_ASPECT_RATIOS,
+  SAND_MAGI_VIDEO_DURATION,
+  SAND_MAGI_VIDEO_MAX_REFERENCES,
+  SAND_MAGI_VIDEO_MODEL,
+  SAND_MAGI_VIDEO_RESOLUTION,
+} from '../../../../../../domain/models/videos/SandVideoModel.js';
 import { ideogramVideoModels } from '../../../../../../domain/models/videos/IdeogramVideoModels.js';
 import { wanVideoModels } from '../../../../../../domain/models/videos/WanVideoModels.js';
 
@@ -85,7 +92,7 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
         else: { additionalProperties: true, properties: { renderMode: false } },
       },
       {
-        if: { required: ['model'], properties: { model: { enum: [FLUX_VIDEO_MODEL, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
+        if: { required: ['model'], properties: { model: { enum: [FLUX_VIDEO_MODEL, SAND_MAGI_VIDEO_MODEL, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
         else: {
           additionalProperties: true,
           properties: {
@@ -133,6 +140,18 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
           else: { properties: { duration: durationBounds(model, 'textToVideo') } },
         },
       })),
+      {
+        if: { required: ['model'], properties: { model: { const: SAND_MAGI_VIDEO_MODEL } } },
+        then: {
+          properties: {
+            operation: { const: 'generate' },
+            duration: { minimum: SAND_MAGI_VIDEO_DURATION.min, maximum: SAND_MAGI_VIDEO_DURATION.max },
+            aspectRatio: { enum: [...SAND_MAGI_VIDEO_ASPECT_RATIOS] },
+            resolution: { const: SAND_MAGI_VIDEO_RESOLUTION },
+            references: { maxItems: SAND_MAGI_VIDEO_MAX_REFERENCES, items: role('reference') },
+          },
+        },
+      },
       ...Array.from(ideogramVideoModels, ([model, profile]) => ({
         if: { required: ['model'], properties: { model: { const: model } } },
         then: {
@@ -155,7 +174,7 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
       })),
       {
         if: { required: ['duration', 'model'], properties: { duration: {}, model: {} } },
-        then: { properties: { model: { enum: [FLUX_VIDEO_MODEL, ...viduVideoModels, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
+        then: { properties: { model: { enum: [FLUX_VIDEO_MODEL, SAND_MAGI_VIDEO_MODEL, ...viduVideoModels, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
       },
       {
         if: { required: ['model'], properties: { model: { enum: [...wanVideoModels.keys()] } } },
@@ -197,7 +216,7 @@ export const videosHttpContract: HttpApiContract = {
           aspectRatio: '16:9',
         }),
         description:
-          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Ideogram offers text generation, frame pairs and model-specific reference images, duration, resolution and audio settings. Omit aspect ratio for Ideogram, H3 and Vidu frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. FLUX 3.1 Video supports Fast or Quality rendering, text and mixed references, a single opening frame, or editing a saved clip. It always includes audio. Client disconnection stops local work. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
+          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Sand AI MAGI-2 supports text, saved reference images and optional soundtrack at 1080p. Ideogram offers text generation, frame pairs and model-specific reference images, duration, resolution and audio settings. Omit aspect ratio for Ideogram, H3 and Vidu frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. FLUX 3.1 Video supports Fast or Quality rendering, text and mixed references, a single opening frame, or editing a saved clip. It always includes audio. Client disconnection stops local work. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
         responses: {
           200: jsonResponse(
             z.object({
