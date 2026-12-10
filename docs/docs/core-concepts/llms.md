@@ -8,6 +8,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 <summary><strong>On this page</strong></summary>
 
 - [Hosted and local model selection](#hosted-and-local-model-selection)
+- [Abliteration AI](#abliteration-ai)
 - [Amazon Bedrock](#amazon-bedrock)
 - [NVIDIA hosted chat](#nvidia-hosted-chat)
 - [Empero](#empero)
@@ -35,6 +36,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 <details>
 <summary><strong>Available LLM Providers</strong></summary>
 
+- [Abliteration AI](#abliteration-ai)
 - [Alibaba Cloud Model Studio](../using-gaia/alibaba-model-studio.md)
 - [Amazon Bedrock](#amazon-bedrock)
 - [Anthropic](#anthropic-messages-and-tools)
@@ -71,6 +73,7 @@ Enable the provider in the backend configuration, then select an enabled model f
 
 | Provider | Credential or endpoint | Available models |
 | --- | --- | --- |
+| Abliteration AI | `ABLITERATION_AI_API_KEY` | [Abliterated Model, Large v2, and Large Flash](#abliteration-ai) through the Responses API |
 | Cerebras | `CEREBRAS_API_KEY` | Qwen 3.8 27B and GPT-OSS 120B |
 | MiniMax | `MINIMAX_API_KEY` | [MiniMax models through the Responses API](../using-gaia/minimax.md#chat) |
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
@@ -127,6 +130,20 @@ The key needs `bedrock:ListFoundationModels` and `bedrock:ListInferenceProfiles`
 GAIA reads the hosted model catalog every five minutes while NVIDIA is in use. An entry with chat model metadata (`llm` or `vlm`) and declared tool support can appear automatically. For entries that omit capability metadata, GAIA recognizes known chat model IDs. The picker excludes unrelated endpoints such as embeddings and classifiers. If a refresh fails, GAIA keeps the previous list and retries after 30 seconds.
 
 For example, use `nvidia/minimaxai/minimax-m3.1-flash` for MiniMax M3.1 Flash or `nvidia/nvidia/nemotron-3-ultra-550b-a55b` for Nemotron 3 Ultra. The first segment selects GAIA's provider. The remaining segments are the exact model ID sent to NVIDIA.
+
+## Abliteration AI
+
+Set `ABLITERATION_AI_LLM_PROVIDER_ENABLED=true` and `ABLITERATION_AI_API_KEY` to your project key on the backend, then restart GAIA. `ABLITERATION_AI_API_URL` defaults to `https://api.abliteration.ai/v1`.
+
+GAIA reads the project catalog and offers the supported models that are ready and accessible to your key. Select a model in the chat picker or use its ID in the API.
+
+| Model | GAIA ID | Input |
+| --- | --- | --- |
+| Abliterated Model | `abliteration/abliterated-model` | Text and images |
+| Abliterated Large v2 | `abliteration/abliterated-model-large-v2` | Text |
+| Abliterated Large Flash | `abliteration/abliterated-model-large-flash` | Text and images |
+
+All three use the stateless Responses API for chat and streaming. GAIA runs function tools and handles approvals. Reasoning effort is model-specific. Large v2 always reasons, and the base model supports up to `xhigh`. [OpenAI compatibility](https://docs.abliteration.ai/api/openai-compatibility) · [Reasoning effort](https://docs.abliteration.ai/capabilities/thinking)
 
 ## Empero
 

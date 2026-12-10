@@ -2034,6 +2034,10 @@ const LlmProvidersSchema = z.object({
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   minimax: MiniMaxProvider.optional(),
   empero: EmperoProvider.optional(),
+  abliteration: Enabled.extend({
+    apiKey: z.string().optional(),
+    apiUrl: z.url({ protocol: /^https$/ }).default('https://api.abliteration.ai/v1'),
+  }).strict().optional(),
   huggingface: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
   requesty: Enabled.extend({
     apiKey: z.string().optional(),
