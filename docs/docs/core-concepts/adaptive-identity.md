@@ -36,7 +36,7 @@ For example, GAIA can reflect on how a rehearsal went without saving a preferenc
 
 The mode is a preference. Actual learning also requires deployment support, a configured reflection model, permission to learn from future conversations, and conversation history. **Reflection worker** reports the host heartbeat independently.
 
-Review the journal by location, type, author, date or text. Select an entry to inspect its evidence and revisions, follow related entries or open the cited message in its source conversation. If the source is unavailable, the journal remains available for review. Correct, pin, retire, restore or forget an entry. Pinning marks an entry as important. The profile and its change history show the tendencies selected for use. Reset clears the selected identity's journal. Confirm the identity before resetting, especially when managing a named assistant with entries in several projects.
+Review the journal by location, type, author, date or text. Select an entry to inspect its evidence and revisions, follow related entries or open the cited message in its source conversation. If the source is unavailable, the journal remains available for review. On Web, choose **Evidence and changes** to read an entry’s sources or **Manage entry** to correct, pin, retire, restore or forget it. An eligible named assistant lesson also offers **Share with GAIA** in that menu. Pinning marks an entry as important. The profile and its change history show the tendencies selected for use. Reset clears the selected identity's journal. Confirm the identity before resetting, especially when managing a named assistant with entries in several projects.
 
 | Where the owner chats | Identity behavior |
 | --- | --- |
@@ -117,7 +117,7 @@ Use `/api/v1/me/identity` for built-in GAIA and `/api/v1/assistants/{assistantId
 | `GET /profile`, `GET /changes` | Read the general profile and profile history. A project ID selects its effective scope. A change can include previous wording and the ID of its supporting or contradicting entry. Hidden or forgotten causes are excluded. |
 | `GET /journal/impact`, `GET /journal/{id}/impact` | Preview how many visible entries, dependent records and attributed copies a reset or forget would affect. The preview includes up to twelve named affected tendencies. `affectedTendenciesTruncated` signals additional results. This is a point-in-time preview. |
 | `GET /journal/{id}`, `GET /journal/{id}/revisions` | Inspect related entries, recorded action receipts and retained revisions. A receipt reports a function name and execution status. It does not establish a real-world outcome. |
-| `PATCH /journal/{id}`, `DELETE /journal/{id}` | Correct, pin, retire, restore or forget an entry. Pass the observed revision. Reload after a conflict. |
+| `PATCH /journal/{id}`, `DELETE /journal/{id}` | On Web, choose **Evidence and changes** to read an entry’s sources or **Manage entry** to correct, pin, retire, restore or forget it. An eligible named assistant lesson also offers **Share with GAIA** in that menu. Pass the observed revision. Reload after a conflict. |
 | `POST /journal/{id}/share` | Named identities only. Share a current lesson with built-in GAIA, preserving its source and location. |
 | `POST /reflect` | Queue eligible reflection in Personal (`projectId: null`) or one project. A successful request returns HTTP 202 and the count queued. |
 | `DELETE /journal` | Reset this identity's journal across locations. |

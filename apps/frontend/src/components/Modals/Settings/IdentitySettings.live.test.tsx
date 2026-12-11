@@ -44,12 +44,15 @@ it.skipIf(!api)(
     const modal = await screen.findByRole('dialog');
     expect(within(modal).getAllByText(original.evidence).length).toBeGreaterThan(0);
     expect(
-      within(modal).getAllByRole('link', { name: /Open source message/ })[0].getAttribute('href'),
+      within(modal)
+        .getAllByRole('link', { name: /Open source message/ })[0]
+        .getAttribute('href'),
     ).toBe('/conversations/' + original.conversationId + '?messageId=' + original.messageId);
     fireEvent.click(within(modal).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     try {
-      fireEvent.click(card().getByRole('button', { name: original.pinned ? 'Unpin' : 'Pin' }));
+      fireEvent.click(card().getByRole('button', { name: 'Manage entry' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: original.pinned ? 'Unpin' : 'Pin' }));
       await waitFor(async () =>
         expect((await owner.detail(original.id)).entry.pinned).toBe(!original.pinned),
       );

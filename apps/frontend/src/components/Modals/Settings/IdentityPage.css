@@ -289,3 +289,141 @@
     gap: 1rem;
   }
 }
+
+/* Match the destination picker and the rest of the workspace in both themes. */
+.identity-journal-search {
+  position: relative;
+  max-inline-size: 42rem;
+  color: var(--gaia-dialog-muted);
+}
+.identity-journal-search > svg {
+  position: absolute;
+  inset-inline-start: 0.85rem;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.identity-journal-filters .form-control {
+  min-height: 2.65rem;
+  border: 1px solid var(--gaia-dialog-border);
+  border-radius: 0.45rem;
+  color: var(--gaia-dialog-text);
+  background-color: var(--gaia-dialog-field);
+}
+.identity-journal-filters .form-control:focus {
+  background-color: var(--gaia-dialog-field);
+  border-color: var(--gaia-dialog-primary);
+  outline: 2px solid var(--gaia-dialog-primary);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.identity-journal-search .form-control {
+  padding-inline: 2.6rem 3rem;
+  margin: 0;
+}
+.identity-journal-search input::placeholder {
+  color: var(--gaia-dialog-muted);
+  opacity: 1;
+}
+.identity-journal-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+.identity-journal-search button {
+  position: absolute;
+  inset-inline-end: 0.2rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.35rem;
+  color: var(--gaia-dialog-text);
+  background: transparent;
+}
+.identity-journal-search button:hover {
+  background: var(--gaia-dialog-hover);
+}
+.identity-journal-filters details {
+  margin-block-start: 0.55rem;
+}
+.identity-entry-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.55rem;
+}
+.identity-entry-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.75rem;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: var(--gaia-dialog-text);
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+}
+.identity-entry-actions .identity-evidence-action {
+  background-color: color-mix(in srgb, var(--gaia-dialog-text) 9%, var(--gaia-dialog-field));
+  border-color: var(--gaia-dialog-border);
+  font-weight: 600;
+}
+.identity-entry-actions .identity-manage-action {
+  background-color: transparent;
+}
+.identity-entry-actions button:not(:disabled):hover,
+.identity-entry-actions button[aria-expanded='true'] {
+  background-color: var(--gaia-dialog-hover);
+  border-color: var(--gaia-dialog-muted);
+}
+.identity-entry-actions button:disabled {
+  opacity: 0.55;
+}
+.identity-manage-menu {
+  min-inline-size: 10.5rem;
+}
+.identity-manage-menu .identity-forget-action {
+  border-top: 1px solid var(--gaia-dialog-border);
+  border-radius: 0;
+  color: var(--bs-danger-text-emphasis, #a32430);
+}
+:root[data-gaia-theme='dark'] .identity-manage-menu .identity-forget-action {
+  color: #ffaaa9;
+}
+@media (pointer: coarse) {
+  .identity-entry-actions button,
+  .identity-journal-search .form-control {
+    min-height: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .identity-entry-actions button,
+  .identity-journal-filters .form-control {
+    border-color: ButtonText;
+  }
+  .identity-entry-actions button:disabled {
+    border-color: GrayText;
+    color: GrayText;
+  }
+  .identity-journal-filters .form-control:focus {
+    outline-color: Highlight;
+  }
+}
+
+@media (max-width: 575px) {
+  .identity-entry-actions {
+    column-gap: 0.25rem;
+  }
+  .identity-entry-actions button {
+    padding-inline: 0.55rem;
+  }
+  .identity-evidence-action svg {
+    display: none;
+  }
+}

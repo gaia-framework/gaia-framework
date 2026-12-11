@@ -1,3 +1,5 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FiSearch, FiX } from 'react-icons/fi';
 import { Form } from 'react-bootstrap';
 import { IdentityChoicePicker } from './IdentityChoicePicker';
 import type {
@@ -44,6 +46,26 @@ export function journalFilter(fields: JournalFilters, destination: string): Iden
   };
 }
 
+// Typing updates the field immediately. Wait for a pause before refreshing remote results.
+export function useJournalFilter(
+  { query, kind, author, status, from, through }: JournalFilters,
+  destination: string,
+) {
+  const [settledQuery, setSettledQuery] = useState(query);
+  useEffect(() => {
+    if (!query.trim()) {
+      setSettledQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setSettledQuery(query), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  return useMemo(
+    () => journalFilter({ query: settledQuery, kind, author, status, from, through }, destination),
+    [settledQuery, kind, author, status, from, through, destination],
+  );
+}
+
 export function IdentityJournalFilters({
   value,
   update,
@@ -51,16 +73,32 @@ export function IdentityJournalFilters({
   value: JournalFilters;
   update: (value: JournalFilters) => void;
 }) {
+  const input = useRef<HTMLInputElement>(null);
   return (
-    <div className="mb-3">
-      <Form.Control
-        aria-label="Search identity journal"
-        placeholder="Search journal"
-        type="search"
-        value={value.query}
-        onChange={(event) => update({ ...value, query: event.target.value })}
-        className="mb-2"
-      />
+    <div className="identity-journal-filters mb-3">
+      <div className="identity-journal-search">
+        <FiSearch aria-hidden="true" />
+        <Form.Control
+          ref={input}
+          aria-label="Search identity journal"
+          placeholder="Search journal"
+          type="search"
+          value={value.query}
+          onChange={(event) => update({ ...value, query: event.target.value })}
+        />
+        {value.query && (
+          <button
+            type="button"
+            aria-label="Clear journal search"
+            onClick={() => {
+              update({ ...value, query: '' });
+              input.current?.focus();
+            }}
+          >
+            <FiX aria-hidden="true" />
+          </button>
+        )}
+      </div>
       <details>
         <summary>Journal filters</summary>
         <div className="row g-2 mt-1">

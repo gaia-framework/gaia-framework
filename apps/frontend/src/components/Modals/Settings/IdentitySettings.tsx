@@ -7,7 +7,8 @@ import type {
 } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../../hooks/useServices';
 
-import { IdentityJournalFilters, initialFilters, journalFilter } from './IdentityJournalFilters';
+import { IdentityJournalActions } from './IdentityJournalActions';
+import { IdentityJournalFilters, initialFilters, useJournalFilter } from './IdentityJournalFilters';
 import { IdentityChoicePicker } from './IdentityChoicePicker';
 import { IdentityChanges } from './IdentityChanges';
 import { IdentityWorkerStatus } from './IdentityWorkerStatus';
@@ -73,7 +74,7 @@ export default function IdentitySettings({
   const [error, setError] = useState('');
   const sequence = useRef(0);
   const inspection = useRef(0);
-  const filter = useMemo(() => journalFilter(fields, destination), [fields, destination]);
+  const filter = useJournalFilter(fields, destination);
   const projectId = destination && destination !== 'personal' ? destination : undefined;
   const destinationName = (id: string | null) =>
     id ? (projects.find((project) => project.id === id)?.name ?? 'Project') : 'Personal';
@@ -396,58 +397,30 @@ export default function IdentitySettings({
                     · Experienced {new Date(item.occurredAt).toLocaleString()} · Recorded{' '}
                     {new Date(item.recordedAt).toLocaleString()}
                   </p>
-                  <div className="d-flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline-secondary" onClick={() => void inspect(item.id)}>
-                      Evidence and changes
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline-secondary"
-                      onClick={() => {
-                        setEdit(item);
-                        setDraft(item.content);
-                      }}
-                    >
-                      Correct
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline-secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        void perform(() =>
-                          api.edit(item.id, { revision: item.revision, pinned: !item.pinned }),
-                        )
-                      }
-                    >
-                      {item.pinned ? 'Unpin' : 'Pin'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline-secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        void perform(() =>
-                          api.edit(item.id, { revision: item.revision, retired: !item.retired }),
-                        )
-                      }
-                    >
-                      {item.retired ? 'Restore' : 'Retire'}
-                    </Button>
-                    {assistantId && item.kind === 'lesson' && !item.retired && (
-                      <Button
-                        size="sm"
-                        variant="outline-secondary"
-                        disabled={busy}
-                        onClick={() => setShare(item)}
-                      >
-                        Share with GAIA
-                      </Button>
-                    )}
-                    <Button size="sm" variant="outline-danger" onClick={() => setDeletion(item)}>
-                      Forget
-                    </Button>
-                  </div>
+                  <IdentityJournalActions
+                    busy={busy}
+                    pinned={item.pinned}
+                    retired={item.retired}
+                    inspect={() => void inspect(item.id)}
+                    correct={() => {
+                      setEdit(item);
+                      setDraft(item.content);
+                    }}
+                    togglePin={() =>
+                      void perform(() => api.edit(item.id, { revision: item.revision, pinned: !item.pinned }))
+                    }
+                    toggleRetired={() =>
+                      void perform(() =>
+                        api.edit(item.id, { revision: item.revision, retired: !item.retired }),
+                      )
+                    }
+                    share={
+                      assistantId && item.kind === 'lesson' && !item.retired
+                        ? () => setShare(item)
+                        : undefined
+                    }
+                    forget={() => setDeletion(item)}
+                  />
                 </article>
               ))}
               {cursor && (

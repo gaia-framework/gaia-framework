@@ -97,7 +97,6 @@ describe('adaptive identity', () => {
         ),
       ),
     );
-    expect(screen.queryByRole('button', { name: 'Share with GAIA' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Changes' }));
     await screen.findByText(/Withdrew tendency/);
     expect(api.changes).toHaveBeenCalledWith('project', undefined, expect.anything());
@@ -107,12 +106,40 @@ describe('adaptive identity', () => {
     expect(api.detail).toHaveBeenCalledWith('cause');
   });
 
+  it('clears a search without changing the other filters and groups entry management separately', async () => {
+    const { api } = openIdentity(undefined, 'project');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Journal' }));
+    const input = screen.getByRole('searchbox', { name: 'Search identity journal' });
+    fireEvent.change(input, { target: { value: 'rehearsal' } });
+    await waitFor(() =>
+      expect(api.journal).toHaveBeenCalledWith(
+        expect.objectContaining({ query: 'rehearsal', projectId: 'project' }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Clear journal search' }));
+    expect(document.activeElement).toBe(input);
+    await waitFor(() =>
+      expect(api.journal).toHaveBeenCalledWith(
+        expect.objectContaining({ query: undefined, projectId: 'project' }),
+      ),
+    );
+    expect(screen.queryByRole('button', { name: 'Forget' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage entry' }));
+    const menu = await screen.findByRole('menu', { name: 'Manage entry' });
+    expect(within(menu).getByRole('menuitem', { name: 'Pin' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: 'Retire' })).toBeTruthy();
+    expect(within(menu).queryByRole('menuitem', { name: 'Share with GAIA' })).toBeNull();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Correct' }));
+    expect(await screen.findByRole('textbox', { name: 'Corrected wording' })).toBeTruthy();
+  });
+
   it('opens on the chat project and previews dependencies before forgetting or resetting', async () => {
     const { api } = openIdentity('atlas', 'project');
     fireEvent.click(await screen.findByRole('button', { name: 'Reflect now · Observatory' }));
     await waitFor(() => expect(api.reflect).toHaveBeenCalledWith('project'));
     fireEvent.click(screen.getByRole('tab', { name: 'Journal' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage entry' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Forget' }));
     const modal = await screen.findByRole('dialog');
     await within(modal).findByText('Dependent entries affected');
     expect(within(modal).getByText('2')).toBeTruthy();
@@ -162,7 +189,8 @@ describe('adaptive identity', () => {
     ).toBe('/conversations/chat?messageId=message');
     fireEvent.click(within(detail).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Share with GAIA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage entry' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Share with GAIA' }));
     const share = await screen.findByRole('dialog');
     expect(within(share).getByText(lesson.content)).toBeTruthy();
     expect(within(share).getByText('Observatory')).toBeTruthy();
