@@ -14,11 +14,12 @@ export const UpdateProjectSchema = z
     defaultAssistantId: z.uuid().nullable().optional(),
     pinned: z.boolean().optional(),
     instructions: instructions.optional(),
+    memoryMode: z.literal('project-only').optional(),
     expectedRevision: z.number().int().positive(),
   })
   .strict()
   .refine(
-    (value) => value.name !== undefined || value.instructions !== undefined || value.pinned !== undefined || value.defaultAssistantId !== undefined,
+    (value) => value.name !== undefined || value.instructions !== undefined || value.pinned !== undefined || value.defaultAssistantId !== undefined || value.memoryMode !== undefined,
     'Provide a change',
   )
   .meta({ minProperties: 2 });

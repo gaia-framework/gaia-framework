@@ -4,11 +4,12 @@ sidebar_position: 12
 
 # Memory
 
-GAIA separates five forms of context:
+GAIA separates the following forms of context.
 
 - **Conversation history** is the working context for the current thread. A request such as "again" is understood from recent messages, not from durable memory search.
 - **Durable memory** stores user-owned facts, preferences, projects, relationships, and decisions that should survive conversations.
 - **Conversation recall** retrieves source-grounded evidence from older conversations or older, non-represented spans of a permanent active conversation. It is read-only and tool-directed.
+- **[Adaptive Identity](./adaptive-identity.md)** is the optional journal of the participating assistant. An assistant can remember what happened and its interpretation of the experience. The owner's durable memory remains separate.
 - **Knowledge bases** retrieve managed documents and reference material.
 - **Knowledge graphs** model structured entities and relationships. They are not a substitute for personal memory ownership.
 

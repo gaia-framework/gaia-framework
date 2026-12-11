@@ -3263,7 +3263,8 @@ describe("RunAppServiceImpl", () => {
     sinon.assert.calledOnceWithExactly(
       memoryContextAppService.composeInstructions,
       "user-1",
-      "act like a cat", PERSONAL_CONTEXT_SCOPE);
+      "act like a cat", PERSONAL_CONTEXT_SCOPE,
+      { includeLearned: true, conversationId: "conversation-1", identityQuery: "Hello" });
     sinon.assert.calledWithExactly(metricsService.incrementModelRequest, "gpt-5.4");
 
     const executionSnapshot = runExecutionSnapshotRepository.save.getCall(0).args[1] as any;
@@ -3327,7 +3328,8 @@ describe("RunAppServiceImpl", () => {
     sinon.assert.calledOnceWithExactly(
       memoryContextAppService.composeInstructions,
       "user-1",
-      "Assistant and project context", PERSONAL_CONTEXT_SCOPE);
+      "Assistant and project context", PERSONAL_CONTEXT_SCOPE,
+      { includeLearned: true, conversationId: "conversation-1", identityQuery: "Hello" });
     sinon.assert.calledWithExactly(metricsService.incrementModelRequest, "gpt-5.4");
 
     const executionSnapshot = runExecutionSnapshotRepository.save.getCall(0).args[1];

@@ -47,7 +47,8 @@ export class MemoriesController {
 
   async learning(req: AuthenticatedRequest, res: Response) {
     if (!req.userId) return res.sendStatus(401);
-    const available = !!(this.config?.getOptionalBoolean('memory.consolidation.enabled') && this.config?.getOptional<string>('memory.consolidation.model'));
+    const available = !!(this.config?.getOptionalBoolean('memory.consolidation.enabled') && this.config?.getOptional<string>('memory.consolidation.model')) ||
+      !!(this.config?.getOptionalBoolean('adaptiveIdentity.enabled') && this.config?.getOptionalString('adaptiveIdentity.model'));
     if (req.method === 'PUT') {
       const body = z.object({ enabled: z.boolean() }).strict().safeParse(req.body);
       if (!body.success) return res.sendStatus(400);

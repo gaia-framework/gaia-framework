@@ -4,6 +4,7 @@ import { assistantsContract } from '../routers/assistants/AssistantsRouter.opena
 import { conversationsContract } from '../routers/conversations/openapi/ConversationsRouter.openapi.js';
 import { sessionsContract } from '../routers/conversations/openapi/SessionsRouter.openapi.js';
 import { embeddingsContract } from '../routers/memory/openapi/EmbeddingsRouter.openapi.js';
+import { identityContract } from '../routers/identity/IdentityRouter.openapi.js';
 import { memoriesContract } from '../routers/memory/openapi/MemoriesRouter.openapi.js';
 import { modelsContract } from '../routers/models/ModelsRouter.openapi.js';
 import { promptsContract } from '../routers/prompts/PromptsRouter.openapi.js';
@@ -18,6 +19,8 @@ export const coreHttpContracts: HttpApiContract[] = [
   sessionsContract,
   embeddingsContract,
   memoriesContract,
+  identityContract(false),
+  identityContract(true),
   modelsContract,
   promptsContract,
   projectsContract,

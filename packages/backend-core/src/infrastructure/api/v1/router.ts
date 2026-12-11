@@ -1,3 +1,4 @@
+import { IdentityRouter, NamedIdentityRouter } from '../../../core/infrastructure/api/v1/routers/identity/IdentityRouter.js';
 import { ProjectsRouter } from '../../../core/infrastructure/api/v1/routers/projects/ProjectsRouter.js';
 import { SubagentsRouter } from '../../../core/infrastructure/api/v1/routers/subagents/SubagentsRouter.js';
 import express from 'express';
@@ -98,6 +99,9 @@ export default () => {
   router.use('/conversations', compression(), authMiddleware.authenticate, conversationRouter.router);
   router.use('/images', authMiddleware.authenticate, imagesRouter.router);
   router.use('/models', compression(), authMiddleware.authenticate, modelsRouter.router);
+  const identityRouter = container.get(IdentityRouter);
+  router.use('/me/identity', authMiddleware.authenticate, identityRouter.router);
+  router.use('/assistants/:assistantId/identity', authMiddleware.authenticate, container.get(NamedIdentityRouter).router);
   router.use('/assistants', compression(), authMiddleware.authenticate, assistantRouter.router);
   router.use('/memories', compression(), authMiddleware.authenticate, memoriesRouter.router);
   router.use('/users', usersRouter.router);

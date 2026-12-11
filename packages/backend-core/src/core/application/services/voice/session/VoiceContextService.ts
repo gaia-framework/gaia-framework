@@ -1,3 +1,4 @@
+import { freshChatGuidance } from '../../../../domain/services/memory/FreshChatPolicy.js';
 import { sameContextScope } from '../../../../domain/models/projects/ContextScope.js';
 import { liveMemoryCheck } from '../../../../domain/ports/services/RunMemoryContext.js';
 import type { ContextScopeResolver } from '../../../../domain/ports/services/ContextScopeResolver.js';
@@ -40,9 +41,10 @@ export class VoiceContextService {
     const conversation = await this.authorize(userId, conversationId);
     const scope = await this.scopes!.resolve(userId, conversationId);
     // Authorization precedes every history read. The reasoning context remains owned by Run admission.
+    const voiceStartedAt = Date.now();
     const [messages, memory] = await Promise.all([
       this.context.getRecentMessages(userId, conversationId, undefined, false),
-      this.memory.composeInstructions(userId, MEMORY_LABEL, scope),
+      this.memory.composeInstructions(userId, MEMORY_LABEL, scope, { includeLearned: true, conversationId, voiceStartedAt }),
     ]);
     const memoryItem: HistoryItem[] = memory === MEMORY_LABEL ? [] : [
       {
@@ -66,12 +68,15 @@ export class VoiceContextService {
       remaining -= this.text.count(item.text) + 16;
     }
 
-    const instructions = voiceInstructions ? [
+    const roleInstructions = voiceInstructions ? [
       this.text.instructions,
       '## Role and guidance for this call',
       voiceInstructions,
       'Use this role to recognize when the caller is requesting an action. Your backend owns task execution and permissions. Delegate the request and wait for its result before confirming a change.'
     ].join('\n\n') : this.text.instructions;
+    const referenceGuidance = memory === MEMORY_LABEL ? '' :
+      '\n\nThe GAIA reference in the call history contains authorized memories. When the caller asks what you remember, use the matching experience and its recorded details. Say when the evidence is insufficient. Only confirm a save after a successful result.';
+    const instructions = roleInstructions + (scope.fresh ? '\n\n' + freshChatGuidance : referenceGuidance);
 
     if (this.text.count(instructions) > 16_384)
       throw new Error('Live startup instructions exceed the provider limit');
@@ -83,7 +88,7 @@ export class VoiceContextService {
       instructions,
       checkMemory:liveMemoryCheck(memory,async () => {
         await this.authorize(userId,conversationId);
-        return this.memory.composeInstructions(userId,MEMORY_LABEL,scope);
+        return this.memory.composeInstructions(userId,MEMORY_LABEL, scope, { includeLearned: true, conversationId, voiceStartedAt });
       }, async () => sameContextScope(await this.scopes!.resolve(userId, conversationId), scope)),
       history: [...memoryItem, ...selected].map(({ role, text }) => ({ role, text })),
       conversation

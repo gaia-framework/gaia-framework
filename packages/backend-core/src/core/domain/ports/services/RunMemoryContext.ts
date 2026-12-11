@@ -1,12 +1,20 @@
 import { createHash } from 'node:crypto';
 import type { ContextScope } from '../../models/projects/ContextScope.js';
 
+export interface MemoryCompositionOptions {
+  includeLearned: boolean;
+  conversationId?: string;
+  identityQuery?: string;
+  voiceStartedAt?: number;
+}
+
 export interface RunMemoryContext {
+  validateIdentityClaims?(runId: string, userId: string, conversationId?: string, scope?: ContextScope): Promise<void>;
   composeInstructions(
     userId: string,
     base?: string | null,
     scope?: ContextScope,
-    options?: { includeLearned: boolean },
+    options?: MemoryCompositionOptions,
   ): Promise<string>;
 }
 
@@ -15,6 +23,8 @@ export interface SavedMemoryContextRange {
   length: number;
   claims: string[];
   includeLearned: boolean;
+  conversationId?: string;
+  identityQuery?: string;
 }
 function contextDigest(text: string) {
   return createHash('sha256').update(text).digest('hex');
@@ -25,12 +35,12 @@ function claimDigests(composed: string) {
 }
 
 /** Save the original instruction text, and regenerate mutable memory when the Run actually dispatches. */
-export function prepareMemoryRange(full: string, composed: string, base: string, includeLearned: boolean) {
+export function prepareMemoryRange(full: string, composed: string, base: string, includeLearned: boolean, conversationId?: string, identityQuery?: string) {
   const start = full.indexOf(composed);
   if (!composed || composed === base || start < 0) return undefined;
   return {
     instructions: full.slice(0, start) + base + full.slice(start + composed.length),
-    range: { start, length: base.length, claims: claimDigests(composed), includeLearned },
+    range: { start, length: base.length, claims: claimDigests(composed), includeLearned, ...(conversationId ? { conversationId, identityQuery } : {}) },
   };
 }
 
@@ -47,6 +57,7 @@ export async function restoreMemoryRange(
     throw new Error('Invalid stored memory context');
   const fresh = await port.composeInstructions(userId, input.slice(start, start + length), scope, {
     includeLearned: range.includeLearned,
+    ...(range.conversationId ? { conversationId: range.conversationId, identityQuery: range.identityQuery } : {}),
   });
   const active = new Set(claimDigests(fresh));
   if (continuing && range.claims.some((hash) => !active.has(hash)))

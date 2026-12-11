@@ -1,3 +1,5 @@
+import type { MemoryCompositionOptions } from '../../../domain/ports/services/RunMemoryContext.js';
+import { AdaptiveIdentityService } from '../identity/AdaptiveIdentityService.js';
 import type { CognitiveMemoryStore } from '../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../domain/models/projects/ContextScope.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
@@ -33,11 +35,25 @@ export class MemoryContextAppServiceImpl implements MemoryContextAppService {
     @inject(CoreTypes.MetricsService) private readonly metricsService: MetricsService,
     @inject(CoreTypes.GaiaPromptTemplates) private readonly promptTemplates: GaiaPromptTemplates,
     @inject(CoreTypes.CognitiveMemoryStore) private readonly learned?: CognitiveMemoryStore,
+    @inject(AdaptiveIdentityService) private readonly identity?: AdaptiveIdentityService,
   ) {}
 
-  async composeInstructions(userId: string, instructions?: string | null, contextScope: ContextScope = PERSONAL_CONTEXT_SCOPE, options?: { includeLearned:boolean }): Promise<string> {
+  async validateIdentityClaims(runId: string, userId: string, conversationId?: string, scope?: ContextScope) {
+    await this.identity?.validateRun(runId, userId, conversationId, scope);
+  }
+
+  async composeInstructions(
+    userId: string,
+    instructions?: string | null,
+    contextScope: ContextScope = PERSONAL_CONTEXT_SCOPE,
+    options?: MemoryCompositionOptions,
+  ): Promise<string> {
     if (contextScope.fresh) return instructions?.trim() || this.promptTemplates.defaultSystemMessage;
     let baseInstructions = instructions?.trim() || this.promptTemplates.defaultSystemMessage;
+    if (options?.includeLearned && options.conversationId && this.identity?.available) {
+      const context = await this.identity.context(userId, options.conversationId, contextScope, options.identityQuery, options.voiceStartedAt);
+      if (context) baseInstructions += '\n\n' + context;
+    }
     if (!(this.configService.getOptionalBoolean("memory.context.enabled") ?? true)) {
       return baseInstructions;
     }

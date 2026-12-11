@@ -1,3 +1,6 @@
+import { authorizedMemoryConversation } from './AuthorizedMemoryConversation.js';
+export { authorizedMemoryConversation } from './AuthorizedMemoryConversation.js';
+import { admitIdentitySource } from '../identity/AdaptiveSources.js';
 import type { VoiceIdentity, VoiceTranscriptEntry, VoiceTranscriptUpdate } from '../../../../domain/models/voice/VoiceSession.js';
 import type { RealtimeSpeechPermit, FinalCallerTranscript } from '../../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import type { Knex } from 'knex';
@@ -23,35 +26,13 @@ export function sourceText(content: unknown, includeSpoken = false): string | nu
   return text && text.length <= 8000 && !containsSensitiveConversationRecallText(text) ? text : null;
 }
 
-export function authorizedMemoryConversation(q: Knex.QueryBuilder) {
-  q.join('conversation_participants as cp', function () {
-    this.on('cp.conversationId', '=', 'c.id').andOn('cp.userId', '=', 'c.userId');
-  })
-    .where('cp.participantType', 'user')
-    .where('c.purpose', 'chat').where('c.fresh', false)
-    .whereNotExists(
-      q.client
-        .queryBuilder()
-        .from('conversation_participants as other')
-        .whereRaw('?? = ??', ['other.conversationId', 'c.id'])
-        .where('other.participantType', 'user')
-        .whereRaw('?? <> ??', ['other.userId', 'c.userId']),
-    )
-    .whereNotExists(
-      q.client
-        .queryBuilder()
-        .from('conversation_recall_preferences as rp')
-        .whereRaw('?? = ??', ['rp.userId', 'c.userId'])
-        .where('rp.enabled', false),
-    );
-}
-
 export async function recordAuthorizedMemoryTurn(
   tx: Knex.Transaction,
   userId: string,
   runId: string,
   messageId: string,
   expectedProject: string | null,
+  identityEnabled = false,
 ) {
   // Serialize source admission with a Fresh edit, including turns already in flight.
   const parent = await tx('conversations').where({ userId }).whereIn('id',
@@ -84,11 +65,11 @@ export async function recordAuthorizedMemoryTurn(
   const text = sourceText(row.content);
   const observedAt = readDatabaseTimestamp(row.timestamp).getTime();
   if (!text || !Number.isFinite(observedAt) || observedAt < Number(prefs.enabledSince)) return;
-  return enqueueSource(tx, userId, messageId, row, text, observedAt);
+  return enqueueSource(tx, userId, messageId, row, text, observedAt, identityEnabled);
 }
 
 async function enqueueSource(tx: Knex.Transaction, userId: string, messageId: string,
-  row: { projectId: string | null; conversationId: string }, text: string, observedAt: number) {
+  row: { projectId: string | null; conversationId: string }, text: string, observedAt: number, identityEnabled: boolean) {
   const cutoff = await tx('memory_scope_cutoffs')
     .where({ userId })
     .whereIn('scopeKey', ['*', row.projectId ?? 'personal'])
@@ -107,6 +88,7 @@ async function enqueueSource(tx: Knex.Transaction, userId: string, messageId: st
     })
     .onConflict('messageId')
     .ignore();
+  if (identityEnabled) await admitIdentitySource(tx, userId, row.conversationId, messageId, observedAt);
   return true;
 }
 
@@ -120,7 +102,7 @@ export async function openRealtimeSpeech(tx: Knex.Transaction, userId: string, c
   return policy && {userId, conversationId, revision:Number(policy.revision), openedAt:Date.now()};
 }
 
-export async function captureRealtimeSpeech(tx: Knex.Transaction, permit: RealtimeSpeechPermit, source: FinalCallerTranscript) {
+export async function captureRealtimeSpeech(tx: Knex.Transaction, permit: RealtimeSpeechPermit, source: FinalCallerTranscript, identityEnabled = false) {
   const {userId,conversationId,revision} = permit;
   if (!await tx('conversations').where({id:conversationId,userId}).forShare().first('id')) return;
   const pref = await tx('memory_learning').where({userId,enabled:true}).forUpdate().first('enabledSince');
@@ -134,7 +116,7 @@ export async function captureRealtimeSpeech(tx: Knex.Transaction, permit: Realti
   const text = sourceText(row.content,true);
   if (!text || text !== sourceText([{type:'text',text:source.text}]) || !Number.isFinite(observedAt)
     || observedAt < Math.max(Number(pref.enabledSince),permit.openedAt)) return;
-  return enqueueSource(tx,userId,row.id,row,text,observedAt);
+  return enqueueSource(tx,userId,row.id,row,text,observedAt,identityEnabled);
 }
 
 export async function admitSpokenSession(tx: Knex.Transaction, identity: VoiceIdentity) {
@@ -163,7 +145,7 @@ export async function stageSpokenEntries(tx: Knex.Transaction, identity: VoiceId
   if (rows.length) await tx('memory_voice_candidates').insert(rows).onConflict('entryId').ignore();
 }
 
-export async function finishSpokenEntries(tx: Knex.Transaction, identity: VoiceIdentity) {
+export async function finishSpokenEntries(tx: Knex.Transaction, identity: VoiceIdentity, identityEnabled = false) {
   const key = { sessionId: identity.sessionId, epoch: identity.epoch, userId: identity.userId, conversationId: identity.conversationId };
   const grant = tx('memory_voice_sessions').where(key);
   if (!await grant.clone().first('sessionId')) return false;
@@ -189,7 +171,7 @@ export async function finishSpokenEntries(tx: Knex.Transaction, identity: VoiceI
       || row.projectId !== row.currentProject) continue;
     const text = sourceText(row.content, true);
     if (!text || text !== sourceText([{type:'text', text:entry.text}])) continue;
-    if (await enqueueSource(tx, identity.userId, row.messageId, row, text, Number(row.observedAt))) added = true;
+    if (await enqueueSource(tx, identity.userId, row.messageId, row, text, Number(row.observedAt), identityEnabled)) added = true;
   }
   await grant.delete();
   return added;

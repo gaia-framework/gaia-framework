@@ -70,7 +70,7 @@ export class RunsController {
     try {
       const ownerTurn = req.authType === 'bearer' && !req.actorServiceUserId &&
         (req.principalClass === 'end_user' || req.principalClass === 'admin_user') &&
-        this.configService.getOptionalBoolean('memory.consolidation.enabled');
+        (this.configService.getOptionalBoolean('memory.consolidation.enabled') || this.configService.getOptionalBoolean('adaptiveIdentity.enabled'));
       const result = ownerTurn ? await this.runAppService.createRun(dto, true) : await this.runAppService.createRun(dto);
 
       this.loggerService.info("[RunsController] POST /runs completed", {

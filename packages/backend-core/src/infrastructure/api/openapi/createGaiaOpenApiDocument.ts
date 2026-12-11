@@ -26,6 +26,8 @@ export const gaiaRouterMounts: Readonly<Record<string, string>> = {
   ImagesRouter: '/images',
   ModelsRouter: '/models',
   AssistantsRouter: '/assistants',
+  IdentityRouter: '/me/identity',
+  NamedIdentityRouter: '/assistants/:assistantId/identity',
   MemoriesRouter: '/memories',
   UsersRouter: '/users',
   NotificationsRouter: '/notifications',

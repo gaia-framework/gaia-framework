@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Modal, Form, Spinner } from 'react-bootstrap';
+import { IdentityPageLink } from './Settings/IdentityPageLink';
 import './AddAssistantModal.css';
 import { useTheme } from '../../hooks/useTheme';
 import { toast } from 'react-toastify';
@@ -415,6 +416,7 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
         )}
       </Modal.Body>
       <Modal.Footer>
+        {assistantId && <IdentityPageLink editor assistantId={assistantId}>View identity</IdentityPageLink>}
         {createError && <p className="w-100 mb-0 text-danger" role="alert">{createError}</p>}
         <Button variant="secondary" type="button" onClick={onHide} disabled={saving}>Cancel</Button>
         <Button

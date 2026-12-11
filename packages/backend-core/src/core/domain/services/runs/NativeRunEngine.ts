@@ -428,6 +428,9 @@ export class NativeRunEngine implements RunEngine {
       const joinObservation = executionRequest.subagentJoinObservation;
       if (input.contextScope && this.scopes)
         await this.scopes.resolve(input.userId, input.conversationId, input.contextScope);
+      if (executionRequest.approvalResumeCheckpoint || executionRequest.hasDurableContinuation) {
+        await this.memory?.validateIdentityClaims?.(input.runId, input.userId, input.conversationId, input.contextScope);
+      }
       let refreshed = input.instructions;
       if (input.memoryContextRange) {
         if (!this.memory) throw new Error('Memory context cannot be verified');

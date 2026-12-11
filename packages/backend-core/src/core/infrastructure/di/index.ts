@@ -340,6 +340,9 @@ import { AssistantsRouter } from '../api/v1/routers/assistants/AssistantsRouter.
 import { ConversationRouter } from '../api/v1/routers/conversations/ConversationsRouter.js';
 import { EmbeddingsRouter } from '../api/v1/routers/memory/EmbeddingsRouter.js';
 import { ImagesRouter } from '../api/v1/routers/media/images/ImagesRouter.js';
+import { IdentityRouter, NamedIdentityRouter } from '../api/v1/routers/identity/IdentityRouter.js';
+import { AdaptiveIdentityService } from '../../application/services/identity/AdaptiveIdentityService.js';
+import { KnexIdentityRepository } from '../persistence/repositories/identity/KnexIdentityRepository.js';
 import { MemoriesRouter } from '../api/v1/routers/memory/MemoriesRouter.js';
 import { ModelsRouter } from '../api/v1/routers/models/ModelsRouter.js';
 import { SpeechRouter } from '../api/v1/routers/media/audio/SpeechRouter.js';
@@ -1118,6 +1121,10 @@ export function registerCore(container: Container) {
   container.bind(CoreTypes.KnowledgeDocumentsController).to(KnowledgeDocumentsController).inSingletonScope();
   container.bind<ModelAppService>(CoreTypes.ModelAppService).to(ModelAppServiceImpl).inSingletonScope();
   container.bind(MemoryActionService).toSelf().inSingletonScope();
+  container.bind(CoreTypes.IdentityRepository).to(KnexIdentityRepository).inSingletonScope();
+  container.bind(IdentityRouter).toSelf();
+  container.bind(NamedIdentityRouter).toSelf();
+  container.bind(AdaptiveIdentityService).toSelf().inSingletonScope();
   container.bind(CoreTypes.CognitiveMemoryStore).to(KnexCognitiveMemoryStore).inSingletonScope();
   container.bind<MemoryAppService>(CoreTypes.MemoryAppService).to(MemoryAppServiceImpl).inSingletonScope();
   container.bind<ImageAppService>(CoreTypes.ImageAppService).to(ImageAppServiceImpl).inSingletonScope();

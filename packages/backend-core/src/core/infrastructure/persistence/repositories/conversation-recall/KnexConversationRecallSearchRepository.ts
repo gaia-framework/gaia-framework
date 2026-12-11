@@ -1,3 +1,4 @@
+import { restrictToJournal } from '../identity/IdentityRecallCandidates.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../../domain/models/projects/ContextScope.js';
 import { applyContextScope } from '../../dao/knex/ContextScopeQuery.js';
 import { inject, injectable } from "inversify";
@@ -168,6 +169,7 @@ export class KnexConversationRecallSearchRepository implements ConversationRecal
       const semanticInput = input as { generationId?: string; embeddingKey?: string };
       query.where("s.activeSemanticGenerationId", semanticInput.generationId ?? semanticInput.embeddingKey);
     }
+    restrictToJournal(query, this.knexClient, input);
     if (input.conversationId) query.where("c.conversationId", input.conversationId);
     this.applyActiveContextFilter(query, input);
     if (input.dateFrom) query.where("c.endedAt", ">=", input.dateFrom);

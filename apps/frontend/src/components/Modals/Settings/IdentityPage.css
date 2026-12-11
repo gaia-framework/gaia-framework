@@ -1,0 +1,291 @@
+.identity-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  color: var(--bs-body-color);
+  --identity-line: var(--bs-border-color-translucent);
+  --identity-panel: color-mix(in srgb, var(--bs-body-color) 4%, transparent);
+}
+.identity-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 1.4rem;
+  color: var(--bs-secondary-color);
+  font-size: 0.92rem;
+  text-decoration: none;
+}
+.identity-back:hover,
+.identity-page a:hover {
+  color: var(--bs-body-color);
+  text-decoration: underline;
+}
+.identity-heading {
+  align-items: center;
+  margin-bottom: 1.4rem;
+}
+.identity-page .identity-heading h1[tabindex='-1']:focus {
+  outline: none;
+}
+.identity-picker {
+  min-height: 2.65rem;
+  width: 100%;
+  padding: 0.45rem 0.7rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  text-align: start;
+  border-radius: 0.45rem;
+  color: var(--gaia-dialog-text);
+  background: var(--gaia-dialog-field);
+  border: 1px solid var(--gaia-dialog-border);
+}
+.identity-picker span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.identity-picker svg {
+  flex-shrink: 0;
+  color: var(--gaia-dialog-muted);
+}
+.identity-picker:not([aria-disabled='true']):hover,
+.identity-picker[aria-expanded='true'] {
+  background: var(--gaia-dialog-hover);
+}
+.identity-picker[aria-disabled='true'] {
+  opacity: 0.6;
+}
+.identity-destination .identity-picker {
+  width: min(100%, 21rem);
+}
+.identity-picker-menu.MuiPaper-root {
+  color: var(--gaia-dialog-text);
+  background: var(--gaia-dialog-surface);
+  background-image: none;
+  border: 1px solid var(--gaia-dialog-border);
+  border-radius: 0.55rem;
+  max-width: calc(100vw - 2rem);
+  max-height: min(23rem, 58dvh);
+  overflow-y: auto;
+}
+.identity-picker-menu .MuiMenu-list {
+  padding: 0.25rem;
+}
+.identity-picker-menu .MuiMenuItem-root {
+  gap: 0.6rem;
+  justify-content: space-between;
+  min-height: 44px;
+  border-radius: 0.3rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.identity-picker-menu .MuiMenuItem-root svg {
+  flex-shrink: 0;
+}
+.identity-picker-menu .MuiMenuItem-root.Mui-selected {
+  background: transparent;
+  font-weight: 600;
+}
+.identity-picker-menu .MuiMenuItem-root:is(:hover, .Mui-focusVisible),
+.identity-picker-menu .MuiMenuItem-root.Mui-selected:is(:hover, .Mui-focusVisible) {
+  background: var(--gaia-dialog-hover);
+}
+.identity-picker-menu .MuiMenuItem-root.Mui-focusVisible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .identity-picker-menu .MuiMenuItem-root.Mui-focusVisible,
+  .identity-picker:focus-visible {
+    outline: 2px solid Highlight;
+  }
+  .identity-picker[aria-disabled='true'],
+  .identity-picker-menu .Mui-disabled {
+    color: GrayText;
+  }
+}
+.identity-heading p,
+.identity-hint,
+.identity-empty,
+.identity-controls p,
+.identity-controls .form-text {
+  color: var(--bs-secondary-color);
+}
+.identity-heading p {
+  margin: 0.5rem 0 0;
+  max-width: 63ch;
+}
+.identity-destination {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 0 0 1rem;
+}
+.identity-destination .form-label {
+  margin: 0;
+}
+.identity-destination .form-select {
+  width: min(100%, 21rem);
+}
+.identity-mode-tag,
+.identity-kicker {
+  display: inline-block;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.identity-mode-tag {
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--identity-line);
+  border-radius: 2rem;
+  background: var(--identity-panel);
+}
+.identity-workspace .identity-tabs {
+  border: 0;
+  border-bottom: 1px solid var(--identity-line);
+  margin: 0 0 1.5rem;
+  gap: 0.65rem;
+}
+.identity-workspace .identity-tabs .nav-link {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 0.65rem 0.25rem;
+  margin: 0;
+  background: transparent;
+  color: var(--bs-secondary-color);
+  font-weight: 500;
+}
+.identity-workspace .identity-tabs .nav-link.active {
+  border-bottom-color: currentColor;
+  color: var(--bs-body-color);
+  background: transparent;
+}
+.identity-workspace .identity-tabs .nav-link:hover {
+  color: var(--bs-body-color);
+}
+.identity-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(16rem, 1fr);
+  align-items: start;
+  gap: clamp(1.25rem, 3vw, 2.75rem);
+}
+.identity-stream,
+.identity-group {
+  display: grid;
+  gap: 0.8rem;
+}
+.identity-stream {
+  gap: 1.8rem;
+}
+.identity-grid h2 {
+  font-size: 1.14rem;
+  font-weight: 650;
+  margin: 0;
+}
+.identity-group p,
+.identity-controls p {
+  margin: 0;
+}
+.identity-trait,
+.identity-journal-card,
+.identity-controls,
+.identity-empty {
+  border: 1px solid var(--identity-line);
+  border-radius: 0.8rem;
+  padding: 1rem 1.15rem;
+  background: var(--identity-panel);
+  overflow-wrap: anywhere;
+}
+.identity-trait {
+  display: grid;
+  gap: 0.55rem;
+  justify-items: start;
+}
+.identity-trait p,
+.identity-journal-card p {
+  max-inline-size: 75ch;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+.identity-kicker {
+  text-transform: capitalize;
+  color: var(--bs-secondary-color);
+}
+.identity-controls {
+  display: grid;
+  gap: 1rem;
+}
+.identity-controls .mb-3 {
+  margin-bottom: 0 !important;
+}
+.identity-controls details,
+.identity-controls p,
+.identity-hint {
+  font-size: 0.94rem;
+}
+.identity-controls details p {
+  margin: 0.45rem 0;
+}
+.identity-controls > .btn {
+  justify-self: start;
+}
+.identity-authored {
+  border-top: 1px solid var(--identity-line);
+  padding-top: 0.75rem;
+}
+.identity-journal-card {
+  margin-block: 0.8rem;
+}
+.identity-workspace .btn-link,
+.identity-dialog a {
+  color: inherit;
+  text-decoration-color: var(--bs-secondary-color);
+}
+.identity-workspace .btn-link {
+  padding: 0.1rem 0;
+  text-underline-offset: 0.15em;
+}
+.identity-source-excerpt {
+  border-inline-start: 2px solid var(--identity-line);
+  margin: 0.75rem 0 0.35rem;
+  padding-inline-start: 0.75rem;
+}
+.identity-source-excerpt p {
+  margin: 0.15rem 0;
+  font-size: 0.94rem;
+}
+.identity-workspace small {
+  color: var(--bs-secondary-color);
+}
+.identity-page :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+@media (max-width: 850px) {
+  .identity-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 576px) {
+  .identity-page.workspace-page-scroll {
+    padding: 1rem 0.9rem 2rem;
+  }
+  .identity-destination {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .identity-destination .form-select,
+  .identity-destination .identity-picker {
+    width: 100%;
+  }
+  .identity-heading {
+    gap: 0.6rem;
+  }
+  .identity-workspace .identity-tabs {
+    gap: 1rem;
+  }
+}
