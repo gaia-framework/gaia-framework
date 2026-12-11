@@ -119,7 +119,7 @@ async function loadWatcherCheck(api: WatchersClient, watcherId: string, checkId:
     // Older GAIA servers expose only the recent-checks collection.
     const recent = await api.listChecks(watcherId, { signal });
     const check = recent.find(item => item.id === checkId);
-    if (!check) throw new Error('This Watcher check is unavailable.');
+    if (!check) throw new Error('This Watcher check is unavailable.', { cause: error });
     return check;
   }
 }
