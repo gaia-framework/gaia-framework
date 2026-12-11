@@ -2034,6 +2034,10 @@ const LlmProvidersSchema = z.object({
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   minimax: MiniMaxProvider.optional(),
   empero: EmperoProvider.optional(),
+  abliteration: Enabled.extend({
+    apiKey: z.string().optional(),
+    apiUrl: z.url({ protocol: /^https$/ }).default('https://api.abliteration.ai/v1'),
+  }).strict().optional(),
   huggingface: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
   requesty: Enabled.extend({
     apiKey: z.string().optional(),
@@ -2401,6 +2405,14 @@ export const BackendConfigSchema = z.object({
   mcp: McpSchema.optional(),
   integrations: IntegrationsSchema.optional(),
   tools: ToolsSchema.optional(),
+  adaptiveIdentity: z.object({
+    enabled: zBool.default(false),
+    model: z.string().nullish(),
+    hostMode: z.enum(['inline', 'dedicated-worker']).default('inline'),
+    dailyLimit: MemoryPositiveInteger.default(100),
+    pollIntervalMs: MemoryPositiveInteger.default(30_000),
+    shadow: zBool.default(false),
+  }).strict().optional(),
   memory: MemorySchema.optional(),
   conversationRecall: ConversationRecallSchema.optional(),
   codeReview: CodeReviewSchema.optional(),

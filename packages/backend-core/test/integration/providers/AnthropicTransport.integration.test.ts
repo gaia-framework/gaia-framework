@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import sinon from 'sinon';
 import Anthropic from '@anthropic-ai/sdk';
-import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
 import { ConfigService } from '@gaia-framework/config';
 import { AzureAnthropicService } from '../../../src/core/infrastructure/ai/llm/providers/azure/services/AzureAnthropicService.js';
 import { AnthropicService } from '../../../src/core/infrastructure/ai/llm/providers/anthropic/AnthropicService.js';
@@ -216,7 +216,7 @@ for (const provider of ['anthropic', 'azure'] as const) {
       const client: unknown = provider === 'azure' ? Reflect.get(service, 'getAnthropicClient').call(service, `azure/${model}`) : Reflect.get(service, 'anthropic');
       assert(client instanceof Anthropic);
       const exporter = new InMemorySpanExporter();
-      const tracerProvider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+      const tracerProvider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
       const tracedClient = client.withOptions({ openTelemetry: { tracerProvider } });
       if (provider === 'azure') Reflect.set(service, 'getAnthropicClient', () => tracedClient);
       else Reflect.set(service, 'anthropic', tracedClient);

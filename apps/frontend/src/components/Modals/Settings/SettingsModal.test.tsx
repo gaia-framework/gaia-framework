@@ -191,7 +191,8 @@ describe("SettingsModal navigation", () => {
 
 describe("settings route compatibility", () => {
   it("round-trips every settings key through its existing hash", () => {
-    expect(SETTINGS_TAB_KEYS).toHaveLength(12);
+    expect(SETTINGS_TAB_KEYS).toHaveLength(13);
+    expect(SETTINGS_TAB_KEYS).toContain("identity");
 
     SETTINGS_TAB_KEYS.forEach(tabKey => {
       expect(getSettingsTabFromHash(buildSettingsHash(tabKey))).toBe(tabKey);

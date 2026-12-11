@@ -13,7 +13,7 @@ describe('optional telemetry startup integration', () => {
       import { registerHooks } from 'node:module';
       const hooks = registerHooks({ resolve(specifier, context, nextResolve) {
         if (specifier.includes('createGaiaTelemetrySdk') ||
-          (specifier.startsWith('@opentelemetry/') && specifier !== '@opentelemetry/api' && specifier !== '@opentelemetry/api-logs')) {
+          (specifier.startsWith('@opentelemetry/') && specifier !== '@opentelemetry/api')) {
           throw new Error('Disabled telemetry eagerly loaded ' + specifier);
         }
         return nextResolve(specifier, context);

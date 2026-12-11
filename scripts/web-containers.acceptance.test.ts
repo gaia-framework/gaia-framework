@@ -442,7 +442,7 @@ await test('production web image compatibility', async (context) => {
     await docker('run', '--detach', '--name', name, '--network', prefix, '--network-alias', 'upstream',
       '--user', '1000:1000', '--cap-drop=ALL',
       '--mount', `type=bind,source=${join(directory, 'upstream.cjs')},target=/upstream.cjs,readonly`,
-      'node:24.22.1-alpine', 'node', '/upstream.cjs');
+      'node:24.23.0-alpine', 'node', '/upstream.cjs');
     for (const [index, kind] of ['frontend', 'admin', 'docs'].entries()) {
       await testCase(`${kind}: default Docker port 80`, async () => {
         await verifyContainer(images[index], kind, 'default');

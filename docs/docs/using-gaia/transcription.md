@@ -81,8 +81,8 @@ Upload audio or use **Record audio** and finish the recording. GAIA sends FLAC, 
 | Groq `whisper-large-v3` | Yes | No | No |
 | Together AI `openai/whisper-large-v3` | Yes | No | No |
 | ElevenLabs `scribe_v1` | Yes | No | No |
-| Google `gemini-3.5-transcribe` | Yes | Not advertised: incremental delivery unverified | No |
-| Google `gemini-3.5-transcribe-live` | No | No | Continuous partials, manual or server VAD |
+| Google Gemini Transcribe 1 and 3.5 Transcribe | Yes | Not advertised | No |
+| Google Gemini Transcribe Live 1 and 3.5 Transcribe Live | No | No | Continuous partials, manual or server VAD |
 | Meta `muse-voice-transcribe-1.0` | Yes, automatic audio conversion | Yes, replacement snapshots | Continuous partials, automatic boundaries only |
 
 All file adapters support cancellation and bounded timeouts. Azure STT remains separately opt-in.
@@ -144,12 +144,14 @@ context overrides. Follow discovery instead of assuming all models accept the sa
 Google uses the existing `GOOGLE_AI_API_KEY`/`ai.llm.providers.google.apiKey` credential. No personal
 deployments or new global defaults are required. The SDK is pinned to `@google/genai` 2.21.0.
 
-- File model: `google/gemini-3.5-transcribe`; live model: `google/gemini-3.5-transcribe-live`.
+- Select **Gemini Transcribe 1** (`google/gemini-transcribe-1`) for uploaded files and recordings, or
+  **Gemini Transcribe Live 1** (`google/gemini-transcribe-live-1`) for live microphone or file replay.
+  The Gemini 3.5 file and live model IDs remain available.
 - Both support `mode=verbatim|smart`, `keywords` (up to 1,000 terms, 100 characters each), and BCP-47
   `languages` (up to ten). Smaller, focused vocabulary lists are recommended. Free-form `prompt`
   and OpenAI `delay` are rejected for Google and hidden in the UI.
 - File-only boolean fields `diarization` and `timestamps` require Verbatim and no vocabulary.
-  **Verified provider limitation:** speaker-only requests returned no annotations on both one- and
+  **Verified Gemini 3.5 limitation:** speaker-only requests returned no annotations on both one- and
   two-speaker fixtures. GAIA therefore advertises `diarizationRequiresTimestamps: true`, rejects a
   speaker-only API request, and visibly enables timestamps when selecting speakers in the UI.
   No undocumented model substitution or hidden request setting is used.
@@ -159,12 +161,18 @@ deployments or new global defaults are required. The SDK is pinned to `@google/g
   uniquely named temporary Google File, then deletes that request-owned name in `finally`, including
   cancellation/failure. Cleanup failures are logged as a sanitized category. This is **not** a
   promise of zero Google-side retention. GAIA itself saves neither recording nor transcript.
-- GAIA permits 25 MiB by default and a 120-second file-request deadline. Google's model duration
-  ceilings (one hour, or 30 minutes with annotations) do not override those GAIA bounds.
+- GAIA permits 25 MiB by default and a 120-second file-request deadline. Gemini Transcribe 1 supports
+  up to eight hours at Google's API with word timing and up to 15 minutes with speaker labeling.
+  GAIA's synchronous upload and timeout still apply. GAIA shows a 15-minute ceiling when requesting
+  annotations with Gemini Transcribe 1 because the same control supports timestamps and speaker labels.
+  [Google audio transcription guide](https://aistudio.google.com/docs/transcribe)
 - Live remains browser → GAIA → Google → GAIA → browser. The wire input is 24 kHz mono PCM16;
   a stateful windowed-sinc filter converts to Google's documented 16 kHz input. Setup must be
   acknowledged before audio. Manual activity starts wait for the previous final/completion before
   sending queued audio, preventing interruption of the preceding committed turn.
+- Gemini Transcribe Live 1 streams partial and finalized text without word or utterance offsets.
+  Use **File** with Gemini Transcribe 1 for word timings or speaker labels.
+  [Google Live transcription guide](https://aistudio.google.com/docs/live-api/live-transcribe#limitations)
 - Google live has a maximum ten-minute session, configurable shorter global ceiling, two-minute
   default idle limit and 30-second finalization deadline. Binary audio remains limited to 64 KiB;
   bounded JSON configuration allows 384 KiB for multilingual vocabulary, with the same 512 KiB

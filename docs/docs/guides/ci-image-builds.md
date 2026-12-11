@@ -18,8 +18,8 @@ after both checks and release versioning succeed:
 | Workspace GUI | GUI workspace executor | Builds and validates the GUI runtime on a separate runner. |
 
 The matrix does not cancel sibling jobs after a failure, so their validation
-results remain available. A newer push cancels obsolete `codex/**` or
-`feature/**` runs. Develop, release, hotfix, main and tag runs are not coalesced
+results remain available. A newer push cancels obsolete `codex/**`, `feature/**`,
+`bugfix/**` or `deps/**` runs. Develop, release, hotfix, main and tag runs are not coalesced
 or cancelled by this concurrency policy.
 
 ## Optional Azure Container Registry publication

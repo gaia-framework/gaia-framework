@@ -1,3 +1,4 @@
+import { IdentityPageLink } from './IdentityPageLink';
 import type { ApiClientError, Memory } from "@gaia-framework/browser-sdk";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button, Form, Modal, OverlayTrigger, Spinner, Tooltip } from "react-bootstrap";
@@ -322,6 +323,7 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
             </OverlayTrigger>
           )}
           <Button variant="secondary" onClick={() => setManagerOpen(true)}>Manage memories</Button>
+          {!projectId && <IdentityPageLink>View GAIA’s identity</IdentityPageLink>}
         </div>
       </div>
 

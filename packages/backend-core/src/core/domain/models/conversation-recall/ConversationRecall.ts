@@ -91,6 +91,8 @@ export interface ConversationRecallDateRange {
 }
 
 export interface ConversationRecallSearchInput {
+    /** Internal identity binding; absent for ordinary conversation recall. */
+    readonly identityAssistantId?: string | null;
   readonly contextScope?: ContextScope;
   readonly userId: string;
   readonly query: string;

@@ -1,4 +1,4 @@
-FROM node:24.22.1-bookworm-slim
+FROM node:24.23.0-bookworm-slim
 WORKDIR /opt/gaia-machine-fixture
 ARG QUALIFICATION_ATTEMPT
 LABEL gaia.machine.qualification=$QUALIFICATION_ATTEMPT

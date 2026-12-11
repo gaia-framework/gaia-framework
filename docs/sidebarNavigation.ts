@@ -34,7 +34,7 @@ const topicGroups: Record<string, readonly TopicGroup[]> = {
   'Core Concepts': [
     topic('core-concepts', 'ai-personalization', 'AI & Personalization',
       'Models, knowledge, and the instructions that personalize GAIA.',
-      ['assistants', 'embeddings', 'instructions', 'llms', 'memory']),
+      ['adaptive-identity', 'assistants', 'embeddings', 'instructions', 'llms', 'memory']),
     topic('core-concepts', 'api-integrations', 'API & Integrations',
       'Connect applications and extend GAIA with tools, plugins, and integrations.',
       ['api', 'http-reference', 'sdks', 'integrations', 'mcp', 'plugins', 'tools', 'webhooks']),

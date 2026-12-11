@@ -16,6 +16,7 @@ const ProfileSettings = lazy(() => import('./ProfileSettings'));
 const GeneralSettings = lazy(() => import('./GeneralSettings'));
 const NotificationsSettings = lazy(() => import('./NotificationsSettings'));
 const PersonalizationSettings = lazy(() => import('./PersonalizationSettings'));
+const IdentitySummary = lazy(() => import('./IdentitySummary'));
 const MemorySettings = lazy(() => import('./MemorySettings'));
 const SpeechSettings = lazy(() => import('./SpeechSettings'));
 const ToolSettings = lazy(() => import('./ToolSettings'));
@@ -170,6 +171,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               <SettingsTabBoundary>
                 {shouldRenderTab('memory') && <MemorySettings />}
               </SettingsTabBoundary>
+            </Tab.Pane>
+            <Tab.Pane eventKey="identity">
+              <SettingsTabBoundary>{shouldRenderTab('identity') && <IdentitySummary />}</SettingsTabBoundary>
             </Tab.Pane>
             <Tab.Pane eventKey="speech">
               <SettingsTabBoundary>

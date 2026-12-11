@@ -224,7 +224,7 @@ export class VoiceTaskIntentResolver {
     const scope = await this.scopes.resolve(userId, id);
     if (scope.fresh) return;
     const label = 'Reference data for this reply';
-    const read = () => this.memory!.composeInstructions(userId, label, scope);
+    const read = () => this.memory!.composeInstructions(userId, label, scope, { includeLearned: true, conversationId: id, identityQuery: currentInput });
     const reference = await read();
     if (reference === label) return;
     const response = await provider.getResponse({

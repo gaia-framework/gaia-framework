@@ -14,6 +14,7 @@ const AndroidNativeCallbackPage = lazy(() => import('./pages/Auth/AndroidNativeC
 const AppShell = lazy(() => import('./pages/HomePage/AppShell'));
 const ChatPage = lazy(() => import('./pages/Chat/ChatPage'));
 const LibraryPage = lazy(() => import('./pages/LibraryPage/LibraryPage'));
+const IdentityPage = lazy(() => import('./components/Modals/Settings/IdentityPage'));
 const IntegrationsPage = lazy(() => import('./components/Modals/Settings/integrations/IntegrationsSettings'));
 const ProjectsPage = lazy(() => import('./pages/Projects/ProjectsPage'));
 const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'));
@@ -104,6 +105,7 @@ const PublicLoginPage: React.FC = () => {
 const pageTitles: Record<string, string> = {
   '/': 'Chat', '/conversations/:conversationId': 'Chat', '/library': 'Media Library',
   '/integrations/:provider?': 'Integrations',
+  '/identity': 'GAIA Identity', '/assistants/:assistantId/identity': 'Assistant identity',
   '/knowledge': 'Knowledge', '/tasks': 'Scheduled tasks', '/prompts': 'Prompts',
   '/projects': 'Projects', '/projects/:projectId': 'Project', '/speech/:mode': 'Speech',
   '/computers': 'Computers',
@@ -153,6 +155,8 @@ const AppRouter: React.FC = () => {
         <Route index element={<Suspense fallback={<RouteFallback />}><ChatPage /></Suspense>} />
         <Route path="conversations/:conversationId" element={<Suspense fallback={<RouteFallback />}><ChatPage /></Suspense>} />
         <Route path="library" element={<Suspense fallback={<RouteFallback />}><LibraryPage /></Suspense>} />
+        <Route path="identity" element={<Suspense fallback={<RouteFallback />}><IdentityPage /></Suspense>} />
+        <Route path="assistants/:assistantId/identity" element={<Suspense fallback={<RouteFallback />}><IdentityPage /></Suspense>} />
         <Route path="integrations/:provider?" element={<Suspense fallback={<RouteFallback />}><IntegrationsPage /></Suspense>} />
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="projects/:projectId" element={<ProjectsPage />} />

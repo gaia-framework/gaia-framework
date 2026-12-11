@@ -1,4 +1,4 @@
-ARG NODE_IMAGE=node:24.22.3-bookworm-slim
+ARG NODE_IMAGE=node:24.23.0-bookworm-slim
 ARG DENO_IMAGE=denoland/deno:bin-2.7.4
 
 FROM scratch AS npm-distribution

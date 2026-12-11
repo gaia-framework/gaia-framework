@@ -1,7 +1,6 @@
 import { expect } from 'chai';
 import { afterEach, beforeEach, describe, it } from 'mocha';
-import { trace } from '@opentelemetry/api';
-import { logs } from '@opentelemetry/api-logs';
+import { logs, trace } from '@opentelemetry/api';
 import http from 'node:http';
 import path from 'node:path';
 import { AddressInfo } from 'node:net';
@@ -19,6 +18,7 @@ import { createConfigServiceFromFiles } from '../../../src/config/config.js';
 import { clearActiveRuntimeContext } from '../../../src/infrastructure/runtime/runtimeContext.js';
 import { initializeGaiaTelemetry, shutdownGaiaTelemetry } from '../../../src/instrumentation.js';
 import { TelemetryMetricsService } from '../../../src/core/infrastructure/services/telemetry/TelemetryMetricsService.js';
+import { IdentityMetrics } from '../../../src/core/application/services/identity/IdentityMetrics.js';
 
 const packageRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -173,6 +173,9 @@ describe('telemetry OTLP signal delivery integration tests', () => {
     this.timeout(10000);
 
     const metricsService = new TelemetryMetricsService(configService);
+    const identity = new IdentityMetrics(metricsService);
+    identity.usage({ inputTokens: 18, outputTokens: 4, costMicroUnits: 7 });
+    await identity.timeContext('voice', async () => undefined);
     let traceId: string | undefined;
 
     await new Promise<void>((resolve, reject) => {
@@ -229,6 +232,8 @@ describe('telemetry OTLP signal delivery integration tests', () => {
     ));
     const dispatchedRuns = exportedMetrics.find(metric => metric.name === 'runs_dispatched_total');
     expect(dispatchedRuns?.sum?.dataPoints[0]?.asDouble).to.equal(9);
+    expect(exportedMetrics.find(metric => metric.name === 'adaptive_identity_model_reported_cost_micro_units_total')?.sum?.dataPoints[0]?.asDouble).to.equal(7);
+    expect(exportedMetrics.some(metric => metric.name === 'adaptive_identity_context_duration_ms')).to.equal(true);
   });
 });
 

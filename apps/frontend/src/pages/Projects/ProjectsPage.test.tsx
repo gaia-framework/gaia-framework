@@ -246,7 +246,8 @@ describe('Projects UI', () => {
       ),
     );
     expect(screen.getByRole('dialog', { name: 'Project settings' })).toBeVisible();
-    expect(screen.getByLabelText('Memory and knowledge')).toBeDisabled();
+    // A Default project may still become Project-only; that boundary cannot be relaxed afterwards.
+    expect(screen.getByLabelText('Memory and knowledge')).toBeEnabled();
 
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: 'New name' },
@@ -265,6 +266,12 @@ describe('Projects UI', () => {
       expectedRevision: 3,
     });
     expect(saved).not.toHaveBeenCalled();
+  });
+
+  it('keeps a Project-only project from returning to Default', () => {
+    render(view(<ProjectEditor project={{ ...project, memoryMode: 'project-only' }} onClose={vi.fn()} onSaved={vi.fn()} />));
+    expect(screen.getByLabelText('Memory and knowledge')).toHaveValue('project-only');
+    expect(screen.getByLabelText('Memory and knowledge')).toBeDisabled();
   });
 
   it('creates a Project-only project only after an explicit creation-time choice', async () => {

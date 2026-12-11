@@ -34,7 +34,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "micromark": "4.0.0",
-    "micromark-util-decode-string": "2.0.0",
+    "micromark-util-decode-string": "2.0.1",
     "typescript": "5.9.3"
   },
   "resolutions": {

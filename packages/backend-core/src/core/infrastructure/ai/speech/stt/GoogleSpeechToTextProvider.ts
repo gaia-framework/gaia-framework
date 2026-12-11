@@ -12,37 +12,48 @@ import CoreTypes from '../../../di/types.js';
 import { normalizeTranscriptionFailure, transcriptionFailure, transcriptionFile, transcriptionSignal } from './TranscriptionHttp.js';
 
 export const googleTranscriptionSettings = ['keywords', 'languages', 'mode'] as const;
-const model = { id: 'google/gemini-3.5-transcribe', providerModel: 'gemini-3.5-transcribe', displayName: 'Gemini 3.5 Transcribe', provider: 'google', type: 'speech_to_text' } as const;
+
+const gemini35 = { providerModel: 'gemini-3.5-transcribe', displayName: 'Gemini 3.5 Transcribe' };
+const transcribe1 = { providerModel: 'gemini-transcribe-1', displayName: 'Gemini Transcribe 1' };
 
 @injectable()
 export class GoogleSpeechToTextProvider implements SpeechToTextProvider {
   readonly id: 'google' | 'vertex' = 'google';
 
-  private get model() {
-    return { ...model, provider: this.id, id: `${this.id}/${model.providerModel}` };
-  }
   constructor(
     @inject(CoreTypes.ConfigService) private readonly config: ConfigService,
     @inject(CoreTypes.LoggerService) private readonly logger: LoggerService,
   ) {}
+
+  private get models() {
+    const profiles = this.id === 'google' ? [gemini35, transcribe1] : [gemini35];
+    return profiles.map(profile => ({
+      ...profile,
+      provider: this.id,
+      id: `${this.id}/${profile.providerModel}`,
+      type: 'speech_to_text' as const,
+    }));
+  }
 
   private isConfigured(): boolean {
     return !!googleSpeechConnection(this.config, this.id);
   }
 
   getModels() {
-    return this.isConfigured() ? [this.model] : [];
+    return this.isConfigured() ? this.models : [];
   }
 
   getTranscriptionCapabilities(): TranscriptionProviderCapability {
-    return { id: this.id, configured: this.isConfigured(), access: 'unverified', models: [{
-      ...this.model, modes: ['file'], settings: [...googleTranscriptionSettings, 'diarization', 'timestamps'],
+    return { id: this.id, configured: this.isConfigured(), access: 'unverified', models: this.models.map(model => ({
+      ...model, modes: ['file'], settings: [...googleTranscriptionSettings, 'diarization', 'timestamps'],
       languageHintMode: 'multiple', languageHintFormat: 'bcp47', maxKeywords: 1000,
       diarizationRequiresTimestamps: true,
       annotationExcludesKeywords: true, timestampGranularity: 'word',
       formats: ['wav', 'mp3', 'aiff', 'aac', 'ogg', 'flac', 'mpeg', 'm4a', 'opus', 'webm'],
-      maxUploadBytes: 26_214_400, maxAudioSeconds: 3600, maxAnnotatedAudioSeconds: 1800,
-    }] };
+      maxUploadBytes: 26_214_400,
+      maxAudioSeconds: model.providerModel === transcribe1.providerModel ? 8 * 3600 : 3600,
+      maxAnnotatedAudioSeconds: model.providerModel === transcribe1.providerModel ? 900 : 1800,
+    })) };
   }
 
   async recognizeSpeech(audio: Buffer, modelId?: string, options: SpeechRecognitionOptions = {}): Promise<string> {
@@ -50,7 +61,7 @@ export class GoogleSpeechToTextProvider implements SpeechToTextProvider {
   }
 
   async transcribe(audio: Buffer, modelId?: string, options: SpeechRecognitionOptions = {}): Promise<TranscriptionResult> {
-    const selected = resolveTranscriptionModel(this.getTranscriptionCapabilities().models, modelId, model.providerModel);
+    const selected = resolveTranscriptionModel(this.getTranscriptionCapabilities().models, modelId, gemini35.providerModel);
     validateTranscriptionContext(options, selected);
     if (!audio.length || audio.length > Math.min(26_214_400, this.config.getOptionalNumber('ai.speech.transcription.maxUploadBytes') ?? 26_214_400)) throw transcriptionRejection('Audio exceeds the Google upload limit or is empty.');
     const connection = googleSpeechConnection(this.config, this.id);

@@ -429,6 +429,7 @@ const CoreTypes = {
   FirecrawlService: Symbol.for('FirecrawlService'),
   KnowledgeBaseToolService: Symbol.for('KnowledgeBaseToolService'),
   MemoryService: Symbol.for('MemoryService'),
+  IdentityRepository: Symbol.for('IdentityRepository'),
   CognitiveMemoryStore: Symbol.for("CognitiveMemoryStore"),
   MemoryAppService: Symbol.for('MemoryAppService'),
   FileService: Symbol.for('FileService'),

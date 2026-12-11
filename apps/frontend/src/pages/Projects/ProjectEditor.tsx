@@ -44,6 +44,7 @@ export default function ProjectEditor({
         ? await projectsService.update(project.id, {
             ...input,
             ...(assistantId !== (project.defaultAssistantId ?? '') && { defaultAssistantId: assistantId || null }),
+            ...(memoryMode === 'project-only' && project.memoryMode !== 'project-only' && { memoryMode }),
             expectedRevision: project.revision,
           })
         : await projectsService.create({ ...input, memoryMode, ...(assistantId && { defaultAssistantId: assistantId }) });
@@ -123,7 +124,7 @@ export default function ProjectEditor({
             </Form.Group>
             <Form.Group controlId="project-memory-mode">
               <Form.Label>Memory and knowledge</Form.Label>
-              <Form.Select value={memoryMode} disabled={Boolean(project)} onChange={event => setMemoryMode(event.target.value as 'default' | 'project-only')}>
+              <Form.Select value={memoryMode} disabled={project?.memoryMode === 'project-only'} onChange={event => setMemoryMode(event.target.value as 'default' | 'project-only')}>
                 <option value="default">Default</option>
                 <option value="project-only">Project-only</option>
               </Form.Select>
@@ -131,7 +132,7 @@ export default function ProjectEditor({
                 {memoryMode === 'project-only'
                   ? 'Uses only this project’s saved memories, chats and Knowledge. Other chats cannot retrieve them. Account-wide knowledge graph tools are unavailable here.'
                   : 'Can use your personal and Default-project memories, chats and Knowledge, subject to your settings. Project-only material stays excluded.'}
-                {' '}This choice is fixed when the project is created. Moving a chat does not erase its existing transcript. This does not restrict connected services or external tools.
+                {' '}A Default project can be switched to Project-only later, but a Project-only project can’t return to Default. Moving a chat does not erase its existing transcript. This does not restrict connected services or external tools.
               </Form.Text>
             </Form.Group>
           </fieldset>

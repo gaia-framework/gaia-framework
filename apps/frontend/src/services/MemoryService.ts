@@ -9,6 +9,8 @@ import type {
 export class MemoryService {
   constructor(private readonly client: GaiaFrameworkClient) {}
 
+  identity(assistantId?: string) { return this.client.identity.forAssistant(assistantId); }
+
   getChatDefault() { return this.client.memories.getChatDefault(); }
   setChatDefault(fresh: boolean) { return this.client.memories.setChatDefault(fresh); }
   getLearning() { return this.client.memories.getLearning(); }

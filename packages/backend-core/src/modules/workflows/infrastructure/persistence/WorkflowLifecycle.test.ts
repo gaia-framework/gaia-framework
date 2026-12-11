@@ -1,7 +1,7 @@
 import { up as extendBranchKeys } from './db/knex/migrations/workflows/20261207000100_workflow_branch_key_lengths.js';
 import { up as addTerminalReceipt } from './db/knex/migrations/workflows/20261207000200_workflow_terminal_receipt.js';
 import { digest } from './WorkflowRows.js';
-import { InMemorySpanExporter, NodeTracerProvider, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter, TracerProvider, SimpleSpanProcessor } from '@opentelemetry/sdk-trace';
 import { trace } from '@opentelemetry/api';
 import sinon from 'sinon';
 import { WorkflowTelemetry } from '../runtime/WorkflowTelemetry.js';
@@ -286,7 +286,7 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
 
     it('links a replacement worker span to durable admission without exporting workflow input', async () => {
       const exporter = new InMemorySpanExporter(),
-        provider = new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+        provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
       const tracer = sinon.stub(trace, 'getTracer').returns(provider.getTracer('qualification'));
       const metrics = { incrementCounter: sinon.spy(), recordHistogram: sinon.spy() } as unknown as MetricsService;
       try {
