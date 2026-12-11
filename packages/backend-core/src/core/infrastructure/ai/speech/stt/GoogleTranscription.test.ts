@@ -5,8 +5,8 @@ import { EventEmitter } from 'node:events';
 import WebSocket from 'ws';
 import { ConfigService } from '@gaia-framework/config';
 import { WinstonLoggerService } from '../../../services/logging/WinstonLoggerService.js';
-import { GoogleSpeechToTextProvider, googleFileTranscriptionConfig, parseGoogleTranscription } from './GoogleSpeechToTextProvider.js';
-import { GoogleLiveTranscriptionSession, googleLiveTranscriptionSetup } from './GoogleLiveTranscriptionProvider.js';
+import { GoogleSpeechToTextProvider, googleFileTranscriptionConfig, parseGoogleTranscription, VertexSpeechToTextProvider } from './GoogleSpeechToTextProvider.js';
+import { GoogleLiveTranscriptionProvider, GoogleLiveTranscriptionSession, googleLiveTranscriptionSetup, VertexLiveTranscriptionProvider } from './GoogleLiveTranscriptionProvider.js';
 import { TranscriptionPcmResampler } from './TranscriptionPcmResampler.js';
 import { validateTranscriptionContext } from '../../../../domain/services/media/TranscriptionPolicy.js';
 import { ProviderTranscriptionEvent } from '../../../../domain/ports/speech/LiveTranscriptionProvider.js';
@@ -18,6 +18,30 @@ describe('Google transcription', () => {
     config.getOptionalString.returns('synthetic-key');
     return new GoogleSpeechToTextProvider(config, sinon.createStubInstance(WinstonLoggerService));
   }
+
+  it('advertises the new recording and live models on the Gemini Developer API', () => {
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptionalString.withArgs('ai.llm.providers.google.apiKey').returns('synthetic-key');
+    const logger = sinon.createStubInstance(WinstonLoggerService);
+    const googleFile = new GoogleSpeechToTextProvider(config, logger);
+    const googleLive = new GoogleLiveTranscriptionProvider(config);
+    const vertexFile = new VertexSpeechToTextProvider(config, logger);
+    const vertexLive = new VertexLiveTranscriptionProvider(config);
+
+    expect(googleFile.getModels().map(model => model.id)).to.deep.equal([
+      'google/gemini-3.5-transcribe', 'google/gemini-transcribe-1',
+    ]);
+    expect(googleLive.capability().models.map(model => model.id)).to.deep.equal([
+      'google/gemini-3.5-transcribe-live', 'google/gemini-transcribe-live-1',
+    ]);
+    expect(vertexFile.getTranscriptionCapabilities().models.map(model => model.id)).to.deep.equal([
+      'vertex/gemini-3.5-transcribe',
+    ]);
+    expect(vertexLive.capability().models.map(model => model.id)).to.deep.equal([
+      'vertex/gemini-3.5-transcribe-live',
+    ]);
+  });
+
   it('gates Google-only settings and conflicting annotations before network calls', () => {
     const model = provider().getTranscriptionCapabilities().models[0];
     expect(() => validateTranscriptionContext({ languages: ['en-US', 'es-419'], keywords: Array(1000).fill('GAIA'), mode: 'smart' }, model)).not.to.throw();
@@ -67,10 +91,10 @@ describe('Google transcription', () => {
       if (url.includes('/interactions')) return Response.json({ status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Hello' }] }] });
       return Response.json({});
     });
-    expect(await provider().transcribe(Buffer.from('audio'), undefined, { mimeType: 'audio/wav', mode: 'smart' })).to.deep.equal({ text: 'Hello' });
+    expect(await provider().transcribe(Buffer.from('audio'), 'google/gemini-transcribe-1', { mimeType: 'audio/wav', mode: 'smart' })).to.deep.equal({ text: 'Hello' });
     expect(calls[0].url).to.equal('https://generativelanguage.googleapis.com/upload/v1beta/files');
     const interaction = calls.find(call => call.url.includes('/interactions'))!;
-    expect(interaction.body).to.include({ store: false, model: 'gemini-3.5-transcribe' });
+    expect(interaction.body).to.include({ store: false, model: 'gemini-transcribe-1' });
     expect(interaction.body).to.have.nested.property('generation_config.transcription_config.mode.type', 'smart');
     expect(calls.at(-1)!.method).to.equal('DELETE');
     expect(calls.at(-1)!.url).to.match(/\/files\/gaia-[a-f0-9]+$/);
