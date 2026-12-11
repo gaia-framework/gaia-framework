@@ -39,7 +39,7 @@ export default function SavedMediaPicker({
 
   return (
     <div ref={field}>
-      <label className="form-label" htmlFor={id}>{label}</label>
+      <label className="form-label" id={`${id}-label`} htmlFor={id}>{label}</label>
       <Autocomplete
         id={id}
         openOnFocus
@@ -63,7 +63,7 @@ export default function SavedMediaPicker({
           },
         }}
         renderInput={({ slotProps }) => (
-          <div ref={slotProps.input.ref} className="library-picker-input" onMouseDown={slotProps.input.onMouseDown}>
+          <div ref={slotProps.input.ref} className="library-picker-input">
             <input {...slotProps.htmlInput} className="form-control" placeholder="Search saved media" />
             {slotProps.input.endAdornment}
           </div>

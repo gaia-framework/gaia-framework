@@ -45,6 +45,7 @@ it('shows saved, uploaded and pasted images as thumbnail rows and submits their 
   expect(await screen.findByText('No matches in loaded media')).toBeVisible();
   await user.clear(picker);
   await user.type(picker, 'aaaa');
+  expect(await screen.findByRole('listbox', { name: 'Saved media' })).toBeVisible();
   expect(await screen.findByRole('option', { name: 'Saved image' })).toBeVisible();
   await user.keyboard('{ArrowDown}{Enter}');
   expect(picker).toHaveValue('');
