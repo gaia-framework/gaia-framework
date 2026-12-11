@@ -1,5 +1,18 @@
 # @gaia-framework/browser-sdk
 
+## 2.12.0-rc.0
+
+### Minor Changes
+
+- bb8bbc0: Add opt-in Adaptive Identity for built-in GAIA and named assistants. The API and SDKs expose scoped journals, reflection, profile history and owner controls. Regular chats and supported voice sessions can use and contribute evidence while Fresh chats exclude adaptive identity.
+  
+  Report reflection worker health and pending work, preview the affected tendencies before removal, and promote independently supported paraphrases while preserving their sources and project controls.
+
+### Patch Changes
+
+- Updated dependencies [bb8bbc0]
+  - @gaia-framework/core-sdk@2.18.0-rc.0
+
 ## 2.11.2
 
 ### Patch Changes
