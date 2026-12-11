@@ -1,7 +1,6 @@
 import { expect } from 'chai';
 import { afterEach, beforeEach, describe, it } from 'mocha';
-import { trace } from '@opentelemetry/api';
-import { logs } from '@opentelemetry/api-logs';
+import { logs, trace } from '@opentelemetry/api';
 import http from 'node:http';
 import path from 'node:path';
 import { AddressInfo } from 'node:net';
