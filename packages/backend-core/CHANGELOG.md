@@ -1,5 +1,20 @@
 # @gaia-framework/backend-core
 
+## 7.7.0
+
+### Minor Changes
+
+- b584176: Add Abliteration AI as a Responses API provider with project-scoped model discovery, streaming, reasoning effort, and GAIA function tools.
+- bb8bbc0: Add opt-in Adaptive Identity for built-in GAIA and named assistants. The API and SDKs expose scoped journals, reflection, profile history and owner controls. Regular chats and supported voice sessions can use and contribute evidence while Fresh chats exclude adaptive identity.
+  
+  Report reflection worker health and pending work, preview the affected tendencies before removal, and promote independently supported paraphrases while preserving their sources and project controls.
+- 5564174: Add Gemini Transcribe 1 and Gemini Transcribe Live 1 to the Gemini Developer API transcription catalog.
+- 5e38112: Update OpenTelemetry to the 3.x SDK line (`@opentelemetry/sdk-node` 0.302, `core`, `resources`, `sdk-logs` and `sdk-metrics` 3.1, `api` 1.10). Every OpenTelemetry package now resolves to a single SDK version. Applications that install their own OpenTelemetry SDK alongside GAIA should use the 3.x line. The `@opentelemetry/sdk-trace-node` and `@opentelemetry/api-logs` packages are replaced by `@opentelemetry/sdk-trace` and the Logs API in `@opentelemetry/api`. Telemetry configuration and exported signals are unchanged.
+
+### Patch Changes
+
+- 600ccc9: Require nodemailer 10.1.4 or later for its address parsing and resource limit security fixes.
+
 ## 7.7.0-rc.0
 
 ### Minor Changes
