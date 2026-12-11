@@ -1,4 +1,5 @@
 import { sameContextScope } from '../../../domain/models/projects/ContextScope.js';
+import { freshChatGuidance } from '../../../domain/services/memory/FreshChatPolicy.js';
 import { liveMemoryCheck } from '../../../domain/ports/services/RunMemoryContext.js';
 import type { ContextScopeResolver } from '../../../domain/ports/services/ContextScopeResolver.js';
 import { inject, injectable } from "inversify";
@@ -31,9 +32,10 @@ export class RealtimeConversationContextServiceImpl implements RealtimeConversat
 
   async prepareContext(input: RealtimeConversationContextInput): Promise<RealtimeConversationContext> {
     const scope = await this.scopes!.resolve(input.userId, input.conversationId);
-    const instructions = await this.getFinalInstructions(input, scope);
+    const voiceStartedAt = Date.now();
+    const instructions = await this.getFinalInstructions(input, scope, voiceStartedAt);
 
-    const checkMemory=liveMemoryCheck(instructions,()=>this.getFinalInstructions(input, scope),
+    const checkMemory=liveMemoryCheck(instructions,()=>this.getFinalInstructions(input, scope, voiceStartedAt),
       async () => sameContextScope(await this.scopes!.resolve(input.userId, input.conversationId), scope));
     const monitor=checkMemory ? {checkMemory} : {};
     if (!input.conversationId) {
@@ -86,14 +88,15 @@ export class RealtimeConversationContextServiceImpl implements RealtimeConversat
       : [];
   }
 
-  private async getFinalInstructions(input: RealtimeConversationContextInput, scope: Awaited<ReturnType<ContextScopeResolver['resolve']>>): Promise<string> {
+  private async getFinalInstructions(input: RealtimeConversationContextInput, scope: Awaited<ReturnType<ContextScopeResolver['resolve']>>, voiceStartedAt: number): Promise<string> {
     const instructions = await this.instructionResolver.resolve({
       userId: input.userId,
       conversationId: input.conversationId,
       explicitInstructions: input.instructions,
       useUserInstructions: input.useUserInstructions ?? false,
     });
-    return this.memoryContextAppService.composeInstructions(input.userId, instructions, scope);
+    const context = await this.memoryContextAppService.composeInstructions(input.userId, instructions, scope, { includeLearned: true, conversationId: input.conversationId ?? undefined, voiceStartedAt });
+    return scope.fresh ? context + '\n\n' + freshChatGuidance : context;
   }
 
   private async trimHistory(

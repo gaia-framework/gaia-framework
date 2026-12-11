@@ -67,7 +67,7 @@ Assign each role to exactly one group. A single group can use `[remaining]` to c
 | `user-events` | Durable user-event delivery |
 | `webhooks` | Webhook delivery |
 | `maintenance` | Enabled maintenance jobs |
-| `memory-indexing` | Memory indexing |
+| `memory-indexing` | Memory indexing, personal memory consolidation and [Adaptive Identity reflection](../core-concepts/adaptive-identity.md#deployment), each enabled with its own configuration |
 | `embedding-indexing` | Embedding projection updates and uploaded Knowledge document processing |
 | `conversation-recall-indexing` | Conversation recall indexing |
 | `code-review` | Configured code review work |

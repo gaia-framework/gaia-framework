@@ -180,7 +180,7 @@ export class SpeechAppServiceImpl implements SpeechAppService {
     const realtimeContext = abortSignal ? await waitForSharedPromise(preparation, abortSignal) : await preparation;
     abortSignal?.throwIfAborted();
 
-    const permit = conversationId && this.config?.getOptionalBoolean('memory.consolidation.enabled')
+    const permit = conversationId && (this.config?.getOptionalBoolean('memory.consolidation.enabled') || this.config?.getOptionalBoolean('adaptiveIdentity.enabled'))
       ? await this.memory?.openRealtimeSpeech(userId, conversationId).catch(() => {
         this.loggerService.warn('Realtime speech learning unavailable for this call');
         return undefined;

@@ -69,7 +69,7 @@ import { projectConversationHistory } from '../../../domain/services/chat/Conver
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import type { ImageEditingAppService } from '../media/ImageEditingAppService.js';
 import { ImageEditingError, type ImageEditSelection } from '../../../domain/models/images/ImageEditing.js';
-import { isMemoryToolReference } from '../../../domain/services/memory/FreshChatPolicy.js';
+import { freshChatGuidance, isMemoryToolReference } from '../../../domain/services/memory/FreshChatPolicy.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { supportsPaintedImageEditing } from '../../../domain/services/runs/RunToolApprovalProviderCapability.js';
 import { ModelService } from "../../../domain/services/models/ModelService.js";
@@ -275,7 +275,7 @@ export class RunAppServiceImpl implements RunAppService {
     if (context.subagentCoordination || context.tools?.length === 0) return undefined;
 
     signal.throwIfAborted();
-    const allowed = await this.toolAvailability.resolveForUser(input.userId, context.tools, undefined, context.contextScope);
+    const allowed = await this.toolAvailability.resolveForUser(input.userId, context.tools, input.conversationId, context.contextScope);
     const names = [...new Set(allowed.map(tool => tool.name))];
     const schemas = this.toolCatalog.schemas(names);
     const registered = new Set(schemas.map(schema => schema.name));
@@ -1471,13 +1471,18 @@ export class RunAppServiceImpl implements RunAppService {
 
       const contextScope = await this.scopes!.resolve(dto.userId, dto.conversationId, watcher?.contextScope);
 
+      const identityConversationId = (dto.origin ?? 'interactive') === 'interactive' && !watcher &&
+        conversation.purpose !== 'subagent' ? dto.conversationId : undefined;
+      const identityQuery = identityConversationId
+        ? requestMessage.content.flatMap(item => item.type === 'text' ? [item.text] : []).join(' ').slice(0, 512)
+        : undefined;
       let memoryBase = '';
       const includeLearned = !watcher && conversation.purpose !== 'subagent';
       const instructionsPromise = this.resolveRunInstructions(dto, conversation, assistant, timeStep)
         .then(instructions => {
           memoryBase = instructions ?? '';
           return timeStep('composeMemoryInstructions', () => includeLearned
-            ? this.memoryContextAppService.composeInstructions(dto.userId,instructions,contextScope)
+            ? this.memoryContextAppService.composeInstructions(dto.userId, instructions, contextScope, { includeLearned, conversationId: identityConversationId, identityQuery })
             : this.memoryContextAppService.composeInstructions(dto.userId,instructions,contextScope,{includeLearned:false}));
         });
       const voiceHistoryArgs: [trigger?: Message, includeEarlierVideo?: boolean] = voice
@@ -1544,7 +1549,7 @@ export class RunAppServiceImpl implements RunAppService {
       if (contextScope.fresh) {
         selectedTools = (selectedTools ?? [...(this.toolCatalog?.names() ?? [])].map(name => ({ name })))
           .filter(tool => !isMemoryToolReference(tool.name));
-        instructions += '\nThis is a Fresh chat. Use only this conversation for memory. Saving memories and recalling other chats are disabled.';
+        instructions += '\n' + freshChatGuidance;
       }
       if (dto.imageEditSelection) {
         selectedTools = await this.resolvePaintedEditTools(dto, provider, model, contextScope, selectedTools);
@@ -1623,7 +1628,9 @@ export class RunAppServiceImpl implements RunAppService {
         tools,
         contextScope,
         instructions: instructions || "",
-        storedMemory: prepareMemoryRange(instructions || "",resolvedInstructions,memoryBase,includeLearned),
+        storedMemory: prepareMemoryRange(
+          instructions || "", resolvedInstructions, memoryBase, includeLearned, identityConversationId, identityQuery,
+        ),
         subagentCoordination: delegationEnabled ? true as const : undefined,
         delegationTools,
         priorWorkUnexecuted: reconciliation?.priorWorkUnexecuted,

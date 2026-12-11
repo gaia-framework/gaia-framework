@@ -1,9 +1,11 @@
 import type { ToolInvocationContentItem } from '../../../../domain/models/messages/Message.js';
 import type { ContextScopeResolver } from '../../../../domain/ports/services/ContextScopeResolver.js';
 import type { ContextScope } from '../../../../domain/models/projects/ContextScope.js';
+import { isIdentityFunction } from '../../../../domain/services/memory/FreshChatPolicy.js';
 import { inject, injectable, multiInject } from 'inversify';
 import { Tool } from '../base/Tool.js';
 import type { ToolAvailabilityRequest } from '../base/Tool.js';
+import { createAvailabilityRequest } from '../base/ToolAvailabilityRequest.js';
 import { FunctionToolSchema } from '../../../../domain/models/tools/schemas/FunctionToolSchema.js';
 import CoreTypes from '../../../di/types.js';
 import { SupportedTool } from '../../../../domain/models/tools/SupportedTool.js';
@@ -47,7 +49,7 @@ export class ToolRegistry {
     contextScope?: ContextScope,
   ): Promise<{ name: string }[]> {
     const scope = conversationId ? await this.scopes!.resolve(userId, conversationId, contextScope) : contextScope;
-    const request = createAvailabilityRequest(userId);
+    const request = createAvailabilityRequest(userId, conversationId, scope);
     const schemas = references == null
       ? this.getAllSchemas()
       : this.getSchemasForReferences(references.map(reference => reference.name));
@@ -68,7 +70,8 @@ export class ToolRegistry {
       ...tool.getSchemas().map(schema => schema.name),
       ...Object.keys(tool.getFunctionMappings()),
     ]));
-    const providerReferences = references?.filter(reference => !registeredReferences.has(reference.name)) ?? [];
+    const providerReferences = references?.filter(reference =>
+      !registeredReferences.has(reference.name) && !isIdentityFunction(reference.name)) ?? [];
 
     return [
       ...available.filter((reference): reference is { name: string } => reference !== undefined),
@@ -250,21 +253,4 @@ export class ToolRegistry {
         functions: tool.getSchemas(),
       }));
   }
-}
-
-function createAvailabilityRequest(userId: string): ToolAvailabilityRequest {
-  const snapshots = new Map<object, Promise<unknown>>();
-
-  return {
-    userId,
-    snapshot<T>(service: object, read: () => Promise<T>): Promise<T> {
-      const existing = snapshots.get(service);
-      if (existing) return existing as Promise<T>;
-
-      const pending = Promise.resolve().then(read);
-      snapshots.set(service, pending);
-
-      return pending;
-    },
-  };
 }

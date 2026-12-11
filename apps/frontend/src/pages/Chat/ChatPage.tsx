@@ -1,6 +1,6 @@
 import { hasViewableWebSources } from '../../utils/messageWebSources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import MessageList from '../../components/Chat/Messages/MessageList';
 import { ConversationSubagents } from '../../components/Chat/Subagents/ConversationSubagents';
@@ -574,6 +574,8 @@ const Chat: React.FC = () => {
   const appliedConversationMessageLoadsRef = useRef<Set<Promise<ChatMessage[]> | ChatMessage[]>>(new Set());
   const recoveredApprovalLinksRef = useRef<Set<string>>(new Set());
   const approvalLinkSearch = typeof window !== 'undefined' ? window.location.search : '';
+  const sourceId = new URLSearchParams(approvalLinkSearch).get('messageId') || undefined;
+  const [sourceUnavailable, setSourceUnavailable] = useState<string>();
   const { activeConversationId, currentConversation, markConversationActivity, markConversationRead } = useConversation();
   const {
     messages,
@@ -1202,14 +1204,14 @@ const Chat: React.FC = () => {
   useEffect(() => {
     const container = chatContainerRef.current;
 
-    if (!container) {
+    if (!container || sourceId) {
       return;
     }
 
     if (container.scrollHeight - container.clientHeight > 1) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, sourceId]);
 
   useEffect(() => {
     const resolveReadThroughSequence = (latestPersistedSequence?: number) => {
@@ -1248,11 +1250,12 @@ const Chat: React.FC = () => {
         const shouldRefreshPersistedMessages = existingMessages.length > 0
           && needsPersistedRefresh(existingMessages, latestConversationSequence);
 
-        if (hasActivePendingRun && hasLoadedPersistedMessages && !shouldLoadIntermediateMessages) {
+        const needsSource = Boolean(sourceId && !existingMessages.some((item) => item.id === sourceId));
+        if (!needsSource && hasActivePendingRun && hasLoadedPersistedMessages && !shouldLoadIntermediateMessages) {
           return;
         }
 
-        if (existingMessages.length > 0 && !shouldRefreshPersistedMessages && !shouldLoadIntermediateMessages) {
+        if (!needsSource && existingMessages.length > 0 && !shouldRefreshPersistedMessages && !shouldLoadIntermediateMessages) {
           loadedConversationIdsRef.current.add(activeConversationId);
 
           const readThroughSequence = resolveReadThroughSequence(getLatestPersistedSequence(existingMessages));
@@ -1264,7 +1267,7 @@ const Chat: React.FC = () => {
           return;
         }
 
-        if (loadedConversationIdsRef.current.has(activeConversationId) && !shouldRefreshPersistedMessages && !shouldLoadIntermediateMessages) {
+        if (!needsSource && loadedConversationIdsRef.current.has(activeConversationId) && !shouldRefreshPersistedMessages && !shouldLoadIntermediateMessages) {
           return;
         }
 
@@ -1281,6 +1284,7 @@ const Chat: React.FC = () => {
         }
 
         const newMessages = await inflightLoad;
+        if (sourceId) setSourceUnavailable(newMessages.some((item) => item.id === sourceId) ? undefined : activeConversationId + '/' + sourceId);
 
         inflightConversationMessageLoads.delete(loadKey);
 
@@ -1293,7 +1297,7 @@ const Chat: React.FC = () => {
           && (!includeIntermediate || loadedConversationHistoryModesRef.current.get(activeConversationId) === true)
           && !needsPersistedRefresh(currentMessagesAfterLoad, latestConversationSequence);
 
-        if (alreadyAppliedEquivalentLoad) {
+        if (!needsSource && alreadyAppliedEquivalentLoad) {
           return;
         }
 
@@ -1342,6 +1346,7 @@ const Chat: React.FC = () => {
 
     void fetchMessages();
   }, [
+    sourceId,
     activeConversationId,
     currentConversation?.id,
     currentConversation?.latestMessageSequence,
@@ -1414,8 +1419,14 @@ const Chat: React.FC = () => {
             {subagentHistory.error && !subagentHistory.authenticationRequired && <div role="status" className="alert alert-warning">
               Unable to recover subagent activity. <button type="button" className="btn btn-link btn-sm" onClick={subagentHistory.retry}>Retry</button>
             </div>}
+            {sourceId && activeConversationId && <div className="small mb-2 text-body-secondary">
+              <span role="status">{sourceUnavailable === activeConversationId + '/' + sourceId
+                ? 'The cited message is no longer available in this conversation.' : 'Viewing a cited source message.'}</span>
+              {' '}<Link to={'/conversations/' + encodeURIComponent(activeConversationId)} replace>Return to latest</Link>
+            </div>}
             {activeConversationId && (
               <MessageList
+                focusedMessageId={sourceId}
                 conversationId={activeConversationId}
                 showSubagents
                 activeRunId={activePendingRun?.runId}

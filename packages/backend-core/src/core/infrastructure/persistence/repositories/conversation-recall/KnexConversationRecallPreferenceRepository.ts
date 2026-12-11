@@ -20,10 +20,17 @@ export class KnexConversationRecallPreferenceRepository implements ConversationR
 
   async set(userId: string, enabled: boolean): Promise<ConversationRecallPreference> {
     const now = new Date();
-    await this.knexClient("conversation_recall_preferences")
-      .insert({ userId, enabled, createdAt: now, updatedAt: now })
-      .onConflict("userId")
-      .merge({ enabled, updatedAt: now });
+    await this.knexClient.transaction(async tx => {
+      await tx("conversation_recall_preferences")
+        .insert({ userId, enabled, createdAt: now, updatedAt: now })
+        .onConflict("userId")
+        .merge({ enabled, updatedAt: now });
+      if (!enabled) {
+        // Pausing and re-enabling history must not resurrect an earlier leased reflection.
+        await tx('adaptive_sources').whereIn('identityId', tx('adaptive_identities').where({ userId }).select('id'))
+          .whereNotNull('dueAt').update({ dueAt: null, lease: null, consentRevision: -1 });
+      }
+    });
     const result = await this.get(userId);
     if (!result) throw new Error("Conversation recall preference was not persisted");
     return result;

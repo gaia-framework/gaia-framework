@@ -11,6 +11,14 @@ html, body {
   overflow: hidden;
 }
 
+/* Portaled dialogs and the sidebar share a scrollbar without depending on shell ancestry. */
+:root {
+  --gaia-scrollbar-thumb: #62666d;
+}
+:root[data-gaia-theme="dark"] {
+  --gaia-scrollbar-thumb: #b7b7b7;
+}
+
 .App {
   display: flex;
   width: 100%;

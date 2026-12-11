@@ -146,7 +146,7 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: var(--shell-muted) transparent;
+  scrollbar-color: var(--gaia-scrollbar-thumb) transparent;
 }
 
 .sidebar-primary-actions {

@@ -50,6 +50,7 @@ export class ConversationRecallSearchAppServiceImpl implements ConversationRecal
     const maxResults = Math.min(this.positiveInteger("conversationRecall.search.maxResults", 10), Math.max(1, Math.floor(input.maxResults ?? this.positiveInteger("conversationRecall.search.defaultResults", 5))));
     const common = {
       contextScope: input.contextScope,
+      ...(input.identityAssistantId !== undefined && { identityAssistantId: input.identityAssistantId }),
       userId: input.userId,
       defaultEnabled: this.defaultEnabled(),
       conversationId: input.conversationId,
@@ -76,7 +77,7 @@ export class ConversationRecallSearchAppServiceImpl implements ConversationRecal
       this.number("conversationRecall.search.semanticWeight", 1),
       this.positiveInteger("conversationRecall.search.rrfK", 60),
     );
-    const results = await this.hydrate(ranked, input.userId, maxResults, input.contextScope);
+    const results = await this.hydrate(ranked, input.userId, maxResults, input.contextScope, input.identityAssistantId);
     this.recordMetrics(mode, lexical.length, semantic.length, results.length, startedAt);
     return { results, resultCount: results.length, mode };
   }
@@ -116,7 +117,7 @@ export class ConversationRecallSearchAppServiceImpl implements ConversationRecal
     })).filter(candidate => Number.isFinite(candidate.score) && candidate.score >= minimum);
   }
 
-  private async hydrate(ranked: readonly RankedConversationRecallChunk[], userId: string, maxResults: number, contextScope?: ContextScope): Promise<ConversationRecallResult[]> {
+  private async hydrate(ranked: readonly RankedConversationRecallChunk[], userId: string, maxResults: number, contextScope?: ContextScope, identityAssistantId?: string | null): Promise<ConversationRecallResult[]> {
     const maximumExcerpt = this.positiveInteger("conversationRecall.search.maxExcerptTokens", 1_000);
     const maximumTotal = this.positiveInteger("conversationRecall.search.maxTotalTokens", 4_000);
     const hydrated: ConversationRecallResult[] = [];
@@ -127,6 +128,7 @@ export class ConversationRecallSearchAppServiceImpl implements ConversationRecal
       const candidateResult = await this.canonicalRepository.hydrateCandidate({
         userId,
         contextScope,
+        ...(identityAssistantId !== undefined && { identityAssistantId }),
         defaultEnabled: this.defaultEnabled(),
         conversationId: candidate.chunk.conversationId,
         chunkId: candidate.chunk.id,

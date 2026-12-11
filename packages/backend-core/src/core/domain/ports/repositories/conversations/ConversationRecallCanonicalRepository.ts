@@ -12,6 +12,8 @@ import type {
 
 export interface ConversationRecallCanonicalRepository {
   hydrateCandidate(input: {
+    /** Internal identity binding; absent for ordinary conversation recall. */
+    readonly identityAssistantId?: string | null;
     contextScope?: ContextScope;
     userId: string;
     defaultEnabled: boolean;

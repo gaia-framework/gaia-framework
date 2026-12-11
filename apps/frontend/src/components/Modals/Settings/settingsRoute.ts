@@ -4,6 +4,7 @@ export const SETTINGS_TABS = [
   { key: 'notifications', label: 'Notifications', keywords: ['alerts', 'email', 'push'] },
   { key: 'personalization', label: 'Personalization', keywords: ['preferences', 'customize', 'model', 'instructions'] },
   { key: 'memory', label: 'Memory', keywords: ['remember', 'context', 'history'] },
+  { key: 'identity', label: 'GAIA Identity', keywords: ['journal', 'reflection', 'personality', 'experience'] },
   { key: 'speech', label: 'Speech', keywords: ['voice', 'audio'] },
   { key: 'tools', label: 'Tools', keywords: ['functions', 'capabilities'] },
   { key: 'connected-devices', label: 'Connected Devices', keywords: ['fleet', 'enroll', 'devices'] },

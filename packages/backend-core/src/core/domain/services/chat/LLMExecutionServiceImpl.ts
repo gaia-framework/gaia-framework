@@ -77,6 +77,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     @inject(CoreTypes.ModelService) @optional() private readonly modelService?: ModelService,
     @inject(CoreTypes.ContextScopeResolver) private readonly scopes?: ContextScopeResolver,
     @inject(CoreTypes.ToolSelectionCatalog) @optional() private readonly toolCatalog?: import('../../ports/services/tools/ToolSelectionCatalog.js').ToolSelectionCatalog,
+    @inject(CoreTypes.MemoryContextAppService) @optional() private readonly identityMemory?: import('../../ports/services/RunMemoryContext.js').RunMemoryContext,
   ) {}
 
   private async getResponse(provider: LLMProvider, options: LLMResponseOptions): Promise<LLMResponse> {
@@ -226,8 +227,9 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
           await this.subagents.settleModelRequest(request.runId, request.userId, reservationId, usage);
         }
       } : undefined,
-      beforeModelContinuation: request.subagentCoordination && request.runId ? async () => {
-        if (await this.subagents?.hasPendingProgress?.(request.runId!, request.userId))
+      beforeModelContinuation: request.runId ? async () => {
+        await this.identityMemory?.validateIdentityClaims?.(request.runId!, request.userId, request.conversationId ?? undefined, request.contextScope);
+        if (request.subagentCoordination && await this.subagents?.hasPendingProgress?.(request.runId!, request.userId))
           throw new SubagentWaitSuspended(await this.subagents!.getOutstandingChildRunIds(request.runId!, request.userId), 'join');
 
         await reserveModelRequest?.();
@@ -358,7 +360,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     let tools = requestedTools;
     if (toolsUnsupported) tools = [];
     else if (this.toolAvailability) {
-      tools = await this.toolAvailability.resolveForUser(request.userId, requestedTools, undefined, request.contextScope);
+      tools = await this.toolAvailability.resolveForUser(request.userId, requestedTools, request.conversationId ?? undefined, request.contextScope);
     }
 
     if (request.subagentBudget && !supportsSubagentCoordination(provider, request.model))

@@ -1,4 +1,5 @@
 import type { VoiceResourceReader } from '../../../../domain/models/voice/VoiceToolReceipt.js';
+import type { ContextScope } from '../../../../domain/models/projects/ContextScope.js';
 import { FunctionToolSchema } from "../../../../domain/models/tools/schemas/FunctionToolSchema.js";
 import { ToolArgumentDisplayPolicy } from "../../../../domain/models/tools/ToolArgumentDisplay.js";
 import { ToolApprovalPolicy } from "../../../../domain/services/runs/RunApprovalService.js";
@@ -8,6 +9,8 @@ import type { ToolExecutionContext } from "../../../../domain/models/tools/ToolE
 /** User-bound capability snapshots for one catalog resolution, never invocation authorization. */
 export interface ToolAvailabilityRequest {
   readonly userId: string;
+  readonly conversationId?: string;
+  readonly contextScope?: ContextScope;
   /** The service identity must identify the same capability lookup for every caller. */
   snapshot<T>(service: object, read: () => Promise<T>): Promise<T>;
 }

@@ -539,6 +539,14 @@ userEvents:
   recoveryBatchSize: ${USER_EVENTS_RECOVERY_BATCH_SIZE:-200}
   claimLeaseDurationMs: ${USER_EVENTS_CLAIM_LEASE_DURATION_MS:-30000}
 
+adaptiveIdentity:
+  enabled: ${ADAPTIVE_IDENTITY_ENABLED:-false}
+  model: ${ADAPTIVE_IDENTITY_MODEL:-""}
+  hostMode: ${ADAPTIVE_IDENTITY_HOST_MODE:-inline}
+  dailyLimit: ${ADAPTIVE_IDENTITY_DAILY_LIMIT:-100}
+  pollIntervalMs: ${ADAPTIVE_IDENTITY_INTERVAL_MS:-30000}
+  shadow: ${ADAPTIVE_IDENTITY_SHADOW:-false}
+
 memory:
   consolidation:
     enabled: ${MEMORY_CONSOLIDATION_ENABLED:-false}

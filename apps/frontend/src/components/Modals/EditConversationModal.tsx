@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Alert, Button, Modal, Form } from 'react-bootstrap';
 import type { UpdateConversationParams } from '@gaia-framework/browser-sdk';
 import './EditConversationModal.css';
+import { IdentityPageLink } from './Settings/IdentityPageLink';
 import { useTheme } from '../../hooks/useTheme';
 import { useServices } from '../../hooks/useServices';
 import useModels from '../../hooks/useModels';
@@ -23,6 +24,7 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
   const [delegationChanged, setDelegationChanged] = useState(false);
   const [delegationInherited, setDelegationInherited] = useState(false);
   const [assistantId, setAssistantId] = useState<string>();
+  const [projectId, setProjectId] = useState<string>();
   const [inheritanceLoading, setInheritanceLoading] = useState(false);
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [settingsError, setSettingsError] = useState('');
@@ -44,6 +46,7 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
     setSettingsLoading(true);
     setInheritanceLoading(false);
     setAssistantId(undefined);
+    setProjectId(undefined);
     setSettingsError('');
     setSaveError('');
 
@@ -58,6 +61,7 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
 
         setConvoTitle(conversation.title);
         setAssistantId(conversation.assistantId);
+        setProjectId(conversation.projectId ?? undefined);
         setFresh(!!conversation.fresh);
         setFreshChange(undefined);
         setDelegationEnabled((conversation.delegation ?? assistant?.delegation)?.enabled === true);
@@ -186,6 +190,11 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
             }} />
             <Form.Text>Fresh keeps this transcript out of cross-chat recall and removes observations learned from it.
               Previously saved memories remain. Turning Fresh off allows recall to index this transcript again.</Form.Text>
+            <div className="my-2">
+              <IdentityPageLink editor assistantId={assistantId} projectId={projectId} fresh={fresh}>
+                {assistantId ? 'View Assistant identity' : 'View GAIA identity'}
+              </IdentityPageLink>
+            </div>
             <Form.Check type="switch" id="edit-conversation-delegation" label="Allow subagents"
               checked={delegationEnabled} onChange={event => {
                 setDelegationEnabled(event.target.checked);

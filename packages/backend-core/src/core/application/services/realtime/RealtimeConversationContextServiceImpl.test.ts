@@ -87,8 +87,11 @@ describe("RealtimeConversationContextServiceImpl", () => {
   it('uses the trusted project scope for realtime memory and fails closed before history on revoked access', async () => {
     const strict = { version: 1, projectId: 'project-a', mode: 'project-only' } as const;
     scopes.resolve.resolves(strict);
+    const startedAt = Date.now();
+    sandbox.stub(Date, 'now').returns(startedAt);
     await service.prepareContext({ userId: 'user-1', conversationId: 'conversation-1' });
-    sinon.assert.calledOnceWithExactly(memoryContextAppService.composeInstructions, 'user-1', 'conversation instructions', strict);
+    sinon.assert.calledOnceWithExactly(memoryContextAppService.composeInstructions, 'user-1', 'conversation instructions', strict,
+      { includeLearned: true, conversationId: 'conversation-1', voiceStartedAt: startedAt });
 
     messageService.getMessages.resetHistory();
     memoryContextAppService.composeInstructions.resetHistory();

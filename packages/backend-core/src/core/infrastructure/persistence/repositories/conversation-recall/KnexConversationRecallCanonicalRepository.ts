@@ -1,3 +1,4 @@
+import { restrictToJournal } from '../identity/IdentityRecallCandidates.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../../domain/models/projects/ContextScope.js';
 import type { ContextScope } from '../../../../domain/models/projects/ContextScope.js';
 import { applyContextScope } from '../../dao/knex/ContextScopeQuery.js';
@@ -80,6 +81,7 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
         this.on("cp.conversationId", "=", "c.conversationId").andOnVal("cp.userId", "=", input.userId);
       })
       .leftJoin("conversation_recall_preferences as p", "p.userId", "cp.userId")
+      .modify(query => restrictToJournal(query, this.knexClient, input))
       .where("c.id", input.chunkId)
       .where("c.conversationId", input.conversationId)
       .where("cp.participantType", "user")

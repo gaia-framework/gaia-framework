@@ -19,6 +19,7 @@ export interface CreateProjectParams {
 }
 
 export interface UpdateProjectParams {
+  memoryMode?: 'project-only';
   name?: string;
   instructions?: string;
   defaultAssistantId?: string | null;

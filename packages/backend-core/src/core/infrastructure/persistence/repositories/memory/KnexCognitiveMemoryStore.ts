@@ -1,3 +1,4 @@
+import { mayCaptureIdentity } from '../identity/IdentityCapturePolicy.js';
 import { authorizedMemoryConversation, sourceText, openRealtimeSpeech, captureRealtimeSpeech } from './MemorySourceAdmission.js';
 import { computeMemoryContentHash } from '../../../../domain/services/memory/MemoryPolicy.js';
 import {
@@ -11,7 +12,8 @@ import {
 import { storedEvidenceNeighbors } from './storedEvidenceNeighbors.js';
 import { announceMemoryWork } from './MemoryWorkNotification.js';
 import { randomUUID } from 'node:crypto';
-import { inject, injectable } from 'inversify';
+import type { ConfigService } from '@gaia-framework/config';
+import { inject, injectable, optional } from 'inversify';
 import type { Knex } from 'knex';
 import type {
   LearnedMemory,
@@ -79,7 +81,10 @@ const preferencePrefixes = [
 
 @injectable()
 export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
-  constructor(@inject(CoreTypes.KnexClient) private readonly db: Knex) {}
+  constructor(
+    @inject(CoreTypes.KnexClient) private readonly db: Knex,
+    @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
+  ) {}
 
   openRealtimeSpeech(userId: string, conversationId: string) {
     return this.db.transaction(tx => openRealtimeSpeech(tx,userId,conversationId));
@@ -87,7 +92,8 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
 
   async captureRealtimeSpeech(permit: RealtimeSpeechPermit,
     source: FinalCallerTranscript) {
-    if (await this.db.transaction(tx => captureRealtimeSpeech(tx,permit,source))) announceMemoryWork(this.db);
+    if (await this.db.transaction(async tx => captureRealtimeSpeech(tx, permit, source,
+      await mayCaptureIdentity(tx, this.config, permit.userId)))) announceMemoryWork(this.db);
   }
 
   async chatDefault(userId: string) {
