@@ -13,7 +13,7 @@ describe('TracedRunEngine', () => {
 
   it('exports a linked child attempt without prompts or high-cardinality metric attributes', async () => {
     const exporter = new InMemorySpanExporter();
-    const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+    const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
     sinon.stub(trace, 'getTracer').returns(provider.getTracer('test'));
     const engine = { startRun: sinon.stub().resolves(), cancelRun: sinon.stub() } as unknown as RunEngine;
     const runs = { getById: async () => ({ status: 'completed' }) } as unknown as RunRepository;

@@ -286,7 +286,7 @@ for (const dialect of ['sqlite', ...(pgUrl ? ['postgres'] : [])])
 
     it('links a replacement worker span to durable admission without exporting workflow input', async () => {
       const exporter = new InMemorySpanExporter(),
-        provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+        provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
       const tracer = sinon.stub(trace, 'getTracer').returns(provider.getTracer('qualification'));
       const metrics = { incrementCounter: sinon.spy(), recordHistogram: sinon.spy() } as unknown as MetricsService;
       try {
