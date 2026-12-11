@@ -11,6 +11,7 @@ on:
       - 'codex/**'
       - 'feature/**'
       - 'bugfix/**'
+      - 'deps/**'
       - 'release/**'
       - 'hotfix/**'
     tags:
@@ -26,8 +27,8 @@ permissions:
 # Superseded validation branches need not consume minutes. Release runs each
 # have their own group: never cancel or coalesce develop/release/hotfix/tag runs.
 concurrency:
-  group: ci-${{ (startsWith(github.ref, 'refs/heads/codex/') || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/bugfix/')) && github.ref || github.run_id }}
-  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/codex/') || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/bugfix/') }}
+  group: ci-${{ (startsWith(github.ref, 'refs/heads/codex/') || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/bugfix/') || startsWith(github.ref, 'refs/heads/deps/')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/codex/') || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/bugfix/') || startsWith(github.ref, 'refs/heads/deps/') }}
 
 jobs:
   version:
