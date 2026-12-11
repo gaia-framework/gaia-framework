@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { IdentityJournalRecord } from '@gaia-framework/browser-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { ServicesContext, type ServicesContextValue } from '../../../contexts/ServicesContext';
@@ -39,11 +39,13 @@ function openIdentity(assistantId?: string, initialProjectId?: string) {
     detail: vi.fn(async () => ({
       entry: lesson,
       related: [
-        { relation: 'support', entry: { ...lesson, id: 'cause', content: 'Supporting observation' } },
+        { relation: 'supports', entry: { ...lesson, id: 'cause', content: 'Supporting observation' } },
       ],
       actions: [{ functionName: 'calibrate', status: 'completed' }],
     })),
-    revisions: vi.fn(async () => ({ entries: [lesson] })),
+    revisions: vi.fn(async () => ({
+      entries: [lesson, { ...lesson, revision: 2, author: 'owner', content: 'Earlier wording.' }],
+    })),
     share: vi.fn(async () => lesson),
     impact: vi.fn(async () => ({
       entries: 1,
@@ -135,14 +137,27 @@ describe('adaptive identity', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Journal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Evidence and changes' }));
     const detail = await screen.findByRole('dialog');
-    expect(within(detail).getByText('calibrate · completed')).toBeTruthy();
-    fireEvent.click(within(detail).getByRole('button', { name: 'Supporting observation' }));
+    const receipts = within(detail).getByRole('region', { name: 'Action receipts' });
+    const receipt = within(receipts).getByRole('listitem');
+    expect(within(receipt).getByText('Calibrate')).toBeTruthy();
+    expect(within(receipt).getByText('Completed')).toBeTruthy();
+    const history = within(detail).getByRole('region', { name: 'Revisions' });
+    expect(within(history).getByText('Revision 3')).toBeTruthy();
+    expect(within(history).getByText('Current')).toBeTruthy();
+    expect(within(history).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(history).getByText('Earlier wording.')).toBeTruthy();
+    expect(within(history).getByText('Wording changed')).toBeTruthy();
+    expect(within(history).getByText(/Edited by you/)).toBeTruthy();
+    expect(within(history).getAllByText('Source excerpt')).toHaveLength(2);
+    fireEvent.click(
+      within(detail).getByRole('button', { name: /Supporting evidence.*Supporting observation/ }),
+    );
     await within(detail).findByRole('button', { name: 'Back to previous entry' });
     expect(api.detail).toHaveBeenCalledWith('cause');
     fireEvent.click(within(detail).getByRole('button', { name: 'Back to previous entry' }));
     expect(
       within(detail)
-        .getByRole('link', { name: /Open source message/ })
+        .getAllByRole('link', { name: /Open source message/ })[0]
         .getAttribute('href'),
     ).toBe('/conversations/chat?messageId=message');
     fireEvent.click(within(detail).getByRole('button', { name: 'Close' }));
@@ -155,5 +170,25 @@ describe('adaptive identity', () => {
     fireEvent.click(within(share).getByRole('button', { name: 'Share lesson' }));
     await screen.findByText('Lesson shared with GAIA in its original destination.');
     expect(api.share).toHaveBeenCalledWith('entry', 3);
+  });
+  it('keeps the evidence dialog closed if a related entry finishes loading after dismissal', async () => {
+    const { api } = openIdentity();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Journal' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Evidence and changes' }));
+    const dialog = await screen.findByRole('dialog');
+    const result = await api.detail();
+    let finish!: (value: typeof result) => void;
+    api.detail.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: /Supporting observation/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await act(async () => {
+      finish(result);
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

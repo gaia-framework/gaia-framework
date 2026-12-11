@@ -3,7 +3,6 @@ import { Alert, Button, Form, Modal, Tab, Tabs } from 'react-bootstrap';
 import type {
   AdaptiveIdentityMode,
   AdaptiveIdentitySettings,
-  IdentityEntryDetail,
   IdentityJournalRecord,
 } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../../hooks/useServices';
@@ -12,6 +11,8 @@ import { IdentityJournalFilters, initialFilters, journalFilter } from './Identit
 import { IdentityChoicePicker } from './IdentityChoicePicker';
 import { IdentityChanges } from './IdentityChanges';
 import { IdentityWorkerStatus } from './IdentityWorkerStatus';
+import { IdentityDialogHeader } from './IdentityDialogHeader';
+import { IdentityEvidenceDialog, type InspectedEntry } from './IdentityEvidenceDialog';
 import { IdentityRemovalDialog } from './IdentityRemovalDialog';
 
 export default function IdentitySettings({
@@ -62,7 +63,7 @@ export default function IdentitySettings({
   const [entries, setEntries] = useState<IdentityJournalRecord[]>([]);
   const [traits, setTraits] = useState<IdentityJournalRecord[]>([]);
   const [cursor, setCursor] = useState<string>();
-  const [inspected, setInspected] = useState<IdentityEntryDetail & { revisions: IdentityJournalRecord[] }>();
+  const [inspected, setInspected] = useState<InspectedEntry>();
   const [trail, setTrail] = useState<NonNullable<typeof inspected>[]>([]);
   const [edit, setEdit] = useState<IdentityJournalRecord>();
   const [draft, setDraft] = useState('');
@@ -71,6 +72,7 @@ export default function IdentitySettings({
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const sequence = useRef(0);
+  const inspection = useRef(0);
   const filter = useMemo(() => journalFilter(fields, destination), [fields, destination]);
   const projectId = destination && destination !== 'personal' ? destination : undefined;
   const destinationName = (id: string | null) =>
@@ -124,7 +126,8 @@ export default function IdentitySettings({
       void api
         .settings()
         .then((config) => {
-          if (!abort.signal.aborted) setSettings((current) => current && { ...current, worker: config.worker });
+          if (!abort.signal.aborted)
+            setSettings((current) => current && { ...current, worker: config.worker });
         })
         .catch(() => {
           /* Keep the last reported heartbeat visible. */
@@ -155,7 +158,9 @@ export default function IdentitySettings({
 
   const inspect = (id: string, related = false) =>
     perform(async () => {
+      const request = ++inspection.current;
       const [detail, revisions] = await Promise.all([api.detail(id), api.revisions(id)]);
+      if (request !== inspection.current) return;
       if (related && inspected) setTrail((previous) => [...previous, inspected]);
       else setTrail([]);
       setInspected({ ...detail, revisions: revisions.entries });
@@ -271,7 +276,11 @@ export default function IdentitySettings({
                       choices={[
                         { value: 'off', label: 'Off' },
                         { value: 'use', label: 'Recall only', disabled: !settings.available },
-                        { value: 'learn', label: 'Recall and form new memories', disabled: !settings.available },
+                        {
+                          value: 'learn',
+                          label: 'Recall and form new memories',
+                          disabled: !settings.available,
+                        },
                       ]}
                       onChange={(next) =>
                         void perform(() => api.setMode(next as AdaptiveIdentityMode, settings.revision))
@@ -475,9 +484,7 @@ export default function IdentitySettings({
         </>
       )}
       <Modal className="identity-dialog" show={!!share} onHide={() => setShare(undefined)} centered>
-        <Modal.Header closeButton>
-          <Modal.Title>Share lesson with GAIA?</Modal.Title>
-        </Modal.Header>
+        <IdentityDialogHeader title="Share lesson with GAIA?" onClose={() => setShare(undefined)} />
         <Modal.Body>
           {share && (
             <>
@@ -507,86 +514,24 @@ export default function IdentitySettings({
           </Button>
         </Modal.Footer>
       </Modal>
-      <Modal
-        className="identity-dialog"
-        show={!!inspected}
-        onHide={() => setInspected(undefined)}
-        centered
-        scrollable
-      >
-        <Modal.Header closeButton>
-          <Modal.Title>Evidence and changes</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          {trail.length > 0 && (
-            <Button
-              variant="outline-secondary"
-              size="sm"
-              onClick={() => {
-                setInspected(trail[trail.length - 1]);
-                setTrail((previous) => previous.slice(0, -1));
-              }}
-            >
-              Back to previous entry
-            </Button>
-          )}
-          {inspected && (
-            <p>
-              <strong>{inspected.entry.kind}</strong> · {inspected.entry.content}
-            </p>
-          )}
-          {!!inspected?.related.length && (
-            <section>
-              <h3 className="h6">Related journal entries</h3>
-              {inspected.related.map((link) => (
-                <p key={link.entry.id}>
-                  <small>{link.relation}</small> ·{' '}
-                  <Button variant="link" disabled={busy} onClick={() => void inspect(link.entry.id, true)}>
-                    {link.entry.content}
-                  </Button>
-                </p>
-              ))}
-            </section>
-          )}
-          {!!inspected?.actions.length && (
-            <section>
-              <h3 className="h6">Action receipts</h3>
-              {inspected.actions.map((action, i) => (
-                <p key={action.functionName + i}>
-                  {action.functionName} · {action.status}
-                </p>
-              ))}
-            </section>
-          )}
-          <h3 className="h6">Revisions</h3>
-          {inspected?.revisions.map((item) => (
-            <article key={item.revision}>
-              <p>{item.content}</p>
-              <blockquote>{item.evidence}</blockquote>
-              <a
-                href={
-                  '/conversations/' +
-                  encodeURIComponent(item.conversationId) +
-                  '?messageId=' +
-                  encodeURIComponent(item.messageId)
-                }
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open source message <span className="visually-hidden">(opens in a new tab)</span>
-              </a>
-              {' · '}
-              <small>
-                Revision {item.revision} · {item.author} · {new Date(item.recordedAt).toLocaleString()}
-              </small>
-            </article>
-          ))}
-        </Modal.Body>
-      </Modal>
+      <IdentityEvidenceDialog
+        detail={inspected}
+        busy={busy}
+        canGoBack={trail.length > 0}
+        onBack={() => {
+          inspection.current++;
+          setInspected(trail[trail.length - 1]);
+          setTrail((previous) => previous.slice(0, -1));
+        }}
+        onInspect={(id) => void inspect(id, true)}
+        error={error}
+        onClose={() => {
+          inspection.current++;
+          setInspected(undefined);
+        }}
+      />
       <Modal className="identity-dialog" show={!!edit} onHide={() => setEdit(undefined)} centered>
-        <Modal.Header closeButton>
-          <Modal.Title>Correct entry</Modal.Title>
-        </Modal.Header>
+        <IdentityDialogHeader title="Correct entry" onClose={() => setEdit(undefined)} />
         <Modal.Body>
           <Form.Control
             as="textarea"

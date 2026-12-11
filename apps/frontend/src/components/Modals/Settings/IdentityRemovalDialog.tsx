@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { IdentityDialogHeader } from './IdentityDialogHeader';
 import { Alert, Button, Modal } from 'react-bootstrap';
 import type { IdentityJournalRecord, IdentityRemovalImpact } from '@gaia-framework/browser-sdk';
 
@@ -31,10 +32,11 @@ export function IdentityRemovalDialog({ target, name, destination, busy, load, c
     return () => controller.abort();
   }, [id, load, attempt]);
   return (
-    <Modal show onHide={cancel} centered>
-      <Modal.Header closeButton>
-        <Modal.Title>{id ? 'Forget this entry?' : 'Reset the entire identity journal?'}</Modal.Title>
-      </Modal.Header>
+    <Modal className="identity-dialog" show onHide={cancel} centered>
+      <IdentityDialogHeader
+        title={id ? 'Forget this entry?' : 'Reset the entire identity journal?'}
+        onClose={cancel}
+      />
       <Modal.Body>
         <p>
           <strong>{name}</strong> · {id ? destination : 'All destinations'}
