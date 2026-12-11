@@ -80,16 +80,24 @@ function verifyManifestCache(directory: string, builder: string, docker: (args: 
     const sources = [...new Set(Object.values(images).map(image => image.file))].filter(file => file !== 'docker/Dockerfile.base');
     const stages = sources.map(file => {
         const text = readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
-        const start = text.indexOf('FROM node:24.22.1-bookworm-slim AS workspace-manifests');
-        return text.slice(start, text.indexOf('\n\nFROM ', start));
+        const header = /^FROM (\S+) AS workspace-manifests[ \t]*$/im.exec(text);
+        assert(header, `${file} must define the workspace-manifests stage`);
+        const next = /^FROM\s+/im.exec(text.slice(header.index + header[0].length));
+        assert(next, `${file} must define a stage after workspace-manifests`);
+        return {
+            image: header[1],
+            content: text.slice(header.index, header.index + header[0].length + next.index).trimEnd(),
+        };
     });
-    assert(stages.every(stage => stage === stages[0]), 'All image families must collect manifests consistently');
+    const [manifestStage] = stages;
+    assert(manifestStage, 'At least one image must collect workspace manifests');
+    assert(stages.every(stage => stage.content === manifestStage.content), 'All image families must collect manifests consistently');
     const context = join(directory, 'cache-fixture');
     for (const folder of ['packages/sdk', 'apps/app', 'examples/nested/example']) mkdirSync(join(context, folder), { recursive: true });
     for (const folder of ['packages/sdk', 'apps/app', 'examples/nested/example']) writeFileSync(join(context, folder, 'package.json'), '{"version":"1.0.0"}');
     writeFileSync(join(context, 'packages/sdk/source.ts'), 'first');
     const dockerfile = join(context, 'Dockerfile');
-    writeFileSync(dockerfile, `${stages[0]}\n\nFROM node:24.22.1-bookworm-slim AS dependencies\n` +
+    writeFileSync(dockerfile, `${manifestStage.content}\n\nFROM ${manifestStage.image} AS dependencies\n` +
         'COPY --from=workspace-manifests /manifests/ /app/\n' +
         'RUN node -e "require(\'fs\').writeFileSync(\'/installed\', String(Date.now()))"\n' +
         'FROM scratch\nCOPY --from=dependencies /installed /installed\nCOPY --from=workspace-manifests /manifests/ /manifests/\n');
