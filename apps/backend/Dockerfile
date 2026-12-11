@@ -1,5 +1,5 @@
 ARG BASE_IMAGE=ghcr.io/gaia-framework/base:1.0.0
-ARG NODE_IMAGE=node:24.22.3-bookworm-slim
+ARG NODE_IMAGE=node:24.23.0-bookworm-slim
 
 # Only manifest bytes cross this stage boundary. Source-only changes may rerun
 # this cheap collection, but do not invalidate dependency installation layers.

@@ -46,7 +46,7 @@ RUN wget https://dot.net/v1/dotnet-install.sh && \
 
 # Install nvm and Node.js 20, 22, 24 (24 as default).
 ENV NVM_DIR=/root/.nvm \
-    NODE_VERSION=24.22.1
+    NODE_VERSION=24.23.0
 RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.4/install.sh | bash && \
 	. $NVM_DIR/nvm.sh && \
 	nvm install 20 && \
