@@ -66,7 +66,7 @@ export function identityContract(named: boolean): HttpApiContract {
     sharedLessons: 0,
   });
   const page = jsonResponse(journalPage, 'Authorized entries', { entries: [] });
-  const identifiers = named ? [pathParameter('assistantId')] : [];
+  const identifiers = named ? [pathParameter('assistantId', z.string().min(1))] : [];
   return {
     router: named ? 'NamedIdentityRouter' : 'IdentityRouter',
     tags: [
@@ -128,7 +128,7 @@ export function identityContract(named: boolean): HttpApiContract {
         },
       },
       '/journal/{id}/impact': {
-        parameters: [...identifiers, pathParameter('id')],
+        parameters: [...identifiers, pathParameter('id', z.uuid())],
         get: {
           ...read,
           operationId: 'preview' + subject + 'Forget',
@@ -138,7 +138,7 @@ export function identityContract(named: boolean): HttpApiContract {
       },
       ...(named && {
         '/journal/{id}/share': {
-          parameters: [...identifiers, pathParameter('id')],
+          parameters: [...identifiers, pathParameter('id', z.uuid())],
           post: {
             ...write,
             operationId: 'share' + subject + 'Lesson',
@@ -181,7 +181,7 @@ export function identityContract(named: boolean): HttpApiContract {
         },
       },
       '/journal/{id}/revisions': {
-        parameters: [...identifiers, pathParameter('id')],
+        parameters: [...identifiers, pathParameter('id', z.uuid())],
         get: {
           ...read,
           operationId: 'review' + subject + 'Revisions',
@@ -190,7 +190,7 @@ export function identityContract(named: boolean): HttpApiContract {
         },
       },
       '/journal/{id}': {
-        parameters: [...identifiers, pathParameter('id')],
+        parameters: [...identifiers, pathParameter('id', z.uuid())],
         get: {
           ...read,
           operationId: 'get' + subject + 'Entry',
@@ -215,7 +215,7 @@ export function identityContract(named: boolean): HttpApiContract {
           ...write,
           operationId: 'forget' + subject + 'Entry',
           summary: 'Forget an entry and its history',
-          parameters: [queryParameter('revision', z.number().int().positive())],
+          parameters: [queryParameter('revision', z.number().int().positive(), 'Expected journal revision', true)],
           responses: { 204: { description: 'Entry forgotten' }, ...errors },
         },
       },
