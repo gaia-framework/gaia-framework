@@ -34,7 +34,6 @@ import {
 import { ideogramVideoModels } from '../../../../../../domain/models/videos/IdeogramVideoModels.js';
 import { wanVideoModels } from '../../../../../../domain/models/videos/WanVideoModels.js';
 
-const videoError = httpError.extend({ uncertain: z.boolean().optional(), completionNotified: z.boolean().optional() });
 const videoReference = VideoGenerationRequestSchema.shape.references.unwrap().element;
 const role = (value: string) => ({
   type: 'object' as const,
@@ -228,17 +227,17 @@ export const videosHttpContract: HttpApiContract = {
               media: z.array(mediaDto),
             }),
           ),
-          ...errorResponses([400, 401, 403, 404, 413, 415, 422, 429, 500, 503], videoError),
+          ...errorResponses([400, 401, 403, 404, 413, 415, 422, 429, 500, 503]),
           402: jsonResponse(
-            videoError,
+            httpError,
             'Insufficient provider credit',
           ),
           502: jsonResponse(
-            videoError,
+            httpError,
             'Video provider failed',
           ),
           504: jsonResponse(
-            videoError,
+            httpError,
             'Video provider timed out',
           ),
         },

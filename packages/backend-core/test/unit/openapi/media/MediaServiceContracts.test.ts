@@ -85,6 +85,15 @@ describe('Media application results match HTTP contracts', () => {
   const sandbox = sinon.createSandbox();
   afterEach(() => sandbox.restore());
 
+  it('keeps video delivery flags optional and typed on the shared media error', () => {
+    const validate = validator(videosHttpContract, '/', 'responses/400/content/application~1json/schema');
+    const failure = { error: 'Video request rejected' };
+
+    assert.equal(validate(failure), true);
+    assert.equal(validate({ ...failure, uncertain: false, completionNotified: true }), true);
+    assert.equal(validate({ ...failure, completionNotified: 'yes' }), false);
+  });
+
   for (const type of ['image', 'video'] as const) {
     it(`returns full ${type} media DTOs through the application service, mapper and controller`, async () => {
       const content = sandbox.createStubInstance(DefaultContentMediaService);

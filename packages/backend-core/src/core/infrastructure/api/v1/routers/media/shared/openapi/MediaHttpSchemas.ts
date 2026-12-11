@@ -46,6 +46,8 @@ export const httpError = z
     code: z.string().optional(),
     status: z.number().optional(),
     retryable: z.boolean().optional(),
+    uncertain: z.boolean().optional().describe('Video generation may have started despite the error.'),
+    completionNotified: z.boolean().optional().describe('The video outcome was already sent to the owner’s inbox.'),
     details: jsonValue.optional(),
   })
   .loose()
@@ -61,12 +63,12 @@ export const jsonBody = (schema: z.ZodType, example?: unknown) => ({
   required: true,
   content: { 'application/json': { schema, ...(example === undefined ? {} : { example }) } },
 });
-export const errorResponses = (statuses: number[] = [400, 401, 403, 404, 500], schema: z.ZodType = httpError): ZodOpenApiResponsesObject =>
+export const errorResponses = (statuses: number[] = [400, 401, 403, 404, 500]): ZodOpenApiResponsesObject =>
   Object.fromEntries(
     statuses.map((status) => [
       String(status),
       jsonResponse(
-        schema,
+        httpError,
         (
           {
             400: 'Invalid request',
