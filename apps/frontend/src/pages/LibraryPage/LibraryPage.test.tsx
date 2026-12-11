@@ -15,7 +15,11 @@ describe('Library media downloads', () => {
 });
 
 const { mediaService } = vi.hoisted(() => ({ mediaService: { listMedia: vi.fn(), generateImage: vi.fn(), getMedia: vi.fn(), listImageModels: vi.fn().mockResolvedValue({models:[]}), listVideoModels: vi.fn().mockResolvedValue({models:[]}) } }));
-vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService }) }));
+const videoRenderService = vi.hoisted(() => {
+  const snapshot = { pending: [], revision: 0, notice: '' };
+  return { subscribe: () => () => {}, getSnapshot: () => snapshot };
+});
+vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService, videoRenderService }) }));
 vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 
 it('keeps file actions keyboard accessible and identifies each download', async () => {
@@ -110,4 +114,25 @@ it('offers saved-image operations only for capable models and clears them when s
   expect(mediaService.generateImage).toHaveBeenCalledWith(
     { model: 'bfl/flux-3.1-image', prompt: 'A lighthouse' }, expect.any(AbortSignal),
   );
+});
+
+it.each(['card', 'notification'])('opens video details from a %s and copies the full prompt', async (source) => {
+  const prompt = 'The GAIA companion waves goodbye at the workbench.';
+  const clip = { id: 'workbench', type: 'video', prompt, fileName: 'workbench.mp4', mimeType: 'video/mp4',
+    origin: 'generated', generationModel: 'alibaba/happywan', resolution: { width: 1920, height: 1080 },
+    duration: 15, fileSize: 25477557, signedUrl: '/video.mp4', createdAt: '2026-12-11T17:00:00Z' };
+  mediaService.listMedia.mockResolvedValue({ items: [clip], nextCursor: null });
+  mediaService.getMedia.mockResolvedValue(clip);
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={[source === 'card' ? '/library' : '/library?video=workbench']}><LibraryPage /></MemoryRouter>);
+  if (source === 'card') await user.click(await screen.findByRole('button', { name: /^Details for/ }));
+  const viewer = within(await screen.findByRole('dialog', { name: 'Video details' }));
+  expect(await viewer.findByLabelText('Saved video playback')).toHaveAttribute('src', clip.signedUrl);
+  expect(viewer.getByText('1920 × 1080')).toBeVisible();
+  expect(viewer.getByText(clip.generationModel)).toBeVisible();
+  await user.click(viewer.getByRole('button', { name: 'Copy prompt' }));
+  expect(await navigator.clipboard.readText()).toBe(prompt);
+  await user.click(viewer.getByRole('button', { name: 'Done' }));
+  expect(screen.queryByRole('dialog', { name: 'Video details' })).toBeNull();
+  if (source === 'card') expect(screen.getByRole('button', { name: /^Details for/ })).toHaveFocus();
 });

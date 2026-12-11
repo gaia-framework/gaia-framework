@@ -21,6 +21,8 @@ import { AppError } from "../../../../shared/types/errorTypes.js";
 import type { MediaDto, MediaListResponseDto } from "../../dtos/media/responses/MediaDto.js";
 import { MediaMapper } from "../../mappers/media/MediaMapper.js";
 import type { MediaDeliveryService } from "./MediaDeliveryService.js";
+import { MAX_LIBRARY_IMAGE_BYTES } from "./MediaAppService.js";
+import { ContentMediaStorageError } from "../../../domain/errors/ContentMediaStorageError.js";
 import type {
   CleanupOrphanMediaResult,
   ConnectedDeviceMediaUploadResult,
@@ -73,6 +75,51 @@ export class MediaAppServiceImpl implements MediaAppService {
 
   async getMedia(id: string, userId: string): Promise<MediaDto> {
     return this.toDto(await this.requireOwnedMedia(id, userId));
+  }
+
+  async uploadImage(
+    userId: string,
+    { bytes, mimeType, fileName }: { bytes: Buffer; mimeType: string; fileName: string },
+    signal?: AbortSignal,
+  ): Promise<MediaDto> {
+    if (bytes.length > MAX_LIBRARY_IMAGE_BYTES) {
+      throw new AppError(413, 'Images must be 20 MB or smaller.', { code: 'media_image_too_large' });
+    }
+
+    const format = await this.mediaFormatPolicy.validate('image', mimeType, bytes).catch(() => undefined);
+    if (!format || !['image/png', 'image/jpeg', 'image/webp'].includes(format.mimeType)) {
+      throw new AppError(415, 'Choose a valid PNG, JPEG, or WebP image.', { code: 'unsupported_media_image' });
+    }
+
+    const stem = (fileName.split(/[\\/]/).pop() ?? '')
+      .replace(/[\x00-\x1f\x7f]/g, '').replace(/\.[^.]+$/, '').trim().slice(0, 160).trimEnd();
+    const contentHash = createHash('sha256').update(bytes).digest('hex');
+    const displayFileName = `${stem || 'Image'}.${format.extension}`;
+    const nameHash = createHash('sha256').update(displayFileName).digest('hex');
+
+    try {
+      const media = await this.mediaUploadService.store({
+        userId,
+        type: 'image',
+        buffer: bytes,
+        mimeType: format.mimeType,
+        extension: format.extension,
+        contentHash,
+        fileName: contentHash,
+        displayFileName,
+        path: `users/${userId}/library/images/${nameHash}`,
+        origin: 'uploaded',
+        referenceState: 'independent',
+        listedAt: new Date(),
+        abortSignal: signal,
+      });
+      return media.listedAt ? this.toDto(media) : this.setLibraryStatus(media.id, userId, true);
+    } catch (cause) {
+      if (cause instanceof ContentMediaStorageError) {
+        throw new AppError(503, 'Image storage is temporarily unavailable.', { code: 'media_upload_unavailable', cause });
+      }
+      throw cause;
+    }
   }
 
   async inspectVideoReferenceClip(id: string, userId: string, maximumBytes: number, signal?: AbortSignal, includeBytes = false): Promise<VideoReferenceClipInfo> {

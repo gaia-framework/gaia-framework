@@ -208,6 +208,8 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     if (shouldSuppressSameConversationToast(notification)) {
       return;
     }
+    const isVideo = notification.type === 'media.video_saved' || notification.type === 'media.video_failed';
+    if (isVideo && location.pathname === '/library') return;
 
     displayedToastIdsRef.current.add(notification.id);
     const executionPath = workflowNotificationPath(notification.action);
@@ -215,6 +217,9 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
       <div>
         <strong>{notification.title}</strong>
         <div>{notification.preview}</div>
+        {notification.type === 'media.video_saved' && notification.sourceId && (
+          <Link to={'/library?' + new URLSearchParams({ video: notification.sourceId, notificationId: notification.id })}>View video</Link>
+        )}
         {executionPath && (
           <Link to={{ pathname: executionPath, search: '?' + new URLSearchParams({ notificationId: notification.id }) }}>
             View workflow run
@@ -365,6 +370,9 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
   const createNotification = async (request: CreateNotificationRequest) => {
     const notification = await notificationsService.createNotification(request);
     upsertNotification(notification);
+    if (notification.type === 'media.video_saved' || notification.type === 'media.video_failed') {
+      maybeDisplayToast(notification);
+    }
     return notification;
   };
 

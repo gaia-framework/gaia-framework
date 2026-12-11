@@ -33,6 +33,7 @@ const requestExample = {
 };
 export const mediaSuccessExamples: Record<string, unknown> = {
   listMedia: { items: [mediaExample], nextCursor: null },
+  uploadMediaImage: { ...mediaExample, origin: 'uploaded', listedAt: time },
   getMedia: mediaExample,
   addMediaToLibrary: mediaExample,
   removeMediaFromLibrary: mediaExample,
@@ -198,6 +199,7 @@ export const mediaSuccessExamples: Record<string, unknown> = {
   cancelVoiceRequest: { status: 'accepted', request: { ...requestExample, state: 'cancelled', revision: 2 } },
 };
 export const mediaRequestExamples: Record<string, unknown> = {
+  uploadMediaImage: { image: '(forest.png image file)' },
   uploadImageEditMask: {
     maskSourceMediaId: 'media-one-pixel-example',
     dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAACklEQVQImWP4DwABAQEADeY2wwAAAABJRU5ErkJggg==',

@@ -24,6 +24,7 @@ import { ConnectedDevicesService } from "../services/ConnectedDevicesService";
 import { ComputersService } from '../services/ComputersService';
 import { MemoryService } from "../services/MemoryService";
 import { MediaService } from "../services/MediaService";
+import { VideoRenderService } from "../services/VideoRenderService";
 import { RealtimeMediaService } from "../services/RealtimeMediaService";
 import { useAuth } from "../hooks/useAuth";
 
@@ -98,8 +99,10 @@ export const ServicesProvider: React.FC<ServicesProviderProps> = ({ children }) 
   }, []);
   const services = useMemo<ServicesContextValue>(() => ({
     ...sharedServices,
+    videoRenderService: new VideoRenderService(sharedServices.mediaService),
     subagentsService: new SubagentsService(gaiaFrameworkClient, { endpoint, userId }),
   }), [gaiaFrameworkClient, endpoint, sharedServices, userId]);
+  React.useEffect(() => () => services.videoRenderService.dispose(), [services]);
 
   return (
     <ServicesContext.Provider value={services}>

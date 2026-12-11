@@ -38,6 +38,10 @@ export class MediaService {
     return this.client.media.getMedia(id, signal ? { signal } : undefined);
   }
 
+  uploadImage(image: File, signal: AbortSignal, fileName = image.name): Promise<MediaDto> {
+    return this.client.media.uploadImage(image, fileName, { signal });
+  }
+
   downloadImage(id: string, signal: AbortSignal): Promise<Response> {
     return this.client.media.downloadImage(id, { signal });
   }

@@ -50,7 +50,8 @@ describe('ServicesProvider follow-up identity', () => {
     const changed = services();
     expect(changed.subagentsService).not.toBe(original.subagentsService);
     for (const name of Object.keys(original) as Array<keyof ServicesContextValue>) {
-      if (name !== 'subagentsService') expect(changed[name]).toBe(original[name]);
+      if (name === 'videoRenderService') expect(changed[name]).not.toBe(original[name]);
+      else if (name !== 'subagentsService') expect(changed[name]).toBe(original[name]);
     }
     expect(changed.subagentsService.getPendingFollowUp('worker')).toBeUndefined();
     expect(await changed.subagentsService.recoverPendingFollowUp('worker')).toBeUndefined();

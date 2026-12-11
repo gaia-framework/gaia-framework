@@ -112,7 +112,8 @@ describe('VideoAppServiceImpl', () => {
       delivery,
     );
 
-    const result = await service.generateVideo('user-1', 'A cat');
+    const result = await service.generateVideo('user-1', 'A cat', 'alibaba/happywan');
+    expect(contentMedia.storeContentMedia.firstCall.args[1].origin).to.equal('generated');
 
     expect(result.urls).to.deep.equal(['https://delivery.example/media-1']);
     expect(result.media[0]).to.include({ id: 'media-1', type: 'video' });

@@ -8,7 +8,11 @@ import { useServices } from '../../hooks/useServices';
 import DeleteItemDialog from '../../components/Modals/DeleteItemDialog';
 import LayerEditor from '../../components/Media/LayerEditor/LayerEditor';
 import ImageComposer from './ImageComposer';
+import LibraryImageUpload from './LibraryImageUpload';
 import VideoComposer from './VideoComposer';
+import VideoDetails from './VideoDetails';
+import { useSearchParams } from 'react-router-dom';
+import { Modal, Button } from 'react-bootstrap';
 import PhotoViewer from './PhotoViewer';
 import AddIcon from '@mui/icons-material/Add';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
@@ -21,7 +25,31 @@ const PAGE_SIZE = 48;
 
 const LibraryPage: React.FC = () => {
   const { theme } = useTheme();
-  const { mediaService } = useServices();
+  const { mediaService, videoRenderService } = useServices();
+  const renders = React.useSyncExternalStore(videoRenderService.subscribe, videoRenderService.getSnapshot);
+  const [params, setParams] = useSearchParams();
+  const videoId = params.get('video');
+  const [clip, setClip] = useState<MediaDto>();
+  const [clipError, setClipError] = useState('');
+  useEffect(() => {
+    setClip(undefined);
+    setClipError('');
+    if (!videoId) return;
+    const request = new AbortController();
+    mediaService.getMedia(videoId, request.signal).then(media => {
+      if (request.signal.aborted) return;
+      if (media.type === 'video') setClip(media);
+      else setClipError('This item is not a video.');
+    }).catch(() => {
+      if (!request.signal.aborted) setClipError('This video is unavailable.');
+    });
+    return () => request.abort();
+  }, [mediaService, videoId]);
+  function closeClip() {
+    const next = new URLSearchParams(params);
+    next.delete('video');
+    setParams(next, { replace: true, preventScrollReset: true });
+  }
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [imageModels, setImageModels] = useState<ImageGenerationModelInfo[]>([]);
   const [layerSource, setLayerSource] = useState<MediaDto>();
@@ -90,7 +118,7 @@ const LibraryPage: React.FC = () => {
       .finally(() => {
         if (generation === queryGeneration.current) setLoading(false);
       });
-  }, [fetchPage, libraryRevision]);
+  }, [fetchPage, libraryRevision, renders.revision]);
 
   const imageItems = useMemo(() => items.filter(item => item.type === 'image'), [items]);
   const activeViewerIndex = viewerIndex !== null && viewerIndex < imageItems.length ? viewerIndex : null;
@@ -191,6 +219,11 @@ const LibraryPage: React.FC = () => {
           <MediaCard
             key={item.id}
             item={item}
+            onOpenVideo={() => {
+              const next = new URLSearchParams(params);
+              next.set('video', item.id);
+              setParams(next, { replace: true, preventScrollReset: true });
+            }}
             onEditLayers={item.type === 'image' && imageModels.some(m => m.id === item.generationModel && m.capabilities?.supportsLayerEditor)
               ? () => setLayerSource(item) : undefined}
             onOpenImage={() => setViewerIndex(imageItems.findIndex(image => image.id === item.id))}
@@ -209,9 +242,21 @@ const LibraryPage: React.FC = () => {
     <div className={`library-page ${theme}`}>
       <div className="library-content workspace-page-scroll">
         <WorkspacePageHeader title="Media Library">
+          <LibraryImageUpload onSaved={() => setLibraryRevision(value => value + 1)} />
           {imageModels.length > 0 && <button type="button" className="library-create-video" onClick={() => setImageComposer(true)}><AddIcon aria-hidden="true" fontSize="small" />Create image</button>}
           {videoModels.length > 0 && <button type="button" className="library-create-video" onClick={() => setVideoComposer(true)}><AddIcon aria-hidden="true" fontSize="small" />Create video</button>}
         </WorkspacePageHeader>
+        {!!renders.pending.length && (
+          <section aria-label="Videos in progress" className="mb-3">
+            {renders.pending.map(render => (
+              <div key={render.id} role="status" className="border rounded p-3 mb-2">
+                <CircularProgress size={16} aria-hidden="true" /> <strong>Generating video</strong>
+                <div className="text-truncate" title={render.prompt}>{render.prompt}</div>
+              </div>
+            ))}
+          </section>
+        )}
+        {renders.notice && <p role="alert">{renders.notice}</p>}
         <div className="library-toolbar">
           <label className="library-toolbar-search">
             <span className="library-toolbar-label">Search</span>
@@ -249,10 +294,18 @@ const LibraryPage: React.FC = () => {
       </div>
 
       {layerSource && <LayerEditor source={layerSource} onClose={() => setLayerSource(undefined)} />}
+      {videoId && <Modal show centered scrollable size="xl" dialogClassName="library-video-dialog" onHide={closeClip} data-bs-theme={theme} aria-label="Video details">
+        <Modal.Header closeButton><Modal.Title>Video details</Modal.Title></Modal.Header>
+        <Modal.Body>
+          {clip?.id === videoId ? <VideoDetails key={clip.id} clip={clip} size={formatBytes(clip.fileSize)} />
+            : <p role="status">{clipError || 'Loading video…'}</p>}
+        </Modal.Body>
+        <Modal.Footer><Button onClick={closeClip}>Done</Button></Modal.Footer>
+      </Modal>}
       {imageComposer && <ImageComposer models={imageModels} onClose={() => setImageComposer(false)}
         onGenerated={() => setLibraryRevision(value => value + 1)} />}
       {videoComposer && <VideoComposer models={videoModels} onClose={() => setVideoComposer(false)}
-        onGenerated={() => setLibraryRevision(value => value + 1)} />}
+        onUploaded={() => setLibraryRevision(value => value + 1)} />}
       {deleteTarget && <DeleteItemDialog kind="media item" name={deleteTarget.fileName || mediaTitle(deleteTarget)} onDismiss={() => setDeleteTarget(null)}
         onConfirm={() => deletePermanently(deleteTarget.id)} />}
       {activeViewerIndex !== null && (
@@ -277,6 +330,7 @@ const LibraryPage: React.FC = () => {
 interface MediaCardProps {
   item: MediaDto;
   onOpenImage: () => void;
+  onOpenVideo: () => void;
   onEditLayers?: () => void;
   onRefresh: (failedUrl?: string) => Promise<MediaDto | null>;
   onDeliveryReady: () => void;
@@ -291,9 +345,10 @@ function mediaTitle(item: MediaDto) {
   return (item.origin === 'generated' && promptTitle) || item.fileName || promptTitle || item.type;
 }
 
-const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onEditLayers, onRefresh, onDeliveryReady, onDownload, onRemove, onDelete }) => {
+const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onOpenVideo, onEditLayers, onRefresh, onDeliveryReady, onDownload, onRemove, onDelete }) => {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const menuId = useId();
+  const inlinePlayer = useRef<HTMLVideoElement>(null);
   const [videoRevision, setVideoRevision] = useState(0);
   const selectImage = useSelectImageForEdit();
   const title = mediaTitle(item);
@@ -317,7 +372,7 @@ const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onEditLayers, 
       <div className={`media-card-image-wrapper media-card-image-wrapper-${item.type} loaded`}>
         {item.type === 'image' && <button type="button" onClick={onOpenImage} className="media-image-button" aria-label={`Open image viewer for ${title}`}><img src={item.signedUrl} alt="" className="media-image loaded" loading="lazy" onLoad={onDeliveryReady} onError={handleMediaError} /></button>}
         {item.type === 'audio' && <audio controls preload="metadata" src={item.signedUrl} onLoadedMetadata={onDeliveryReady} onError={handleMediaError} />} {/* NOSONAR -- user media has no caption-track contract yet. */}
-        {item.type === 'video' && <video key={videoRevision} aria-label={title} controls playsInline preload="metadata" src={item.signedUrl} onLoadedData={onDeliveryReady} onError={handleMediaError} />} {/* NOSONAR -- user media has no caption-track contract yet. */}
+        {item.type === 'video' && <video ref={inlinePlayer} key={videoRevision} aria-label={title} controls playsInline preload="metadata" src={item.signedUrl} onLoadedData={onDeliveryReady} onError={handleMediaError} />} {/* NOSONAR -- user media has no caption-track contract yet. */}
         {(item.type === 'document' || item.type === 'file') && <div className="media-document-preview">{item.mimeType}</div>}
 
       </div>
@@ -330,7 +385,13 @@ const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onEditLayers, 
           <span aria-hidden="true">·</span>
           <span>{formatBytes(item.fileSize)}</span>
         </div>
-        <details className="media-details">
+        {item.type === 'video' ? (
+          <button className="media-video-details" type="button" aria-haspopup="dialog" aria-label={`Details for ${title}`}
+            onClick={() => {
+              if (inlinePlayer.current && !inlinePlayer.current.paused) inlinePlayer.current.pause();
+              onOpenVideo();
+            }}>Details</button>
+        ) : <details className="media-details">
           <summary aria-label={`Details for ${title}`}>Details</summary>
           <dl>
             {item.fileName && <><dt>Filename</dt><dd>{item.fileName}</dd></>}
@@ -340,7 +401,7 @@ const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onEditLayers, 
             {item.generationModel && <><dt>Model</dt><dd>{item.generationModel}</dd></>}
             {prompt && <><dt>Prompt</dt><dd>{prompt}</dd></>}
           </dl>
-        </details>
+        </details>}
         <div className="media-actions">
           <a href={createMediaDownloadUrl(item.signedUrl)} aria-label={`Download ${item.fileName || title}`} download={item.fileName} target="_blank" rel="noopener noreferrer" className="media-download-inline" onClick={handleDownload}>Download</a>
           {onEditLayers && <button type="button" className="media-download-inline" onClick={onEditLayers}>Edit layers</button>}

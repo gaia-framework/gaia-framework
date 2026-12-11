@@ -330,7 +330,7 @@ export class DefaultContentMediaService implements ContentMediaService {
 
     try {
       const generatedVideoLimit = type === "video" && context.origin === "generated"
-        ? context.maximumGeneratedVideoBytes
+        ? context.maximumGeneratedVideoBytes ?? this.configService.getOptionalNumber("objectStorage.maxGeneratedVideoBytes") ?? 128 * 1024 ** 2
         : undefined;
       const { buffer, mimeType: declaredMimeType } = await this.readBinaryMedia(
         input, defaultMimeType, context.abortSignal, generatedVideoLimit,

@@ -57,6 +57,33 @@ export class MediaController {
     await this.respondWithMedia(req, res, id => this.mediaAppService.getMedia(id, req.userId!));
   }
 
+  async uploadImage(req: AuthenticatedRequest, res: Response): Promise<void> {
+    const { userId, file } = req;
+    if (!userId)
+      return this.respondError(res, new AppError(401, 'Unauthorized.', { code: 'unauthorized' }));
+    if (!file)
+      return this.respondError(res, new AppError(400, 'Upload one image file.', { code: 'invalid_media_upload' }));
+
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    res.once('close', cancel);
+
+    try {
+      const media = await this.mediaAppService.uploadImage(userId, {
+        bytes: file.buffer,
+        mimeType: file.mimetype,
+        fileName: file.originalname,
+      }, controller.signal);
+      if (!controller.signal.aborted)
+        res.status(201).json(media);
+    } catch (error) {
+      if (!controller.signal.aborted)
+        this.respondError(res, error);
+    } finally {
+      res.off('close', cancel);
+    }
+  }
+
   async downloadImage(req: AuthenticatedRequest, res: Response): Promise<void> {
     return this.downloadOriginal(req, res, 'image');
   }

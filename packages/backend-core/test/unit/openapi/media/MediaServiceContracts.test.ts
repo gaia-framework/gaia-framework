@@ -38,6 +38,8 @@ import { defaultImageEditLimits } from '../../../../src/core/domain/models/image
 
 import { setImmediate } from 'node:timers/promises';
 import { MediaController } from '../../../../src/core/infrastructure/api/v1/controllers/media/MediaController.js';
+import { MediaRouter } from '../../../../src/core/infrastructure/api/v1/routers/media/library/MediaRouter.js';
+import { MediaFormatPolicyImpl } from '../../../../src/core/infrastructure/services/media/MediaFormatPolicyImpl.js';
 import { MediaAppServiceImpl } from '../../../../src/core/application/services/media/MediaAppServiceImpl.js';
 import { mediaHttpContract } from '../../../../src/core/infrastructure/api/v1/routers/media/library/openapi/MediaRouter.openapi.js';
 import { VoiceSessionRouter } from '../../../../src/core/infrastructure/api/v1/routers/media/live/VoiceSessionRouter.js';
@@ -199,6 +201,43 @@ describe('Media application results match HTTP contracts', () => {
       assertResponse(speechHttpContract, '/tts/synthesize', response);
       assertResponse(audioHttpContract, '/speech/tts/synthesize', response);
     }
+  });
+
+  it('validates multipart image uploads and returns an owned Library item', async () => {
+    const delivery = sandbox.createStubInstance(MediaDeliveryServiceImpl);
+    delivery.createDeliveryUrl.resolves({ url: 'https://gaia.example/media/content/synthetic', expiresAt: at });
+    const uploads = sandbox.createStubInstance(MediaUploadServiceImpl);
+    uploads.store.resolves({
+      ...media('image'), origin: 'uploaded', listedAt: at, fileName: 'forest.png',
+    });
+    const application = new MediaAppServiceImpl(
+      unused(), unused(), unused(), delivery, new MediaFormatPolicyImpl(), uploads,
+    );
+    const app = express();
+    app.use((req, _res, next) => {
+      Object.assign(req, { userId: req.get('x-test-user') });
+      next();
+    });
+    app.use('/media', new MediaRouter(new MediaController(application)).router);
+    const path = '/media/images';
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTtUAAAAASUVORK5CYII=', 'base64');
+    const post = () => request(app).post(path).set('x-test-user', 'owner');
+
+    const responses = [
+      await request(app).post(path).expect(401),
+      await post().attach('file', png, 'forest.png').expect(400),
+      await post().attach('image', Buffer.from('<svg/>'), 'forest.png').expect(415),
+      await post().attach('image', Buffer.alloc(20 * 1024 * 1024 + 1), 'forest.png').expect(413),
+      await post().attach('image', png, 'forest.png').expect(201),
+    ];
+    for (const response of responses) {
+      const validate = validator(mediaHttpContract, '/images', `responses/${response.status}/content/application~1json/schema`);
+      assert.equal(validate(response.body), true, JSON.stringify(validate.errors));
+    }
+    sinon.assert.calledOnceWithMatch(uploads.store, {
+      userId: 'owner', type: 'image', mimeType: 'image/png', origin: 'uploaded',
+      displayFileName: 'forest.png', listedAt: sinon.match.date,
+    });
   });
 
   it('reports unsupported image/audio originals and unavailable deletion storage through the real media service', async () => {
