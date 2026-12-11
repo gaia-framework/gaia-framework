@@ -67,8 +67,9 @@ export async function verifyIdentityRemovalPreview(db: Knex, repo: KnexIdentityR
       (row) => !after[index].some((current) => current.kind === row.kind && current.content === row.content),
     ),
   );
-  const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
-  assert.deepEqual(ids(lost), [canonical, first, second, firstCopy.id].sort());
+  const sortIds = (values: string[]) => values.sort((a, b) => a.localeCompare(b));
+  const ids = (rows: { id: string }[]) => sortIds(rows.map((row) => row.id));
+  assert.deepEqual(ids(lost), sortIds([canonical, first, second, firstCopy.id]));
   assert.deepEqual(ids(predicted.affectedTendencies), ids(lost));
   assert.equal(predicted.affectedTendenciesTruncated, false);
 }

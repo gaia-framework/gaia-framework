@@ -10,7 +10,10 @@ const fixturePath = process.env.GAIA_IDENTITY_LOCAL_FIXTURE;
 assert(fixturePath, 'Provide a disposable loopback fixture including api, token and model.');
 const fixture = JSON.parse(await readFile(fixturePath, 'utf8'));
 const url = new URL(fixture.api);
-assert.equal(url.hostname, '127.0.0.1');
+const port = Number(url.port);
+assert.equal(url.href, 'http://127.0.0.1:' + port + '/api/v1');
+assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
+const apiOrigin = 'http://127.0.0.1:' + port;
 const proof = new Database(join(fixture.directory, 'test.sqlite'), { readonly: true });
 function hits(runId: string) {
   const rows = proof
@@ -23,7 +26,17 @@ function hits(runId: string) {
 }
 async function request(path: string, method = 'GET', body?: unknown) {
   const { token } = JSON.parse(await readFile(fixturePath!, 'utf8'));
-  return fetch(url + path, {
+  // Treat API-returned IDs as data. Allow only plain path segments and encode the query separately.
+  const [pathname, query] = path.split('?', 2);
+  const segments = pathname.slice(1).split('/');
+  assert.ok(pathname.startsWith('/') && segments.every((segment) => /^[a-z0-9_-]+$/i.test(segment)));
+  const target = new URL(
+    '/api/v1/' + segments.map((segment) => encodeURIComponent(segment)).join('/'),
+    apiOrigin,
+  );
+  target.search = new URLSearchParams(query).toString();
+  return fetch(target, {
+    redirect: 'error',
     method,
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),

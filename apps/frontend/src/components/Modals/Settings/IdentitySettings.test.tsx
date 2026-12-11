@@ -133,6 +133,18 @@ describe('adaptive identity', () => {
     expect(await screen.findByRole('textbox', { name: 'Corrected wording' })).toBeTruthy();
   });
 
+  it('hides the previous journal when a different destination fails to load', async () => {
+    const { api } = openIdentity();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Journal' }));
+    expect(await screen.findByText(lesson.content)).toBeTruthy();
+    api.profile.mockRejectedValueOnce(new Error('Destination unavailable'));
+    fireEvent.click(screen.getByLabelText('Destination'));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Observatory' }));
+    expect(screen.queryByText(lesson.content)).toBeNull();
+    expect(await screen.findByText('Could not load the identity journal.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Evidence and changes' })).toBeNull();
+  });
+
   it('opens on the chat project and previews dependencies before forgetting or resetting', async () => {
     const { api } = openIdentity('atlas', 'project');
     fireEvent.click(await screen.findByRole('button', { name: 'Reflect now · Observatory' }));

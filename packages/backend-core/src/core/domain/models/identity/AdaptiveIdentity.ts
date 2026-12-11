@@ -111,7 +111,7 @@ export function identityKey(owner: IdentityOwner): string {
 export function isReflectionEvidence(span: string): boolean {
   const original = span.trim().replace(/^(?:hey|okay|ok)[, ]+/iu, '');
   const text = original.replace(
-    /^[\p{L}\p{M}-]+(?:\s+[\p{L}\p{M}-]+){0,2}[, ]+\s*(?=(?:what|who|which|where|when|why|how|can you|could you|do you|tell me)\b)/iu,
+    /^[\p{L}\p{M}-]+(?:\s+[\p{L}\p{M}-]+){0,2}[, ]\s*(?:,\s*)*(?=(?:what|who|which|where|when|why|how|can you|could you|do you|tell me)\b)/iu,
     '',
   );
   if (!text || /[?？]\s*$/u.test(text)) return false;

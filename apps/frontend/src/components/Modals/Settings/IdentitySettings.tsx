@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Button, Form, Modal, Tab, Tabs } from 'react-bootstrap';
 import type {
   AdaptiveIdentityMode,
@@ -59,11 +59,15 @@ export default function IdentitySettings({
     setDestination(initialProjectId ?? '');
     setView(initialView);
   }, [assistantId, initialProjectId, initialView]);
-  const [latest, setLatest] = useState<IdentityJournalRecord>();
   const [share, setShare] = useState<IdentityJournalRecord>();
-  const [entries, setEntries] = useState<IdentityJournalRecord[]>([]);
-  const [traits, setTraits] = useState<IdentityJournalRecord[]>([]);
-  const [cursor, setCursor] = useState<string>();
+  const [snapshot, setSnapshot] = useState<{
+    filter: ReturnType<typeof useJournalFilter>;
+    latest?: IdentityJournalRecord;
+    entries: IdentityJournalRecord[];
+    traits: IdentityJournalRecord[];
+    cursor?: string;
+  }>();
+  const [changesVersion, setChangesVersion] = useState(0);
   const [inspected, setInspected] = useState<InspectedEntry>();
   const [trail, setTrail] = useState<NonNullable<typeof inspected>[]>([]);
   const [edit, setEdit] = useState<IdentityJournalRecord>();
@@ -75,6 +79,8 @@ export default function IdentitySettings({
   const sequence = useRef(0);
   const inspection = useRef(0);
   const filter = useJournalFilter(fields, destination);
+  const current = snapshot?.filter === filter ? snapshot : undefined;
+  const { latest, entries = [], traits = [], cursor } = current ?? {};
   const projectId = destination && destination !== 'personal' ? destination : undefined;
   const destinationName = (id: string | null) =>
     id ? (projects.find((project) => project.id === id)?.name ?? 'Project') : 'Personal';
@@ -90,16 +96,26 @@ export default function IdentitySettings({
       ]);
       if (sequence.current !== version) return;
       setSettings(config);
-      setLatest(reflections.entries[0]);
-      setEntries(page.entries);
-      setCursor(page.nextCursor);
-      setTraits(profile.entries);
+      setSnapshot({
+        filter,
+        latest: reflections.entries[0],
+        entries: page.entries,
+        cursor: page.nextCursor,
+        traits: profile.entries,
+      });
       setError('');
     } catch {
-      if (sequence.current === version) setError('Could not load the identity journal.');
+      if (sequence.current === version) {
+        setSnapshot(undefined);
+        setError('Could not load the identity journal.');
+      }
     }
   }, [api, filter, projectId]);
 
+  const refreshCurrent = useRef(refresh);
+  useLayoutEffect(() => {
+    refreshCurrent.current = refresh;
+  }, [refresh]);
   useEffect(() => {
     void refresh();
     return () => {
@@ -149,7 +165,11 @@ export default function IdentitySettings({
     setNotice('');
     try {
       await action();
-      if (reload) await refresh();
+      if (reload) {
+        setSnapshot(undefined);
+        setChangesVersion((version) => version + 1);
+        await refreshCurrent.current();
+      }
     } catch {
       setError('The operation could not be completed. Refresh and try again.');
     } finally {
@@ -378,7 +398,12 @@ export default function IdentitySettings({
             </Tab>
             <Tab eventKey="journal" title="Journal">
               <IdentityJournalFilters value={fields} update={setFields} />
-              {!entries.length && <p className="mt-3">No matching journal entries.</p>}
+              {!current && !error && (
+                <p role="status" className="mt-3">
+                  Loading journal…
+                </p>
+              )}
+              {current && !entries.length && <p className="mt-3">No matching journal entries.</p>}
               {entries.map((item) => (
                 <article key={item.id} className="identity-journal-card">
                   <small>
@@ -432,8 +457,15 @@ export default function IdentitySettings({
                       const version = sequence.current;
                       const page = await api.journal({ ...filter, cursor });
                       if (sequence.current === version) {
-                        setEntries((prev) => [...prev, ...page.entries]);
-                        setCursor(page.nextCursor);
+                        setSnapshot((previous) =>
+                          previous?.filter === filter
+                            ? {
+                                ...previous,
+                                entries: [...previous.entries, ...page.entries],
+                                cursor: page.nextCursor,
+                              }
+                            : previous,
+                        );
                       }
                     }, false)
                   }
@@ -447,7 +479,7 @@ export default function IdentitySettings({
             </Tab>
             <Tab eventKey="changes" title="Changes">
               <IdentityChanges
-                key={projectId ?? 'general'}
+                key={(projectId ?? 'general') + ':' + changesVersion}
                 projectId={projectId}
                 load={api.changes}
                 inspect={inspect}
