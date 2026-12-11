@@ -53,6 +53,10 @@
   --bs-modal-width: 40rem;
 }
 .identity-evidence-dialog .modal-body {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gaia-scrollbar-thumb) transparent;
   padding: 1.25rem;
   color: var(--gaia-dialog-text);
   overflow-wrap: anywhere;
