@@ -20,6 +20,7 @@ export * from "./ComputersClient";
 export * from "./WorkspaceGuiClient";
 export * from "./ExternalIdentitiesClient";
 export * from "./MemoriesClient";
+export * from './AdaptiveIdentityClient';
 export * from "./MediaClient";
 export * from "./CodeReviewsClient";
 export * from "./AdminClient";

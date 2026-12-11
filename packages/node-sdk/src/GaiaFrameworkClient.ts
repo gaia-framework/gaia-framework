@@ -15,6 +15,7 @@ import {
   ImagesClient,
   IntegrationsClient,
   MediaClient,
+  AdaptiveIdentityClient,
   MemoriesClient,
   MessagesClient,
   ModelsClient,
@@ -57,6 +58,7 @@ export class GaiaFrameworkClient {
   public connectedDevices: ConnectedDevicesClient;
   public computers: ComputersClient;
   public externalIdentities: ExternalIdentitiesClient;
+  public identity: AdaptiveIdentityClient;
   public memories: MemoriesClient;
   public codeReviews: CodeReviewsClient;
   public media: MediaClient;
@@ -96,6 +98,7 @@ export class GaiaFrameworkClient {
     this.connectedDevices = new ConnectedDevicesClient(this.transport);
     this.computers = new ComputersClient(this.transport);
     this.externalIdentities = new ExternalIdentitiesClient(this.transport);
+    this.identity = new AdaptiveIdentityClient(this.transport);
     this.memories = new MemoriesClient(this.transport);
     this.codeReviews = new CodeReviewsClient(this.transport);
     this.media = new MediaClient(this.transport);

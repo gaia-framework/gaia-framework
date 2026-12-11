@@ -1,9 +1,11 @@
+import { mayCaptureIdentity } from '../../repositories/identity/IdentityCapturePolicy.js';
 import { announceMemoryWork } from '../../repositories/memory/MemoryWorkNotification.js';
 import { recordAuthorizedMemoryTurn } from '../../repositories/memory/MemorySourceAdmission.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 import type { Run } from '../../../../domain/models/runs/Run.js';
 import { assertRunProjectAssignment } from './RunProjectAssignment.js';
-import { injectable, inject } from 'inversify';
+import type { ConfigService } from '@gaia-framework/config';
+import { injectable, inject, optional } from 'inversify';
 import type { Knex } from 'knex';
 import { Message } from '../../../../domain/models/messages/Message.js';
 import { MessageDao } from '../MessageDao.js';
@@ -32,6 +34,7 @@ export class KnexMessageDao implements MessageDao {
     private readonly recallMutationRecorder: ConversationRecallMutationRecorder,
     @inject(CoreTypes.MediaReferenceRecorder)
     private readonly mediaReferenceRecorder: MediaReferenceRecorder,
+    @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
   ) {
     this.knexClient = knexClient;
   }
@@ -68,7 +71,8 @@ export class KnexMessageDao implements MessageDao {
 
             await trx('runs').insert(run);
             if (captureOwnerTurn && run.origin === 'interactive' && run.projectId !== undefined)
-              captured=!!await recordAuthorizedMemoryTurn(trx,run.userId,run.id,run.triggerMessageId,run.projectId);
+              captured=!!await recordAuthorizedMemoryTurn(trx,run.userId,run.id,run.triggerMessageId,run.projectId,
+                await mayCaptureIdentity(trx, this.config, run.userId));
           }
 
           return result;

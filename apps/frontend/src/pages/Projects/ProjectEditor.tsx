@@ -44,6 +44,7 @@ export default function ProjectEditor({
         ? await projectsService.update(project.id, {
             ...input,
             ...(assistantId !== (project.defaultAssistantId ?? '') && { defaultAssistantId: assistantId || null }),
+            ...(memoryMode === 'project-only' && project.memoryMode !== 'project-only' && { memoryMode }),
             expectedRevision: project.revision,
           })
         : await projectsService.create({ ...input, memoryMode, ...(assistantId && { defaultAssistantId: assistantId }) });
@@ -123,7 +124,7 @@ export default function ProjectEditor({
             </Form.Group>
             <Form.Group controlId="project-memory-mode">
               <Form.Label>Memory and knowledge</Form.Label>
-              <Form.Select value={memoryMode} disabled={Boolean(project)} onChange={event => setMemoryMode(event.target.value as 'default' | 'project-only')}>
+              <Form.Select value={memoryMode} disabled={project?.memoryMode === 'project-only'} onChange={event => setMemoryMode(event.target.value as 'default' | 'project-only')}>
                 <option value="default">Default</option>
                 <option value="project-only">Project-only</option>
               </Form.Select>

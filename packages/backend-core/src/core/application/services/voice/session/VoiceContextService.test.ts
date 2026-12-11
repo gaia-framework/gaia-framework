@@ -130,7 +130,9 @@ describe('Live restoration context', () => {
     s.memory.composeInstructions.callsFake(async (_user, instructions) => instructions + '\n' + 'memory'.repeat(2_000));
     const context = await s.service.prepare('owner', 'conversation', 'connection');
 
-    assert.equal(context.instructions, policy.instructions);
+    assert(context.instructions.startsWith(policy.instructions + '\n\n'));
+    assert(context.instructions.includes('Say when the evidence is insufficient.'));
+    assert(!context.instructions.includes('memory'.repeat(2)));
     assert.equal(context.history.length, 128);
     assert.equal(context.history[0].role, 'user');
 

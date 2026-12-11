@@ -24,6 +24,7 @@ export {
     EmbeddingsClient,
     ImagesClient,
     MessagesClient,
+    AdaptiveIdentityClient,
     MemoriesClient,
     ModelsClient,
     NotificationsClient,
@@ -37,6 +38,7 @@ export {
     VoiceClient,
 } from "@gaia-framework/core-sdk";
 
+export type { AdaptiveIdentityMode, AdaptiveIdentitySettings, IdentityEntryDetail, IdentityJournalFilter, IdentityJournalKind, IdentityJournalPage, IdentityJournalRecord, IdentityRemovalImpact } from '@gaia-framework/core-sdk';
 export * from "./clients";
 export { BrowserVoiceRtcMedia } from './clients/BrowserVoiceRtcMedia';
 export { RecoverableVoiceMediaError } from './clients/RecoverableVoiceMediaError';

@@ -1,3 +1,4 @@
+import { mayCaptureIdentity } from '../identity/IdentityCapturePolicy.js';
 import type { ConfigService } from '@gaia-framework/config';
 import { admitSpokenSession, finishSpokenEntries, stageSpokenEntries } from '../memory/MemorySourceAdmission.js';
 import { announceMemoryWork } from '../memory/MemoryWorkNotification.js';
@@ -91,7 +92,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
   ) { }
 
   private get learnSpeech(): boolean {
-    return !!this.config?.getOptionalBoolean('memory.consolidation.enabled');
+    return !!(this.config?.getOptionalBoolean('memory.consolidation.enabled') || this.config?.getOptionalBoolean('adaptiveIdentity.enabled'));
   }
 
   async taskControl(sessionId: string, userId: string, taskId: string): Promise<VoiceTaskControl | undefined> {
@@ -239,7 +240,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
         ...(record.status === 'closed' ? { endedAt: new Date(record.updatedAt) } : {})
       });
 
-      if (terminal) queued = await finishSpokenEntries(trx, record);
+      if (terminal) queued = await finishSpokenEntries(trx, record, await mayCaptureIdentity(trx, this.config, record.userId));
       return true;
     });
     if (queued) announceMemoryWork(this.db);
@@ -277,7 +278,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
         .where('leaseExpiresAt', '<=', now).update(row(record));
 
       if (updated && this.learnSpeech) {
-        await finishSpokenEntries(trx, previous);
+        await finishSpokenEntries(trx, previous, await mayCaptureIdentity(trx, this.config, previous.userId));
         await admitSpokenSession(trx, record);
       }
       return updated ? record : undefined;

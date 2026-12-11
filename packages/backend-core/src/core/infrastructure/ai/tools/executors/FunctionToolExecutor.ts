@@ -10,6 +10,7 @@ import type { ToolExecutor, ToolExecutorExecuteParams } from "../base/ToolExecut
 import { ToolRegistry } from "../registry/ToolRegistry.js";
 import CoreTypes from "../../../di/types.js";
 import { Tool } from "../base/Tool.js";
+import { createAvailabilityRequest } from '../base/ToolAvailabilityRequest.js';
 import { buildToolInvocationId } from '../../../../domain/services/tools/ToolInvocationIdentity.js';
 import { requiresWorkflowRestoreHold } from '../../../../domain/services/runs/WorkflowRunLineage.js';
 import { workflowToolApprovalAuthorityType, type WorkflowToolApprovalAuthority } from '../../../../../shared/application/services/WorkflowToolApprovalAuthority.js';
@@ -45,8 +46,10 @@ function invocationContext(params: ToolExecutorExecuteParams): ToolExecutionCont
   return { ...context, invocation: { ...invocation, toolInvocationId } };
 }
 
-async function assertAvailableForUser(tool: Tool, toolName: string, userId: string): Promise<void> {
-  if (tool.isAvailableForUser && !await tool.isAvailableForUser(toolName, userId)) {
+async function assertAvailableForUser(tool: Tool, toolName: string, context: ToolExecutionContext): Promise<void> {
+  const { userId, conversation, contextScope } = context;
+  const request = createAvailabilityRequest(userId, conversation?.id, contextScope);
+  if (tool.isAvailableForUser && !await tool.isAvailableForUser(toolName, userId, request)) {
     throw new ToolExecutionFailure(
       'integration_permission_required', false, 'not_executed',
       'Connect an account and enable the required permission in Integrations.'
@@ -93,7 +96,7 @@ export class FunctionToolExecutor implements ToolExecutor {
       throw new ToolExecutionFailure('tool_not_selected', false, 'not_executed', 'This tool was not selected for this request.');
     }
 
-    await assertAvailableForUser(tool, toolName, context.userId);
+    await assertAvailableForUser(tool, toolName, context);
     const { mandatory, callArguments } = this.resolveApprovalPolicy(params);
 
     if (mandatory) {
@@ -108,7 +111,7 @@ export class FunctionToolExecutor implements ToolExecutor {
         context.abortSignal?.throwIfAborted();
         await this.assertWorkflowWritesEnabled(params);
 
-        await assertAvailableForUser(tool, toolName, context.userId);
+        await assertAvailableForUser(tool, toolName, context);
         await this.assertMandatoryApproval(params, grantIdentity);
         context.abortSignal?.throwIfAborted();
       },

@@ -1,3 +1,4 @@
+import { startIdentityReflectionHost } from './startIdentityReflectionHost.js';
 import type { Knex } from 'knex';
 import { subscribeMemoryWork } from '../../../core/infrastructure/persistence/repositories/memory/MemoryWorkNotification.js';
 import type { ConfigService } from '@gaia-framework/config';
@@ -10,6 +11,18 @@ import CoreTypes from '../../../core/infrastructure/di/types.js';
 import { getActiveContainer } from '../../runtime/runtimeContext.js';
 
 export async function startMemoryConsolidationHost(mode: 'inline' | 'dedicated-worker' = 'inline') {
+  const reflection = startIdentityReflectionHost(mode);
+  try {
+    const consolidation = await startOwnerMemoryHost(mode);
+    if (!reflection) return consolidation;
+    return { async stop() { await Promise.all([reflection.stop(), consolidation?.stop()]); } };
+  } catch (error) {
+    await reflection?.stop();
+    throw error;
+  }
+}
+
+async function startOwnerMemoryHost(mode: 'inline' | 'dedicated-worker') {
   const container = getActiveContainer();
   const config = container.get<ConfigService>(CoreTypes.ConfigService);
   if ((config.getOptional<string>('memory.consolidation.hostMode') ?? 'inline') !== mode) return null;

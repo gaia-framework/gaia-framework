@@ -104,7 +104,7 @@ export const projectsContract: HttpApiContract = {
         tags,
         security: writeSecurity,
         description:
-          'Requires the current revision and at least one changed field. Set defaultAssistantId to an owned Assistant ID or null to clear it. An unavailable Assistant returns 404. Set pinned to true to pin or false to unpin. memoryMode cannot be changed and is rejected with 400. Conflicting edits return 409. Instructions apply to subsequent Runs; existing Runs keep their snapshot.',
+          'Requires the current revision and at least one changed field. Set defaultAssistantId to an owned Assistant ID or null to clear it. An unavailable Assistant returns 404. Set pinned to true to pin or false to unpin. Set memoryMode to project-only to isolate an existing project. A project-only boundary cannot be relaxed to default. Conflicting edits return 409. Instructions apply to subsequent Runs; existing Runs keep their snapshot.',
         requestBody: jsonBody(UpdateProjectSchema, {
           expectedRevision: 1,
           defaultAssistantId: '55555555-5555-4555-8555-555555555555',

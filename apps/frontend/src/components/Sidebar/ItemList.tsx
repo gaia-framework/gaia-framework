@@ -12,6 +12,7 @@ interface ItemListProps {
   onSelect: (id: string) => void;
   onRemove: (id: string) => void;
   onMove?: (id: string) => void;
+  onOpenIdentity?: (id: string) => void;
   onEdit?: (id: string) => void; // Optional prop
   showEdit?: boolean;
   generateClassNames: (baseClass: string, activeClass: string, condition: boolean) => string;
@@ -25,6 +26,7 @@ const ItemList: React.FC<ItemListProps> = ({
   onSelect,
   onRemove,
   onEdit,
+  onOpenIdentity,
   onMove,
   showEdit = true,
   generateClassNames,
@@ -80,6 +82,7 @@ const ItemList: React.FC<ItemListProps> = ({
                     <EditIcon /> Edit
                   </Dropdown.Item>
                 )}
+                {onOpenIdentity && <Dropdown.Item onClick={() => onOpenIdentity(item.id)}>View identity</Dropdown.Item>}
                 {onMove && <Dropdown.Item onClick={() => onMove(item.id)}>Move to project</Dropdown.Item>}
                 <Dropdown.Item onClick={() => onRemove(item.id)}>
                   <TrashIcon /> Delete

@@ -10,6 +10,7 @@ import ChatIcon from '@mui/icons-material/Chat';
 import RobotIcon from '@mui/icons-material/SmartToy';
 import Section from './Section';
 import ItemList from './ItemList';
+import { identityPath } from '../Modals/Settings/IdentityPageLink';
 import './Sidebar.css';
 import { useTheme } from '../../hooks/useTheme';
 import SimpleSection from './SimpleSection';
@@ -302,6 +303,7 @@ export const Sidebar: React.FC = () => {
             onSelect={handleAssistantSelect}
             onRemove={handleRemoveAssistant}
             onEdit={handleEditAssistant}
+            onOpenIdentity={id => { void navigate(identityPath(id), { state: { identityReturn: location.pathname + location.search } }); finishNavigation(); }}
             generateClassNames={generateClassNames}
             initialShowCount={5}
             renderDetail={(item) => <span>{item.model}</span>}
@@ -327,6 +329,12 @@ export const Sidebar: React.FC = () => {
             onSelect={handleConversationSelect}
             onRemove={handleRemoveConversation}
             onEdit={handleEditChat}
+            onOpenIdentity={id => {
+              const chat = conversations.find(item => item.id === id);
+              if (!chat) return;
+              void navigate(identityPath(chat.assistantId, chat.projectId ?? undefined, chat.fresh), { state: { identityReturn: '/conversations/' + encodeURIComponent(id) } });
+              finishNavigation();
+            }}
             onMove={id => setMovingConversation(conversations.find(chat => chat.id === id) ?? null)}
             generateClassNames={generateClassNames}
             initialShowCount={5}

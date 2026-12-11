@@ -21,6 +21,17 @@ interface GaugeValueEntry {
   value: number;
 }
 
+const IDENTITY_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
+  adaptive_identity_context_duration_ms: { description: 'Time to resolve identity context for a Run or voice session', unit: 'ms' },
+  adaptive_identity_scope_blocked_total: { description: 'Project-only retrievals blocked by the identity scope check' },
+  adaptive_identity_revoked_reads_total: { description: 'Identity reads rejected after evidence or permissions changed' },
+  adaptive_identity_model_requests_total: { description: 'Reflection requests sent to a model adapter' },
+  adaptive_identity_model_tokens_total: { description: 'Reflection model tokens by reported usage category' },
+  adaptive_identity_model_reported_cost_micro_units_total: { description: 'Sum of reflection cost in reported micro-units' },
+  adaptive_identity_model_usage_reports_total: { description: 'Reflection usage reports by token and cost availability' },
+  adaptive_identity_reflection_unsupported_total: { description: 'Reflection proposals rejected for unsupported evidence' },
+};
+
 const RUN_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
   runs_created_total: {
     description: 'Total number of runs created',
@@ -439,7 +450,7 @@ export class TelemetryMetricsService implements MetricsService {
   }
 
   private getMetricDefinition(name: string): MetricDefinition {
-    return RUN_METRIC_DEFINITIONS[name] ?? AUTH_METRIC_DEFINITIONS[name] ?? SHELL_METRIC_DEFINITIONS[name] ?? {
+    return IDENTITY_METRIC_DEFINITIONS[name] ?? RUN_METRIC_DEFINITIONS[name] ?? AUTH_METRIC_DEFINITIONS[name] ?? SHELL_METRIC_DEFINITIONS[name] ?? {
       description: `Custom metric ${name}`,
     };
   }

@@ -54,6 +54,7 @@ export default defineConfig(({ mode, command }) => {
       // Local previews can keep cookie sessions and the API on the same origin.
       proxy: env.GAIA_DEV_API_PROXY_TARGET ? {
         [env.VITE_API_BASE_PATH || '/api/v1']: { target: env.GAIA_DEV_API_PROXY_TARGET, ws: true },
+        '^/(session|live|realtime)(?:[/?]|$)': { target: env.GAIA_DEV_API_PROXY_TARGET, ws: true },
       } : undefined,
       hmr: hotReloadSettings(env),
     },

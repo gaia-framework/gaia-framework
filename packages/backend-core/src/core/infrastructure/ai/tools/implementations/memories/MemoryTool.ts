@@ -1,3 +1,7 @@
+import { AdaptiveIdentityService } from '../../../../../application/services/identity/AdaptiveIdentityService.js';
+import { identityFunctions } from './IdentityFunctions.js';
+import { isIdentityFunction } from '../../../../../domain/services/memory/FreshChatPolicy.js';
+import type { ToolAvailabilityRequest } from '../../base/Tool.js';
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
 import { inject, injectable } from "inversify";
 import { BaseTool } from "../../base/BaseTool.js";
@@ -19,6 +23,7 @@ export class MemoryTool extends BaseTool {
 
   constructor(
     @inject(CoreTypes.MemoryToolService) private readonly memoryToolService: MemoryToolService,
+    @inject(AdaptiveIdentityService) private readonly identity?: AdaptiveIdentityService,
   ) {
     super();
   }
@@ -34,8 +39,19 @@ export class MemoryTool extends BaseTool {
     return { content: normalizeMemoryContent(args.content), destination: 'personal' };
   }
 
+  async isAvailableForUser(name: string, userId: string, request?: ToolAvailabilityRequest) {
+    if (!isIdentityFunction(name)) return true;
+    const identity = this.identity;
+    if (!identity || !request?.conversationId || request.contextScope?.fresh) return false;
+    const active = await request.snapshot(identity, () => identity.runtime(userId, request.conversationId, request.contextScope));
+    if (!active) return false;
+    return name !== 'propose_self_memory' ||
+      (active.settings.mode === 'learn' && active.settings.learningAvailable && !active.settings.shadow);
+  }
+
   getFunctions(): ToolFunctionSpec[] {
     return [
+      ...identityFunctions(this.identity),
       {
         schema: memoryToolSchemas.create_memory,
         voiceReceipt: { coverage: 'Whether the requested fact was saved to personal or project memory.' },
