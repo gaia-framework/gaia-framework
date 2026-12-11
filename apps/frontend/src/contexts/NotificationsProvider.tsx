@@ -46,6 +46,7 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
   });
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null);
   const [preferencesLoading, setPreferencesLoading] = useState(false);
+  const [pendingVideoToasts, setPendingVideoToasts] = useState<Notification[]>([]);
   const displayedToastIdsRef = useRef<Set<string>>(new Set());
   const pushConfigRef = useRef<NotificationPushConfig | null>(null);
   const handledRouteNotificationIdsRef = useRef<Set<string>>(new Set());
@@ -230,6 +231,12 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     );
   });
 
+  useEffect(() => {
+    if (!pendingVideoToasts.length) return;
+    pendingVideoToasts.forEach(notification => maybeDisplayToast(notification));
+    setPendingVideoToasts(previous => previous.filter(notification => !pendingVideoToasts.includes(notification)));
+  }, [pendingVideoToasts]);
+
   const applyNotificationEvent = useEffectEvent((event: UserEvent, replayed: boolean) => {
     switch (event.type) {
       case 'notification.created':
@@ -371,7 +378,7 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     const notification = await notificationsService.createNotification(request);
     upsertNotification(notification);
     if (notification.type === 'media.video_saved' || notification.type === 'media.video_failed') {
-      maybeDisplayToast(notification);
+      setPendingVideoToasts(previous => [...previous, notification]);
     }
     return notification;
   };

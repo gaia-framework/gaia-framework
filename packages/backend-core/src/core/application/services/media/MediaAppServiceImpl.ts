@@ -92,7 +92,7 @@ export class MediaAppServiceImpl implements MediaAppService {
     }
 
     const stem = (fileName.split(/[\\/]/).pop() ?? '')
-      .replace(/[\x00-\x1f\x7f]/g, '').replace(/\.[^.]+$/, '').trim().slice(0, 160).trimEnd();
+      .replace(/\p{Cc}/gu, '').replace(/\.[^.]+$/, '').trim().slice(0, 160).trimEnd();
     const contentHash = createHash('sha256').update(bytes).digest('hex');
     const displayFileName = `${stem || 'Image'}.${format.extension}`;
     const nameHash = createHash('sha256').update(displayFileName).digest('hex');
