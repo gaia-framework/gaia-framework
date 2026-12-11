@@ -51,20 +51,32 @@ export class VideoRenderService {
       const saved = response.media[0];
       if (!saved) throw new Error('The server returned no saved video. Check the Media Library before trying again.');
       this.publish({ revision: this.snapshot.revision + 1 });
-      void this.notify({
-        type: 'media.video_saved', title: 'Video saved', preview: params.prompt.slice(0, 160),
-        sourceType: 'media', sourceId: saved.id,
-        action: { type: 'open_url', label: 'View video', href: '/library?video=' + encodeURIComponent(saved.id) },
-      }, controller.signal, createNotification);
+      if (!response.completionNotified) {
+        void this.notify({
+          type: 'media.video_saved', title: 'Video saved', preview: params.prompt.slice(0, 160),
+          sourceType: 'media', sourceId: saved.id,
+          action: { type: 'open_url', label: 'View video', href: '/library?video=' + encodeURIComponent(saved.id) },
+        }, controller.signal, createNotification);
+      }
       return response;
     } catch (error) {
+      const connectionLost = error instanceof TypeError ||
+        (error instanceof DOMException && ['NetworkError', 'TimeoutError', 'AbortError'].includes(error.name));
+      if (!controller.signal.aborted && connectionLost) {
+        const message = 'Connection lost while waiting for the video. Check your Media Library and notifications before generating again.';
+        this.publish({ notice: message });
+        throw new Error(message, { cause: error });
+      }
       if (!controller.signal.aborted) {
         const detail = error instanceof Error ? error.message : 'Check the Media Library before trying again.';
         this.publish({ notice: detail });
-        void this.notify({
-          type: 'media.video_failed', title: 'Video generation needs attention', preview: detail,
-          action: { type: 'open_url', label: 'Open library', href: '/library' },
-        }, controller.signal, createNotification);
+        const notified = error instanceof Error && 'completionNotified' in error && error.completionNotified === true;
+        if (!notified) {
+          void this.notify({
+            type: 'media.video_failed', title: 'Video generation needs attention', preview: detail,
+            action: { type: 'open_url', label: 'Open library', href: '/library' },
+          }, controller.signal, createNotification);
+        }
       }
       throw error;
     } finally {

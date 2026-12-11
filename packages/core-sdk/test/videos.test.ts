@@ -128,3 +128,18 @@ test('serializes FLUX render mode and extended sizing without modifying saved re
   });
   await client.generateVideo(request);
 });
+
+test('library delivery requests server notifications and preserves confirmed provider errors', async () => {
+  const requests: string[] = [];
+  const client = new VideosClient({
+    async request(path) {
+      requests.push(path);
+      return Response.json({ error: 'Provider declined', code: 'video_provider_rejected', completionNotified: true }, { status: 422 });
+    },
+  });
+
+  await assert.rejects(client.generateVideo({ prompt: 'Animate the lamp.' }, { delivery: 'library' }), {
+    status: 422, code: 'video_provider_rejected', completionNotified: true,
+  });
+  assert.deepEqual(requests, ['/videos?delivery=library']);
+});

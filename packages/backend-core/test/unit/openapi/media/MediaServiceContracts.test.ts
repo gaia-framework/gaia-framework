@@ -107,7 +107,11 @@ describe('Media application results match HTTP contracts', () => {
         provider.generateVideo.resolves(new Uint8Array([1, 2, 3]));
         provider.getDefaultModel.returns('synthetic/video');
         const application = new VideoAppServiceImpl(provider, logger, content, repository, delivery);
-        await new VideosController(logger, application).generateVideoFromPrompt(req, response);
+        const createNotification = sandbox.stub().resolves();
+        Object.assign(req, { query: { delivery: 'library' } });
+        await new VideosController(logger, application, { createNotification }).generateVideoFromPrompt(req, response);
+        assert.equal(response._getJSONData().completionNotified, true);
+        sinon.assert.calledOnceWithMatch(createNotification, { userId: 'owner', sourceId: 'media-output' });
       }
       assert.equal(response.statusCode, 200);
       const body = response._getJSONData();

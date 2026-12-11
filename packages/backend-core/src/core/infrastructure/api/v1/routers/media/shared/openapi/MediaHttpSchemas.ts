@@ -61,12 +61,12 @@ export const jsonBody = (schema: z.ZodType, example?: unknown) => ({
   required: true,
   content: { 'application/json': { schema, ...(example === undefined ? {} : { example }) } },
 });
-export const errorResponses = (statuses: number[] = [400, 401, 403, 404, 500]): ZodOpenApiResponsesObject =>
+export const errorResponses = (statuses: number[] = [400, 401, 403, 404, 500], schema: z.ZodType = httpError): ZodOpenApiResponsesObject =>
   Object.fromEntries(
     statuses.map((status) => [
       String(status),
       jsonResponse(
-        httpError,
+        schema,
         (
           {
             400: 'Invalid request',

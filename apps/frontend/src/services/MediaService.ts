@@ -27,7 +27,7 @@ export class MediaService {
   }
 
   generateVideo(params: GenerateVideoParams, signal: AbortSignal) {
-    return this.client.videos.generateVideo(params, { signal });
+    return this.client.videos.generateVideo(params, { signal, delivery: 'library' });
   }
 
   listMedia(params?: MediaListParams): Promise<MediaListResponse> {
