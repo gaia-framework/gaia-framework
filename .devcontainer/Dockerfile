@@ -1,4 +1,4 @@
-FROM denoland/deno:bin-2.9.7 AS deno
+FROM denoland/deno:bin-2.9.8 AS deno
 
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
 

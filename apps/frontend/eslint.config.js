@@ -31,6 +31,8 @@ export default defineConfig([
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-empty-object-type': 'off',
+      // Match backend-core: a leading underscore marks a deliberately unused parameter or variable.
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       'react-hooks/globals': 'off',
       'react-hooks/immutability': 'off',
       'react-hooks/purity': 'off',
@@ -44,6 +46,7 @@ export default defineConfig([
     languageOptions: {
       ecmaVersion: 2024,
       globals: globals.node,
+      parser: tseslint.parser,
       parserOptions: {
         project: [join(tsconfigRootDir, "tsconfig.node.json")],
         tsconfigRootDir,

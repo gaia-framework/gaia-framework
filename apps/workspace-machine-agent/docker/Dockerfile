@@ -1,4 +1,4 @@
-FROM node:24.22.3-bookworm AS builder
+FROM node:24.23.0-bookworm AS builder
 WORKDIR /app
 ENV YARN_NODE_LINKER=node-modules
 COPY package.json yarn.lock ./
@@ -23,7 +23,7 @@ RUN YARN_ENABLE_IMMUTABLE_INSTALLS=true yarn workspaces focus @gaia-framework/wo
     yarn workspace @gaia-framework/workspace-machine-agent build && \
     YARN_ENABLE_IMMUTABLE_INSTALLS=true yarn workspaces focus @gaia-framework/workspace-machine-agent --production
 
-FROM node:24.22.3-bookworm-slim AS runtime
+FROM node:24.23.0-bookworm-slim AS runtime
 # Bootstrap HTTPS using the trusted official builder image's public CA bundle.
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 # The trusted agent runs prebuilt code with Node. Package installation happens in the builder.

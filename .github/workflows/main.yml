@@ -11,6 +11,7 @@ on:
       - 'codex/**'
       - 'feature/**'
       - 'bugfix/**'
+      - 'deps/**'
       - 'release/**'
       - 'hotfix/**'
     tags:
@@ -26,8 +27,8 @@ permissions:
 # Superseded validation branches need not consume minutes. Release runs each
 # have their own group: never cancel or coalesce develop/release/hotfix/tag runs.
 concurrency:
-  group: ci-${{ (startsWith(github.ref, 'refs/heads/codex/') || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/bugfix/')) && github.ref || github.run_id }}
-  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/codex/') || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/bugfix/') }}
+  group: ci-${{ (startsWith(github.ref, 'refs/heads/codex/') || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/bugfix/') || startsWith(github.ref, 'refs/heads/deps/')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/codex/') || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/bugfix/') || startsWith(github.ref, 'refs/heads/deps/') }}
 
 jobs:
   version:
@@ -46,7 +47,7 @@ jobs:
       - name: Use Node.js 24.x
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.23.0'
 
       # The release-policy tests use GitVersion even when the PR build uses a synthetic version.
       - name: Install GitVersion
@@ -94,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22.x, '24.22.1']
+        node-version: [22.x, '24.23.0']
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,7 +130,7 @@ jobs:
         run: yarn test:packed-sdks
 
       - name: Rehearse package releases against a local Git remote
-        if: matrix.node-version == '24.22.1'
+        if: matrix.node-version == '24.23.0'
         run: node --test scripts/release/rehearse.test.ts
 
       - name: Check repository tooling TypeScript
@@ -155,7 +156,7 @@ jobs:
       - name: Setup Node.js 24.x
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.23.0'
           cache: 'yarn'
 
       - name: Enable Corepack
@@ -436,7 +437,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.23.0'
 
       - name: Reclaim runner storage for image builds
         run: |
@@ -507,7 +508,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.23.0'
 
       - name: Download this run's image digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -532,7 +533,7 @@ jobs:
       - name: Use Node.js 24.x
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.23.0'
           cache: 'yarn'
 
       - name: Install Helm validation dependencies
@@ -627,7 +628,7 @@ jobs:
       - name: Use Node.js 24.x
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.23.0'
           cache: 'yarn'
 
       - name: Enable Corepack

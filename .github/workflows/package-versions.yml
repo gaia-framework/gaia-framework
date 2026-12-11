@@ -38,7 +38,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.23.0'
           package-manager-cache: false
 
       - name: Install release tooling from the lockfile
@@ -108,7 +108,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.23.0'
           package-manager-cache: false
 
       - name: Install GitVersion
@@ -165,7 +165,7 @@ jobs:
       - name: Use Node with npm trusted publishing support
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.23.0'
           package-manager-cache: false
 
       - name: Download verified packages

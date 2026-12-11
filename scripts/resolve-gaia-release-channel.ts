@@ -51,7 +51,7 @@ export function resolveGaiaReleaseChannel({ refName, refType = "branch", semVer,
         requireStableVersion(semVer, majorMinorPatch);
         return validationResult(semVer);
     }
-    if (refName.startsWith("feature/") || refName.startsWith("bugfix/") || refName.startsWith("codex/")) {
+    if (["feature/", "bugfix/", "codex/", "deps/"].some(prefix => refName.startsWith(prefix))) {
         return validationResult(semVer);
     }
     throw new Error(`Branch '${refName}' is not a supported GAIA build channel.`);

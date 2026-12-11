@@ -1,6 +1,6 @@
 # Disposable subagent deployment campaign
 
-Run the maintained acceptance with Node 24.22.1 and built backend dependencies:
+Run the maintained acceptance with Node 24.23.0 and built backend dependencies:
 
 ```powershell
 $env:GAIA_RUN_SUBAGENT_DEPLOYMENT_ACCEPTANCE='true'

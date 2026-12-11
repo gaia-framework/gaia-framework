@@ -132,7 +132,7 @@ export default function ProjectEditor({
                 {memoryMode === 'project-only'
                   ? 'Uses only this project’s saved memories, chats and Knowledge. Other chats cannot retrieve them. Account-wide knowledge graph tools are unavailable here.'
                   : 'Can use your personal and Default-project memories, chats and Knowledge, subject to your settings. Project-only material stays excluded.'}
-                {' '}This choice is fixed when the project is created. Moving a chat does not erase its existing transcript. This does not restrict connected services or external tools.
+                {' '}A Default project can be switched to Project-only later, but a Project-only project can’t return to Default. Moving a chat does not erase its existing transcript. This does not restrict connected services or external tools.
               </Form.Text>
             </Form.Group>
           </fieldset>

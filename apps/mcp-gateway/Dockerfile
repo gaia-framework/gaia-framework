@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:24.22.1-bookworm-slim AS deps
+FROM node:24.23.0-bookworm-slim AS deps
 WORKDIR /app
 ENV YARN_NODE_LINKER=node-modules
 COPY package.json yarn.lock ./
@@ -13,7 +13,7 @@ RUN node .yarn/releases/yarn-4.12.0.cjs workspaces focus --production @gaia-fram
 COPY packages/mcp-runtime/*.js packages/mcp-runtime/
 COPY apps/mcp-gateway/server.js apps/mcp-gateway/
 
-FROM node:24.22.1-bookworm-slim
+FROM node:24.23.0-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=deps /app/node_modules node_modules

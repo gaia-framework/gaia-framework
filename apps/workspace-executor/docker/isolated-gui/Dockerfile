@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /check-ca-trust /tmp/check-ca-trust.go
 FROM scratch AS npm-distribution
 ADD --checksum=sha256:ee5fc68e724c4bdba38db9d96d9c661d4e736e4be7001ae44d2fbbaa52159514 https://registry.npmjs.org/npm/-/npm-11.21.3.tgz /npm.tgz
 
-FROM node:24.22.3-trixie AS builder
+FROM node:24.23.0-trixie AS builder
 WORKDIR /app
 ENV YARN_NODE_LINKER=node-modules
 COPY package.json yarn.lock ./
@@ -32,7 +32,7 @@ RUN YARN_ENABLE_IMMUTABLE_INSTALLS=true yarn workspaces focus @gaia-framework/wo
     yarn workspace @gaia-framework/workspace-executor build && \
     YARN_ENABLE_IMMUTABLE_INSTALLS=true yarn workspaces focus @gaia-framework/workspace-executor --production
 
-FROM node:24.22.3-trixie-slim AS isolated-runtime
+FROM node:24.23.0-trixie-slim AS isolated-runtime
 RUN --mount=from=npm-distribution,source=/npm.tgz,target=/tmp/npm.tgz \
     rm -rf /usr/local/lib/node_modules/npm && mkdir /usr/local/lib/node_modules/npm && \
     tar -xzf /tmp/npm.tgz -C /usr/local/lib/node_modules/npm --strip-components=1 && \
