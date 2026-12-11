@@ -1,7 +1,8 @@
+import { useNotifications } from '../../hooks/useNotifications';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { CircularProgress, Menu, MenuItem, Typography } from '@mui/material';
-import type { ApiClientError, MediaDto, MediaType, ImageGenerationModelInfo, VideoGenerationModelInfo } from '@gaia-framework/browser-sdk';
+import { CircularProgress, Menu, MenuItem } from '@mui/material';
+import type { ApiClientError, MediaDto, ImageGenerationModelInfo, VideoGenerationModelInfo } from '@gaia-framework/browser-sdk';
 import { toast } from 'react-toastify';
 import { useTheme } from '../../hooks/useTheme';
 import { useServices } from '../../hooks/useServices';
@@ -10,11 +11,19 @@ import LayerEditor from '../../components/Media/LayerEditor/LayerEditor';
 import ImageComposer from './ImageComposer';
 import LibraryImageUpload from './LibraryImageUpload';
 import VideoComposer from './VideoComposer';
-import VideoDetails from './VideoDetails';
+import MediaDetails from './MediaDetails';
 import { useSearchParams } from 'react-router-dom';
-import { Modal, Button } from 'react-bootstrap';
 import PhotoViewer from './PhotoViewer';
-import AddIcon from '@mui/icons-material/Add';
+import ImageOutlined from '@mui/icons-material/ImageOutlined';
+import VideocamOutlined from '@mui/icons-material/VideocamOutlined';
+import DownloadOutlined from '@mui/icons-material/DownloadOutlined';
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
+import PhotoLibraryOutlined from '@mui/icons-material/PhotoLibraryOutlined';
+import SearchOutlined from '@mui/icons-material/SearchOutlined';
+import PlayArrowRounded from '@mui/icons-material/PlayArrowRounded';
+import SortRounded from '@mui/icons-material/SortRounded';
+import { formatBytes, mediaTitle, IMAGE_UPLOAD_TYPES } from './mediaPresentation';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { useSelectImageForEdit } from '../../hooks/useSelectImageForEdit';
 import './LibraryPage.css';
@@ -22,10 +31,22 @@ import './PhotoViewer.css';
 import { MediaDeliveryRecoveryGate } from '../../utils/MediaDeliveryRecoveryGate';
 
 const PAGE_SIZE = 48;
+const mediaTypes = {
+  all: 'All media',
+  image: 'Images',
+  video: 'Videos',
+  audio: 'Audio',
+  document: 'Documents',
+  file: 'Files',
+} as const;
+type Filter = keyof typeof mediaTypes;
+const filters = Object.keys(mediaTypes) as Filter[];
 
 const LibraryPage: React.FC = () => {
   const { theme } = useTheme();
   const { mediaService, videoRenderService } = useServices();
+  const { notifications } = useNotifications();
+  const lastSavedVideo = notifications.find(item => item.type === 'media.video_saved')?.id;
   const renders = React.useSyncExternalStore(videoRenderService.subscribe, videoRenderService.getSnapshot);
   const [params, setParams] = useSearchParams();
   const videoId = params.get('video');
@@ -65,7 +86,12 @@ const LibraryPage: React.FC = () => {
     }).catch(() => { if (active) setVideoModels([]); });
     return () => { active = false; };
   }, [mediaService]);
-  const [videoComposer, setVideoComposer] = useState(false);
+  const [videoComposer, setVideoComposer] = useState<{ image?: MediaDto }>();
+  const referenceModel = videoModels.find(({ capabilities }) =>
+    capabilities?.referenceImages && capabilities.maxReferences > 0 && (capabilities.referenceLimits?.maxImages ?? 1) > 0,
+  );
+  const [detailItem, setDetailItem] = useState<MediaDto>();
+  const selectedMedia = videoId ? (clip?.id === videoId ? clip : undefined) : detailItem;
   const [deleteTarget, setDeleteTarget] = useState<MediaDto | null>(null);
   const [items, setItems] = useState<MediaDto[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -75,7 +101,7 @@ const LibraryPage: React.FC = () => {
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [selectedType, setSelectedType] = useState<'all' | MediaType>('all');
+  const [selectedType, setSelectedType] = useState<Filter>('all');
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const searchInput = useRef<HTMLInputElement>(null);
   const queryGeneration = useRef(0);
@@ -118,7 +144,7 @@ const LibraryPage: React.FC = () => {
       .finally(() => {
         if (generation === queryGeneration.current) setLoading(false);
       });
-  }, [fetchPage, libraryRevision, renders.revision]);
+  }, [fetchPage, libraryRevision, renders.revision, lastSavedVideo]);
 
   const imageItems = useMemo(() => items.filter(item => item.type === 'image'), [items]);
   const activeViewerIndex = viewerIndex !== null && viewerIndex < imageItems.length ? viewerIndex : null;
@@ -205,13 +231,34 @@ const LibraryPage: React.FC = () => {
     }
   };
 
+  const filtered = Boolean(debouncedQuery) || selectedType !== 'all';
+  const resetFilters = () => {
+    setSelectedType('all');
+    setSearchQuery('');
+    setDebouncedQuery('');
+    searchInput.current?.focus();
+  };
+
   let libraryContent: React.ReactNode;
   if (loading) {
     libraryContent = <div className="loading-container"><CircularProgress /></div>;
   } else if (error) {
-    libraryContent = <div className="no-media-text" role="alert">{error}</div>;
+    libraryContent = (
+      <div className="library-empty" role="alert">
+        <p>{error}</p>
+        <button type="button" className="media-secondary-button" onClick={() => setLibraryRevision(value => value + 1)}>Try again</button>
+      </div>
+    );
   } else if (items.length === 0) {
-    libraryContent = <Typography className="no-media-text">No media matches these filters.</Typography>;
+    libraryContent = (
+      <div className="library-empty" role="status">
+        <PhotoLibraryOutlined aria-hidden="true" fontSize="large" />
+        <h2>{filtered ? 'No matching media' : 'Your library is empty'}</h2>
+        {filtered
+          ? <button type="button" className="media-secondary-button" onClick={resetFilters}>Clear filters</button>
+          : <p>Upload an image or save media from a conversation to get started.</p>}
+      </div>
+    );
   } else {
     libraryContent = (
       <div className="media-grid">
@@ -219,13 +266,18 @@ const LibraryPage: React.FC = () => {
           <MediaCard
             key={item.id}
             item={item}
-            onOpenVideo={() => {
+            onDetails={() => {
+              if (item.type !== 'video') {
+                setDetailItem(item);
+                return;
+              }
               const next = new URLSearchParams(params);
               next.set('video', item.id);
               setParams(next, { replace: true, preventScrollReset: true });
             }}
             onEditLayers={item.type === 'image' && imageModels.some(m => m.id === item.generationModel && m.capabilities?.supportsLayerEditor)
               ? () => setLayerSource(item) : undefined}
+            onUseInVideo={referenceModel ? () => setVideoComposer({ image: item }) : undefined}
             onOpenImage={() => setViewerIndex(imageItems.findIndex(image => image.id === item.id))}
             onRefresh={(failedUrl) => refreshMedia(item.id, failedUrl)}
             onDeliveryReady={() => mediaRecoveryGate.current.markDeliveryReady(item.id)}
@@ -243,13 +295,21 @@ const LibraryPage: React.FC = () => {
       <div className="library-content workspace-page-scroll">
         <WorkspacePageHeader title="Media Library">
           <LibraryImageUpload onSaved={() => setLibraryRevision(value => value + 1)} />
-          {imageModels.length > 0 && <button type="button" className="library-create-video" onClick={() => setImageComposer(true)}><AddIcon aria-hidden="true" fontSize="small" />Create image</button>}
-          {videoModels.length > 0 && <button type="button" className="library-create-video" onClick={() => setVideoComposer(true)}><AddIcon aria-hidden="true" fontSize="small" />Create video</button>}
+          {imageModels.length > 0 && (
+            <button type="button" className="library-create-video" onClick={() => setImageComposer(true)}>
+              <ImageOutlined aria-hidden="true" fontSize="small" />Create image
+            </button>
+          )}
+          {videoModels.length > 0 && (
+            <button type="button" className="library-create-video" onClick={() => setVideoComposer({})}>
+              <VideocamOutlined aria-hidden="true" fontSize="small" />Create video
+            </button>
+          )}
         </WorkspacePageHeader>
         {!!renders.pending.length && (
-          <section aria-label="Videos in progress" className="mb-3">
+          <section aria-label="Videos in progress" className="library-renders">
             {renders.pending.map(render => (
-              <div key={render.id} role="status" className="border rounded p-3 mb-2">
+              <div key={render.id} role="status" className="library-render">
                 <CircularProgress size={16} aria-hidden="true" /> <strong>Generating video</strong>
                 <div className="text-truncate" title={render.prompt}>{render.prompt}</div>
               </div>
@@ -258,24 +318,25 @@ const LibraryPage: React.FC = () => {
         )}
         {renders.notice && <p role="alert">{renders.notice}</p>}
         <div className="library-toolbar">
-          <label className="library-toolbar-search">
-            <span className="library-toolbar-label">Search</span>
-            <input ref={searchInput} type="search" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} placeholder="Filename, prompt, model, type, or origin" className="library-toolbar-input" />
+          <div className="library-filters" role="group" aria-label="Media type">
+            {filters.map(type => (
+              <button key={type} type="button" aria-pressed={selectedType === type} onClick={() => setSelectedType(type)}>
+                {mediaTypes[type]}
+              </button>
+            ))}
+          </div>
+          <label className="library-search">
+            <SearchOutlined fontSize="small" aria-hidden="true" />
+            <input ref={searchInput} type="search" aria-label="Search media" value={searchQuery}
+              onChange={event => setSearchQuery(event.target.value)} placeholder="Search media" />
           </label>
-          <label className="library-toolbar-field">
-            <span className="library-toolbar-label">Type</span>
-            <select value={selectedType} onChange={event => setSelectedType(event.target.value as 'all' | MediaType)} className="library-toolbar-select">
-              <option value="all">All media</option>
-              <option value="image">Images</option>
-              <option value="audio">Audio</option>
-              <option value="video">Video</option>
-              <option value="document">Documents</option>
-              <option value="file">Files</option>
-            </select>
-          </label>
-          <label className="library-toolbar-field">
-            <span className="library-toolbar-label">Sort</span>
-            <select value={sortOrder} onChange={event => setSortOrder(event.target.value as 'newest' | 'oldest')} className="library-toolbar-select">
+          <select className="library-type" aria-label="Type" value={selectedType}
+            onChange={event => setSelectedType(event.target.value as Filter)}>
+            {filters.map(type => <option key={type} value={type}>{mediaTypes[type]}</option>)}
+          </select>
+          <label className="library-sort">
+            <SortRounded fontSize="small" aria-hidden="true" />
+            <select aria-label="Sort" value={sortOrder} onChange={event => setSortOrder(event.target.value as 'newest' | 'oldest')}>
               <option value="newest">Newest first</option>
               <option value="oldest">Oldest first</option>
             </select>
@@ -294,18 +355,22 @@ const LibraryPage: React.FC = () => {
       </div>
 
       {layerSource && <LayerEditor source={layerSource} onClose={() => setLayerSource(undefined)} />}
-      {videoId && <Modal show centered scrollable size="xl" dialogClassName="library-video-dialog" onHide={closeClip} data-bs-theme={theme} aria-label="Video details">
-        <Modal.Header closeButton><Modal.Title>Video details</Modal.Title></Modal.Header>
-        <Modal.Body>
-          {clip?.id === videoId ? <VideoDetails key={clip.id} clip={clip} size={formatBytes(clip.fileSize)} />
-            : <p role="status">{clipError || 'Loading video…'}</p>}
-        </Modal.Body>
-        <Modal.Footer><Button onClick={closeClip}>Done</Button></Modal.Footer>
-      </Modal>}
+      {(videoId || detailItem) && (
+        <MediaDetails key={videoId || detailItem?.id} item={selectedMedia} error={videoId ? clipError : ''}
+          onClose={() => {
+            setDetailItem(undefined);
+            if (videoId) closeClip();
+          }} />
+      )}
       {imageComposer && <ImageComposer models={imageModels} onClose={() => setImageComposer(false)}
         onGenerated={() => setLibraryRevision(value => value + 1)} />}
-      {videoComposer && <VideoComposer models={videoModels} onClose={() => setVideoComposer(false)}
-        onUploaded={() => setLibraryRevision(value => value + 1)} />}
+      {videoComposer && (
+        <VideoComposer models={videoModels}
+          initialReference={videoComposer.image && referenceModel
+            ? { image: videoComposer.image, model: referenceModel } : undefined}
+          onClose={() => setVideoComposer(undefined)}
+          onUploaded={() => setLibraryRevision(value => value + 1)} />
+      )}
       {deleteTarget && <DeleteItemDialog kind="media item" name={deleteTarget.fileName || mediaTitle(deleteTarget)} onDismiss={() => setDeleteTarget(null)}
         onConfirm={() => deletePermanently(deleteTarget.id)} />}
       {activeViewerIndex !== null && (
@@ -330,7 +395,8 @@ const LibraryPage: React.FC = () => {
 interface MediaCardProps {
   item: MediaDto;
   onOpenImage: () => void;
-  onOpenVideo: () => void;
+  onDetails: () => void;
+  onUseInVideo?: () => void;
   onEditLayers?: () => void;
   onRefresh: (failedUrl?: string) => Promise<MediaDto | null>;
   onDeliveryReady: () => void;
@@ -339,20 +405,16 @@ interface MediaCardProps {
   onDelete: () => void;
 }
 
-function mediaTitle(item: MediaDto) {
-  const prompt = item.prompt?.trim();
-  const promptTitle = prompt && prompt.length > 80 ? `${prompt.slice(0, 80).trimEnd()}…` : prompt;
-  return (item.origin === 'generated' && promptTitle) || item.fileName || promptTitle || item.type;
-}
-
-const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onOpenVideo, onEditLayers, onRefresh, onDeliveryReady, onDownload, onRemove, onDelete }) => {
+const MediaCard: React.FC<MediaCardProps> = ({
+  item, onOpenImage, onUseInVideo, onDetails, onEditLayers, onRefresh,
+  onDeliveryReady, onDownload, onRemove, onDelete,
+}) => {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const menuId = useId();
   const inlinePlayer = useRef<HTMLVideoElement>(null);
   const [videoRevision, setVideoRevision] = useState(0);
   const selectImage = useSelectImageForEdit();
   const title = mediaTitle(item);
-  const prompt = item.prompt?.trim();
   const origin = item.origin.replaceAll('_', ' ');
   const created = new Date(item.createdAt);
   const closeAndRun = (action: () => void) => {
@@ -372,9 +434,16 @@ const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onOpenVideo, o
       <div className={`media-card-image-wrapper media-card-image-wrapper-${item.type} loaded`}>
         {item.type === 'image' && <button type="button" onClick={onOpenImage} className="media-image-button" aria-label={`Open image viewer for ${title}`}><img src={item.signedUrl} alt="" className="media-image loaded" loading="lazy" onLoad={onDeliveryReady} onError={handleMediaError} /></button>}
         {item.type === 'audio' && <audio controls preload="metadata" src={item.signedUrl} onLoadedMetadata={onDeliveryReady} onError={handleMediaError} />} {/* NOSONAR -- user media has no caption-track contract yet. */}
-        {item.type === 'video' && <video ref={inlinePlayer} key={videoRevision} aria-label={title} controls playsInline preload="metadata" src={item.signedUrl} onLoadedData={onDeliveryReady} onError={handleMediaError} />} {/* NOSONAR -- user media has no caption-track contract yet. */}
-        {(item.type === 'document' || item.type === 'file') && <div className="media-document-preview">{item.mimeType}</div>}
-
+        {item.type === 'video' && (
+          <VideoPreview key={videoRevision} player={inlinePlayer} item={item} title={title}
+            onReady={onDeliveryReady} onError={handleMediaError} />
+        )}
+        {(item.type === 'document' || item.type === 'file') && (
+          <div className="media-document-preview">
+            <InsertDriveFileOutlined fontSize="large" aria-hidden="true" />
+            {item.mimeType}
+          </div>
+        )}
       </div>
       <div className="media-info">
         <h2 className="media-title" title={title}>{title}</h2>
@@ -385,25 +454,18 @@ const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onOpenVideo, o
           <span aria-hidden="true">·</span>
           <span>{formatBytes(item.fileSize)}</span>
         </div>
-        {item.type === 'video' ? (
-          <button className="media-video-details" type="button" aria-haspopup="dialog" aria-label={`Details for ${title}`}
-            onClick={() => {
-              if (inlinePlayer.current && !inlinePlayer.current.paused) inlinePlayer.current.pause();
-              onOpenVideo();
-            }}>Details</button>
-        ) : <details className="media-details">
-          <summary aria-label={`Details for ${title}`}>Details</summary>
-          <dl>
-            {item.fileName && <><dt>Filename</dt><dd>{item.fileName}</dd></>}
-            <dt>Type</dt><dd>{item.mimeType}</dd>
-            <dt>Created</dt><dd>{created.toLocaleString()}</dd>
-            {item.resolution && <><dt>Dimensions</dt><dd>{item.resolution.width} × {item.resolution.height}</dd></>}
-            {item.generationModel && <><dt>Model</dt><dd>{item.generationModel}</dd></>}
-            {prompt && <><dt>Prompt</dt><dd>{prompt}</dd></>}
-          </dl>
-        </details>}
+        <button className="media-details-button" type="button" aria-haspopup="dialog" aria-label={`Details for ${title}`}
+          onClick={() => {
+            if (inlinePlayer.current && !inlinePlayer.current.paused) inlinePlayer.current.pause();
+            onDetails();
+          }}>
+          <InfoOutlined fontSize="small" aria-hidden="true" /> Details
+        </button>
         <div className="media-actions">
-          <a href={createMediaDownloadUrl(item.signedUrl)} aria-label={`Download ${item.fileName || title}`} download={item.fileName} target="_blank" rel="noopener noreferrer" className="media-download-inline" onClick={handleDownload}>Download</a>
+          <a href={createMediaDownloadUrl(item.signedUrl)} aria-label={`Download ${item.fileName || title}`} title="Download"
+            download={item.fileName} target="_blank" rel="noopener noreferrer" className="media-download-inline" onClick={handleDownload}>
+            <DownloadOutlined fontSize="small" aria-hidden="true" />
+          </a>
           {onEditLayers && <button type="button" className="media-download-inline" onClick={onEditLayers}>Edit layers</button>}
           <button type="button" className="media-more" aria-label={`More actions for ${title}`}
             aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-controls={anchor ? menuId : undefined}
@@ -417,8 +479,10 @@ const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onOpenVideo, o
             {item.type === 'video' && <MenuItem onClick={() => closeAndRun(async () => {
               if (await onRefresh()) setVideoRevision(revision => revision + 1);
             })}>Reload video</MenuItem>}
-            {item.type === 'image' && ['image/png', 'image/jpeg', 'image/webp'].includes(item.mimeType) &&
-              <MenuItem onClick={() => closeAndRun(() => selectImage(item.id))}>Use for edit</MenuItem>}
+            {item.type === 'image' && IMAGE_UPLOAD_TYPES.includes(item.mimeType) && [
+              <MenuItem key="edit" onClick={() => closeAndRun(() => selectImage(item.id))}>Use for edit</MenuItem>,
+              onUseInVideo && <MenuItem key="video" onClick={() => closeAndRun(onUseInVideo)}>Use in video</MenuItem>,
+            ]}
             <MenuItem onClick={() => closeAndRun(onRemove)}>
               <span>Remove from Library<small>Keep the file in existing conversations.</small></span>
             </MenuItem>
@@ -430,14 +494,44 @@ const MediaCard: React.FC<MediaCardProps> = ({ item, onOpenImage, onOpenVideo, o
   );
 };
 
-const formatBytes = (bytes: number): string => {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ['KB', 'MB', 'GB'];
-  let value = bytes / 1024;
-  let index = 0;
-  while (value >= 1024 && index < units.length - 1) { value /= 1024; index += 1; }
-  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[index]}`;
-};
+function VideoPreview({ player, item, title, onReady, onError }: Readonly<{
+  player: React.RefObject<HTMLVideoElement | null>;
+  item: MediaDto;
+  title: string;
+  onReady: () => void;
+  onError: () => void;
+}>) {
+  const [playing, setPlaying] = useState(false);
+  const [duration, setDuration] = useState(item.duration);
+  const seconds = Math.round(duration ?? 0);
+
+  function play() {
+    const video = player.current;
+    if (!video) return;
+    setPlaying(true);
+    void video.play().catch(() => {
+      setPlaying(false);
+      toast.error('Could not play this video. Try Reload video in More actions.');
+    });
+  }
+
+  return (
+    <>
+      <video ref={player} aria-label={title} controls={playing} playsInline preload="metadata"
+        src={item.signedUrl} onLoadedData={onReady} onError={onError} onPlay={event => event.currentTarget.focus()} onEnded={() => setPlaying(false)}
+        onLoadedMetadata={event => {
+          const length = event.currentTarget.duration;
+          if (Number.isFinite(length)) setDuration(length);
+        }} />
+      {!playing && (
+        <button type="button" className="media-play" aria-label={`Play ${title}`} onClick={play}>
+          <PlayArrowRounded aria-hidden="true" />
+          {seconds > 0 && <span>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>}
+        </button>
+      )}
+    </>
+  );
+}
 
 const isExpiringSoon = (expiresAt: string): boolean => {
   const expiry = new Date(expiresAt).getTime();

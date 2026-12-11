@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,27 @@ describe('Library media downloads', () => {
     expect(result.searchParams.get('signature')).toBe('value');
     expect(result.searchParams.get('download')).toBe('1');
   });
+});
+
+const notificationState = vi.hoisted(() => ({ notifications: [] as { type: string; id: string }[] }));
+vi.mock('../../hooks/useNotifications', () => ({ useNotifications: () => notificationState }));
+
+it('refreshes the library when a video finishes after the original page was closed', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: [], nextCursor: null });
+  const page = <MemoryRouter><LibraryPage /></MemoryRouter>;
+  const view = render(page);
+  await waitFor(() => expect(mediaService.listMedia).toHaveBeenCalled());
+  mediaService.listMedia.mockResolvedValue({ items: [{
+    id: 'completed-clip', type: 'video', fileName: 'Recovered.mp4', mimeType: 'video/mp4',
+    origin: 'generated', signedUrl: '/clip', signedUrlExpiresAt: '2099-01-01', createdAt: '2026-12-11T19:38:00Z',
+  }], nextCursor: null });
+  notificationState.notifications = [{ type: 'media.video_saved', id: 'completion' }];
+  try {
+    view.rerender(<MemoryRouter><LibraryPage /></MemoryRouter>);
+    expect(await screen.findByRole('article', { name: 'Recovered.mp4' })).toBeVisible();
+  } finally {
+    notificationState.notifications = [];
+  }
 });
 
 const { mediaService } = vi.hoisted(() => ({ mediaService: { listMedia: vi.fn(), generateImage: vi.fn(), getMedia: vi.fn(), listImageModels: vi.fn().mockResolvedValue({models:[]}), listVideoModels: vi.fn().mockResolvedValue({models:[]}) } }));
@@ -135,4 +156,60 @@ it.each(['card', 'notification'])('opens video details from a %s and copies the 
   await user.click(viewer.getByRole('button', { name: 'Done' }));
   expect(screen.queryByRole('dialog', { name: 'Video details' })).toBeNull();
   if (source === 'card') expect(screen.getByRole('button', { name: /^Details for/ })).toHaveFocus();
+});
+
+it('shows the original filename in media details without exposing storage names as titles', async () => {
+  const fileName = `1-${'a'.repeat(64)}.png`;
+  const item = {
+    id: 'file', type: 'image', fileName, mimeType: 'image/png', origin: 'uploaded', fileSize: 120,
+    signedUrl: '/media/image', signedUrlExpiresAt: '2099-01-01', createdAt: '2026-11-27T10:00:00Z',
+  };
+  mediaService.listMedia.mockResolvedValue({ items: [item], nextCursor: null });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+
+  const details = await screen.findByRole('button', { name: 'Details for Saved image' });
+  await user.click(details);
+  const viewer = within(await screen.findByRole('dialog', { name: 'Media details' }));
+  expect(viewer.getByRole('img')).toHaveAttribute('src', item.signedUrl);
+  await user.click(viewer.getByRole('button', { name: 'Copy filename' }));
+  expect(await navigator.clipboard.readText()).toBe(fileName);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(details).toHaveFocus());
+});
+
+it('keeps both type pickers in sync and restores search focus after clearing filters', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: [], nextCursor: null });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+
+  await user.click(screen.getByRole('button', { name: 'Videos' }));
+  expect(screen.getByLabelText('Type')).toHaveValue('video');
+  await user.selectOptions(screen.getByLabelText('Type'), 'image');
+  expect(screen.getByRole('button', { name: 'Images' })).toHaveAttribute('aria-pressed', 'true');
+  await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+  expect(screen.getByLabelText('Type')).toHaveValue('all');
+  expect(await screen.findByText('Your library is empty')).toBeVisible();
+});
+
+it('starts a video from a saved image using a model that accepts references', async () => {
+  mediaService.listVideoModels.mockResolvedValueOnce({ models: [
+    { id: 'text', provider: 'First', displayName: 'No references' },
+    { id: 'ref', provider: 'Second', displayName: 'Reference model',
+      capabilities: { referenceImages: true, maxReferences: 4, resolutions: [], aspectRatios: [] } },
+  ] });
+  mediaService.listMedia.mockResolvedValue({ items: [{
+    id: 'mascot', type: 'image', fileName: 'GAIA.png', mimeType: 'image/png', origin: 'uploaded',
+    fileSize: 120, signedUrl: '/media/image', createdAt: '2026-11-27T10:00:00Z',
+  }], nextCursor: null });
+
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'More actions for GAIA.png' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Use in video' }));
+  const composer = within(await screen.findByRole('dialog', { name: 'Create video' }));
+  expect(composer.getByLabelText('Video model')).toHaveValue('ref');
+  expect(composer.getByRole('list', { name: 'Selected media' })).toHaveTextContent('GAIA.png');
+  expect(composer.getByRole('button', { name: 'Generate video' })).toBeDisabled();
 });

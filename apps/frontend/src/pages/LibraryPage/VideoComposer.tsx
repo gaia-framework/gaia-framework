@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ClipboardEvent } from 'react';
 import { Alert, Button, Form, Modal, Spinner } from 'react-bootstrap';
+import { imageUploadError, IMAGE_UPLOAD_TYPES, mediaTitle } from './mediaPresentation';
 import FileUploadOutlined from '@mui/icons-material/FileUploadOutlined';
 import type {
   GenerateVideoParams,
@@ -10,13 +11,11 @@ import type {
 import { useServices } from '../../hooks/useServices';
 import { useNotifications } from '../../hooks/useNotifications';
 import { useTheme } from '../../hooks/useTheme';
-import { referenceTitle, VideoReferenceList, type VideoReferenceChoice } from './VideoReferenceList';
+import SavedMediaPicker from './SavedMediaPicker';
+import { VideoReferenceList, type VideoReferenceChoice } from './VideoReferenceList';
 
 type Choice = VideoReferenceChoice;
 type Mode = 'reference' | 'frames' | 'edit' | 'extend';
-const IMAGE_UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
-const MAX_IMAGE_UPLOAD_BYTES = 20 * 1024 * 1024;
-
 function nextRole(mode: Mode, items: Choice[]): VideoReference['role'] {
   if (mode !== 'frames') return 'reference';
   return items.some(({ role }) => role === 'firstFrame') ? 'lastFrame' : 'firstFrame';
@@ -74,11 +73,13 @@ function selectionError(model: VideoGenerationModelInfo | undefined, mode: Mode,
 
 export default function VideoComposer({
   onClose,
+  initialReference,
   onGenerated,
   onUploaded,
   models,
 }: Readonly<{
   models: VideoGenerationModelInfo[];
+  initialReference?: { image: MediaDto; model: VideoGenerationModelInfo };
   onClose: () => void;
   onGenerated?: () => void;
   onUploaded?: () => void;
@@ -87,15 +88,19 @@ export default function VideoComposer({
   const { createNotification } = useNotifications();
   const { theme } = useTheme();
   const title = useId();
-  const [modelId, setModelId] = useState(() => preferredModel(models)?.id ?? '');
+  const initialModel = initialReference?.model ?? preferredModel(models);
+  const [modelId, setModelId] = useState(initialModel?.id ?? '');
   const [library, setLibrary] = useState<MediaDto[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [items, setItems] = useState<Choice[]>([]);
+  const [items, setItems] = useState<Choice[]>(() => initialReference
+    ? [{ media: initialReference.image, role: 'reference', key: 0 }]
+    : [],
+  );
   const [mode, setMode] = useState<Mode>('reference');
   const [prompt, setPrompt] = useState('');
   const [ratio, setRatio] = useState('adaptive');
   const [resolution, setResolution] = useState('480p');
-  const [duration, setDuration] = useState(() => preferredModel(models)?.capabilities?.automaticDuration ? '-1' : '5');
+  const [duration, setDuration] = useState(() => initialModel?.capabilities?.automaticDuration ? '-1' : '5');
   const [renderMode, setRenderMode] = useState<NonNullable<GenerateVideoParams['renderMode']>>('quality');
   const [audio, setAudio] = useState(true);
   const [error, setError] = useState('');
@@ -107,7 +112,7 @@ export default function VideoComposer({
   const active = useRef<AbortController | null>(null);
   const upload = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const nextChoiceKey = useRef(0);
+  const nextChoiceKey = useRef(1);
   const model = models.find((m) => m.id === modelId);
   const caps = model?.capabilities;
   const limits = caps?.referenceLimits;
@@ -207,17 +212,15 @@ export default function VideoComposer({
     try {
       for (const file of files) {
         try {
-          if (file.type && !IMAGE_UPLOAD_TYPES.includes(file.type))
-            throw new Error('Choose a PNG, JPEG, or WebP image.');
-          if (file.size > MAX_IMAGE_UPLOAD_BYTES)
-            throw new Error('Images must be 20 MB or smaller.');
+          const validation = imageUploadError(file);
+          if (validation) throw new Error(validation);
 
           const media = await mediaService.uploadImage(file, request.signal);
           if (request.signal.aborted) return;
           setLibrary(previous => [media, ...previous.filter(({ id }) => id !== media.id)]);
           onUploaded?.();
           if (selected.has(media.id)) {
-            failures.push(`${referenceTitle(media)} is already selected.`);
+            failures.push(`${mediaTitle(media, 56)} is already selected.`);
             continue;
           }
           selected.add(media.id);
@@ -310,7 +313,7 @@ export default function VideoComposer({
       centered
       scrollable
       show
-      size="lg"
+      dialogClassName="library-dialog library-composer-dialog"
       data-bs-theme={theme}
       aria-labelledby={title}
       onHide={onClose}
@@ -326,7 +329,7 @@ export default function VideoComposer({
             {error}
           </Alert>
         )}
-        {busy && <p role="status">Generating your video. You can close this dialog and browse GAIA. Keep this tab open until the video is saved.</p>}
+        {busy && <p className="video-status" role="status"><Spinner size="sm" className="me-2" />Generating your video. You can close this dialog. Check the Media Library or notifications for the result.</p>}
         {result && <p role="status">Video saved to your Media Library.</p>}
         {model && (
           <fieldset hidden={!!result} disabled={busy || uploading} className="video-composer-fields">
@@ -384,121 +387,108 @@ export default function VideoComposer({
                       ? 7000
                       : 32000
                 }
+                placeholder="Describe the scene, motion and camera movement…"
                 rows={3}
                 onChange={(e) => setPrompt(e.target.value)}
               />
             </label>
-            {canReference && !onlyExtensionVideo && (
-              <div className="video-reference-upload">
+            <div className="video-references">
+              {canReference && !onlyExtensionVideo && (
+                <div className="video-reference-upload">
+                  <Button
+                    variant="outline-secondary"
+                    size="sm"
+                    disabled={!imageSlots}
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    <FileUploadOutlined fontSize="small" aria-hidden="true" /> Upload images
+                  </Button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    aria-label="Upload reference images"
+                    accept={IMAGE_UPLOAD_TYPES.join(',')}
+                    hidden
+                    multiple={imageSlots > 1}
+                    onChange={event => {
+                      const files = Array.from(event.currentTarget.files ?? []);
+                      event.currentTarget.value = '';
+                      void uploadImages(files);
+                    }}
+                  />
+                  {imageSlots > 0 && <small>Or paste an image. Uploads are saved to your library.</small>}
+                </div>
+              )}
+              {uploading && <small role="status">Saving images…</small>}
+              {uploadError && <Alert className="mb-0" variant="warning" role="alert">{uploadError}</Alert>}
+              <VideoReferenceList
+                items={items}
+                imageRoles={imageRoles}
+                onChangeRole={(key, role) => setItems(old => old.map(item => item.key === key ? { ...item, role } : item))}
+                onRemove={key => {
+                  setItems(old => old.filter(item => item.key !== key));
+                  setUploadError('');
+                }}
+              />
+              {canReference && (
+                <SavedMediaPicker
+                  label="Saved media"
+                  options={library.filter(media => {
+                    if (onlyExtensionVideo) return media.type === 'video';
+                    if (media.type === 'image') return true;
+                    if (!limits || mode === 'frames') return false;
+                    return (media.type === 'video' && limits.maxVideos > 0)
+                      || (media.type === 'audio' && limits.maxAudio > 0);
+                  })}
+                  loading={loading}
+                  disabled={!remaining || busy || uploading}
+                  unavailable={media => {
+                    if (media.type === 'image' && !imageSlots) return true;
+                    const selected = items.filter(item => item.media.id === media.id).length;
+                    return selected >= (mode === 'frames' ? 2 : 1);
+                  }}
+                  onSelect={media => { if (media) addLibraryItem(media); }}
+                />
+              )}
+              {canReference && cursor && (
                 <Button
                   variant="outline-secondary"
-                  size="sm"
-                  disabled={!imageSlots}
-                  onClick={() => fileInput.current?.click()}
+                  onClick={async () => {
+                    try {
+                      const page = await mediaService.listMedia({ cursor, limit: 100 });
+                      setLibrary((old) => [
+                        ...old,
+                        ...page.items.filter((i) => !old.some((existing) => existing.id === i.id)),
+                      ]);
+                      setCursor(page.nextCursor ?? null);
+                    } catch {
+                      setError('Could not load more saved media.');
+                    }
+                  }}
                 >
-                  <FileUploadOutlined fontSize="small" aria-hidden="true" /> Upload images
+                  Load more media
                 </Button>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  aria-label="Upload reference images"
-                  accept={IMAGE_UPLOAD_TYPES.join(',')}
-                  hidden
-                  multiple={imageSlots > 1}
-                  onChange={event => {
-                    const files = Array.from(event.currentTarget.files ?? []);
-                    event.currentTarget.value = '';
-                    void uploadImages(files);
-                  }}
-                />
-                {imageSlots > 0 && <small>Or paste an image here. Uploads are saved to your library.</small>}
-              </div>
-            )}
-            {uploading && <small role="status">Saving images…</small>}
-            {uploadError && <Alert className="mb-0" variant="warning" role="alert">{uploadError}</Alert>}
-            {canReference && (
-              <label>
-                Saved media
-                <Form.Select
-                  value=""
-                  disabled={!remaining}
-                  onChange={(e) => {
-                    const media = library.find((i) => i.id === e.target.value);
-                    if (media) addLibraryItem(media);
-                  }}
-                >
-                  <option value="">Choose from library…</option>
-                  {library
-                    .filter(
-                      (i) =>
-                        (i.type === 'image' || (!!limits && ['audio', 'video'].includes(i.type))) &&
-                        (mode !== 'frames' || i.type === 'image') &&
-                        (!onlyExtensionVideo || i.type === 'video'),
-                    )
-                    .map((i) => (
-                      <option
-                        key={i.id}
-                        value={i.id}
-                        disabled={(i.type === 'image' && !imageSlots) || items.some(
-                          (item) =>
-                            item.media.id === i.id &&
-                            (mode !== 'frames' ||
-                              items.filter((entry) => entry.media.id === i.id).length >= 2),
-                        )}
-                      >
-                        {referenceTitle(i)}{i.type !== 'image' ? ` (${i.type})` : ''}
-                      </option>
-                    ))}
-                </Form.Select>
-              </label>
-            )}
-            {canReference && cursor && (
-              <Button
-                variant="outline-secondary"
-                onClick={async () => {
-                  try {
-                    const page = await mediaService.listMedia({ cursor, limit: 100 });
-                    setLibrary((old) => [
-                      ...old,
-                      ...page.items.filter((i) => !old.some((existing) => existing.id === i.id)),
-                    ]);
-                    setCursor(page.nextCursor ?? null);
-                  } catch {
-                    setError('Could not load more saved media.');
-                  }
-                }}
-              >
-                Load more media
-              </Button>
-            )}
-            <VideoReferenceList
-              items={items}
-              imageRoles={imageRoles}
-              onChangeRole={(key, role) => setItems(old => old.map(item => item.key === key ? { ...item, role } : item))}
-              onRemove={key => {
-                setItems(old => old.filter(item => item.key !== key));
-                setUploadError('');
-              }}
-            />
-            {canReference && mode === 'frames' && (
-              <small>
-                {singleFrame ? 'Add one image to animate.' : 'Add one image per frame.'}{' '}
-                {!singleFrame && (limits?.standaloneLastFrame
-                  ? 'Either frame can be used alone.'
-                  : 'An end frame requires a start frame.')}
-              </small>
-            )}
-            {canReference && !limits && mode === 'reference' && (
-              <small>Up to {caps?.maxReferences} images.</small>
-            )}
-            {limits && mode !== 'frames' && !(mode === 'extend' && caps?.extensionVideoOnly) && (
-              <small>
-                {limits.clipLimitPerReference
-                  ? `Up to ${caps?.maxReferences} images, videos, or audio clips in total. Only the first ${limits.maxClipSeconds} seconds of each clip are used.`
-                  : `Up to ${limits.maxImages} images, ${limits.maxVideos} videos and ${limits.maxAudio} audio clips. Video and audio each allow ${limits.maxClipSeconds} seconds combined.`}
-              </small>
-            )}
-            {invalid && <div role="status">{invalid}</div>}
+              )}
+              {canReference && mode === 'frames' && (
+                <small>
+                  {singleFrame ? 'Add one image to animate.' : 'Add one image per frame.'}{' '}
+                  {!singleFrame && (limits?.standaloneLastFrame
+                    ? 'Either frame can be used alone.'
+                    : 'An end frame requires a start frame.')}
+                </small>
+              )}
+              {canReference && !limits && mode === 'reference' && (
+                <small>Up to {caps?.maxReferences} images.</small>
+              )}
+              {limits && mode !== 'frames' && !(mode === 'extend' && caps?.extensionVideoOnly) && (
+                <small>
+                  {limits.clipLimitPerReference
+                    ? `Up to ${caps?.maxReferences} images, videos, or audio clips in total. Only the first ${limits.maxClipSeconds} seconds of each clip are used.`
+                    : `Up to ${limits.maxImages} images, ${limits.maxVideos} videos and ${limits.maxAudio} audio clips. Video and audio each allow ${limits.maxClipSeconds} seconds combined.`}
+                </small>
+              )}
+              {invalid && <div className="video-validation" role="status">{invalid}</div>}
+            </div>
             <div className="video-output-settings">
               {!!caps?.renderModes?.length && (
                 <label>
