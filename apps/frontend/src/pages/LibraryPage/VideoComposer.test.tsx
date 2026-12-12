@@ -1,14 +1,78 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import VideoComposer from './VideoComposer';
 
+vi.mock('../../hooks/useNotifications', () => ({ useNotifications: () => ({ createNotification: vi.fn() }) }));
+
 const service = vi.hoisted(() => ({
   listMedia: vi.fn(),
   generateVideo: vi.fn(),
+  uploadImage: vi.fn(),
 }));
-vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService: service }) }));
+vi.mock('../../hooks/useServices', () => ({ useServices: () => ({
+  mediaService: service,
+  videoRenderService: { generate: (params: unknown, controller: AbortController) => service.generateVideo(params, controller.signal) },
+}) }));
 vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
+
+async function chooseSavedMedia(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole('combobox', { name: 'Saved media' }));
+  await user.click(await screen.findByRole('option', { name }));
+}
+
+it('shows saved, uploaded and pasted images as thumbnail rows and submits their media IDs', async () => {
+  service.listMedia.mockResolvedValue({
+    items: [{ id: 'legacy', fileName: `1-${'a'.repeat(64)}.png`, type: 'image', signedUrl: '/legacy.png' }],
+  });
+  service.uploadImage.mockImplementation(async (file: File) => ({
+    id: file.name, type: 'image', fileName: file.name, signedUrl: `/${file.name}`,
+  }));
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'video', signedUrl: '/video.mp4' }] });
+  const onUploaded = vi.fn();
+  const user = userEvent.setup();
+  render(<VideoComposer onClose={() => {}} onGenerated={() => {}} onUploaded={onUploaded} models={[{
+    id: 'sand-ai/magi-2', provider: 'Sand AI', providerModel: 'magi-2', displayName: 'MAGI-2', type: 'video',
+    capabilities: {
+      aspectRatios: ['16:9'], resolutions: [], textToVideo: true, imageToVideo: true,
+      referenceImages: true, firstLastFrames: false, maxReferences: 4,
+      videoEditing: false, videoExtension: false, durationControl: false,
+    },
+  }]} />);
+
+  const picker = await screen.findByRole('combobox', { name: 'Saved media' });
+  await user.type(picker, 'missing');
+  expect(await screen.findByText('No matches in loaded media')).toBeVisible();
+  await user.clear(picker);
+  await user.type(picker, 'aaaa');
+  expect(await screen.findByRole('listbox', { name: 'Saved media' })).toBeVisible();
+  expect(await screen.findByRole('option', { name: 'Saved image' })).toBeVisible();
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(picker).toHaveValue('');
+  const list = within(screen.getByRole('list', { name: 'Selected media' }));
+  expect(list.getByText('Saved image')).toBeVisible();
+  expect(list.queryByText(/a{40}/)).not.toBeInTheDocument();
+  await user.upload(screen.getByLabelText('Upload reference images'), new File(['upload'], 'companion.png', { type: 'image/png' }));
+  expect(await list.findByText('companion.png')).toBeVisible();
+  await user.click(screen.getByLabelText('Prompt'));
+  await user.paste('Animate the companion.');
+  fireEvent.paste(screen.getByLabelText('Prompt'), {
+    clipboardData: { files: [new File(['clipboard'], 'design.png', { type: 'image/png' })] },
+  });
+  expect(await list.findByText('design.png')).toBeVisible();
+  expect(list.getAllByRole('listitem')).toHaveLength(3);
+  expect(onUploaded).toHaveBeenCalledTimes(2);
+  await user.click(list.getByRole('button', { name: 'Remove Saved image' }));
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+
+  expect(service.generateVideo).toHaveBeenLastCalledWith(expect.objectContaining({
+    prompt: 'Animate the companion.',
+    references: [
+      { mediaId: 'companion.png', role: 'reference' },
+      { mediaId: 'design.png', role: 'reference' },
+    ],
+  }), expect.any(AbortSignal));
+});
 
 it('keeps an end frame on model change and sends it only when supported', async () => {
   service.listMedia.mockResolvedValue({
@@ -50,7 +114,7 @@ it('keeps an end frame on model change and sends it only when supported', async 
   await user.selectOptions(screen.getByLabelText('Duration'), '45');
   await user.click(screen.getByRole('checkbox', { name: 'Generate soundtrack' }));
   await user.selectOptions(screen.getByLabelText('Task'), 'frames');
-  await user.selectOptions(screen.getByLabelText('Saved media'), 'photo');
+  await chooseSavedMedia(user, 'Lake.png');
   await user.selectOptions(screen.getByLabelText('Role for Lake.png'), 'lastFrame');
   await user.type(screen.getByLabelText('Prompt'), 'End at the lake.');
   await user.selectOptions(screen.getByLabelText('Video model'), 'Wan');
@@ -129,6 +193,7 @@ it('groups models by provider and submits only controls accepted by the selected
       { model: id, prompt: 'Waves at sunrise' },
       expect.any(AbortSignal),
     );
+    await user.click(await screen.findByRole('button', { name: 'Create another' }));
   }
 });
 
@@ -197,8 +262,8 @@ it('announces long requests, prevents duplicate submissions, and stops waiting w
   await user.type(screen.getByLabelText('Prompt'), 'Follow the sailboat');
   const before = service.generateVideo.mock.calls.length;
   await user.click(start);
-  expect(screen.getByRole('button', { name: 'Generating…' })).toBeDisabled();
-  expect(screen.getByRole('status')).toHaveTextContent('Longer clips can take several minutes');
+  expect(screen.getByRole('button', { name: 'Continue in background' })).toBeEnabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Check the Media Library');
   await user.click(screen.getByRole('button', { name: 'Stop waiting' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'submitted generation may still finish',
@@ -281,12 +346,12 @@ it('labels the saved HappyWan extension and keeps its meaning when switching tas
     />,
   );
   await user.selectOptions(screen.getByLabelText('Task'), 'extend');
-  await user.selectOptions(await screen.findByLabelText('Saved media'), 'source');
+  await chooseSavedMedia(user, 'Sail.mp4');
   await user.type(screen.getByLabelText('Prompt'), 'Continue the sailboat forward.');
   await user.click(screen.getByRole('button', { name: 'Generate video' }));
   expect(await screen.findByLabelText('Video extension')).toHaveAttribute('src', '/extension.mp4');
-  await user.selectOptions(screen.getByLabelText('Task'), 'reference');
   expect(screen.getByText(/this download contains only the new segment/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Done' })).toHaveClass('btn-primary');
 });
 
 it('offers verified Q4 text lengths and sends saved start and end frames for animation', async () => {
@@ -320,10 +385,11 @@ it('offers verified Q4 text lengths and sends saved start and end frames for ani
   );
   await screen.findByLabelText('Generated video');
 
+  await user.click(screen.getByRole('button', { name: 'Create another' }));
   await user.selectOptions(screen.getByLabelText('Task'), 'frames');
   expect(screen.getByRole('button', { name: 'Generate video' })).toBeDisabled();
-  await user.selectOptions(screen.getByLabelText('Saved media'), 'sail');
-  await user.selectOptions(screen.getByLabelText('Saved media'), 'end');
+  await chooseSavedMedia(user, 'Sail.png');
+  await chooseSavedMedia(user, 'Pier.png');
   expect(screen.queryByLabelText('Aspect ratio')).toBeNull();
   await user.selectOptions(duration, '16');
   await user.click(screen.getByRole('button', { name: 'Generate video' }));
@@ -362,7 +428,7 @@ it('offers only a start frame for Vidu Q3 animation', async () => {
   const user = userEvent.setup();
   expect(screen.queryByLabelText('Saved media')).toBeNull();
   await user.selectOptions(screen.getByLabelText('Task'), 'frames');
-  await user.selectOptions(await screen.findByLabelText('Saved media'), 'frame');
+  await chooseSavedMedia(user, 'Sail.png');
   await user.type(screen.getByLabelText('Prompt'), 'Animate the sail.');
   await user.click(screen.getByRole('button', { name: 'Generate video' }));
 
@@ -392,7 +458,7 @@ it('keeps the output aspect ratio implicit for Ideogram frame inputs', async () 
   expect(await screen.findByLabelText('Aspect ratio')).toHaveValue('adaptive');
   await user.selectOptions(screen.getByLabelText('Task'), 'frames');
   expect(screen.queryByLabelText('Aspect ratio')).toBeNull();
-  await user.selectOptions(screen.getByLabelText('Saved media'), 'poster');
+  await chooseSavedMedia(user, 'Harbor.png');
   await user.type(screen.getByLabelText('Prompt'), 'Animate the poster.');
   await user.click(screen.getByRole('button', { name: 'Generate video' }));
   expect(service.generateVideo).toHaveBeenLastCalledWith({
@@ -423,7 +489,7 @@ it('offers FLUX render modes and sends a single start frame with the chosen sett
   expect(screen.getByLabelText('Duration')).toHaveDisplayValue('Automatic');
   expect(screen.queryByLabelText('Generate soundtrack')).not.toBeInTheDocument();
   await client.selectOptions(screen.getByLabelText('Task'), 'frames');
-  await client.selectOptions(await screen.findByLabelText('Saved media'), 'photo');
+  await chooseSavedMedia(client, 'Lake.png');
   await client.selectOptions(screen.getByLabelText('Render mode'), 'fast');
   await client.selectOptions(screen.getByLabelText('Resolution'), '1440p');
   await client.selectOptions(screen.getByLabelText('Aspect ratio'), '2:1');

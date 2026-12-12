@@ -32,7 +32,7 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
     readonly id: 'google' | 'vertex' = 'google',
   ) {
     this.omni = new OmniVideoAdapter(undefined, undefined, () =>
-      this.configService.getOptionalNumber('objectStorage.maxInputMediaBytes'),
+      this.configService.getOptionalNumber('objectStorage.maxGeneratedVideoBytes'),
     );
   }
 
@@ -94,7 +94,7 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
     const outputBucket = connection.kind === 'vertex' && this.configService.getOptionalString('ai.videos.providers.vertex.outputBucket')?.trim();
     const output = outputBucket ? new VertexVeoOutput(outputBucket) : undefined;
     const sizeLimit = connection.kind === 'vertex'
-      ? omniOutputByteLimit(this.configService.getOptionalNumber('objectStorage.maxInputMediaBytes'))
+      ? omniOutputByteLimit(this.configService.getOptionalNumber('objectStorage.maxGeneratedVideoBytes'))
       : undefined;
 
     const ai = createGoogleGenAiClient(connection, {
@@ -166,7 +166,7 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
     throwIfVideoAborted(signal, true);
     const video = generatedVideo.video;
     if (connection.kind === 'vertex') {
-      const limit = omniOutputByteLimit(this.configService.getOptionalNumber('objectStorage.maxInputMediaBytes'));
+      const limit = omniOutputByteLimit(this.configService.getOptionalNumber('objectStorage.maxGeneratedVideoBytes'));
       if (!video || (video.mimeType && video.mimeType !== 'video/mp4') || (video.uri && video.videoBytes)) throw new Error('Invalid Vertex video response.');
       if (video.uri && output) return output.read(video.uri, limit, signal);
       if (video.videoBytes) return decodeOmniVideo(video.videoBytes, limit);

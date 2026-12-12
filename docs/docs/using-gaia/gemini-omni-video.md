@@ -127,8 +127,8 @@ GAIA keeps provider storage disabled instead of silently changing that privacy c
 No Google conversation ID is saved or replayed.
 A request-owned worker caps error and file-metadata JSON at 8 MiB. Successful Interactions
 responses allow base64 encoding up to the effective media ceiling plus 8 MiB of JSON
-overhead. The effective ceiling is the lesser of `objectStorage.maxInputMediaBytes`
-(25 MiB by default) and the 64 MiB hard provider cap; downloads and validation use
+overhead. The effective ceiling is the lesser of `objectStorage.maxGeneratedVideoBytes`
+(128 MiB by default) and the 64 MiB hard provider cap; downloads and validation use
 that same limit. This avoids imposing an unintended
 roughly 6 MiB video limit when `store:false` requires inline delivery.
 The overall deadline is ten minutes, including reference resolution and output validation.
@@ -149,10 +149,10 @@ credentials and raw provider responses are not logged by the new generation path
 
 ## Output limits
 
-Accepted videos are bounded by `objectStorage.maxInputMediaBytes` (25 MiB by default),
+Accepted videos are bounded by `objectStorage.maxGeneratedVideoBytes` (128 MiB by default),
 with a hard 64 MiB provider ceiling. This same effective limit applies to inline
-decoding, downloads and final validation. To retain larger outputs, explicitly
-increase `BLOB_STORAGE_MAX_INPUT_MEDIA_BYTES`; the provider ceiling still applies.
+decoding, downloads and final validation. Set `BLOB_STORAGE_MAX_GENERATED_VIDEO_BYTES`
+to a lower value to restrict generated video size further.
 Successful inline JSON is bounded by that effective video's base64 ceiling plus 8 MiB overhead;
 error/file-metadata JSON remains capped at 8 MiB. Oversized outputs fail explicitly without retries.
 Protocol sources: [Omni guide](https://ai.google.dev/gemini-api/docs/omni),

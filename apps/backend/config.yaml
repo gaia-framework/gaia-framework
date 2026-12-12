@@ -804,6 +804,7 @@ notifications:
 objectStorage:
   enabled: ${BLOB_STORAGE_ENABLED:-false}
   provider: ${BLOB_STORAGE_PROVIDER:-filesystem}
+  maxGeneratedVideoBytes: ${BLOB_STORAGE_MAX_GENERATED_VIDEO_BYTES:-134217728}
   maxInputMediaBytes: ${BLOB_STORAGE_MAX_INPUT_MEDIA_BYTES:-26214400}
   mediaFetchTimeoutMs: ${BLOB_STORAGE_MEDIA_FETCH_TIMEOUT_MS:-30000}
   upload:

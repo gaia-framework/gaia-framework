@@ -23,8 +23,8 @@ import { normalizeOmniFailure } from './OmniVideoFailure.js';
 import { rejects } from 'node:assert/strict';
 
 describe('Omni video protocol', () => {
-  it('caps accepted output at the storage limit, with the same 25 MiB default', () => {
-    expect(omniOutputByteLimit()).to.equal(25 * 1024 * 1024);
+  it('caps accepted output at the storage limit, up to the provider ceiling by default', () => {
+    expect(omniOutputByteLimit()).to.equal(OMNI_VIDEO_LIMIT);
     expect(omniOutputByteLimit(1024)).to.equal(1024);
     expect(omniOutputByteLimit(128 * 1024 * 1024)).to.equal(OMNI_VIDEO_LIMIT);
     for (const invalid of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {

@@ -9,8 +9,7 @@ import type { MediaRepository } from '../../../../../domain/ports/repositories/m
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
 import { VideoGenerationRequestService } from '../../../../../application/services/media/VideoGenerationRequestService.js';
 import {
-  FLUX_VIDEO_MODEL,
-  fluxVideoOutputByteLimit,
+  generatedVideoStorageLimit,
   normalizeVideoModel,
   OMNI_VIDEO_MODEL,
   VERTEX_OMNI_VIDEO_MODEL,
@@ -141,7 +140,7 @@ export class VideoGenerationToolService {
         runId: context?.runId,
         scope: 'tool-generated-video',
         origin: 'generated',
-        ...(selectedModel === FLUX_VIDEO_MODEL && { maximumGeneratedVideoBytes: fluxVideoOutputByteLimit(resolution) }),
+        maximumGeneratedVideoBytes: generatedVideoStorageLimit(selectedModel, resolution),
         listed: true,
         required: true,
         abortSignal: signal,

@@ -46,6 +46,8 @@ export const httpError = z
     code: z.string().optional(),
     status: z.number().optional(),
     retryable: z.boolean().optional(),
+    uncertain: z.boolean().optional().describe('Video generation may have started despite the error.'),
+    completionNotified: z.boolean().optional().describe('The video outcome was already sent to the owner’s inbox.'),
     details: jsonValue.optional(),
   })
   .loose()

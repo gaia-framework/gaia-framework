@@ -46,6 +46,7 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
   });
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null);
   const [preferencesLoading, setPreferencesLoading] = useState(false);
+  const [pendingVideoToasts, setPendingVideoToasts] = useState<Notification[]>([]);
   const displayedToastIdsRef = useRef<Set<string>>(new Set());
   const pushConfigRef = useRef<NotificationPushConfig | null>(null);
   const handledRouteNotificationIdsRef = useRef<Set<string>>(new Set());
@@ -208,6 +209,8 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     if (shouldSuppressSameConversationToast(notification)) {
       return;
     }
+    const isVideo = notification.type === 'media.video_saved' || notification.type === 'media.video_failed';
+    if (isVideo && location.pathname === '/library') return;
 
     displayedToastIdsRef.current.add(notification.id);
     const executionPath = workflowNotificationPath(notification.action);
@@ -215,6 +218,9 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
       <div>
         <strong>{notification.title}</strong>
         <div>{notification.preview}</div>
+        {notification.type === 'media.video_saved' && notification.sourceId && (
+          <Link to={'/library?' + new URLSearchParams({ video: notification.sourceId, notificationId: notification.id })}>View video</Link>
+        )}
         {executionPath && (
           <Link to={{ pathname: executionPath, search: '?' + new URLSearchParams({ notificationId: notification.id }) }}>
             View workflow run
@@ -224,6 +230,12 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
       { toastId: `notification:${notification.id}` },
     );
   });
+
+  useEffect(() => {
+    if (!pendingVideoToasts.length) return;
+    pendingVideoToasts.forEach(notification => maybeDisplayToast(notification));
+    setPendingVideoToasts(previous => previous.filter(notification => !pendingVideoToasts.includes(notification)));
+  }, [pendingVideoToasts]);
 
   const applyNotificationEvent = useEffectEvent((event: UserEvent, replayed: boolean) => {
     switch (event.type) {
@@ -365,6 +377,9 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
   const createNotification = async (request: CreateNotificationRequest) => {
     const notification = await notificationsService.createNotification(request);
     upsertNotification(notification);
+    if (notification.type === 'media.video_saved' || notification.type === 'media.video_failed') {
+      setPendingVideoToasts(previous => [...previous, notification]);
+    }
     return notification;
   };
 

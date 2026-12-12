@@ -107,6 +107,7 @@ const Consumer = () => {
   return (
     <div>
       <span data-testid="unread-count">{context.unreadCount}</span>
+      <button onClick={() => void context.createNotification({ type: 'media.video_saved', title: 'Video saved', preview: 'Your clip is ready.' })}>Report saved video</button>
       <span data-testid="preferences-state">{context.notificationPreferences ? 'ready' : 'loading'}</span>
     </div>
   );
@@ -242,6 +243,39 @@ describe('NotificationsProvider', () => {
 
     expect(toastInfoMock).toHaveBeenCalledTimes(expectedToasts);
     expect(screen.getByTestId('unread-count')).toHaveTextContent('1');
+  });
+
+  it.each([
+    ['/library', true, 0],
+    ['/', false, 0],
+    ['/', true, 1],
+  ] as const)('delivers video completion on %s with background toasts %s', async (path, enabled, expected) => {
+    getNotificationPreferencesMock.mockResolvedValueOnce({
+      categories: { scheduled_tasks: { toast: enabled, push: false } },
+    });
+    renderWithRouter([path]);
+    await waitFor(() => expect(screen.getByTestId('preferences-state')).toHaveTextContent('ready'));
+
+    const notification = {
+      id: 'saved-1', type: 'media.video_saved', title: 'Video saved', sourceId: 'clip-1',
+      read: false, archived: false, createdAt: new Date().toISOString(),
+    };
+    notificationsServiceMock.createNotification.mockResolvedValueOnce(notification);
+    await act(async () => { screen.getByRole('button', { name: 'Report saved video' }).click(); });
+    expect(screen.getByTestId('unread-count')).toHaveTextContent('1');
+    expect(toastInfoMock).toHaveBeenCalledTimes(expected);
+    await act(async () => {
+      const event = { type: 'notification.created', payload: { notification } };
+      await capturedHandler.current?.(event, { replayed: false });
+      await capturedHandler.current?.(event, { replayed: true });
+    });
+
+    expect(screen.getByTestId('unread-count')).toHaveTextContent('1');
+    expect(toastInfoMock).toHaveBeenCalledTimes(expected);
+    if (expected) {
+      render(<MemoryRouter>{toastInfoMock.mock.calls[0][0]}</MemoryRouter>);
+      expect(screen.getByRole('link', { name: 'View video' })).toHaveAttribute('href', '/library?video=clip-1&notificationId=saved-1');
+    }
   });
 
   it('shows one toast for a live workflow notification and keeps its replay in the same inbox entry', async () => {

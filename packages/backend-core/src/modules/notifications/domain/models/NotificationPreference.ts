@@ -71,7 +71,7 @@ export const mergeNotificationPreferenceCategories = (
 };
 
 export const resolveNotificationPreferenceCategory = (notificationType: string): NotificationPreferenceCategory | null => {
-  if (notificationType.startsWith('scheduled_task.')) {
+  if (notificationType.startsWith('scheduled_task.') || ['media.video_saved', 'media.video_failed'].includes(notificationType)) {
     return 'scheduled_tasks';
   }
 

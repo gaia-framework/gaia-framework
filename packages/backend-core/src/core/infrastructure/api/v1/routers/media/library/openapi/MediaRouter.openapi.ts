@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { HttpApiContract } from '../../../../../../../../shared/http/openapi/HttpApiContract.js';
+import { MAX_LIBRARY_IMAGE_BYTES } from '../../../../../../../application/services/media/MediaAppService.js';
 import {
   binaryContent,
   downloadHeaders,
@@ -32,6 +33,35 @@ export const mediaHttpContract: HttpApiContract = {
         responses: {
           200: jsonResponse(z.object({ items: z.array(mediaDto), nextCursor: z.string().nullable() })),
           ...errorResponses(),
+        },
+      }),
+    },
+    '/images': {
+      post: mediaOperation('uploadMediaImage', 'Upload an image to the Media Library', {
+        description: 'Stores an owned image for reuse by media workflows. Accepts PNG, JPEG, and WebP.',
+        security: userWriteSecurity,
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['image'],
+                additionalProperties: false,
+                properties: {
+                  image: {
+                    type: 'string', format: 'binary',
+                    description: `Image file, up to ${MAX_LIBRARY_IMAGE_BYTES} bytes.`,
+                  },
+                },
+              },
+              encoding: { image: { contentType: 'image/png, image/jpeg, image/webp, application/octet-stream' } },
+            },
+          },
+        },
+        responses: {
+          201: jsonResponse(mediaDto, 'Image saved to the account’s Media Library.'),
+          ...errorResponses([400, 401, 403, 413, 415, 429, 500, 503]),
         },
       }),
     },

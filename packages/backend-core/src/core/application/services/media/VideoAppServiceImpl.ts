@@ -10,8 +10,7 @@ import type { MediaDeliveryService } from './MediaDeliveryService.js';
 import type { VideoAppService, VideoGenerationResult } from './VideoAppService.js';
 import { VideoGenerationRequestService } from './VideoGenerationRequestService.js';
 import {
-  FLUX_VIDEO_MODEL,
-  fluxVideoOutputByteLimit,
+  generatedVideoStorageLimit,
   normalizeVideoModel,
   throwIfVideoAborted,
   VideoGenerationFailure,
@@ -82,7 +81,7 @@ export class VideoAppServiceImpl implements VideoAppService {
       [{ type: 'video', url: generated } satisfies ResolvedVideoContentItem],
       {
         userId, scope: 'generated-videos', origin: 'generated', listed: true, abortSignal: signal,
-        ...(selectedModel === FLUX_VIDEO_MODEL && { maximumGeneratedVideoBytes: fluxVideoOutputByteLimit(resolution) }),
+        maximumGeneratedVideoBytes: generatedVideoStorageLimit(selectedModel, resolution),
       },
     );
     if (stored?.type !== 'video') {

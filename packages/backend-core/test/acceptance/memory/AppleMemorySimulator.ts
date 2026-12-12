@@ -44,6 +44,7 @@ export async function withMemoryClientRelay(base:string,token:string,verify:(por
         return;
       }
       const allowed = req.method === 'GET' && url.pathname === '/api/v1/projects' ||
+        (req.method === 'GET' || req.method === 'PATCH') && url.pathname === '/api/v1/conversations/recall/preferences' ||
         req.method === 'POST' && url.pathname === '/api/v1/memories/organize' ||
         req.method === 'GET' && /^\/api\/v1\/memories(?:\/(?:learned|learning|chat-default))?$/.test(url.pathname) ||
         req.method === 'PUT' && /^\/api\/v1\/memories\/(?:learning|chat-default)$/.test(url.pathname) ||

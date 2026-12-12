@@ -21,6 +21,7 @@ import {
   mediaOperation,
   mediaDto,
   userWriteSecurity,
+  queryParameter,
 } from '../shared/openapi/MediaHttpSchemas.js';
 
 import {
@@ -210,31 +211,33 @@ export const videosHttpContract: HttpApiContract = {
       post: mediaOperation('generateVideo', 'Generate a video', {
         tags: ['Videos'],
         security: userWriteSecurity,
+        parameters: [queryParameter('delivery', z.literal('library'), 'Continue saving the video after the client disconnects and notify the signed-in user of the outcome.')],
         requestBody: jsonBody(videoHttpRequest, {
           prompt: 'A sunrise over the sea.',
           model: OMNI_VIDEO_MODEL,
           aspectRatio: '16:9',
         }),
         description:
-          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Sand AI MAGI-2 supports text, saved reference images and optional soundtrack at 1080p. Ideogram offers text generation, frame pairs and model-specific reference images, duration, resolution and audio settings. Omit aspect ratio for Ideogram, H3 and Vidu frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. FLUX 3.1 Video supports Fast or Quality rendering, text and mixed references, a single opening frame, or editing a saved clip. It always includes audio. Client disconnection stops local work. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
+          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Sand AI MAGI-2 supports text, saved reference images and optional soundtrack at 1080p. Ideogram offers text generation, frame pairs and model-specific reference images, duration, resolution and audio settings. Omit aspect ratio for Ideogram, H3 and Vidu frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. FLUX 3.1 Video supports Fast or Quality rendering, text and mixed references, a single opening frame, or editing a saved clip. It always includes audio. By default, client disconnection stops local work. With delivery=library, the server continues while its process is running and sends an inbox notification. If the response includes completionNotified=true, the client should not send a duplicate notification. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
         responses: {
           200: jsonResponse(
             z.object({
+              completionNotified: z.boolean().optional(),
               videos: z.array(z.string()),
               media: z.array(mediaDto),
             }),
           ),
           ...errorResponses([400, 401, 403, 404, 413, 415, 422, 429, 500, 503]),
           402: jsonResponse(
-            httpError.extend({ uncertain: z.boolean().optional() }),
+            httpError,
             'Insufficient provider credit',
           ),
           502: jsonResponse(
-            httpError.extend({ uncertain: z.boolean().optional() }),
+            httpError,
             'Video provider failed',
           ),
           504: jsonResponse(
-            httpError.extend({ uncertain: z.boolean().optional() }),
+            httpError,
             'Video provider timed out',
           ),
         },
