@@ -1,5 +1,20 @@
 # @gaia-framework/backend-core
 
+## 7.8.0
+
+### Minor Changes
+
+- 9a3fef5: Add GPT-6.3 Astra to OpenAI Responses chat with resumable private audio and MP4 uploads, segmented long recordings, configurable recording limits, optional Fast mode, full-timeline and range review, and deployment-controlled GAIA or OpenAI-hosted video processing. GAIA retains the original attachments and projects audio and video independently when changing models. The expanded model catalog reports optional attachment limits. Workers use FFmpeg and ffprobe for local media processing.
+- b877cc9: Add an authenticated Media Library image upload API and TypeScript SDK method. The React Media Library can upload and name images. The Create video dialog accepts saved images, file uploads, and pasted images as references.
+  
+  Library video generation can finish after navigation, refresh or a lost connection. Pass `delivery: "library"` in the video SDK request options to opt into server-side completion notifications. The default request still cancels on disconnect.
+  
+  Generated videos have a separate 128 MiB storage default, configurable with BLOB_STORAGE_MAX_GENERATED_VIDEO_BYTES. Provider-specific limits still apply.
+
+### Patch Changes
+
+- 339fed8: Keep models from healthy providers available when another provider fails discovery. Model listings now query only the requested category and distinguish rejected Bedrock API keys from permission failures.
+
 ## 7.8.0-rc.0
 
 ### Minor Changes

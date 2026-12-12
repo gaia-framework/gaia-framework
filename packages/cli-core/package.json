@@ -1,6 +1,6 @@
 {
   "name": "@gaia-framework/cli-core",
-  "version": "1.0.10-rc.0",
+  "version": "1.0.10",
   "description": "Shared command-line infrastructure for GAIA clients",
   "author": "GAIA Framework",
   "keywords": [
