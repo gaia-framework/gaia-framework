@@ -1,4 +1,5 @@
 import { ConfigService } from '@gaia-framework/config';
+import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import { MetricAttributes, MetricsService } from '../../../domain/ports/metrics/MetricsService.js';
 import { injectable, inject } from 'inversify';
 import { metrics } from '@opentelemetry/api';
@@ -458,7 +459,7 @@ export class TelemetryMetricsService implements MetricsService {
   private serializeAttributes(attributes: MetricAttributes): string {
     return JSON.stringify(
       Object.keys(attributes)
-        .sort()
+        .sort(compareOrdinalStrings)
         .reduce<Record<string, string | number | boolean>>((acc, key) => {
           acc[key] = attributes[key];
           return acc;

@@ -316,6 +316,17 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     expect(await repository.nextWakeAt()).to.equal(null);
   });
 
+  it("wakes for a pending lease before a later scheduled check", async () => {
+    await service.create(owner, weather);
+    const claim = await repository.claimCheck(date());
+    if (!claim) throw new Error("Expected check");
+    const leaseExpiry = now + LEASE_MS;
+    now = leaseExpiry + 1;
+    await service.create(owner, { ...weather, instruction: "Check another forecast" });
+
+    expect(await repository.nextWakeAt()).to.equal(new Date(leaseExpiry).toISOString());
+  });
+
   it("reuses the candidate and occurrence after crashes, reclaims expired leases, and fences old writes", async () => {
     await service.create(owner, weather);
     const [first, rival] = await Promise.all([repository.claimCheck(date()), repository.claimCheck(date())]);

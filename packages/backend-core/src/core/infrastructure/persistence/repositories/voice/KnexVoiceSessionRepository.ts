@@ -1,5 +1,6 @@
 import { mayCaptureIdentity } from '../identity/IdentityCapturePolicy.js';
 import type { ConfigService } from '@gaia-framework/config';
+import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import { admitSpokenSession, finishSpokenEntries, stageSpokenEntries } from '../memory/MemorySourceAdmission.js';
 import { announceMemoryWork } from '../memory/MemoryWorkNotification.js';
 import { inject, injectable, optional } from 'inversify';
@@ -823,7 +824,8 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
       throw new VoiceStateConflictError('task_revision');
     if (!selected.some(item => item.id === review.id) || !selected.some(item => item.id !== review.id)
       || resolution.supportingEvidenceIds.some(id => !selected.some(item => item.id === id))
-      || JSON.stringify([...new Set(selected.flatMap(item => item.mediaIds))].sort()) !== JSON.stringify([...(resolution.mediaIds ?? [])].sort())
+      || JSON.stringify([...new Set(selected.flatMap(item => item.mediaIds))].sort(compareOrdinalStrings))
+        !== JSON.stringify([...(resolution.mediaIds ?? [])].sort(compareOrdinalStrings))
       || Math.min(...selected.map(item => item.contextRevision)) !== resolution.earliestContextRevision)
       throw new VoiceStateConflictError('task_revision');
 

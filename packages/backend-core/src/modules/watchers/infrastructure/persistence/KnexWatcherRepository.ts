@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { compareOrdinalStrings } from "@gaia-framework/workspace-machine-protocol/ordinal";
 import type { Knex } from "knex";
 import type { Watcher, WatcherEventInput } from "../../domain/Watcher.js";
 import { advanceSchedule, LEASE_MS, readyAt, WINDOW_LATENESS_MS } from "../../domain/WatcherPolicy.js";
@@ -143,7 +144,7 @@ export class KnexWatcherRepository implements WatcherRepository {
     ]);
 
     const instants = [check?.readyAt, recovery?.leaseUntil, delivery?.deliveryReadyAt];
-    return instants.filter((instant): instant is string => Boolean(instant)).sort()[0] ?? null;
+    return instants.filter((instant): instant is string => Boolean(instant)).sort(compareOrdinalStrings)[0] ?? null;
   }
 
   async claimCheck(now: Date): Promise<CheckClaim | undefined> {
