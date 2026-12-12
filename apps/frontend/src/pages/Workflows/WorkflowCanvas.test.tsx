@@ -54,6 +54,27 @@ describe('workflow canvas edits', () => {
     expect(screen.getByRole('button', { name: 'reject to Return output · stop' })).toBeEnabled();
   });
 
+  it('distinguishes routes with the same visible prefix without obscuring unique labels', () => {
+    const graph: WorkflowDefinition = {
+      schemaVersion: 1,
+      entry: 'choose',
+      nodes: [
+        { id: 'choose', kind: 'condition', label: 'Deliver today?', when: { from: 'input' } },
+        { id: 'east', kind: 'output', label: 'Deliver the parcel to the eastern depot' },
+        { id: 'west', kind: 'output', label: 'Deliver the parcel to the western depot' },
+      ],
+      edges: [
+        { id: 'yes', from: 'choose', to: 'east', outcome: 'true' },
+        { id: 'no', from: 'choose', to: 'west', outcome: 'false' },
+      ],
+    };
+
+    render(<WorkflowCanvas graph={graph} selected="" select={vi.fn()} move={vi.fn()} />);
+    expect(screen.getByText('Output · east')).toBeInTheDocument();
+    expect(screen.getByText('Output · west')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Entry · Condition Deliver today?' })).toBeInTheDocument();
+  });
+
   it('keeps a filtered outline at the selected row and resets only for a new search', () => {
     const graph: WorkflowDefinition = {
       schemaVersion: 1,

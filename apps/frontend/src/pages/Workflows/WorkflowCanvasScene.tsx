@@ -24,10 +24,32 @@ interface SceneProps {
   minY: number;
 }
 
+// Two lines of a narrow card can be identical for several long names. Add a stable
+// identifier in the type line without measuring the DOM during pan or zoom.
+function ambiguousLabels(nodes: WorkflowNode[]) {
+  const first = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  for (const node of nodes) {
+    const label = stepLabel(node);
+    if (!label) continue;
+
+    const prefix = node.kind + ':' + label.slice(0, 24).toLowerCase();
+    const previous = first.get(prefix);
+    if (previous === undefined) {
+      first.set(prefix, node.id);
+    } else {
+      ambiguous.add(previous);
+      ambiguous.add(node.id);
+    }
+  }
+  return ambiguous;
+}
+
 // The viewport applies a single transform. Camera motion leaves the graph's DOM and geometry intact.
 export const WorkflowCanvasScene = memo(function WorkflowCanvasScene({
   graph, selected, connecting, positions, incoming, outlets, wires, width, height, minX, minY, handlers,
 }: SceneProps) {
+  const ambiguous = useMemo(() => ambiguousLabels(graph.nodes), [graph.nodes]);
   const groups = useMemo(() => new Map(graph.groups?.map(group => ['@group:' + group.id, group])), [graph.groups]);
   return (
     <>
@@ -38,6 +60,7 @@ export const WorkflowCanvasScene = memo(function WorkflowCanvasScene({
           handlers={handlers}
           node={node}
           entry={graph.entry === node.id}
+          showId={ambiguous.has(node.id)}
           group={groups.get(node.id)}
           selected={selected === node.id}
           connecting={connecting}
@@ -69,13 +92,14 @@ type CardProps = Placed & {
   handlers: WorkflowCardHandlers;
   node: WorkflowNode;
   entry: boolean;
+  showId: boolean;
   group?: StepGroup;
   connecting: boolean;
   selected: boolean;
 };
 
-const Card = memo(function Card({ node, entry, group, selected, connecting, position, minX, minY, handlers }: CardProps) {
-  const { title, subtitle } = nodeCaption(node, entry, group);
+const Card = memo(function Card({ node, entry, showId, group, selected, connecting, position, minX, minY, handlers }: CardProps) {
+  const { title, subtitle } = nodeCaption(node, entry, showId, group);
 
   return (
     <button
@@ -141,13 +165,13 @@ const WireLayer = memo(function WireLayer({ width, height, wires }: WireLayerPro
   );
 });
 
-function nodeCaption(node: WorkflowNode, entry: boolean, group?: StepGroup) {
+function nodeCaption(node: WorkflowNode, entry: boolean, showId: boolean, group?: StepGroup) {
   if (group) return { title: group.label, subtitle: 'Expand · ' + countLabel(group.nodeIds.length, 'step') };
   const kind = stepKinds[node.kind] || node.kind;
   const title = stepTitle(node);
   const caption = node.kind === 'decision' ? 'Decision' : kind;
   const fallback = title === kind ? node.id : caption + ' · ' + node.id;
-  const hint = stepLabel(node) ? caption : fallback;
+  const hint = stepLabel(node) && !showId ? caption : fallback;
   const subtitle = entry ? 'Entry · ' + hint : hint;
   return { title, subtitle };
 }
