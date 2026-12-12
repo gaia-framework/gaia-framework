@@ -40,6 +40,24 @@ describe('ModelPicker', () => {
     expect(onChange).toHaveBeenCalledWith(models[1]);
   });
 
+  it('reopens the list from the focused input and the dedicated popup button', async () => {
+    const user = userEvent.setup();
+    render(<ModelPicker id="models" value={models[0]} models={models} onChange={vi.fn()} />);
+    const input = screen.getByRole('combobox');
+
+    await user.tab();
+    expect(input).toHaveFocus();
+    expect(screen.getByRole('listbox')).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    await user.click(input);
+    expect(screen.getByRole('listbox')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByRole('listbox')).toBeVisible();
+  });
+
   it('keeps Enter in the model search from submitting the previous model to a parent form', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

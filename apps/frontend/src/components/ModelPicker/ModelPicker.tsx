@@ -116,7 +116,7 @@ export default function ModelPicker({
           },
         }}
         renderInput={({ slotProps }) => (
-          <div ref={slotProps.input.ref} className="model-picker-input" onMouseDown={slotProps.input.onMouseDown}>
+          <div ref={slotProps.input.ref} className="model-picker-input">
             <input {...slotProps.htmlInput} className="form-control" aria-label={ariaLabel}
               placeholder={placeholder} required={required} />
             {slotProps.input.endAdornment}
