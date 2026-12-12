@@ -1504,6 +1504,7 @@ const MaintenanceSchema = z.object({
 const ObjectStorageSchema = z.object({
   enabled: zBool.default(false),
   provider: z.enum(["azure", "filesystem"]).default("filesystem"),
+  maxGeneratedVideoBytes: zNum.pipe(z.number().int().positive().safe()).default(128 * 1024 ** 2),
   maxInputMediaBytes: zNum.default(25 * 1024 * 1024),
   mediaFetchTimeoutMs: zNum.default(30_000),
   upload: z.object({

@@ -126,6 +126,14 @@ describe("DefaultContentMediaService", () => {
 
   afterEach(() => sandbox.restore());
 
+  it("stores generated videos above the input limit and enforces the configured output limit", async () => {
+    config.getOptionalNumber.withArgs("objectStorage.maxGeneratedVideoBytes").returns(2048);
+    const generated = { ...context, origin: "generated" as const };
+    const video = { type: "video" as const, data: Buffer.alloc(2048), mimeType: "video/mp4" };
+    await expect(service.storeBinaryMedia(video, generated)).to.eventually.include({ type: "video" });
+    await expect(service.storeBinaryMedia({ ...video, data: Buffer.alloc(2049) }, generated)).to.be.rejectedWith(ContentMediaStorageError);
+  });
+
   it("uses the generated video limit only for binary video output", async () => {
     const bytes = Buffer.alloc(1025);
     const limits = { ...context, maximumGeneratedVideoBytes: 2048 };

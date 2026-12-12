@@ -26,6 +26,12 @@ export class MediaClient {
     return this.requestJson(`/media/${encodeURIComponent(id)}`, { method: "GET" }, options, "Failed to get media");
   }
 
+  async uploadImage(image: Blob, fileName: string, options?: RequestOptions): Promise<MediaDto> {
+    const body = new FormData();
+    body.append("image", image, fileName);
+    return this.requestJson("/media/images", { method: "POST", body }, options, "Failed to upload image");
+  }
+
   /** Authenticated original-image delivery; no credentials are forwarded to object storage. */
   async downloadImage(id: string, options?: RequestOptions): Promise<Response> {
     const response = await this.transport.request(`/media/${encodeURIComponent(id)}/download`, {

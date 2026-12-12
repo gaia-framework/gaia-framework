@@ -85,6 +85,13 @@ export function fluxVideoOutputByteLimit(resolution?: VideoGenerationOptions['re
   return (resolution === '4k' ? 256 : 128) * 1024 ** 2;
 }
 
+export const ALIBABA_VIDEO_OUTPUT_BYTES = 128 * 1024 ** 2;
+
+export function generatedVideoStorageLimit(model: string, resolution?: VideoGenerationOptions['resolution']): number | undefined {
+  if (model === FLUX_VIDEO_MODEL) return fluxVideoOutputByteLimit(resolution);
+  return undefined;
+}
+
 export interface VideoGenerationContext {
   userId?: string;
   abortSignal?: AbortSignal;

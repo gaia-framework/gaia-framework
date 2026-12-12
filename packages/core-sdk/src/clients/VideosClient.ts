@@ -5,12 +5,13 @@ import type { RequestOptions } from '../types';
 export class VideosClient {
   constructor(private readonly transport: Transport) {}
 
+  /** Use library delivery to continue after disconnect and notify the owner when the video is ready. */
   async generateVideo(
     params: GenerateVideoParams,
-    options?: RequestOptions,
+    options?: RequestOptions & { delivery?: 'library' },
   ): Promise<GenerateVideoResponse> {
     const response = await this.transport.request(
-      '/videos',
+      options?.delivery === 'library' ? '/videos?delivery=library' : '/videos',
       {
         method: 'POST',
         signal: options?.signal,
@@ -25,12 +26,14 @@ export class VideosClient {
         code?: string;
         error?: string;
         uncertain?: boolean;
+        completionNotified?: boolean;
       };
 
       throw Object.assign(new Error(failure.error ?? 'Video generation failed'), {
         code: failure.code,
         status: response.status,
         uncertain: failure.uncertain,
+        completionNotified: failure.completionNotified,
       });
     }
 

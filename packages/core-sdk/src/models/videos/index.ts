@@ -19,6 +19,8 @@ export interface GenerateVideoParams {
 }
 
 export interface GenerateVideoResponse {
+  /** True when the server has already created the completion notification. */
+  completionNotified?: boolean;
   videos: string[];
   media: MediaDto[];
 }

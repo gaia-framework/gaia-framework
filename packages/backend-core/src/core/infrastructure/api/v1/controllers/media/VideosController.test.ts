@@ -7,7 +7,12 @@ import { VideoAppService } from '../../../../../application/services/media/Video
 import { WinstonLoggerService } from '../../../../services/logging/WinstonLoggerService.js';
 import { VideoAppServiceImpl } from '../../../../../application/services/media/VideoAppServiceImpl.js';
 import { VideoGenerationFailure } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
-import { EventEmitter } from 'node:events';
+import type { MediaDto } from '../../../../../application/dtos/media/responses/MediaDto.js';
+import { EventEmitter, once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import type { AuthenticatedRequest } from '../../../../../../shared/types/authTypes.js';
 
 describe('VideosController', () => {
   let sandbox: sinon.SinonSandbox;
@@ -124,6 +129,86 @@ describe('VideosController', () => {
       await controller.generateVideoFromPrompt(req, res);
       expect(res.json.called).to.equal(false);
       expect(req.listenerCount('aborted')).to.equal(0);
+    });
+
+    it('finishes and notifies the owner after a real library request disconnects', async () => {
+      const progress = new EventEmitter();
+      const started = once(progress, 'start');
+      const closed = once(progress, 'disconnect');
+      const finish = once(progress, 'finish');
+      const completed = once(progress, 'complete');
+      const createNotification = sandbox.stub().resolves();
+      controller = new VideosController(loggerServiceStub, videoAppServiceStub, { createNotification });
+      videoAppServiceStub.generateVideo.callsFake(async (_user, _prompt, _model, _options, signal) => {
+        progress.emit('start');
+        await finish;
+        expect(signal?.aborted).not.to.equal(true);
+        return { urls: ['/delivery'], media: [{ id: 'clip-1' } as MediaDto] };
+      });
+      const app = express();
+      app.use(express.json());
+      app.post('/videos', async (request, response) => {
+        const authenticated = request as AuthenticatedRequest;
+        authenticated.userId = 'user123';
+        response.once('close', () => progress.emit('disconnect'));
+        await controller.generateVideoFromPrompt(authenticated, response);
+        progress.emit('complete');
+      });
+      const server = createServer(app).listen(0, '127.0.0.1');
+      try {
+        await once(server, 'listening');
+        const { port } = server.address() as AddressInfo;
+        const tab = new AbortController();
+        const submission = fetch(`http://127.0.0.1:${port}/videos?delivery=library`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: 'Animate the lamp.' }), signal: tab.signal,
+        });
+        await started;
+        tab.abort();
+        await submission.catch(() => undefined);
+        await closed;
+        progress.emit('finish');
+        await completed;
+
+        sinon.assert.calledOnce(videoAppServiceStub.generateVideo);
+        sinon.assert.calledOnceWithMatch(createNotification, {
+          userId: 'user123', sourceId: 'clip-1', type: 'media.video_saved',
+          action: { href: '/library?video=clip-1' },
+        });
+      } finally {
+        progress.emit('finish');
+        server.closeAllConnections();
+        server.close();
+      }
+    });
+
+    it('reports a confirmed library provider failure once and preserves its status', async () => {
+      const createNotification = sandbox.stub().resolves();
+      controller = new VideosController(loggerServiceStub, videoAppServiceStub, { createNotification });
+      req.query = { delivery: 'library' };
+      req.body = { prompt: 'Animate the lamp.' };
+      videoAppServiceStub.generateVideo.rejects(new VideoGenerationFailure('video_provider_failed', 502, 'Render failed.'));
+
+      await controller.generateVideoFromPrompt(req, res);
+
+      expect(res.statusCode).to.equal(502);
+      expect(res._getJSON).to.include({ completionNotified: true, code: 'video_provider_failed' });
+      sinon.assert.calledOnceWithMatch(createNotification, { userId: 'user123', type: 'media.video_failed' });
+    });
+
+    it('preserves a saved result if notification delivery is unavailable', async () => {
+      const createNotification = sandbox.stub().rejects(new Error('Delivery unavailable'));
+      controller = new VideosController(loggerServiceStub, videoAppServiceStub, { createNotification });
+      req.query = { delivery: 'library' };
+      req.body = { prompt: 'Animate the lamp.' };
+      videoAppServiceStub.generateVideo.resolves({ urls: ['/delivery'], media: [{ id: 'clip-1' } as MediaDto] });
+
+      await controller.generateVideoFromPrompt(req, res);
+
+      expect(res.statusCode).to.equal(200);
+      expect(res._getJSON.media[0].id).to.equal('clip-1');
+      expect(res._getJSON).not.to.have.property('completionNotified');
+      sinon.assert.calledOnce(videoAppServiceStub.generateVideo);
     });
 
     it('should return 400 if request data is invalid', async () => {
