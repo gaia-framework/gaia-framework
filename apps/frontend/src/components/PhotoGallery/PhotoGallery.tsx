@@ -7,6 +7,7 @@ import ImageModal from '../Modals/ImageModal';
 
 interface PhotoGalleryProps {
   images: Base64File[];
+  disabled?: boolean;
   onRemove: (index: number) => void;
 }
 
@@ -20,27 +21,24 @@ function MediaPreview({ file, fallback, number, audio }: Readonly<{ audio?: bool
   }, [file]);
 
   if (audio) return <audio aria-label={`Audio attachment ${number}`} controls preload="metadata" src={file ? preview : fallback} />;
-  return <video className="gallery-image" controls preload="metadata"
+  return <video className="gallery-image" playsInline controls preload="metadata"
     aria-label={`Video attachment ${number}`} src={file ? preview : fallback} />;
 }
 
-const PhotoGallery: React.FC<PhotoGalleryProps> = ({ images, onRemove }) => {
+const PhotoGallery: React.FC<PhotoGalleryProps> = ({ images, onRemove, disabled }) => {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
 
   function preview(file: Base64File, number: number) {
     const src = `data:${file.type};base64,${file.data}`;
     const kind = chatAttachmentKind(file.type);
-    if (kind === 'audio') {
+    if (kind === 'audio' || kind === 'video') {
+      const name = file.name || file.sourceFile?.name || `${kind === 'audio' ? 'Audio' : 'Video'} ${number}`;
       return (
         <>
-          <span className="attachment-file-name" title={file.name}>{file.name || `Audio ${number}`}</span>
-          <MediaPreview audio file={file.sourceFile} fallback={src} number={number} />
+          <span className="attachment-file-name" title={name}>{name}</span>
+          <MediaPreview audio={kind === 'audio'} file={file.sourceFile} fallback={src} number={number} />
         </>
       );
-    }
-
-    if (kind === 'video') {
-      return <MediaPreview file={file.sourceFile} fallback={src} number={number} />;
     }
 
     return (
@@ -55,7 +53,7 @@ const PhotoGallery: React.FC<PhotoGalleryProps> = ({ images, onRemove }) => {
     <div className="photo-gallery">
       {images.map((file, index) => (
         <div key={index} className={`photo-item photo-item--${chatAttachmentKind(file.type)}`}>
-          <button type="button" className="remove-button" aria-label={`Remove attachment ${index + 1}`}
+          <button type="button" className="remove-button" disabled={disabled} aria-label={`Remove attachment ${index + 1}`}
             onClick={() => onRemove(index)}>
             <CancelIcon />
           </button>

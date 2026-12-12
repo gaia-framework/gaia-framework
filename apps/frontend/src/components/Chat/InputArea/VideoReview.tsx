@@ -54,11 +54,11 @@ export async function prepareAttachments(
   return result;
 }
 
-export function rangeIssue(start: string, end: string, duration?: number) {
+export function rangeIssue(start: string, end: string, duration?: number, kind: 'audio' | 'video' = 'audio') {
   const limit = Math.min(86400, duration ?? 86400);
   if (!start.trim() || !end.trim() || !Number.isFinite(Number(start)) || !Number.isFinite(Number(end))
     || Number(start) < 0 || Number(end) <= Number(start) || Number(end) > limit) {
-    return `Enter a start and a later end between 0 and ${limit} seconds.`;
+    return `For ${kind}, enter a start and a later end between 0 and ${Number(limit.toFixed(3))} seconds.`;
   }
 }
 
@@ -90,8 +90,9 @@ export function useVideoReview(model: LLMInfo | undefined, files: Base64File[], 
   return {
     settings,
     options: hasVideo ? options : undefined,
-    issue: oversized ? 'This video exceeds the hosted limit. Choose GAIA in model settings if available, or use a smaller file.'
-      : range ? rangeIssue(review.start, review.end, video?.durationSeconds) : undefined,
+    issue: oversized ? `This video exceeds the hosted limit (${Math.ceil(hostedLimit / 1_000_000)} MB). `
+      + (policy.allowedExecutionModes.includes('client') ? 'Choose GAIA in Chat settings or use a smaller file.' : 'Use a smaller file.')
+      : range ? rangeIssue(review.start, review.end, video?.durationSeconds, 'video') : undefined,
     controls: hasVideo ? settings : undefined,
   };
 }
@@ -110,7 +111,7 @@ export function ProcessingSetting({ controls, busy }: ControlProps) {
       <label>
         <strong>Video processing</strong>
         {policy.allowedExecutionModes.length > 1 ? (
-          <select aria-label="Processing" disabled={busy} value={execution} onChange={event => setExecution(event.target.value as Execution)}>
+          <select aria-label="Video processing" disabled={busy} value={execution} onChange={event => setExecution(event.target.value as Execution)}>
             {policy.allowedExecutionModes.map(mode => <option key={mode} value={mode}>
               {mode === 'client' ? 'GAIA' : 'OpenAI hosted'}
             </option>)}
@@ -125,26 +126,27 @@ export function ProcessingSetting({ controls, busy }: ControlProps) {
 }
 
 export function VideoReview({ controls, busy }: ControlProps) {
-  const { policy, review, setSelection } = controls;
+  const { policy, review, setSelection, execution } = controls;
   const range = review.mode === 'range';
   if (!review.video || policy.reviewModes.length < 2) return null;
 
   return (
     <fieldset className="video-review" aria-label="Video analysis" disabled={busy}>
-      {review.video && policy.reviewModes.length > 1 && (
-        <label>Review
-          <select value={review.mode} onChange={event => setSelection({ ...review, mode: event.target.value as Review })}>
-            {policy.reviewModes.map(mode => <option key={mode} value={mode}>{reviewLabels[mode]}</option>)}
-          </select>
-        </label>
-      )}
+      <label>
+        <span>Video review <small className="review-processor">· {execution === 'server' ? 'OpenAI hosted' : 'GAIA'}</small></span>
+        <select aria-label="Video review" value={review.mode} onChange={event => setSelection({ ...review, mode: event.target.value as Review })}>
+          {policy.reviewModes.map(mode => <option key={mode} value={mode}>{reviewLabels[mode]}</option>)}
+        </select>
+      </label>
       {range && <div className="review-time-range">
         <label>Start (s)
-          <input type="number" min="0" step="any" value={review.start}
+          <input type="number" inputMode="decimal" min="0" step="any"
+            onFocus={event => event.currentTarget.select()} value={review.start}
             onChange={event => setSelection({ ...review, start: event.target.value })} />
         </label>
         <label>End (s)
-          <input type="number" min="0" step="any" max={review.video?.durationSeconds ?? 86400} value={review.end}
+          <input type="number" inputMode="decimal" min="0" step="any"
+            onFocus={event => event.currentTarget.select()} max={review.video?.durationSeconds ?? 86400} value={review.end}
             onChange={event => setSelection({ ...review, end: event.target.value })} />
         </label>
       </div>}

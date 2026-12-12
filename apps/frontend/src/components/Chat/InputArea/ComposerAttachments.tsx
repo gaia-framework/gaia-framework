@@ -22,7 +22,7 @@ export default function ComposerAttachments({ files, images, model, editingEnabl
       {images.length > 0 && <ImageEditAttachments images={images} model={model}
         editingEnabled={editingEnabled} additionalFiles={files} onRemove={onRemoveImage}
         onPaintedAreaChange={onPaintedAreaChange} busy={busy} allowPainting={allowPainting} />}
-      {files.length > 0 && <PhotoGallery images={files} onRemove={onRemoveFile} />}
+      {files.length > 0 && <PhotoGallery disabled={busy} images={files} onRemove={onRemoveFile} />}
     </div>
   );
 }

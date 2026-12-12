@@ -41,11 +41,13 @@ export function AudioReview({ controls, busy }: Props) {
       </label>}
       {current.range && <div className="review-time-range">
         <label>Start (s)
-          <input aria-label="Audio start (s)" type="number" min="0" step="any" value={current.start}
+          <input aria-label="Audio start (s)" type="number" inputMode="decimal" min="0" step="any"
+            onFocus={event => event.currentTarget.select()} value={current.start}
             onChange={event => set({ ...current, start: event.target.value })} />
         </label>
         <label>End (s)
-          <input aria-label="Audio end (s)" type="number" min="0" step="any" max={current.file?.durationSeconds} value={current.end}
+          <input aria-label="Audio end (s)" type="number" inputMode="decimal" min="0" step="any"
+            onFocus={event => event.currentTarget.select()} max={current.file?.durationSeconds} value={current.end}
             onChange={event => set({ ...current, end: event.target.value })} />
         </label>
       </div>}

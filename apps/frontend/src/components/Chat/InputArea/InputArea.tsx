@@ -190,6 +190,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   const chatTools = nativeImagesOnly && !activeAssistantId && !currentAssistant ? [] : runToolNames;
   const attachmentLabel = voiceInput.active ? 'Attach images' : 'Attach images, audio or MP4 videos';
   const attachmentIssueId = useId();
+  const mediaTray = useRef<HTMLDivElement>(null);
   const limits = voiceInput.active ? undefined : inputModel?.inputLimits;
   const { append, handleAttachment, removeFile, handlePaste } = useFileAttachments(entry, limits);
   const capacity = attachmentCapacity(limits, imageReferences.length);
@@ -661,22 +662,32 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
           onClear={resetActiveAssistant} />
 
         {limits?.maxAttachments && selectedFiles.length + imageReferences.length > 1 && (
-          <div className="composer-attachment-count" role="status">
-            {selectedFiles.length + imageReferences.length} of {limits.maxAttachments} attachments
+          <div className="composer-attachment-count">
+            <span role="status">{selectedFiles.length + imageReferences.length} of {limits.maxAttachments} attachments</span>
+            <button type="button" disabled={draft.submitting} onClick={() => {
+              const control = mediaTray.current?.querySelector<HTMLSelectElement>('.video-review select');
+              control?.focus({ preventScroll: true });
+              control?.scrollIntoView({ block: 'center' });
+            }}>Review options</button>
           </div>
         )}
-        <ComposerAttachments key={key} files={selectedFiles} images={imageReferences} model={inputModel}
-          editingEnabled={editingEnabled} allowPainting={!voiceInput.active} onRemoveFile={removeFile}
-          onPaintedAreaChange={updatePaintedArea} busy={draft.submitting}
-          onRemoveImage={mediaId => entry.update({ images: entry.get().images.filter(item => item.mediaId !== mediaId) })} />
-        {audio.controls && <AudioReview controls={audio.controls} busy={draft.submitting} />}
-        {review.controls && <VideoReview controls={review.controls} busy={draft.submitting} />}
+        <div className="composer-media" ref={mediaTray}>
+          <ComposerAttachments key={key} files={selectedFiles} images={imageReferences} model={inputModel}
+            editingEnabled={editingEnabled} allowPainting={!voiceInput.active} onRemoveFile={removeFile}
+            onPaintedAreaChange={updatePaintedArea} busy={draft.submitting}
+            onRemoveImage={mediaId => entry.update({ images: entry.get().images.filter(item => item.mediaId !== mediaId) })} />
+          {audio.controls && <AudioReview controls={audio.controls} busy={draft.submitting} />}
+          {review.controls && <VideoReview controls={review.controls} busy={draft.submitting} />}
+        </div>
         {uploading > 0 && (
-          <div className="composer-attachment-count" role="status">
-            <span>{percent === 100 ? 'Verifying' : 'Saving'} recording {uploading} of {selectedFiles.filter(file => file.sourceFile).length}</span>
+          <div className="composer-upload" role="status">
+            <span>{percent === 100 ? 'Verifying' : 'Uploading'} recording {uploading} of {selectedFiles.filter(file => file.sourceFile).length}</span>
             <progress aria-label="Upload progress" max="100" value={percent} />
             {percent !== undefined && <span>{percent}%</span>}
-            <button type="button" onClick={() => selectionUpload.current?.abort()}>Cancel</button>
+            <button type="button" onClick={() => {
+              selectionUpload.current?.abort();
+              toast.info('Upload canceled. Your attachments are still in the draft.');
+            }}>Cancel</button>
           </div>
         )}
         {attachmentIssue && (

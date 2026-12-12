@@ -75,42 +75,58 @@ describe('video analysis in the chat composer', () => {
     expect(screen.getByText(/sampled frames and requested audio/i)).toBeVisible();
     expect(request()).toEqual({ execution: 'client', review: 'auto' });
 
-    change('Processing', 'server');
+    change('Video processing', 'server');
     rerender(<Composer model={{ ...model, id: 'test/other' }} files={[]} history />);
-    expect(screen.getByLabelText('Processing')).toHaveValue('client');
+    expect(screen.getByLabelText('Video processing')).toHaveValue('client');
 
     rerender(<Composer model={model} files={[]} history owner="bob" />);
-    expect(screen.getByLabelText('Processing')).toHaveValue('client');
+    expect(screen.getByLabelText('Video processing')).toHaveValue('client');
 
     rerender(<Composer model={model} files={[]} history />);
     expect(screen.getByText(/2 hours, including earlier videos/i)).toBeVisible();
-    expect(screen.queryByLabelText('Review')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Video review')).not.toBeInTheDocument();
     expect(request()).toEqual({ execution: 'server', review: 'auto' });
 
     const restricted: LLMInfo = { ...model, videoUnderstanding: { ...policy, allowedExecutionModes: ['client'] } };
     rerender(<Composer model={restricted} files={[]} history />);
-    expect(screen.queryByLabelText('Processing')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Video processing')).not.toBeInTheDocument();
     expect(request()).toEqual({ execution: 'client', review: 'auto' });
+  });
+
+  it('offers a way around the hosted size limit only when GAIA processing is enabled', () => {
+    const hosted = { ...policy, defaultExecutionMode: 'server' as const, maxHostedVideoBytes: 1_000_000 };
+    const files = [{ ...clip, sourceFile: new File([new ArrayBuffer(1_000_001)], 'scene.mp4') }];
+    const { rerender } = render(<Composer model={{ ...model, videoUnderstanding: hosted }} files={files} />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('1 MB');
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose GAIA');
+    change('Video processing', 'client');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    rerender(<Composer files={files} model={{
+      ...model, videoUnderstanding: { ...hosted, allowedExecutionModes: ['server'] },
+    }} />);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Choose GAIA');
   });
 
   it('applies full review to one new video, even alongside an image, without leaking it to another clip', () => {
     const { rerender } = render(<Composer model={model} files={[image, clip]} />);
-    change('Review', 'full');
+    change('Video review', 'full');
     expect(screen.getByText(/samples span the entire video/i)).toBeVisible();
     expect(request()).toEqual({ execution: 'client', review: 'full' });
 
     rerender(<Composer model={model} files={[clip, { ...clip }]} />);
-    expect(screen.queryByLabelText('Review')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Video review')).not.toBeInTheDocument();
     expect(request().review).toBe('auto');
 
     rerender(<Composer model={model} files={[{ ...clip }]} />);
-    expect(screen.getByLabelText('Review')).toHaveValue('auto');
+    expect(screen.getByLabelText('Video review')).toHaveValue('auto');
   });
 
   it('validates fractional ranges, locks controls during submission and drops times on reset', () => {
     const { rerender } = render(<Composer model={model} files={[clip]} />);
-    change('Processing', 'server');
-    change('Review', 'range');
+    change('Video processing', 'server');
+    change('Video review', 'range');
     expect(screen.getByRole('alert')).toHaveTextContent(/between 0 and 9 seconds/i);
     expect(screen.getByText(/keeps the full original/i)).toBeVisible();
 
@@ -122,12 +138,12 @@ describe('video analysis in the chat composer', () => {
     expect(request()).toEqual({ execution: 'server', review: 'range', startSeconds: 3.25, endSeconds: 5.75 });
 
     rerender(<Composer model={model} files={[clip]} busy />);
-    for (const field of ['Processing', 'Review', 'Start (s)', 'End (s)']) {
+    for (const field of ['Video processing', 'Video review', 'Start (s)', 'End (s)']) {
       expect(screen.getByLabelText(field)).toBeDisabled();
     }
 
     rerender(<Composer model={model} files={[clip]} />);
-    change('Review', 'auto');
+    change('Video review', 'auto');
     expect(screen.queryByLabelText('End (s)')).not.toBeInTheDocument();
     expect(request()).toEqual({ execution: 'server', review: 'auto' });
   });
