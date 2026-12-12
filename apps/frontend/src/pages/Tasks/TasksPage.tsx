@@ -1,3 +1,4 @@
+import { FiCalendar, FiSearch } from 'react-icons/fi';
 import ItemActionsMenu from '../../components/Layout/ItemActionsMenu';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import { useRef, useState } from 'react';
@@ -123,14 +124,15 @@ function OwnedTasksPage() {
   return (
     <main className={`tasks-page workspace-page-scroll ${theme}`} data-bs-theme={theme} aria-labelledby="tasks-title">
       <div className="workspace-page-body">
-        <WorkspacePageHeader title="Scheduled tasks" id="tasks-title">
+        <WorkspacePageHeader title="Scheduled tasks" icon={<FiCalendar />}
+          description="Manage reminders, recurring tasks and past runs." id="tasks-title">
           <Button onClick={() => setEditor('new')}>
             <AddIcon fontSize="small" /> New task
           </Button>
         </WorkspacePageHeader>
 
         <div className="tasks-toolbar">
-          <fieldset className="tasks-filters">
+          <fieldset className="tasks-filters scheduled-task-filters">
             <legend className="visually-hidden">Filter tasks</legend>
             {(['upcoming', 'paused', 'history', 'all'] as const).map((value) => (
               <button
@@ -146,13 +148,16 @@ function OwnedTasksPage() {
           </fieldset>
         </div>
         <div className="tasks-search-row">
-          <Form.Control
-            aria-label="Search tasks"
-            placeholder="Search your tasks"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            type="search"
-          />
+          <div className="workspace-search">
+            <FiSearch aria-hidden="true" />
+            <Form.Control
+              aria-label="Search tasks"
+              placeholder="Search your tasks"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              type="search"
+            />
+          </div>
           <Button variant="outline-secondary" onClick={() => void refresh()} aria-label="Refresh tasks">
             <RefreshIcon fontSize="small" />
           </Button>
@@ -182,7 +187,7 @@ function OwnedTasksPage() {
           </output>
         )}
         {!loading && !error && !visible.length && (
-          <div className="tasks-empty">
+          <div className="workspace-empty gaia-themed-actions tasks-empty">
             <EventAvailableIcon />
             <h2>{tasks.length ? 'No matching tasks' : 'No scheduled tasks yet'}</h2>
             <p>
@@ -191,7 +196,7 @@ function OwnedTasksPage() {
                 : 'Schedule a reminder or ask GAIA to work on something later.'}
             </p>
             {!tasks.length && (
-              <Button variant="outline-primary" onClick={() => setEditor('new')}>
+              <Button variant="primary" onClick={() => setEditor('new')}>
                 Create your first task
               </Button>
             )}

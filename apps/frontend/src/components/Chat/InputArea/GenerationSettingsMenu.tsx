@@ -3,12 +3,15 @@ import { useId, useMemo, useState } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { Popover } from '@mui/material';
 import type { LLMInfo } from '@gaia-framework/browser-sdk';
+import type { ModelCatalogStatus } from '../../../contexts/ModelsContext';
 import { useTheme } from '../../../hooks/useTheme';
 import './GenerationSettingsMenu.css';
 
 interface GenerationSettingsMenuProps {
   models: readonly string[];
   modelCatalog: readonly LLMInfo[];
+  catalogStatus?: ModelCatalogStatus;
+  onRetryCatalog?: () => void;
   selectedModel?: string;
   selectedEffort?: string;
   allowedEfforts: readonly string[];
@@ -28,9 +31,11 @@ interface ModelChoice {
   provider: string;
   displayName: string;
   detail: string;
+  adjustable: boolean;
 }
 
 const reasoningEffortLabels: Readonly<Record<string, string>> = {
+  none: 'None',
   minimal: 'Minimal',
   low: 'Low',
   medium: 'Medium',
@@ -74,6 +79,8 @@ const focusRelativeModelOption = (
 const GenerationSettingsMenu = ({
   models,
   modelCatalog,
+  catalogStatus = 'ready',
+  onRetryCatalog,
   selectedModel,
   selectedEffort,
   allowedEfforts,
@@ -88,6 +95,7 @@ const GenerationSettingsMenu = ({
   const menuId = useId();
   const [anchorElement, setAnchorElement] = useState<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState('');
+  const [adjustableOnly, setAdjustableOnly] = useState(false);
   const isOpen = Boolean(anchorElement);
   const catalogById = useMemo(
     () => new Map(modelCatalog.map(model => [model.id, model])),
@@ -100,6 +108,7 @@ const GenerationSettingsMenu = ({
       provider: routeLabel(id) ?? (metadata?.provider || fallbackProviderName(id)),
       displayName: metadata?.displayName || metadata?.providerModel || fallbackModelName(id),
       detail: id,
+      adjustable: Boolean(metadata?.supportedReasoningEfforts?.length),
     };
   }), [catalogById, models]);
   const selectedMetadata = selectedModel ? catalogById.get(selectedModel) : undefined;
@@ -109,13 +118,15 @@ const GenerationSettingsMenu = ({
   const selectedProvider = selectedModel && routeLabel(selectedModel);
   const selectedModelLabel = selectedProvider ? `${selectedModelName} · ${selectedProvider}` : selectedModelName;
   const normalizedQuery = query.trim().toLocaleLowerCase();
-  const filteredChoices = normalizedQuery
-    ? modelChoices.filter(choice => (
-      choice.id.toLocaleLowerCase().includes(normalizedQuery)
+  const canFilterEffort = modelChoices.some(choice => choice.adjustable);
+  const filteredChoices = useMemo(() => modelChoices.filter(choice => {
+    if (canFilterEffort && adjustableOnly && !choice.adjustable) return false;
+    return !normalizedQuery
+      || choice.id.toLocaleLowerCase().includes(normalizedQuery)
       || choice.displayName.toLocaleLowerCase().includes(normalizedQuery)
-      || choice.provider.toLocaleLowerCase().includes(normalizedQuery)
-    ))
-    : modelChoices;
+      || choice.provider.toLocaleLowerCase().includes(normalizedQuery);
+  }), [modelChoices, canFilterEffort, adjustableOnly, normalizedQuery]);
+  const tabStop = filteredChoices.find(choice => choice.id === selectedModel) ?? filteredChoices[0];
   const groupedChoices = filteredChoices.reduce<Map<string, ModelChoice[]>>((groups, choice) => {
     const group = groups.get(choice.provider) ?? [];
     group.push(choice);
@@ -123,8 +134,11 @@ const GenerationSettingsMenu = ({
     return groups;
   }, new Map());
   const canSelectEffort = allowedEfforts.length > 0;
+  const selectionUnavailable = Boolean(selectedModel && models.length && !models.includes(selectedModel));
+  const emptyCatalog = modelChoices.length === 0;
   const triggerDisabled = modelSelectionDisabled
     && (!canSelectEffort || effortSelectionDisabled)
+    && !(modelLocked && (emptyCatalog || selectionUnavailable))
     && !delegation;
 
   const openMenu = (event: MouseEvent<HTMLButtonElement>) => {
@@ -136,6 +150,7 @@ const GenerationSettingsMenu = ({
   const closeMenu = () => {
     setAnchorElement(null);
     setQuery('');
+    setAdjustableOnly(false);
   };
 
   const focusFirstModelOption = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -164,6 +179,7 @@ const GenerationSettingsMenu = ({
             ? `effort ${selectedEffort ? formatReasoningEffortLabel(selectedEffort) : 'Default'}`
             : undefined,
           modelLocked ? 'model controlled by assistant' : undefined,
+          selectionUnavailable ? 'model unavailable' : undefined,
           delegation?.enabled ? 'subagents enabled' : undefined,
         ].filter(Boolean).join(', ')}
         disabled={triggerDisabled}
@@ -231,18 +247,44 @@ const GenerationSettingsMenu = ({
             </section>
           )}
 
-          <section className="generation-settings-menu__section" aria-labelledby={`${menuId}-model-heading`}>
+          <section
+            className="generation-settings-menu__section generation-settings-menu__models"
+            aria-labelledby={`${menuId}-model-heading`}
+          >
             <div className="generation-settings-menu__section-heading">
               <h3 id={`${menuId}-model-heading`}>Model</h3>
               {modelLocked && <span>Controlled by assistant</span>}
+              {!modelLocked && canFilterEffort && (
+                <label className="generation-settings-filter">
+                  <input
+                    type="checkbox"
+                    checked={adjustableOnly}
+                    onChange={event => setAdjustableOnly(event.target.checked)}
+                  />
+                  Adjustable reasoning only
+                </label>
+              )}
             </div>
 
-            {modelLocked ? (
+            {modelLocked && (
               <div className="generation-settings-menu__locked-model">
                 <span>{selectedModelLabel}</span>
                 <small>{selectedModel}</small>
               </div>
-            ) : (
+            )}
+            {emptyCatalog && (
+              <div className="generation-settings-menu__empty" role="status">
+                {catalogStatus === 'loading' && 'Loading models…'}
+                {catalogStatus === 'error' && 'Couldn’t load chat models.'}
+                {catalogStatus === 'ready' && 'No chat models are available on this server.'}
+                {catalogStatus !== 'loading' && onRetryCatalog && (
+                  <button type="button" className="generation-settings-menu__done" onClick={onRetryCatalog}>
+                    Try again
+                  </button>
+                )}
+              </div>
+            )}
+            {!emptyCatalog && !modelLocked && (
               <>
                 <label className="generation-settings-search">
                   <span className="visually-hidden">Search models</span>
@@ -262,7 +304,7 @@ const GenerationSettingsMenu = ({
                   aria-label="Models"
                   data-generation-model-list
                 >
-                  {[...groupedChoices.entries()].map(([provider, choices]) => (
+                  {isOpen && [...groupedChoices.entries()].map(([provider, choices]) => (
                     <div className="generation-settings-model-group" role="group" aria-label={provider} key={provider}>
                       <div className="generation-settings-model-group__label">{provider}</div>
                       {choices.map(choice => {
@@ -275,6 +317,7 @@ const GenerationSettingsMenu = ({
                             className="generation-settings-model-option"
                             data-generation-model-option
                             key={choice.id}
+                            tabIndex={choice === tabStop ? 0 : -1}
                             disabled={modelSelectionDisabled}
                             onClick={() => onModelChange(choice.id)}
                             onKeyDown={event => {
@@ -292,14 +335,35 @@ const GenerationSettingsMenu = ({
                       })}
                     </div>
                   ))}
-                  {filteredChoices.length === 0 && (
-                    <div className="generation-settings-menu__empty">No matching models.</div>
-                  )}
                 </div>
+                {filteredChoices.length === 0 && (
+                  <div className="generation-settings-menu__empty" role="status">No matching models.</div>
+                )}
               </>
             )}
           </section>
 
+          {selectionUnavailable && (
+            <div className="generation-settings-menu__notice" role="status">
+              {catalogStatus === 'loading' && 'Refreshing models…'}
+              {catalogStatus === 'error' && 'Couldn’t refresh chat models.'}
+              {catalogStatus === 'ready' && (
+                modelLocked
+                  ? 'This assistant’s model is unavailable.'
+                  : 'The selected model is unavailable. Choose another model or refresh the list.'
+              )}
+              {catalogStatus !== 'loading' && onRetryCatalog && (
+                <button type="button" className="generation-settings-menu__done" onClick={onRetryCatalog}>
+                  Refresh models
+                </button>
+              )}
+            </div>
+          )}
+          {selectedMetadata && !canSelectEffort && !selectionUnavailable && (
+            <div className="generation-settings-menu__notice" role="status">
+              This model doesn’t offer adjustable reasoning effort.
+            </div>
+          )}
           {canSelectEffort && (
             <section className="generation-settings-menu__section generation-settings-menu__effort"
               aria-labelledby={`${menuId}-effort-heading`}>

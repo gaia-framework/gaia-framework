@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Alert, Button, Modal, Form } from 'react-bootstrap';
 import type { UpdateConversationParams } from '@gaia-framework/browser-sdk';
 import './EditConversationModal.css';
+import ModelPicker from '../ModelPicker/ModelPicker';
 import { IdentityPageLink } from './Settings/IdentityPageLink';
 import { useTheme } from '../../hooks/useTheme';
 import { useServices } from '../../hooks/useServices';
@@ -35,7 +36,7 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
   const [convoModel, setConvoModel] = useState<string>('');
   
   const { theme } = useTheme();
-  const { models } = useModels();
+  const { models, modelCatalog, catalogStatus } = useModels();
   const { updateConversation } = useConversation();
   const { conversationService, assistantService } = useServices();
 
@@ -133,16 +134,17 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
     }
   };
 
-  const handleModelChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    const selectedModelName = event.target.value;
-    setConvoModel(selectedModelName);
-    logger.log(`Selected model in EditConversationModal: ${selectedModelName}`);
-  };
-
-  const uniqueModels = Array.from(new Set(models));
+  const fieldsDisabled = saving || settingsLoading || inheritanceLoading || Boolean(settingsError);
 
   return (
-    <Modal aria-labelledby="editconversationmodal-edit-conversation" show={show} onHide={() => { if (!saveInFlight.current) onHide(); }} centered className={`edit-conversation-modal ${theme}`}>
+    <Modal
+      aria-labelledby="editconversationmodal-edit-conversation"
+      show={show}
+      onHide={() => { if (!saveInFlight.current) onHide(); }}
+      centered
+      scrollable
+      className={`edit-conversation-modal ${theme}`}
+    >
       <Modal.Header closeButton={!saving}>
         <Modal.Title id="editconversationmodal-edit-conversation">Edit Conversation</Modal.Title>
       </Modal.Header>
@@ -150,8 +152,8 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
         {settingsError && <Alert variant="danger">{settingsError}</Alert>}
         {saveError && <Alert variant="warning">{saveError}</Alert>}
         <Form>
-          <fieldset disabled={saving || settingsLoading || inheritanceLoading || Boolean(settingsError)}>
-            <Form.Group className="mb-3">
+          <fieldset disabled={fieldsDisabled}>
+            <Form.Group className="mb-3" controlId="edit-chat-title">
               <Form.Label>Title</Form.Label>
               <Form.Control
                 type="text"
@@ -161,11 +163,11 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
               />
             </Form.Group>
 
-            <Form.Group className="mb-3">
-              <Form.Label>Instructions <i>(Optional, customizes this conversation)</i></Form.Label>
+            <Form.Group className="mb-3" controlId="edit-chat-instructions">
+              <Form.Label>Instructions <i>Optional</i></Form.Label>
               <Form.Control
                 as="textarea"
-                rows={5}
+                rows={3}
                 placeholder="Enter custom instructions"
                 value={customInstructions}
                 onChange={(e) => setCustomInstructions(e.target.value)}
@@ -173,23 +175,32 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
             </Form.Group>
 
             <Form.Group className="mb-3">
-              <Form.Label>Model</Form.Label>
-              <Form.Select value={convoModel} onChange={handleModelChange}>
-                {convoModel && !uniqueModels.includes(convoModel) && (
-                  <option value={convoModel} disabled>{convoModel}</option>
-                )}
-                {uniqueModels.map((model, index) => (
-                  <option key={`${model}-${index}`} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </Form.Select>
+              <Form.Label htmlFor="edit-chat-model">Model</Form.Label>
+              <ModelPicker
+                id="edit-chat-model"
+                models={models}
+                modelCatalog={modelCatalog}
+                value={convoModel}
+                onChange={setConvoModel}
+                disabled={fieldsDisabled}
+                loading={catalogStatus === 'loading'}
+              />
             </Form.Group>
-            <Form.Check type="switch" id="edit-fresh" label="Fresh chat" checked={fresh} onChange={event => {
-              setFresh(event.target.checked); setFreshChange(event.target.checked);
-            }} />
-            <Form.Text>Fresh keeps this transcript out of cross-chat recall and removes observations learned from it.
-              Previously saved memories remain. Turning Fresh off allows recall to index this transcript again.</Form.Text>
+            <Form.Check
+              type="switch"
+              id="edit-fresh"
+              label="Fresh chat"
+              aria-describedby="edit-chat-memory-help"
+              checked={fresh}
+              onChange={event => {
+                setFresh(event.target.checked);
+                setFreshChange(event.target.checked);
+              }}
+            />
+            <Form.Text id="edit-chat-memory-help">
+              Fresh removes observations learned from this chat and excludes it from cross-chat recall.
+              Saved memories remain. Turn Fresh off to allow recall to index this chat again.
+            </Form.Text>
             <div className="my-2">
               <IdentityPageLink editor assistantId={assistantId} projectId={projectId} fresh={fresh}>
                 {assistantId ? 'View Assistant identity' : 'View GAIA identity'}
@@ -212,7 +223,10 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
         </Form>
       </Modal.Body>
       <Modal.Footer>
-        <Button variant="primary" disabled={saving || settingsLoading || inheritanceLoading || Boolean(settingsError) || !convoTitle.trim()} onClick={handleUpdateConversation}>{saving ? 'Saving…' : 'Update Conversation'}</Button>
+        <Button variant="secondary" type="button" disabled={saving} onClick={onHide}>Cancel</Button>
+        <Button variant="primary" disabled={fieldsDisabled || !convoTitle.trim()} onClick={handleUpdateConversation}>
+          {saving ? 'Saving…' : 'Update Conversation'}
+        </Button>
       </Modal.Footer>
     </Modal>
   );

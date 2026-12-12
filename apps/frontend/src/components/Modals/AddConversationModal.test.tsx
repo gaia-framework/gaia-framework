@@ -31,6 +31,9 @@ describe('AddConversationModal', () => {
 
     const title = screen.getByLabelText('Title');
     const instructions = screen.getByLabelText(/Instructions/);
+    expect(instructions).toHaveAccessibleDescription(/only to this chat/);
+    expect(screen.getByLabelText('Memory')).toHaveAccessibleDescription(/Fresh chats/);
+    expect(screen.getByLabelText('Allow subagents')).toHaveAccessibleDescription(/delegate tasks/);
     await user.type(title, 'Release planning');
     await user.type(instructions, 'Keep answers concise.');
 

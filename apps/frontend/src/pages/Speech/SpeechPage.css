@@ -26,6 +26,10 @@
   text-decoration: none;
   background: transparent;
 }
+.speech-navigation a:focus-visible {
+  outline: 2px solid var(--tr-accent);
+  outline-offset: 3px;
+}
 .speech-navigation a:hover {
   background: var(--tr-panel);
   color: var(--tr-text);
@@ -66,6 +70,41 @@
 .transcription-mode-heading p {
   margin: 0;
 }
+.speech-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(24px, 6cqi, 56px) 20px;
+  text-align: center;
+  border: 1px dashed var(--tr-border);
+  border-radius: 16px;
+  background: var(--tr-panel);
+}
+.speech-unavailable-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: var(--tr-accent-soft);
+  color: var(--tr-accent);
+}
+.speech-unavailable p {
+  max-width: 42ch;
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+  color: var(--tr-muted);
+}
+.speech-unavailable .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 18px;
+}
+.speech-unavailable .btn svg {
+  font-size: 1.1rem;
+}
 .transcription-controls .transcription-helper {
   display: block;
   margin: 8px 0 0;
@@ -83,11 +122,39 @@
     font-size: 0.72rem;
   }
 }
-@container transcription-layout (max-width: 380px) {
-  .speech-navigation svg {
-    display: none;
+@container transcription-layout (max-width: 620px) {
+  .speech-navigation {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 20px;
+  }
+  .speech-navigation a {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 2px;
+    text-align: center;
   }
   .speech-navigation strong {
-    font-size: 0.83rem;
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+    margin: 0;
+  }
+  .speech-navigation small {
+    display: none;
+  }
+}
+@container transcription-layout (max-width: 19rem) {
+  .speech-navigation {
+    grid-template-columns: 1fr;
+  }
+  .speech-navigation a {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: 10px 12px;
+  }
+  .speech-navigation strong {
+    font-size: 0.9rem;
   }
 }

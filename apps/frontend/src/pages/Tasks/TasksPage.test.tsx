@@ -139,6 +139,24 @@ describe('Tasks page', () => {
     expect(await screen.findByText('Task scheduled.')).toBeInTheDocument();
   });
 
+  it('can restore the server default without submitting a model override', async () => {
+    mocks.service.create.mockResolvedValue(task);
+    render(view());
+    await screen.findByText('Review synthetic notes');
+    fireEvent.click(screen.getByRole('button', { name: 'New task' }));
+    fireEvent.change(screen.getByLabelText('Task type'), { target: { value: 'run' } });
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Review progress' } });
+    fireEvent.click(screen.getByText('Advanced options'));
+    const model = screen.getByLabelText('Model');
+    fireEvent.change(model, { target: { value: 'openai/test' } });
+    expect(model).toHaveValue('openai/test');
+    fireEvent.change(model, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule task' }));
+
+    await screen.findByText('Task scheduled.');
+    expect(mocks.service.create.mock.calls[0][0].payload).not.toHaveProperty('model');
+  });
+
   it('separates new conversations from existing destinations and saves the selected conversation', async () => {
     mocks.service.create.mockResolvedValue(task);
     render(view());

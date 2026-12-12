@@ -4,6 +4,8 @@ import TrashIcon from '../Icons/TrashIcon';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import EditIcon from '@mui/icons-material/Edit';
+import FingerprintIcon from '@mui/icons-material/Fingerprint';
+import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import './ItemList.css';
 
 interface ItemListProps {
@@ -58,7 +60,7 @@ const ItemList: React.FC<ItemListProps> = ({
             >
               <div className="list-item-main">
                 <div className="list-item-title-row">
-                  <span className="truncated-text">{item.name || item.title}</span>
+                  <span className="truncated-text" title={item.name || item.title}>{item.name || item.title}</span>
                   {item.hasUnread ? <span className="unread-indicator" aria-label="Unread conversation" /> : null}
                 </div>
                 {renderDetail && (
@@ -76,16 +78,24 @@ const ItemList: React.FC<ItemListProps> = ({
               >
                 <MoreVertIcon />
               </Dropdown.Toggle>
-              <Dropdown.Menu>
+              <Dropdown.Menu className="sidebar-item-actions">
                 {showEdit && onEdit && (
                   <Dropdown.Item onClick={() => onEdit(item.id)}>
                     <EditIcon /> Edit
                   </Dropdown.Item>
                 )}
-                {onOpenIdentity && <Dropdown.Item onClick={() => onOpenIdentity(item.id)}>View identity</Dropdown.Item>}
-                {onMove && <Dropdown.Item onClick={() => onMove(item.id)}>Move to project</Dropdown.Item>}
-                <Dropdown.Item onClick={() => onRemove(item.id)}>
-                  <TrashIcon /> Delete
+                {onOpenIdentity && (
+                  <Dropdown.Item onClick={() => onOpenIdentity(item.id)}>
+                    <FingerprintIcon /> View identity
+                  </Dropdown.Item>
+                )}
+                {onMove && (
+                  <Dropdown.Item onClick={() => onMove(item.id)}>
+                    <DriveFileMoveOutlinedIcon /> Move to project
+                  </Dropdown.Item>
+                )}
+                <Dropdown.Item className="sidebar-item-delete" onClick={() => onRemove(item.id)}>
+                  <TrashIcon aria-hidden="true" /> Delete
                 </Dropdown.Item>
               </Dropdown.Menu>
             </Dropdown>

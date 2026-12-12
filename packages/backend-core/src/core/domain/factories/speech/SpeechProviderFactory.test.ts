@@ -112,6 +112,15 @@ describe("SpeechProviderFactory", () => {
 
     expect(factory.listSpeechToTextModels()).to.deep.equal([sttModel]);
     expect(factory.listTextToSpeechModels()).to.deep.equal([ttsModel]);
+
+    const offline = { id: "offline", getModels: () => { throw new Error("unavailable"); } };
+    const partial = new SpeechProviderFactory(
+      [{ ...ttsMock, ...offline }, ttsMock],
+      [sttMock, { ...sttMock, ...offline }],
+      [], [], [],
+    );
+    expect(partial.listSpeechToTextModels()).to.deep.equal([sttModel]);
+    expect(partial.listTextToSpeechModels()).to.deep.equal([ttsModel]);
   });
 
   it("should skip providers without model catalogs", () => {

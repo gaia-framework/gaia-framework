@@ -9,6 +9,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import { getWebSocketRouteUrl } from '../../utils/websocketUtils';
 import { useRealtimeTranslation } from '../../hooks/useRealtimeTranslation';
 import { TranscriptionStatus } from '../Transcription/TranscriptionControls';
+import SpeechUnavailable from '../Speech/SpeechUnavailable';
 import type { TranslationCapabilities } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../hooks/useServices';
 import './TranslationPage.css';
@@ -17,6 +18,12 @@ export default function TranslationPage() {
   const { speechService } = useServices();
   const [capabilities, setCapabilities] = useState<TranslationCapabilities>();
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => {
+    setCapabilities(undefined);
+    setError('');
+    setAttempt(current => current + 1);
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -28,9 +35,15 @@ export default function TranslationPage() {
       }
     });
     return () => controller.abort();
-  }, [speechService]);
+  }, [speechService, attempt]);
 
-  if (error) return <Alert variant="danger">{error}</Alert>;
+  if (error) {
+    return (
+      <Alert variant="danger">
+        {error} <Button variant="outline-danger" size="sm" onClick={retry}>Try again</Button>
+      </Alert>
+    );
+  }
   if (!capabilities) return <output>Loading translation models…</output>;
 
   const options = capabilities.providers.flatMap(provider =>
@@ -38,7 +51,7 @@ export default function TranslationPage() {
       key: `${provider.id}/${model.id}`, provider, model,
     })) : [],
   );
-  if (!options.length) return <output>No live translation models are available.</output>;
+  if (!options.length) return <SpeechUnavailable mode="translation" retry={retry} />;
   return <TranslationWorkspace options={options} />;
 }
 

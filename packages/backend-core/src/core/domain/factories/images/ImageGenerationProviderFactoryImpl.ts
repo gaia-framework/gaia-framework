@@ -1,4 +1,5 @@
 import { inject, injectable, multiInject, optional } from "inversify";
+import { collectProviderModels } from "../../services/models/ProviderCatalog.js";
 import { ImageGenerationProviderFactory } from "./ImageGenerationProviderFactory.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { ImageGenerationModelInfo } from "../../models/images/ImageGenerationModelInfo.js";
@@ -25,7 +26,7 @@ export class ImageGenerationProviderFactoryImpl implements ImageGenerationProvid
   }
 
   getModels(): ImageGenerationModelInfo[] {
-    return this.imageGenerationServices.flatMap(provider => provider.getModels());
+    return collectProviderModels(this.imageGenerationServices, provider => provider.getModels(), this.loggerService);
   }
 
   getDefaultModel(): string {

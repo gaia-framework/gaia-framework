@@ -333,6 +333,10 @@
   line-height: 1.25;
 }
 
+.sidebar .list-item.active .item-model {
+  color: var(--shell-text);
+}
+
 .sidebar-item-detail {
   display: flex;
   max-width: 100%;

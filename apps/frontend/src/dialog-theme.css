@@ -5,6 +5,7 @@
   --gaia-dialog-text: #171717;
   --gaia-dialog-muted: #565c64;
   --gaia-dialog-border: #c4c7cc;
+  --gaia-dialog-danger: #b42318;
   --gaia-dialog-primary: #0b6fae;
   --gaia-dialog-primary-text: #fff;
   --gaia-dialog-hover: #e9eaed;
@@ -16,6 +17,7 @@
   --gaia-dialog-text: #f4f4f4;
   --gaia-dialog-muted: #babdc1;
   --gaia-dialog-border: #505050;
+  --gaia-dialog-danger: #ff9990;
   --gaia-dialog-primary: #71c7ff;
   --gaia-dialog-primary-text: #10212c;
   --gaia-dialog-hover: #353535;
@@ -100,4 +102,118 @@ html[data-gaia-theme] [role="dialog"] :is(.dialog-cancel, .MuiDialogActions-root
 
 html[data-gaia-theme] [role="dialog"] :is(.dialog-cancel, .MuiDialogActions-root .MuiButton-textInherit, .MuiDialogActions-root .MuiButton-textPrimary):hover {
   background-color: var(--gaia-dialog-hover);
+}
+
+/* Limit form styling to these editors. Media viewers and canvas tools own their layout. */
+html[data-gaia-theme] :is(
+  .settings-modal, .settings-nested-modal, .settings-child-modal, .identity-dialog,
+  .assistant-modal, .convo-modal, .edit-conversation-modal, .item-delete-dialog,
+  .project-modal, .tasks-dialog, .voice-call-modal, .clone-voice-modal, .voice-test-modal,
+  .connected-devices-confirm-modal, .connected-device-events-modal, .connected-device-enrollment,
+  .sign-up-modal, .forgot-password-modal, .login-totp-modal, .gaia-account-email-modal,
+  [aria-labelledby="sidebar-delete-title"], [aria-labelledby="disconnectmodal-disconnect-account"],
+  [aria-labelledby$="-call-recordings"]
+) {
+  --bs-modal-color: var(--gaia-dialog-text);
+  --bs-modal-bg: var(--gaia-dialog-surface);
+  --bs-modal-border-color: var(--gaia-dialog-border);
+  --bs-modal-border-radius: 1rem;
+  --bs-modal-header-border-color: var(--gaia-dialog-divider);
+  --bs-modal-footer-border-color: var(--gaia-dialog-divider);
+  --gaia-dialog-divider: color-mix(in srgb, var(--gaia-dialog-text) 12%, transparent);
+  --gaia-dialog-gutter: clamp(1rem, 3vw, 1.4rem);
+
+  & .modal-content {
+    box-shadow: 0 18px 64px rgb(0 0 0 / 20%);
+  }
+
+  & :is(.modal-header, .modal-footer) {
+    border-color: var(--gaia-dialog-divider);
+    padding-inline: var(--gaia-dialog-gutter);
+  }
+
+  & .modal-header .btn-close {
+    opacity: 0.75;
+    padding: 0.7rem;
+    border-radius: 50%;
+  }
+
+  & .modal-header .btn-close:hover {
+    opacity: 1;
+    box-shadow: none;
+    background-color: rgb(128 128 128 / 18%);
+  }
+
+  & .modal-body:not(.settings-modal__body) {
+    padding-inline: var(--gaia-dialog-gutter);
+    scrollbar-width: thin;
+    scrollbar-color: var(--gaia-scrollbar-thumb) transparent;
+    overflow-wrap: anywhere;
+  }
+
+  & .form-label {
+    font-weight: 600;
+  }
+
+  & .form-text {
+    line-height: 1.45;
+  }
+
+  & :is(.form-control, .form-select):not(.form-control-sm, .form-select-sm) {
+    min-height: 2.625rem;
+  }
+
+  & :is(.form-control, .form-select):focus {
+    border-color: var(--gaia-dialog-primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--gaia-dialog-primary) 18%, transparent);
+  }
+
+  & .form-control::placeholder {
+    color: var(--gaia-dialog-muted);
+    opacity: 1;
+  }
+
+  & :is(.btn, .btn-close, .form-check-input, summary):focus-visible {
+    outline: 2px solid var(--gaia-dialog-primary);
+    outline-offset: 2px;
+  }
+
+  & .modal-footer .btn {
+    min-height: 2.5rem;
+    padding-inline: 1rem;
+    border-radius: 0.65rem;
+    font-weight: 600;
+  }
+
+  & .btn-outline-primary {
+    --bs-btn-color: var(--gaia-dialog-primary);
+    --bs-btn-border-color: color-mix(in srgb, var(--gaia-dialog-primary) 65%, transparent);
+    --bs-btn-hover-bg: var(--gaia-dialog-primary);
+    --bs-btn-hover-border-color: var(--gaia-dialog-primary);
+    --bs-btn-hover-color: var(--gaia-dialog-primary-text);
+    --bs-btn-disabled-color: var(--gaia-dialog-primary);
+    --bs-btn-disabled-border-color: var(--gaia-dialog-border);
+  }
+
+  & .btn-outline-danger {
+    --bs-btn-color: var(--gaia-dialog-danger);
+    --bs-btn-border-color: color-mix(in srgb, var(--gaia-dialog-danger) 72%, transparent);
+    --bs-btn-hover-bg: #b42318;
+    --bs-btn-hover-border-color: #b42318;
+    --bs-btn-hover-color: #fff;
+  }
+}
+
+html[data-gaia-theme="dark"] :is(.settings-modal, .project-modal, .tasks-dialog, .assistant-modal, .convo-modal, .edit-conversation-modal) {
+  & .form-select {
+    color-scheme: dark;
+    --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23c3c7ce' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m3 6 5 5 5-5'/%3e%3c/svg%3e");
+  }
+}
+
+.prompt-editor-modal-content .prompt-editor-body,
+.prompt-variable-modal-content .prompt-variable-fields,
+.connected-devices-forget-dialog .MuiDialogContent-root {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gaia-scrollbar-thumb) transparent;
 }

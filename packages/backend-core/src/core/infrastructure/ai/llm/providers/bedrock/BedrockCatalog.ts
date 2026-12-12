@@ -186,8 +186,18 @@ export class BedrockCatalog {
     });
     if (response.ok) return response.json();
 
+    if (response.status === 403) {
+      // Bedrock also uses AccessDeniedException for an invalid bearer key.
+      const body: unknown = await response.json().catch(() => null);
+      const rejectedKey = z.string().startsWith('Authentication failed:');
+      const authenticationFailed = z.union([
+        z.object({ Message: rejectedKey }),
+        z.object({ message: rejectedKey }),
+      ]).safeParse(body).success;
+      throw createAIExecutionFailure(authenticationFailed ? 'provider_authentication_failed' : 'provider_access_denied');
+    }
+
     await response.body?.cancel();
-    if (response.status === 403) throw createAIExecutionFailure('provider_access_denied');
     if (response.status === 401) throw createAIExecutionFailure('provider_authentication_failed');
 
     throw createAIExecutionFailure('provider_unavailable');

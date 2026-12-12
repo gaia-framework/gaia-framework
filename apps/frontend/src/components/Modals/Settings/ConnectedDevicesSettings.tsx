@@ -1,3 +1,4 @@
+import { FiSmartphone } from 'react-icons/fi';
 import WorkspacePageHeader from '../../Layout/WorkspacePageHeader';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Form, Modal, Spinner } from 'react-bootstrap';
@@ -1051,7 +1052,8 @@ const ConnectedDevicesSettings: React.FC<ConnectedDevicesSettingsProps> = ({ sur
   return (
     <div className={`connected-devices-root connected-devices-root--${surface} ${theme}`} data-testid="connected-devices-root">
       {surface === 'page' ? (
-        <WorkspacePageHeader title="Connected Devices">
+        <WorkspacePageHeader title="Connected Devices" icon={<FiSmartphone />}
+          description="Monitor your devices and manage their rules, events and commands.">
           <Button className="connected-devices-enroll-button" variant="primary" onClick={openEnrollment}>Enroll Device</Button>
           <Button className="connected-devices-refresh" variant="secondary" onClick={() => void refreshFleet()} disabled={loading || pageRefreshing}>Refresh</Button>
         </WorkspacePageHeader>
@@ -2781,7 +2783,7 @@ function DeviceEnrollmentSurface({ page, theme, busy, formId, hasCode, onClose, 
   }
 
   return (
-    <Modal show centered scrollable size="lg" data-bs-theme={theme} className={theme}
+    <Modal show centered scrollable size="lg" data-bs-theme={theme} className={`connected-device-enrollment ${theme}`}
       aria-labelledby={`${formId}-title`} onHide={onClose} keyboard={!busy} backdrop={busy ? 'static' : true}>
       <Modal.Header closeButton={!busy}>
         <Modal.Title id={`${formId}-title`}>Enroll Device</Modal.Title>

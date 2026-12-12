@@ -99,11 +99,21 @@
 }
 
 .settings-search {
+  position: relative;
   flex: 0 0 auto;
   margin-bottom: 0.75rem;
 }
 
+.settings-search-icon {
+  position: absolute;
+  inset: 50% auto auto 0.85rem;
+  transform: translateY(-50%);
+  color: var(--settings-title-muted);
+  pointer-events: none;
+}
+
 .settings-search .form-control {
+  padding-inline-start: 2.4rem;
   min-height: 2.5rem;
   background: var(--settings-input-surface);
   border-color: var(--settings-surface-border);
@@ -148,12 +158,13 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 0.6rem;
 }
 
-.settings-page-link svg {
-  width: 0.75rem;
+.settings-section-icon {
+  font-size: 1.1rem;
+  flex: none;
 }
 
 .settings-nav .nav-item {
@@ -161,6 +172,12 @@
 }
 
 .settings-nav .nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.94rem;
   border-radius: var(--shell-radius-md, 0.65rem);
   color: var(--settings-title-muted);
   font-weight: 600;
@@ -175,6 +192,55 @@
 .settings-nav .nav-link.active {
   background: var(--settings-nav-active);
   color: var(--settings-nav-active-text);
+}
+
+.settings-nav .nav-link.active .settings-section-icon {
+  color: var(--gaia-dialog-primary);
+}
+
+.settings-modal :is(.settings-nav, .settings-content) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gaia-scrollbar-thumb) transparent;
+}
+
+.settings-modal .settings-nav .nav-link:focus-visible {
+  outline: 2px solid var(--gaia-dialog-primary);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.general-settings__row {
+  padding-block: 1rem;
+}
+
+.general-settings__row + .general-settings__row {
+  border-top: 1px solid var(--settings-surface-border);
+}
+
+.general-settings__row .form-switch {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+  gap: 1rem;
+}
+
+.general-settings__row .form-switch .form-check-input {
+  flex-shrink: 0;
+  margin: 0;
+}
+
+.general-settings__row .form-check-label {
+  font-weight: 600;
+  flex-grow: 1;
+  cursor: pointer;
+}
+
+.general-settings__row .settings-help-text {
+  display: block;
+  margin-right: 2.75rem;
+  line-height: 1.5;
 }
 
 .settings-search-empty {
@@ -312,14 +378,15 @@
   .settings-modal .settings-modal__body {
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
-    gap: 1.5rem;
-    height: clamp(24rem, calc(100dvh - 9rem), 38rem);
+    gap: 1.25rem;
+    height: clamp(24rem, calc(100dvh - 9rem), 41rem);
     padding: 1.25rem;
   }
 
   .settings-navigation {
     min-height: 0;
-    padding-right: 0.35rem;
+    border-right: 1px solid var(--settings-surface-border);
+    padding-right: 0.75rem;
   }
 
   .settings-nav {
@@ -332,6 +399,7 @@
     margin: 0;
     overflow-x: hidden;
     overflow-y: auto;
+    padding-right: 0.3rem;
   }
 
   .settings-nav .nav-item,
@@ -346,6 +414,14 @@
 }
 
 @media (max-width: 767px) {
+  .settings-nav .nav-link {
+    min-height: 2.75rem;
+  }
+
+  .settings-nav .settings-section-icon {
+    display: none;
+  }
+
   .settings-modal .modal-dialog {
     width: 100%;
     max-width: 100%;

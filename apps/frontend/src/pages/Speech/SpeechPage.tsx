@@ -1,3 +1,4 @@
+import { FiMic } from 'react-icons/fi';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import { NavLink, Navigate, useParams } from 'react-router-dom';
 import GraphicEqIcon from '@mui/icons-material/GraphicEq';
@@ -18,7 +19,8 @@ export default function SpeechPage() {
   return (
     <main className={`speech-page workspace-page-scroll transcription-page ${theme}`}>
       <div className="workspace-page-body">
-        <WorkspacePageHeader title="Speech" />
+        <WorkspacePageHeader title="Speech" icon={<FiMic />}
+          description="Transcribe a recording, translate live audio or manage your voices." />
         <nav className="speech-navigation" aria-label="Speech tools">
           <NavLink to="/speech/transcription">
             <DescriptionOutlinedIcon />

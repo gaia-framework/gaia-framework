@@ -1,15 +1,3 @@
-.sidebar.dark .item-model {
-  color: rgba(255, 255, 255, 0.6); /* Lighter text color for dark theme */
-  font-size: 0.875rem; /* Smaller font size */
-  margin-top: 0.10rem; /* Small top margin */
-}
-
-.sidebar.light .item-model {
-  color: rgba(0, 0, 0, 0.6); /* Lighter text color for light theme */
-  font-size: 0.875rem; /* Smaller font size */
-  margin-top: 0.10rem; /* Small top margin */
-}
-
 .truncated-text {
   white-space: nowrap;
   overflow: hidden;
@@ -64,7 +52,7 @@
 }
 
 .list-item-selection:focus-visible {
-  outline: 2px solid var(--shell-accent);
+  outline: 2px solid var(--shell-focus);
   outline-offset: 3px;
 }
 
@@ -73,37 +61,30 @@
   box-shadow: none;
 }
 
-.list-item {
-  padding: 0.5rem 1rem; /* Add padding to list items for better spacing */
-  background-color: transparent !important; /* Make background transparent */
-  border: none !important; /* Remove border */
-  color: inherit !important; /* Inherit text color based on theme */
-  border-radius: 8px;
+.sidebar .sidebar-item-actions .dropdown-item svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex-shrink: 0;
 }
 
-.sidebar.dark .list-item:hover {
-  background-color: rgba(255, 255, 255, 0.1) !important; /* Light hover effect for dark theme */
+.sidebar .sidebar-item-actions .sidebar-item-delete {
+  color: var(--shell-danger);
 }
 
-.sidebar.light .list-item:hover {
-  background-color: rgba(0, 0, 0, 0.1) !important; /* Light hover effect for light theme */
+.sidebar .sidebar-item-actions .sidebar-item-delete:is(:hover, :focus) {
+  background: color-mix(in srgb, var(--shell-danger) 9%, transparent);
+  color: var(--shell-danger);
 }
 
-.sidebar.dark .list-item.active {
-  background-color: rgba(255, 255, 255, 0.2) !important; /* Active item background for dark theme */
-  border-radius: 8px; /* Add rounded corners for the active item */
-}
+@media (pointer: coarse) {
+  .sidebar .sidebar-item-actions .dropdown-item {
+    min-height: 2.75rem;
+  }
 
-.sidebar.light .list-item.active {
-  background-color: rgba(0, 0, 0, 0.2) !important; /* Active item background for light theme */
-  border-radius: 8px; /* Add rounded corners for the active item */
-}
-
-.conversations-group {
-  list-style: none;
-  margin-top: 0.5rem;
-  overflow: visible;
-  margin-bottom: 1rem !important;
+  .sidebar .context-menu-button {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
 }
 
 .conversations-group > .list-item {

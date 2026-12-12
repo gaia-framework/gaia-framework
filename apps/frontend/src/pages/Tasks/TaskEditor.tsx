@@ -4,6 +4,7 @@ import type { ScheduledTask } from '@gaia-framework/browser-sdk';
 import { useConversation } from '../../hooks/useConversation';
 import useModels from '../../hooks/useModels';
 import { useTheme } from '../../hooks/useTheme';
+import ModelPicker from '../../components/ModelPicker/ModelPicker';
 import { initialTaskForm, type Repeat, type TaskForm } from './taskPresentation';
 
 interface Props {
@@ -15,7 +16,7 @@ interface Props {
 export default function TaskEditor({ task, onClose, onSave }: Readonly<Props>) {
   const { theme } = useTheme();
   const { conversations } = useConversation();
-  const { models, modelCatalog } = useModels();
+  const { models, modelCatalog, catalogStatus } = useModels();
   const [form, setForm] = useState(() => initialTaskForm(task));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -109,20 +110,21 @@ export default function TaskEditor({ task, onClose, onSave }: Readonly<Props>) {
             {form.kind === 'run' && (
               <details className="tasks-advanced">
                 <summary>Advanced options</summary>
-                <Form.Group className="mt-3" controlId="task-model">
-                  <Form.Label>Model</Form.Label>
-                  <Form.Select value={form.model} onChange={(event) => change('model', event.target.value)}>
-                    <option value="">Use conversation / server default</option>
-                    {form.model && !models.includes(form.model) && (
-                      <option value={form.model}>{form.model} (saved model)</option>
-                    )}
-                    {models.map((model) => (
-                      <option key={model} value={model}>
-                        {modelCatalog?.find((item) => item.id === model)?.displayName || model}
-                      </option>
-                    ))}
-                  </Form.Select>
+                <Form.Group className="mt-3">
+                  <Form.Label htmlFor="task-model">Model</Form.Label>
+                  <ModelPicker
+                    id="task-model"
+                    models={models}
+                    modelCatalog={modelCatalog}
+                    value={form.model}
+                    onChange={(value) => change('model', value)}
+                    defaultLabel="Use default model"
+                    savedLabel="(saved model)"
+                    loading={catalogStatus === 'loading'}
+                    disabled={saving}
+                  />
                   <Form.Text>
+                    {!form.model && 'Uses the conversation model or the server default. '}
                     Model access is checked when the task runs. Other saved execution settings are preserved.
                   </Form.Text>
                 </Form.Group>

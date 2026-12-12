@@ -45,6 +45,7 @@ export default function MoveConversationDialog({
       aria-label="Move chat"
       show
       centered
+      scrollable
       onHide={() => {
         if (!pending.current) onClose();
       }}
@@ -53,11 +54,11 @@ export default function MoveConversationDialog({
       <Modal.Header closeButton={!busy}>
         <Modal.Title>Move chat</Modal.Title>
       </Modal.Header>
-      <Modal.Body>
+      <Modal.Body className="project-move-body">
         {(error || loadError) && (
           <Alert variant="danger">{error || loadError}</Alert>
         )}
-        <p className="text-break">{conversation.title}</p>
+        <p className="text-break fw-semibold">{conversation.title}</p>
         <Form.Group controlId="chat-destination">
           <Form.Label>Project</Form.Label>
           <Form.Select
@@ -73,14 +74,18 @@ export default function MoveConversationDialog({
             ))}
           </Form.Select>
         </Form.Group>
-        <p className="project-memory-note mt-3">
-          History and chat instructions stay with this chat. The destination’s
-          instructions apply to future responses. Finish or cancel any active
-          Run before moving, end voice sessions and close retained workers.
-          Saved memories and Knowledge stay in their original projects. Moving
-          out of a Project-only project makes this transcript eligible for recall
-          in the destination context; moving in does not erase previously included context.
-        </p>
+        <dl className="project-move-details">
+          <dt>Before moving</dt>
+          <dd>Finish or cancel active runs, end voice sessions and close retained workers.</dd>
+          <dt>Chat history and instructions</dt>
+          <dd>Both move with the chat. Future replies follow the destination’s instructions.</dd>
+          <dt>Memory and Knowledge</dt>
+          <dd>Saved memories and Knowledge stay in their original projects.</dd>
+          <dd>
+            Leaving a Project-only project can make this chat eligible for recall at its destination.
+            Moving into one keeps this chat’s existing context.
+          </dd>
+        </dl>
       </Modal.Body>
       <Modal.Footer>
         <Button variant="secondary" disabled={busy} onClick={onClose}>

@@ -60,6 +60,8 @@ const NotificationMenu: React.FC = () => {
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = React.useState(false);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const panelRef = React.useRef<HTMLDivElement>(null);
   const panelId = React.useId();
   const [isMarkingAllRead, setIsMarkingAllRead] = React.useState(false);
 
@@ -67,6 +69,8 @@ const NotificationMenu: React.FC = () => {
     if (!isOpen) {
       return;
     }
+
+    panelRef.current?.focus({ preventScroll: true });
 
     const handlePointerDown = (event: MouseEvent | TouchEvent) => {
       if (!menuRef.current?.contains(event.target as Node)) {
@@ -77,6 +81,7 @@ const NotificationMenu: React.FC = () => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setIsOpen(false);
+        triggerRef.current?.focus({ preventScroll: true });
       }
     };
 
@@ -220,20 +225,22 @@ const NotificationMenu: React.FC = () => {
     <div className="notification-menu" ref={menuRef}>
       <Tooltip title="Notifications" arrow>
         <Button
+          ref={triggerRef}
           variant="secondary"
+          aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
           onClick={() => setIsOpen((current) => !current)}
           size="sm"
           className="header-settings notification-toggle"
           aria-expanded={isOpen}
           aria-haspopup="dialog"
-          aria-controls={panelId}
+          aria-controls={isOpen ? panelId : undefined}
         >
           <NotificationsNoneIcon />
-          {unreadCount > 0 ? <span className="notification-badge">{unreadCount}</span> : null}
+          {unreadCount > 0 ? <span className="notification-badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span> : null}
         </Button>
       </Tooltip>
       {isOpen ? (
-        <div className="notification-panel" id={panelId} role="dialog" aria-label="Notifications">
+        <div ref={panelRef} tabIndex={-1} className="notification-panel" id={panelId} role="dialog" aria-label="Notifications">
           <div className="notification-panel__header">
             <span>Notifications</span>
             {unreadCount > 0 ? (
@@ -254,11 +261,11 @@ const NotificationMenu: React.FC = () => {
               {notifications.map((notification) => (
                 <div key={notification.id} className={`notification-item ${notification.read ? 'is-read' : 'is-unread'}`}>
                   {renderNotificationBody(notification)}
-                  <div className="notification-item__actions">
+                  <div className="notification-item__actions" role="group" aria-label={notification.title}>
                     {notification.read ? (
-                      <button type="button" onClick={() => void markNotificationUnread(notification.id)}>Unread</button>
+                      <button type="button" onClick={() => void markNotificationUnread(notification.id)}>Mark unread</button>
                     ) : (
-                      <button type="button" onClick={() => void markNotificationRead(notification.id)}>Read</button>
+                      <button type="button" onClick={() => void markNotificationRead(notification.id)}>Mark read</button>
                     )}
                     <button type="button" onClick={() => void archiveNotification(notification.id)}>Archive</button>
                     <button type="button" onClick={() => void deleteNotification(notification.id)}>Dismiss</button>

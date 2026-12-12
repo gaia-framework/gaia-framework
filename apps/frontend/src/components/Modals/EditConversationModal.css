@@ -20,6 +20,10 @@
   color-scheme: dark;
 }
 
+.edit-conversation-modal .modal-dialog {
+  max-width: 620px;
+}
+
 .edit-conversation-modal .modal-content {
   overflow: hidden;
   border: 1px solid var(--edit-conversation-border);
@@ -58,12 +62,15 @@
 }
 
 .edit-conversation-modal .form-label i {
+  margin-left: 0.25rem;
+  font-style: normal;
   color: var(--edit-conversation-muted);
   font-size: 0.84rem;
   font-weight: 500;
 }
 
 .edit-conversation-modal .form-text {
+  display: block;
   color: var(--edit-conversation-muted);
 }
 
@@ -80,7 +87,7 @@
 }
 
 .edit-conversation-modal textarea.form-control {
-  min-height: 8rem;
+  min-height: 5.5rem;
   line-height: 1.5;
   resize: vertical;
 }
@@ -105,6 +112,28 @@
   min-height: 2.4rem;
   border-radius: 0.6rem;
   font-weight: 700;
+}
+
+@media (max-width: 360px) {
+  .edit-conversation-modal .modal-footer .btn {
+    padding-inline: 0.6rem;
+    font-size: 0.85rem;
+  }
+}
+
+@media (max-height: 700px) {
+  .edit-conversation-modal :is(.modal-header, .modal-footer) {
+    padding-block: 0.65rem;
+  }
+
+  .edit-conversation-modal .modal-body {
+    padding-block: 0.85rem;
+  }
+
+  .edit-conversation-modal textarea.form-control {
+    min-height: 4rem;
+    height: 4rem;
+  }
 }
 
 .edit-conversation-modal.dark .btn-close {
