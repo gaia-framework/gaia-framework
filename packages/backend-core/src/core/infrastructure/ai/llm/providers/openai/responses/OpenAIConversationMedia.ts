@@ -219,7 +219,8 @@ export class OpenAIConversationMedia {
 
     if (hosted.size && requiresHostedReview(base.tools)) {
       const reviewed = await this.hostedReview.prepare(client, {
-        input: request.input, files: hosted, selection: this.selection, fast: this.fastMode, signal, context,
+        input: request.input, files: hosted, selection: this.selection, fast: this.fastMode,
+        maxOutputTokens: base.max_output_tokens, signal, context,
       });
       return { ...base, input: reviewed };
     }

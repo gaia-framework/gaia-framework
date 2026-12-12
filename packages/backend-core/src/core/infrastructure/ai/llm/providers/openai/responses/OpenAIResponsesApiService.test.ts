@@ -60,6 +60,26 @@ const makeToolInvocationService = () => ({
 });
 
 describe("OpenAIResponsesApiService", () => {
+  it('keeps segment analysis inside the chat output allowance', async () => {
+    const sandbox = sinon.createSandbox();
+
+    try {
+      const create = sandbox.stub().resolves({ status: 'completed', output_text: 'Speech at 2s' });
+      const service = new OpenAIResponsesApiService(
+        sandbox.createStubInstance(WinstonLoggerService), { responses: { create } } as unknown as OpenAI,
+        sandbox.createStubInstance(DefaultToolExecutor), sandbox.createStubInstance(ToolProcessor),
+        sandbox.createStubInstance(ConfigService), testPromptTemplates,
+      );
+      await service.analyzeRecording({
+        model: 'openai/gpt-6.3-astra', userId: 'owner', messages: [], settings: { maxTokens: 512 },
+      }, 'data:audio/wav;base64,YQ==', 0, 10, 'When does speech start?');
+
+      expect(create.firstCall.args[0].max_output_tokens).to.equal(512);
+    } finally {
+      sandbox.restore();
+    }
+  });
+
   it('scopes the first hosted upload and follow-ups to the current credential, including after rotation', async () => {
     const sandbox = sinon.createSandbox();
 

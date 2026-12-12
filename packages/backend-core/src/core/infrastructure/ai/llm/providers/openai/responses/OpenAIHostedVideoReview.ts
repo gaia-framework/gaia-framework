@@ -19,6 +19,7 @@ interface ReviewRequest {
   files: ReadonlyMap<string, string>;
   selection?: { id: string; samples: ResponseUserInputContent[] };
   fast: boolean;
+  maxOutputTokens?: number | null;
   context?: ToolExecutionContext;
   signal?: AbortSignal | null;
 }
@@ -97,11 +98,12 @@ export class OpenAIHostedVideoReview {
   }
 
   private async review(client: OpenAI, request: ReviewRequest, question: string): Promise<string> {
-    const settle = await reserveContextSummary(HOSTED_REVIEW_TOKENS, request.context);
+    const maxTokens = Math.min(request.maxOutputTokens ?? HOSTED_REVIEW_TOKENS, HOSTED_REVIEW_TOKENS);
+    const settle = await reserveContextSummary(maxTokens, request.context);
     const response = await client.responses.create({
       model: 'gpt-6.3-astra',
       store: false,
-      max_output_tokens: HOSTED_REVIEW_TOKENS,
+      max_output_tokens: maxTokens,
       ...(request.fast && { service_tier: 'fast' as const }),
       tools: [{ type: 'video_read', execution: 'server' }],
       instructions: 'Inspect the attached videos for a later assistant. Report precise visual and audio evidence, '

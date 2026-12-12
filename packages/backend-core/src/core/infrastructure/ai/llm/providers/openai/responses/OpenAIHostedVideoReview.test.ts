@@ -84,6 +84,16 @@ describe('Astra hosted review alongside GAIA tools', () => {
     assert.equal(bodies.length, 1);
   });
 
+  it('respects a lower captured output allowance when admitting the extra request', async () => {
+    const { client, media, files, bodies } = fixture();
+    const reserve = sinon.stub().resolves(sinon.stub().resolves());
+    const context = { subagentBudget: true, reserveAdditionalModelRequest: reserve } as unknown as ToolExecutionContext;
+
+    await media.prepareRequest({ ...params, max_output_tokens: 512 }, client, files, undefined, context);
+    sinon.assert.calledOnceWithExactly(reserve, 512);
+    assert.equal(bodies[0].max_output_tokens, 512);
+  });
+
   it('keeps tool-free hosted video direct and does not mix in client reads', async () => {
     const { client, media, files, bodies } = fixture();
     const direct = await media.prepareRequest({ ...params, tools: [] }, client, files);

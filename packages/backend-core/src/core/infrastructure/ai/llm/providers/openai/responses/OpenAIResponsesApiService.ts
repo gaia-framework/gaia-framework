@@ -171,7 +171,7 @@ export class OpenAIResponsesApiService {
   }
 
   async analyzeRecording(options: LLMResponseOptions, url: string, start: number, end: number, question: string) {
-    const maxTokens = 4096;
+    const maxTokens = Math.min(options.settings?.maxTokens ?? 4096, 4096);
     const settle = await reserveContextSummary(maxTokens, options.toolExecutionContext);
     const result = await this.client.responses.create({
       model: 'gpt-6.3-astra', store: false, tools: [], max_output_tokens: maxTokens,
