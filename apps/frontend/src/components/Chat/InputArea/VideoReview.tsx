@@ -71,7 +71,8 @@ export function useVideoReview(model: LLMInfo | undefined, files: Base64File[], 
   const key = JSON.stringify([owner, model?.id]);
   if (!policy?.allowedExecutionModes.length) return {};
 
-  const execution = policy.allowedExecutionModes.includes(preferences[key]) ? preferences[key] : policy.defaultExecutionMode;
+  const hasPreference = policy.allowedExecutionModes.includes(preferences[key]);
+  const execution = hasPreference ? preferences[key] : policy.defaultExecutionMode;
   const review = video && selection?.video === video && policy.reviewModes.includes(selection.mode)
     ? selection : { video, mode: 'auto' as const, start: '0', end: '' };
   const range = review.mode === 'range';
@@ -89,7 +90,9 @@ export function useVideoReview(model: LLMInfo | undefined, files: Base64File[], 
   const hasVideo = videoFiles.length > 0 || history;
   return {
     settings,
-    options: hasVideo ? options : undefined,
+    // The backend can recall a clip outside the client's loaded history. Honor the
+    // selected mode even then, without carrying a prior clip's time range forward.
+    options: hasVideo || hasPreference ? options : undefined,
     issue: oversized ? `This video exceeds the hosted limit (${Math.ceil(hostedLimit / 1_000_000)} MB). `
       + (policy.allowedExecutionModes.includes('client') ? 'Choose GAIA in Chat settings or use a smaller file.' : 'Use a smaller file.')
       : range ? rangeIssue(review.start, review.end, video?.durationSeconds, 'video') : undefined,

@@ -2205,6 +2205,30 @@ describe("RunAppServiceImpl", () => {
       .to.deep.equal({ ...review, execution: 'client' });
   });
 
+  it('pins an explicit local preference for an earlier video on a text follow-up despite a hosted default', async () => {
+    modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves({
+      id: 'test/model', provider: 'test', providerModel: 'model', displayName: 'Model', type: 'llm',
+      inputModalities: ['text', 'video'],
+      videoUnderstanding: { allowedExecutionModes: ['client', 'server'], defaultExecutionMode: 'server', reviewModes: ['auto'] },
+    });
+    const video = { type: 'video' as const, mediaId: '22222222-2222-4222-8222-222222222222' };
+    const history = [{ role: 'user' as const, content: [video] }];
+    chatSessionService.getRecentMessages.resolves(history);
+    messageRepository.getMessages.resolves(history);
+    runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+    runOrchestrator.dispatchRun.resolves({});
+
+    await service.createRun({
+      userId: 'user-1', conversationId: 'conversation-1',
+      content: [{ type: 'text', text: 'What happened at the end?' }],
+      videoUnderstanding: { execution: 'client' },
+    });
+
+    const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
+    expect(snapshot.videoUnderstanding).to.deep.equal({ execution: 'client', review: 'auto' });
+    expect(snapshot.trimmedMessageHistory[0].content).to.deep.equal([video]);
+  });
+
   it('keeps the audio trigger canonical and withholds an earlier unsupported video from the run', async () => {
     modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves({
       id: 'test/model', provider: 'test', providerModel: 'model', displayName: 'Model', type: 'llm',

@@ -333,7 +333,10 @@ On models advertising `videoUnderstanding`, use `allowedExecutionModes`,
 and `content`. For example, `{"execution":"client","review":"range","startSeconds":12.5,"endSeconds":25}`
 reviews a section of one newly attached video. Only `range` accepts bounds.
 `full` also requires one new video. Use `auto` for several videos or a
-history-only question. See [video processing and retention](./llms.md#video-processing-and-retention)
+history-only question. Pass the user's explicit processing choice even if a clip
+is outside the visible chat window. The server can recall earlier videos. A clip
+in history above the hosted limit is replaced with a note for that request.
+See [video processing and retention](./llms.md#video-processing-and-retention)
 before allowing hosted uploads.
 
 Portable context adapters separate media originals from active input. At complete tool-batch

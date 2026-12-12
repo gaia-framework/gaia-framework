@@ -745,7 +745,10 @@ describe('InputArea', () => {
       useConversationMock.mockReturnValue({ ...baseConversation, currentConversation: conversation, conversations: [conversation] });
     };
     const send = useServicesMock().runChatService.sendMessageWithRunStream;
-    send.mockResolvedValue({ terminalEvent: 'run.cancelled' });
+    send.mockResolvedValue({
+      runId: 'run-1', conversationId: 'conversation-1', finalStatus: 'completed',
+      text: 'Done', content: [{ type: 'text', text: 'Done' }], reasoningText: '', result: null,
+    });
     select('test/both');
     const view = render(<InputArea />);
     const prompt = screen.getByRole('textbox');
@@ -773,6 +776,7 @@ describe('InputArea', () => {
       model: 'test/both',
       images: [{ type: 'audio/wav', data: 'data:audio/wav;base64,dGVzdA==' }],
     });
+    await waitFor(() => expect(prompt).toHaveValue(''));
   });
 
   it('preserves six videos during a switch to a stricter model and sends them on switching back', async () => {
@@ -791,7 +795,10 @@ describe('InputArea', () => {
       conversations: [{ id: 'conversation-1', model: selectedModel }],
     }));
     const send = useServicesMock().runChatService.sendMessageWithRunStream;
-    send.mockResolvedValue({ terminalEvent: 'run.cancelled' });
+    send.mockResolvedValue({
+      runId: 'run-1', conversationId: 'conversation-1', finalStatus: 'completed',
+      text: 'Done', content: [{ type: 'text', text: 'Done' }], reasoningText: '', result: null,
+    });
     const view = render(<InputArea />);
     const prompt = screen.getByRole('textbox');
     const files = Array.from({ length: 6 }, (_, i) => new File([String(i)], i + '.mp4', { type: 'video/mp4' }));
@@ -812,6 +819,7 @@ describe('InputArea', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     await waitFor(() => expect(send).toHaveBeenCalledOnce());
     expect(send.mock.calls[0][2].images).toHaveLength(6);
+    await waitFor(() => expect(prompt).toHaveValue(''));
   });
 
   it('keeps the MP4 and prompt when the selected model cannot read video', async () => {

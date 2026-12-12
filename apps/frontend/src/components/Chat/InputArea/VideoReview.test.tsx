@@ -1,5 +1,5 @@
 import type { LLMInfo } from '@gaia-framework/browser-sdk';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { MediaService } from '../../../services/MediaService';
 import type { Base64File } from '../../../types';
@@ -91,6 +91,29 @@ describe('video analysis in the chat composer', () => {
     rerender(<Composer model={restricted} files={[]} history />);
     expect(screen.queryByLabelText('Video processing')).not.toBeInTheDocument();
     expect(request()).toEqual({ execution: 'client', review: 'auto' });
+  });
+
+  it('pins an explicit mode when the backend can recall a video outside the loaded history', () => {
+    const hostedDefault: LLMInfo = {
+      ...model,
+      videoUnderstanding: { ...policy, defaultExecutionMode: 'server' },
+    };
+    const { result, rerender } = renderHook(
+      ({ selected, owner }: { selected: LLMInfo; owner: string }) => useVideoReview(selected, [], false, owner),
+      { initialProps: { selected: hostedDefault, owner: 'alice' } },
+    );
+
+    expect(result.current.options).toBeUndefined();
+    act(() => result.current.settings!.setExecution('client'));
+    expect(result.current.options).toEqual({ execution: 'client', review: 'auto' });
+    expect(result.current.controls).toBeUndefined();
+
+    rerender({ selected: hostedDefault, owner: 'bob' });
+    expect(result.current.options).toBeUndefined();
+    rerender({ selected: { ...model, videoUnderstanding: undefined }, owner: 'alice' });
+    expect(result.current.options).toBeUndefined();
+    rerender({ selected: hostedDefault, owner: 'alice' });
+    expect(result.current.options).toEqual({ execution: 'client', review: 'auto' });
   });
 
   it('offers a way around the hosted size limit only when GAIA processing is enabled', () => {
