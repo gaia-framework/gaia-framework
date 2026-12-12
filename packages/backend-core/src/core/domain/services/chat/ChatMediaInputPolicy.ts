@@ -6,8 +6,8 @@ type InputMessage = Pick<Message<MessageContentInput>, 'content'>;
 type Modalities = readonly string[] | undefined;
 
 const historyNotes = {
-  video: '[Earlier video attachment. Use earlier replies for reported findings. This model cannot inspect the clip directly.]',
-  audio: '[Earlier audio attachment. Use earlier replies for reported findings. This model cannot listen to the recording directly.]',
+  video: '[GAIA omitted the original video from this request after a model switch. Earlier replies may come from a video-capable model. Use their reported findings for follow-ups. The current model cannot inspect the clip directly.]',
+  audio: '[GAIA omitted the original audio from this request after a model switch. Earlier replies may come from an audio-capable model. Use their reported findings for follow-ups. The current model cannot listen to the recording directly.]',
 };
 
 function isRecording(type: string): type is keyof typeof historyNotes {
