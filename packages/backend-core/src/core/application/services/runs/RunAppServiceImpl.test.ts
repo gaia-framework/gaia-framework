@@ -2169,12 +2169,89 @@ describe("RunAppServiceImpl", () => {
     sinon.assert.notCalled(runRepository.saveWithTrigger);
   });
 
-  it('rejects video when the model has no declared video capability before storing the trigger', async () => {
-    await expect(service.createRun({ userId: 'user-1', conversationId: 'conversation-1',
-      content: [{ type: 'video', mediaId: '11111111-1111-4111-8111-111111111111' }],
-    })).to.be.rejected.and.eventually.have.property('code', 'unsupported_media_input');
+  for (const type of ['audio', 'video'] as const) {
+    it(`rejects ${type} when the model has no declared capability before storing the trigger`, async () => {
+      await expect(service.createRun({ userId: 'user-1', conversationId: 'conversation-1',
+        content: [type === 'audio'
+          ? { type: 'audio', mediaId: '11111111-1111-4111-8111-111111111111' }
+          : { type: 'video', mediaId: '11111111-1111-4111-8111-111111111111' }],
+      })).to.be.rejected.and.eventually.have.property('code', 'unsupported_media_input');
+
+      sinon.assert.notCalled(contentMediaService.storeContentMedia);
+      sinon.assert.notCalled(runRepository.saveWithTrigger);
+    });
+  }
+
+  it('rejects disabled processing before storage and snapshots the displayed mode separately from the video', async () => {
+    modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves({
+      id: 'test/model', provider: 'test', providerModel: 'model', displayName: 'Model', type: 'llm',
+      inputModalities: ['text', 'video'],
+      videoUnderstanding: { allowedExecutionModes: ['client'], defaultExecutionMode: 'client', reviewModes: ['auto', 'full', 'range'] },
+    });
+    const video = { type: 'video' as const, mediaId: '22222222-2222-4222-8222-222222222222' };
+    const request = { userId: 'user-1', conversationId: 'conversation-1', content: [video] };
+    await expect(service.createRun({ ...request, videoUnderstanding: { execution: 'server' } }))
+      .to.be.rejected.and.eventually.have.property('code', 'video_processing_unavailable');
     sinon.assert.notCalled(contentMediaService.storeContentMedia);
     sinon.assert.notCalled(runRepository.saveWithTrigger);
+
+    runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+    runOrchestrator.dispatchRun.resolves({});
+    const review = { review: 'range' as const, startSeconds: 0.25, endSeconds: 1.25 };
+    await service.createRun({ ...request, videoUnderstanding: review });
+
+    expect(runRepository.saveWithTrigger.firstCall.args[1].content).to.deep.equal([video]);
+    expect(runExecutionSnapshotRepository.save.firstCall.args[1].videoUnderstanding)
+      .to.deep.equal({ ...review, execution: 'client' });
+  });
+
+  it('pins an explicit local preference for an earlier video on a text follow-up despite a hosted default', async () => {
+    modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves({
+      id: 'test/model', provider: 'test', providerModel: 'model', displayName: 'Model', type: 'llm',
+      inputModalities: ['text', 'video'],
+      videoUnderstanding: { allowedExecutionModes: ['client', 'server'], defaultExecutionMode: 'server', reviewModes: ['auto'] },
+    });
+    const video = { type: 'video' as const, mediaId: '22222222-2222-4222-8222-222222222222' };
+    const history = [{ role: 'user' as const, content: [video] }];
+    chatSessionService.getRecentMessages.resolves(history);
+    messageRepository.getMessages.resolves(history);
+    runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+    runOrchestrator.dispatchRun.resolves({});
+
+    await service.createRun({
+      userId: 'user-1', conversationId: 'conversation-1',
+      content: [{ type: 'text', text: 'What happened at the end?' }],
+      videoUnderstanding: { execution: 'client' },
+    });
+
+    const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
+    expect(snapshot.videoUnderstanding).to.deep.equal({ execution: 'client', review: 'auto' });
+    expect(snapshot.trimmedMessageHistory[0].content).to.deep.equal([video]);
+  });
+
+  it('keeps the audio trigger canonical and withholds an earlier unsupported video from the run', async () => {
+    modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves({
+      id: 'test/model', provider: 'test', providerModel: 'model', displayName: 'Model', type: 'llm',
+      inputModalities: ['text', 'audio'],
+    });
+    const audio = { type: 'audio' as const, mediaId: '11111111-1111-4111-8111-111111111111' };
+    const video = { type: 'video' as const, mediaId: '22222222-2222-4222-8222-222222222222' };
+    const history = [
+      { role: 'user' as const, content: [video, { type: 'text' as const, text: 'What changes?' }] },
+      { role: 'assistant' as const, content: [{ type: 'text' as const, text: 'The light turns blue.' }] },
+    ];
+    chatSessionService.getRecentMessages.resolves(history);
+    messageRepository.getMessages.resolves(history);
+    runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+    runOrchestrator.dispatchRun.resolves({});
+
+    await service.createRun({ userId: 'user-1', conversationId: 'conversation-1', content: [audio] });
+
+    expect(runRepository.saveWithTrigger.firstCall.args[1].content).to.deep.equal([audio]);
+    const messages = runExecutionSnapshotRepository.save.firstCall.args[1].trimmedMessageHistory;
+    expect(messages.at(-1)?.content).to.deep.equal([audio]);
+    expect(JSON.stringify(messages)).to.include('cannot inspect the clip').and.include('The light turns blue.').and.not.include(video.mediaId);
+    expect(history[0].content[0]).to.deep.equal(video);
   });
 
   it("externalizes trigger message images before saving a run", async () => {

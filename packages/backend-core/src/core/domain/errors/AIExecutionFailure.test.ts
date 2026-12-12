@@ -19,6 +19,7 @@ describe("AIExecutionFailure", () => {
     [new OperationCancelledError(), "operation_cancelled", 408, false],
     [{ code: 'voice_operation_recovery_required' }, 'voice_operation_recovery_required', 409, false],
     [{ code: 'subagent_operation_recovery_required' }, 'subagent_operation_recovery_required', 409, false],
+    [new Error("upstream", { cause: { code: "audio_too_large", status: 400 } }), "media_input_too_large", 422, false],
     [{ status: 429 }, "provider_rate_limited", 429, true],
     [{ statusCode: 503 }, "provider_unavailable", 503, true],
     [{ category: "timeout" }, "provider_timeout", 504, true],

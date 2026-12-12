@@ -67,6 +67,56 @@ describe('Automatic text compaction with uncountable media', () => {
     await verify(responsesContextCodec, [old, media, old, ...recent], [media, ...recent]);
   });
 
+  it('keeps video references, metadata and frame reads out of the tool-free Responses summary', async () => {
+    const source: ResponseInputItem = { type: 'message', role: 'user', content: [
+      { type: 'input_video_reference', execution: 'client', video_id: 'clip' },
+    ] };
+    const metadata: ResponseInputItem[] = [
+      { type: 'video_metadata_call', id: 'v1', call_id: 'meta', execution: 'client', video_id: 'clip' },
+      {
+        type: 'video_metadata_call_output', call_id: 'meta', execution: 'client',
+        output: { width: 1280, height: 720, source_fps: 24, duration_seconds: 10, has_audio: true },
+      },
+    ];
+    const read: ResponseInputItem[] = [
+      {
+        type: 'video_read_call', id: 'v2', call_id: 'read', execution: 'client', video_id: 'clip',
+        status: 'completed', start_seconds: 1, end_seconds: 2, modalities: ['frames', 'audio'], frames: { fps: 1 },
+      },
+      {
+        type: 'video_read_call_output', call_id: 'read', execution: 'client', status: 'completed',
+        output: {
+          frames: [{ timestamp_seconds: 1, image_url: 'data:image/jpeg;base64,' + 'a'.repeat(100_000) }],
+          audio: { start_seconds: 1, audio_url: 'data:audio/wav;base64,' + 'b'.repeat(100_000) },
+        },
+      },
+    ];
+    const recent: ResponseInputItem[] = Array.from({ length: 4 }, () => ({ role: 'user', content: 'Recent task' }));
+    const old: ResponseInputItem = { role: 'assistant', content: 'Earlier text '.repeat(700) };
+    const video = [source, ...metadata, ...read];
+
+    assert.ok(estimateContextTextBytes(video) < 1_000);
+    const history = [old, ...video, old, ...recent];
+    await verify(responsesContextCodec, history, [...video, ...recent]);
+
+    const adapter = new PortableContextAdapter(20_000, 1_000, responsesContextCodec, {
+      countTokens: async items => estimateContextTextBytes(items),
+      summarize: async items => {
+        assert.deepEqual(items, [old, old]);
+        return summary;
+      },
+    });
+    const compacted = await adapter.compact(history, 12_000);
+    assert.deepEqual(compacted.slice(1), [...video, ...recent]);
+
+    // With only three following messages, the nominal four-item cut falls inside the exchange.
+    for (const exchange of [metadata, read]) {
+      const latest = [...exchange, ...recent.slice(1)];
+      assert.deepEqual(responsesContextCodec.partition([old, ...latest]).recent, latest);
+      assert.throws(() => responsesContextCodec.partition([exchange[1]]), { reason: 'invalid_compaction' });
+    }
+  });
+
   it('retains chat image and audio messages without counting encoded payloads as text', async () => {
     const media: ChatCompletionMessageParam = { role: 'user', content: [
       { type: 'image_url', image_url: { url: 'https://example.test/image.png' } },

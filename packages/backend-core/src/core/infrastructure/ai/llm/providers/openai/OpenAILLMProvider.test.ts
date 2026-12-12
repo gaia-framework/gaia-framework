@@ -27,6 +27,34 @@ describe("OpenAILLMProvider", () => {
   });
 
   for (const surface of ['direct', 'events', 'stream'] as const) {
+    it(`scopes audio and video to the Astra user message on ${surface}`, async () => {
+      const responses = { ...completedResponsesService(), getResponseEvents: sinon.stub().callsFake(emptyAsyncGenerator) };
+      const stream = { getResponseStream: sinon.stub().callsFake(emptyAsyncGenerator) };
+      const provider = createProvider(responses, {}, stream);
+      const messages: LLMResponseOptions['messages'] = [{
+        role: "user",
+        content: [
+          { type: "text", text: "What happened?" },
+          { type: "video", mediaId: "clip", url: "data:video/mp4;base64,Y2xpcA==" },
+          { type: "audio", mediaId: "sound", url: "data:audio/mpeg;base64,c291bmQ=" },
+        ],
+      }];
+      const options = { messages, userId: "owner", model: "openai/gpt-6.3-astra" };
+
+      if (surface === "direct") await provider.getResponse(options);
+      else for await (const _event of surface === "events" ? provider.getResponseEvents(options) : provider.getResponseStream(options)) { /* drain */ }
+
+      const forwarded = surface === "stream" ? stream.getResponseStream.firstCall.args[1]
+        : (surface === "events" ? responses.getResponseEvents : responses.getResponse).firstCall.args[0];
+
+      expect(forwarded.messages[0].content).to.deep.equal([
+        { type: "input_text", text: "What happened?" },
+        { type: "input_video_reference", video_id: "clip", execution: "client" },
+        { type: "input_audio", audio_url: "data:audio/mpeg;base64,c291bmQ=" },
+      ]);
+      expect(messages[0].content[1]).to.have.property("mediaId", "clip");
+    });
+
     it(`forwards schema unchanged for ${surface}, retaining settings and strict completion`, async () => {
       const responses = { ...completedResponsesService(), getResponseEvents: sinon.stub().callsFake(emptyAsyncGenerator) };
       const stream = { getResponseStream: sinon.stub().callsFake(emptyAsyncGenerator) };

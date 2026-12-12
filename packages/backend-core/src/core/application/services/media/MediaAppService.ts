@@ -63,6 +63,8 @@ export const MAX_LIBRARY_IMAGE_BYTES = 20 * 1024 * 1024;
 
 export interface MediaAppService {
   listMedia(userId: string, input?: MediaListInput): Promise<MediaListResponseDto>;
+  uploadAudio(userId: string, input: { path: string; size: number; fileName: string; mimeType: string }, signal: AbortSignal): Promise<MediaDto>;
+  uploadVideo(userId: string, input: { path: string; size: number; fileName: string }, signal: AbortSignal): Promise<MediaDto>;
   uploadImage(userId: string, input: { bytes: Buffer; mimeType: string; fileName: string }, signal?: AbortSignal): Promise<MediaDto>;
   getMedia(id: string, userId: string): Promise<MediaDto>;
   inspectVideoReferenceClip(id: string, userId: string, maximumBytes: number, signal?: AbortSignal, includeBytes?: boolean): Promise<VideoReferenceClipInfo>;

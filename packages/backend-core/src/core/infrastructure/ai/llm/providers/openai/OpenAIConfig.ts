@@ -1,4 +1,4 @@
-import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
+import { chatAttachmentLimits, type LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
 import { getGpt6ResponsesModelProfile, getOpenAIModelCapabilities } from "./OpenAIModelCapabilities.js";
 import { SupportedTool } from "../../../../../domain/models/tools/SupportedTool.js";
 
@@ -24,6 +24,11 @@ function createGpt6ResponsesModel(providerModel: string, displayName: string): O
 
 const openaiModelDefinitions: OpenAIModelInfo[] = [
   createGpt6ResponsesModel('gpt-6.2-sol', 'GPT-6.2 Sol (OpenAI)'),
+  {
+    ...createGpt6ResponsesModel('gpt-6.3-astra', 'GPT-6.3 Astra (OpenAI)'),
+    inputModalities: ['text', 'image', 'audio', 'video'],
+    supportsAgenticVideo: true,
+  },
   createGpt6ResponsesModel('gpt-6.2-astra', 'GPT-6.2 Astra (OpenAI)'),
   createGpt6ResponsesModel('gpt-6.1-sol', 'GPT-6.1 Sol (OpenAI)'),
   createGpt6ResponsesModel('gpt-6.1-terra', 'GPT-6.1 Terra (OpenAI)'),
@@ -381,6 +386,16 @@ const openaiModelDefinitions: OpenAIModelInfo[] = [
 
 export const openaiModelInfo: OpenAIModelInfo[] = openaiModelDefinitions.map(model => ({
   ...model,
+  ...(model.inputModalities?.includes('image') && {
+    inputLimits: {
+      ...chatAttachmentLimits,
+      maxImages: 1500,
+      ...(model.inputModalities.includes('audio') && {
+        maxAudioDurationSeconds: 20 * 60,
+        maxDecodedAudioBytes: 64 * 1024 * 1024,
+      }),
+    },
+  }),
   ...getOpenAIModelCapabilities(model.providerModel),
 }));
 

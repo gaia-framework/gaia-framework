@@ -167,6 +167,12 @@ export class FilesystemBlobStorageService implements
     }
   }
 
+  async openBlob(location: BlobLocation, signal?: AbortSignal): Promise<AsyncIterable<Uint8Array>> {
+    const target = this.resolveObjectPath(location.bucket ?? this.bucket, location.key);
+    await this.assertSafeExistingPath(target, false);
+    return createReadStream(target, { signal });
+  }
+
   async downloadBlob(blobName: string, bucketName?: string, options?: { maxBytes: number; abortSignal?: AbortSignal }): Promise<Buffer> {
     const target = this.resolveObjectPath(bucketName ?? this.bucket, blobName);
     try {

@@ -28,7 +28,7 @@ type PolicyGroup = readonly [
 ];
 const groups: readonly PolicyGroup[] = [
   [["gpt-6-sol","gpt-6-luna","gpt-6.1-terra"], ["none","low","medium","high","xhigh","max"], "without_reasoning"],
-  [["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"], ["low","medium","high","xhigh","max"], "never"],
+  [["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"], ["low","medium","high","xhigh","max"], "never"],
   [["gpt-4o-audio-preview","gpt-4o-mini-audio-preview","gpt-4o-mini-transcribe","gpt-4o-transcribe","gpt-5-chat-latest"], [], "never"],
   [["gpt-5","gpt-5-mini","gpt-5-nano"], ["minimal","low","medium","high"], "never"],
   [["gpt-5-pro-2025-10-06","gpt-5-pro"], ["high"], "never"],

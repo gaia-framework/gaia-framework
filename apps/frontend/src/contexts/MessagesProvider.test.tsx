@@ -249,6 +249,37 @@ describe('Optimistic Run rendering identity', () => {
     expect(rows[1].id).toBe('next');
   });
 
+  it('keeps the media ID and expiry so an uploaded recording can refresh before history arrives', () => {
+    const { result } = renderHook(() => React.useContext(MessagesContext)!, { wrapper: MessagesProvider });
+    const urlExpiresAt = '2030-01-01T00:00:00Z';
+
+    act(() => result.current.addUserMessage('', 'chat', [
+      { type: 'audio/wav', data: '/audio.wav', mediaId: 'recording', urlExpiresAt },
+      { type: 'video/mp4', data: '/video.mp4', mediaId: 'clip', urlExpiresAt },
+    ]));
+
+    expect(result.current.messages.get('chat')![0].content).toEqual([
+      { type: 'audio', url: '/audio.wav', mediaId: 'recording', urlExpiresAt },
+      { type: 'video', url: '/video.mp4', mediaId: 'clip', urlExpiresAt },
+    ]);
+  });
+
+  it('preserves audio and video on the optimistic user message with the same order as the Run', () => {
+    const { result } = renderHook(() => React.useContext(MessagesContext)!, { wrapper: MessagesProvider });
+    const audio = 'data:audio/mp4;base64,dGVzdA==';
+    const video = 'data:video/mp4;base64,dGVzdA==';
+
+    act(() => result.current.addUserMessage('Compare', 'chat', [
+      { type: 'audio/mp4', data: audio },
+      { type: 'video/mp4', data: video },
+    ]));
+    expect(result.current.messages.get('chat')![0].content).toEqual([
+      { type: 'text', text: 'Compare' },
+      { type: 'audio', url: audio },
+      { type: 'video', url: video },
+    ]);
+  });
+
   it('hydrates acknowledged voice images on the existing user row without duplicating or erasing media', () => {
     const { result } = renderHook(() => React.useContext(MessagesContext)!, { wrapper: MessagesProvider });
 

@@ -189,6 +189,24 @@ describe("ScheduledRunDispatchService", () => {
     sinon.restore();
   });
 
+  it('pins the processing default for an earlier video before queueing a scheduled run', async () => {
+    const video = { type: 'video' as const, mediaId: 'owned-clip' };
+    const history = [{ role: 'user' as const, content: [video], conversationId: 'conv-1', id: 'old' }];
+    chatSessionService.getRecentMessages.resolves(history);
+    messageRepository.getMessages.resolves(history);
+    modelService.getModelInfo.resolves({
+      id: 'test/video', type: 'llm', provider: 'test', providerModel: 'video', displayName: 'Video',
+      inputModalities: ['text', 'video'],
+      videoUnderstanding: { allowedExecutionModes: ['server'], defaultExecutionMode: 'server', reviewModes: ['auto'] },
+    });
+
+    await service.dispatch(task, execution, 'conv-1');
+
+    const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
+    expect(snapshot.videoUnderstanding).to.deep.equal({ execution: 'server', review: 'auto' });
+    expect(snapshot.trimmedMessageHistory[0].content).to.deep.equal([video]);
+  });
+
   it('captures the scheduled destination scope without injecting automatic personal memory', async () => {
     const strict = { version: 1, projectId: 'project-a', mode: 'project-only' } as const;
     scopes.resolve.resolves(strict);

@@ -1,3 +1,4 @@
+import { uploadManifest } from '../../../../../../../application/services/media/ResumableMediaUploads.js';
 import { z } from 'zod';
 import type { HttpApiContract } from '../../../../../../../../shared/http/openapi/HttpApiContract.js';
 import { MAX_LIBRARY_IMAGE_BYTES } from '../../../../../../../application/services/media/MediaAppService.js';
@@ -33,6 +34,64 @@ export const mediaHttpContract: HttpApiContract = {
         responses: {
           200: jsonResponse(z.object({ items: z.array(mediaDto), nextCursor: z.string().nullable() })),
           ...errorResponses(),
+        },
+      }),
+    },
+    '/uploads': {
+      post: mediaOperation('beginMediaUpload', 'Start or resume a private media upload', {
+        description: 'Hash each consecutive uploadPartBytes chunk with SHA-256. Submit the same manifest on retry to find missing zero-based parts.',
+        security: userWriteSecurity,
+        requestBody: { required: true, content: { 'application/json': { schema: uploadManifest } } },
+        responses: {
+          200: jsonResponse(z.object({ uploadId: z.string(), missingParts: z.array(z.int().nonnegative()) })),
+          ...errorResponses([400, 401, 403, 413, 429, 500]),
+        },
+      }),
+    },
+    '/uploads/{uploadId}/parts/{index}': {
+      put: mediaOperation('putMediaUploadPart', 'Store a verified part', {
+        security: userWriteSecurity,
+        parameters: pathParameters('uploadId', 'index'),
+        requestBody: { required: true, content: binaryContent() },
+        responses: { 204: { description: 'Part verified.' }, ...errorResponses([400, 401, 403, 404, 413, 500]) },
+      }),
+    },
+    '/uploads/{uploadId}/complete': {
+      post: mediaOperation('completeMediaUpload', 'Validate and save a recording to the Media Library', {
+        security: userWriteSecurity,
+        parameters: pathParameters('uploadId'),
+        responses: {
+          201: jsonResponse(mediaDto),
+          ...errorResponses([400, 401, 403, 404, 409, 413, 415, 429, 500, 503]),
+        },
+      }),
+    },
+    '/videos': {
+      post: mediaOperation('uploadMediaVideo', 'Upload a video to the Media Library', {
+        description: 'Stores an owned MP4 for use as a video mediaId. Returns 413 above objectStorage.maxVideoUploadBytes, 415 for unsupported content.',
+        security: userWriteSecurity,
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['video'],
+                additionalProperties: false,
+                properties: {
+                  video: {
+                    type: 'string', format: 'binary',
+                    description: 'One MP4 file within the advertised maxVideoUploadBytes.',
+                  },
+                },
+              },
+              encoding: { video: { contentType: 'video/mp4, application/octet-stream' } },
+            },
+          },
+        },
+        responses: {
+          201: jsonResponse(mediaDto, 'Video saved to the account’s Media Library.'),
+          ...errorResponses([400, 401, 403, 413, 415, 429, 500, 503]),
         },
       }),
     },

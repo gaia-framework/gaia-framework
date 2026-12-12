@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useAudioRecorder } from './useAudioRecorder';
+import { MAX_RECORDING_SECONDS, useAudioRecorder } from './useAudioRecorder';
 
 class MockMediaRecorder {
   state = 'inactive';
@@ -59,6 +59,43 @@ describe('useAudioRecorder', () => {
     expect(result.current.audioURL).toBeNull();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:recording');
 
+    unmount();
+  });
+
+  it('finishes at the recording cap and clears audio and timer on discard', async () => {
+    vi.useFakeTimers();
+    try {
+      const { result, unmount } = renderHook(() => useAudioRecorder());
+      await act(async () => result.current.startRecording());
+      act(() => vi.advanceTimersByTime(MAX_RECORDING_SECONDS * 1000));
+      expect(result.current.isRecording).toBe(false);
+      expect(result.current.audioBlob).toBeInstanceOf(Blob);
+      act(() => result.current.discardRecording());
+      expect(result.current.audioBlob).toBeNull();
+      expect(result.current.recordingDuration).toBe(0);
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:recording');
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('discards a delayed microphone grant after Cancel without capturing audio', async () => {
+    const stop = vi.fn();
+    let accept!: (stream: MediaStream) => void;
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockReturnValue(
+      new Promise(resolve => { accept = resolve; }),
+    );
+    const { result, unmount } = renderHook(() => useAudioRecorder());
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.startRecording(); });
+    act(() => result.current.discardRecording());
+    accept({ getTracks: () => [{ stop }] } as unknown as MediaStream);
+    await pending;
+    expect(stop).toHaveBeenCalledOnce();
+    expect(result.current.isStarting).toBe(false);
+    expect(result.current.audioBlob).toBeNull();
+    expect(result.current.isRecording).toBe(false);
     unmount();
   });
 

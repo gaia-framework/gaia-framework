@@ -97,6 +97,10 @@ function source(block: RecordValue, format: Format): MediaSource | undefined {
 }
 
 function responsesSource(block: RecordValue): MediaSource | undefined {
+  if (block.type === 'input_audio' && typeof block.audio_url === 'string') {
+    return { type: 'audio', url: block.audio_url };
+  }
+
   if (block.type === 'input_image' && typeof block.image_url === 'string') {
     return { type: 'image', url: block.image_url };
   }
@@ -181,6 +185,7 @@ function mediaType(mime: string): MediaSource['type'] | undefined {
 
 function hydrate(template: RecordValue, format: Format, url: string): RecordValue {
   if (format === 'responses') {
+    if (template.type === 'input_audio') return { ...template, audio_url: url };
     if (template.type === 'input_image') return { ...template, image_url: url };
 
     const { file_url: _fileUrl, file_data: _fileData, ...rest } = template;

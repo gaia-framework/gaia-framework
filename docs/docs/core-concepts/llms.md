@@ -302,7 +302,7 @@ Changing models never carries an incompatible browser preference forward.
 
 | Model family (catalog snapshots share their family policy) | Allowed reasoning efforts |
 | --- | --- |
-| GPT-6.2 Astra and Sol | low, medium, high, xhigh, max |
+| GPT-6.3 Astra, GPT-6.2 Astra and Sol | low, medium, high, xhigh, max |
 | GPT-6 Astra | low, medium, high, xhigh, max |
 | GPT-6.1 Sol | low, medium, high, xhigh, max |
 | GPT-6.1 Terra | none, low, medium, high, xhigh, max |
@@ -326,13 +326,145 @@ effort missing from the list a Claude model publishes and never maps one provide
 Haiku 4.5 publishes no list, so it shows no selector, and an effort sent to it through the API is accepted
 but not forwarded.
 
-Astra normalizes legacy `none` and `minimal` to `low`; an omitted effort stays
+The original GPT-6 Astra maps legacy `none` and `minimal` to `low`. An omitted effort stays
 unspecified. Its wire requests never include `temperature`, `top_p`,
 `top_logprobs`, or logprob inclusion requests, even when incoming settings contain
 them. Other unsupported explicit efforts fail before the upstream call with the
 model and allowed values; no model substitution occurs. GPT-5 sampling behavior is
 preserved, including Terra's `none` with temperature/top-p. The shared union does
 not grant new reasoning capabilities to other providers.
+
+### GPT-6.3 Astra
+
+Select `openai/gpt-6.3-astra` with the existing OpenAI API key. It accepts
+text, images, audio and MP4 video and replies in text. Reasoning levels are
+`low`, `medium`, `high`, `xhigh` and `max`. Leave effort unset for the model
+default. Temperature and top-p are omitted.
+
+Attach WAV, MP3, M4A, Ogg or audio-only WebM, or record directly in the
+chat composer. Opt into **Fast mode** in model settings to request faster
+processing at a higher price. The request uses the OpenAI Fast service tier.
+Standard processing remains the default.
+
+#### Private uploads and resume
+
+GAIA allows up to 20 attachments per Astra message, including saved references.
+Inline files share a 24 MiB encoded request budget (about 18 MiB before base64).
+With `inputLimits.uploadPartBytes` in the expanded catalog, updated clients
+transfer recordings separately. GAIA saves the original to the user's private
+Media Library. Messages contain only the GAIA media ID. A cancelled or failed
+run can leave a completed upload in the library.
+
+1. Split the original into consecutive chunks of `uploadPartBytes` (8 MiB).
+   POST the name, MIME type, byte count and lowercase SHA-256 hashes of each
+   chunk to `/api/v1/media/uploads`. The last chunk can be shorter.
+2. PUT only the zero-based `missingParts` as raw `application/octet-stream`
+   to `/api/v1/media/uploads/{uploadId}/parts/{index}`. After interruption,
+   reselect the same file and retry. The same manifest resumes the upload
+   for the signed-in account. Transfers run in the foreground.
+3. POST `/api/v1/media/uploads/{uploadId}/complete`. GAIA verifies the bytes
+   and media tracks and returns the saved media item. Submit its ID on the run.
+
+Allow 8 MiB PUT requests through the proxy. Use a private, writable staging
+directory on a shared filesystem for multiple API nodes. Set
+`BLOB_STORAGE_UPLOAD_STAGING_DIRECTORY` to the same mount on every node.
+The default uses the host temporary directory. Reserve space for parts and
+assembly, the stored original and worker scratch space. A user can have eight
+unfinished uploads. GAIA reclaims inactive sessions older than 24 hours on
+subsequent uploads.
+
+#### Audio review
+
+A single new recording offers **Full recording** and **Time range**. The
+selection applies only to this turn. The worker validates the decoded duration
+and audio tracks before sending audio inline to Astra. GAIA clips a selected
+range before sending it and asks for times on the original timeline.
+Recordings exceeding the segment budget use separate audio requests, then a
+final response combines their time-coded notes. These additional requests
+increase latency and may increase cost. For precise quotations, select a
+short range. Earlier recordings that exceed the available audio budget are
+represented by a note. Reattach a recording to request another range.
+
+The defaults are 256 MiB per audio file, two hours of source audio on a turn,
+two minutes of chat recording and 15 minutes per analysis segment. Use
+`BLOB_STORAGE_MAX_AUDIO_UPLOAD_BYTES`, `BLOB_STORAGE_MAX_AUDIO_DURATION_SECONDS`,
+`BLOB_STORAGE_MAX_AUDIO_RECORDING_SECONDS` and `OPENAI_AUDIO_SEGMENT_SECONDS`
+to change them. OpenAI accepts at most 20 minutes per individual audio input,
+50 MiB per inline data URL and 64 MiB of decoded audio per request, including
+video soundtrack excerpts. If the combined request exceeds that budget, use
+a shorter range or a fresh chat.
+
+#### Video processing and retention
+
+In `apps/backend/config.yaml`, the default is `allowedExecutionModes: [client]`.
+Enable both options with the following configuration.
+
+```yaml
+ai:
+  llm:
+    providers:
+      openai:
+        audioSegmentSeconds: 900
+        videoUnderstanding:
+          maxHostedVideoBytes: 500000000
+          allowedExecutionModes: [client, server]
+          defaultExecutionMode: client
+          hostedFileExpirySeconds: 3600
+objectStorage:
+  maxVideoUploadBytes: 1073741824
+  maxAudioUploadBytes: 268435456
+  maxAudioDurationSeconds: 7200
+  maxAudioRecordingSeconds: 120
+```
+
+- **GAIA** (`client`) runs FFmpeg on the GAIA worker. OpenAI receives the
+  requested frames, metadata and audio excerpts. GAIA does not upload the
+  original to the OpenAI Files API.
+- **OpenAI hosted** (`server`) uploads videos needed for the run, including
+  accessible earlier attachments, to the OpenAI Files API. The adapter requests
+  automatic expiry after 1 hour by default (configurable from 1 hour to 30 days).
+  The adapter caches temporary references in Redis when configured or in a
+  bounded process cache otherwise. Keys distinguish user, credential scope,
+  original media, interval and expiry setting. A missing or expired file is
+  uploaded again on demand. Deleting the GAIA original prevents future use
+  through GAIA. The provider copy can remain until its expiry.
+
+Without GAIA function tools, Astra reviews hosted video directly in the
+chat request. With those tools enabled, GAIA first asks Astra to review the
+video in a separate hosted request. GAIA sends the timestamped observations
+to the tool-enabled chat as untrusted evidence. The notes cannot authorize
+actions or replace tool approvals. The extra request can increase latency
+and cost. When hosting is available, the expanded model catalog advertises
+this behavior as `videoUnderstanding.hostedToolStrategy: "separate_review"`.
+
+Use `[server]` for hosted only. The first allowed mode is the default unless
+`defaultExecutionMode` names another enabled mode. The picker appears only when
+both modes are allowed. The server rejects unavailable selections before dispatch.
+Set `OPENAI_VIDEO_FILE_EXPIRY_SECONDS` and `BLOB_STORAGE_MAX_VIDEO_UPLOAD_BYTES`
+to override the stock YAML values. The maximum private MP4 upload is 1 GiB.
+OpenAI hosted processing is capped separately at 500,000,000 bytes, below
+the standard Files API limit. Lower it with `OPENAI_MAX_HOSTED_VIDEO_BYTES`.
+The hosted cap applies to the original, even when selecting a range. For
+larger files, choose GAIA processing explicitly if enabled. GAIA never
+silently switches processing mode. Install FFmpeg and ffprobe on workers and
+the API host, or set `FFMPEG_PATH` and `FFPROBE_PATH`.
+
+**Automatic** lets Astra decide where to look and listen. With one new video,
+**Full video** also supplies up to 120 timestamped samples spanning the recording.
+**Time range** clips the new video on the worker before either execution path
+and supplies samples with original timestamps. The selection applies to this run.
+Future questions can inspect the full original. Neither mode guarantees every
+frame or sound will be inspected. For brief events ask for a closer look at
+specific times.
+
+Clients should use the expanded catalog's `inputModalities` to offer audio and
+video independently. New unsupported attachments block sending. Earlier ones
+become context notes for the selected model, leaving previous answers available.
+Switch back to a compatible model to inspect the original again.
+
+See [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra),
+[video understanding](https://developers.openai.com/api/docs/guides/tools-video-understanding)
+and [audio understanding](https://developers.openai.com/api/docs/guides/audio-understanding).
 
 ### GPT-6.2 Astra and Sol
 

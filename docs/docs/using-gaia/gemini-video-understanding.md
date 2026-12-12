@@ -2,7 +2,9 @@
 title: Ask questions about a video
 ---
 
-Choose a Gemini chat model with video input, attach an MP4 with the **+** button, and ask about something visible in the clip. For example, ask what changes between the first and last seconds. You can ask follow-up questions in the same conversation. The web composer accepts up to five attachments and 18 MiB of files combined for a message containing video. The server’s configured media limit also applies.
+Choose a Gemini chat model with video input, attach an MP4 with the **+** button, and ask about something visible in the clip. For example, ask what changes between the first and last seconds. You can ask follow-up questions in the same conversation. The expanded chat catalog allows up to 20 attachments on supported Gemini chat models. Up to 10 videos can be included in a model request. New clips take priority, followed by the most recent clips in history. Older clips that do not fit are represented by notes in that request and remain saved in the conversation.
+
+Inline attachments share 24 MiB of encoded request space (about 18 MiB of source files). The server’s configured media limit also applies.
 
 GAIA enables agentic processing for the supported Gemini 4 chat models, Gemini 3.8 Flash, 3.6 Flash and 3.5 Flash Lite. These models can inspect different points on the timeline. The other video-capable Gemini chat models use static sampling. To create a new video, see [video generation](./gemini-omni-video.md).
 

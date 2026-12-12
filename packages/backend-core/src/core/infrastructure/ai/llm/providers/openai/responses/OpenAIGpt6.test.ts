@@ -10,6 +10,7 @@ import { OpenAIResponsesApiService } from "./OpenAIResponsesApiService.js";
 
 describe("OpenAI GPT-6 Responses routing", () => {
   const cases = [
+    { model: "gpt-6.3-astra", effort: "low", sampling: false },
     { model: "gpt-6.2-astra", effort: "medium", sampling: false },
     { model: "gpt-6.2-sol", effort: "low", sampling: false },
     { model: "gpt-6.1-sol", effort: "low", sampling: false },
@@ -19,7 +20,7 @@ describe("OpenAI GPT-6 Responses routing", () => {
   ] as const;
 
   for (const { model, effort, sampling } of cases) {
-    const providers = model === "gpt-6.1-terra"
+    const providers = model === "gpt-6.1-terra" || model === "gpt-6.3-astra"
       ? ["openai"] as const
       : ["openai", "azure"] as const;
 

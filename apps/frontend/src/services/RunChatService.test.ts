@@ -545,6 +545,22 @@ describe('RunChatService', () => {
     });
   }
 
+  it('preserves mixed media types and order on a standard Run', async () => {
+    const createRun = vi.fn().mockResolvedValue({ runId: 'r', conversationId: 'c' });
+    const streamRunEvents = vi.fn().mockResolvedValue({ terminalEvent: 'run.cancelled' });
+    const service = new RunChatService({ runs: { createRun, streamRunEvents } } as unknown as ConstructorParameters<typeof RunChatService>[0]);
+    const images = ['video/mp4', 'audio/mp4', 'image/jpeg'].map(type => ({ type, data: `data:${type};base64,dGVzdA==` }));
+
+    await service.sendMessageWithRunStream('Compare these', 'c', { images });
+
+    expect(createRun).toHaveBeenCalledWith({ conversationId: 'c', content: [
+      { type: 'text', text: 'Compare these' },
+      { type: 'video', url: images[0].data },
+      { type: 'audio', url: images[1].data },
+      { type: 'image', url: images[2].data },
+    ] });
+  });
+
   it('binds the mask to the first saved source and keeps its bytes out of ordinary Run content', async () => {
     const createRun = vi.fn().mockResolvedValue({ runId: 'r', conversationId: 'c' });
     const streamRunEvents = vi.fn().mockResolvedValue({ terminalEvent: 'run.cancelled' });

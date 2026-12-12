@@ -2,6 +2,8 @@ const mediaTypes = new Set([
   'input_image', 'input_file', 'input_audio', 'input_video', 'image_url',
   'file', 'image', 'audio', 'video', 'document', 'output_audio', 'image_generation_call',
   'computer_screenshot', 'item_reference',
+  // Keep the original video reference and both exchanges out of tool-free summaries.
+  'input_video_reference', 'video_metadata_call_output', 'video_read_call_output',
 ]);
 
 function isMedia(value: Record<string, unknown>): boolean {

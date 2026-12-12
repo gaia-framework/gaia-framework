@@ -1,6 +1,6 @@
 import { BaseModelInfoDto } from "../../models/BaseModelInfoDto.js";
 import { LLMSettingsDto } from "../LLMSettingsDto.js";
-import type { ModelModality } from "../../../../domain/models/llms/LLMInfo.js";
+import type { VideoUnderstandingCapabilities, ModelInputLimits, ModelModality } from "../../../../domain/models/llms/LLMInfo.js";
 import type { ReasoningEffort } from "../../../../domain/models/llms/LLMSettings.js";
 
 export interface LLMInfoDto extends BaseModelInfoDto {
@@ -15,6 +15,9 @@ export interface LLMInfoDto extends BaseModelInfoDto {
   supportedReasoningEfforts?: readonly ReasoningEffort[];
   supportsAgenticVideo?: boolean;
   inputModalities?: string[];
+  supportsFastMode?: boolean;
+  videoUnderstanding?: VideoUnderstandingCapabilities;
+  inputLimits?: ModelInputLimits;
   outputModalities?: ModelModality[];
   defaultSettings?: LLMSettingsDto;
 }

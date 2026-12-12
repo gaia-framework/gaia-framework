@@ -2,6 +2,21 @@ import { expect } from "chai";
 import { openaiModelInfo } from "./OpenAIConfig.js";
 
 describe("OpenAIConfig", () => {
+  it("enables audio and video only for the verified Astra Responses model", () => {
+    const astra = openaiModelInfo.find(model => model.id === "openai/gpt-6.3-astra");
+
+    expect(astra?.inputModalities).to.deep.equal(["text", "image", "audio", "video"]);
+    expect(astra?.supportsAgenticVideo).to.equal(true);
+    expect(astra?.inputLimits).to.deep.equal({
+      maxAttachments: 20,
+      maxImages: 1500,
+      maxInlineBytes: 24 * 1024 * 1024,
+      maxAudioDurationSeconds: 1200,
+      maxDecodedAudioBytes: 64 * 1024 * 1024,
+    });
+    expect(openaiModelInfo.filter(model => model.inputModalities?.includes("video"))).to.deep.equal([astra]);
+  });
+
   it("declares GPT-6.1 Sol without duplicating the existing Luna entry", () => {
     const ids = openaiModelInfo.map(model => model.id);
     const sol = openaiModelInfo.find(model => model.id === "openai/gpt-6.1-sol");
@@ -98,7 +113,7 @@ describe("OpenAIConfig", () => {
       }
     }
     expect(baselineCount).to.equal(30);
-    expect(openaiModelInfo).to.have.length(baselineCount + 7);
+    expect(openaiModelInfo).to.have.length(baselineCount + 8);
   });
 
   it("keeps GPT-6 modality arrays independently owned by each catalog entry", () => {
@@ -170,7 +185,7 @@ describe("OpenAIConfig", () => {
     expect(apiFor("openai/gpt-5.6-terra")).to.equal("responses");
     expect(apiFor("openai/gpt-4o-audio-preview")).to.equal("chat_completions");
     const gpt6Models = new Set([
-      "openai/gpt-6.2-sol", "openai/gpt-6.2-astra", "openai/gpt-6-astra",
+      "openai/gpt-6.3-astra", "openai/gpt-6.2-sol", "openai/gpt-6.2-astra", "openai/gpt-6-astra",
       "openai/gpt-6.1-sol", "openai/gpt-6.1-terra", "openai/gpt-6-sol", "openai/gpt-6-luna",
     ]);
     expect(openaiModelInfo.every(model =>

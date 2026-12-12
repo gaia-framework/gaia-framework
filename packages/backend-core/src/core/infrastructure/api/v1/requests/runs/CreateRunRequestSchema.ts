@@ -24,6 +24,22 @@ export const RunExecutionSettingsSchema = z.object({
 
 export const CreateRunRequestSchema = z.object({
   conversationId: z.string().min(1),
+  fastMode: z.boolean().optional(),
+  audioUnderstanding: z.object({
+    review: z.literal('range'),
+    startSeconds: z.number().min(0).max(28800),
+    endSeconds: z.number().positive().max(28800),
+  }).strict().refine(option => option.endSeconds > option.startSeconds, 'Choose an end time after the start.').optional(),
+  videoUnderstanding: z.object({
+    execution: z.enum(['client', 'server']).optional(),
+    review: z.enum(['auto', 'full', 'range']).optional(),
+    startSeconds: z.number().min(0).max(86400).optional(),
+    endSeconds: z.number().positive().max(86400).optional(),
+  }).strict().refine(value => value.review === 'range'
+    ? value.startSeconds !== undefined && value.endSeconds !== undefined && value.endSeconds > value.startSeconds
+    : value.startSeconds === undefined && value.endSeconds === undefined,
+  'Only a selected range takes startSeconds and endSeconds, with end after start.')
+    .describe('Optional video processing policy from the expanded model catalog. Full and range reviews require one new video.').optional(),
   imageEditSelection: z.object({
     model: z.string().min(1).max(200),
     maskMediaId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),

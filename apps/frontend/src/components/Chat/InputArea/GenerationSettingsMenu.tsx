@@ -1,6 +1,6 @@
 import { hostedModelRouteLabel } from '../../../utils/hostedModelRoute';
 import { useId, useMemo, useState } from 'react';
-import type { KeyboardEvent, MouseEvent } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { Popover } from '@mui/material';
 import type { LLMInfo } from '@gaia-framework/browser-sdk';
 import type { ModelCatalogStatus } from '../../../contexts/ModelsContext';
@@ -20,6 +20,7 @@ interface GenerationSettingsMenuProps {
   modelLocked: boolean;
   onModelChange: (model: string) => void;
   onEffortChange: (effort: string) => void;
+  processing?: ReactNode;
   delegation?: {
     enabled: boolean;
     onChange: (enabled: boolean) => void;
@@ -89,6 +90,7 @@ const GenerationSettingsMenu = ({
   modelLocked,
   onModelChange,
   onEffortChange,
+  processing,
   delegation,
 }: GenerationSettingsMenuProps) => {
   const { theme } = useTheme();
@@ -139,7 +141,7 @@ const GenerationSettingsMenu = ({
   const triggerDisabled = modelSelectionDisabled
     && (!canSelectEffort || effortSelectionDisabled)
     && !(modelLocked && (emptyCatalog || selectionUnavailable))
-    && !delegation;
+    && !delegation && !processing;
 
   const openMenu = (event: MouseEvent<HTMLButtonElement>) => {
     if (!triggerDisabled) {
@@ -364,6 +366,7 @@ const GenerationSettingsMenu = ({
               This model doesn’t offer adjustable reasoning effort.
             </div>
           )}
+          {processing}
           {canSelectEffort && (
             <section className="generation-settings-menu__section generation-settings-menu__effort"
               aria-labelledby={`${menuId}-effort-heading`}>

@@ -1,3 +1,9 @@
+import { inspectChatAudio } from './ChatAudio.js';
+import { DEFAULT_AUDIO_DURATION, DEFAULT_AUDIO_UPLOAD_BYTES } from '../../../domain/models/media/VideoUpload.js';
+import { createReadStream } from 'node:fs';
+import { fileTypeFromFile } from 'file-type';
+import type { ConfigService } from '@gaia-framework/config';
+import { videoUploadLimit } from '../../../domain/models/media/VideoUpload.js';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -51,6 +57,7 @@ export class MediaAppServiceImpl implements MediaAppService {
     @inject(CoreTypes.MediaUploadService) private readonly mediaUploadService: MediaUploadService,
     @inject(CoreTypes.MetricsService) @optional() private readonly metricsService?: MetricsService,
     @inject(CoreTypes.ImageEditOperationRepository) @optional() private readonly imageEditOperations?: ImageEditOperationRepository,
+    @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
   ) {}
 
   async listMedia(userId: string, input: MediaListInput = {}): Promise<MediaListResponseDto> {
@@ -75,6 +82,87 @@ export class MediaAppServiceImpl implements MediaAppService {
 
   async getMedia(id: string, userId: string): Promise<MediaDto> {
     return this.toDto(await this.requireOwnedMedia(id, userId));
+  }
+
+  async uploadAudio(
+    userId: string, input: { path: string; size: number; fileName: string; mimeType: string }, signal: AbortSignal,
+  ): Promise<MediaDto> {
+    const maximum = this.config?.getOptionalNumber('objectStorage.maxAudioUploadBytes') ?? DEFAULT_AUDIO_UPLOAD_BYTES;
+    if (input.size > maximum) throw new AppError(413, 'Recording exceeds the configured upload limit.');
+    const seconds = this.config?.getOptionalNumber('objectStorage.maxAudioDurationSeconds') ?? DEFAULT_AUDIO_DURATION;
+    const { extension, duration } = await inspectChatAudio(input.path, input.mimeType, seconds, signal);
+    return this.saveRecording(userId, input, 'audio', input.mimeType, extension, duration, signal);
+  }
+
+  async uploadVideo(
+    userId: string,
+    input: { path: string; size: number; fileName: string },
+    signal: AbortSignal,
+  ): Promise<MediaDto> {
+    const limit = videoUploadLimit(this.config?.getOptionalNumber('objectStorage.maxVideoUploadBytes'));
+    if (input.size > limit) throw new AppError(413, 'Video exceeds the configured upload limit.', { code: 'media_video_too_large' });
+    if (this.activeClipInspections >= 2) throw new AppError(429, 'Too many clip inspections. Try again shortly.');
+
+    this.activeClipInspections++;
+    try {
+      const { duration, width, height } = await this.probeUpload(input.path, signal);
+      return await this.saveRecording(userId, input, 'video', 'video/mp4', 'mp4', duration, signal, { width, height });
+    } finally {
+      this.activeClipInspections--;
+    }
+  }
+
+  private async saveRecording(
+    userId: string, input: { path: string; size: number; fileName: string },
+    type: 'audio' | 'video', mimeType: string, extension: string, duration: number, signal: AbortSignal,
+    resolution?: { width: number; height: number },
+  ): Promise<MediaDto> {
+    try {
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(input.path, { signal })) hash.update(chunk);
+      const contentHash = hash.digest('hex');
+      const stem = (input.fileName.split(/[\\/]/).pop() ?? '')
+        .replace(/\p{Cc}/gu, '').replace(/\.[^.]+$/, '').trim().slice(0, 160).trimEnd();
+      const displayFileName = `${stem || (type === 'audio' ? 'Audio' : 'Video')}.${extension}`;
+      const nameHash = createHash('sha256').update(displayFileName).digest('hex');
+      const media = await this.mediaUploadService.store({
+        userId, type, mimeType, extension,
+        stagedFile: { path: input.path, size: input.size },
+        fileName: contentHash, displayFileName, contentHash,
+        path: `users/${userId}/library/${type}s/${nameHash}`,
+        origin: 'uploaded', referenceState: 'independent', listedAt: new Date(),
+        duration, resolution, abortSignal: signal,
+      });
+      return media.listedAt ? this.toDto(media) : this.setLibraryStatus(media.id, userId, true);
+    } catch (cause) {
+      if (cause instanceof ContentMediaStorageError) {
+        throw new AppError(503, 'Media storage is temporarily unavailable.', { code: 'media_upload_unavailable', cause });
+      }
+      throw cause;
+    }
+  }
+
+  private async probeUpload(path: string, signal: AbortSignal) {
+    try {
+      if ((await fileTypeFromFile(path))?.mime !== 'video/mp4') throw new Error('Invalid MP4 signature');
+      const { stdout } = await promisify(execFile)(process.env.FFPROBE_PATH || 'ffprobe', [
+        '-v', 'error', '-max_alloc', '134217728', '-protocol_whitelist', 'file', '-f', 'mov',
+        '-enable_drefs', '0', '-use_absolute_path', '0', '-select_streams', 'V:0',
+        '-show_entries', 'stream=width,height,duration:format=duration', '-of', 'json', path,
+      ], { signal, timeout: 30_000, windowsHide: true, maxBuffer: 65536 });
+      const info = JSON.parse(stdout);
+      const stream = info.streams?.[0];
+      const width = Number(stream?.width);
+      const height = Number(stream?.height);
+      const duration = Number(stream?.duration || info.format?.duration);
+      if (!(width > 0 && height > 0 && width <= 8192 && height <= 8192 && width * height <= 8192 * 4320
+        && duration > 0 && duration <= 86400)) throw new Error('Invalid MP4 stream');
+      return { duration, width, height };
+    } catch (cause) {
+      signal.throwIfAborted();
+      if ((cause as NodeJS.ErrnoException).code === 'ENOENT') throw new AppError(503, 'MP4 inspection is unavailable.');
+      throw new AppError(415, 'Choose a readable MP4 with a video track.', { code: 'unsupported_media_video' });
+    }
   }
 
   async uploadImage(

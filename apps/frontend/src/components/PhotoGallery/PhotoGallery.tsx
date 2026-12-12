@@ -1,49 +1,66 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import type { Base64File } from '../../types';
+import { chatAttachmentKind } from '../../utils/chatAttachments';
 import './PhotoGallery.css';
 import CancelIcon from '../Icons/CancelIcon';
 import ImageModal from '../Modals/ImageModal';
 
 interface PhotoGalleryProps {
-  images: { type: string, data: string }[];
+  images: Base64File[];
+  disabled?: boolean;
   onRemove: (index: number) => void;
 }
 
-const PhotoGallery: React.FC<PhotoGalleryProps> = ({ images, onRemove }) => {
+function MediaPreview({ file, fallback, number, audio }: Readonly<{ audio?: boolean; file?: File; fallback: string; number: number }>) {
+  const [preview, setPreview] = useState<string>();
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  if (audio) return <audio aria-label={`Audio attachment ${number}`} controls preload="metadata" src={file ? preview : fallback} />;
+  return <video className="gallery-image" playsInline controls preload="metadata"
+    aria-label={`Video attachment ${number}`} src={file ? preview : fallback} />;
+}
+
+const PhotoGallery: React.FC<PhotoGalleryProps> = ({ images, onRemove, disabled }) => {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
 
-  const handleImageClick = (imageSrc: string) => {
-    setSelectedImage(imageSrc);
-  };
+  function preview(file: Base64File, number: number) {
+    const src = `data:${file.type};base64,${file.data}`;
+    const kind = chatAttachmentKind(file.type);
+    if (kind === 'audio' || kind === 'video') {
+      const name = file.name || file.sourceFile?.name || `${kind === 'audio' ? 'Audio' : 'Video'} ${number}`;
+      return (
+        <>
+          <span className="attachment-file-name" title={name}>{name}</span>
+          <MediaPreview audio={kind === 'audio'} file={file.sourceFile} fallback={src} number={number} />
+        </>
+      );
+    }
 
-  const handleCloseModal = () => {
-    setSelectedImage(null);
-  };
+    return (
+      <button type="button" className="gallery-preview" aria-label={`Preview attachment ${number}`}
+        onClick={() => setSelectedImage(src)}>
+        <img src={src} alt={`Attachment ${number}`} className="gallery-image" />
+      </button>
+    );
+  }
 
   return (
     <div className="photo-gallery">
-      {images.map((image, index) => (
-        <div key={index} className="photo-item">
-          <button type="button" className="remove-button" aria-label={`Remove attachment ${index + 1}`} onClick={() => onRemove(index)}>
+      {images.map((file, index) => (
+        <div key={index} className={`photo-item photo-item--${chatAttachmentKind(file.type)}`}>
+          <button type="button" className="remove-button" disabled={disabled} aria-label={`Remove attachment ${index + 1}`}
+            onClick={() => onRemove(index)}>
             <CancelIcon />
           </button>
-          {image.type === 'video/mp4'
-            ? <video className="gallery-image" controls preload="metadata" aria-label={`Video attachment ${index + 1}`}
-                src={`data:video/mp4;base64,${image.data}`} />
-            : <button
-            type="button"
-            className="gallery-preview"
-            aria-label={`Preview attachment ${index + 1}`}
-            onClick={() => handleImageClick(`data:${image.type};base64,${image.data}`)}
-          >
-            <img
-              src={`data:${image.type};base64,${image.data}`}
-              alt={`Attachment ${index + 1}`}
-              className="gallery-image"
-            />
-          </button>}
+          {preview(file, index + 1)}
         </div>
       ))}
-      <ImageModal show={!!selectedImage} onClose={handleCloseModal} imageSrc={selectedImage || ''} />
+      <ImageModal show={!!selectedImage} onClose={() => setSelectedImage(null)} imageSrc={selectedImage || ''} />
     </div>
   );
 };

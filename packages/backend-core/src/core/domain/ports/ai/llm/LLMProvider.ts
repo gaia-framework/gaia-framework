@@ -1,3 +1,4 @@
+import type { VideoUnderstandingOptions, AudioUnderstandingOptions } from '../../../models/llms/LLMInfo.js';
 import { LLMInfo } from "../../../models/llms/LLMInfo.js";
 import { LLMSettings } from "../../../models/llms/LLMSettings.js";
 import { ContentItem, LLMInputContentItem, Message, MessageContentInput } from "../../../models/messages/Message.js";
@@ -12,6 +13,9 @@ export type LLMFinalCandidateDecision =
 
 
 export interface LLMResponseOptions {
+  readonly audioUnderstanding?: AudioUnderstandingOptions;
+  readonly fastMode?: boolean;
+  readonly videoUnderstanding?: VideoUnderstandingOptions;
   messages: Array<Message<LLMInputContentItem>>;
   runId?: string;
   model: string;

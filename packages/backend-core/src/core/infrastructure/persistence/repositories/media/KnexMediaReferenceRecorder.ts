@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { inject, injectable, optional } from 'inversify';
 import type { Knex } from 'knex';
+import { providerMediaType } from '../../../../domain/services/media/DurableMediaGuard.js';
 import type { MetricsService } from '../../../../domain/ports/metrics/MetricsService.js';
 import CoreTypes from '../../../di/types.js';
 
@@ -286,7 +287,7 @@ export class KnexMediaReferenceRecorder implements MediaReferenceRecorder {
     const candidate = value as Record<string, unknown>;
 
     if (
-      this.isMediaType(candidate.type)
+      (this.isMediaType(candidate.type) || providerMediaType(candidate))
       && typeof candidate.mediaId === 'string'
       && candidate.mediaId.trim()
     ) {
@@ -309,7 +310,7 @@ export class KnexMediaReferenceRecorder implements MediaReferenceRecorder {
 
   private isMediaType(value: unknown): boolean {
     return value === 'image' || value === 'audio' || value === 'video' || value === 'document'
-      || value === 'file' || value === 'input_image';
+      || value === 'file';
   }
 
   private safePathSegment(value: string): string {

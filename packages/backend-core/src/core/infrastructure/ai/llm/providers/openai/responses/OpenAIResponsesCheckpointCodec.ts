@@ -6,6 +6,10 @@ const SUPPORTED_RESPONSE_ITEM_TYPES = new Set([
   'reasoning',
   'function_call',
   'function_call_output',
+  'video_metadata_call',
+  'video_read_call',
+  'video_metadata_call_output',
+  'video_read_call_output',
   'file_search_call',
   'web_search_call',
   'computer_call',
@@ -67,6 +71,15 @@ function isValidCheckpointItem(
         (typeof value.content === 'string' || isObjectArray(value.content));
     case 'reasoning':
       return typeof value.id === 'string' && Array.isArray(value.summary);
+    case 'video_metadata_call':
+    case 'video_read_call':
+      return value.execution === 'client' && !value.file_id && typeof value.call_id === 'string' &&
+        typeof value.video_id === 'string' && typeof value.id === 'string' &&
+        (value.type === 'video_metadata_call' || value.status === 'completed');
+    case 'video_metadata_call_output':
+    case 'video_read_call_output':
+      return value.execution === 'client' && typeof value.call_id === 'string' &&
+        (isRecord(value.output) || (value.type === 'video_read_call_output' && typeof value.output === 'string'));
     case 'function_call':
       return typeof value.call_id === 'string' &&
         typeof value.name === 'string' &&
@@ -85,7 +98,19 @@ export function toOpenAIResponsesInputItems(
   // OpenAI documents response output items as reusable response input items.
   // Its generated SDK unions currently differ for a small set of status fields,
   // so keep that compatibility narrowing isolated here.
-  return values as unknown as ResponseInputItem[];
+  return values.flatMap((item): ResponseOutputItem[] => {
+    if (item.type !== 'video_read_call' && item.type !== 'video_metadata_call') return [item];
+    if (item.execution === 'server') return [];
+
+    // Long-video sampling can return a repeating decimal that exceeds the request validator's precision.
+    if (item.type !== 'video_read_call') return [item];
+    return [{
+      ...item,
+      ...(item.frames && { frames: { ...item.frames, fps: Number(item.frames.fps.toFixed(12)) } }),
+      ...(typeof item.start_seconds === 'number' && { start_seconds: Number(item.start_seconds.toFixed(9)) }),
+      ...(typeof item.end_seconds === 'number' && { end_seconds: Number(item.end_seconds.toFixed(9)) }),
+    }];
+  }) as unknown as ResponseInputItem[];
 }
 
 function isEasyInputMessage(value: Record<string, RunApprovalJsonValue>): boolean {

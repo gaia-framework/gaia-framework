@@ -1,3 +1,7 @@
+import { openAIVideoPolicy } from './OpenAIVideoPolicy.js';
+import { videoUploadLimit, UPLOAD_PART_BYTES, DEFAULT_AUDIO_UPLOAD_BYTES, DEFAULT_AUDIO_DURATION } from '../../../../../domain/models/media/VideoUpload.js';
+import { OpenAIConversationMedia } from './responses/OpenAIConversationMedia.js';
+import type { ContentMediaService } from '../../../../../domain/ports/services/media/ContentMediaService.js';
 import { getToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
 import { LLMResponseIncompleteError } from '../../../../../domain/errors/LLMResponseIncompleteError.js';
 import { inject, injectable } from "inversify";
@@ -33,6 +37,7 @@ import { OpenAIResponsesApiMessageMapper } from "../../../../mappers/chat/openai
 import { ChatCompletionStreamService } from "../../../../services/chat/ChatCompletionStreamService.js";
 import { OpenAIModelNotSupportedError, openaiModelInfo, requireOpenAIModelInfo } from "./OpenAIConfig.js";
 import { DefaultChatMessageTransformer } from "../../../../transformers/default/DefaultChatMessageTransformer.js";
+import { prepareChatAudio } from './responses/OpenAIAudioReview.js';
 import { prepareOpenAIResponsesInput } from "./responses/OpenAIResponsesInput.js";
 import { resolveOpenAIResponseSettings } from "./responses/OpenAIResponseSettingsPolicy.js";
 import {
@@ -95,9 +100,38 @@ export class OpenAILLMProvider extends BaseLLMProvider {
     @inject(CoreTypes.OpenAIResponsesApiMessageMapper) private readonly responsesMapper: OpenAIResponsesApiMessageMapper,
     @inject(CoreTypes.ResponsesApiStreamService) private readonly responsesApiStreamService: ResponsesApiStreamService,
     @inject(CoreTypes.ChatCompletionStreamService) private readonly chatCompletionStreamService: ChatCompletionStreamService,
-    @inject(CoreTypes.ConfigService) private readonly configService: ConfigService
+    @inject(CoreTypes.ConfigService) private readonly configService: ConfigService,
+    @inject(CoreTypes.ContentMediaService) private readonly contentMediaService?: ContentMediaService,
   ) {
     super();
+  }
+
+  private async prepareInput(options: LLMResponseOptions, instructions?: string | null) {
+    const messages = await prepareChatAudio(options, this.contentMediaService, this.configService,
+      (url, start, end, question) => this.openAiResponsesApiService.analyzeRecording(options, url, start, end, question));
+    return prepareOpenAIResponsesInput(messages, instructions);
+  }
+
+  private async attachMedia(options: LLMResponseOptions, messages: LLMResponseOptions['messages'], mapped: ResponseInput) {
+    const { model, userId, videoUnderstanding, abortSignal } = options;
+    if (model !== 'openai/gpt-6.3-astra') return undefined;
+
+    const policy = openAIVideoPolicy(this.configService);
+    const execution = videoUnderstanding?.execution ?? policy.defaultExecutionMode;
+    if (!policy.allowedExecutionModes.includes(execution)) {
+      throw new Error('The selected video processing mode has been disabled.');
+    }
+    const media = new OpenAIConversationMedia(
+      userId, this.contentMediaService, execution, policy.hostedFileExpirySeconds, policy.maxHostedVideoBytes, options.fastMode,
+    );
+    try {
+      media.attach(messages, mapped);
+      await media.prepareReview(mapped, videoUnderstanding, abortSignal ?? undefined);
+      return media;
+    } catch (error) {
+      await media.dispose();
+      throw error;
+    }
   }
 
   async getResponse(options: LLMResponseOptions): Promise<LLMResponse> {
@@ -122,6 +156,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
       beforeFinalCandidate,
     } = options;
 
+    let media: OpenAIConversationMedia | undefined;
     try {
       const modelInfo = this.requireModelInfo(model);
 
@@ -131,12 +166,13 @@ export class OpenAILLMProvider extends BaseLLMProvider {
         throw new Error("Final candidate policy requires a supported Responses model");
 
       if (modelInfo.api === 'responses') {
-        const preparedInput = prepareOpenAIResponsesInput(messages, instructions);
+        const preparedInput = await this.prepareInput(options, instructions);
         const mappedMessages: ResponseInput = await this.transformAndMapMessages(
           preparedInput.messages,
           this.messageTransformer,
           this.responsesMapper,
         );
+        media = await this.attachMedia(options, preparedInput.messages, mappedMessages);
         const response = await this.getModelResponse(
           mappedMessages,
           model,
@@ -154,6 +190,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
           beforeFinalCandidate,
           assistantContentPrefix,
           outputSchema,
+          media,
         );
 
         return this.mapResponsesResult(response, conversationId);
@@ -201,6 +238,8 @@ export class OpenAILLMProvider extends BaseLLMProvider {
       }
 
       throw error;
+    } finally {
+      await media?.dispose();
     }
   }
 
@@ -208,7 +247,6 @@ export class OpenAILLMProvider extends BaseLLMProvider {
     this.validateOutputSchema(options);
 
     const {
-      messages,
       model,
       tools,
       instructions,
@@ -226,6 +264,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
       beforeFinalCandidate,
     } = options;
 
+    let media: OpenAIConversationMedia | undefined;
     try {
       const modelInfo = this.requireModelInfo(model);
 
@@ -240,12 +279,13 @@ export class OpenAILLMProvider extends BaseLLMProvider {
         return;
       }
 
-      const preparedInput = prepareOpenAIResponsesInput(messages, instructions);
+      const preparedInput = await this.prepareInput(options, instructions);
       const mappedMessages: ResponseInput = await this.transformAndMapMessages(
         preparedInput.messages,
         this.messageTransformer,
         this.responsesMapper,
       );
+      media = await this.attachMedia(options, preparedInput.messages, mappedMessages);
 
       const createResponsesStream: CreateResponsesStreamFn = (params, streamOptions, diagnosticContext) =>
         this.openAiResponsesApiService.getResponseStream(params, streamOptions, undefined, diagnosticContext);
@@ -271,6 +311,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
           beforeFinalCandidate,
         },
         {
+          media,
           contextAdapter: toolExecutionContext?.executionSession ? this.openAiResponsesApiService.createContextAdapter({
             runId, conversationId, assistantContentPrefix, approvalResumeCheckpoint, outputFormat, outputSchema, requireCompleteOutput,
             messages: mappedMessages,
@@ -280,7 +321,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
             settings,
             userId,
             toolExecutionContext,
-          }) : undefined,
+          }, { media }) : undefined,
         },
       );
 
@@ -305,6 +346,8 @@ export class OpenAILLMProvider extends BaseLLMProvider {
       }
 
       throw error;
+    } finally {
+      await media?.dispose();
     }
   }
 
@@ -312,7 +355,6 @@ export class OpenAILLMProvider extends BaseLLMProvider {
     this.validateOutputSchema(options);
 
     const {
-      messages,
       model,
       tools,
       instructions,
@@ -330,6 +372,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
       beforeFinalCandidate,
     } = options;
 
+    let media: OpenAIConversationMedia | undefined;
     try {
       const modelInfo = this.requireModelInfo(model);
 
@@ -344,12 +387,13 @@ export class OpenAILLMProvider extends BaseLLMProvider {
         return;
       }
 
-      const preparedInput = prepareOpenAIResponsesInput(messages, instructions);
+      const preparedInput = await this.prepareInput(options, instructions);
       const mappedMessages: ResponseInput = await this.transformAndMapMessages(
         preparedInput.messages,
         this.messageTransformer,
         this.responsesMapper,
       );
+      media = await this.attachMedia(options, preparedInput.messages, mappedMessages);
 
       for await (const event of this.openAiResponsesApiService.getResponseEvents({
         messages: mappedMessages,
@@ -369,6 +413,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
         beforeFinalCandidate,
       }, {
         signal: abortSignal,
+        media,
       }, undefined, (response) => {
         return this.responsesMapper.convertToMessage(response.output, conversationId ?? undefined);
       })) {
@@ -390,6 +435,8 @@ export class OpenAILLMProvider extends BaseLLMProvider {
       }
 
       throw error;
+    } finally {
+      await media?.dispose();
     }
   }
 
@@ -578,6 +625,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
     beforeFinalCandidate?: LLMResponseOptions['beforeFinalCandidate'],
     assistantContentPrefix?: LLMResponseOptions['assistantContentPrefix'],
     outputSchema?: LLMResponseOptions['outputSchema'],
+    media?: OpenAIConversationMedia,
   ): Promise<OpenAIResponsesApiResult> {
     try {
       return await this.openAiResponsesApiService.getResponse({
@@ -598,6 +646,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
         assistantContentPrefix,
       }, {
         signal: abortSignal,
+        media,
       }, undefined, response => this.responsesMapper.convertToMessage(response.output, conversationId ?? undefined));
     } catch (error) {
       if (error instanceof LLMResponseIncompleteError) throw error;
@@ -664,7 +713,25 @@ export class OpenAILLMProvider extends BaseLLMProvider {
     if (!this.configService.getBoolean('ai.llm.providers.openai.enabled')) {
       return [];
     }
-    return (await this.openAIChatCompletionsService.getModels()).filter(model => !model.disabled);
+    const models = await this.openAIChatCompletionsService.getModels();
+    return models.filter(model => !model.disabled).map(model => {
+      if (model.id !== 'openai/gpt-6.3-astra') return model;
+
+      return {
+        ...model,
+        supportsFastMode: true,
+        videoUnderstanding: openAIVideoPolicy(this.configService),
+        inputLimits: {
+          ...model.inputLimits,
+          uploadPartBytes: UPLOAD_PART_BYTES,
+          maxAudioUploadBytes: this.configService.getOptionalNumber?.('objectStorage.maxAudioUploadBytes') ?? DEFAULT_AUDIO_UPLOAD_BYTES,
+          maxAudioRecordingSeconds: this.configService.getOptionalNumber?.('objectStorage.maxAudioRecordingSeconds') ?? 120,
+          maxAudioDurationSeconds: this.configService.getOptionalNumber?.('objectStorage.maxAudioDurationSeconds') ?? DEFAULT_AUDIO_DURATION,
+          audioSegmentSeconds: this.configService.getOptionalNumber?.('ai.llm.providers.openai.audioSegmentSeconds') ?? 900,
+          maxVideoUploadBytes: videoUploadLimit(this.configService.getOptionalNumber?.('objectStorage.maxVideoUploadBytes')),
+        },
+      };
+    });
   }
 
   private isApprovalRequiredResult(

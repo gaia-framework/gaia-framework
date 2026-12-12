@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import * as chai from "chai";
 import chaiAsPromised from "chai-as-promised";
 import { MediaFormatPolicyImpl } from "./MediaFormatPolicyImpl.js";
@@ -38,6 +40,37 @@ describe("MediaFormatPolicyImpl", () => {
       Buffer.from("OpusHead\x01\x01\x00\x00\x80\xbb\x00\x00\x00\x00\x00", "binary"),
     ]);
     expect((await policy.validate("audio", "audio/ogg", ogg)).mimeType).to.equal("audio/ogg");
+  });
+
+  it("distinguishes audio-only WebM and MP4 recordings from mislabeled video", async function() {
+    this.timeout(30_000);
+    const run = promisify(execFile);
+    const ffmpeg = process.env.FFMPEG_PATH ?? "ffmpeg";
+    const options = { timeout: 5000, windowsHide: true, encoding: "buffer" as const };
+    try {
+      await run(ffmpeg, ["-version"], options);
+      await run(process.env.FFPROBE_PATH ?? "ffprobe", ["-version"], options);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return this.skip();
+
+      throw error;
+    }
+
+    const audio = ["-f", "lavfi", "-i", "sine=duration=0.2"];
+    for (const [format, encoder] of [
+      ["webm", ["-c:a", "libopus"]],
+      ["mp4", ["-c:a", "aac", "-movflags", "frag_keyframe+empty_moov"]],
+    ] as const) {
+      const { stdout } = await run(ffmpeg, ["-v", "error", ...audio, ...encoder, "-f", format, "pipe:1"], options);
+      const mime = `audio/${format}`;
+      expect((await policy.validate("audio", mime, stdout)).mimeType).to.equal(mime);
+    }
+
+    const video = await run(ffmpeg, [
+      "-v", "error", ...audio, "-f", "lavfi", "-i", "color=size=16x16:duration=0.2",
+      "-c:v", "libvpx", "-c:a", "libopus", "-f", "webm", "pipe:1",
+    ], options);
+    await expect(policy.validate("audio", "audio/webm", video.stdout)).to.be.rejectedWith("only audio tracks");
   });
 
   for (const mimeType of ["text/plain", "text/markdown"]) {

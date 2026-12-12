@@ -43,7 +43,7 @@ export class ModelsController {
         models: expanded ? models : models.map(model => {
           if (model.type !== 'llm') return model;
 
-          const { supportsAgenticVideo: _agenticVideo, supportedHostedTools: _hostedTools, inputModalities, ...legacy } = model;
+          const { supportsFastMode: _fast, videoUnderstanding: _videoUnderstanding, inputLimits: _inputLimits, supportsAgenticVideo: _agenticVideo, supportedHostedTools: _hostedTools, inputModalities, ...legacy } = model;
 
           return inputModalities
             ? { ...legacy, inputModalities: inputModalities.filter(value => legacyInputModalities.some(known => known === value)) }
