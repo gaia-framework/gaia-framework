@@ -217,6 +217,7 @@ BLOB_STORAGE_ENABLED=true
 BLOB_STORAGE_PROVIDER=azure
 BLOB_STORAGE_BUCKET_NAME=private
 BLOB_STORAGE_MAX_INPUT_MEDIA_BYTES=26214400
+BLOB_STORAGE_MAX_GENERATED_VIDEO_BYTES=134217728
 BLOB_STORAGE_MEDIA_FETCH_TIMEOUT_MS=30000
 BLOB_STORAGE_UPLOAD_LEASE_DURATION_MS=120000
 BLOB_STORAGE_UPLOAD_CONTENTION_WAIT_MS=30000
@@ -241,6 +242,11 @@ GAIA bounds media fetched for model input by both size and time. `BLOB_STORAGE_M
 applies to inline data, remote HTTP media, and stored objects resolved for inference.
 `BLOB_STORAGE_MEDIA_FETCH_TIMEOUT_MS` bounds remote HTTP reads. These limits protect API and worker
 memory without changing ordinary streamed text or reasoning delivery.
+
+Generated videos from the Media Library and the chat video tool use
+`BLOB_STORAGE_MAX_GENERATED_VIDEO_BYTES`, which defaults to 128 MiB. Individual
+providers can impose smaller download limits. FLUX uses its resolution-specific
+limit of 128 MiB, or 256 MiB for 4K.
 
 ### Local Azurite
 

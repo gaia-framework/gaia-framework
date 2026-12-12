@@ -9,7 +9,7 @@ import type {
   VideoGenerationProvider,
 } from '../../../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import type { RemoteMediaFetcher } from '../../../../domain/ports/services/media/RemoteMediaFetcher.js';
-import { VideoGenerationFailure } from '../../../../domain/models/videos/VideoGenerationRequest.js';
+import { ALIBABA_VIDEO_OUTPUT_BYTES, VideoGenerationFailure } from '../../../../domain/models/videos/VideoGenerationRequest.js';
 import { videoCreationFailure, videoProviderRequest } from '../VideoProviderRequest.js';
 
 import { wanModelCatalog, wanVideoRequest } from './WanVideoRequest.js';
@@ -158,7 +158,7 @@ export class AlibabaVideoProvider implements VideoGenerationProvider {
 
           const output = await this.media.fetch(result.video_url, {
             defaultMimeType: 'video/mp4',
-            maximumBytes: 128 * 1024 ** 2,
+            maximumBytes: ALIBABA_VIDEO_OUTPUT_BYTES,
             timeoutMs: 60_000,
             abortSignal: signal,
           });

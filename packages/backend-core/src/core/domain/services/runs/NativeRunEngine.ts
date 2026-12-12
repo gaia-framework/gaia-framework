@@ -472,6 +472,9 @@ export class NativeRunEngine implements RunEngine {
       for await (const event of this.llmExecutionService.executeEvents({
         triggerImageIds,
         contextScope: input.contextScope,
+        ...(input.fastMode && { fastMode: input.fastMode }),
+        ...(input.audioUnderstanding && { audioUnderstanding: input.audioUnderstanding }),
+        ...(input.videoUnderstanding && { videoUnderstanding: input.videoUnderstanding }),
         ...(input.imageEditSelection ? { imageEditSelection: input.imageEditSelection } : {}),
         subagentCoordination: input.subagentCoordination,
         subagentBudget: input.subagentBudget,
@@ -1997,7 +2000,10 @@ export class NativeRunEngine implements RunEngine {
   }> {
     const messages = await Promise.all(input.trimmedMessageHistory.map(async (message) => ({
       ...message,
-      content: await this.contentMediaService.resolveContentMedia(message.content, "model_input", input.userId),
+      content: await this.contentMediaService.resolveContentMedia(
+        message.content, 'model_input', input.userId,
+        input.videoUnderstanding || input.deferAudio ? 'defer' : message.id !== input.triggerMessageId ? 'history' : undefined,
+      ),
     })));
     let checkpoint = await this.readExecutionCheckpoint(input);
 

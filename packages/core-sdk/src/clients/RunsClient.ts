@@ -94,6 +94,9 @@ export interface RunDto {
 }
 
 export interface CreateRunParams {
+  audioUnderstanding?: import('../models/llms/LLMInfo').AudioUnderstandingOptions;
+  fastMode?: boolean;
+  videoUnderstanding?: import('../models/llms/LLMInfo').VideoUnderstandingOptions;
   /** Apply a saved painted mask to the first image in this message using the selected editor. */
   imageEditSelection?: { readonly model: string; readonly maskMediaId: string; readonly maskSourceMediaId: string };
   conversationId: string;
@@ -397,6 +400,9 @@ export class RunsClient {
     const body = {
       conversationId: params.conversationId,
       content: params.content,
+      ...(params.fastMode && { fastMode: params.fastMode }),
+      ...(params.audioUnderstanding && { audioUnderstanding: params.audioUnderstanding }),
+      ...(params.videoUnderstanding && { videoUnderstanding: params.videoUnderstanding }),
       ...(params.imageEditSelection ? { imageEditSelection: params.imageEditSelection } : {}),
       ...(params.model ? { model: params.model } : {}),
       ...(params.instructions ? { instructions: params.instructions } : {}),

@@ -28,6 +28,9 @@ export class LLMInfoMapper {
         supportedReasoningEfforts: [...modelInfo.supportedReasoningEfforts],
       }),
       ...(modelInfo.supportsAgenticVideo !== undefined && { supportsAgenticVideo: modelInfo.supportsAgenticVideo }),
+      ...(modelInfo.supportsFastMode && { supportsFastMode: true }),
+      ...(modelInfo.videoUnderstanding && { videoUnderstanding: modelInfo.videoUnderstanding }),
+      ...(modelInfo.inputLimits && { inputLimits: { ...modelInfo.inputLimits } }),
       ...(modelInfo.inputModalities !== undefined && {
         inputModalities: modelInfo.inputModalities,
       }),
@@ -61,6 +64,9 @@ export class LLMInfoMapper {
         supportedReasoningEfforts: [...dto.supportedReasoningEfforts],
       }),
       ...(dto.supportsAgenticVideo !== undefined && { supportsAgenticVideo: dto.supportsAgenticVideo }),
+      ...(dto.supportsFastMode && { supportsFastMode: true }),
+      ...(dto.videoUnderstanding && { videoUnderstanding: dto.videoUnderstanding }),
+      ...(dto.inputLimits && { inputLimits: { ...dto.inputLimits } }),
       ...(dto.inputModalities !== undefined && {
         inputModalities: dto.inputModalities,
       }),

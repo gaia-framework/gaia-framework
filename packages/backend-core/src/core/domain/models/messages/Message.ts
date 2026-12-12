@@ -146,7 +146,12 @@ export type NonMediaContentItem = TextContentItem | IntermediateTextContentItem 
 
 export type ContentItem = NonMediaContentItem | MediaContentItem;
 
-export type LLMInputContentItem = NonMediaContentItem | ResolvedMediaContentItem;
+// Authorized on hydration, read on demand by adapters with native video references.
+export type DeferredVideoInput = VideoContentItem & { url?: never; sourceBytes?: number };
+
+export type DeferredAudioInput = AudioContentItem & { url?: never; durationSeconds?: number };
+
+export type LLMInputContentItem = NonMediaContentItem | ResolvedMediaContentItem | DeferredVideoInput | DeferredAudioInput;
 
 export type PersistableContentItem = ContentItem | ResolvedMediaContentItem;
 

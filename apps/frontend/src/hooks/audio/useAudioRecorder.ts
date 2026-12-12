@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 
-export const useAudioRecorder = () => {
+export const MAX_RECORDING_SECONDS = 120;
+
+export const useAudioRecorder = (limit = MAX_RECORDING_SECONDS) => {
   const [isStarting, setIsStarting] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -30,6 +32,32 @@ export const useAudioRecorder = () => {
     setIsRecording(false);
     setIsPaused(false);
   }, [clearTimer]);
+
+  const releaseRecorder = useCallback(() => {
+    generation.current += 1;
+    starting.current = false;
+    clearTimer();
+    const active = recorder.current;
+    recorder.current = null;
+    if (!active) return;
+
+    active.onstop = null;
+    active.ondataavailable = null;
+    active.onerror = null;
+    if (active.state !== 'inactive') active.stop();
+    active.stream.getTracks().forEach(track => track.stop());
+  }, [clearTimer]);
+
+  const discardRecording = () => {
+    releaseRecorder();
+    setIsStarting(false);
+    setIsRecording(false);
+    setIsPaused(false);
+    setAudioBlob(null);
+    setAudioURL(null);
+    setRecordingDuration(0);
+    setError(undefined);
+  };
 
   const startRecording = async () => {
     if (starting.current || (recorder.current && recorder.current.state !== 'inactive')) return;
@@ -68,7 +96,8 @@ export const useAudioRecorder = () => {
         setAudioURL(URL.createObjectURL(blob));
       };
       active.onerror = () => {
-        stopRecording();
+        if (version !== generation.current) return;
+        discardRecording();
         setError('Recording failed. Please record again or upload an audio file.');
       };
       active.start(1000);
@@ -101,24 +130,10 @@ export const useAudioRecorder = () => {
   };
 
   useEffect(() => {
-    if (recordingDuration >= 120 && recorder.current?.state !== 'inactive') stopRecording();
-  }, [recordingDuration, stopRecording]);
+    if (recordingDuration >= limit && recorder.current?.state !== 'inactive') stopRecording();
+  }, [recordingDuration, stopRecording, limit]);
 
-  useEffect(
-    () => () => {
-      generation.current += 1;
-      clearTimer();
-      const active = recorder.current;
-      if (active) {
-        active.onstop = null;
-        active.ondataavailable = null;
-        active.onerror = null;
-        if (active.state !== 'inactive') active.stop();
-        active.stream.getTracks().forEach((track) => track.stop());
-      }
-    },
-    [clearTimer],
-  );
+  useEffect(() => releaseRecorder, [releaseRecorder]);
 
   useEffect(
     () => () => {
@@ -139,5 +154,6 @@ export const useAudioRecorder = () => {
     pauseRecording,
     resumeRecording,
     stopRecording,
+    discardRecording,
   };
 };

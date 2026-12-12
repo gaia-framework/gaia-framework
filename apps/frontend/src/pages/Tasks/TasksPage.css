@@ -219,6 +219,36 @@
   color: var(--task-accent);
 }
 
+.scheduled-task-filters button:is(:hover, :focus-visible) {
+  background: var(--task-surface);
+  color: var(--shell-text);
+}
+
+.scheduled-task-filters button[aria-pressed='true'] span {
+  color: var(--gaia-dialog-primary);
+}
+
+@media (max-width: 450px) {
+  .scheduled-task-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 0.4rem;
+  }
+
+  .scheduled-task-filters button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 2.75rem;
+    border-color: var(--task-border);
+  }
+
+  .scheduled-task-filters button[aria-pressed='true'] {
+    border-color: var(--gaia-dialog-primary);
+  }
+}
+
 .tasks-dialog {
   --task-surface: #fff;
   --task-field: #f7f7f8;

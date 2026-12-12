@@ -1,3 +1,4 @@
+import type { VideoUnderstandingOptions, AudioUnderstandingOptions } from '../../models/llms/LLMInfo.js';
 import type { VoiceCorrectedToolAnswer, VoiceFirstToolProposal } from '../../models/voice/VoiceFirstToolProposal.js';
 import type { ContextScope } from '../../models/projects/ContextScope.js';
 import { LLMSettings } from "../../models/llms/LLMSettings.js";
@@ -20,6 +21,10 @@ export interface RunExecutionControl {
 export interface StartRunInput {
   /** A scoped evaluation Run can request approval. Its check owns any match notification. */
   watcherEvaluation?: true;
+  readonly audioUnderstanding?: AudioUnderstandingOptions;
+  readonly fastMode?: boolean;
+  readonly deferAudio?: boolean;
+  readonly videoUnderstanding?: VideoUnderstandingOptions;
   readonly imageEditSelection?: ImageEditSelection;
   contextScope?: ContextScope;
   subagentBudgetReservation?: {

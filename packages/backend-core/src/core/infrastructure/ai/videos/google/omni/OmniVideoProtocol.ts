@@ -5,7 +5,7 @@ import { VideoGenerationFailure } from '../../../../../domain/models/videos/Vide
 export const OMNI_NATIVE_MODEL = 'gemini-omni-1.1-flash';
 export const OMNI_JSON_LIMIT = 8 * 1024 * 1024;
 export const OMNI_VIDEO_LIMIT = 64 * 1024 * 1024;
-export const OMNI_DEFAULT_STORAGE_LIMIT = 25 * 1024 * 1024;
+export const OMNI_DEFAULT_STORAGE_LIMIT = 128 * 1024 * 1024;
 // Inline delivery encodes the full video as base64; preserve the decoded limit plus JSON overhead.
 export const OMNI_INLINE_JSON_LIMIT = Math.ceil(OMNI_VIDEO_LIMIT / 3) * 4 + OMNI_JSON_LIMIT;
 

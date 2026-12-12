@@ -93,6 +93,13 @@ export class AzureBlobStorageService implements BlobStorageService, ObjectStorag
     });
   }
 
+  async openBlob(location: BlobLocation, signal?: AbortSignal): Promise<AsyncIterable<Uint8Array>> {
+    const blob = this.getContainerClient(location.bucket).getBlobClient(location.key);
+    const stream = (await blob.download(0, undefined, { abortSignal: signal })).readableStreamBody;
+    if (!stream) throw new Error('No media stream returned.');
+    return stream as AsyncIterable<Uint8Array>;
+  }
+
   async downloadBlob(blobName: string, bucketName?: string, options?: { maxBytes: number; abortSignal?: AbortSignal }): Promise<Buffer> {
     const containerClient = this.getContainerClient(bucketName);
     const blobClient = containerClient.getBlobClient(blobName);

@@ -27,6 +27,23 @@ describe('composer attachment integration', () => {
     expect(getEditingCapabilities).not.toHaveBeenCalled();
   });
 
+  it('previews audio and video in place and keeps their removal targets distinct', () => {
+    const attached = [
+      { type: 'audio/mpeg', data: 'YQ==', name: 'Memo.mp3' },
+      { type: 'video/mp4', data: 'Yg==' },
+    ];
+    const onRemoveFile = vi.fn();
+    render(<ComposerAttachments files={attached} images={[]} model={model} editingEnabled={false}
+      onRemoveFile={onRemoveFile} onRemoveImage={vi.fn()} />);
+
+    expect(screen.getByText('Memo.mp3')).toBeVisible();
+    expect(screen.getByLabelText('Audio attachment 1')).toHaveAttribute('src', 'data:audio/mpeg;base64,YQ==');
+    expect(screen.getByLabelText('Video attachment 2')).toHaveAttribute('src', 'data:video/mp4;base64,Yg==');
+    expect(screen.queryByRole('img')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove attachment 1' }));
+    expect(onRemoveFile).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
   it('routes file indices and saved media IDs to their own removal callbacks', async () => {
     const onRemoveFile = vi.fn(); const onRemoveImage = vi.fn();
     const { container } = render(<ComposerAttachments files={files} images={images} model={model} editingEnabled

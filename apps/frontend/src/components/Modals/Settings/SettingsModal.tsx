@@ -1,7 +1,10 @@
-import React, { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Form, Modal, Nav, Spinner, Tab } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
-import { FaChevronRight } from 'react-icons/fa';
+import {
+  FiBell, FiChevronRight, FiCpu, FiDatabase, FiGrid, FiKey, FiLock, FiMic,
+  FiMonitor, FiSearch, FiSettings, FiShield, FiSliders, FiTool, FiUser,
+} from 'react-icons/fi';
 import { integrationPath } from './integrations/navigation';
 import './SettingsModal.css';
 import { useTheme } from '../../../hooks/useTheme';
@@ -11,6 +14,27 @@ import {
   settingsTabMatchesQuery,
   type SettingsTabKey,
 } from './settingsRoute';
+
+const sectionIcons = {
+  profile: FiUser,
+  general: FiSettings,
+  notifications: FiBell,
+  personalization: FiSliders,
+  memory: FiDatabase,
+  identity: FiCpu,
+  speech: FiMic,
+  tools: FiTool,
+  'connected-devices': FiMonitor,
+  'linked-accounts': FiShield,
+  integrations: FiGrid,
+  'api-keys': FiKey,
+  account: FiLock,
+} satisfies Record<SettingsTabKey, typeof FiUser>;
+
+function SectionIcon({ section }: Readonly<{ section: SettingsTabKey }>) {
+  const Icon = sectionIcons[section];
+  return <Icon className="settings-section-icon" aria-hidden="true" />;
+}
 
 const ProfileSettings = lazy(() => import('./ProfileSettings'));
 const GeneralSettings = lazy(() => import('./GeneralSettings'));
@@ -59,10 +83,15 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
   );
   const activeTabLabel = SETTINGS_TAB_LABELS[activeKey];
   const navigationRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const visibleTabs = useMemo(
     () => SETTINGS_TABS.filter(tab => settingsTabMatchesQuery(tab, searchQuery)),
     [searchQuery],
   );
+
+  useLayoutEffect(() => {
+    if (show && contentRef.current) contentRef.current.scrollTop = 0;
+  }, [activeKey, show]);
 
   useEffect(() => {
     if (!show) {
@@ -108,6 +137,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
           <aside className="settings-navigation">
             <Form.Group className="settings-search" controlId="settings-search">
               <Form.Label className="visually-hidden">Search settings</Form.Label>
+              <FiSearch className="settings-search-icon" aria-hidden="true" />
               <Form.Control
                 type="search"
                 value={searchQuery}
@@ -125,6 +155,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                 {visibleTabs.filter(tab => tab.key !== 'integrations').map(tab => (
                   <Nav.Item key={tab.key}>
                     <Nav.Link eventKey={tab.key} data-settings-tab={tab.key}>
+                      <SectionIcon section={tab.key} />
                       {tab.label}
                     </Nav.Link>
                   </Nav.Item>
@@ -133,7 +164,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               {visibleTabs.some(tab => tab.key === 'integrations') && (
                 <Link className="nav-link settings-page-link" data-settings-tab="integrations"
                   to={integrationPath()} state={{ fromSettings: true }} aria-label="Open Integrations page">
-                  Integrations <FaChevronRight aria-hidden="true" />
+                  <SectionIcon section="integrations" />
+                  Integrations <FiChevronRight className="ms-auto" aria-hidden="true" />
                 </Link>
               )}
             </div>
@@ -146,7 +178,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
           </aside>
-          <Tab.Content className="settings-content">
+          <Tab.Content ref={contentRef} className="settings-content">
             <Tab.Pane eventKey="profile">
               <SettingsTabBoundary>
                 {shouldRenderTab('profile') && <ProfileSettings />}

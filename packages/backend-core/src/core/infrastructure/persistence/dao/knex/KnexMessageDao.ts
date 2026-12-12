@@ -272,11 +272,11 @@ export class KnexMessageDao implements MessageDao {
       if (Number.isSafeInteger(filters?.beforeSequence) && filters.beforeSequence > 0)
         query = query.andWhere('sequence', '<', filters.beforeSequence);
 
-      if (typeof filters?.earlierVideoOwnedBy === 'string') {
+      if (typeof filters?.earlierRecording?.userId === 'string') {
         query.andWhere({ role: 'user' }).whereExists(
           this.knexClient('media_references as ref').select(this.knexClient.raw('1'))
             .join('media', 'media.id', 'ref.mediaId')
-            .where({ 'ref.ownerType': 'message', 'media.type': 'video', 'media.userId': filters.earlierVideoOwnedBy })
+            .where({ 'ref.ownerType': 'message', 'media.type': filters.earlierRecording.type, 'media.userId': filters.earlierRecording.userId })
             .whereRaw('?? = cast(?? as text)', ['ref.ownerId', 'messages.id']),
         );
       }

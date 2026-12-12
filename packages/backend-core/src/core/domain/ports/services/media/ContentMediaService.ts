@@ -20,6 +20,10 @@ export interface ContentMediaContext {
   required?: boolean;
   origin?: "uploaded" | "generated" | "conversation_attachment" | "connected_device" | "tool_output" | "realtime_audio" | "workspace_artifact";
   listed?: boolean;
+  /** Request-specific cap for a referenced MP4. Inline input limits still apply. */
+  maxAudioUploadBytes?: number;
+  audioEndSeconds?: number;
+  maxVideoUploadBytes?: number;
   /** Byte limit for provider-generated video buffers. User inputs retain their input limit. */
   maximumGeneratedVideoBytes?: number;
   abortSignal?: AbortSignal;
@@ -35,7 +39,9 @@ export interface BinaryMediaInput {
 export interface ContentMediaService {
   storeContentMedia(content: MessageContentInput[], context: ContentMediaContext): Promise<ContentItem[]>;
   storeBinaryMedia(input: BinaryMediaInput, context: ContentMediaContext): Promise<MediaContentItem>;
-  resolveContentMedia(content: ContentItem[], purpose: ContentMediaResolutionPurpose, userId?: string): Promise<LLMInputContentItem[]>;
+  resolveContentMedia(content: ContentItem[], purpose: ContentMediaResolutionPurpose, userId?: string, videoMode?: 'defer' | 'history'): Promise<LLMInputContentItem[]>;
+  stageChatMedia?(mediaId: string, userId: string, type: 'audio' | 'video', path: string, signal?: AbortSignal, maxBytes?: number): Promise<{ mimeType: string; size: number }>;
+  readChatVideo?(mediaId: string, userId: string, signal?: AbortSignal): Promise<Uint8Array>;
   storeStructuredMedia(value: unknown, context: ContentMediaContext): Promise<unknown>;
   resolveStructuredMedia(value: unknown, purpose: ContentMediaResolutionPurpose, userId?: string): Promise<unknown>;
   storeDisplayMedia(

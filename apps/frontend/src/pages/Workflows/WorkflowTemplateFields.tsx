@@ -7,19 +7,11 @@ import { WorkflowChildCatalog, WorkflowChildPicker } from './WorkflowChildPicker
 import { WorkflowAccountField } from './WorkflowAccountField';
 import { Field } from './WorkflowFields';
 import { messageOf } from './useWorkflowAction';
+import { childPin } from './workflowTemplateFile';
 
 type Slot = WorkflowTemplate['slots'][number];
 type Values = Record<string, string>;
 type Choice = { id: string; label: string };
-
-function childPin(slot: Slot) {
-  const [, , field, , nested] = slot.path;
-  return (
-    field === 'workflowId' ||
-    field === 'version' ||
-    (field === 'branches' && (nested === 'workflowId' || nested === 'version'))
-  );
-}
 
 export function WorkflowTemplateFields({
   template,
@@ -185,8 +177,23 @@ function TemplateField({
         </select>
       </Field>
     );
+  if (slot.type === 'json') {
+    return (
+      <Field label={slot.label + ' (JSON)'}>
+        <textarea
+          required
+          rows={2}
+          spellCheck={false}
+          className="wf-code"
+          placeholder='For example, "Ready", true or 42'
+          value={value}
+          onChange={(event) => change(slot.id, event.target.value)}
+        />
+      </Field>
+    );
+  }
   return (
-    <Field label={slot.label + (slot.type === 'json' ? ' (JSON)' : '')}>
+    <Field label={slot.label}>
       <input
         required
         type={slot.type === 'number' ? 'number' : 'text'}

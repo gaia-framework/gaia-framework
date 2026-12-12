@@ -9,6 +9,11 @@
 
 .linked-accounts-root .linked-accounts-header {
   align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.linked-accounts-header .integrations-header__text {
+  flex: 1 1 16rem;
 }
 
 .linked-accounts-summary-card {
@@ -372,6 +377,10 @@
   gap: 0.5rem;
 }
 
+.settings-modal.light .authorization-session-current {
+  color: #126b34;
+}
+
 .authorization-session-current {
   background: var(--success-bg);
   border: 1px solid var(--success-border);
@@ -430,6 +439,19 @@
   .linked-accounts-summary-card {
     min-width: 0;
     width: 100%;
+    gap: 0.75rem;
+    padding: 0.75rem;
+  }
+
+  .linked-accounts-summary-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex: 1;
+  }
+
+  .linked-accounts-summary-icon {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.65rem;
   }
 
   .linked-account-metric-row {

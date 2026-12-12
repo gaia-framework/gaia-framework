@@ -27,6 +27,7 @@ export type AIExecutionFailureCode =
   | "operation_cancelled"
   | "content_storage_unavailable"
   | "unsupported_media_input"
+  | "media_input_too_large"
   | "voice_operation_recovery_required"
   | "web_citation_unverified"
   | "subagent_operation_recovery_required"
@@ -203,6 +204,12 @@ const FAILURE_DETAILS: Record<AIExecutionFailureCode, Omit<AIExecutionFailureDet
     category: "storage_unavailable",
     statusCode: 503,
   },
+  media_input_too_large: {
+    message: "This request contains too much media. Try fewer or shorter clips, or start a new chat to exclude earlier recordings.",
+    retryable: false,
+    category: "media_input_too_large",
+    statusCode: 422,
+  },
   unsupported_media_input: {
     message: "The selected model path does not support one or more attached media types. Remove the unsupported attachment or choose a compatible input.",
     retryable: false,
@@ -316,6 +323,7 @@ function findDeclaredFailureCode(error: unknown): AIExecutionFailureCode | undef
       continue;
 
     const code = (candidate as { code?: unknown }).code;
+    if (code === "audio_too_large") return "media_input_too_large";
 
     if (typeof code === "string" && code in FAILURE_DETAILS) {
       return code as AIExecutionFailureCode;

@@ -21,7 +21,7 @@ export class ConversationContextServiceImpl implements ConversationContextServic
     userId: string,
     conversationId: string,
     voiceTrigger?: Message,
-    includeEarlierVideo = true,
+    includeEarlierRecordings = true,
   ): Promise<Message[]> {
     if (voiceTrigger?.voice?.kind === 'spoken' && voiceTrigger.sequence !== undefined)
       return this.getRecentVoiceMessages(conversationId, voiceTrigger);
@@ -30,17 +30,41 @@ export class ConversationContextServiceImpl implements ConversationContextServic
     if (!conversationMessages) return this.createConversationMessages(userId, conversationId);
 
     const firstSequence = conversationMessages[0]?.sequence;
-    if (!includeEarlierVideo || voiceTrigger || !firstSequence || firstSequence <= 1 ||
-        conversationMessages.some(message => message.role === 'user' && message.content.some(part => part.type === 'video'))) {
+    if (!includeEarlierRecordings || voiceTrigger || !firstSequence || firstSequence <= 1) {
       return conversationMessages;
     }
-    // Keep the last attached clip available when its original turn ages out of the chat window.
-    const [earlier] = await this.messageService.getMessages(conversationId, {
-      earlierVideoOwnedBy: userId, beforeSequence: firstSequence, limit: 1,
-    });
-    const videos = earlier?.content.filter(part => part.type === 'video');
 
-    return videos?.length ? [{ ...earlier, content: videos }, ...conversationMessages] : conversationMessages;
+    const earlier = await this.getEarlierRecordings(userId, conversationId, firstSequence, conversationMessages);
+
+    return [...earlier, ...conversationMessages];
+  }
+
+  /** Recall only the latest attachments of each missing kind, without reviving stale instructions. */
+  private async getEarlierRecordings(
+    userId: string,
+    conversationId: string,
+    firstSequence: number,
+    recent: Message[],
+  ): Promise<Message[]> {
+    const missing = (['audio', 'video'] as const).filter(type =>
+      !recent.some(message => message.role === 'user' && message.content.some(part => part.type === type)));
+    const earlier = await Promise.all(missing.map(async type => {
+      const [message] = await this.messageService.getMessages(conversationId, {
+        earlierRecording: { type, userId }, beforeSequence: firstSequence, limit: 1,
+      });
+      return { type, message };
+    }));
+    const recalled = new Map<number, Message>();
+    for (const { message } of earlier) {
+      if (!message?.sequence || recalled.has(message.sequence)) continue;
+
+      // If both kinds came from the same turn, retain their original order.
+      const content = message.content.filter(part =>
+        earlier.some(entry => entry.type === part.type && entry.message?.sequence === message.sequence));
+      if (content.length) recalled.set(message.sequence, { ...message, content });
+    }
+
+    return [...recalled.entries()].sort(([a], [b]) => a - b).map(([, turn]) => turn);
   }
 
   private async getRecentVoiceMessages(conversationId: string, trigger: Message): Promise<Message[]> {

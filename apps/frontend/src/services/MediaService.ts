@@ -27,7 +27,7 @@ export class MediaService {
   }
 
   generateVideo(params: GenerateVideoParams, signal: AbortSignal) {
-    return this.client.videos.generateVideo(params, { signal });
+    return this.client.videos.generateVideo(params, { signal, delivery: 'library' });
   }
 
   listMedia(params?: MediaListParams): Promise<MediaListResponse> {
@@ -36,6 +36,18 @@ export class MediaService {
 
   getMedia(id: string, signal?: AbortSignal): Promise<MediaDto> {
     return this.client.media.getMedia(id, signal ? { signal } : undefined);
+  }
+
+  uploadRecording(file: File, mime: string, partBytes: number, signal: AbortSignal, onProgress: (sent: number, total: number) => void) {
+    return this.client.media.uploadRecording(file, file.name, mime, partBytes, { signal, onProgress });
+  }
+
+  uploadVideo(video: File, signal: AbortSignal): Promise<MediaDto> {
+    return this.client.media.uploadVideo(video, video.name, { signal });
+  }
+
+  uploadImage(image: File, signal: AbortSignal, fileName = image.name): Promise<MediaDto> {
+    return this.client.media.uploadImage(image, fileName, { signal });
   }
 
   downloadImage(id: string, signal: AbortSignal): Promise<Response> {

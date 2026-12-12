@@ -11,8 +11,17 @@ interface FileUploadProps {
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
+function documentIssue(file: File | null) {
+  if (!file) return '';
+  if (!/\.(pdf|md|txt)$/i.test(file.name)) return 'Choose a PDF, Markdown or UTF-8 text file.';
+  if (file.size > MAX_FILE_BYTES) return 'Choose a document up to 20 MiB.';
+  if (file.name.length > 255) return 'Shorten the filename to 255 characters or fewer.';
+  return '';
+}
+
 export default function FileUpload({ embeddingService, onUploaded, projectId }: Readonly<FileUploadProps>) {
   const [file, setFile] = useState<File | null>(null);
+  const issue = documentIssue(file);
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -24,24 +33,16 @@ export default function FileUpload({ embeddingService, onUploaded, projectId }: 
   useEffect(() => () => request.current?.abort(), []);
 
   const upload = async () => {
-    if (!file || request.current) return;
+    if (!file || issue || request.current) return;
 
     setError('');
     setNotice('');
-    if (!/\.(pdf|md|txt)$/i.test(file.name) || file.size > MAX_FILE_BYTES) {
-      setError('Choose a PDF, Markdown or text file up to 20 MiB.');
-      return;
-    }
 
     const controller = new AbortController();
     request.current = controller;
     setProgress('Uploading document…');
 
     try {
-      if (file.name.length > 255) {
-        throw new Error('Shorten the filename to 255 characters or fewer.');
-      }
-
       await embeddingService.uploadDocument(file, uploadId.current, controller.signal, projectId);
       controller.signal.throwIfAborted();
 
@@ -81,11 +82,14 @@ export default function FileUpload({ embeddingService, onUploaded, projectId }: 
           </span>
           <div className="knowledge-picker-copy" aria-hidden="true">
             <strong>{file?.name ?? 'Choose a document'}</strong>
-            <span>
-              {file
-                ? `${(file.size / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KiB · Ready to add`
-                : 'PDF, Markdown or plain text'}
-            </span>
+            {file && (
+              <span>
+                {file.size < 1024
+                  ? `${file.size} B`
+                  : `${(file.size / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KiB`}
+                {!issue && !progress && !error && !notice && ' · Ready to add'}
+              </span>
+            )}
           </div>
           <span className="knowledge-browse" aria-hidden="true">
             {file ? 'Change' : 'Browse files'}
@@ -96,7 +100,8 @@ export default function FileUpload({ embeddingService, onUploaded, projectId }: 
             type="file"
             accept=".md,.txt,.pdf"
             disabled={Boolean(progress)}
-            aria-describedby={`${inputId}-help`}
+            aria-invalid={Boolean(issue)}
+            aria-describedby={issue ? `${inputId}-issue` : `${inputId}-help`}
             onChange={(event) => {
               setFile((event.target as HTMLInputElement).files?.[0] ?? null);
               uploadId.current = crypto.randomUUID();
@@ -109,13 +114,14 @@ export default function FileUpload({ embeddingService, onUploaded, projectId }: 
           PDF, Markdown or UTF-8 text · Up to 20 MiB
         </p>
       </Form.Group>
+      {issue && <Alert id={`${inputId}-issue`} variant="danger">{issue}</Alert>}
       {error && <Alert variant="danger">{error}</Alert>}
       {notice && <Alert variant="info">{notice}</Alert>}
       <div className="knowledge-upload-actions">
         <Button
           className="knowledge-primary"
           onClick={() => void upload()}
-          disabled={!file || Boolean(progress)}
+          disabled={!file || Boolean(progress) || Boolean(issue)}
         >
           <FiUploadCloud aria-hidden="true" /> Add knowledge
         </Button>

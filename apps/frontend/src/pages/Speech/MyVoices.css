@@ -52,9 +52,3 @@
 .my-voice-card .my-voices-actions {
   margin-top: auto;
 }
-.my-voices-empty {
-  border: 1px dashed var(--tr-border);
-  border-radius: 12px;
-  padding: 32px 20px;
-  color: var(--tr-muted);
-}

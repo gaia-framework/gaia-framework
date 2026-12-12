@@ -55,6 +55,9 @@ describe('Translation workspace', () => {
     render(<TranslationPage />);
     expect(await screen.findByText('No live translation models are available.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    speechService.translationCapabilities.mockResolvedValue(capabilities);
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByLabelText('Translation model')).toBeEnabled();
   });
   it('locks session configuration but permits playback control and stopping', async () => {
     mocks.status = 'Ready'; mocks.source = 'Hello'; mocks.translated = 'Hola';

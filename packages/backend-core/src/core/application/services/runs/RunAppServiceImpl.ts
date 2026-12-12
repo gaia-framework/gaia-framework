@@ -64,7 +64,8 @@ import type { VoiceSessionRepository } from '../../../domain/ports/repositories/
 import { LLMSettingsMapper } from "../../mappers/llms/LLMSettingsMapper.js";
 import { LLMSettings } from "../../../domain/models/llms/LLMSettings.js";
 import { MessageContextService } from "../../../domain/services/chat/MessageContextService.js";
-import { hasVideoInput, projectVideoHistory } from '../../../domain/services/chat/VideoInputPolicy.js';
+import { resolveVideoUnderstanding } from './VideoUnderstandingPolicy.js';
+import { assertAttachmentLimits, assertRecordingSupport, hasChatAttachment, hasRecording, projectMediaHistory } from '../../../domain/services/chat/ChatMediaInputPolicy.js';
 import { projectConversationHistory } from '../../../domain/services/chat/ConversationHistoryProjection.js';
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import type { ImageEditingAppService } from '../media/ImageEditingAppService.js';
@@ -431,6 +432,8 @@ export class RunAppServiceImpl implements RunAppService {
 
       const {
         internalMessage,
+        deferAudio,
+        videoUnderstanding,
         model,
         settings,
         tools,
@@ -514,6 +517,10 @@ export class RunAppServiceImpl implements RunAppService {
       const startRunInput = {
         ...(automation && 'phase' in automation && automation.phase === "evaluate" ? { watcherEvaluation: true as const } : {}),
         ...(firstToolProposal ? { firstToolProposal } : {}),
+        ...(deferAudio && { deferAudio: true }),
+        ...(dto.fastMode && { fastMode: true }),
+        ...(dto.audioUnderstanding && { audioUnderstanding: dto.audioUnderstanding }),
+        ...(videoUnderstanding && { videoUnderstanding }),
         ...(dto.imageEditSelection ? { imageEditSelection: dto.imageEditSelection } : {}),
         runId,
         userId: dto.userId,
@@ -735,7 +742,11 @@ export class RunAppServiceImpl implements RunAppService {
     await this.resolveAvailableRunModel(model);
     await this.modelService.validateSettings?.(model, settings);
 
-    const trigger: Message = await this.messageRepository.getMessage(run.triggerMessageId) ?? {
+    const existingTrigger = await this.messageRepository.getMessage(run.triggerMessageId);
+    assertRecordingSupport(existingTrigger ?? admission, info?.inputModalities);
+    assertAttachmentLimits(existingTrigger ?? admission, info?.inputLimits);
+
+    const trigger: Message = existingTrigger ?? {
       id: run.triggerMessageId,
       role: 'user',
       content: await this.contentMediaService.storeContentMedia(admission.content, {
@@ -743,6 +754,7 @@ export class RunAppServiceImpl implements RunAppService {
         conversationId: run.conversationId,
         runId: run.id,
         messageId: run.triggerMessageId,
+        maxVideoUploadBytes: info?.inputLimits?.maxVideoUploadBytes,
         scope: 'trigger',
       }),
       conversationId: run.conversationId,
@@ -754,10 +766,9 @@ export class RunAppServiceImpl implements RunAppService {
     const projected = execution?.durable
       ? await this.projectHistoricalMessages(run.conversationId, history.filter(message => message.id !== trigger.id), tools)
       : history.filter(message => message.id !== trigger.id);
-    const acceptsVideo = info?.inputModalities?.includes('video') === true;
-    if (hasVideoInput(trigger) && !acceptsVideo) throw createAIExecutionFailure("unsupported_media_input");
 
-    const executionHistory = [...projectVideoHistory(projected, acceptsVideo), trigger];
+    const videoUnderstanding = resolveVideoUnderstanding(trigger, projected, info?.videoUnderstanding);
+    const executionHistory = [...projectMediaHistory(projected, info?.inputModalities, info?.inputLimits, trigger), trigger];
     const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto'
       ? executionHistory : await this.messageContextService.trimToContextLimit(
       run.userId,
@@ -778,6 +789,8 @@ export class RunAppServiceImpl implements RunAppService {
       conversationId: run.conversationId,
       conversationSnapshot: conversation,
       contextScope,
+      ...(info?.inputLimits?.audioSegmentSeconds && { deferAudio: true }),
+      ...(videoUnderstanding && { videoUnderstanding }),
       subagentBudget: true as const,
       traceContext: configuration.traceContext,
       triggerMessageId: run.triggerMessageId,
@@ -1485,7 +1498,7 @@ export class RunAppServiceImpl implements RunAppService {
             ? this.memoryContextAppService.composeInstructions(dto.userId, instructions, contextScope, { includeLearned, conversationId: identityConversationId, identityQuery })
             : this.memoryContextAppService.composeInstructions(dto.userId,instructions,contextScope,{includeLearned:false}));
         });
-      const voiceHistoryArgs: [trigger?: Message, includeEarlierVideo?: boolean] = voice
+      const voiceHistoryArgs: [trigger?: Message, includeEarlierRecordings?: boolean] = voice
         ? [voice.preview || voice.admission.firstToolProposal ? existingTrigger : undefined, false] : [];
       // Each watcher Run has its own saved instruction and evidence. The originating
       // conversation supplies its model, memory, permissions and visible receipt.
@@ -1512,12 +1525,22 @@ export class RunAppServiceImpl implements RunAppService {
 
       const provider = execution?.durable || dto.imageEditSelection ? await this.validateRunModelRoute(model) : undefined;
 
-      const triggerHasVideo = hasVideoInput(existingTrigger ?? requestMessage);
-      const needsVideoCapability = triggerHasVideo || messageHistory.some(hasVideoInput);
-      const acceptsVideo = needsVideoCapability && (await this.modelService.getModelInfo?.(model))?.inputModalities?.includes('video') === true;
-      if (triggerHasVideo && !acceptsVideo) {
-        throw createAIExecutionFailure("unsupported_media_input");
+      const trigger = existingTrigger ?? requestMessage;
+      const mediaModel = dto.fastMode || dto.audioUnderstanding || dto.videoUnderstanding || hasChatAttachment(trigger) || messageHistory.some(hasRecording)
+        ? await this.modelService.getModelInfo?.(model)
+        : undefined;
+      assertRecordingSupport(trigger, mediaModel?.inputModalities);
+      assertAttachmentLimits(trigger, mediaModel?.inputLimits);
+      if (dto.fastMode && !mediaModel?.supportsFastMode) {
+        throw new AppError(422, 'Fast mode is unavailable for this model.', { code: 'unsupported_fast_mode' });
       }
+      if (dto.audioUnderstanding && (!mediaModel?.inputLimits?.audioSegmentSeconds ||
+        trigger.content.filter(item => item.type === 'audio').length !== 1)) {
+        throw new AppError(422, 'Audio review requires one new recording and a compatible model.', { code: 'unsupported_audio_review' });
+      }
+      const videoUnderstanding = resolveVideoUnderstanding(
+        trigger, messageHistory, mediaModel?.videoUnderstanding, dto.videoUnderstanding,
+      );
 
       // 3. Settings
       const inheritedSettings: LLMSettings | undefined = dto.settings
@@ -1575,6 +1598,10 @@ export class RunAppServiceImpl implements RunAppService {
             conversationId: dto.conversationId,
             runId,
             messageId: requestMessage.id,
+            maxVideoUploadBytes: videoUnderstanding?.execution === 'server'
+              ? mediaModel?.videoUnderstanding?.maxHostedVideoBytes : mediaModel?.inputLimits?.maxVideoUploadBytes,
+            maxAudioUploadBytes: mediaModel?.inputLimits?.maxAudioUploadBytes,
+            audioEndSeconds: dto.audioUnderstanding?.endSeconds,
             scope: "trigger",
           }),
         ),
@@ -1588,7 +1615,7 @@ export class RunAppServiceImpl implements RunAppService {
         ? await this.projectHistoricalMessages(dto.conversationId, historicalMessages, tools)
         : historicalMessages;
       const executionMessageHistory = [
-        ...projectVideoHistory(projectedHistory, acceptsVideo),
+        ...projectMediaHistory(projectedHistory, mediaModel?.inputModalities, mediaModel?.inputLimits, trigger),
         internalMessage
       ];
 
@@ -1623,6 +1650,8 @@ export class RunAppServiceImpl implements RunAppService {
 
       return {
         internalMessage,
+        deferAudio: !!mediaModel?.inputLimits?.audioSegmentSeconds,
+        videoUnderstanding,
         model,
         settings,
         tools,
@@ -1703,11 +1732,7 @@ export class RunAppServiceImpl implements RunAppService {
   }
 
   private assertSupportedRunMediaInput(message: Message<MessageContentInput>): void {
-    const unsupported = message.content.some(item => (
-      item.type === "audio" || item.type === "document"
-    ));
-
-    if (unsupported) {
+    if (message.content.some(item => item.type === "document")) {
       throw createAIExecutionFailure("unsupported_media_input");
     }
   }

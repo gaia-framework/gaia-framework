@@ -21,6 +21,7 @@ import { ConnectedDevicesService } from '../services/ConnectedDevicesService';
 import { ComputersService } from '../services/ComputersService';
 import { MemoryService } from '../services/MemoryService';
 import { MediaService } from '../services/MediaService';
+import type { VideoRenderService } from '../services/VideoRenderService';
 import { RealtimeMediaService } from '../services/RealtimeMediaService';
 
 export interface ServicesContextValue {
@@ -49,6 +50,7 @@ export interface ServicesContextValue {
   computersService: ComputersService;
   memoryService: MemoryService;
   mediaService: MediaService;
+  videoRenderService: VideoRenderService;
   realtimeMediaService: RealtimeMediaService;
 }
 

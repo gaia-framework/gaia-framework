@@ -3453,6 +3453,31 @@ describe("ConnectedDeviceAppServiceImpl", () => {
     expect(result.connection.actionDescriptors).to.deep.equal(result.device.actionDescriptors);
   });
 
+  it("uses ordinal order for advertised IDs and the first 100 default actions on reconnect", async () => {
+    const { service } = createService();
+    const first = await service.registerLocalAgentConnection({
+      userId: "user-1",
+      sessionId: "session-1",
+      hello: { deviceName: "Workbench Pi" },
+    });
+    await service.markConnectionDisconnected("session-1");
+    const actions = Array.from({ length: 100 }, (_, i) => `action_${String(i).padStart(2, "0")}`);
+    const { device } = await service.registerLocalAgentConnection({
+      userId: "user-1",
+      sessionId: "session-2",
+      deviceId: first.device.id,
+      hello: {
+        deviceName: "Workbench Pi",
+        supportedActions: [...actions, "Z_reset", " Z_reset "],
+        supportedEvents: ["button.press", "Z.ready", " button.press "],
+      },
+    });
+
+    expect(device.supportedActions).to.deep.equal(["Z_reset", ...actions]);
+    expect(device.supportedEvents).to.deep.equal(["Z.ready", "button.press"]);
+    expect(device.actionAvailability?.map(entry => entry.action)).to.deep.equal(["Z_reset", ...actions.slice(0, 99)]);
+  });
+
   it("stores supported events from local-agent hello", async () => {
     const { service } = createService();
 

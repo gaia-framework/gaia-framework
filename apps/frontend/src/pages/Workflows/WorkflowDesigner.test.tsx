@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -89,6 +89,54 @@ describe('workflow designer', () => {
         1,
       ),
     );
+  });
+
+  it('finds hidden steps by ID on the canvas without changing the draft', async () => {
+    const user = userEvent.setup();
+    const api = services.workflowsService;
+    const nodes = Array.from({ length: 256 }, (_, i) => ({ id: 'route-' + i, label: 'Route ' + i, kind: 'output' }));
+    const graph = {
+      schemaVersion: 1,
+      entry: 'route-0',
+      nodes,
+      edges: [],
+      groups: [{ id: 'west', label: 'West', nodeIds: ['route-255'], collapsed: true }],
+    };
+    api.get.mockResolvedValue({ id: 'large', name: 'Routes', draft: graph, revision: 1, status: 'active' });
+    api.versions.mockResolvedValue([]);
+    api.capabilities.mockResolvedValue({ nodeKinds: ['output'], functions: [], runtimeProfiles: [] });
+
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/workflows/large', state: { librarySearch: 'search=routes&status=all' } }]}>
+        <WorkflowDesigner id="large" />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Find step' }));
+    const search = screen.getByRole('searchbox', { name: 'Search steps' });
+    expect(search).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Show more steps' })).toBeEnabled();
+    await user.type(search, 'missing');
+    expect(screen.getByText('No matching steps.')).toBeVisible();
+    await user.clear(search);
+    await user.type(search, 'route-255{Enter}');
+
+    expect(screen.queryByRole('dialog', { name: 'Find step' })).toBeNull();
+    expect(screen.getByLabelText('Step label')).toHaveValue('Route 255');
+    const found = screen.getByRole('button', { name: /Output Route 255/ });
+    expect(found).toHaveAttribute('aria-pressed', 'true');
+    expect(found).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+    expect(graph.groups[0].collapsed).toBe(true);
+    expect(screen.getByRole('link', { name: '← Workflows' })).toHaveAttribute('href', '/workflows?search=routes&status=all');
+
+    await user.click(screen.getByRole('button', { name: 'Outline' }));
+    const filter = screen.getByRole('searchbox', { name: 'Find a step' });
+    fireEvent.change(filter, { target: { value: 'route-255' } });
+    expect(screen.getByText('1 of 256')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Route 255 route-255/ })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Canvas' }));
+    expect(screen.getByLabelText('Step label')).toHaveValue('Route 255');
   });
 
   it('cancels a pending connection when its source step or outcome changes', async () => {

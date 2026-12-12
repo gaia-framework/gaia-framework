@@ -1,3 +1,4 @@
+import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import { isMemoryToolReference } from '../../../../domain/services/memory/FreshChatPolicy.js';
 import type { ToolAvailabilityService } from '../../../../domain/ports/services/tools/ToolAvailabilityService.js';
 import type { Assistant } from '../../../../domain/models/assistants/Assistant.js';
@@ -29,7 +30,7 @@ export class VoiceToolSelection {
       throw new AppError(422, 'Choose available tools without duplicate selections.', { code: 'voice_tools_invalid' });
     }
 
-    return [...names].sort().map(name => ({ name }));
+    return names.sort(compareOrdinalStrings).map(name => ({ name }));
   }
 
   async hostedCatalog(
@@ -86,9 +87,10 @@ export class VoiceToolSelection {
     if (requested === undefined)
       return;
 
-    const saved = previous?.map(tool => tool.name).sort();
+    const saved = previous?.map(tool => tool.name).sort(compareOrdinalStrings);
+    const requestedNames = requested.map(tool => tool.name).sort(compareOrdinalStrings);
 
-    if (JSON.stringify(saved) !== JSON.stringify(requested.map(tool => tool.name).sort())) {
+    if (JSON.stringify(saved) !== JSON.stringify(requestedNames)) {
       throw new AppError(409, 'Tool selection cannot change during call recovery.', { code: 'voice_tools_changed' });
     }
   }

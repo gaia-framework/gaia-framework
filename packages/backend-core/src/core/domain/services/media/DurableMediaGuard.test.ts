@@ -22,6 +22,16 @@ describe("assertNoResolvedMediaForPersistence", () => {
     })).to.throw(ContentMediaStorageError);
   });
 
+  it("rejects inline audio and timestamped provider read results", () => {
+    for (const output of [
+      { type: "input_audio", audio_url: "data:audio/wav;base64,aGVsbG8=" },
+      { frames: [{ timestamp_seconds: 0, image_url: "data:image/jpeg;base64,aGVsbG8=" }] },
+      { audio: { start_seconds: 1, audio_url: "data:audio/wav;base64,aGVsbG8=" } },
+    ]) {
+      expect(() => assertNoResolvedMediaForPersistence({ output })).to.throw(ContentMediaStorageError);
+    }
+  });
+
   it("accepts stable media IDs and media-looking ordinary text", () => {
     expect(() => assertNoResolvedMediaForPersistence({
       content: [

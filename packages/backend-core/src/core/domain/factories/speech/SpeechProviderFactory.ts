@@ -1,4 +1,6 @@
-import { injectable, multiInject } from "inversify";
+import { collectProviderModels } from "../../services/models/ProviderCatalog.js";
+import type { LoggerService } from "../../ports/services/LoggerService.js";
+import { inject, injectable, multiInject, optional } from "inversify";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { RealtimeProvider } from "../../ports/speech/RealtimeProvider.js";
 import { RealtimeProviderInfo } from "../../models/speech/RealtimeProviderInfo.js";
@@ -31,6 +33,7 @@ export class SpeechProviderFactory {
     @multiInject(CoreTypes.RealtimeProvider) realtimeProviders: RealtimeProvider[],
     @multiInject(CoreTypes.RealtimeTranslationProvider) realtimeTranslationProviders: RealtimeTranslationProvider[],
     @multiInject(CoreTypes.LiveTranscriptionProvider) private readonly liveTranscriptionProviders: LiveTranscriptionProvider[] = [],
+    @inject(CoreTypes.LoggerService) @optional() private readonly logger?: LoggerService,
   ) {
     this.ttsProviders = new Map(ttsProviders.map(s => [s.id, s]));
     this.sttProviders = new Map(sttProviders.map(s => [s.id, s]));
@@ -56,8 +59,7 @@ export class SpeechProviderFactory {
   }
 
   listSpeechToTextModels(): SpeechToTextModelInfo[] {
-    return Array.from(this.sttProviders.values())
-      .flatMap(provider => provider.getModels?.() ?? []);
+    return collectProviderModels(this.sttProviders.values(), provider => provider.getModels?.() ?? [], this.logger);
   }
 
   listTranscriptionCapabilities() {
@@ -82,8 +84,7 @@ export class SpeechProviderFactory {
   }
 
   listTextToSpeechModels(): TextToSpeechModelInfo[] {
-    return Array.from(this.ttsProviders.values())
-      .flatMap(provider => provider.getModels?.() ?? []);
+    return collectProviderModels(this.ttsProviders.values(), provider => provider.getModels?.() ?? [], this.logger);
   }
 
   getCloningProvider(identifier: string): SpeechCloningProvider {

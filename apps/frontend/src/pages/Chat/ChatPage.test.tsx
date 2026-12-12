@@ -1,5 +1,6 @@
 import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { MessagesContext } from '../../contexts/MessagesContext';
 import { MessagesProvider } from '../../contexts/MessagesProvider';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -277,6 +278,22 @@ describe('ChatPage', () => {
 
     return { runChatService, pendingApproval, pendingRuns, record, conversation, messageActions, recovery, setPendingRunApproval, clearPendingRun };
   };
+
+  it('keeps the composer mounted and removes the welcome shortcuts when a chat opens', () => {
+    const scenario = setupApproval();
+    useConversationMock.mockReturnValue({ ...scenario.conversation, activeConversationId: null });
+    const page = () => <MemoryRouter><ChatPage /></MemoryRouter>;
+    const view = render(page());
+    const composer = view.getByTestId('input-area');
+    const shortcuts = view.getByRole('navigation', { name: 'Start with' });
+    expect(Array.from(shortcuts.querySelectorAll('a'), link => link.getAttribute('href'))).toEqual([
+      '/prompts', '/projects', '/knowledge', '/tasks',
+    ]);
+    useConversationMock.mockReturnValue(scenario.conversation);
+    view.rerender(page());
+    expect(view.queryByRole('navigation', { name: 'Start with' })).toBeNull();
+    expect(view.getByTestId('input-area')).toBe(composer);
+  });
 
   it('waits for a failed restore before showing the Run connection warning', () => {
     const scenario = setupApproval();

@@ -78,6 +78,10 @@ export interface RunFailureNotice {
 }
 
 export type Base64File = {
+  /** Keep MP4s out of the JSON body when the model advertises direct media upload. */
+  sourceFile?: File;
+  durationSeconds?: number;
+  name?: string;
   type: string;
   data: string;
 };

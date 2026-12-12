@@ -52,6 +52,17 @@ describe('Voice call tool selection', () => {
     assert.deepEqual(resolved, [{ name: 'memory' }, { name: 'web_search_preview' }]);
   });
 
+  it('keeps tool IDs in ordinal order and accepts the same tools in a different order on recovery', () => {
+    const names = ['tool2', 'Zoo', 'tool10', 'alpha'];
+    const selection = new VoiceToolSelection({ names: () => new Set(names) });
+    const requested = names.map(name => ({ name }));
+    const saved = selection.resolve(requested);
+
+    assert.deepEqual(saved?.map(tool => tool.name), ['Zoo', 'alpha', 'tool10', 'tool2']);
+    selection.assertRecovery(saved, requested);
+    assert.deepEqual(requested.map(tool => tool.name), names);
+  });
+
   it('rejects unavailable and duplicate selections before opening the provider session', () => {
     assert.throws(() => policy.resolve([{ name: 'disabled_tool' }]), /available tools/);
     assert.throws(() => policy.resolve([{ name: 'memory' }, { name: 'memory' }]), /duplicate/);

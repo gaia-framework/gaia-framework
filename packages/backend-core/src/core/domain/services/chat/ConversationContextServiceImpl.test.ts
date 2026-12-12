@@ -18,9 +18,32 @@ describe("ConversationContextServiceImpl", () => {
     expect(await service.getRecentMessages('owner', 'chat')).to.deep.equal([
       { role: 'user', sequence: 1, content: [video] }, ...recent,
     ]);
-    sinon.assert.calledOnceWithExactly(messages.getMessages, 'chat', { earlierVideoOwnedBy: 'owner', beforeSequence: 8, limit: 1 });
+    sinon.assert.calledWithExactly(messages.getMessages, 'chat', {
+      earlierRecording: { type: 'video', userId: 'owner' }, beforeSequence: 8, limit: 1,
+    });
     expect(await service.getRecentMessages('owner', 'chat', undefined, false)).to.deep.equal(recent);
-    sinon.assert.calledOnce(messages.getMessages);
+    sinon.assert.calledTwice(messages.getMessages);
+  });
+
+  it('recalls audio when a video is already visible and coalesces recordings from the same older turn', async () => {
+    const messages = sinon.createStubInstance(MessageServiceImpl);
+    const cache = sinon.createStubInstance(InMemoryConversationContextCache);
+    const audio = { type: 'audio' as const, mediaId: 'recording' };
+    const video = { type: 'video' as const, mediaId: 'clip' };
+    const old = { role: 'user' as const, sequence: 4, content: [video, audio] };
+    const recent = { role: 'user' as const, sequence: 9, content: [video] };
+    messages.getMessages.resolves([old]);
+    cache.get.resolves([recent]);
+    const service = new ConversationContextServiceImpl(sinon.createStubInstance(WinstonLoggerService), messages, cache);
+
+    expect(await service.getRecentMessages('owner', 'chat')).to.deep.equal([{ ...old, content: [audio] }, recent]);
+    sinon.assert.calledOnceWithExactly(messages.getMessages, 'chat', {
+      earlierRecording: { type: 'audio', userId: 'owner' }, beforeSequence: 9, limit: 1,
+    });
+
+    const text = { ...recent, content: [{ type: 'text' as const, text: 'What happens next?' }] };
+    cache.get.resolves([text]);
+    expect(await service.getRecentMessages('owner', 'chat')).to.deep.equal([old, text]);
   });
 
   it("returns cached canonical messages", async () => {

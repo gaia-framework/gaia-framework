@@ -4,22 +4,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AddAssistantModal from './AddAssistantModal';
 
 const {
-  fetchModelsMock,
   getAssistantMock,
   listToolsMock,
   servicesMock,
 } = vi.hoisted(() => {
-  const fetchModels = vi.fn();
   const getAssistant = vi.fn();
   const listTools = vi.fn();
 
   return {
-    fetchModelsMock: fetchModels,
     getAssistantMock: getAssistant,
     listToolsMock: listTools,
     servicesMock: {
       assistantService: { getAssistant },
-      modelService: { fetchModels },
       toolService: { listTools },
     },
   };
@@ -30,7 +26,7 @@ vi.mock('../../hooks/useTheme', () => ({
 }));
 
 vi.mock('../../hooks/useModels', () => ({
-  default: () => ({ selectedModel: 'model-a' }),
+  default: () => ({ selectedModel: 'model-a', models: ['model-a', 'model-b'] }),
 }));
 
 vi.mock('../../hooks/useServices', () => ({
@@ -48,7 +44,6 @@ vi.mock('react-toastify', () => ({
 describe('AddAssistantModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    fetchModelsMock.mockResolvedValue([{ id: 'model-a' }, { id: 'model-b' }]);
     listToolsMock.mockResolvedValue([
       {
         id: 'knowledge',
@@ -134,6 +129,27 @@ describe('AddAssistantModal', () => {
     expect(addAssistant).toHaveBeenCalledTimes(2);
     expect(addAssistant.mock.calls[1]).toEqual(addAssistant.mock.calls[0]);
     expect(onHide).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a saved model selectable when its provider is absent from the catalog', async () => {
+    const user = userEvent.setup();
+    const updateAssistant = vi.fn();
+    getAssistantMock.mockResolvedValue({
+      id: 'assistant-1',
+      name: 'Research helper',
+      instructions: 'Cite the source material.',
+      model: 'amazon/saved',
+    });
+    render(
+      <AddAssistantModal show assistantId="assistant-1" onHide={vi.fn()} updateAssistant={updateAssistant} />,
+    );
+
+    const model = await screen.findByLabelText('Model');
+    expect(model).toHaveValue('amazon/saved');
+    await user.selectOptions(model, 'model-a');
+    await user.selectOptions(model, 'amazon/saved');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(updateAssistant).toHaveBeenCalledWith('assistant-1', expect.objectContaining({ model: 'amazon/saved' }));
   });
 
   it('prefills an existing assistant and saves every edited field', async () => {

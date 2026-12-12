@@ -93,6 +93,10 @@ describe('VideoGenerationProviderFactoryImpl', () => {
 
     const result = factory.getModels();
     expect(result).to.deep.equal([model1, model2]);
+    providerMock1.getModels.throws(new Error('offline'));
+    expect(factory.getModels()).to.deep.equal([model2]);
+    expect(factory.getService(model2.id)).to.equal(providerMock2);
+    expect(() => factory.getService(model1.id)).to.throw('The requested video model is not supported.');
   });
 
   it('should return the default model id', () => {

@@ -1,3 +1,6 @@
+import { ResumableMediaUploads } from '../../../../../application/services/media/ResumableMediaUploads.js';
+import { optional } from 'inversify';
+import type { ConfigService } from '@gaia-framework/config';
 import { inject, injectable } from "inversify";
 import type { Response } from "express";
 import type { MediaOrigin, MediaType } from "../../../../../domain/models/media/Media.js";
@@ -19,9 +22,37 @@ const MEDIA_ORIGINS = new Set<MediaOrigin>([
 
 @injectable()
 export class MediaController {
+  private readonly uploads: ResumableMediaUploads;
+
   constructor(
     @inject(CoreTypes.MediaAppService) private readonly mediaAppService: MediaAppService,
-  ) {}
+    @inject(CoreTypes.ConfigService) @optional() config?: ConfigService,
+  ) {
+    this.uploads = new ResumableMediaUploads(mediaAppService, config);
+  }
+
+  async uploadRecording(req: AuthenticatedRequest, res: Response, action: 'begin' | 'part' | 'complete') {
+    if (!req.userId) return this.respondError(res, new AppError(401, 'Unauthorized.'));
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    res.once('close', cancel);
+    try {
+      const id = String(req.params.uploadId);
+      if (action === 'begin') {
+        res.json(await this.uploads.begin(req.userId, req.body));
+      } else if (action === 'part') {
+        await this.uploads.put(req.userId, id, Number(req.params.index), req.body);
+        res.status(204).end();
+      } else {
+        const media = await this.uploads.complete(req.userId, id, controller.signal);
+        if (!controller.signal.aborted) res.status(201).json(media);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) this.respondError(res, error);
+    } finally {
+      res.off('close', cancel);
+    }
+  }
 
   async listMedia(req: AuthenticatedRequest, res: Response): Promise<void> {
     const userId = req.userId;
@@ -55,6 +86,60 @@ export class MediaController {
 
   async getMedia(req: AuthenticatedRequest, res: Response): Promise<void> {
     await this.respondWithMedia(req, res, id => this.mediaAppService.getMedia(id, req.userId!));
+  }
+
+  async uploadVideo(req: AuthenticatedRequest, res: Response): Promise<void> {
+    const { userId, file } = req;
+    if (!userId)
+      return this.respondError(res, new AppError(401, 'Unauthorized.', { code: 'unauthorized' }));
+    if (!file)
+      return this.respondError(res, new AppError(400, 'Upload one MP4 file.', { code: 'invalid_media_upload' }));
+
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    res.once('close', cancel);
+
+    try {
+      const media = await this.mediaAppService.uploadVideo(userId, {
+        path: file.path,
+        size: file.size,
+        fileName: file.originalname,
+      }, controller.signal);
+      if (!controller.signal.aborted)
+        res.status(201).json(media);
+    } catch (error) {
+      if (!controller.signal.aborted)
+        this.respondError(res, error);
+    } finally {
+      res.off('close', cancel);
+    }
+  }
+
+  async uploadImage(req: AuthenticatedRequest, res: Response): Promise<void> {
+    const { userId, file } = req;
+    if (!userId)
+      return this.respondError(res, new AppError(401, 'Unauthorized.', { code: 'unauthorized' }));
+    if (!file)
+      return this.respondError(res, new AppError(400, 'Upload one image file.', { code: 'invalid_media_upload' }));
+
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    res.once('close', cancel);
+
+    try {
+      const media = await this.mediaAppService.uploadImage(userId, {
+        bytes: file.buffer,
+        mimeType: file.mimetype,
+        fileName: file.originalname,
+      }, controller.signal);
+      if (!controller.signal.aborted)
+        res.status(201).json(media);
+    } catch (error) {
+      if (!controller.signal.aborted)
+        this.respondError(res, error);
+    } finally {
+      res.off('close', cancel);
+    }
   }
 
   async downloadImage(req: AuthenticatedRequest, res: Response): Promise<void> {

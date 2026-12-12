@@ -233,17 +233,21 @@
 
 .knowledge-empty > svg {
   margin-bottom: 4px;
-  font-size: 26px;
-  color: var(--knowledge-muted);
+  width: 3rem;
+  height: 3rem;
+  padding: 0.75rem;
+  color: var(--knowledge-accent);
+  border-radius: 0.9rem;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
 }
 
 .knowledge-empty strong {
-  font-size: 0.88rem;
+  font-size: 1rem;
 }
 
 .knowledge-empty p {
   margin: 0;
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   color: var(--knowledge-muted);
 }
 

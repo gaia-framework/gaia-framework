@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal } from 'react-bootstrap';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
+import SearchIcon from '@mui/icons-material/Search';
+import ArrowForward from '@mui/icons-material/ArrowForward';
+import { WorkflowPreview } from './WorkflowPreview';
 import AddIcon from '@mui/icons-material/Add';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import { useServices } from '../../hooks/useServices';
@@ -95,7 +98,11 @@ function WorkflowLibrary() {
   const { items, error } = page;
   return (
     <div className="workspace-page-body">
-      <WorkspacePageHeader title="Workflows">
+      <WorkspacePageHeader
+        title="Workflows"
+        icon={<AccountTreeOutlinedIcon fontSize="inherit" />}
+        description="Build reusable workflows and track each run."
+      >
         <Link className="btn btn-outline-secondary" to="?view=executions">
           All executions
         </Link>
@@ -132,13 +139,16 @@ function WorkflowLibrary() {
             </button>
           ))}
         </div>
-        <input
-          type="search"
-          aria-label="Search workflows"
-          placeholder="Search workflows"
-          value={search}
-          onChange={(e) => updateFilter('search', e.target.value)}
-        />
+        <div className="wf-search">
+          <SearchIcon fontSize="small" />
+          <input
+            type="search"
+            aria-label="Search workflows"
+            placeholder="Search workflows"
+            value={search}
+            onChange={(e) => updateFilter('search', e.target.value)}
+          />
+        </div>
       </div>
       {!items && !error && <p role="status">Loading workflows…</p>}
       {items?.length === 0 && (
@@ -147,6 +157,11 @@ function WorkflowLibrary() {
           <h2>
             {query ? 'No matching workflows' : filter === 'archived' ? 'No archived workflows' : 'No workflows yet'}
           </h2>
+          {query && (
+            <Button variant="outline-secondary" onClick={() => updateFilter('search', '')}>
+              Clear search
+            </Button>
+          )}
           {!query && filter !== 'archived' && (
             <Button variant="outline-primary" onClick={() => setCreating(true)}>
               Create a workflow
@@ -162,18 +177,21 @@ function WorkflowLibrary() {
               to={'/workflows/' + encodeURIComponent(item.id)}
               state={{ librarySearch: params.toString() }}
             >
-              <span className="wf-card-icon">
-                <AccountTreeOutlinedIcon />
+              <span className="wf-preview" aria-hidden="true">
+                <WorkflowPreview graph={item.draft} />
               </span>
-              <span className="wf-status">
-                {item.status === 'archived' ? 'Archived' : item.publishedVersion ? 'Published' : 'Draft'}
+              <span className="wf-card-meta">
+                <span className={item.status === 'active' && item.publishedVersion ? 'wf-status wf-status-completed' : 'wf-status'}>
+                  {item.status === 'archived' ? 'Archived' : item.publishedVersion ? 'Published' : 'Draft'}
+                </span>
+                <small>Updated {new Date(item.updatedAt).toLocaleDateString()}</small>
               </span>
               <h2>{item.name}</h2>
               <p>
                 {item.draft.nodes.length} {item.draft.nodes.length === 1 ? 'step' : 'steps'} ·{' '}
                 {item.publishedVersion ? 'Version ' + item.publishedVersion : 'Unpublished'}
               </p>
-              <small>Updated {new Date(item.updatedAt).toLocaleDateString()}</small>
+              <ArrowForward className="wf-open" fontSize="small" />
             </Link>
           </li>
         ))}

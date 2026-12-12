@@ -35,6 +35,7 @@ export interface BlobStorageService {
     buffer: Buffer,
     userId?: string
   ): Promise<string>;
+  openBlob?(location: BlobLocation, signal?: AbortSignal): Promise<AsyncIterable<Uint8Array>>;
   downloadBlob(blobName: string, bucketName?: string, options?: { maxBytes: number; abortSignal?: AbortSignal }): Promise<Buffer>;
   uploadToBlob(
     data: string,

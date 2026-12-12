@@ -11,7 +11,7 @@ it('reserves picker and pasted images in the originating chat while reads overla
   const file = new File(['fixture'], 'fixture.png', { type: 'image/png' });
   const picker = (files: File[]) => ({ target: { files } } as unknown as ChangeEvent<HTMLInputElement>);
   const paste = (count: number) => ({ clipboardData: { items: Array.from({ length: count }, () => ({
-    type: file.type, getAsFile: () => file,
+    kind: 'file', type: file.type, getAsFile: () => file,
   })) } } as unknown as ClipboardEvent<HTMLTextAreaElement>);
   const reads = [result.current.handleAttachment(picker([file, file])), result.current.handlePaste(paste(3))];
   expect(first.get().reading).toBe(5);
@@ -27,4 +27,22 @@ it('reserves picker and pasted images in the originating chat while reads overla
   vi.spyOn(oversized, 'size', 'get').mockReturnValue(26 * 1024 * 1024);
   await result.current.handleAttachment(picker([oversized]));
   expect(first.get().files).toHaveLength(4);
+});
+
+it('reserves all six clips before reading and rejects a concurrent seventh without truncating the selection', async () => {
+  const entry = new DraftEntry();
+  const limits = { maxAttachments: 20, maxVideos: 6 };
+  const { result } = renderHook(() => useFileAttachments(entry, limits));
+  const clips = Array.from({ length: 6 }, (_, i) => new File([String(i)], i + '.mp4', { type: 'video/mp4' }));
+
+  const pending = result.current.append(clips);
+  expect(entry.get().reading).toBe(6);
+  expect(await result.current.append([clips[0]])).toBe(false);
+  expect(await pending).toBe(true);
+  expect(entry.get().files.map(file => file.name)).toEqual(clips.map(clip => clip.name));
+  expect(entry.get().reading).toBe(0);
+
+  result.current.removeFile(0);
+  expect(await result.current.append([clips[0]])).toBe(true);
+  expect(entry.get().files).toHaveLength(6);
 });

@@ -211,7 +211,7 @@ export class RunMediaContext {
 
     const [resolved] = await this.media.resolveContentMedia([entry.media], 'model_input', this.userId);
 
-    if (!resolved || !('url' in resolved)) throw new RunContextManagementError('continuation_unavailable');
+    if (!resolved || !('url' in resolved) || resolved.url === undefined) throw new RunContextManagementError('continuation_unavailable');
 
     return resolved;
   }

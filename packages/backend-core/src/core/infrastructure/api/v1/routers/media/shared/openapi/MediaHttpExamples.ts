@@ -33,6 +33,16 @@ const requestExample = {
 };
 export const mediaSuccessExamples: Record<string, unknown> = {
   listMedia: { items: [mediaExample], nextCursor: null },
+  beginMediaUpload: { uploadId: 'a'.repeat(64), missingParts: [0] },
+  completeMediaUpload: {
+    ...mediaExample, type: 'audio', mimeType: 'audio/wav', fileName: 'harbor.wav', origin: 'uploaded', listedAt: time,
+  },
+  uploadMediaVideo: {
+    ...mediaExample, type: 'video', mimeType: 'video/mp4', fileName: 'harbor.mp4',
+    origin: 'uploaded', listedAt: time, fileSize: 27957705, duration: 1800,
+    resolution: { width: 1280, height: 720 },
+  },
+  uploadMediaImage: { ...mediaExample, origin: 'uploaded', listedAt: time },
   getMedia: mediaExample,
   addMediaToLibrary: mediaExample,
   removeMediaFromLibrary: mediaExample,
@@ -198,6 +208,10 @@ export const mediaSuccessExamples: Record<string, unknown> = {
   cancelVoiceRequest: { status: 'accepted', request: { ...requestExample, state: 'cancelled', revision: 2 } },
 };
 export const mediaRequestExamples: Record<string, unknown> = {
+  beginMediaUpload: { fileName: 'harbor.wav', mimeType: 'audio/wav', size: 144000, partHashes: ['b'.repeat(64)] },
+  putMediaUploadPart: '(raw recording bytes)',
+  uploadMediaVideo: { video: '(harbor.mp4 video file)' },
+  uploadMediaImage: { image: '(forest.png image file)' },
   uploadImageEditMask: {
     maskSourceMediaId: 'media-one-pixel-example',
     dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAACklEQVQImWP4DwABAQEADeY2wwAAAABJRU5ErkJggg==',

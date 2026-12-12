@@ -6,6 +6,10 @@
 @import './styles/modals.css';
 @import './styles/responsive.css';
 
+.integrations-page .integrations-title[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .integration-search {
   display: grid;
   gap: 0.35rem;

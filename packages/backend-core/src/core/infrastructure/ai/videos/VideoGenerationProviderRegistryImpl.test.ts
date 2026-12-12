@@ -1,6 +1,6 @@
 import { rejects } from 'node:assert/strict';
 import { expect } from 'chai';
-import { OMNI_VIDEO_MODEL } from '../../../domain/models/videos/VideoGenerationRequest.js';
+import { OMNI_VIDEO_MODEL, VERTEX_OMNI_VIDEO_MODEL } from '../../../domain/models/videos/VideoGenerationRequest.js';
 import sinon from 'sinon';
 import { VideoGenerationModelInfo } from '../../../domain/models/videos/VideoGenerationModelInfo.js';
 import { VideoGenerationProvider } from '../../../domain/ports/ai/videos/VideoGenerationProvider.js';
@@ -84,6 +84,16 @@ describe('VideoGenerationProviderRegistryImpl', () => {
     it('should return the default provider', () => {
       const result = registry.getDefaultProvider();
       expect(result).to.equal(providerB);
+    });
+
+    it('uses the configured Vertex default if Google discovery fails without rerouting explicit requests', async () => {
+      providerB.getModels.throws(new Error('offline'));
+      providerA.id = 'vertex';
+      providerA.getModels.returns([{ ...providerA.getModels()[0], id: VERTEX_OMNI_VIDEO_MODEL }]);
+      const defaults = new VideoGenerationProviderRegistryImpl([providerB, providerA]);
+
+      expect(defaults.getDefaultProvider()).to.equal(providerA);
+      await rejects(defaults.getProviderForModel(OMNI_VIDEO_MODEL), { code: 'video_model_unavailable' });
     });
   });
 });

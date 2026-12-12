@@ -63,6 +63,10 @@
   color: var(--creation-muted);
 }
 
+.convo-modal .form-text {
+  display: block;
+}
+
 .convo-modal .creation-modal-optional {
   margin-left: 0.35rem;
   font-size: 0.78rem;
@@ -106,7 +110,7 @@
 
 @media (max-width: 575px) {
   .convo-modal .modal-dialog {
-    margin: 0.75rem;
+    margin: var(--bs-modal-margin);
   }
 
   .convo-modal .modal-header,
@@ -118,5 +122,23 @@
 
   .convo-modal .modal-footer .btn {
     flex: 1 1 0;
+  }
+}
+
+@media (max-height: 700px) {
+  .convo-modal :is(.modal-header, .modal-footer) {
+    padding-block: 0.65rem;
+  }
+
+  .convo-modal .modal-body {
+    padding-block: 0.85rem;
+  }
+
+  .convo-modal .creation-modal-field + .creation-modal-field {
+    margin-top: 0.75rem;
+  }
+
+  .convo-modal textarea.form-control {
+    height: 4rem;
   }
 }

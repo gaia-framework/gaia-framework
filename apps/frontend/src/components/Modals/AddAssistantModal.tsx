@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Button, Modal, Form, Spinner } from 'react-bootstrap';
 import { IdentityPageLink } from './Settings/IdentityPageLink';
+import ModelPicker from '../ModelPicker/ModelPicker';
 import './AddAssistantModal.css';
 import { useTheme } from '../../hooks/useTheme';
 import { toast } from 'react-toastify';
@@ -54,8 +55,8 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
   const formId = isEditing ? 'edit-assistant-form' : 'add-assistant-form';
   const [newAssistantName, setNewAssistantName] = useState('');
   const { theme } = useTheme();
-  const { selectedModel } = useModels();
-  const [models, setModels] = useState<string[]>([]);
+  const { selectedModel, models, modelCatalog, catalogStatus, retryCatalog } = useModels();
+  const [originalModel, setOriginalModel] = useState('');
   const [selectedAssistantModel, setSelectedAssistantModel] = useState<string>('');
   const [instructions, setInstructions] = useState<string>('');
   const [description, setDescription] = useState<string>('');
@@ -70,7 +71,11 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
   const [voiceMode, setVoiceMode] = useState<Assistant['voiceDelegationMode']>();
   const [originalVoiceMode, setOriginalVoiceMode] = useState<Assistant['voiceDelegationMode']>();
   const [delegationEnabled, setDelegationEnabled] = useState(false);
-  const { assistantService, toolService, modelService } = useServices();
+  const { assistantService, toolService } = useServices();
+  const closeAfterLoadFailure = useEffectEvent(onHide);
+  const availableModels = useMemo(() => (
+    originalModel && !models.includes(originalModel) ? [originalModel, ...models] : models
+  ), [models, originalModel]);
   const isPrefillPending = Boolean(assistantId && prefilledAssistantId !== assistantId);
   const visibleTools = useMemo(() => filterToolsByQuery(tools, toolSearch), [toolSearch, tools]);
   const hasToolSearch = Boolean(toolSearch.trim());
@@ -85,19 +90,17 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
     setDelegationEnabled(assistant.delegation?.enabled === true);
     setDescription(assistant.description ?? '');
     setInstructions(assistant.instructions ?? '');
+    setOriginalModel(assistant.model ?? '');
     setSelectedAssistantModel(assistant.model ?? '');
     setAssistantToolsExplicit(hasExplicitToolAllowlist(assistant));
     setSelectedTools(hasExplicitToolAllowlist(assistant) ? toolNamesFrom(assistant) : []);
-    setModels(current => (
-      assistant.model && !current.includes(assistant.model)
-        ? [assistant.model, ...current]
-        : current
-    ));
   };
 
   useEffect(() => {
     if (!show) {
       setCreateError('');
+      setOriginalModel('');
+      setSelectedAssistantModel('');
       setPrefilledAssistantId(null);
       setAssistantToolsExplicit(false);
       setVoiceMode(undefined);
@@ -108,25 +111,6 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
     }
 
     let cancelled = false;
-
-    async function fetchModels() {
-      const models = await modelService.fetchModels();
-      if (cancelled) {
-        return;
-      }
-
-      const modelNames = models
-        .filter(model => model)
-        .map(model => model.id);
-
-      setModels(current => {
-        const extras = current.filter(model => !modelNames.includes(model));
-        return extras.length > 0 ? [...extras, ...modelNames] : modelNames;
-      });
-      if (!isEditing) {
-        setSelectedAssistantModel(selectedModel);
-      }
-    }
 
     async function fetchTools() {
       try {
@@ -166,12 +150,11 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
 
         logger.error('Error loading assistant:', error);
         toast.error(`Error loading assistant: ${error.message ?? 'Unable to load this assistant.'}`);
-        onHide();
+        closeAfterLoadFailure();
       }
     }
 
     setLoadingTools(true);
-    void fetchModels();
     void fetchTools();
     if (isEditing) {
       void fetchAssistant();
@@ -180,7 +163,7 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [assistantId, assistantService, isEditing, modelService, selectedModel, show, toolService]);
+  }, [assistantId, assistantService, isEditing, show, toolService]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -234,10 +217,6 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
         setSaving(false);
       }
     }
-  };
-
-  const handleModelChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    setSelectedAssistantModel(event.target.value);
   };
 
   const handleFunctionToggle = (functionName: string) => {
@@ -295,19 +274,24 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
               />
               <Form.Text>Choose a concise name that describes what this assistant does.</Form.Text>
             </Form.Group>
-            <Form.Group className="creation-modal-field" controlId={`${formId}-model`}>
-              <Form.Label>Model</Form.Label>
-              <Form.Select value={selectedAssistantModel} onChange={handleModelChange}>
-                {selectedAssistantModel && !models.includes(selectedAssistantModel) && (
-                  <option value={selectedAssistantModel} disabled>{selectedAssistantModel}</option>
-                )}
-                {models.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </Form.Select>
-              <Form.Text>Select the model this assistant should use.</Form.Text>
+            <Form.Group className="creation-modal-field">
+              <Form.Label htmlFor={`${formId}-model`}>Model</Form.Label>
+              <ModelPicker
+                id={`${formId}-model`}
+                models={availableModels}
+                modelCatalog={modelCatalog}
+                value={selectedAssistantModel || selectedModel}
+                onChange={setSelectedAssistantModel}
+                loading={catalogStatus === 'loading'}
+              />
+              {catalogStatus === 'error' ? (
+                <Form.Text role="status">
+                  Couldn’t load chat models.{' '}
+                  <button className="btn btn-sm btn-outline-secondary" type="button" onClick={retryCatalog}>
+                    Try again
+                  </button>
+                </Form.Text>
+              ) : <Form.Text>Select the model this assistant should use.</Form.Text>}
             </Form.Group>
             <Form.Group className="creation-modal-field" controlId={`${formId}-description`}>
               <Form.Label>Description</Form.Label>

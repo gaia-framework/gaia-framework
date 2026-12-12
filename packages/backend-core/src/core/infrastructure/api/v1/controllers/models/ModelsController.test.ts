@@ -56,8 +56,16 @@ describe("ModelsController", () => {
       it(`serves the negotiated input modalities for ${accept ?? 'no Accept header'}`, async () => {
         const inputModalities = ['audio', 'video', 'text', 'future-input', 'image'];
         const model: LLMInfoDto = { id: 'model', providerModel: 'model', displayName: 'Model',
-          provider: 'google', type: 'llm', inputModalities, supportsAgenticVideo: true, supportedHostedTools: ['hosted_search'] };
-        modelAppServiceStub.getModels.resolves([model]);
+          provider: 'google', type: 'llm', inputModalities, inputLimits: { maxAttachments: 20, maxVideos: 10 }, supportsAgenticVideo: true, supportedHostedTools: ['hosted_search'] };
+        const hosted: LLMInfoDto = {
+          id: 'hosted', providerModel: 'hosted', displayName: 'Hosted', provider: 'openai', type: 'llm',
+          inputModalities: ['text', 'video'],
+          videoUnderstanding: {
+            allowedExecutionModes: ['client', 'server'], defaultExecutionMode: 'client',
+            reviewModes: ['auto'], hostedToolStrategy: 'separate_review',
+          },
+        };
+        modelAppServiceStub.getModels.resolves([model, hosted]);
         if (accept) req.headers.accept = accept;
 
         await controller.getModels(req, res);
@@ -66,9 +74,14 @@ describe("ModelsController", () => {
         expect(res.getHeader('vary')).to.contain('Accept');
         expect(res.getHeader('content-type')).to.contain(expanded ? 'application/vnd.gaia.model-catalog+json' : 'application/json');
 
-        const { supportsAgenticVideo: _agenticVideo, supportedHostedTools: _hostedTools, ...legacy } = model;
+        const { inputLimits: _inputLimits, supportsAgenticVideo: _agenticVideo, supportedHostedTools: _hostedTools, ...legacy } = model;
 
         expect(res._getJSON.models[0]).to.deep.equal(expanded ? model : { ...legacy, inputModalities: ['audio', 'text', 'image'] });
+        if (expanded) {
+          expect(res._getJSON.models[1].videoUnderstanding.hostedToolStrategy).to.equal('separate_review');
+        } else {
+          expect(res._getJSON.models[1]).not.to.have.property('videoUnderstanding');
+        }
         expect(model.supportsAgenticVideo).to.equal(true);
         expect(model.inputModalities).to.have.length(5);
       });

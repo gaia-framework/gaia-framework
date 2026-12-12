@@ -23,7 +23,7 @@ export class MessageMapper {
           return {
             type: 'file',
             mediaId: item.mediaId,
-            url: typeof item.url === 'string' ? item.url : Buffer.from(item.url).toString('base64'),
+            url: item.url,
             urlExpiresAt: item.urlExpiresAt,
             fileName: item.fileName,
             mimeType: item.mimeType,

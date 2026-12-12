@@ -1,4 +1,6 @@
-import { multiInject } from 'inversify';
+import { inject, multiInject, optional } from 'inversify';
+import type { LoggerService } from '../../../domain/ports/services/LoggerService.js';
+import { providerHasModel } from '../../../domain/services/models/ProviderCatalog.js';
 import { VideoGenerationProvider } from '../../../domain/ports/ai/videos/VideoGenerationProvider.js';
 import CoreTypes from '../../di/types.js';
 import { VideoGenerationProviderRegistry } from '../../../domain/ports/ai/videos/VideoGenerationProviderRegistry.js';
@@ -10,6 +12,7 @@ export class VideoGenerationProviderRegistryImpl implements VideoGenerationProvi
   constructor(
     @multiInject(CoreTypes.VideoGenerationProvider)
     videoGenerationServices: VideoGenerationProvider[],
+    @inject(CoreTypes.LoggerService) @optional() private readonly logger?: LoggerService,
   ) {
     this.providerMap = new Map(videoGenerationServices.map((s) => [s.id, s]));
   }
@@ -24,7 +27,7 @@ export class VideoGenerationProviderRegistryImpl implements VideoGenerationProvi
 
   async getProviderForModel(model: string): Promise<VideoGenerationProvider> {
     for (const provider of this.providerMap.values()) {
-      if (provider.getModels().some((m) => m.id === model)) {
+      if (providerHasModel(provider, model, this.logger)) {
         return provider;
       }
     }
@@ -37,9 +40,9 @@ export class VideoGenerationProviderRegistryImpl implements VideoGenerationProvi
 
   getDefaultProvider(): VideoGenerationProvider {
     const google = this.providerMap.get('google');
-    if (google?.getModels().some(model => model.id === OMNI_VIDEO_MODEL)) return google;
+    if (google && providerHasModel(google, OMNI_VIDEO_MODEL, this.logger)) return google;
     const vertex = this.providerMap.get('vertex');
-    if (vertex?.getModels().some(model => model.id === VERTEX_OMNI_VIDEO_MODEL)) return vertex;
+    if (vertex && providerHasModel(vertex, VERTEX_OMNI_VIDEO_MODEL, this.logger)) return vertex;
     throw new VideoGenerationFailure(
       'video_model_unavailable',
       503,

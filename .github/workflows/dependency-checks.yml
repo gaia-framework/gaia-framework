@@ -69,7 +69,7 @@ jobs:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
         run: |
           corepack enable
-          yarn install --immutable
+          yarn install --immutable --mode=skip-build
 
       - name: Build the shared browser SDK and its dependencies
         if: *web_changed

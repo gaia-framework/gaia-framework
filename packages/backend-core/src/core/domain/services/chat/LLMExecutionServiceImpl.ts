@@ -1,3 +1,4 @@
+import { assertRecordingSupport } from './ChatMediaInputPolicy.js';
 import { voiceProposalHash } from '../../models/voice/VoiceFirstToolProposal.js';
 import { readVoiceToolReceipt } from '../../models/voice/VoiceToolReceipt.js';
 import { waitForSharedPromise } from '../../../../shared/runtime/waitForSharedPromise.js';
@@ -159,8 +160,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
   private async createProviderOptions(request: LLMExecutionRequest, provider: LLMProvider): Promise<LLMResponseOptions> {
     // Resolve once per execution attempt, never on every provider tool round.
     const model = await this.getModelInfo(provider, request.model, request.abortSignal);
-    if (request.messages.some(message => message.content.some(item => item.type === 'video'))
-      && !model?.inputModalities?.includes('video')) throw createAIExecutionFailure('unsupported_media_input');
+    for (const message of request.messages) assertRecordingSupport(message, model?.inputModalities);
     const tools = await this.resolveExecutionTools(request, provider, model);
     const accounted = request.subagentCoordination || request.subagentBudget || request.execution?.version === 1;
     const effective = accounted ? provider.resolveRequestSettings?.(request.model, request.settings) ?? request.settings : request.settings;
@@ -254,6 +254,9 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     return {
       messages,
       runId: request.runId,
+      ...(request.fastMode && { fastMode: request.fastMode }),
+      ...(request.audioUnderstanding && { audioUnderstanding: request.audioUnderstanding }),
+      ...(request.videoUnderstanding && { videoUnderstanding: request.videoUnderstanding }),
       model: request.model,
       userId: request.userId,
       tools,
@@ -1003,9 +1006,8 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
   }
 
   private assertSupportedMediaInputs(messages: Message<LLMInputContentItem>[]): void {
-    const unsupported = messages.some(message => message.role === "user" && message.content.some(item => (
-      item.type === "audio" || item.type === "document"
-    )));
+    const unsupported = messages.some(message =>
+      message.role === "user" && message.content.some(item => item.type === "document"));
 
     if (unsupported) {
       throw createAIExecutionFailure("unsupported_media_input");

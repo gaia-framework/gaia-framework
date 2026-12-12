@@ -1,3 +1,4 @@
+import { FiCpu } from 'react-icons/fi';
 import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Button, Form, Modal, Tab, Tabs } from 'react-bootstrap';
 import type {
@@ -190,12 +191,15 @@ export default function IdentitySettings({
   return (
     <section aria-label={summary} className="identity-workspace">
       <header className="workspace-page-header identity-heading">
-        <div>
-          <h1 tabIndex={-1}>{resolvedName ? resolvedName + ' identity' : summary}</h1>
-          <p>
-            Experiences, reflections, and the tendencies that shape how{' '}
-            {resolvedName ?? (assistantId ? 'this Assistant' : 'GAIA')} responds.
-          </p>
+        <div className="workspace-heading">
+          <span className="workspace-heading__icon" aria-hidden="true"><FiCpu /></span>
+          <div>
+            <h1 tabIndex={-1}>{resolvedName ? resolvedName + ' identity' : summary}</h1>
+            <p>
+              Experiences, reflections, and the tendencies that shape how{' '}
+              {resolvedName ?? (assistantId ? 'this Assistant' : 'GAIA')} responds.
+            </p>
+          </div>
         </div>
         {settings && (
           <span className="identity-mode-tag">

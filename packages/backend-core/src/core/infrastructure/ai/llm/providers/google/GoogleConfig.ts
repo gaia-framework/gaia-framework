@@ -1,4 +1,4 @@
-import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
+import { chatAttachmentLimits, type LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
 
 export const GOOGLE_GEMINI4_DEFAULT_OUTPUT_TOKENS = 32_768;
 export const GOOGLE_GEMINI4_MAX_OUTPUT_TOKENS = 65_536;
@@ -45,6 +45,7 @@ function textModel(
       maxOutputTokens: 65_536,
       ...(options.agenticVideo && { supportsAgenticVideo: true }),
       inputModalities: ["text", "image", "video"],
+      inputLimits: { ...chatAttachmentLimits, maxImages: 3000, maxVideos: 10 },
       outputModalities: ["text"],
     },
     kind: "text",

@@ -571,18 +571,18 @@ const Message: React.FC<MessageProps> = ({
           <div className="message-incomplete-label">Incomplete response</div>
         )}
 
-        {message.content.filter(isDownloadableMediaContentItem).map(item => {
+        {message.content.filter(isDownloadableMediaContentItem).map((item, index) => {
           const resolvedUrl = item.mediaId ? refreshedMediaUrls[item.mediaId] ?? item.url : item.url;
           const refresh = () => item.mediaId ? void refreshMediaUrl(item.mediaId, resolvedUrl) : undefined;
           const markReady = () => mediaRecoveryGate.current.markDeliveryReady(item.mediaId);
 
           if (item.type === 'audio') {
             if (item === recordedAudio) return null;
-            return <audio key={item.contentItemId ?? item.mediaId ?? item.url} controls preload="metadata" src={resolvedUrl} onLoadedMetadata={markReady} onError={refresh} />; // NOSONAR -- message media has no caption-track contract yet.
+            return <audio className="chat-media-player" aria-label={`Audio attachment ${index + 1}`} key={item.contentItemId ?? item.mediaId ?? `audio-${index}`} controls preload="metadata" src={resolvedUrl} onLoadedMetadata={markReady} onError={refresh} />; // NOSONAR -- message media has no caption-track contract yet.
           }
 
           if (item.type === 'video') {
-            return <video key={item.contentItemId ?? item.mediaId ?? item.url} controls preload="metadata" src={resolvedUrl} onLoadedMetadata={markReady} onError={refresh} />; // NOSONAR -- message media has no caption-track contract yet.
+            return <video className="chat-media-player" aria-label={`Video attachment ${index + 1}`} key={item.contentItemId ?? item.mediaId ?? `video-${index}`} controls preload="metadata" src={resolvedUrl} onLoadedMetadata={markReady} onError={refresh} />; // NOSONAR -- message media has no caption-track contract yet.
           }
 
           const label = item.type === 'file' && 'fileName' in item && item.fileName

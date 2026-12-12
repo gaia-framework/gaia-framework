@@ -1,6 +1,7 @@
 import { expect } from "chai";
 import sinon from "sinon";
 import { ModelAppServiceImpl } from "./ModelAppServiceImpl.js";
+import { LLMInfoMapper } from "../../mappers/llms/LLMInfoMapper.js";
 import { EmbeddingService } from "../../../domain/services/memory/EmbeddingService.js";
 import { ImageService } from "../../../domain/services/media/ImageService.js";
 import { VideoService } from "../../../domain/services/media/VideoService.js";
@@ -15,6 +16,8 @@ import { VideoServiceImpl } from "../../../domain/services/media/VideoServiceImp
 import { OpenAILLMProvider } from "../../../infrastructure/ai/llm/providers/openai/OpenAILLMProvider.js";
 import { AzureLLMProvider } from "../../../infrastructure/ai/llm/providers/azure/AzureLLMProvider.js";
 import { ModelService } from "../../../domain/services/models/ModelService.js";
+import { WinstonLoggerService } from "../../../infrastructure/services/logging/WinstonLoggerService.js";
+import { createAIExecutionFailure } from "../../../domain/errors/AIExecutionFailure.js";
 import { SpeechProviderFactory } from "../../../domain/factories/speech/SpeechProviderFactory.js";
 import { SpeechToTextModelInfo, TextToSpeechModelInfo } from "../../../domain/models/speech/SpeechModelInfo.js";
 
@@ -27,6 +30,7 @@ describe("ModelAppServiceImpl", () => {
   let modelServiceMock: sinon.SinonStubbedInstance<ModelService>;
   let speechProviderFactoryMock: sinon.SinonStubbedInstance<SpeechProviderFactory>;
   let service: ModelAppServiceImpl;
+  let logger: sinon.SinonStubbedInstance<WinstonLoggerService>;
   let sandbox: sinon.SinonSandbox;
 
   beforeEach(() => {
@@ -43,6 +47,7 @@ describe("ModelAppServiceImpl", () => {
     speechProviderFactoryMock.listSpeechToTextModels.returns([]);
     speechProviderFactoryMock.listTextToSpeechModels.returns([]);
 
+    logger = sandbox.createStubInstance(WinstonLoggerService);
     service = new ModelAppServiceImpl(
       embeddingServiceMock,
       imageServiceMock,
@@ -50,6 +55,7 @@ describe("ModelAppServiceImpl", () => {
       [llmProviderMock1, llmProviderMock2],
       modelServiceMock,
       speechProviderFactoryMock,
+      logger,
     );
   });
 
@@ -102,6 +108,21 @@ describe("ModelAppServiceImpl", () => {
       ]);
     });
 
+    it("returns other categories if an entire registry fails", async () => {
+      llmProviderMock1.getModels.resolves([]);
+      llmProviderMock2.getModels.resolves([]);
+      embeddingServiceMock.getModels.rejects(new Error("sensitive registry failure"));
+      imageServiceMock.getModels.returns([]);
+      const video: VideoGenerationModelInfo = {
+        id: "video/test", providerModel: "test", displayName: "Test", provider: "Test", type: "video",
+      };
+      videoServiceMock.getModels.returns([video]);
+
+      expect(await service.getModels()).to.deep.equal([video]);
+      sinon.assert.calledWith(logger.warn, "Model catalog category is unavailable", { category: "embedding" });
+      expect(JSON.stringify(logger.warn.args)).not.to.include("sensitive registry failure");
+    });
+
     it("lists video models without contacting language model providers", async () => {
       const video: VideoGenerationModelInfo = {
         id: "video/test", providerModel: "test", displayName: "Test", provider: "Test", type: "video",
@@ -128,6 +149,8 @@ describe("ModelAppServiceImpl", () => {
       speechProviderFactoryMock.listSpeechToTextModels.returns([speechModel]);
 
       expect(await service.getModels("speech_to_text")).to.deep.equal([speechModel]);
+      sinon.assert.notCalled(llmProviderMock1.getModels);
+      sinon.assert.notCalled(speechProviderFactoryMock.listTextToSpeechModels);
     });
 
     it("should filter models by type", async () => {
@@ -151,6 +174,47 @@ describe("ModelAppServiceImpl", () => {
   });
 
   describe("getLLMModels", () => {
+    const healthy = {
+      id: "openai/healthy", provider: "OpenAI", providerModel: "healthy", displayName: "Healthy",
+      type: "llm", supportedReasoningEfforts: ["low", "high"],
+    } satisfies LLMInfoDto;
+
+    it("keeps chat options and reasoning efforts when another provider rejects discovery", async () => {
+      Object.defineProperty(llmProviderMock1, "id", { value: "amazon" });
+      llmProviderMock1.getModels.rejects(createAIExecutionFailure("provider_authentication_failed"));
+      llmProviderMock2.getModels.resolves([healthy]);
+
+      expect(await service.getModels("llm")).to.deep.equal([LLMInfoMapper.toDto(healthy)]);
+      sinon.assert.calledWith(logger.warn, "Model catalog provider is unavailable", {
+        provider: "amazon",
+        code: "provider_authentication_failed",
+      });
+      sinon.assert.notCalled(embeddingServiceMock.getModels);
+      sinon.assert.notCalled(imageServiceMock.getModels);
+      sinon.assert.notCalled(videoServiceMock.getModels);
+      sinon.assert.notCalled(speechProviderFactoryMock.listSpeechToTextModels);
+      sinon.assert.notCalled(speechProviderFactoryMock.listTextToSpeechModels);
+    });
+
+    it("isolates synchronous provider failures and retries on the next listing", async () => {
+      llmProviderMock1.getModels.onFirstCall().throws(new Error("private upstream response"));
+      llmProviderMock1.getModels.onSecondCall().resolves([healthy]);
+      llmProviderMock2.getModels.resolves([]);
+      expect(await service.getLLMModels()).to.deep.equal([]);
+      expect(JSON.stringify(logger.warn.args)).not.to.include("private upstream response");
+      expect((await service.getLLMModels()).map(model => model.id)).to.deep.equal([healthy.id]);
+    });
+
+    it("bounds how long a stalled provider can hold up the whole list", async () => {
+      const clock = sandbox.useFakeTimers();
+      llmProviderMock1.getModels.returns(new Promise(() => {}));
+      llmProviderMock2.getModels.resolves([healthy]);
+      const result = service.getLLMModels();
+      await clock.tickAsync(15_000);
+      expect((await result).map(model => model.id)).to.deep.equal([healthy.id]);
+      expect(clock.countTimers()).to.equal(0);
+    });
+
     it("should get LLM models", async () => {
       const llmModels: LLMInfoDto[] = [
         { id: "llm1", providerModel: "gpt-4", displayName: "GPT-4", provider: "openai", type: "llm", defaultSettings: undefined, maxContextLength: undefined, maxOutputTokens: undefined }

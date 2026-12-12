@@ -1,3 +1,4 @@
+import { isClientVideoCall, type OpenAIConversationMedia } from '../../ai/llm/providers/openai/responses/OpenAIConversationMedia.js';
 import { resumedVoiceAnswer, voiceProposedFunctionCall } from '../../ai/llm/providers/openai/responses/VoiceProposedFunctionCall.js';
 import { OrdinaryVoiceReceiptTurn } from '../../ai/llm/providers/openai/responses/OrdinaryVoiceReceiptTurn.js';
 import { getToolRoundBudget } from '../../../domain/services/runs/ToolRoundBudget.js';
@@ -129,6 +130,7 @@ export interface GetResponseStreamParams {
 }
 
 export interface GetResponseStreamOptions {
+  media?: OpenAIConversationMedia;
   /** Use terminal output as the authoritative final answer when deltas can be omitted. */
   reconcileCompletedText?: boolean;
   replayOutput?: (output: ResponseOutputItem[]) => ResponseInputItem[];
@@ -476,15 +478,25 @@ export class ResponsesApiStreamService {
           throw createAIExecutionFailure("provider_request_rejected");
         }
 
-        if (toolCalls.length > 0) {
+        const output = state.finalResponse?.output ?? [];
+        const video = output.some(isClientVideoCall) ? options?.media : undefined;
+        if (toolCalls.length > 0 || video) {
           budget.consume();
-
           toolCallTurnCount += 1;
+
+          const replay = video
+            ? [...toOpenAIResponsesInputItems(output), ...await video.fulfill(output, inputMessages, abortSignal ?? toolExecutionContext.abortSignal)]
+            : replayStreamedToolTurn(state, options);
+
+          if (!toolCalls.length) {
+            inputMessages.push(...replay);
+            continue;
+          }
 
           const { updatedInputMessages, approvalRequired, toolCallExecutions } = await this.handleToolCallBatch({
             ordinaryVoiceReceiptTurn: state.ordinaryVoiceReceiptTurn,
             toolCalls,
-            messages: [...inputMessages, ...replayStreamedToolTurn(state, options)],
+            messages: [...inputMessages, ...replay],
             model,
             tools,
             instructions,
