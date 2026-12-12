@@ -102,7 +102,7 @@ function videoBytes(url: string | Uint8Array): Uint8Array {
 
 /** Readers and the review selection are local to one run. Canonical input always uses GAIA IDs. */
 export class OpenAIConversationMedia {
-  private readonly hostedReview = new OpenAIHostedVideoReview();
+  private hostedReview?: OpenAIHostedVideoReview;
   private directory?: string;
   private readonly readers = new Map<string, OpenAIVideoReader>();
 
@@ -118,6 +118,9 @@ export class OpenAIConversationMedia {
   ) {}
 
   attach(messages: readonly Message<LLMInputContentItem>[], mapped: ResponseInput): void {
+    // Capture the actual user turn before tool corrections and approval continuations add synthetic messages.
+    if (this.execution === 'server') this.hostedReview = new OpenAIHostedVideoReview(mapped);
+
     const current = [...messages].reverse().find(message => message.role === 'user');
     const hostedLimit = Math.min(this.maxHostedBytes ?? MAX_HOSTED_VIDEO_BYTES, MAX_HOSTED_VIDEO_BYTES);
 
@@ -218,6 +221,7 @@ export class OpenAIConversationMedia {
     assertInlineMediaLimit(input);
 
     if (hosted.size && requiresHostedReview(base.tools)) {
+      this.hostedReview ??= new OpenAIHostedVideoReview(request.input);
       const reviewed = await this.hostedReview.prepare(client, {
         input: request.input, files: hosted, selection: this.selection, fast: this.fastMode,
         maxOutputTokens: base.max_output_tokens, signal, context,

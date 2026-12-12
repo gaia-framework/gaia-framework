@@ -65,9 +65,15 @@ describe('Astra hosted review alongside GAIA tools', () => {
     assert.doesNotMatch(JSON.stringify(prepared), /video_read|input_video_reference|file-test|original/);
     assert.equal(JSON.stringify(params), original);
 
-    const continuation: ResponseInput = [...input, { type: 'function_call_output', call_id: 'tool', output: 'Private result' }];
+    const continuation: ResponseInput = [
+      ...input,
+      { type: 'function_call_output', call_id: 'tool', output: 'Private result' },
+      { role: 'user', content: 'Correct the failed tool arguments.' },
+    ];
     const next = await media.prepareRequest({ ...params, input: continuation }, client, files, undefined, context);
     assert.match(JSON.stringify(next.input), /Private result/);
+    assert.match(JSON.stringify(next.input), /Correct the failed tool arguments/);
+    assert.match(JSON.stringify(next.input), /Yellow square/);
     assert.equal(bodies.length, 1);
     assert.deepEqual(bodies[0].tools, [{ type: 'video_read', execution: 'server' }]);
     assert.equal(bodies[0].store, false);
@@ -106,7 +112,10 @@ describe('Astra hosted review alongside GAIA tools', () => {
     const { client, media, files, bodies } = fixture();
     await media.prepareRequest(params, client, files);
     const next: ResponseInput = [...input, { role: 'user', content: 'How many?' }];
+    media.attach([{ role: 'user', content: [{ type: 'text', text: 'How many?' }] }], next);
     await media.prepareRequest({ ...params, input: next }, client, files);
+    assert.match(JSON.stringify(bodies[1]), /How many/);
+
     files.resolve.resolves('file-new');
     await media.prepareRequest({ ...params, input: next }, client, files);
     assert.equal(bodies.length, 3);
