@@ -125,8 +125,11 @@ export function createChatContextCodec<T extends CompatibleChatContextMessage>(s
 // acquire the user role merely because the original exchanges were compacted.
 export const chatContextCodec = createChatContextCodec<ChatCompletionMessageParam>(text => ({ role: 'assistant', content: text }));
 
-const RESPONSE_CLIENT_CALL_TYPES = new Set(['function_call', 'computer_call', 'custom_tool_call', 'local_shell_call', 'shell_call', 'apply_patch_call']);
-const RESPONSE_CLIENT_OUTPUT_TYPES = new Set(['function_call_output', 'computer_call_output', 'custom_tool_call_output', 'local_shell_call_output', 'shell_call_output', 'apply_patch_call_output']);
+const RESPONSE_CLIENT_CALL_TYPES = new Set([
+  'function_call', 'computer_call', 'custom_tool_call', 'local_shell_call', 'shell_call', 'apply_patch_call',
+  'video_metadata_call', 'video_read_call',
+]);
+const RESPONSE_CLIENT_OUTPUT_TYPES = new Set([...RESPONSE_CLIENT_CALL_TYPES].map(type => `${type}_output`));
 
 export const responsesContextCodec: PortableContextCodec<ResponseInputItem> = {
   media: createRunMediaContextCodec<ResponseInputItem>('responses'),

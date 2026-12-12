@@ -300,6 +300,42 @@ It does not claim that unknown media costs zero. Qualify media-heavy work on the
 
 ### Bounded media and retrieval
 
+Request `GET /api/v1/models?type=llm` with
+`Accept: application/vnd.gaia.model-catalog+json, application/json;q=0.9`.
+Read `inputModalities` to decide which media the model accepts. Optional
+`inputLimits` describe the selected model's chat attachment budget. The default
+JSON response retains the original catalog format.
+
+- `maxAttachments` counts new images, videos and audio together, including saved
+  references. `maxImages`, `maxVideos` and `maxAudioFiles` can further restrict
+  individual types. The lowest applicable limit wins.
+- `maxInlineBytes` includes the full inline data URLs with their prefixes and
+  padding. Saved media IDs do not consume this inline allowance.
+- `maxVideoUploadBytes` limits each multipart MP4. Send it to
+  `POST /api/v1/media/videos` in the `video` field, then use the returned
+  `id` in `{ "type": "video", "mediaId": "..." }` on the run. The SDK
+  exposes `client.media.uploadVideo(file, file.name)`. Reuse successful
+  receipts on retry.
+- `maxAudioDurationSeconds` applies to each recording. The provider checks
+  `maxDecodedAudioBytes` across the request, including earlier audio and video
+  soundtrack excerpts. Compressed file sizes cannot predict that total.
+
+A missing field indicates an unknown limit. When the catalog omits a total,
+clients keep their existing photo limits and the five-file fallback for drafts
+with audio or video. Recheck the draft after
+a model switch and keep it available for corrections. The server validates the
+new message before dispatch. Exceeding an advertised count or inline byte limit
+returns HTTP 422 with `media_input_too_large`.
+
+On models advertising `videoUnderstanding`, use `allowedExecutionModes`,
+`defaultExecutionMode` and `reviewModes` from the expanded catalog. Pass
+`videoUnderstanding` at the top level of the run request, alongside `model`
+and `content`. For example, `{"execution":"client","review":"range","startSeconds":12.5,"endSeconds":25}`
+reviews a section of one newly attached video. Only `range` accepts bounds.
+`full` also requires one new video. Use `auto` for several videos or a
+history-only question. See [video processing and retention](./llms.md#video-processing-and-retention)
+before allowing hosted uploads.
+
 Portable context adapters separate media originals from active input. At complete tool-batch
 boundaries they retain the latest complete exchanges and at least four recent media blocks.
 Older retrievable blocks become notices with stable Run-scoped references. Recent media can
@@ -350,11 +386,13 @@ Encrypted, missing or out-of-range pages fail explicitly. Audio and video reads 
 the complete attachment; time-range clipping is not implied. An irreducibly large current
 attachment can still require a smaller source or a provider with suitable capacity.
 
-This does not expand Run admission: the existing `/runs` route accepts text and images and
-rejects document, audio and video content with `unsupported_media_input`. Native adapter media
-support and retrieval of provider-native retained content are separate capabilities. The native
-compatibility qualification exercises selected PDF pages and Google audio directly; it does not
-claim these formats are accepted by the ordinary Run HTTP route.
+The `/runs` route accepts text and images. Audio and video attachments each require the
+corresponding entry in the selected chat model’s `inputModalities`. A new unsupported
+attachment or a document returns `422 unsupported_media_input`. When you switch models,
+earlier recordings that the new model cannot inspect are replaced with a short note in its
+input. GAIA keeps the original media IDs so a compatible model can reopen those attachments
+after checking ownership. Provider-native retrieval of retained content, including selected
+PDF pages, is separate from accepting new attachments through the Run HTTP route.
 
 Canonical standalone native compaction output does not expose the portable media projection;
 GAIA does not prune, splice or rewrite that returned window.

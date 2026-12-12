@@ -5,7 +5,7 @@ import { OllamaService } from "./OllamaService.js";
 describe("OllamaService", () => {
   afterEach(() => sinon.restore());
 
-  it("maps installed capabilities and the running allocated context", async () => {
+  it("maps only usable chat inputs and the running allocated context", async () => {
     sinon.stub(globalThis, "fetch").callsFake(async (input) => {
       const url = String(input);
       if (url.endsWith("/api/tags")) {
@@ -15,7 +15,7 @@ describe("OllamaService", () => {
         return json({ models: [{ name: "org/model:tag", context_length: 4096 }] });
       }
       return json({
-        capabilities: ["completion", "vision", "tools", "thinking"],
+        capabilities: ["completion", "vision", "tools", "thinking", "audio"],
         model_info: { "model.context_length": 262144 },
       });
     });

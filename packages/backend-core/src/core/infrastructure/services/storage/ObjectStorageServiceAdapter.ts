@@ -1,3 +1,4 @@
+import { open } from 'node:fs/promises';
 import { inject, injectable } from "inversify";
 import type { BlobLocation } from "../../../domain/models/files/BlobLocation.js";
 import type { BlobStorageService } from "../../../domain/ports/services/storage/BlobStorageService.js";
@@ -33,6 +34,25 @@ export class ObjectStorageServiceAdapter implements ObjectStorageService {
     options: ObjectStoragePutOptions,
   ): Promise<void> {
     return this.legacyStorage.ensureFileAtLocation(filePath, fileSize, location, options);
+  }
+
+  async stageObject(location: BlobLocation, path: string, size: number, signal?: AbortSignal): Promise<void> {
+    const output = await open(path, 'wx', 0o600);
+    try {
+      const stream = this.legacyStorage.openBlob
+        ? await this.legacyStorage.openBlob(location, signal)
+        : [await this.getObject(location, { maxBytes: size, abortSignal: signal })];
+      let written = 0;
+      for await (const bytes of stream) {
+        signal?.throwIfAborted();
+        written += bytes.length;
+        if (written > size) throw new Error('Stored media exceeded its declared size.');
+        await output.writeFile(bytes, { signal });
+      }
+      if (written !== size) throw new Error('Incomplete media download.');
+    } finally {
+      await output.close();
+    }
   }
 
   getObject(location: BlobLocation, options?: { maxBytes: number; abortSignal?: AbortSignal }): Promise<Buffer> {

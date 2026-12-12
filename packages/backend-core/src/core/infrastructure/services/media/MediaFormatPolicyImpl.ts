@@ -1,4 +1,5 @@
-import { TextDecoder } from "node:util";
+import { execFile } from "node:child_process";
+import { promisify, TextDecoder } from "node:util";
 import { fileTypeFromBuffer } from "file-type";
 import { injectable } from "inversify";
 import { InvalidMediaFormatError } from "../../../domain/errors/InvalidMediaFormatError.js";
@@ -19,6 +20,7 @@ const FORMAT_BY_MIME = new Map<string, ValidatedMediaFormat & { type: MediaType 
   ["audio/x-wav", { type: "audio", mimeType: "audio/wav", extension: "wav" }],
   ["audio/ogg", { type: "audio", mimeType: "audio/ogg", extension: "ogg" }],
   ["audio/aac", { type: "audio", mimeType: "audio/aac", extension: "aac" }],
+  ["audio/webm", { type: "audio", mimeType: "audio/webm", extension: "webm" }],
   ["audio/mp4", { type: "audio", mimeType: "audio/mp4", extension: "m4a" }],
   ["audio/x-m4a", { type: "audio", mimeType: "audio/mp4", extension: "m4a" }],
   ["video/mp4", { type: "video", mimeType: "video/mp4", extension: "mp4" }],
@@ -47,7 +49,7 @@ export class MediaFormatPolicyImpl implements MediaFormatPolicy {
 
     const detected = await fileTypeFromBuffer(content);
     if (detected) {
-      const detectedFormat = this.detectedFormat(detected.mime, type, content);
+      const detectedFormat = await this.detectedFormat(detected.mime, type, content);
       if (!detectedFormat || detectedFormat.type !== type) throw new InvalidMediaFormatError();
       const declaredFormat = FORMAT_BY_MIME.get(declared);
       if (declared !== "application/octet-stream"
@@ -65,12 +67,19 @@ export class MediaFormatPolicyImpl implements MediaFormatPolicy {
     return { mimeType: declaredFormat.mimeType, extension: declaredFormat.extension };
   }
 
-  private detectedFormat(
+  private async detectedFormat(
     detectedMimeType: string,
     expectedType: MediaType,
     content: Buffer,
-  ): (ValidatedMediaFormat & { type: MediaType }) | undefined {
+  ): Promise<(ValidatedMediaFormat & { type: MediaType }) | undefined> {
     const normalized = this.normalizeMimeType(detectedMimeType);
+    // WebM and unbranded MP4 signatures do not distinguish audio-only recordings from video.
+    if (expectedType === "audio" && (normalized === "video/webm" || normalized === "video/mp4")) {
+      const webm = normalized === "video/webm";
+      await this.assertAudioOnly(content, webm ? "webm" : "mov");
+      return FORMAT_BY_MIME.get(webm ? "audio/webm" : "audio/mp4");
+    }
+
     if (normalized === "application/ogg" && expectedType === "audio") {
       const prefix = content.subarray(0, 256);
       if (prefix.includes(Buffer.from("OpusHead")) || prefix.includes(Buffer.from([0x01, ...Buffer.from("vorbis")]))) {
@@ -78,6 +87,23 @@ export class MediaFormatPolicyImpl implements MediaFormatPolicy {
       }
     }
     return FORMAT_BY_MIME.get(normalized);
+  }
+
+  private async assertAudioOnly(content: Buffer, format: "webm" | "mov"): Promise<void> {
+    const probe = promisify(execFile)(process.env.FFPROBE_PATH || "ffprobe", [
+      "-v", "error", "-protocol_whitelist", "pipe", "-f", format,
+      "-show_entries", "stream=codec_type", "-of", "csv=p=0", "pipe:0",
+    ], { timeout: 10_000, maxBuffer: 8_192, windowsHide: true });
+
+    // ffprobe can finish reading metadata before the last chunk has been written.
+    probe.child.stdin?.on("error", () => undefined).end(content);
+    const { stdout } = await probe.catch((cause: unknown) => {
+      throw new InvalidMediaFormatError("Could not verify this audio recording. Try WAV or MP3.", { cause });
+    });
+
+    if (!stdout.trim().split(/\s+/).every(track => track === "audio")) {
+      throw new InvalidMediaFormatError("Attach a recording with only audio tracks.");
+    }
   }
 
   private normalizeMimeType(value: string): string {

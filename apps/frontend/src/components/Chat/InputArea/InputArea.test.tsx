@@ -497,7 +497,7 @@ describe('InputArea', () => {
     const first = vi.spyOn(inputs[0], 'click');
     const second = vi.spyOn(inputs[1], 'click');
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Attach images or MP4 videos' })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Attach images, audio or MP4 videos' })[1]);
 
     expect(second).toHaveBeenCalledOnce(); expect(first).not.toHaveBeenCalled();
     view.unmount();
@@ -731,6 +731,87 @@ describe('InputArea', () => {
 
     await waitFor(() => expect(send).toHaveBeenCalled());
     expect(send.mock.calls[0][2]).toMatchObject({ model, tools: [] });
+  });
+
+  it('keeps audio and the prompt across a video-only switch and submits once to a capable model', async () => {
+    const modelCatalog = [
+      { id: 'test/both', inputModalities: ['audio', 'video'] },
+      { id: 'test/video', inputModalities: ['video'] },
+    ];
+    const baseConversation = useConversationMock();
+    const select = (model: string) => {
+      useModelsMock.mockReturnValue({ models: modelCatalog.map(item => item.id), modelCatalog, setSelectedModel: vi.fn() });
+      const conversation = { id: 'conversation-1', model };
+      useConversationMock.mockReturnValue({ ...baseConversation, currentConversation: conversation, conversations: [conversation] });
+    };
+    const send = useServicesMock().runChatService.sendMessageWithRunStream;
+    send.mockResolvedValue({ terminalEvent: 'run.cancelled' });
+    select('test/both');
+    const view = render(<InputArea />);
+    const prompt = screen.getByRole('textbox');
+    expect(screen.getByRole('button', { name: 'Record audio' })).toBeEnabled();
+    fireEvent.change(prompt, { target: { value: 'What is that sound?' } });
+    fireEvent.change(view.container.querySelector('input[type=file]')!, { target: {
+      files: [new File(['test'], 'test.wav', { type: 'audio/x-wav' })],
+    } });
+    await waitFor(() => expect(view.container.querySelector('.attachments-container:not(.empty)')).toBeTruthy());
+
+    select('test/video');
+    view.rerender(<InputArea />);
+    expect(screen.queryByRole('button', { name: 'Record audio' })).toBeNull();
+    expect(prompt).toHaveAccessibleDescription(/this model can’t read audio/i);
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    fireEvent.keyPress(prompt, { key: 'Enter', charCode: 13 });
+    expect(send).not.toHaveBeenCalled();
+    expect(prompt).toHaveValue('What is that sound?');
+
+    select('test/both');
+    view.rerender(<InputArea />);
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0][2]).toMatchObject({
+      model: 'test/both',
+      images: [{ type: 'audio/wav', data: 'data:audio/wav;base64,dGVzdA==' }],
+    });
+  });
+
+  it('preserves six videos during a switch to a stricter model and sends them on switching back', async () => {
+    let selectedModel = 'test/large';
+    const modelCatalog = [
+      { id: 'test/large', inputModalities: ['video'], inputLimits: { maxAttachments: 20 } },
+      { id: 'test/small', inputModalities: ['video'], inputLimits: { maxAttachments: 10, maxVideos: 5 } },
+    ];
+    useModelsMock.mockImplementation(() => ({
+      selectedModel, models: modelCatalog.map(item => item.id), modelCatalog, setSelectedModel: vi.fn(),
+    }));
+    const conversation = useConversationMock();
+    useConversationMock.mockImplementation(() => ({
+      ...conversation,
+      currentConversation: { id: 'conversation-1', model: selectedModel },
+      conversations: [{ id: 'conversation-1', model: selectedModel }],
+    }));
+    const send = useServicesMock().runChatService.sendMessageWithRunStream;
+    send.mockResolvedValue({ terminalEvent: 'run.cancelled' });
+    const view = render(<InputArea />);
+    const prompt = screen.getByRole('textbox');
+    const files = Array.from({ length: 6 }, (_, i) => new File([String(i)], i + '.mp4', { type: 'video/mp4' }));
+    fireEvent.change(prompt, { target: { value: 'List the colors' } });
+    fireEvent.change(view.container.querySelector('input[type=file]')!, { target: { files } });
+    await screen.findByText('6 of 20 attachments');
+
+    selectedModel = 'test/small';
+    view.rerender(<InputArea />);
+    expect(prompt).toHaveAccessibleDescription(/up to 5 videos/i);
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    fireEvent.keyPress(prompt, { key: 'Enter', charCode: 13 });
+    expect(send).not.toHaveBeenCalled();
+
+    selectedModel = 'test/large';
+    view.rerender(<InputArea />);
+    expect(prompt).toHaveValue('List the colors');
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0][2].images).toHaveLength(6);
   });
 
   it('keeps the MP4 and prompt when the selected model cannot read video', async () => {

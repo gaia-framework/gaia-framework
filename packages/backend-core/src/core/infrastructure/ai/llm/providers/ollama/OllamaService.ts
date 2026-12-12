@@ -226,10 +226,10 @@ export class OllamaService implements LocalLLMChatAdapter {
     const theoreticalContext = readContextLength(shown.model_info);
     const effectiveContext = running?.context_length
       ?? Math.min(theoreticalContext ?? this.defaultContextLength, this.defaultContextLength);
+    // Only advertise inputs the GAIA Ollama chat adapter can serialize.
     const inputModalities: ModelModality[] = [
       "text",
       ...(capabilities.has("vision") ? ["image" as const] : []),
-      ...(capabilities.has("audio") ? ["audio" as const] : []),
     ];
     return {
       id: `ollama/${tag.name}`,

@@ -28,6 +28,7 @@ export interface ObjectStorageService {
     fileSize: number,
     options: ObjectStoragePutOptions,
   ): Promise<void>;
+  stageObject?(location: BlobLocation, path: string, size: number, signal?: AbortSignal): Promise<void>;
   getObject(location: BlobLocation, options?: { maxBytes: number; abortSignal?: AbortSignal }): Promise<Buffer>;
   objectExists(location: BlobLocation, options?: { abortSignal?: AbortSignal }): Promise<boolean>;
   appendObject(location: BlobLocation, chunk: Buffer): Promise<void>;

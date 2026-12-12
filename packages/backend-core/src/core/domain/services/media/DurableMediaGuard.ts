@@ -9,7 +9,7 @@ export function assertNoResolvedMediaForPersistence(value: unknown): void {
   }
   if (!isPlainObject(value)) return;
 
-  if (isResolvedContentMedia(value) || isResolvedProviderImage(value)) {
+  if (isResolvedContentMedia(value) || hasInlineProviderMedia(value)) {
     throw new ContentMediaStorageError("Resolved media cannot be persisted");
   }
 
@@ -22,8 +22,20 @@ function isResolvedContentMedia(value: JsonObject): boolean {
     && (typeof value.url === "string" || value.url instanceof Uint8Array);
 }
 
-function isResolvedProviderImage(value: JsonObject): boolean {
-  return value.type === "input_image" && typeof value.image_url === "string";
+/** Video read results contain untyped frame and audio objects keyed by time. */
+export function providerMediaType(value: JsonObject): 'image' | 'audio' | undefined {
+  if (value.type === 'input_image') return 'image';
+  if (value.type === 'input_audio') return 'audio';
+  if (value.type !== undefined) return undefined;
+
+  if (typeof value.timestamp_seconds === 'number') return 'image';
+  if (typeof value.start_seconds === 'number') return 'audio';
+
+  return undefined;
+}
+
+export function hasInlineProviderMedia(value: JsonObject): boolean {
+  return !!providerMediaType(value) && ('image_url' in value || 'audio_url' in value);
 }
 
 function isPlainObject(value: unknown): value is JsonObject {

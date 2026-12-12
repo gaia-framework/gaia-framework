@@ -1,3 +1,4 @@
+import { chatAttachmentKind } from '../utils/chatAttachments';
 import React, { useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
@@ -1027,11 +1028,21 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
     }] : [];
 
     if (images) {
-      newContent.push(...images.map((image): MessageContentItem => image.mediaId
-        ? { type: 'image', url: getImageSrc(image), mediaId: image.mediaId,
-            ...(image.urlExpiresAt ? { urlExpiresAt: image.urlExpiresAt } : {}),
-            ...(image.editSelection ? { editSelection: image.editSelection } : {}) }
-        : image.type === 'video/mp4' ? { type: 'video', url: image.data } : { type: 'image', url: getImageSrc(image) }));
+      newContent.push(...images.map((file): MessageContentItem => {
+        const type = chatAttachmentKind(file.type);
+        if (type === 'video' && file.mediaId && file.urlExpiresAt) {
+          return { type, url: file.data, mediaId: file.mediaId, urlExpiresAt: file.urlExpiresAt };
+        }
+        if (type !== 'image') return { type, url: file.data };
+
+        const url = normalizeImageUrl(file.data, file.type);
+        if (!file.mediaId) return { type, url };
+        return {
+          type, url, mediaId: file.mediaId,
+          ...(file.urlExpiresAt ? { urlExpiresAt: file.urlExpiresAt } : {}),
+          ...(file.editSelection ? { editSelection: file.editSelection } : {}),
+        };
+      }));
     }
 
     setMessages(prevMessages => {
@@ -1144,10 +1155,6 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
 
       return updatedMessages;
     });
-  };
-
-  const getImageSrc = (image: Image): string => {
-    return normalizeImageUrl(image.data, image.type);
   };
 
   const addAssistantMessage = (

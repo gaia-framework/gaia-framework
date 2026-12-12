@@ -1,3 +1,4 @@
+import type { VideoUnderstandingOptions, AudioUnderstandingOptions } from '../../models/llms/LLMInfo.js';
 import type { VoiceCorrectedToolAnswer, VoiceFirstToolProposal } from '../../models/voice/VoiceFirstToolProposal.js';
 import type { ContextScope } from '../../models/projects/ContextScope.js';
 import { LLMSettings } from "../../models/llms/LLMSettings.js";
@@ -10,6 +11,9 @@ import type { RunExecutionSession } from '../../services/runs/RunExecutionSessio
 import type { ImageEditSelection } from '../../models/images/ImageEditing.js';
 
 export interface LLMExecutionRequest {
+  readonly audioUnderstanding?: AudioUnderstandingOptions;
+  readonly fastMode?: boolean;
+  readonly videoUnderstanding?: VideoUnderstandingOptions;
   readonly imageEditSelection?: ImageEditSelection;
   contextScope?: ContextScope;
   subagentCoordination?: true;

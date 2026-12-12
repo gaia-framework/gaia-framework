@@ -1,23 +1,61 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { MediaClient } from '../src/clients/MediaClient';
+import { RunsClient } from '../src/clients/RunsClient';
 import { VideosClient } from '../src/clients/VideosClient';
 import { ModelsClient } from '../src/clients/ModelsClient';
 import type { Transport } from '../src/transport';
 
 test('chat catalog requests extensible input modalities and respects an explicit Accept header', async () => {
   const accepts: string[] = [];
+  const inputLimits = { maxAttachments: 20, maxVideos: 10, maxInlineBytes: 25165824 };
 
   const client = new ModelsClient({
     request: async (_, init) => {
       accepts.push(new Headers(init.headers).get('accept')!);
-      return Response.json({ models: [], defaultModel: '' });
+      const model = accepts.at(-1) === 'application/json' ? { id: 'test' } : { id: 'test', inputLimits };
+      return Response.json({ models: [model], defaultModel: model.id });
     },
   } satisfies Transport);
 
-  await client.getModels();
-  await client.getModels('llm', { headers: { accept: 'application/json' } });
+  const expanded = await client.getModels('llm');
+  const legacy = await client.getModels('llm', { headers: { accept: 'application/json' } });
+  assert.deepEqual(expanded.models[0].inputLimits, inputLimits);
+  assert.equal(legacy.models[0].inputLimits, undefined);
 
   assert.deepEqual(accepts, ['application/vnd.gaia.model-catalog+json, application/json;q=0.9', 'application/json']);
+});
+
+test('multipart video uploads and range requests keep the run content provider-neutral', async () => {
+  const signal = new AbortController().signal;
+  const videoUnderstanding = { execution: 'server' as const, review: 'range' as const, startSeconds: 0, endSeconds: 2.5 };
+  const transport: Transport = {
+    request: async (path, init) => {
+      assert.equal(init.method, 'POST');
+      assert.equal(init.signal, signal);
+      if (path === '/media/videos') {
+        assert.ok(init.body instanceof FormData);
+        const file = init.body.get('video');
+        assert.ok(file instanceof File);
+        assert.equal(file.name, 'clip.mp4');
+        assert.equal(file.type, 'video/mp4');
+        assert.equal(new Headers(init.headers).has('content-type'), false);
+        return Response.json({ type: 'video', id: 'gaia-clip' }, { status: 201 });
+      }
+
+      assert.equal(path, '/runs');
+      const body = JSON.parse(String(init.body));
+      assert.deepEqual(body.content, [{ type: 'video', mediaId: 'gaia-clip' }]);
+      assert.deepEqual(body.videoUnderstanding, videoUnderstanding);
+      return Response.json({ runId: 'run' }, { status: 202 });
+    },
+  };
+
+  const video = new Blob(['mp4'], { type: 'video/mp4' });
+  const media = await new MediaClient(transport).uploadVideo(video, 'clip.mp4', { signal });
+  await new RunsClient(transport).createRun({
+    conversationId: 'chat', content: [{ type: 'video', mediaId: media.id }], videoUnderstanding,
+  }, { signal });
 });
 
 test('video model discovery preserves cancellation, custom headers and credentials', async () => {

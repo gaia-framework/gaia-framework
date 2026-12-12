@@ -1,3 +1,4 @@
+import { chatAttachmentKind } from '../utils/chatAttachments';
 import {
   GaiaFrameworkClient,
   type CreateRunParams,
@@ -37,8 +38,11 @@ export interface SendRunChatMessageOptions {
   workspaceId?: string;
   settings?: LLMSettings;
   model?: string;
-  images?: Array<{ type: string; data: string }>;
+  images?: Array<{ type: string; data: string; mediaId?: string; urlExpiresAt?: string }>;
   imageMediaIds?: string[];
+  fastMode?: boolean;
+  audioUnderstanding?: CreateRunParams['audioUnderstanding'];
+  videoUnderstanding?: CreateRunParams['videoUnderstanding'];
   imageEditSelection?: CreateRunParams['imageEditSelection'];
   instructions?: string;
   tools?: string[];
@@ -228,6 +232,9 @@ export class RunChatService {
     const run = await this.client.runs.createRun({
       conversationId,
       content: this.buildContent(userMessage, options.images, options.imageMediaIds, Boolean(options.imageEditSelection)),
+      ...(options.fastMode && { fastMode: true }),
+      ...(options.audioUnderstanding && { audioUnderstanding: options.audioUnderstanding }),
+      ...(options.videoUnderstanding ? { videoUnderstanding: options.videoUnderstanding } : {}),
       ...(options.imageEditSelection ? { imageEditSelection: options.imageEditSelection } : {}),
       ...(options.computerId ? { computerId: options.computerId, execution: { durable: true },
         ...(options.workspaceId ? { workspaceIds: [options.workspaceId] } : {}) } : {}),
@@ -943,11 +950,13 @@ export class RunChatService {
 
   private buildContent(
     userMessage: string,
-    images?: Array<{ type: string; data: string }>,
+    images?: Array<{ type: string; data: string; mediaId?: string; urlExpiresAt?: string }>,
     imageMediaIds?: string[],
     savedImagesFirst = false,
   ): MessageContentInput[] {
-    const uploads = (images ?? []).map(image => ({ type: image.type === 'video/mp4' ? 'video' as const : 'image' as const, url: image.data }));
+    const uploads = (images ?? []).map(file => file.mediaId
+      ? { type: chatAttachmentKind(file.type), mediaId: file.mediaId }
+      : { type: chatAttachmentKind(file.type), url: file.data });
     const saved = [...new Set(imageMediaIds ?? [])].map(mediaId => ({ type: 'image' as const, mediaId }));
     return [
       { type: 'text', text: userMessage },

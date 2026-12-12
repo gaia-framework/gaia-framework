@@ -309,6 +309,21 @@
 }
 
 /* Attachments */
+.composer-attachment-count {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--composer-muted, currentColor);
+  margin-block-end: 0.25rem;
+}
+
+.attachments-container:not(.empty) {
+  box-sizing: border-box;
+  max-height: min(30dvh, 18rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.5rem 0.75rem 0.5rem 0.25rem;
+}
+
 .attachments-container {
   width: 100%;
   margin-bottom: 0.4rem;
@@ -324,15 +339,56 @@
 }
 
 .input-container .photo-gallery {
-  grid-template-columns: repeat(auto-fill, minmax(96px, 112px));
-  gap: 0.6rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
   margin: 0.45rem 0.2rem 0.2rem 0;
 }
 
 .input-container .photo-item {
+  width: 112px;
+  max-width: 100%;
   height: 64px;
   border-color: var(--composer-border);
   background: var(--composer-control-bg);
+}
+
+.input-container .photo-item--audio {
+  width: 18rem;
+  min-width: 0;
+  height: auto;
+  padding: 0.4rem 0.5rem 0.5rem;
+}
+
+.input-container .attachment-file-name {
+  display: block;
+  padding-inline: 0.25rem 0.75rem;
+  margin-bottom: 0.25rem;
+  font-size: 0.8125rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.input-container .photo-item--audio audio {
+  display: block;
+  width: 100%;
+  height: 2.25rem;
+}
+
+.input-container .photo-item--video {
+  width: 12rem;
+  height: auto;
+}
+
+.input-container .photo-item--video video {
+  height: 6.75rem;
+  background-color: black;
+}
+
+.App.dark :is(.photo-item--audio, .message) audio {
+  color-scheme: dark;
 }
 
 .input-container .remove-button {
@@ -526,12 +582,6 @@
 
 /* Mobile tweaks */
 @media (max-width: 768px) {
-  .attachments-container:not(.empty) {
-    max-height: 30dvh;
-    overflow-y: auto;
-    padding: 0.5rem;
-  }
-
   .input-container {
     padding: 0.75rem;
     max-width: 100%;

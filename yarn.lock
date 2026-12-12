@@ -3109,7 +3109,7 @@ __metadata:
     nodemailer: "npm:^10.1.4"
     nyc: "npm:^18.0.0"
     octokit: "npm:^5.0.5"
-    openai: "npm:7.68.0"
+    openai: "npm:7.73.0"
     openid-client: "npm:6.8.8"
     otpauth: "npm:9.5.2"
     pdf-lib: "npm:1.17.1"
@@ -20209,9 +20209,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"openai@npm:7.68.0":
-  version: 7.68.0
-  resolution: "openai@npm:7.68.0"
+"openai@npm:7.73.0":
+  version: 7.73.0
+  resolution: "openai@npm:7.73.0"
   peerDependencies:
     "@aws-sdk/credential-provider-node": ">=3.972.0 <4"
     "@smithy/hash-node": ">=4.3.0 <5"
@@ -20235,7 +20235,7 @@ __metadata:
       optional: true
     zod:
       optional: true
-  checksum: 10c0/2ebfe815873e687645ee7ec74615d05e4b9fde178f73f449c717deefeca4521efbf63d74b5c7a5f4d1e6dc1803f297ff733c109f082c5343f1ceeec2d5998c7c
+  checksum: 10c0/4845e90244d720f49b14c3f0d485f91f62f438c968e009cd8d055a8c446b5c8a4401d422ad34975424edd2ce810891317e8e7c43081ee9c0be6b8e8ea64a5acf
   languageName: node
   linkType: hard
 

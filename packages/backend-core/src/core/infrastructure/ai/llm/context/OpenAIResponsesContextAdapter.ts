@@ -1,5 +1,6 @@
 import type OpenAI from 'openai';
-import type { ResponseInputItem, Tool } from 'openai/resources/responses/responses.js';
+import { assertInlineMediaLimit } from '../providers/openai/responses/OpenAIConversationMedia.js';
+import type { ResponseInputItem, ResponseUserInputContent, Tool } from 'openai/resources/responses/responses.js';
 import type { InputTokenCountParams } from 'openai/resources/responses/input-tokens.js';
 import type { RunContextAdapter } from '../../../../domain/ports/ai/llm/RunContextAdapter.js';
 import { compactionInstructions } from './ContextCompactionInstructions.js';
@@ -36,21 +37,27 @@ export class OpenAIResponsesContextAdapter implements RunContextAdapter<Response
     private readonly inputTokenCounter?: ResponsesInputTokenCounter,
     private readonly executionContext?: ToolExecutionContext,
     private readonly countOptions?: Pick<InputTokenCountParams, 'text' | 'reasoning' | 'parallel_tool_calls' | 'tool_choice'>,
+    private readonly projectMedia?: (items: ResponseInputItem[]) => ResponseInputItem[],
   ) { }
 
   async countTokens(items: readonly ResponseInputItem[], signal?: AbortSignal): Promise<number> {
     const request: ResponsesTokenCountRequest = {
       ...this.countOptions,
       model: this.model,
-      input: [...items],
+      input: this.projectMedia?.([...items]) ?? [...items],
       // Count the larger compaction envelope too, so preservation guidance cannot
       // push an otherwise full request beyond the provider window.
       instructions: compactionInstructions(this.instructions),
       tools: this.tools ? [...this.tools] : undefined,
     };
     const providerCount: ResponsesProviderTokenCounter = async (body, abortSignal) => {
-      const result = await this.client.responses.inputTokens.count(body, { signal: abortSignal, maxRetries: 0 });
-      return result.input_tokens;
+      const { request, overhead } = tokenCountProjection(body);
+      // SDK 7.73's narrower count schema omits inline audio, which the API
+      // accepts. Keep this compatibility boundary after video projection.
+      const result = await this.client.responses.inputTokens.count(
+        request as InputTokenCountParams, { signal: abortSignal, maxRetries: 0 },
+      );
+      return result.input_tokens + overhead;
     };
 
     return this.inputTokenCounter
@@ -92,4 +99,46 @@ function normalizeHistoricalAssistantMessage(item: ResponseInputItem, index: num
     status: 'completed',
     content: [{ type: 'output_text', text: item.content, annotations: [], logprobs: [] }],
   };
+}
+
+/**
+ * The count endpoint excludes video tools and references. Count the actual image
+ * and audio payloads as user content and reserve space for the video envelopes.
+ * Never use this projection for generation, compaction or saved history.
+ */
+function tokenCountProjection(request: ResponsesTokenCountRequest) {
+  if (request.model !== 'gpt-6.3-astra') return { request, overhead: 0 };
+
+  assertInlineMediaLimit(request.input);
+  let overhead = 0;
+  const input = request.input.map((item): ResponseInputItem => {
+    if ('role' in item && item.role === 'user' && Array.isArray(item.content)) {
+      const content = item.content.map((part): ResponseUserInputContent => {
+        if (part.type !== 'input_video_reference') return part;
+        overhead += 256;
+        return { type: 'input_text', text: '[Video attachment]' };
+      });
+      return { ...item, role: 'user', content };
+    }
+
+    if (item.type === 'video_read_call_output' && typeof item.output !== 'string') {
+      const content: ResponseUserInputContent[] = [{ type: 'input_text', text: '[Video read]' }];
+      for (const frame of item.output.frames ?? []) {
+        content.push({ type: 'input_image', image_url: frame.image_url, detail: 'high' });
+      }
+      if (item.output.audio) content.push({ type: 'input_audio', audio_url: item.output.audio.audio_url });
+      overhead += 128 + content.length * 32;
+      return { role: 'user', content };
+    }
+
+    if (item.type?.startsWith('video_')) {
+      overhead += 128;
+      return { role: 'user', content: JSON.stringify(item) };
+    }
+
+    return item;
+  });
+
+  const tools = request.tools?.filter(tool => tool.type !== 'video_read');
+  return { request: { ...request, input, tools }, overhead };
 }

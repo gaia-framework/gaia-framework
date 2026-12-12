@@ -1,3 +1,5 @@
+import { OpenAIConversationMedia } from './OpenAIConversationMedia.js';
+import { OpenAIVideoReader } from './OpenAIVideoReader.js';
 import { decodeOpenAIResponsesCheckpointItems } from './OpenAIResponsesCheckpointCodec.js';
 import { flushLatencyDiagnostics } from "../../../../../../../shared/utils/diagnostics/LatencyDiagnostics.js";
 import { createHash } from 'node:crypto';
@@ -454,6 +456,86 @@ describe("OpenAIResponsesApiService", () => {
       } finally {
         sandbox.restore();
       }
+    });
+  }
+
+  for (const mode of ['response', 'stream'] as const) {
+    it(`continues client video reads and routes only the function through GAIA approvals (${mode})`, async () => {
+      const media = new OpenAIConversationMedia('owner');
+      const messages: OpenAI.Responses.ResponseInput = [{ role: 'user', content: [{ type: 'input_text', text: 'Check this' }] }];
+      media.attach([{ role: 'user', content: [{ type: 'video', url: new Uint8Array([1]), mediaId: 'clip' }] }], messages);
+
+      const calls = [
+        [{ type: 'video_metadata_call', execution: 'client', call_id: 'metadata', video_id: 'clip', id: 'meta' }],
+        [
+          { type: 'video_read_call', execution: 'client', call_id: 'read', video_id: 'clip', id: 'read-id',
+            status: 'completed', start_seconds: 0, end_seconds: 1, modalities: ['frames'], frames: { fps: 1 } },
+          { type: 'function_call', name: 'safe_lookup', call_id: 'function', arguments: '{}' },
+        ],
+        [{ type: 'message', id: 'answer', role: 'assistant', status: 'completed',
+          content: [{ type: 'output_text', text: 'Done', annotations: [] }] }],
+      ];
+      const requests: OpenAI.Responses.ResponseCreateParams[] = [];
+      const create = sinon.stub().callsFake(async (request: OpenAI.Responses.ResponseCreateParams) => {
+        const output = calls[requests.length];
+        requests.push(structuredClone(request));
+        const response = { output, status: 'completed', output_text: requests.length === 3 ? 'Done' : '' };
+
+        if (mode === 'response') return response;
+        return (async function* () {
+          for (const item of output) yield { type: 'response.output_item.done', item };
+          yield { type: 'response.completed', response };
+        })();
+      });
+      const executor = sinon.createStubInstance(DefaultToolExecutor);
+      executor.execute.resolves('ok');
+      const processor = sinon.createStubInstance(ToolProcessor);
+      processor.toTools.returns([]);
+      const approvals = { evaluateToolCallBatch: sinon.stub().resolves({ kind: 'allow' }) };
+      const policy = approvals as unknown as ConstructorParameters<typeof ResponsesApiStreamService>[3];
+      const invocations = makeToolInvocationService() as unknown as ConstructorParameters<typeof ResponsesApiStreamService>[4];
+      const logger = sinon.createStubInstance(WinstonLoggerService);
+      const config = makeConfigService() as unknown as ConfigService;
+      const service = new OpenAIResponsesApiService(logger, { responses: { create } } as unknown as OpenAI,
+        executor, processor, config, testPromptTemplates, policy, invocations);
+      const params = { model: 'openai/gpt-6.3-astra', messages, userId: 'owner', runId: 'run' };
+      const sandbox = sinon.createSandbox();
+
+      try {
+        sandbox.stub(OpenAIVideoReader.prototype, 'metadata').resolves({
+          duration_seconds: 2, width: 160, height: 90, source_fps: 24, has_audio: false,
+        });
+        sandbox.stub(OpenAIVideoReader.prototype, 'read').resolves({
+          frames: [{ timestamp_seconds: 0, image_url: 'data:image/jpeg;base64,YQ==' }],
+        });
+
+        if (mode === 'response') {
+          expect((await service.getResponse(params, { media })).kind).to.equal('completed');
+        } else {
+          const stream = new ResponsesApiStreamService(config, logger, executor, policy, invocations);
+          for await (const _event of stream.getResponseStream(
+            (request, opts) => service.getResponseStream(request, opts), params, { media },
+          )) { /* drain */ }
+        }
+      } finally {
+        sandbox.restore();
+      }
+
+      sinon.assert.calledOnce(approvals.evaluateToolCallBatch);
+      expect(approvals.evaluateToolCallBatch.firstCall.args[0].toolCalls.map((call: { toolName: string }) => call.toolName))
+        .to.deep.equal(['safe_lookup']);
+      sinon.assert.calledOnce(executor.execute);
+      expect(requests).to.have.lengthOf(3);
+      for (const request of requests) {
+        expect(request.tools).to.deep.include({ type: 'video_read', execution: 'client' });
+        expect(request.store).to.equal(false);
+      }
+
+      const input = requests[2].input as OpenAI.Responses.ResponseInput;
+      expect(input.map(item => item.type)).to.deep.equal([
+        'message', 'video_metadata_call', 'video_metadata_call_output',
+        'video_read_call', 'function_call', 'video_read_call_output', 'function_call_output',
+      ]);
     });
   }
 

@@ -1505,6 +1505,11 @@ const ObjectStorageSchema = z.object({
   enabled: zBool.default(false),
   provider: z.enum(["azure", "filesystem"]).default("filesystem"),
   maxGeneratedVideoBytes: zNum.pipe(z.number().int().positive().safe()).default(128 * 1024 ** 2),
+  maxVideoUploadBytes: zNum.pipe(z.number().int().positive().max(1024 ** 3)).default(1024 ** 3),
+  maxAudioUploadBytes: zNum.pipe(z.number().int().positive().max(1024 ** 3)).default(256 * 1024 ** 2),
+  maxAudioDurationSeconds: zNum.pipe(z.number().int().positive().max(28800)).default(7200),
+  maxAudioRecordingSeconds: zNum.pipe(z.number().int().positive().max(1200)).default(120),
+  uploadStagingDirectory: z.string().optional(),
   maxInputMediaBytes: zNum.default(25 * 1024 * 1024),
   mediaFetchTimeoutMs: zNum.default(30_000),
   upload: z.object({
@@ -2010,7 +2015,16 @@ const VertexConnection = z.object({
 const LlmProvidersSchema = z.object({
   vertex: Enabled.strict().optional(),
   meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
-  openai: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+  openai: Enabled.extend({
+    apiKey: z.string().optional(),
+    audioSegmentSeconds: zNum.pipe(z.number().int().min(60).max(900)).optional(),
+    videoUnderstanding: z.object({
+      maxHostedVideoBytes: zNum.pipe(z.number().int().positive().max(500_000_000)).optional(),
+      allowedExecutionModes: z.array(z.enum(['client', 'server'])).min(1).max(2),
+      defaultExecutionMode: z.enum(['client', 'server']).optional(),
+      hostedFileExpirySeconds: zNum.pipe(z.number().int().min(3600).max(2592000)).optional(),
+    }).strict().optional(),
+  }).passthrough().optional(),
   anthropic: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
 
   azure: AzureLlmProviderSchema.optional(),

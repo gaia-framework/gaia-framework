@@ -126,6 +126,26 @@ describe("DefaultContentMediaService", () => {
 
   afterEach(() => sandbox.restore());
 
+  it('checks ownership and size before resolving large MP4s for a different model', async () => {
+    const video = storedMedia({ type: 'video', mimeType: 'video/mp4', fileSize: 2048 });
+    const content = [{ type: 'video' as const, mediaId: video.id }];
+    mediaRepository.findByIdForUser.resolves(video);
+    mediaRepository.findByIdsForUser.resolves([video]);
+
+    await expect(service.storeContentMedia(content, context)).to.be.rejected.and.eventually.have.property('code', 'media_video_too_large');
+    expect(await service.storeContentMedia(content, { ...context, maxVideoUploadBytes: 2048 })).to.deep.equal(content);
+    const earlier = await service.resolveContentMedia(content, 'model_input', context.userId, 'history');
+    expect(JSON.stringify(earlier)).to.include('file size limit').and.not.include(video.id);
+    const deferred = await service.resolveContentMedia(content, 'model_input', context.userId, 'defer');
+    expect(deferred[0]).to.include(content[0]);
+    expect(deferred[0]).not.to.have.property('url');
+
+    mediaRepository.findByIdsForUser.resolves([]);
+    await expect(service.resolveContentMedia(content, 'model_input', context.userId, 'defer'))
+      .to.be.rejectedWith(ContentMediaStorageError);
+    sinon.assert.notCalled(objectStorage.getObject);
+  });
+
   it("stores generated videos above the input limit and enforces the configured output limit", async () => {
     config.getOptionalNumber.withArgs("objectStorage.maxGeneratedVideoBytes").returns(2048);
     const generated = { ...context, origin: "generated" as const };
@@ -366,6 +386,49 @@ describe("DefaultContentMediaService", () => {
     }, context);
 
     expect(result).to.deep.equal({ type: "input_image", mediaId: "media-1" });
+  });
+
+  it("stores and reauthorizes native audio and timestamped video reads across approval pauses", async () => {
+    const audio = storedMedia({ id: "sound", type: "audio", mimeType: "audio/wav", key: "stored/sound.wav" });
+    const frame = storedMedia({ id: "frame", type: "image", mimeType: "image/jpeg" });
+    mediaUploadService.store.withArgs(sinon.match({ type: "audio" })).resolves(audio);
+    mediaUploadService.store.withArgs(sinon.match({ type: "image" })).resolves(frame);
+    mediaRepository.findByIdForUser.withArgs(audio.id, context.userId).resolves(audio);
+    mediaRepository.findByIdForUser.withArgs(frame.id, context.userId).resolves(frame);
+    objectStorage.getObject.withArgs(sinon.match({ key: audio.key })).resolves(Buffer.from("sound"));
+
+    const audioUrl = "data:audio/wav;base64,c291bmQ=";
+    const original = [
+      { type: "input_audio", audio_url: audioUrl },
+      {
+        type: "video_read_call_output",
+        output: {
+          frames: [{ timestamp_seconds: 0, image_url: "data:image/jpeg;base64,aW1hZ2U=" }],
+          audio: { start_seconds: 0.5, audio_url: audioUrl },
+        },
+      },
+    ];
+
+    expect(() => service.assertDurableStructuredMedia(original)).to.throw(ContentMediaStorageError);
+    const stored = await service.storeStructuredMedia(original, context);
+    expect(stored).to.deep.equal([
+      { type: "input_audio", mediaId: "sound" },
+      {
+        type: "video_read_call_output",
+        output: {
+          frames: [{ timestamp_seconds: 0, mediaId: "frame" }],
+          audio: { start_seconds: 0.5, mediaId: "sound" },
+        },
+      },
+    ]);
+    expect(await service.resolveStructuredMedia(stored, "model_input", context.userId)).to.deep.equal(original);
+
+    const reference = { type: "input_audio", mediaId: "sound" };
+    mediaRepository.findByIdForUser.withArgs(audio.id, context.userId).resolves(null);
+    await expect(service.storeStructuredMedia(reference, context)).to.be.rejectedWith(ContentMediaStorageError);
+    await expect(service.resolveStructuredMedia(stored, "model_input", context.userId)).to.be.rejectedWith(ContentMediaStorageError);
+    await expect(service.resolveStructuredMedia(reference, "model_input")).to.be.rejectedWith(ContentMediaStorageError);
+    sinon.assert.notCalled(mediaRepository.findById);
   });
 
   it('accepts a stored input_image only through the existing owner, ready, and image-type check', async () => {

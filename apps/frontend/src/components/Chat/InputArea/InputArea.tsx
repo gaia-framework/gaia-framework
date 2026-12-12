@@ -10,6 +10,10 @@ import { toast } from 'react-toastify';
 import { useMessages } from '../../../hooks/useMessages';
 import { useSettings } from '../../../hooks/useSettings';
 import { useComposerDraft } from '../../../contexts/ComposerDrafts';
+import AudioAttachmentRecorder from './AudioAttachmentRecorder';
+import { attachmentCapacity, chatAttachmentIssue, chatAttachmentTypes } from '../../../utils/chatAttachments';
+import { AudioReview, useAudioReview } from './AudioReview';
+import { ProcessingSetting, prepareAttachments, recordingUploadError, useVideoReview, VideoReview } from './VideoReview';
 import { useFileAttachments } from '../../../hooks/useFileAttachments';
 import { useServices } from '../../../hooks/useServices';
 import { useAuth } from '../../../hooks/useAuth';
@@ -109,6 +113,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   };
   const { selectedModel, setSelectedModel, models, modelCatalog = [], catalogStatus, retryCatalog } = useModels();
   const {
+    messages,
     addStreamingAssistantMessage,
     addUserMessage,
     reconcileUserMessageIdentity,
@@ -128,7 +133,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   const { settings } = useSettings();
   const runToolNames = useRunToolNames();
   const voiceInput = useVoiceComposerInput(activeConversationId);
-  const { handleAttachment, removeFile, handlePaste } = useFileAttachments(entry);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showVoiceCallModal, setShowVoiceCallModal] = useState(false);
@@ -140,7 +144,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   }, [entry]);
   const [isUpdatingConversationModel, setIsUpdatingConversationModel] = useState(false);
   const { pendingInstructions, setPendingInstructions } = usePromptInstructions();
-  const { conversationService, runChatService, computersService, imageService } = useServices();
+  const { conversationService, runChatService, computersService, imageService, mediaService } = useServices();
   const selectedComputer = useSelectedComputer(computersService, computerOwner, computerId);
   const computerUnavailable = Boolean(computerId) && selectedComputer?.status !== 'ready';
   const computerUnavailableMessage = computerStatusMessages[selectedComputer?.status ?? 'unavailable'];
@@ -184,17 +188,23 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   // Personal tool preferences apply only when the selected native image model can call tools.
   const nativeImagesOnly = inputModel?.supportsConversationalImageEditing && inputModel.supportsTools === false;
   const chatTools = nativeImagesOnly && !activeAssistantId && !currentAssistant ? [] : runToolNames;
-  const hasVideo = selectedFiles.some(file => file.type === 'video/mp4');
-  const videoIssueId = useId();
-  let videoIssue: string | undefined;
-  if (hasVideo && voiceInput.active) {
-    videoIssue = 'Voice mode can’t send video. Switch to a video-capable chat model or remove the video.';
-  } else if (hasVideo && !inputModel?.inputModalities?.includes('video')) {
-    videoIssue = 'This model can’t read video. Choose a video-capable model or remove the video.';
-  } else if (hasVideo && selectedFiles.reduce((bytes, file) => bytes + file.data.length, 0) > 24 * 1024 * 1024) {
-    // Leave space for the prompt and settings in the API's 25 MiB JSON request.
-    videoIssue = 'Use a shorter clip or remove attachments. A message with video can include up to 18 MiB of files.';
-  }
+  const attachmentLabel = voiceInput.active ? 'Attach images' : 'Attach images, audio or MP4 videos';
+  const attachmentIssueId = useId();
+  const limits = voiceInput.active ? undefined : inputModel?.inputLimits;
+  const { append, handleAttachment, removeFile, handlePaste } = useFileAttachments(entry, limits);
+  const capacity = attachmentCapacity(limits, imageReferences.length);
+  const historyVideo = !!activeConversationId && !!messages?.get(activeConversationId)?.some(message =>
+    message.role === 'user' && message.content.some(item => item.type === 'video'));
+  const review = useVideoReview(voiceInput.active ? undefined : inputModel, selectedFiles, historyVideo, computerOwner);
+  const audio = useAudioReview(selectedFiles, voiceInput.active ? undefined : inputModel);
+  const [uploading, setUploading] = useState(0);
+  const [percent, setPercent] = useState<number>();
+  const [fastOwner, setFastOwner] = useState<string>();
+  const fastKey = JSON.stringify([computerOwner, selectedInputModel]);
+  const canUseFast = !voiceInput.active && inputModel?.supportsFastMode;
+  const fastMode = canUseFast && fastOwner === fastKey;
+  const attachmentIssue = chatAttachmentIssue(selectedFiles, voiceInput.active ? undefined : inputModel,
+    voiceInput.active, imageReferences.length) ?? review.issue ?? audio.issue;
   const editingEnabled = allowsResolvedTool(runToolNames, 'edit_image');
   const selectionUpload = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => selectionUpload.current?.abort(),
@@ -248,6 +258,9 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
       conversationId,
       {
         ...(selectedInputModel && { model: selectedInputModel }),
+        ...(fastMode && { fastMode: true }),
+        ...(audio.options && { audioUnderstanding: audio.options }),
+        ...(review.options && { videoUnderstanding: review.options }),
         ...(computerId ? { computerId } : {}),
         ...(resume?.conversationId === conversationId && resume.computerId === computerId ? { workspaceId: resume.workspaceId } : {}),
         ...(overrideReasoning
@@ -447,7 +460,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
   const handleSendMessage = async () => {
     const submitted = entry.get();
-    if (videoIssue || switchingChats || submitted.submitting || submitted.reading) return;
+    if (attachmentIssue || switchingChats || submitted.submitting || submitted.reading) return;
     if (!voiceInput.active && (isWaitingForResponse || isUpdatingConversationModel || computerUnavailable || !input.trim())) return;
 
     const originalSelection = selectionRevision.current;
@@ -492,6 +505,28 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
         return;
       }
 
+      let images: SendRunChatMessageOptions['images'];
+      if (selectedFiles.some(file => file.sourceFile)) {
+        const controller = new AbortController();
+        selectionUpload.current = controller;
+        try {
+          images = await prepareAttachments(selectedFiles, mediaService, computerOwner ?? '',
+            !!limits?.maxVideoUploadBytes, controller.signal, (index, value) => {
+              setUploading(index);
+              setPercent(value);
+            }, limits?.uploadPartBytes);
+        } catch (error) {
+          if (!controller.signal.aborted) toast.error(recordingUploadError(error));
+          return;
+        } finally {
+          if (selectionUpload.current === controller) selectionUpload.current = null;
+          setUploading(0);
+        }
+        if (controller.signal.aborted || visibleDraft.current !== entry || !canSendFromSelection()) return;
+      } else {
+        images = selectedFiles.map(file => ({ type: file.type, data: `data:${file.type};base64,${file.data}` }));
+      }
+
       if (!conversationId) {
         const created = await createConversationForDraft(submitted);
         if (!created) return;
@@ -507,7 +542,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
         if (!canSendFromSelection()) return;
       }
 
-      const images = selectedFiles.map(file => ({ type: file.type, data: `data:${file.type};base64,${file.data}` }));
       const saved = imageReferences.map((image, index) => ({ type: 'url', data: image.url,
         mediaId: image.mediaId, urlExpiresAt: image.urlExpiresAt,
         ...(index === 0 && painted?.selection.maskSourceMediaId === image.mediaId ? { editSelection: painted.preview } : {}),
@@ -568,11 +602,28 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     }
   };
 
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
-    }
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    const fit = () => {
+      textarea.style.height = 'auto';
+      textarea.style.height = `${textarea.scrollHeight}px`;
+    };
+
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+
+    // Reflow wrapped draft text when the chat pane narrows beside attachments.
+    let width = textarea.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === textarea.clientWidth) return;
+      width = textarea.clientWidth;
+      fit();
+    });
+    observer.observe(textarea);
+
+    return () => observer.disconnect();
   }, [input]);
 
   const handleInputModelChange = async (newModel: string) => {
@@ -609,21 +660,36 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
         <AssistantDraftChip assistant={currentAssistant} hasConversation={Boolean(activeConversationId)}
           onClear={resetActiveAssistant} />
 
+        {limits?.maxAttachments && selectedFiles.length + imageReferences.length > 1 && (
+          <div className="composer-attachment-count" role="status">
+            {selectedFiles.length + imageReferences.length} of {limits.maxAttachments} attachments
+          </div>
+        )}
         <ComposerAttachments key={key} files={selectedFiles} images={imageReferences} model={inputModel}
           editingEnabled={editingEnabled} allowPainting={!voiceInput.active} onRemoveFile={removeFile}
           onPaintedAreaChange={updatePaintedArea} busy={draft.submitting}
           onRemoveImage={mediaId => entry.update({ images: entry.get().images.filter(item => item.mediaId !== mediaId) })} />
-        {videoIssue && (
-          <div id={videoIssueId} className="composer-attachment-warning" role="status">
+        {audio.controls && <AudioReview controls={audio.controls} busy={draft.submitting} />}
+        {review.controls && <VideoReview controls={review.controls} busy={draft.submitting} />}
+        {uploading > 0 && (
+          <div className="composer-attachment-count" role="status">
+            <span>{percent === 100 ? 'Verifying' : 'Saving'} recording {uploading} of {selectedFiles.filter(file => file.sourceFile).length}</span>
+            <progress aria-label="Upload progress" max="100" value={percent} />
+            {percent !== undefined && <span>{percent}%</span>}
+            <button type="button" onClick={() => selectionUpload.current?.abort()}>Cancel</button>
+          </div>
+        )}
+        {attachmentIssue && (
+          <div id={attachmentIssueId} className="composer-attachment-warning" role="status">
             <WarningAmberRoundedIcon aria-hidden="true" fontSize="inherit" />
-            <span>{videoIssue}</span>
+            <span>{attachmentIssue}</span>
           </div>
         )}
 
         <div className="textarea-row">
           <textarea
             ref={textareaRef}
-            aria-describedby={videoIssue ? videoIssueId : undefined}
+            aria-describedby={attachmentIssue ? attachmentIssueId : undefined}
             value={input}
             onChange={(e: ChangeEvent<HTMLTextAreaElement>) => entry.update({ text: e.target.value })}
             onKeyPress={(e: KeyboardEvent) => {
@@ -651,7 +717,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
           <input
             ref={fileInputRef}
             type="file"
-            accept={voiceInput.active ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,image/gif,image/avif,video/mp4'}
+            accept={voiceInput.active ? 'image/jpeg,image/png,image/webp' : chatAttachmentTypes}
             disabled={voiceInput.busy}
             multiple
             onChange={event => {
@@ -660,8 +726,13 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
             }}
             style={{ display: 'none' }}
           />
-          <button type="button" className="icon-button attach-button" aria-label={voiceInput.active ? "Attach images" : "Attach images or MP4 videos"}
+          <button type="button" className="icon-button attach-button" aria-label={attachmentLabel} title={attachmentLabel}
             disabled={voiceInput.busy} onClick={() => fileInputRef.current?.click()}>+</button>
+          {!voiceInput.active && inputModel?.inputModalities?.includes('audio') && (
+            <AudioAttachmentRecorder limit={limits?.maxAudioRecordingSeconds} maxDuration={limits?.maxAudioDurationSeconds}
+              key={key} append={append}
+              disabled={draft.submitting || switchingChats || selectedFiles.length + draft.reading >= capacity} />
+          )}
           <ComputerSelector key={selectionScope} conversationId={activeConversationId || undefined} value={computerId} ownerId={computerOwner} observation={selectedComputer} onChange={id => {
             clearResume();
             const url = new URL(window.location.href);
@@ -684,6 +755,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
               setShowVoiceCallModal(true);
             }}
+            title="Start voice call"
             aria-label="Start voice call"
           >
             <HeadsetMicIcon />
@@ -694,6 +766,16 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
           <div className="send-button">
             <GenerationSettingsMenu
+              processing={review.settings || canUseFast ? <>
+                {review.settings && <ProcessingSetting controls={review.settings} busy={draft.submitting} />}
+                {canUseFast && <section className="generation-settings-menu__section">
+                  <label className="generation-settings-delegation">
+                    <span><strong>Fast mode</strong><small>Faster responses at a higher price.</small></span>
+                    <input type="checkbox" role="switch" aria-label="Fast mode" checked={!!fastMode} disabled={draft.submitting}
+                      onChange={event => setFastOwner(event.target.checked ? fastKey : undefined)} />
+                  </label>
+                </section>}
+              </> : undefined}
               models={models}
               modelCatalog={modelCatalog}
               catalogStatus={catalogStatus}
@@ -716,7 +798,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
             <ComposerSendButton voiceInput={voiceInput} isWaitingForResponse={isWaitingForResponse}
               isStoppingRun={isStoppingRun} isActiveRunCancelling={isActiveRunCancelling}
               isUpdatingConversationModel={isUpdatingConversationModel || computerUnavailable || Boolean(followUp.queued)}
-              draftBusy={Boolean(videoIssue) || switchingChats || draft.submitting || draft.reading > 0} hasText={Boolean(input.trim())}
+              draftBusy={Boolean(attachmentIssue) || switchingChats || draft.submitting || draft.reading > 0} hasText={Boolean(input.trim())}
               hasAttachments={selectedFiles.length > 0 || imageReferences.length > 0}
               onSend={handleSendMessage} onStop={handleStopRun} />
           </div>

@@ -2,6 +2,21 @@ import { expect } from "chai";
 import { getGoogleModelProfile, googleModelProfiles } from "./GoogleConfig.js";
 
 describe("GoogleConfig", () => {
+  it("limits video references separately from the total and leaves image generation independent", () => {
+    for (const { info, kind } of googleModelProfiles) {
+      if (kind === "text") {
+        expect(info.inputLimits).to.deep.equal({
+          maxAttachments: 20,
+          maxImages: 3000,
+          maxVideos: 10,
+          maxInlineBytes: 24 * 1024 * 1024,
+        });
+      } else {
+        expect(info.inputLimits).to.be.undefined;
+      }
+    }
+  });
+
   it("exposes the selected Google conversational catalog", () => {
     expect(googleModelProfiles.map((profile) => profile.info.id)).to.deep.equal(
       [

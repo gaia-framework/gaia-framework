@@ -1,9 +1,11 @@
+import { DEFAULT_AUDIO_UPLOAD_BYTES, videoUploadLimit } from '../../../domain/models/media/VideoUpload.js';
 import { createHash } from "node:crypto";
 import { inject, injectable, optional } from "inversify";
 import type { ConfigService } from "@gaia-framework/config";
 import { ContentMediaStorageError } from "../../../domain/errors/ContentMediaStorageError.js";
 import { InvalidMediaFormatError } from "../../../domain/errors/InvalidMediaFormatError.js";
 import type { Media, MediaOrigin, MediaType } from "../../../domain/models/media/Media.js";
+import { hasInlineProviderMedia, providerMediaType } from "../../../domain/services/media/DurableMediaGuard.js";
 import { isEditMaskForSource } from "../../../domain/services/media/ImageEditPolicy.js";
 import type {
   ContentItem,
@@ -85,10 +87,36 @@ export class DefaultContentMediaService implements ContentMediaService {
     } as MediaContentItem;
   }
 
+  async stageChatMedia(
+    mediaId: string, userId: string, type: 'video' | 'audio', path: string, signal?: AbortSignal, maxBytes?: number,
+  ) {
+    const media = await this.requireOwnedMedia(mediaId, userId, type);
+    const maximum = type === 'video'
+      ? videoUploadLimit(this.configService.getOptionalNumber('objectStorage.maxVideoUploadBytes'))
+      : this.configService.getOptionalNumber('objectStorage.maxAudioUploadBytes') ?? DEFAULT_AUDIO_UPLOAD_BYTES;
+    if ((type === 'video' && media.mimeType !== 'video/mp4') || media.fileSize > Math.min(maximum, maxBytes ?? maximum)) {
+      throw new AppError(413, 'This recording exceeds the processing limit.', { code: 'media_input_too_large' });
+    }
+    if (!this.objectStorage.stageObject) throw new ContentMediaStorageError('Streaming storage is unavailable');
+    await this.objectStorage.stageObject({ key: media.key, bucket: media.bucket }, path, media.fileSize, signal);
+    return { mimeType: media.mimeType, size: media.fileSize };
+  }
+
+  async readChatVideo(mediaId: string, userId: string, signal?: AbortSignal): Promise<Uint8Array> {
+    const media = await this.requireOwnedMedia(mediaId, userId, 'video');
+    const maxBytes = videoUploadLimit(this.configService.getOptionalNumber('objectStorage.maxVideoUploadBytes'));
+    if (media.mimeType !== 'video/mp4' || media.fileSize > maxBytes) {
+      throw new ContentMediaStorageError('Video is not available for chat.');
+    }
+
+    return this.objectStorage.getObject({ key: media.key, bucket: media.bucket }, { maxBytes, abortSignal: signal });
+  }
+
   async resolveContentMedia(
     content: ContentItem[],
     purpose: ContentMediaResolutionPurpose,
     userId?: string,
+    videoMode?: 'defer' | 'history',
   ): Promise<LLMInputContentItem[]> {
     const mediaIds = content.flatMap(item => {
       if (!this.isCanonicalMediaItem(item)) return [];
@@ -99,7 +127,7 @@ export class DefaultContentMediaService implements ContentMediaService {
       ? await this.mediaRepository.findByIds(mediaIds)
       : await this.mediaRepository.findByIdsForUser(mediaIds, userId);
     const mediaById = new Map(mediaRows.map(media => [media.id, media]));
-    const resolved = await Promise.all(content.map(item => this.resolveContentItemSafely(item, purpose, mediaById, userId)));
+    const resolved = await Promise.all(content.map(item => this.resolveContentItemSafely(item, purpose, mediaById, userId, videoMode)));
 
     return resolved.filter((item): item is LLMInputContentItem => item !== null);
   }
@@ -108,21 +136,23 @@ export class DefaultContentMediaService implements ContentMediaService {
     const stored = await this.transformStructured(value, async (candidate, path) => {
       const mediaIndex = this.stablePathIndex(path);
 
-      if (this.isInlineInputImage(candidate)) {
-        const media = await this.persistBinaryMedia(
-          "image",
-          String(candidate.image_url),
-          "image/png",
-          context,
-          mediaIndex,
-        );
+      const inputType = providerMediaType(candidate);
+      if (inputType) {
+        const field = inputType === 'image' ? 'image_url' : 'audio_url';
+        const { [field]: url, ...metadata } = candidate;
 
-        const { image_url: _imageUrl, ...metadata } = candidate;
-        return { ...metadata, mediaId: media.id };
-      }
-      if (this.isStoredInputImage(candidate)) {
-        await this.requireOwnedMedia(String(candidate.mediaId), context.userId, 'image');
-        return candidate;
+        if (typeof url === 'string') {
+          const media = await this.persistBinaryMedia(
+            inputType, url, this.defaultMimeType(inputType), context, mediaIndex,
+          );
+
+          return { ...metadata, mediaId: media.id };
+        }
+
+        if (typeof candidate.mediaId === 'string') {
+          await this.requireOwnedMedia(candidate.mediaId, context.userId, inputType);
+          return candidate;
+        }
       }
       if (this.isResolvedStructuredMedia(candidate)) {
         const storedItem = await this.storeContentItem(
@@ -148,15 +178,17 @@ export class DefaultContentMediaService implements ContentMediaService {
 
   async resolveStructuredMedia(value: unknown, purpose: ContentMediaResolutionPurpose, userId?: string): Promise<unknown> {
     const resolved = await this.transformStructured(value, async candidate => {
-      if (this.isStoredInputImage(candidate)) {
+      const inputType = providerMediaType(candidate);
+      if (inputType && typeof candidate.mediaId === 'string') {
         // Legacy receipts also require the independently authenticated containing record's owner.
-        if (!userId) throw new ContentMediaStorageError('An authenticated owner is required to resolve stored input images');
-        const media = await this.requireOwnedMedia(String(candidate.mediaId), userId, 'image');
+        if (!userId) throw new ContentMediaStorageError('An authenticated owner is required to resolve stored input media');
 
+        const { mediaId, ...metadata } = candidate;
+        const media = await this.requireOwnedMedia(mediaId, userId, inputType);
         const resolvedItem = await this.resolveMedia(media, purpose);
+        const field = inputType === 'image' ? 'image_url' : 'audio_url';
 
-        const { mediaId: _mediaId, ...metadata } = candidate;
-        return { ...metadata, image_url: resolvedItem.url };
+        return { ...metadata, [field]: resolvedItem.url };
       }
       if (this.isCanonicalStructuredMedia(candidate)) {
         const mediaId = String(candidate.mediaId);
@@ -262,11 +294,11 @@ export class DefaultContentMediaService implements ContentMediaService {
     if (!this.isPlainObject(value))
       return;
 
-    if (this.isInlineInputImage(value) || this.isResolvedStructuredMedia(value)) {
+    if (hasInlineProviderMedia(value) || this.isResolvedStructuredMedia(value)) {
       throw new ContentMediaStorageError("Inline structured media cannot be persisted");
     }
     if (this.isCanonicalStructuredMedia(value) &&
-      ("url" in value || "image_url" in value || "bucket" in value || "key" in value)) {
+      ("url" in value || "image_url" in value || "audio_url" in value || "bucket" in value || "key" in value)) {
       throw new ContentMediaStorageError("Canonical structured media must contain only a media ID");
     }
 
@@ -280,6 +312,18 @@ export class DefaultContentMediaService implements ContentMediaService {
   ): Promise<ContentItem> {
     if (this.isCanonicalMediaItem(item)) {
       const media = await this.requireOwnedMedia(item.mediaId, context.userId, item.type);
+      if (context.scope === 'trigger' && item.type === 'audio') {
+        if (media.fileSize > (context.maxAudioUploadBytes ?? this.maximumInputMediaBytes())) {
+          throw new AppError(413, 'This recording exceeds the selected model’s input limit.', { code: 'media_audio_too_large' });
+        }
+        if (context.audioEndSeconds && media.duration && context.audioEndSeconds > media.duration + 0.05) {
+          throw new AppError(422, 'Select a range inside this recording.', { code: 'invalid_audio_range' });
+        }
+      }
+      if (context.scope === 'trigger' && item.type === 'video'
+        && media.fileSize > (context.maxVideoUploadBytes ?? this.maximumInputMediaBytes())) {
+        throw new AppError(413, 'This video exceeds the selected model’s input limit.', { code: 'media_video_too_large' });
+      }
       if (media.metadata?.kind === 'image_edit_mask') {
         throw new AppError(422, 'Attach the original image and supply its painted selection separately.', { code: 'image_edit_invalid_mask' });
       }
@@ -388,6 +432,7 @@ export class DefaultContentMediaService implements ContentMediaService {
     purpose: ContentMediaResolutionPurpose,
     mediaById: Map<string, Media>,
     userId?: string,
+    videoMode?: 'defer' | 'history',
   ): Promise<LLMInputContentItem | null> {
     try {
       if (this.isCanonicalMediaItem(item)) {
@@ -402,6 +447,26 @@ export class DefaultContentMediaService implements ContentMediaService {
         if (purpose === 'model_input' && media.type === 'image' && (media.mimeType === 'image/gif' || media.metadata?.kind === 'image_edit_mask'))
           return null;
 
+        if (purpose === 'model_input' && userId && item.type === 'audio') {
+          if (videoMode === 'defer') {
+            return { type: 'audio', mediaId: media.id, contentItemId: item.contentItemId, durationSeconds: media.duration ?? undefined };
+          }
+          if (videoMode === 'history' && media.fileSize > this.maximumInputMediaBytes()) {
+            return { type: 'text', text: '[Earlier audio exceeds this model’s file size limit. Refer to prior findings.]' };
+          }
+        }
+        if (purpose === 'model_input' && userId && item.type === 'video') {
+          if (videoMode === 'defer') {
+            const maximum = videoUploadLimit(this.configService.getOptionalNumber('objectStorage.maxVideoUploadBytes'));
+            if (media.mimeType !== 'video/mp4' || media.fileSize > maximum) {
+              throw new ContentMediaStorageError('Video is not available for chat.');
+            }
+            return { type: 'video', mediaId: media.id, contentItemId: item.contentItemId, sourceBytes: media.fileSize };
+          }
+          if (videoMode === 'history' && media.fileSize > this.maximumInputMediaBytes()) {
+            return { type: 'text', text: '[Earlier video exceeds the file size limit for this model. Use earlier replies for reported findings.]' };
+          }
+        }
         const resolved = { ...await this.resolveMedia(media, purpose), contentItemId: item.contentItemId };
         if (purpose === 'delivery' && userId && item.type === 'image' && item.editMaskMediaId && resolved.type === 'image') {
           const editSelection = await this.resolveSelectionPreview(media, mediaById.get(item.editMaskMediaId));
@@ -654,14 +719,6 @@ export class DefaultContentMediaService implements ContentMediaService {
     return (value.type === "image" || value.type === "audio" || value.type === "video" || value.type === "document"
       || value.type === "file")
       && "url" in value && (typeof value.url === "string" || value.url instanceof Uint8Array);
-  }
-
-  private isInlineInputImage(value: JsonObject): boolean {
-    return value.type === "input_image" && typeof value.image_url === "string" && value.image_url.length > 0;
-  }
-
-  private isStoredInputImage(value: JsonObject): boolean {
-    return value.type === "input_image" && typeof value.mediaId === "string" && !("image_url" in value);
   }
 
   private animatedGifModelInput(media: Media): JsonObject {

@@ -1774,6 +1774,43 @@ describe("LLMExecutionServiceImpl", () => {
     expect(failure).to.be.instanceOf(OperationCancelledError);
   });
 
+  it("rechecks resumed audio and video against the selected provider before a model request", async () => {
+    const registry = sinon.createStubInstance(LLMProviderRegistryImpl);
+    const logger = sinon.createStubInstance(WinstonLoggerService);
+    const service = new LLMExecutionServiceImpl(
+      registry, logger, undefined, undefined, undefined, undefined, undefined, personalContextScopes,
+    );
+    const getResponse = sinon.stub().resolves({ role: 'assistant', content: [{ type: 'text', text: 'Heard' }] });
+    const getModels = sinon.stub().resolves([]);
+    registry.getLlmProviderForModel.resolves({
+      id: 'provider', getResponse, getModels, isValidModel: sinon.stub().resolves(true),
+    });
+
+    const recording = { type: 'audio' as const, mediaId: 'private', url: 'data:audio/wav;base64,aGk=' };
+    const execute = async (item: LLMInputContentItem) => {
+      for await (const _event of service.executeEvents({
+        messages: [{ role: 'user', content: [item] }],
+        userId: 'user-1', conversationId: 'conversation-1', model: 'provider/model',
+      })) {
+        // Consume the stream to exercise the final provider dispatch.
+      }
+    };
+    await assert.rejects(execute(recording), { code: 'unsupported_media_input' });
+
+    getModels.resolves([{
+      id: 'provider/model', provider: 'provider', providerModel: 'model', displayName: 'Model', type: 'llm',
+      inputModalities: ['text', 'audio'],
+    }]);
+    await assert.rejects(execute({ ...recording, type: 'video', url: 'data:video/mp4;base64,aGk=' }), {
+      code: 'unsupported_media_input',
+    });
+    sinon.assert.notCalled(getResponse);
+
+    await execute(recording);
+    sinon.assert.calledOnce(getResponse);
+    expect(getResponse.firstCall.args[0].messages[0].content).to.deep.equal([recording]);
+  });
+
   it("rejects unsupported user media instead of silently dropping it", async () => {
     const registry = sinon.createStubInstance(LLMProviderRegistryImpl);
     const logger = sinon.createStubInstance(WinstonLoggerService);

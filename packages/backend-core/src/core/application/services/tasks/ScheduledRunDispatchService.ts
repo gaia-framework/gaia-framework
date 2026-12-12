@@ -1,11 +1,11 @@
+import { resolveVideoUnderstanding } from '../runs/VideoUnderstandingPolicy.js';
 import type { ContextScopeResolver } from '../../../domain/ports/services/ContextScopeResolver.js';
 import { inject, injectable, optional } from "inversify";
 import type { WebRetrievalService } from '../../../domain/ports/services/WebRetrievalService.js';
 import { ConfigService } from '@gaia-framework/config';
 import type { LLMProviderRegistry } from '../../../domain/ports/ai/llm/LLMProviderRegistry.js';
 import { captureRunExecutionSettings } from '../runs/CaptureRunExecutionSettings.js';
-import { createAIExecutionFailure } from '../../../domain/errors/AIExecutionFailure.js';
-import { hasVideoInput, projectVideoHistory } from '../../../domain/services/chat/VideoInputPolicy.js';
+import { assertAttachmentLimits, assertRecordingSupport, hasChatAttachment, hasRecording, projectMediaHistory } from '../../../domain/services/chat/ChatMediaInputPolicy.js';
 import { projectConversationHistory } from '../../../domain/services/chat/ConversationHistoryProjection.js';
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
@@ -118,11 +118,14 @@ export class ScheduledRunDispatchService {
     const historicalRuns = hasInvocations ? await this.runRepository.listByConversation(conversationId, 50) : [];
     const projectedHistory = projectConversationHistory(historyWithoutTrigger, historicalRuns,
       tools?.some(tool => isImageEditingToolName(tool.name)) ?? false);
-    const hasVideo = hasVideoInput(triggerMessage) || projectedHistory.some(hasVideoInput);
-    const acceptsVideo = hasVideo && (await this.modelService.getModelInfo?.(model))?.inputModalities?.includes('video') === true;
-    if (hasVideoInput(triggerMessage) && !acceptsVideo) throw createAIExecutionFailure("unsupported_media_input");
+    const mediaModel = hasChatAttachment(triggerMessage) || projectedHistory.some(hasRecording)
+      ? await this.modelService.getModelInfo?.(model)
+      : undefined;
+    assertRecordingSupport(triggerMessage, mediaModel?.inputModalities);
+    assertAttachmentLimits(triggerMessage, mediaModel?.inputLimits);
 
-    const inputHistory = [...projectVideoHistory(projectedHistory, acceptsVideo), triggerMessage];
+    const videoUnderstanding = resolveVideoUnderstanding(triggerMessage, projectedHistory, mediaModel?.videoUnderstanding);
+    const inputHistory = [...projectMediaHistory(projectedHistory, mediaModel?.inputModalities, mediaModel?.inputLimits, triggerMessage), triggerMessage];
     const trimmedMessageHistory = executionSettings.context?.mode === 'auto'
       ? inputHistory
       : await this.messageContextService.trimToContextLimit(
@@ -168,6 +171,8 @@ export class ScheduledRunDispatchService {
       settings: payload.settings,
       instructions,
       trimmedMessageHistory,
+      ...(mediaModel?.inputLimits?.audioSegmentSeconds && { deferAudio: true }),
+      ...(videoUnderstanding && { videoUnderstanding }),
       providerStreamingEnabled: payload.providerStreamingEnabled,
       ...(this.webRetrieval ? { webRetrievalPolicy: this.webRetrieval.snapshotPolicy() } : {}),
       execution: executionSettings,
