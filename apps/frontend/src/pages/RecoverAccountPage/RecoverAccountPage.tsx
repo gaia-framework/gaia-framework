@@ -269,8 +269,9 @@ const RecoverAccountPage: React.FC = () => {
   return (
     <div className={`recover-account-page recover-account-page--${theme}`}>
       <div className={`recover-account-card recover-account-card--${theme}`}>
+        <img src={`${import.meta.env.BASE_URL}gaia-mark.svg`} width="48" height="48" className="mb-3" alt="GAIA" />
         <div className="recover-account-card__eyebrow">{isAccessRecovery ? 'Account Access Recovery' : 'Account Recovery'}</div>
-        <h2>{isAccessRecovery ? 'Restore Account Access' : 'Recover Account'}</h2>
+        <h1>{isAccessRecovery ? 'Restore Account Access' : 'Recover Account'}</h1>
         <p>
           {isAccessRecovery
             ? 'Use this flow if you lost the sign-in factors attached to your account. Recovery is delayed on purpose and may require privileged approval for administrator accounts.'
@@ -327,14 +328,18 @@ const RecoverAccountPage: React.FC = () => {
             )}
             {!accessRecoveryToken && (
               <div className="recover-account-card__status recover-account-card__status--warning">
-                The access-recovery link is missing its token. Start a new recovery request below.
+                This access recovery link is incomplete. Start a new recovery request below.
               </div>
             )}
           </>
         ) : (
           <>
             {recoverError && <div className="recover-account-card__status recover-account-card__status--error">{recoverError}</div>}
-            {!token && <div className="recover-account-card__status recover-account-card__status--warning">The recovery link is missing its token. You can still request a fresh recovery email below.</div>}
+            {!token && (
+              <div className="recover-account-card__status recover-account-card__status--warning">
+                This recovery link is incomplete. Request a new recovery email below.
+              </div>
+            )}
 
             <button className="recover-account-card__primary" type="button" onClick={handleRecover} disabled={loading || !token}>
               {loading ? 'Recovering...' : 'Recover Account'}
@@ -343,7 +348,7 @@ const RecoverAccountPage: React.FC = () => {
             <div className="recover-account-card__divider" />
 
             <div className="recover-account-card__resend">
-              <h3>Need Another Deletion Recovery Email?</h3>
+              <h2>Need Another Deletion Recovery Email?</h2>
               <p>Enter the email on the pending deletion account and we will send a fresh recovery link if the account is still recoverable.</p>
               <label htmlFor="recover-email">Account email</label>
               <input
@@ -377,7 +382,7 @@ const RecoverAccountPage: React.FC = () => {
             <div className="recover-account-card__divider" />
 
             <div className="recover-account-card__resend">
-              <h3>Locked Out?</h3>
+              <h2>Locked Out?</h2>
               <p>Request delayed account-access recovery if you lost your passkeys, authenticator app, or federated sign-in path.</p>
               <label htmlFor="recover-accessEmail">Account email</label>
               <input

@@ -1,3 +1,4 @@
+import { FiGrid } from 'react-icons/fi';
 import UserMcpEndpoints from "./components/UserMcpEndpoints";
 import PersonalMcpAccounts from './components/PersonalMcpAccounts';
 import GoogleIntegrationCard from './components/GoogleIntegrationCard';
@@ -294,9 +295,15 @@ const IntegrationsSettings: React.FC = () => {
               Integrations
             </Button>
           )}
-          <h1 id="integrations-heading" tabIndex={-1} className="integrations-title">
-            {detailProvider ? getProviderInfo(detailProvider, selected?.name).label : 'Integrations'}
-          </h1>
+          <div className="workspace-heading">
+            <span className="workspace-heading__icon" aria-hidden="true"><FiGrid /></span>
+            <div>
+              <h1 id="integrations-heading" tabIndex={-1} className="integrations-title">
+                {detailProvider ? getProviderInfo(detailProvider, selected?.name).label : 'Integrations'}
+              </h1>
+              {!detailProvider && <p>Connect the services you want to use with GAIA.</p>}
+            </div>
+          </div>
         </div>
       </header>
 
@@ -330,7 +337,12 @@ const IntegrationsSettings: React.FC = () => {
               onManage={detailProvider === id ? undefined : () => openProvider(id)} />
           </div>;
         })}
-        {catalog && !loadFailed && !detailProvider && !mcpLoading && !mcpAvailable && !providers.length && Object.keys(workspaceAvailability).length === 2 && <output>No integrations enabled on this deployment.</output>}
+        {catalog && !loadFailed && !detailProvider && !mcpLoading && !mcpAvailable && !providers.length && Object.keys(workspaceAvailability).length === 2 && (
+          <output className="workspace-empty">
+            <FiGrid aria-hidden="true" />
+            No integrations enabled on this deployment.
+          </output>
+        )}
         {catalog && !detailProvider && (!!providers.length || mcpAvailable) && !mcpLoading && !mcpMatches && !providers.some(matches) && (
           <div>
             <output className="mb-1">No integrations match your search.</output>

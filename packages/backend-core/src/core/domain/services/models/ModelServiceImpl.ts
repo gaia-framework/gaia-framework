@@ -2,6 +2,7 @@ import { inject, injectable, multiInject } from "inversify";
 import { LLMInfo } from "../../models/llms/LLMInfo.js";
 import { LoggerService } from "../../ports/services/LoggerService.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
+import { discoverProviderModels } from "./ProviderCatalog.js";
 import { ModelService } from "./ModelService.js";
 import { ConfigService } from "@gaia-framework/config";
 import { getRoutableProviderModels } from '../runs/ProviderRunTurn.js';
@@ -61,24 +62,15 @@ export default class ModelServiceImpl implements ModelService {
   }
 
   private async refreshModelCatalog(now: number): Promise<LLMInfo[]> {
-    const modelResults = await Promise.allSettled(
-      this.languageModelServices.map(getRoutableProviderModels),
+    const { models, complete } = await discoverProviderModels(
+      this.languageModelServices,
+      getRoutableProviderModels,
+      this.loggerService,
     );
-    const models = modelResults.flatMap((result, index) => {
-      if (result.status === "fulfilled") {
-        return result.value;
-      }
-
-      this.loggerService.warn("Model catalog provider is unavailable", {
-        provider: this.languageModelServices[index]?.id ?? "unknown",
-      });
-
-      return [];
-    });
-    this.modelCatalogCache = {
-      models,
-      expiresAt: now + MODEL_CATALOG_TTL_MS,
-    };
+    // A partial catalog must not hide a recovered provider during validation.
+    if (complete) {
+      this.modelCatalogCache = { models, expiresAt: now + MODEL_CATALOG_TTL_MS };
+    }
 
     return models;
   }

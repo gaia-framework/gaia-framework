@@ -22,7 +22,7 @@
   min-height: 100svh;
   display: grid;
   grid-template-rows: auto 1fr;
-  background: var(--login-bg);
+  background: radial-gradient(ellipse at 50% 22%, color-mix(in srgb, var(--login-focus) 8%, transparent), transparent 58%), var(--login-bg);
   color: var(--login-text);
   overflow-x: hidden;
   overflow-y: auto;
@@ -57,6 +57,7 @@
   justify-content: space-between;
   padding: 12px 24px;
   border-bottom: 1px solid var(--login-border);
+  background: var(--login-bg);
 }
 
 .login-page__brand {
@@ -79,7 +80,7 @@
   display: inline-grid;
   place-items: center;
   border: 1px solid var(--login-border);
-  border-radius: 6px;
+  border-radius: 10px;
   color: var(--login-text);
   background: var(--login-surface);
   cursor: pointer;
@@ -101,7 +102,7 @@
   width: 100%;
   min-height: 0;
   display: grid;
-  place-items: center;
+  place-items: safe center;
   padding: 32px 20px 48px;
   box-sizing: border-box;
 }
@@ -110,7 +111,7 @@
   width: min(100%, 440px);
   padding: 32px;
   border: 1px solid var(--login-border);
-  border-radius: 8px;
+  border-radius: 20px;
   background: var(--login-surface);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.16);
 }
@@ -129,13 +130,14 @@
   display: block;
   width: 48px;
   height: 48px;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
 }
 
 .login-panel h1 {
   margin: 0;
   color: var(--login-text);
   font-size: 1.8rem;
+  letter-spacing: -0.035em;
   line-height: 1.2;
   font-weight: 750;
 }
@@ -160,7 +162,7 @@
   justify-content: center;
   gap: 10px;
   padding: 11px 16px;
-  border-radius: 6px;
+  border-radius: 10px;
   border: 1px solid var(--login-border);
   font-weight: 650;
   letter-spacing: 0;
@@ -257,7 +259,7 @@
   gap: 10px;
   margin: 0;
   padding: 12px 14px;
-  border-radius: 6px;
+  border-radius: 10px;
 }
 
 .login-alert--warning.alert {

@@ -87,7 +87,12 @@ function OwnedWatchersPage() {
   return (
     <main className={`tasks-page watchers-page workspace-page-scroll ${theme}`} data-bs-theme={theme} aria-labelledby="watchers-title">
       <div className="workspace-page-body">
-        <WorkspacePageHeader title="Watchers" id="watchers-title">
+        <WorkspacePageHeader
+          title="Watchers"
+          id="watchers-title"
+          icon={<VisibilityOutlinedIcon fontSize="inherit" />}
+          description="Choose what to monitor and when GAIA should notify you or start a run."
+        >
           {!unavailable && <Button onClick={() => setEditor({ mode: 'new' })}><AddIcon fontSize="small" /> New watcher</Button>}
         </WorkspacePageHeader>
 

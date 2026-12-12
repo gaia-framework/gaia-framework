@@ -65,23 +65,6 @@
   color: var(--prompts-accent);
 }
 
-.prompts-empty-state {
-  max-width: 36rem;
-  margin: 3rem auto;
-  padding: 2.5rem 2rem;
-  border: 1px dashed var(--prompts-border-strong);
-  border-radius: 0.9rem;
-  background: var(--prompts-surface);
-  color: var(--prompts-muted);
-  text-align: center;
-}
-
-.prompts-empty-state h6 {
-  margin-bottom: 0.35rem;
-  color: var(--prompts-text);
-  font-weight: 700;
-}
-
 .prompts-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));

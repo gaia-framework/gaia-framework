@@ -1,15 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import useModels from '../hooks/useModels';
 import { ModelsProvider } from './ModelsProvider';
 import { ServicesContext } from './ServicesContext';
 
 const Probe = () => {
-  const { models, selectedModel, setSelectedModel } = useModels();
+  const { models, selectedModel, setSelectedModel, catalogStatus, retryCatalog } = useModels();
   return (
     <>
       <div data-testid="selected-model">{selectedModel}</div>
       <div data-testid="available-models">{models.join(',')}</div>
+      <div data-testid="catalog-status">{catalogStatus}</div>
+      <button type="button" onClick={retryCatalog}>Retry</button>
       <button type="button" onClick={() => setSelectedModel('openai/gpt-5.6-terra')}>Select Terra</button>
     </>
   );
@@ -71,10 +73,33 @@ describe('ModelsProvider', () => {
     expect(screen.getByTestId('selected-model')).toHaveTextContent('openai/gpt-5.6-terra');
   });
 
-  it('replaces the removed acceptance model with the available backend default', async () => {
+  it.each(['lmstudio/gaia-acceptance', 'foundry-local/shared', 'anthropic/claude-sonnet'])(
+    'keeps %s when its entire provider is missing and picks it up on retry',
+    async saved => {
+      localStorage.setItem('defaultModel', saved);
+      const available = 'openai/gpt-5.6-terra';
+      fetchModelCatalog
+        .mockResolvedValueOnce({ defaultModel: available, models: [{ id: available }] })
+        .mockResolvedValueOnce({ defaultModel: available, models: [{ id: available }, { id: saved }] });
+
+      renderProvider();
+      await screen.findByText('ready');
+      expect(screen.getByTestId('available-models')).toHaveTextContent(available);
+      expect(screen.getByTestId('selected-model')).toHaveTextContent(saved);
+      expect(localStorage.getItem('defaultModel')).toBe(saved);
+
+      fireEvent.click(screen.getByText('Retry'));
+      await waitFor(() => expect(screen.getByTestId('available-models')).toHaveTextContent(saved));
+      expect(screen.getByTestId('selected-model')).toHaveTextContent(saved);
+      expect(localStorage.getItem('defaultModel')).toBe(saved);
+    },
+  );
+
+  it('replaces a retired model with the backend default when its provider still lists other models', async () => {
     localStorage.setItem('defaultModel', 'lmstudio/gaia-acceptance');
     fetchModelCatalog.mockResolvedValueOnce({
       models: [
+        { id: 'lmstudio/current' },
         {
           id: 'openai/gpt-5.6-terra',
           providerModel: 'gpt-5.6-terra',
@@ -128,6 +153,37 @@ describe('ModelsProvider', () => {
     await waitFor(() => expect(screen.getByTestId('available-models')).toHaveTextContent(available));
     expect(screen.getByTestId('selected-model')).toHaveTextContent(saved);
     expect(localStorage.getItem('defaultModel')).toBe(saved);
+  });
+
+  it('recovers from a failed catalog request without replacing the saved preference', async () => {
+    localStorage.setItem('defaultModel', 'openai/gpt-5.6-terra');
+    fetchModelCatalog.mockRejectedValueOnce(new Error('offline'));
+    renderProvider();
+    await screen.findByText('error');
+    expect(screen.getByTestId('available-models')).toBeEmptyDOMElement();
+    fireEvent.click(screen.getByText('Retry'));
+    await screen.findByText('ready');
+    expect(screen.getByTestId('available-models')).toHaveTextContent('openai/gpt-5.6-sol');
+    expect(screen.getByTestId('selected-model')).toHaveTextContent('openai/gpt-5.6-terra');
+    expect(fetchModelCatalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the in-memory choice through a retry if storage still contains an older preference', async () => {
+    renderProvider();
+    await screen.findByText('ready');
+    expect(localStorage.getItem('defaultModel')).toBe('openai/gpt-5.6-sol');
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage full', 'QuotaExceededError');
+    });
+    try {
+      fireEvent.click(screen.getByText('Select Terra'));
+      fireEvent.click(screen.getByText('Retry'));
+      await screen.findByText('ready');
+      expect(fetchModelCatalog).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('selected-model')).toHaveTextContent('openai/gpt-5.6-terra');
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it('uses GPT-6.2 Sol when the model catalog cannot be loaded', async () => {

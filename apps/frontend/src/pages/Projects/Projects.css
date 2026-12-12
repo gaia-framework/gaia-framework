@@ -51,8 +51,18 @@
 }
 
 .project-breadcrumb {
-  display: inline-block;
-  margin-bottom: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  margin-bottom: 0.75rem;
+  color: var(--shell-muted);
+  text-decoration: none;
+}
+
+.project-breadcrumb:hover {
+  color: var(--shell-text);
+  text-decoration: underline;
 }
 
 .projects-page .workspace-page-header h1 {
@@ -82,7 +92,7 @@
 }
 .projects-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   gap: 1rem;
 }
 .project-card,
@@ -100,7 +110,27 @@
 }
 .project-card {
   text-decoration: none;
-  transition: border-color 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.project-card__icons {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--shell-muted);
+}
+
+.project-card__icons svg:first-child {
+  width: 2.6rem;
+  height: 2.6rem;
+  padding: 0.65rem;
+  color: var(--project-accent);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 0.75rem;
+}
+
+.project-card:is(:hover, :focus-visible) .project-card__icons {
+  color: var(--project-accent);
 }
 
 .project-pin-button {
@@ -137,11 +167,13 @@
 
 .project-card:hover {
   color: inherit;
-  border-color: #5ca4c9;
+  border-color: var(--project-accent);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 8%);
 }
 .project-card h2 {
   font-size: 1.1rem;
-  margin-top: 0.75rem;
+  font-weight: 650;
+  margin: 1rem 0 0.25rem;
   overflow-wrap: anywhere;
 }
 .project-card p {
@@ -209,6 +241,10 @@
 .project-modal.dark .project-delete {
   color: #ff9595;
 }
+.project-modal {
+  --bs-modal-width: 38rem;
+}
+
 .project-modal .modal-content {
   background: #fff;
   color: #202020;
@@ -246,8 +282,22 @@
   color: #b8bdc4 !important;
 }
 .project-modal .modal-body {
-  max-height: 70dvh;
+  max-height: max(10rem, min(72dvh, 100dvh - 13rem));
   overflow-y: auto;
+}
+.project-modal .project-move-body {
+  max-height: none;
+}
+.project-move-details {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+}
+.project-move-details dt {
+  margin-top: 0.75rem;
+}
+.project-move-details dd {
+  margin: 0.25rem 0 0;
+  opacity: 0.8;
 }
 /* Keep navigation links and disclosure controls separate, including for keyboards. */
 .sidebar-project-list:not([hidden]) {

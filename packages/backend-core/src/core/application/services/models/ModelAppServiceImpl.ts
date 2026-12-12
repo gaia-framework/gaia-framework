@@ -1,3 +1,6 @@
+import { ModelType } from "../../../domain/types/ModelType.js";
+import { discoverProviderModels } from "../../../domain/services/models/ProviderCatalog.js";
+import type { LoggerService } from "../../../domain/ports/services/LoggerService.js";
 import { inject, injectable, multiInject } from "inversify";
 import { ModelInfo } from "../../../domain/models/models/ModelInfo.js";
 import { ImageGenerationModelInfo } from "../../../domain/models/images/ImageGenerationModelInfo.js";
@@ -24,6 +27,7 @@ export class ModelAppServiceImpl implements ModelAppService {
     @multiInject(CoreTypes.LLMProvider) private readonly languageModelServices: LLMProvider[],
     @inject(CoreTypes.ModelService) private readonly modelService: ModelService,
     @inject(CoreTypes.SpeechProviderFactory) private readonly speechProviderFactory: SpeechProviderFactory,
+    @inject(CoreTypes.LoggerService) private readonly logger: LoggerService,
   ) {
   }
 
@@ -32,36 +36,35 @@ export class ModelAppServiceImpl implements ModelAppService {
   }
 
   async getModels(type?: string): Promise<ModelInfo[]> {
-    if (type === "image") return this.getImageModels();
-    if (type === "video") return this.getVideoModels();
+    const catalogs = new Map<string, () => Promise<ModelInfo[]>>([
+      [ModelType.LLM, () => this.getLLMModels()],
+      [ModelType.EMBEDDING, () => this.getEmbeddingModels()],
+      [ModelType.IMAGE, () => this.getImageModels()],
+      [ModelType.VIDEO, () => this.getVideoModels()],
+      [ModelType.SPEECH_TO_TEXT, () => this.getSpeechToTextModels()],
+      [ModelType.TEXT_TO_SPEECH, () => this.getTextToSpeechModels()],
+    ]);
+    if (type !== undefined) return catalogs.get(type)?.() ?? [];
 
-    const llmModels = await this.getLLMModels();
-    const embeddingModels = await this.getEmbeddingModels();
-    const imageModels = await this.getImageModels();
-    const videoModels = await this.getVideoModels();
-    const speechToTextModels = await this.getSpeechToTextModels();
-    const textToSpeechModels = await this.getTextToSpeechModels();
-
-    const allModels = [
-      ...llmModels,
-      ...embeddingModels,
-      ...imageModels,
-      ...videoModels,
-      ...speechToTextModels,
-      ...textToSpeechModels,
-    ];
-  
-    const filteredModels = type
-      ? allModels.filter(m => m.type === type)
-      : allModels;
-  
-    return filteredModels;
+    // A custom catalog service may fail before it can enumerate individual providers.
+    const groups = await Promise.all(Array.from(catalogs, async ([category, list]) => {
+      try {
+        return await list();
+      } catch {
+        this.logger.warn("Model catalog category is unavailable", { category });
+        return [];
+      }
+    }));
+    return groups.flat();
   }
 
   async getLLMModels(): Promise<LLMInfoDto[]> {
-    const modelPromises = this.languageModelServices.map(service => service.getModels());
-    const modelArrays = await Promise.all(modelPromises);
-    return modelArrays.flat().map(LLMInfoMapper.toDto)
+    const { models } = await discoverProviderModels(
+      this.languageModelServices,
+      async provider => (await provider.getModels()).map(LLMInfoMapper.toDto),
+      this.logger,
+    );
+    return models;
   }
 
   async getEmbeddingModels(): Promise<EmbeddingModelInfo[]> {

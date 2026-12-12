@@ -69,7 +69,13 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 
 ## Hosted and local model selection
 
-Enable the provider in the backend configuration, then select an enabled model from `GET /api/v1/models?type=llm`. For local inference, [choose a model server address the backend can reach](#local-models). The following routes are available in the bundled catalog.
+Enable the provider in the backend configuration, then select an enabled model from `GET /api/v1/models?type=llm`. For local inference, [choose a model server address the backend can reach](#local-models).
+
+The backend queries only the requested model category. Chat providers list their models in parallel. If a provider fails or takes longer than 15 seconds, GAIA logs a warning with its provider ID and returns the other providers’ models in their usual order. A listing can be empty if no provider returns a model. The next request retries discovery. This deadline applies to catalog discovery only.
+
+In the React app, open **Chat settings** and select **Adjustable reasoning only** to find models with effort controls. Different providers can offer different controls for the same model. If a saved Bedrock route is unavailable, use **Refresh models** to check again or choose another model.
+
+The following routes are available in the bundled catalog.
 
 | Provider | Credential or endpoint | Available models |
 | --- | --- | --- |
@@ -118,6 +124,8 @@ ai:
 ```
 
 Restart the backend after saving, or recreate its container to pick up a changed env file. In the React chat composer, open **Chat settings** and select a model under **Amazon Bedrock**. GAIA discovers the model IDs for you. The frontend needs no AWS credentials. Amazon Polly speech uses its own settings. See [backend configuration](./config.md) for file loading order.
+
+If Bedrock disappears from the list, check the backend log for a catalog warning with provider ID `amazon`. AWS can return HTTP 403 for both authentication failures and permission denials. For `provider_authentication_failed`, verify the active backend’s `AWS_BEARER_TOKEN_BEDROCK` and replace an expired or invalid key. For `provider_access_denied`, check the regional discovery permissions below. Keep credentials out of client configuration and logs.
 
 GAIA reads the regional foundation model catalog and system inference profiles. Select the exact route you intend to use. For example, `amazon/us.amazon.ergo-1.0` routes within the US. A `global.` inference profile can route outside that geography. Each route uses Bedrock Converse for chat and ConverseStream for streamed replies. Catalog visibility alone does not grant inference access. Model availability depends on region, account eligibility, provider agreements, quotas and IAM permissions.
 

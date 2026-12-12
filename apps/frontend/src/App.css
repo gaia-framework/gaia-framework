@@ -91,6 +91,16 @@ html, body {
   min-height: 0;
 }
 
+.auth-progress {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1rem;
+  min-height: 100dvh;
+  background: var(--gaia-dialog-field);
+  color: var(--gaia-dialog-text);
+}
+
 h3 {
   margin: 0;
   background-color: transparent;

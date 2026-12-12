@@ -11,7 +11,12 @@ import { speechProviderName } from '../../utils/speechProviderName';
 
 export function LiveTranscription({ capabilities }: { capabilities: TranscriptionCapabilities }) {
   const models = capabilities.providers.filter(provider => provider.configured).flatMap(provider => provider.models.filter(model => model.modes.includes('live')).map(model => ({ ...model, providerId: provider.id })));
-  const [modelId, setModelId] = useState(() => models.find(model => model.id === localStorage.getItem('gaia.transcription.live.model'))?.id ?? capabilities.defaults.live ?? '');
+  const [modelId, setModelId] = useState(() => {
+    const saved = localStorage.getItem('gaia.transcription.live.model');
+    return models.find(model => model.id === saved)?.id
+      ?? models.find(model => model.id === capabilities.defaults.live)?.id
+      ?? '';
+  });
   const model = models.find(candidate => candidate.id === modelId);
   const gemini = model?.providerId === 'google' || model?.providerId === 'vertex';
   const [context, setContext] = useState<TranscriptionContext>({});
@@ -29,6 +34,7 @@ export function LiveTranscription({ capabilities }: { capabilities: Transcriptio
     <header className="transcription-section-heading"><span className="transcription-eyebrow">LIVE TRANSCRIPTION</span><h2>Capture the moment</h2><p>Turn speech into text as your audio arrives.</p></header>
     <div className="transcription-controls transcription-live-controls">
       <Form.Group controlId="live-model" className="transcription-full-width"><Form.Label>Transcription model</Form.Label><Form.Select aria-describedby="live-model-help" value={modelId} disabled={live.active} onChange={event => { setModelId(event.target.value); localStorage.setItem('gaia.transcription.live.model', event.target.value); setContext({}); }}>
+        {!modelId && <option value="" disabled>Choose a transcription model</option>}
         {models.map(candidate => <option key={candidate.id} value={candidate.id}>{speechProviderName(candidate.providerId)} · {candidate.displayName}</option>)}
       </Form.Select><p id="live-model-help" className="transcription-helper">{model?.liveBehavior === 'committed-turn' ? 'Transcribes after each phrase ends. A pause can end it automatically, or you can select Commit turn. Text may then arrive progressively.' : modelId.startsWith('meta/') ? 'Shows replaceable partial text while you speak. Turns end automatically; Stop and finalize ends the session. Meta has no per-turn Commit.' : 'Shows partial text while you speak, before a turn ends. Commit turn finalizes a segment; Stop and finalize finishes the session.'}</p></Form.Group>
       {model?.delays && <Form.Group controlId="live-delay"><Form.Label>Transcription delay</Form.Label><Form.Select disabled={live.active} value={delay} onChange={event => setDelay(event.target.value as TranscriptionDelay)}>{model.delays.map(value => <option key={value}>{value}</option>)}</Form.Select></Form.Group>}

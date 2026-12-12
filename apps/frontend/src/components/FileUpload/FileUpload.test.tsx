@@ -13,6 +13,23 @@ function selectFile(name: string, text: string) {
 }
 
 describe('Knowledge upload', () => {
+  it('describes an invalid selection before upload and clears the issue when it is replaced', () => {
+    const uploadDocument = vi.fn();
+    render(<FileUpload embeddingService={{ uploadDocument }} />);
+    selectFile('Archive.zip', 'Unsupported document');
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a PDF, Markdown or UTF-8 text file.');
+    expect(screen.getByLabelText('Document')).toBeInvalid();
+    expect(screen.queryByText(/Ready to add/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add knowledge' })).toBeDisabled();
+
+    selectFile('Manual.MD', 'Valid document');
+    expect(screen.getByText('14 B · Ready to add')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Document')).toBeValid();
+    expect(screen.getByRole('button', { name: 'Add knowledge' })).toBeEnabled();
+    expect(uploadDocument).not.toHaveBeenCalled();
+  });
+
   it('uploads the original once while acceptance is pending, then refreshes', async () => {
     let finish!: () => void;
     const uploadDocument = vi.fn<EmbeddingService['uploadDocument']>(

@@ -3,13 +3,14 @@ import { Button, Modal } from 'react-bootstrap';
 import { useTheme } from '../../hooks/useTheme';
 
 interface Props {
+  className?: string;
   kind: string;
   name: string;
   onDismiss: () => void;
   onConfirm: () => Promise<void>;
 }
 
-export default function DeleteItemDialog({ kind, name, onDismiss, onConfirm }: Readonly<Props>) {
+export default function DeleteItemDialog({ className, kind, name, onDismiss, onConfirm }: Readonly<Props>) {
   const { theme } = useTheme();
   const titleId = useId();
   const pending = useRef(false);
@@ -26,7 +27,7 @@ export default function DeleteItemDialog({ kind, name, onDismiss, onConfirm }: R
     }
   }
 
-  return <Modal show centered data-bs-theme={theme} aria-labelledby={titleId}
+  return <Modal show centered className={className} data-bs-theme={theme} aria-labelledby={titleId}
     onHide={() => { if (!pending.current) onDismiss(); }}>
     <Modal.Header closeButton={!busy}><Modal.Title id={titleId}>Delete {kind}?</Modal.Title></Modal.Header>
     <Modal.Body>Delete “{name}” permanently? This cannot be undone.</Modal.Body>

@@ -17,6 +17,22 @@ vi.mock('../../utils/logger', () => ({ default: mocks.logger }));
 beforeEach(() => vi.resetAllMocks());
 
 describe('EditConversationModal', () => {
+  it('labels the chat fields and preserves a saved model absent from the current catalog', async () => {
+    const onHide = vi.fn();
+    mocks.service.getConversationById.mockResolvedValue({ title: 'Archived chat', model: 'private/legacy' });
+    render(<EditConversationModal show conversationId="conversation" onHide={onHide} />);
+
+    const model = screen.getByRole('combobox', { name: 'Model' });
+    await waitFor(() => expect(model).toHaveValue('private/legacy'));
+    expect(screen.getByRole('option', { name: 'private/legacy' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Archived chat');
+    expect(screen.getByRole('textbox', { name: /Instructions/ })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Fresh chat' })).toHaveAccessibleDescription(/cross-chat recall/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mocks.service.updateConversation).not.toHaveBeenCalled();
+    expect(onHide).toHaveBeenCalledOnce();
+  });
+
   it('prevents duplicate saves and retains the draft after an uncertain update', async () => {
     const onHide = vi.fn();
     let rejectSave: (error: Error) => void = () => {};

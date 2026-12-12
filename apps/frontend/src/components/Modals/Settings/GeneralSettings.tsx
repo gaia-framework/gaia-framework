@@ -39,57 +39,61 @@ const GeneralSettings: React.FC = () => {
         <option value="dark">Dark</option>
       </Form.Select>
 
-      <Form.Check
-        type="switch"
-        id="streaming-switch"
-        label="Stream Model Responses"
-        checked={settings?.streamingEnabled ?? false}
-        onChange={handleStreamingChange}
-        className="mt-3"
-      />
+      <div className="general-settings__row">
+        <Form.Check
+          type="switch"
+          id="streaming-switch"
+          label="Stream Model Responses"
+          checked={settings?.streamingEnabled ?? false}
+          onChange={handleStreamingChange}
+          aria-describedby="streaming-switch-help"
+        />
+        <Form.Text id="streaming-switch-help" className="settings-help-text">
+          GAIA always uses run events for frontend delivery. This toggle controls provider-level token streaming inside those runs.
+        </Form.Text>
+      </div>
 
-      <Form.Text className="settings-help-text d-block mt-1">
-        GAIA always uses run events for frontend delivery. This toggle controls provider-level token streaming inside those runs.
-      </Form.Text>
+      <div className="general-settings__row">
+        <Form.Check
+          type="switch"
+          id="intermediate-messages-switch"
+          label="Show Intermediate Messages"
+          checked={settings?.showIntermediateMessages ?? false}
+          onChange={handleIntermediateMessagesChange}
+          aria-describedby="intermediate-messages-switch-help"
+        />
+        <Form.Text id="intermediate-messages-switch-help" className="settings-help-text">
+          Shows assistant progress messages that appear before the final reply. These are not sent back to the model in later turns.
+        </Form.Text>
+      </div>
 
-      <Form.Check
-        type="switch"
-        id="intermediate-messages-switch"
-        label="Show Intermediate Messages"
-        checked={settings?.showIntermediateMessages ?? false}
-        onChange={handleIntermediateMessagesChange}
-        className="mt-3"
-      />
+      <div className="general-settings__row">
+        <Form.Check
+          type="switch"
+          id="reasoning-text-switch"
+          label="Show Reasoning Summaries"
+          checked={settings?.showReasoningText ?? true}
+          onChange={handleReasoningTextChange}
+          aria-describedby="reasoning-text-switch-help"
+        />
+        <Form.Text id="reasoning-text-switch-help" className="settings-help-text">
+          Shows provider-supplied reasoning summaries as collapsible context in assistant messages. These are display-only and are not sent back to the model in later turns.
+        </Form.Text>
+      </div>
 
-      <Form.Text className="settings-help-text d-block mt-1">
-        Shows assistant progress messages that appear before the final reply. These are not sent back to the model in later turns.
-      </Form.Text>
-
-      <Form.Check
-        type="switch"
-        id="reasoning-text-switch"
-        label="Show Reasoning Summaries"
-        checked={settings?.showReasoningText ?? true}
-        onChange={handleReasoningTextChange}
-        className="mt-3"
-      />
-
-      <Form.Text className="settings-help-text d-block mt-1">
-        Shows provider-supplied reasoning summaries as collapsible context in assistant messages. These are display-only and are not sent back to the model in later turns.
-      </Form.Text>
-
-      <Form.Check
-        type="switch"
-        id="run-status-and-duration-switch"
-        label="Show run status and duration"
-        checked={settings?.showRunStatusAndDuration ?? true}
-        onChange={handleRunStatusAndDurationChange}
-        className="mt-3"
-      />
-
-      <Form.Text className="settings-help-text d-block mt-1">
-        Shows a compact status and elapsed time above each assistant turn.
-      </Form.Text>
+      <div className="general-settings__row">
+        <Form.Check
+          type="switch"
+          id="run-status-and-duration-switch"
+          label="Show run status and duration"
+          checked={settings?.showRunStatusAndDuration ?? true}
+          onChange={handleRunStatusAndDurationChange}
+          aria-describedby="run-status-and-duration-switch-help"
+        />
+        <Form.Text id="run-status-and-duration-switch-help" className="settings-help-text">
+          Shows a compact status and elapsed time above each assistant turn.
+        </Form.Text>
+      </div>
 
     </Form.Group>
   );

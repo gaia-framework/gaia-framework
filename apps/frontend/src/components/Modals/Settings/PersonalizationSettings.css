@@ -16,7 +16,7 @@
   --personalization-accent: #71c7ff;
 }
 
-.personalization-settings h5 {
+.personalization-settings h3 {
   color: var(--personalization-text);
   font-weight: 700;
 }
@@ -112,7 +112,7 @@
   background: color-mix(in srgb, var(--personalization-surface) 70%, transparent);
 }
 
-.realtime-settings-header h5 {
+.realtime-settings-header h3 {
   margin: 0;
   font-size: 1.05rem;
   font-weight: 700;

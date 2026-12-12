@@ -67,16 +67,16 @@
 }
 
 .MuiPaper-root.generation-settings-popover {
-  --generation-accent: #0b6fae;
+  --generation-accent: #075f98;
   --generation-bg: #ffffff;
   --generation-surface: #f7f7f8;
   --generation-hover: #eef1f4;
   --generation-border: rgba(15, 23, 42, 0.13);
   --generation-text: #172033;
-  --generation-muted: #667085;
+  --generation-muted: #596477;
+  --menu-height: min(86dvh, 42rem);
   width: min(25rem, calc(100vw - 1.5rem));
-  max-height: min(72vh, 42rem);
-  margin-top: -0.5rem;
+  max-height: var(--menu-height);
   overflow: hidden;
   border: 1px solid var(--generation-border);
   border-radius: 0.9rem;
@@ -99,9 +99,12 @@
 .generation-settings-menu {
   display: flex;
   flex-direction: column;
-  max-height: min(72vh, 42rem);
+  max-height: calc(var(--menu-height) - 2px);
   color: var(--generation-text);
   overflow-y: auto;
+  scrollbar-color: var(--generation-muted) transparent;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
 }
 
 .generation-settings-menu__delegation {
@@ -222,6 +225,39 @@
   padding: 0.85rem 1rem;
 }
 
+/* Keep the effort controls in view as the model catalog grows. */
+.generation-settings-menu__models {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: min-content;
+}
+
+.generation-settings-menu__models:has(.generation-settings-model-option) {
+  min-height: 12rem;
+}
+
+.generation-settings-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.5rem;
+  color: var(--generation-text);
+  cursor: pointer;
+  font-size: 0.77rem;
+}
+
+.generation-settings-filter input {
+  width: 0.95rem;
+  height: 0.95rem;
+  margin: 0;
+  accent-color: var(--generation-accent);
+}
+
+.generation-settings-popover.dark {
+  color-scheme: dark;
+}
+
 .generation-settings-menu__section + .generation-settings-menu__section {
   border-top: 1px solid var(--generation-border);
 }
@@ -270,8 +306,9 @@
 .generation-settings-model-list {
   max-height: min(36vh, 17rem);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding-right: 0.2rem;
-  scrollbar-color: color-mix(in srgb, var(--generation-muted) 55%, transparent) transparent;
+  scrollbar-color: var(--generation-muted) transparent;
   scrollbar-width: thin;
 }
 
@@ -301,6 +338,10 @@
   color: var(--generation-text);
   cursor: pointer;
   text-align: left;
+}
+
+.generation-settings-model-option:focus-visible {
+  outline-offset: -2px;
 }
 
 .generation-settings-model-option:hover:not(:disabled),
@@ -346,10 +387,28 @@
 }
 
 .generation-settings-menu__empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.35rem;
   padding: 1.25rem 0.75rem;
   color: var(--generation-muted);
   font-size: 0.8rem;
   text-align: center;
+}
+
+.generation-settings-menu__notice {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.8rem 1rem;
+  border-top: 1px solid var(--generation-border);
+  color: var(--generation-muted);
+  font-size: 0.78rem;
+}
+
+.generation-settings-menu__notice button {
+  flex-shrink: 0;
 }
 
 .generation-settings-menu__locked-model {
@@ -378,13 +437,17 @@
 
 .generation-settings-effort-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(4.3rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(4.8rem, 1fr));
   gap: 0.4rem;
+}
+
+.generation-settings-effort-options:has(:nth-child(5)):not(:has(:nth-child(7))) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .generation-settings-effort-option {
   min-height: 2rem;
-  padding: 0.35rem 0.5rem;
+  padding: 0.35rem 0.25rem;
   border: 1px solid var(--generation-border);
   border-radius: 0.55rem;
   background: var(--generation-surface);
@@ -411,21 +474,21 @@
   }
 
   .MuiPaper-root.generation-settings-popover {
+    --menu-height: min(90dvh, 42rem);
     position: fixed !important;
     inset: auto 0.75rem 0.75rem !important;
     width: auto;
     max-width: none;
-    max-height: min(78dvh, 42rem);
     margin: 0;
     transform: none !important;
     border-radius: 1rem;
   }
 
-  .generation-settings-menu {
-    max-height: min(78dvh, 42rem);
-  }
-
   .generation-settings-model-list {
     max-height: min(38dvh, 17rem);
+  }
+
+  .generation-settings-effort-option {
+    min-height: 2.5rem;
   }
 }

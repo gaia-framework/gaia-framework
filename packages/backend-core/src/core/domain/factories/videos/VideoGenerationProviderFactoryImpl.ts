@@ -1,4 +1,5 @@
 import { inject, injectable, multiInject } from 'inversify';
+import { collectProviderModels, providerHasModel } from '../../services/models/ProviderCatalog.js';
 import { VideoGenerationProviderFactory } from './VideoGenerationProviderFactory.js';
 import CoreTypes from '../../../infrastructure/di/types.js';
 import { LoggerService } from '../../ports/services/LoggerService.js';
@@ -16,7 +17,7 @@ export class VideoGenerationProviderFactoryImpl implements VideoGenerationProvid
 
   getService(model: string): VideoGenerationProvider {
     const provider = this.videoGenerationServices.find((service) =>
-      service.getModels().some((m) => m.id === model),
+      providerHasModel(service, model, this.loggerService),
     );
     if (provider) {
       return provider;
@@ -30,7 +31,7 @@ export class VideoGenerationProviderFactoryImpl implements VideoGenerationProvid
   }
 
   getModels(): VideoGenerationModelInfo[] {
-    return this.videoGenerationServices.flatMap((service) => service.getModels());
+    return collectProviderModels(this.videoGenerationServices, provider => provider.getModels(), this.loggerService);
   }
 
   getDefaultModel(): string {

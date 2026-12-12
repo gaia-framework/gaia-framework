@@ -9,13 +9,14 @@ import useModels from '../../../hooks/useModels';
 import logger from '../../../utils/logger';
 import { useRealtimeProviders } from '../../../hooks/useRealtimeProviders';
 import { useCustomInstructions } from '../../../hooks/useCustomInstructions';
+import ModelPicker from '../../ModelPicker/ModelPicker';
 
 const PersonalizationSettings = () => {
   const { settings, setSettings } = useSettings();
   const [showCustomInstructionsModal, setShowCustomInstructionsModal] = useState(false);
   const customInstructionsPreference = useCustomInstructions();
   const [customInstructions, setCustomInstructions] = useState('');
-  const { models, selectedModel, setSelectedModel } = useModels();
+  const { models, modelCatalog, selectedModel, setSelectedModel, catalogStatus, retryCatalog } = useModels();
   const { theme } = useTheme();
   const { providers: realtimeProviders, loading: realtimeProvidersLoading, error: realtimeProvidersError } = useRealtimeProviders();
 
@@ -36,15 +37,13 @@ const PersonalizationSettings = () => {
     }
   };
 
-  const handleModelChange = async (event: React.ChangeEvent<HTMLSelectElement>) => {
-    const selectedModelName = event.target.value;
+  const handleModelChange = (selectedModelName: string) => {
     setSelectedModel(selectedModelName);
     logger.log(`Setting model to ${selectedModelName}`);
 
     toast.success(`Default model set to ${selectedModelName} for new conversations.`);
   };
 
-  const uniqueModels = Array.from(new Set(models));
   const selectedRealtimeProvider = realtimeProviders.find(provider => provider.name === settings.realtimeProvider)
     ?? realtimeProviders[0];
   const selectedRealtimeVoice = selectedRealtimeProvider?.voices.find(voice => voice.id === settings.realtimeVoice)
@@ -75,18 +74,32 @@ const PersonalizationSettings = () => {
   return (
     <div className={`personalization-settings ${theme}`}>
       <h2 className="settings-panel-title">Personalization</h2>
-      <Form.Group controlId="personalization-default-model" className="mb-3">
-        <Form.Label>Default model</Form.Label>
-        <Form.Select value={selectedModel} onChange={handleModelChange}>
-          {selectedModel && !uniqueModels.includes(selectedModel) && (
-            <option value={selectedModel} disabled>{selectedModel}</option>
-          )}
-          {uniqueModels.map((model, index) => (
-            <option key={`${model}-${index}`} value={model}>
-              {model}
-            </option>
-          ))}
-        </Form.Select>
+      <Form.Group className="mb-3">
+        <Form.Label htmlFor="personalization-default-model">Default model</Form.Label>
+        <ModelPicker
+          id="personalization-default-model"
+          models={models}
+          modelCatalog={modelCatalog}
+          value={selectedModel}
+          disabled={!models.length}
+          onChange={handleModelChange}
+        />
+        {models.length ? (
+          <Form.Text className="settings-help-text">
+            {selectedModel && !models.includes(selectedModel)
+              ? 'Your saved model is currently unavailable.'
+              : 'Used for new chats. Existing conversations keep their model.'}
+          </Form.Text>
+        ) : (
+          <div className="settings-help-text mt-2" role="status">
+            {catalogStatus === 'loading' && 'Loading models…'}
+            {catalogStatus === 'error' && 'Couldn’t load chat models.'}
+            {(!catalogStatus || catalogStatus === 'ready') && 'No chat models are available on this server.'}
+            {retryCatalog && catalogStatus !== 'loading' && (
+              <Button variant="secondary" size="sm" className="ms-2" onClick={retryCatalog}>Try again</Button>
+            )}
+          </div>
+        )}
       </Form.Group>
       <hr />
       <button
@@ -114,7 +127,7 @@ const PersonalizationSettings = () => {
       <hr />
       <section className="settings-card realtime-settings-section">
         <div className="realtime-settings-header">
-          <h5>Realtime Voice</h5>
+          <h3>Realtime Voice</h3>
         </div>
         <div className="realtime-settings-grid">
           <Form.Group controlId="personalization-voice-display" className="realtime-settings-field realtime-settings-field-wide">

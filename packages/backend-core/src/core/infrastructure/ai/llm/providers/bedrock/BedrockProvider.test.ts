@@ -59,6 +59,21 @@ describe('Amazon Bedrock', () => {
     sinon.assert.calledThrice(fetch);
   });
 
+  it('identifies a rejected API key without exposing the upstream error', async () => {
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptionalBoolean.returns(true);
+    config.getString.withArgs('ai.llm.providers.amazon.region').returns('us-east-2');
+    config.getString.withArgs('ai.llm.providers.amazon.apiKey').returns('fixture');
+    sinon.stub(globalThis, 'fetch').callsFake(async () =>
+      Response.json({ Message: 'Authentication failed: private detail' }, { status: 403 }),
+    );
+
+    await assert.rejects(new BedrockCatalog(config).getModels(), {
+      code: 'provider_authentication_failed',
+      message: /^(?!.*private detail).+$/,
+    });
+  });
+
   it('does not serve a previously cached catalog after AWS revokes access', async () => {
     const config = sinon.createStubInstance(ConfigService);
     config.getOptionalBoolean.returns(true);
