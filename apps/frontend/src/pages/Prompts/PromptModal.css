@@ -11,6 +11,10 @@
   color-scheme: light;
 }
 
+.prompt-modal.light {
+  --prompt-modal-accent: #075f99;
+}
+
 .prompt-modal.dark {
   --prompt-modal-hover: #353535;
   --prompt-modal-border: rgba(255, 255, 255, 0.12);

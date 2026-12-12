@@ -13,12 +13,21 @@ const ResetPasswordPage: React.FC = () => {
 
   const token = searchParams.get('token');
 
+  if (!token) {
+    return (
+      <main className="reset-password-page">
+        <section className="reset-password-form">
+          <img src={`${import.meta.env.BASE_URL}gaia-mark.svg`} width="48" height="48" alt="GAIA" />
+          <h1>Incomplete reset link</h1>
+          <p>Open the full link in your password reset email to choose a new password.</p>
+          <a href="/login">Go to sign in</a>
+        </section>
+      </main>
+    );
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token) {
-      toast.error('Invalid or missing reset token.');
-      return;
-    }
     if (!password || password.length < 8) {
       toast.error('Password must be at least 8 characters.');
       return;
@@ -42,19 +51,28 @@ const ResetPasswordPage: React.FC = () => {
   };
 
   return (
-    <div className="reset-password-page">
+    <main className="reset-password-page">
       <form className="reset-password-form" onSubmit={handleSubmit}>
-        <h2>Reset Password</h2>
+        <img src={`${import.meta.env.BASE_URL}gaia-mark.svg`} width="48" height="48" alt="GAIA" />
+        <h1>Reset Password</h1>
+        <p id="password-help">Use at least 8 characters for your new password.</p>
+        <label htmlFor="new-password">New password</label>
         <input
           type="password"
+          autoComplete="new-password"
+          id="new-password"
+          aria-describedby="password-help"
           placeholder="New password"
           value={password}
           minLength={8}
           onChange={e => setPassword(e.target.value)}
           required
         />
+        <label htmlFor="confirm-password">Confirm new password</label>
         <input
           type="password"
+          autoComplete="new-password"
+          id="confirm-password"
           placeholder="Confirm new password"
           value={confirm}
           minLength={8}
@@ -64,11 +82,9 @@ const ResetPasswordPage: React.FC = () => {
         <button type="submit" disabled={loading}>
           {loading ? 'Resetting...' : 'Reset Password'}
         </button>
-        <div style={{ textAlign: 'center', marginTop: 16 }}>
-          <a href="/">Back to Home</a>
-        </div>
+        <a href="/">Back to Home</a>
       </form>
-    </div>
+    </main>
   );
 };
 

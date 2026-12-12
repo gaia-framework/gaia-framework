@@ -164,6 +164,21 @@ describe("SettingsModal navigation", () => {
       .toHaveLength(SETTINGS_TAB_KEYS.filter(key => key !== "integrations").length);
   });
 
+  it("resets the content scroll on tab changes but preserves it while filtering navigation", async () => {
+    const user = userEvent.setup();
+    const view = render(<SettingsModal show activeKey="general" onSelect={vi.fn()} handleClose={vi.fn()} />);
+    const panel = await screen.findByText("General settings panel");
+    const content = panel.closest(".settings-content")!;
+    content.scrollTop = 210;
+
+    await user.type(screen.getByRole("searchbox", { name: "Search settings" }), "memory");
+    expect(content.scrollTop).toBe(210);
+
+    view.rerender(<SettingsModal show activeKey="memory" onSelect={vi.fn()} handleClose={vi.fn()} />);
+    await screen.findByText("Memory settings panel");
+    expect(content.scrollTop).toBe(0);
+  });
+
   it("scrolls a deeply linked active tab into the visible navigation area", () => {
     const { rerender } = render(
       <SettingsModal

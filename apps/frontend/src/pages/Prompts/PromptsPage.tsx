@@ -1,3 +1,4 @@
+import { FiFileText } from 'react-icons/fi';
 import ItemActionsMenu from '../../components/Layout/ItemActionsMenu';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -199,7 +200,8 @@ const PromptsPage: React.FC = () => {
 
   return (
     <Box component="main" className={`prompts-page workspace-page-scroll ${theme}`}>
-      <WorkspacePageHeader title="Prompts">
+      <WorkspacePageHeader title="Prompts" icon={<FiFileText />}
+          description="Save reusable instructions and fill in the details when you start a chat.">
         <Button
           variant="contained"
           startIcon={<AddIcon />}
@@ -215,8 +217,9 @@ const PromptsPage: React.FC = () => {
             <CircularProgress />
           </Box>
         ) : prompts.length === 0 ? (
-          <Box className="prompts-empty-state">
-            <Typography variant="h6">No prompts yet</Typography>
+          <Box className="workspace-empty">
+            <FiFileText aria-hidden="true" />
+            <h2>No prompts yet</h2>
             <Typography>Create a reusable prompt to get started.</Typography>
           </Box>
         ) : (
@@ -290,7 +293,7 @@ const PromptsPage: React.FC = () => {
         )}
       </Box>
 
-      {deleteTarget && <DeleteItemDialog kind="prompt" name={deleteTarget.name} onDismiss={() => setDeleteTarget(null)}
+      {deleteTarget && <DeleteItemDialog className="item-delete-dialog" kind="prompt" name={deleteTarget.name} onDismiss={() => setDeleteTarget(null)}
         onConfirm={() => handleDeletePrompt(deleteTarget.id)} />}
       <PromptModal
         open={modalOpen}

@@ -40,12 +40,13 @@ const AddConversationModal: React.FC<AddConversationModalProps> = ({ show, onHid
       onHide={onHide}
       onExited={onExited}
       centered
+      scrollable
       className={`convo-modal ${theme}`}
     >
       <Modal.Header closeButton>
         <div className="creation-modal-heading">
           <Modal.Title>New chat</Modal.Title>
-          <p>Create a focused space for a new conversation.</p>
+          <p>Choose how GAIA uses memory.</p>
         </div>
       </Modal.Header>
       <Modal.Body>
@@ -59,29 +60,45 @@ const AddConversationModal: React.FC<AddConversationModalProps> = ({ show, onHid
               onChange={(e) => setNewConvoTitle(e.target.value)}
               required
             />
-            <Form.Text>Give this chat a short name that will be easy to find later.</Form.Text>
           </Form.Group>
 
           <Form.Group className="creation-modal-field" controlId="new-conversation-instructions">
             <Form.Label>Instructions <span className="creation-modal-optional">Optional</span></Form.Label>
             <Form.Control
               as="textarea"
-              rows={5}
+              rows={3}
               placeholder="Enter custom instructions"
+              aria-describedby="new-chat-instructions-help"
               value={customInstructions}
               onChange={(e) => setCustomInstructions(e.target.value)}
             />
-            <Form.Text>Set context or preferences that should apply only to this chat.</Form.Text>
+            <Form.Text id="new-chat-instructions-help">These instructions apply only to this chat.</Form.Text>
           </Form.Group>
-          <Form.Group controlId="new-chat-memory"><Form.Label>Memory</Form.Label>
-            <Form.Select value={memoryMode} onChange={event => setMemoryMode(event.target.value)}>
-              <option value="default">Use account default</option><option value="fresh">Fresh chat</option>
+          <Form.Group className="creation-modal-field" controlId="new-chat-memory">
+            <Form.Label>Memory</Form.Label>
+            <Form.Select
+              aria-describedby="new-chat-memory-help"
+              value={memoryMode}
+              onChange={event => setMemoryMode(event.target.value)}
+            >
+              <option value="default">Use account default</option>
+              <option value="fresh">Fresh chat</option>
               <option value="regular">Use memory</option>
-            </Form.Select><Form.Text>Fresh chats keep their transcript and skip saved memories, cross-chat recall and background learning.</Form.Text>
+            </Form.Select>
+            <Form.Text id="new-chat-memory-help">
+              Fresh chats keep their transcript and skip saved memories, cross-chat recall and background learning.
+            </Form.Text>
           </Form.Group>
-          <Form.Check className="mt-3" type="switch" id="new-conversation-delegation" label="Allow subagents"
-            checked={delegationEnabled} onChange={event => setDelegationEnabled(event.target.checked)} />
-          <Form.Text>Allow this chat to delegate tasks to separate workers.</Form.Text>
+          <Form.Check
+            className="mt-3"
+            type="switch"
+            id="new-conversation-delegation"
+            label="Allow subagents"
+            aria-describedby="new-chat-delegation-help"
+            checked={delegationEnabled}
+            onChange={event => setDelegationEnabled(event.target.checked)}
+          />
+          <Form.Text id="new-chat-delegation-help">Let GAIA delegate tasks in this chat.</Form.Text>
         </Form>
       </Modal.Body>
       <Modal.Footer>

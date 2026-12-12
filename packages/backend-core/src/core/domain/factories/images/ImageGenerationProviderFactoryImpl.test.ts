@@ -84,6 +84,8 @@ describe("ImageGenerationProviderFactoryImpl", () => {
 
     const result = factory.getModels();
     expect(result).to.deep.equal([...openaiModels, ...bflModels, ...googleModels]);
+    (providerMocks[1].getModels as sinon.SinonStub).throws(new Error("offline"));
+    expect(factory.getModels()).to.deep.equal([...openaiModels, ...googleModels]);
   });
 
   it("should return the default model string", () => {

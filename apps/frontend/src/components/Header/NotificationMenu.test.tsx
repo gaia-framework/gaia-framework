@@ -32,6 +32,20 @@ describe('NotificationMenu', () => {
     vi.clearAllMocks();
   });
 
+  it('announces the full unread count and returns focus to the bell on Escape', () => {
+    useNotificationsMock.mockReturnValue({ notifications: [], unreadCount: 132 });
+    render(<MemoryRouter><NotificationMenu /></MemoryRouter>);
+
+    const trigger = screen.getByRole('button', { name: 'Notifications, 132 unread' });
+    expect(trigger).toHaveTextContent('99+');
+    fireEvent.click(trigger);
+    const panel = screen.getByRole('dialog', { name: 'Notifications' });
+    expect(panel).toHaveFocus();
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+
   it.each([
     ['open_conversation', 'Open conversation', '/conversations/target-42'],
     ['open_workflow_run', 'View workflow run', '/workflow-executions/target-42'],

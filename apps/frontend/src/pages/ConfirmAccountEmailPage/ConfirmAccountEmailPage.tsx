@@ -56,7 +56,7 @@ const ConfirmAccountEmailPage: React.FC<ConfirmAccountEmailPageProps> = ({
 
   return (
     <main className="account-email-confirmation-page">
-      <section className="account-email-confirmation-panel" aria-live="polite">
+      <section className="account-email-confirmation-panel gaia-themed-actions" aria-live="polite">
         <div className={`account-email-confirmation-icon account-email-confirmation-icon--${state}`} aria-hidden="true">
           {state === 'confirming' ? <Spinner animation="border" size="sm" /> : state === 'confirmed' ? 'OK' : '!'}
         </div>

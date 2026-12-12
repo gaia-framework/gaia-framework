@@ -1,3 +1,4 @@
+import { FiMonitor } from 'react-icons/fi';
 import { computerResources, computerOfferDetail } from '../../hooks/computers/computerResources';
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -129,7 +130,8 @@ function ComputerPageContent({ state }: Readonly<{ state: ReturnType<typeof useC
   };
   return <main className="computers-page workspace-page-scroll" aria-labelledby="computers-title">
     <div className="workspace-page-body">
-      <WorkspacePageHeader title="Computers" id="computers-title">
+      <WorkspacePageHeader title="Computers" icon={<FiMonitor />}
+          description="Manage the computers and workspaces GAIA can use in chat." id="computers-title">
         <button type="button" className="computer-refresh" title="Refresh" aria-label="Refresh"
           disabled={loading || !!busy} onClick={() => void refresh()}>
           <RefreshRounded />
@@ -168,7 +170,13 @@ function ComputerPageContent({ state }: Readonly<{ state: ReturnType<typeof useC
             onClick={event => void create(event, offer.id)}>Set up {offer.name}</button>
           {computerOfferDetail(offer) && <span>{computerOfferDetail(offer)}</span>}
         </div>)}
-      {!loading && !error && !computers.length && !state.offers.length && <p>No Computers yet. Existing workspaces appear here automatically.</p>}
+      {!loading && !error && !computers.length && !state.offers.length && (
+        <div className="workspace-empty">
+          <FiMonitor aria-hidden="true" />
+          <h2>No Computers yet</h2>
+          <p>Existing workspaces appear here automatically.</p>
+        </div>
+      )}
       {state.defaultComputerId && <button type="button" disabled={!canOperate || !!busy} onClick={() => void changeDefault(null)}>Clear account default</button>}
       <div className="computer-list">{computers.map(computer => {
         const awaitingOriginal = requests.some(original => original.computerId === computer.id);

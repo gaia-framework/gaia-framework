@@ -10,6 +10,16 @@ const settings = () => <SettingsProvider><ThemeProvider><GeneralSettings /></The
 describe('General display settings', () => {
   beforeEach(() => localStorage.clear());
 
+  it('associates each response switch with its own visible explanation', () => {
+    render(settings());
+    const switches = screen.getAllByRole('checkbox');
+    expect(switches).toHaveLength(4);
+    for (const toggle of switches) {
+      expect(toggle).toHaveAccessibleDescription();
+      expect(document.getElementById(toggle.getAttribute('aria-describedby')!)).toBeVisible();
+    }
+  });
+
   it('saves and restores the Run status and duration switch alongside existing preferences', async () => {
     localStorage.setItem('userSettings', JSON.stringify({ showReasoningText: false, showToolInvocations: false }));
     const user = userEvent.setup();

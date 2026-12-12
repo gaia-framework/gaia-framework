@@ -367,7 +367,7 @@
 }
 
 .App.light .textarea-row textarea::placeholder {
-  color: #8e8e8e;
+  color: var(--composer-muted);
 }
 
 .App.dark .textarea-row textarea {
@@ -375,7 +375,7 @@
 }
 
 .App.dark .textarea-row textarea::placeholder {
-  color: #888888;
+  color: var(--composer-muted);
 }
 
 /* Toolbar row */
@@ -493,12 +493,8 @@
   text-align: center;
 }
 
-.App.light .response-warning {
-  color: black;
-}
-
-.App.dark .response-warning {
-  color: lightgray;
+.App .response-warning {
+  color: var(--shell-muted);
 }
 
 .voice-composer-feedback {
@@ -552,10 +548,40 @@
 }
 
 @media (max-width: 560px) {
+  .input-wrapper {
+    padding-inline: 0.75rem;
+  }
+
+  .textarea-row textarea {
+    display: block;
+    min-height: 2.75rem;
+  }
+
+  .response-warning {
+    margin-top: 0.6rem;
+    margin-bottom: 0.25rem;
+    text-wrap: balance;
+  }
+
   .send-button {
     flex: 1 1 100%;
     justify-content: flex-end;
     margin-left: 0;
+  }
+}
+
+@media (max-height: 440px) {
+  .textarea-row textarea {
+    display: block;
+    min-height: 2.5rem;
+  }
+
+  .input-container {
+    padding-block: 0.4rem;
+  }
+
+  .response-warning {
+    margin-block: 0.25rem 0;
   }
 }
 

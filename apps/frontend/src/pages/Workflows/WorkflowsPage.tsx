@@ -98,7 +98,11 @@ function WorkflowLibrary() {
   const { items, error } = page;
   return (
     <div className="workspace-page-body">
-      <WorkspacePageHeader title="Workflows">
+      <WorkspacePageHeader
+        title="Workflows"
+        icon={<AccountTreeOutlinedIcon fontSize="inherit" />}
+        description="Build reusable workflows and track each run."
+      >
         <Link className="btn btn-outline-secondary" to="?view=executions">
           All executions
         </Link>

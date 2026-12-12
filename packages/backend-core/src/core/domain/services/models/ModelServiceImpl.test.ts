@@ -185,6 +185,16 @@ describe("ModelServiceImpl", () => {
       );
     });
 
+    it("includes recovered providers immediately after a partial catalog", async () => {
+      providerMock1.getModels.resolves([]);
+      providerMock2.getModels.onFirstCall().rejects(new Error("offline"));
+      providerMock2.getModels.onSecondCall().resolves([{
+        id: "azure/restored", providerModel: "deployment", displayName: "Restored", provider: "azure", type: "llm",
+      }]);
+      expect(await modelService.getModels()).to.deep.equal([]);
+      expect((await modelService.getModels()).map(model => model.id)).to.deep.equal(["azure/restored"]);
+    });
+
     it("reuses the cached model catalog within the ttl", async () => {
       const models1: LLMInfo[] = [
         {

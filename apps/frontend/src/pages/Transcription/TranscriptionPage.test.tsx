@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { TranscriptionCapabilities } from '@gaia-framework/browser-sdk';
 import { FileTranscription } from './FileTranscription';
 import { LiveTranscription } from './LiveTranscription';
+import TranscriptionPage from './TranscriptionPage';
 import { TranscriptActions, TranscriptPanel, TranscriptionContextControls } from './TranscriptionControls';
 
-const mocks = vi.hoisted(() => ({ transcribe: vi.fn(), streamTranscription: vi.fn(), start: vi.fn(), stop: vi.fn(), commit: vi.fn(), cancel: vi.fn(), liveActive: false, liveStatus: 'Disconnected', elapsed: 0, input: { level: 0, samples: 0, hasSignal: false } }));
+const mocks = vi.hoisted(() => ({ transcriptionCapabilities: vi.fn(), transcribe: vi.fn(), streamTranscription: vi.fn(), start: vi.fn(), stop: vi.fn(), commit: vi.fn(), cancel: vi.fn(), liveActive: false, liveStatus: 'Disconnected', elapsed: 0, input: { level: 0, samples: 0, hasSignal: false } }));
 vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ speechService: mocks }) }));
 vi.mock('../../hooks/useLiveTranscription', () => ({ useLiveTranscription: () => ({
   status: mocks.liveStatus, items: [], events: [], elapsed: mocks.elapsed, input: mocks.input, active: mocks.liveActive, start: mocks.start, stop: mocks.stop, commit: mocks.commit, cancel: mocks.cancel,
@@ -24,6 +25,42 @@ describe('transcription page controls', () => {
   const metaModel = { id: 'meta/muse-voice-transcribe-1.0', providerModel: 'muse-voice-transcribe-1.0', displayName: 'Muse Voice Transcribe', modes: ['file' as const, 'file-stream' as const, 'live' as const], settings: ['keywords' as const, 'languages' as const, 'diarization' as const, 'timestamps' as const], formats: ['wav'], timestampGranularity: 'turn' as const, turnDetections: ['server_vad' as const], supportedLanguages: [{ code: 'en', name: 'English' }] };
   beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.liveActive = false; mocks.liveStatus = 'Disconnected'; mocks.elapsed = 0; mocks.input = { level: 0, samples: 0, hasSignal: false }; });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  it('replaces unusable controls with a retry when no transcription provider is configured', async () => {
+    mocks.transcriptionCapabilities
+      .mockResolvedValueOnce({ ...capabilities, providers: [{ ...capabilities.providers[0], configured: false }] })
+      .mockResolvedValueOnce(capabilities);
+    render(<TranscriptionPage />);
+    expect(await screen.findByText('No file or live transcription models are available.')).toBeVisible();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByText(/up to 0 MB/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Record audio/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByLabelText('Model')).toHaveValue('openai/gpt-transcribe');
+  });
+
+  it('opens the available live mode after a failed request and keeps unsupported file controls hidden', async () => {
+    mocks.transcriptionCapabilities
+      .mockRejectedValueOnce(new Error('Connection lost'))
+      .mockResolvedValueOnce({
+        ...capabilities,
+        providers: [{ ...capabilities.providers[0], models: [capabilities.providers[0].models[2]] }],
+      });
+    render(<TranscriptionPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByLabelText('Transcription model')).toHaveValue('openai/gpt-live-transcribe');
+    expect(screen.getByRole('tab', { name: 'File' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByLabelText('Upload or drop an audio file')).toBeNull();
+  });
+
+  it('does not silently select an unrelated provider when a server default is missing', () => {
+    render(<FileTranscription capabilities={{ ...capabilities, defaults: {} }} />);
+    expect(screen.getByLabelText('Provider')).toHaveValue('');
+    expect(screen.getByLabelText('Model')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'openai' } });
+    expect(screen.getByLabelText('Model')).toHaveValue('openai/gpt-transcribe');
+  });
+
   it('routes identically named Gemini Live models to the selected provider', async () => {
     const model = 'gemini-3.5-transcribe-live';
 

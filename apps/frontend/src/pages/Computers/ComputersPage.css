@@ -16,8 +16,18 @@
 .computers-page input, .computers-page select, .computers-page button, .computer-manage summary, .computer-actions a { font: inherit; font-size: .88rem; color: inherit; background: var(--shell-surface); border: 1px solid var(--shell-border-strong); border-radius: .55rem; padding: .5rem .75rem; }
 .computers-page button, .computer-manage summary, .computer-actions a { cursor: pointer; }
 .computers-page button:hover:enabled, .computer-manage summary:hover, .computer-actions a:hover { background: var(--shell-hover); }
-.computers-page .computer-primary { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; color: var(--shell-canvas); background: var(--shell-text); font-weight: 600; text-decoration: none; }
-.computers-page .computer-primary:is(:hover, :hover:enabled) { background: var(--shell-text); opacity: .86; }
+.computers-page .computer-primary:is(:hover, :hover:enabled) { background: var(--gaia-dialog-primary); opacity: .86; }
+.computers-page .computer-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--gaia-dialog-primary-text);
+  border-color: var(--gaia-dialog-primary);
+  background: var(--gaia-dialog-primary);
+}
 .computers-page :is(.workspace-page-actions, .computer-actions) svg { font-size: 1.05rem; vertical-align: middle; }
 .computers-page .computer-refresh { min-height: 2.25rem; width: 2.25rem; padding: 0; }
 .computers-page :is(input, select) { box-sizing: border-box; width: 100%; min-width: 0; }

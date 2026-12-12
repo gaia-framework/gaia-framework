@@ -107,7 +107,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     if (submitting || images[0]?.mediaId !== sourceId) return;
     entry.update({ images: [{ ...images[0], paintedArea: area }, ...images.slice(1)] });
   };
-  const { selectedModel, setSelectedModel, models, modelCatalog = [] } = useModels();
+  const { selectedModel, setSelectedModel, models, modelCatalog = [], catalogStatus, retryCatalog } = useModels();
   const {
     addStreamingAssistantMessage,
     addUserMessage,
@@ -696,6 +696,8 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
             <GenerationSettingsMenu
               models={models}
               modelCatalog={modelCatalog}
+              catalogStatus={catalogStatus}
+              onRetryCatalog={retryCatalog}
               selectedModel={selectedInputModel}
               selectedEffort={reasoning.effort}
               allowedEfforts={reasoning.allowed}

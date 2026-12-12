@@ -1,3 +1,4 @@
+import AuthProgress from './AuthProgress';
 import AccountAccessPanel from '../AccountAccess/AccountAccessPanel';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -330,12 +331,7 @@ const AuthCallbackPage: React.FC<Props> = () => {
       </AccountAccessPanel>
     );
   }
-  return <div style={{
-    backgroundColor: "#181818",
-    width: "100vw",
-    height: "100vh",
-    minHeight: "100vh"
-  }}></div>;
+  return <AuthProgress label="Completing sign-in…" />;
 };
 
 export default AuthCallbackPage;

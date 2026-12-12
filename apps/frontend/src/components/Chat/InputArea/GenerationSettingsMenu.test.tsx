@@ -30,6 +30,127 @@ const catalog = [
 ] as LLMInfo[];
 
 describe('GenerationSettingsMenu', () => {
+  it('allows a saved Bedrock model to recover without changing it or hiding other providers', async () => {
+    const user = userEvent.setup();
+    const onRetryCatalog = vi.fn();
+    const onModelChange = vi.fn();
+    render(
+      <GenerationSettingsMenu
+        models={catalog.map(model => model.id)}
+        modelCatalog={catalog}
+        selectedModel="amazon/unavailable"
+        onRetryCatalog={onRetryCatalog}
+        allowedEfforts={[]}
+        modelSelectionDisabled={false}
+        effortSelectionDisabled={false}
+        modelLocked={false}
+        onModelChange={onModelChange}
+        onEffortChange={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /Amazon Bedrock.*model unavailable/i }));
+    expect(screen.getByRole('status')).toHaveTextContent('The selected model is unavailable.');
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Refresh models' }));
+    expect(onRetryCatalog).toHaveBeenCalledOnce();
+    expect(onModelChange).not.toHaveBeenCalled();
+  });
+
+  it('filters by adjustable reasoning and search without changing the active model', async () => {
+    const user = userEvent.setup();
+    const onModelChange = vi.fn();
+    render(
+      <GenerationSettingsMenu
+        models={catalog.map(model => model.id)}
+        modelCatalog={catalog}
+        selectedModel={catalog[1].id}
+        allowedEfforts={[]}
+        modelSelectionDisabled={false}
+        effortSelectionDisabled={false}
+        modelLocked={false}
+        onModelChange={onModelChange}
+        onEffortChange={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole('button', { name: /Claude Sonnet/ });
+    await user.click(trigger);
+    expect(screen.getByText(/doesn’t offer adjustable reasoning/)).toBeInTheDocument();
+    expect(screen.getByRole('option', { selected: true })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('option', { selected: false })).toHaveAttribute('tabindex', '-1');
+    await user.click(screen.getByRole('checkbox', { name: 'Adjustable reasoning only' }));
+    expect(screen.getByRole('option')).toHaveTextContent('Astra');
+    expect(screen.getByRole('option')).toHaveAttribute('tabindex', '0');
+    await user.type(screen.getByRole('searchbox'), 'anthropic');
+    expect(screen.getByText('No matching models.')).toBeInTheDocument();
+    expect(onModelChange).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(trigger);
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Claude Sonnet');
+  });
+
+  it.each([
+    ['loading', 'Loading models…'],
+    ['error', 'Couldn’t load chat models.'],
+    ['ready', 'No chat models are available on this server.'],
+  ] as const)('distinguishes an empty %s catalog from a failed search', async (catalogStatus, message) => {
+    const user = userEvent.setup();
+    const retry = vi.fn();
+    render(
+      <GenerationSettingsMenu
+        models={[]}
+        modelCatalog={[]}
+        catalogStatus={catalogStatus}
+        onRetryCatalog={retry}
+        allowedEfforts={[]}
+        modelSelectionDisabled={false}
+        effortSelectionDisabled={false}
+        modelLocked={false}
+        onModelChange={vi.fn()}
+        onEffortChange={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /Generation settings/ }));
+    expect(screen.getByRole('status')).toHaveTextContent(message);
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    if (catalogStatus === 'loading') {
+      expect(screen.queryByText('Try again')).not.toBeInTheDocument();
+    } else {
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(retry).toHaveBeenCalledOnce();
+    }
+  });
+
+  it.each(['ready', 'error'] as const)('allows a locked assistant to retry an empty %s catalog without changing its model', async catalogStatus => {
+    const user = userEvent.setup();
+    const retry = vi.fn();
+    const onModelChange = vi.fn();
+    render(
+      <GenerationSettingsMenu
+        models={[]}
+        modelCatalog={[]}
+        catalogStatus={catalogStatus}
+        onRetryCatalog={retry}
+        selectedModel={catalog[0].id}
+        allowedEfforts={[]}
+        modelSelectionDisabled
+        effortSelectionDisabled={false}
+        modelLocked
+        onModelChange={onModelChange}
+        onEffortChange={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /controlled by assistant/i }));
+    expect(screen.getByText(catalog[0].id)).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledOnce();
+    expect(onModelChange).not.toHaveBeenCalled();
+  });
+
   it('keeps delegation inside settings and allows keyboard toggling without changing the model', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

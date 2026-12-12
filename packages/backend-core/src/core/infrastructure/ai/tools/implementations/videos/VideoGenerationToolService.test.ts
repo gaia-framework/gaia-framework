@@ -193,6 +193,18 @@ describe('Video tool selection and canonical persistence', () => {
     expect(test.azure.generateVideo.called).to.equal(false);
   });
 
+  it('lists and uses Azure when Google discovery fails', async () => {
+    const test = setup();
+    test.google.getModels.throws(new Error('offline'));
+    const models = (await test.service.getModels()).split(', ');
+    expect(models).to.include('azure/sora-2');
+    expect(models).not.to.include(OMNI_VIDEO_MODEL);
+
+    await test.service.generateVideo({ prompt: 'A marble', model: 'azure/sora-2' }, 'owner');
+    sinon.assert.calledOnce(test.azure.generateVideo);
+    sinon.assert.notCalled(test.google.generateVideo);
+  });
+
   it('preserves explicit Azure selection when the Google default is disabled', async () => {
     const test = setup(false);
     await test.service.generateVideo({ prompt: 'A marble', model: 'azure/sora-2' }, 'owner');

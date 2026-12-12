@@ -33,3 +33,113 @@
   align-items: center;
   gap: 0.5rem;
 }
+
+.workspace-page-header:has(.workspace-heading) {
+  align-items: center;
+  margin-bottom: 1.5rem;
+  row-gap: 1rem;
+}
+
+.workspace-heading {
+  display: flex;
+  align-items: center;
+  flex: 1 1 23rem;
+  min-width: 0;
+  gap: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.workspace-heading__icon,
+.workspace-empty > svg {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  flex-shrink: 0;
+  font-size: 1.4rem;
+  color: var(--gaia-dialog-primary);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 0.9rem;
+}
+
+.workspace-heading p {
+  margin: 0.2rem 0 0;
+  color: var(--shell-muted);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.workspace-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.workspace-search > svg {
+  position: absolute;
+  inset: 50% auto auto 0.9rem;
+  transform: translateY(-50%);
+  color: var(--shell-muted);
+  pointer-events: none;
+}
+
+.workspace-page-scroll .workspace-search input {
+  min-height: 2.65rem;
+  padding-inline-start: 2.6rem;
+  color: var(--shell-text);
+  background-color: var(--gaia-dialog-field);
+  border: 1px solid var(--shell-border-strong);
+  border-radius: 0.7rem;
+}
+
+.workspace-search input::placeholder {
+  color: var(--shell-muted);
+}
+
+.workspace-search input:focus {
+  outline: 2px solid var(--shell-focus);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+.workspace-page-scroll .workspace-empty {
+  display: block;
+  grid-column: 1 / -1;
+  padding: clamp(2rem, 6vh, 4rem) 1rem;
+  color: var(--shell-muted);
+  border: 1px dashed var(--shell-border-strong);
+  border-radius: 1rem;
+  text-align: center;
+  background: color-mix(in srgb, var(--shell-navigation) 50%, var(--shell-canvas));
+}
+
+.workspace-page-scroll .workspace-empty > svg {
+  display: block;
+  padding: 0.75rem;
+  margin: 0 auto 1rem;
+}
+
+.workspace-page-scroll .workspace-empty h2 {
+  color: var(--shell-text);
+  font-size: 1.15rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  margin: 0 0 0.35rem;
+}
+
+.workspace-empty p:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 600px) {
+  .workspace-heading {
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .workspace-heading__icon {
+    width: 2.5rem;
+    height: 2.5rem;
+    font-size: 1.2rem;
+  }
+}

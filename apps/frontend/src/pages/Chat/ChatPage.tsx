@@ -1,6 +1,7 @@
 import { hasViewableWebSources } from '../../utils/messageWebSources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { FiBookOpen, FiCalendar, FiFileText, FiFolder } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import MessageList from '../../components/Chat/Messages/MessageList';
 import { ConversationSubagents } from '../../components/Chat/Subagents/ConversationSubagents';
@@ -1398,12 +1399,14 @@ const Chat: React.FC = () => {
     void recoverApprovalLink();
   }, [activeConversationId, approvalLinkSearch, runChatService, setPendingRunApproval]);
 
+  const showWelcome = !activeConversationId && !conversationId && !showInlineVoiceCall;
+
   return (
     <ConversationSubagents conversationId={activeConversationId ?? undefined} parents={subagentHistory.parentRuns}
       activeRunId={activePendingRun?.runId} messages={activeMessages} historyAuthenticationRequired={subagentHistory.authenticationRequired}
       onRetryHistory={subagentHistory.retry} onInspectionChange={setSubagentInspectorOpen}>
     <div className="chat-desktop-layout">
-      <div className='main-wrapper'>
+      <div className={showWelcome ? 'main-wrapper chat-start' : 'main-wrapper'}>
         {settings.realtimeCallDisplayMode === 'inline' && showInlineVoiceCall && (
           <VoiceCallInlinePanel
             backendUrl={getWebSocketUrl()}
@@ -1415,14 +1418,20 @@ const Chat: React.FC = () => {
         )}
         <div className="chat-container" ref={chatContainerRef}>
           <div className="chat-content">
+            {showWelcome && (
+              <div className="chat-welcome">
+                <img src={`${import.meta.env.BASE_URL}gaia-mark.svg`} width="84" height="84" alt="" />
+                <h1>How can I help?</h1>
+              </div>
+            )}
             {subagentHistory.authenticationRequired && !subagentInspectorOpen && <SubagentSessionNotice conversationId={activeConversationId ?? undefined} onRetry={subagentHistory.retry} />}
             {subagentHistory.error && !subagentHistory.authenticationRequired && <div role="status" className="alert alert-warning">
               Unable to recover subagent activity. <button type="button" className="btn btn-link btn-sm" onClick={subagentHistory.retry}>Retry</button>
             </div>}
-            {sourceId && activeConversationId && <div className="small mb-2 text-body-secondary">
+            {sourceId && activeConversationId && <div className="chat-source-notice">
               <span role="status">{sourceUnavailable === activeConversationId + '/' + sourceId
                 ? 'The cited message is no longer available in this conversation.' : 'Viewing a cited source message.'}</span>
-              {' '}<Link to={'/conversations/' + encodeURIComponent(activeConversationId)} replace>Return to latest</Link>
+              <Link to={'/conversations/' + encodeURIComponent(activeConversationId)} replace>Return to latest</Link>
             </div>}
             {activeConversationId && (
               <MessageList
@@ -1458,6 +1467,14 @@ const Chat: React.FC = () => {
         <InputArea routeConversationId={conversationId ?? null} onInlineVoiceCallRequest={() => setShowInlineVoiceCall(true)}
           desktopActions={activeConversationId && <ChatWorkspaceDesktop key={activeConversationId} conversationId={activeConversationId}
             messages={activeMessages} runs={conversationRuns} mount={desktopMount} />} />
+        {showWelcome && (
+          <nav className="chat-shortcuts" aria-label="Start with">
+            <Link to="/prompts"><FiFileText aria-hidden="true" /> Browse prompts</Link>
+            <Link to="/projects"><FiFolder aria-hidden="true" /> Projects</Link>
+            <Link to="/knowledge"><FiBookOpen aria-hidden="true" /> Knowledge</Link>
+            <Link to="/tasks"><FiCalendar aria-hidden="true" /> Tasks</Link>
+          </nav>
+        )}
       </div>
       <div className="chat-desktop-mount" ref={setDesktopMount} />
     </div>

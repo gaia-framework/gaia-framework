@@ -1,3 +1,4 @@
+import { FiMic } from 'react-icons/fi';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Spinner } from 'react-bootstrap';
 import type { OwnedVoice, VoiceCloningCapabilities } from '@gaia-framework/browser-sdk';
@@ -205,8 +206,10 @@ export default function MyVoices() {
         </div>
       )}
       {!loading && voices.length === 0 && (
-        <div className="my-voices-empty">
-          No personal voices yet. Voices you create here belong to your GAIA account.
+        <div className="workspace-empty">
+          <FiMic aria-hidden="true" />
+          <h2>No personal voices yet</h2>
+          <p>Voices you create here belong to your GAIA account.</p>
         </div>
       )}
       <div className="my-voices-grid">

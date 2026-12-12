@@ -1,4 +1,6 @@
-import { injectable, multiInject } from 'inversify';
+import { collectProviderModels } from '../../../domain/services/models/ProviderCatalog.js';
+import type { LoggerService } from '../../../domain/ports/services/LoggerService.js';
+import { inject, injectable, multiInject, optional } from 'inversify';
 import TYPES from '../../di/types.js';
 import { EmbeddingModelInfo } from '../../../domain/models/embeddings/EmbeddingModelInfo.js';
 import { EmbeddingProviderRegistry } from '../../../domain/ports/ai/embedding/EmbeddingProviderRegistry.js';
@@ -12,6 +14,7 @@ export class EmbeddingProviderRegistryImpl implements EmbeddingProviderRegistry 
 
   constructor(
     @multiInject(TYPES.EmbeddingModelProvider) embeddingModelProviders: EmbeddingModelProvider[],
+    @inject(TYPES.LoggerService) @optional() private readonly logger?: LoggerService,
   ) {
     this.providerMap = new Map<string, EmbeddingModelProvider>();
     for (const provider of embeddingModelProviders) {
@@ -38,11 +41,10 @@ export class EmbeddingProviderRegistryImpl implements EmbeddingProviderRegistry 
   }
 
   public getAllModels(): EmbeddingModelInfo[] {
-    const models: EmbeddingModelInfo[] = [];
-    for (const provider of this.providerMap.values()) {
-      if (!provider.enabled) continue;
-      models.push(...provider.getEmbeddingModels());
-    }
-    return models;
+    return collectProviderModels(
+      this.providerMap.values(),
+      provider => provider.enabled ? provider.getEmbeddingModels() : [],
+      this.logger,
+    );
   }
 }

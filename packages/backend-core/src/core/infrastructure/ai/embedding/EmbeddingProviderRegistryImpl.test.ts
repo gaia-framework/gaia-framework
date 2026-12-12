@@ -81,6 +81,11 @@ describe("EmbeddingProviderRegistryImpl", () => {
   });
 
   describe("getAllModels", () => {
+    it("keeps the available embedding catalog when another provider fails", () => {
+      providerA.getEmbeddingModels.throws(new Error("offline"));
+      expect(registry.getAllModels()).to.deep.equal(providerB.getEmbeddingModels());
+    });
+
     it("should return all models from all providers", () => {
       const models = registry.getAllModels();
       expect(models.length).to.equal(2);

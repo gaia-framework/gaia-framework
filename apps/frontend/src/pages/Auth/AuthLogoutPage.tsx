@@ -1,3 +1,4 @@
+import AuthProgress from './AuthProgress';
 import React, { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks";
@@ -30,7 +31,7 @@ const AuthLogoutPage: React.FC = () => {
     clearAuthState
   ]);
 
-  return <div style={{ backgroundColor: "#181818" }}></div>;
+  return <AuthProgress label="Signing out…" />;
 };
 
 export default AuthLogoutPage;

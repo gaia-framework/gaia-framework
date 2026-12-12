@@ -1,6 +1,7 @@
 import { inject, multiInject } from 'inversify';
 import CoreTypes from '../../../../di/types.js';
 import { VideoGenerationProvider } from '../../../../../domain/ports/ai/videos/VideoGenerationProvider.js';
+import { collectProviderModels } from '../../../../../domain/services/models/ProviderCatalog.js';
 import { VideoGenerationProviderRegistryImpl } from '../../../videos/VideoGenerationProviderRegistryImpl.js';
 import { SAND_MAGI_VIDEO_MODEL } from '../../../../../domain/models/videos/SandVideoModel.js';
 import type { LoggerService } from '../../../../../domain/ports/services/LoggerService.js';
@@ -35,6 +36,7 @@ export class VideoGenerationToolService {
   ) {
     this.videoServiceRegistry = new VideoGenerationProviderRegistryImpl(
       this.videoGenerationServices,
+      this.loggerService,
     );
   }
 
@@ -186,9 +188,7 @@ export class VideoGenerationToolService {
   }
 
   async getModels(): Promise<string> {
-    const modelsArrays = this.videoGenerationServices.map((service) => service.getModels());
-    return Array.from(new Set(modelsArrays.flat()))
-      .map((m) => m.id)
-      .join(', ');
+    const models = collectProviderModels(this.videoGenerationServices, provider => provider.getModels(), this.loggerService);
+    return Array.from(new Set(models.map(model => model.id))).join(', ');
   }
 }

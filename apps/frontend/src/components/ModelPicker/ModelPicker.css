@@ -1,0 +1,70 @@
+.model-picker-input {
+  position: relative;
+}
+
+.model-picker-input .form-control {
+  padding-inline-end: 2.75rem;
+  text-overflow: ellipsis;
+}
+
+.model-picker-input .MuiIconButton-root {
+  color: inherit;
+}
+
+.model-picker-menu {
+  --model-surface: #fff;
+  --model-text: #17191d;
+  --model-muted: #525b68;
+  --model-accent: #0b6fae;
+}
+
+.model-picker-menu.dark {
+  --model-surface: #282828;
+  --model-text: #f4f4f4;
+  --model-muted: #bcbec4;
+  --model-accent: #71c7ff;
+}
+
+.model-picker-menu .MuiAutocomplete-paper {
+  margin-block: 0.25rem;
+  border: 1px solid color-mix(in srgb, var(--model-text) 20%, transparent);
+  border-radius: 0.75rem;
+  color: var(--model-text);
+  background: var(--model-surface);
+  font: inherit;
+}
+
+.model-picker-menu .MuiAutocomplete-listbox {
+  max-height: min(40dvh, 18rem);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--model-muted) transparent;
+}
+
+.model-picker-menu .MuiAutocomplete-listbox .MuiAutocomplete-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+  min-height: 2.75rem;
+  font-size: 0.92rem;
+}
+
+.model-picker-menu .MuiAutocomplete-noOptions,
+.model-picker-menu .MuiAutocomplete-loading,
+.model-picker-menu .MuiAutocomplete-option small {
+  color: var(--model-muted);
+}
+
+.model-picker-menu .MuiAutocomplete-option[aria-selected='true'] {
+  background-color: color-mix(in srgb, var(--model-accent) 15%, transparent);
+}
+
+.model-picker-menu .MuiAutocomplete-option.Mui-focused {
+  background-color: color-mix(in srgb, var(--model-text) 10%, transparent);
+}
+
+.model-picker-menu .MuiAutocomplete-option.Mui-focusVisible {
+  outline: 2px solid var(--model-accent);
+  outline-offset: -2px;
+}

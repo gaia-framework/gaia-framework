@@ -26,7 +26,7 @@
   right: 0;
   top: calc(100% + 0.5rem);
   width: min(360px, calc(100vw - 2rem));
-  max-height: 420px;
+  max-height: min(30rem, calc(100dvh - 4.5rem));
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -45,6 +45,8 @@
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gaia-scrollbar-thumb) transparent;
 }
 
 .App.dark .notification-panel {
@@ -77,7 +79,8 @@
 .notification-panel__header-action {
   border: none;
   background: transparent;
-  padding: 0;
+  padding: 0.3rem 0.45rem;
+  min-height: 2rem;
   color: var(--link-color, #0d6efd);
   font-size: 0.8rem;
   font-weight: 600;
@@ -114,8 +117,9 @@
 .notification-item {
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
-  padding: 0.85rem 1rem;
+  gap: 0.5rem;
+  padding: 0.9rem 1rem 0.65rem;
+  overflow-wrap: anywhere;
   border-top: 1px solid rgba(148, 163, 184, 0.18);
 }
 
@@ -193,8 +197,8 @@
 
 .notification-item__title-row {
   display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
+  flex-direction: column;
+  gap: 0.12rem;
   margin-bottom: 0.45rem;
   align-items: flex-start;
 }
@@ -206,7 +210,6 @@
 .notification-item__time {
   font-size: 0.75rem;
   color: var(--shell-muted);
-  white-space: nowrap;
 }
 
 .notification-item__cta {
@@ -220,13 +223,15 @@
 .notification-item__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.3rem;
+  margin-inline: -0.45rem;
 }
 
 .notification-item__actions button {
   border: none;
   background: transparent;
-  padding: 0.15rem 0;
+  padding: 0.45rem;
+  min-height: 2rem;
   margin: 0;
   color: var(--link-color, #0d6efd);
   font-size: 0.8rem;
@@ -235,12 +240,33 @@
   box-shadow: none;
 }
 
-.App.dark .notification-item__actions button,
-.App.dark .notification-item__cta {
-  color: var(--shell-focus);
+.notification-item__actions button,
+.notification-panel__header-action {
+  border-radius: 0.5rem;
+  font-weight: 600;
 }
 
-.App.light .notification-item__actions button,
-.App.light .notification-item__cta {
-  color: var(--shell-focus);
+.App .notification-item__actions button {
+  color: var(--shell-text);
+}
+
+.App .notification-item__cta {
+  color: var(--gaia-dialog-primary);
+}
+
+.notification-menu :is(.notification-item__actions button, .notification-panel__header-action):hover {
+  background: var(--shell-hover);
+  box-shadow: none;
+}
+
+.notification-menu :is(.notification-panel, .notification-item__actions button, .notification-panel__header-action):focus-visible {
+  outline: 2px solid var(--shell-focus);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .notification-item__actions button,
+  .notification-panel__header-action {
+    min-height: 2.5rem;
+  }
 }

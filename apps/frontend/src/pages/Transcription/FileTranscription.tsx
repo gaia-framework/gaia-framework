@@ -10,11 +10,13 @@ import { speechProviderName } from '../../utils/speechProviderName';
 
 export function FileTranscription({ capabilities }: { capabilities: TranscriptionCapabilities }) {
   const { speechService } = useServices();
-  const providers = capabilities.providers;
+  const providers = capabilities.providers.filter(provider => provider.models.some(model => model.modes.includes('file')));
   const allModels = providers.filter(provider => provider.configured).flatMap(provider => provider.models.filter(model => model.modes.includes('file')));
   const [modelId, setModelId] = useState(() => {
     const saved = localStorage.getItem('gaia.transcription.file.model');
-    return allModels.find(model => model.id === saved)?.id ?? capabilities.defaults.file ?? '';
+    return allModels.find(model => model.id === saved)?.id
+      ?? allModels.find(model => model.id === capabilities.defaults.file)?.id
+      ?? '';
   });
   const model = allModels.find(candidate => candidate.id === modelId);
   const providerId = modelId.split('/')[0];
@@ -107,9 +109,18 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
     <header className="transcription-section-heading"><span className="transcription-eyebrow">FILE TRANSCRIPTION</span><h2>Start with your audio</h2><p>Upload a recording or capture a quick voice note.</p></header>
     <div className="transcription-controls">
       <Form.Group controlId="file-provider"><Form.Label>Provider</Form.Label><Form.Select disabled={controlsDisabled} value={providerId} onChange={event => selectModel(allModels.find(candidate => candidate.id.startsWith(`${event.target.value}/`))?.id ?? '')}>
+        {!providerId && <option value="" disabled>Choose a provider</option>}
         {providers.map(provider => <option key={provider.id} value={provider.id} disabled={!provider.configured}>{speechProviderName(provider.id)}{!provider.configured ? ' (not configured)' : ''}</option>)}
       </Form.Select></Form.Group>
-      <Form.Group controlId="file-model"><Form.Label>Model</Form.Label><Form.Select disabled={controlsDisabled} value={modelId} onChange={event => selectModel(event.target.value)}>{allModels.filter(candidate => candidate.id.startsWith(`${providerId}/`)).map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.displayName}</option>)}</Form.Select></Form.Group>
+      <Form.Group controlId="file-model">
+        <Form.Label>Model</Form.Label>
+        <Form.Select disabled={controlsDisabled || !providerId} value={modelId} onChange={event => selectModel(event.target.value)}>
+          {!modelId && <option value="" disabled>Choose a model</option>}
+          {allModels.filter(candidate => candidate.id.startsWith(`${providerId}/`)).map(candidate => (
+            <option key={candidate.id} value={candidate.id}>{candidate.displayName}</option>
+          ))}
+        </Form.Select>
+      </Form.Group>
       {model?.modes.includes('file-stream') && (
         <Form.Group controlId="file-output">
           <Form.Label>Output</Form.Label>
@@ -135,7 +146,12 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
     <div className={`transcription-drop${file ? ' has-file' : ''}`} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!controlsDisabled) acceptFile(event.dataTransfer.files[0]); }}>
       <UploadFileOutlinedIcon className="transcription-upload-icon" />
       <Form.Group controlId="transcription-file"><Form.Label>Upload or drop an audio file</Form.Label><Form.Control type="file" accept={model?.formats.map(format => `.${format}`).join(',')} disabled={controlsDisabled} onChange={event => acceptFile((event.target as HTMLInputElement).files?.[0])} /></Form.Group>
-      <p className="transcription-helper">{model?.formats.join(', ')} · up to {((model?.maxUploadBytes ?? 0) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 })} MB</p>
+      <p className="transcription-helper">
+        {model ? [
+          model.formats.join(', '),
+          model.maxUploadBytes && `up to ${(model.maxUploadBytes / 1_000_000).toLocaleString(undefined, { maximumSignificantDigits: 4 })} MB`,
+        ].filter(Boolean).join(' · ') : 'Choose a provider to see supported file formats.'}
+      </p>
       {providerId === 'cohere' && <p className="transcription-helper">GAIA converts WebM, MP4 and M4A recordings to WAV. The upload limit also applies after conversion.</p>}
       {providerId === 'meta' && <p className="transcription-helper">GAIA converts supported recordings to mono 24 kHz WAV before sending them to Meta.</p>}
       {model?.maxAudioSeconds && <p className="transcription-helper">Provider duration ceiling: {Math.floor(((context.diarization || context.timestamps ? model.maxAnnotatedAudioSeconds : model.maxAudioSeconds) ?? model.maxAudioSeconds) / 60)} minutes. GAIA's upload size and request timeout still apply.</p>}

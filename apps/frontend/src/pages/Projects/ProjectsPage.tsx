@@ -1,3 +1,4 @@
+import { FiArrowLeft, FiArrowUpRight, FiFolder, FiSearch } from 'react-icons/fi';
 import { useRef, useState } from 'react';
 import { Alert, Button, ButtonGroup, Dropdown, Form, Modal, Spinner, Tabs, Tab } from 'react-bootstrap';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -98,8 +99,9 @@ function ProjectWorkspace({ projectId }: { projectId?: string }) {
   return (
     <main className={`projects-page workspace-page-scroll ${theme}`} data-bs-theme={theme}>
       <div className="workspace-page-body">
-        {project && <Link to="/projects" className="project-breadcrumb">Projects</Link>}
-        <WorkspacePageHeader title={project?.name ?? 'Projects'}>
+        {project && <Link to="/projects" className="project-breadcrumb"><FiArrowLeft aria-hidden="true" /> Projects</Link>}
+        <WorkspacePageHeader title={project?.name ?? 'Projects'} icon={<FiFolder />}
+          description={project ? undefined : 'Keep related chats, instructions and references together.'}>
           {project ? (
             <div className="project-actions">
               <ProjectPinButton project={project} onError={setActionError} />
@@ -169,14 +171,16 @@ function ProjectWorkspace({ projectId }: { projectId?: string }) {
         {!projectId && (
           <>
             {projects.length > 0 && (
-              <Form.Control
-                className="project-search"
-                type="search"
-                aria-label="Search projects"
-                placeholder="Search projects"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
+              <div className="workspace-search project-search">
+                <FiSearch aria-hidden="true" />
+                <Form.Control
+                  type="search"
+                  aria-label="Search projects"
+                  placeholder="Search projects"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
             )}
             <div className="projects-grid">
               {visibleProjects.map((item) => (
@@ -185,7 +189,10 @@ function ProjectWorkspace({ projectId }: { projectId?: string }) {
                   to={`/projects/${item.id}`}
                   className="project-card"
                 >
-                  <FolderOutlinedIcon />
+                  <div className="project-card__icons" aria-hidden="true">
+                    <FiFolder />
+                    <FiArrowUpRight />
+                  </div>
                   <h2>{item.name}</h2>
                   <p>
                     {
@@ -240,7 +247,8 @@ function ProjectWorkspace({ projectId }: { projectId?: string }) {
                   </h2>
                   <span>Most recent first</span>
                 </div>
-                <div className="project-search">
+                <div className="workspace-search project-search">
+                  <FiSearch aria-hidden="true" />
                   <Form.Control
                     aria-label="Search project chats"
                     type="search"
