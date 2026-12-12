@@ -1,8 +1,8 @@
-import { IdentityPageLink } from './IdentityPageLink';
+import { IdentityPageLink } from "./IdentityPageLink";
 import type { ApiClientError, Memory } from "@gaia-framework/browser-sdk";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button, Form, Modal, OverlayTrigger, Spinner, Tooltip } from "react-bootstrap";
-import { FaPen, FaSyncAlt, FaTrash } from "react-icons/fa";
+import { FiEdit2, FiFolder, FiRefreshCw, FiSearch, FiTrash2, FiUser } from "react-icons/fi";
 import { useServices } from "../../../hooks/useServices";
 import { useTheme } from "../../../hooks/useTheme";
 import "./SettingsModal.css";
@@ -14,10 +14,17 @@ import ProjectAssociation from "../../../pages/Projects/ProjectAssociation";
 const PAGE_SIZE = 50;
 const MAX_MEMORY_LENGTH = 4096;
 
-function formatTimestamp(value?: Date): string {
-  if (!value) return "Unknown";
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : "Unknown";
+const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function SavedDate({ label, value }: { label: string; value?: Date }) {
+  const date = value && new Date(value);
+  if (!date || !Number.isFinite(date.getTime())) return null;
+
+  return (
+    <time dateTime={date.toISOString()} title={date.toLocaleString()}>
+      {label}: {shortDate.format(date)}
+    </time>
+  );
 }
 
 function formatMemoryCount(count: number): string {
@@ -65,8 +72,10 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
   const [editText, setEditText] = useState("");
   const [editConflict, setEditConflict] = useState<string>();
   const [deleting, setDeleting] = useState<Memory>();
-  const [showClear, setShowClear] = useState(false);
+  const [clearRequest, setClearRequest] = useState<{ onCleared?: () => void }>();
+  const [cleared, setCleared] = useState(false);
   const [busyId, setBusyId] = useState<string>();
+  const searchInput = useRef<HTMLInputElement>(null);
   const requestVersion = useRef(0);
   const summaryRequestVersion = useRef(0);
   const mutationInFlight = useRef(false);
@@ -77,26 +86,35 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
     return () => window.clearTimeout(timeout);
   }, [search]);
 
-  useEffect(() => {
-    if (projectId) return;
-
-    let active = true;
+  const recallRequestVersion = useRef(0);
+  const readHistoryOff = useCallback(async () => {
+    const version = ++recallRequestVersion.current;
     setRecallLoading(true);
-    conversationService.getRecallPreference()
-      .then(preference => {
-        if (!active) return;
+    try {
+      const preference = await conversationService.getRecallPreference();
+      if (version === recallRequestVersion.current) {
         setRecallEnabled(preference.enabled);
         setRecallAvailable(preference.available);
         setRecallError(undefined);
-      })
-      .catch(() => {
-        if (active) setRecallError("Conversation history preference is unavailable.");
-      })
-      .finally(() => {
-        if (active) setRecallLoading(false);
-      });
-    return () => { active = false; };
-  }, [conversationService, projectId]);
+      }
+      return preference.available && !preference.enabled;
+    } catch {
+      if (version === recallRequestVersion.current) {
+        setRecallError("Conversation history preference is unavailable.");
+      }
+      return undefined;
+    } finally {
+      if (version === recallRequestVersion.current) setRecallLoading(false);
+    }
+  }, [conversationService]);
+
+  useEffect(() => {
+    if (projectId) return;
+    void readHistoryOff();
+    return () => {
+      recallRequestVersion.current += 1;
+    };
+  }, [readHistoryOff, projectId]);
 
   const updateRecallPreference = async (enabled: boolean) => {
     setRecallSaving(true);
@@ -129,35 +147,48 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
     }
   }, [memoryService, projectId]);
 
-  const load = useCallback(async (cursor?: string) => {
-    const version = ++requestVersion.current;
-    if (cursor) {
-      setLoadingMore(true);
-    } else {
-      setLoading(true);
-    }
-    setError(undefined);
-    try {
-      const page = await memoryService.list({ query: debouncedSearch || undefined, limit: PAGE_SIZE, cursor, projectId });
-      if (version !== requestVersion.current) return;
-      setMemories(current => cursor ? [...current, ...page.memories] : page.memories);
-      setTotal(page.total);
-      if (!debouncedSearch) {
-        summaryRequestVersion.current += 1;
-        setAllTotal(page.total);
-        setSummaryLoading(false);
-        setSummaryError(undefined);
+  const load = useCallback(
+    async (cursor?: string) => {
+      const version = ++requestVersion.current;
+      if (cursor) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
       }
-      setNextCursor(page.nextCursor);
-    } catch {
-      if (version === requestVersion.current) setError("Memories could not be loaded. Try again.");
-    } finally {
-      if (version === requestVersion.current) {
-        setLoading(false);
-        setLoadingMore(false);
+      setError(undefined);
+      setMutationError(undefined);
+      try {
+        const page = await memoryService.list({
+          query: debouncedSearch || undefined,
+          limit: PAGE_SIZE,
+          cursor,
+          projectId,
+        });
+        if (version !== requestVersion.current) return;
+        if (page.memories.length) setCleared(false);
+        setMemories((current) => (cursor ? [...current, ...page.memories] : page.memories));
+        setTotal(page.total);
+        if (!debouncedSearch) {
+          summaryRequestVersion.current += 1;
+          setAllTotal(page.total);
+          setSummaryLoading(false);
+          setSummaryError(undefined);
+        }
+        setNextCursor(page.nextCursor);
+      } catch {
+        if (version === requestVersion.current) {
+          if (cursor) setMutationError("Could not load more memories. Try again.");
+          else setError("Memories could not be loaded. Try again.");
+        }
+      } finally {
+        if (version === requestVersion.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
-    }
-  }, [debouncedSearch, memoryService, projectId]);
+    },
+    [debouncedSearch, memoryService, projectId],
+  );
 
   useEffect(() => {
     void loadSummary();
@@ -178,6 +209,7 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
     if (mutationInFlight.current) return;
     requestVersion.current += 1;
     setManagerOpen(false);
+    setCleared(false);
     setSearch("");
     setDebouncedSearch("");
     setMemories([]);
@@ -202,12 +234,16 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
     setEditConflict(undefined);
     try {
       const updated = await memoryService.update(editing.id, content);
-      const stillMatches = !debouncedSearch
-        || updated.content.toLowerCase().includes(debouncedSearch.toLowerCase());
-      setMemories(current => stillMatches
-        ? [...current.filter(memory => memory.id !== updated.id), updated].sort(compareMemoriesNewestFirst)
-        : current.filter(memory => memory.id !== updated.id));
-      if (!stillMatches) setTotal(current => Math.max(0, current - 1));
+      const stillMatches =
+        !debouncedSearch || updated.content.toLowerCase().includes(debouncedSearch.toLowerCase());
+      setMemories((current) =>
+        stillMatches
+          ? [...current.filter((memory) => memory.id !== updated.id), updated].sort(
+              compareMemoriesNewestFirst,
+            )
+          : current.filter((memory) => memory.id !== updated.id),
+      );
+      if (!stillMatches) setTotal((current) => Math.max(0, current - 1));
       setEditing(undefined);
     } catch (error) {
       const apiError = error as ApiClientError;
@@ -230,9 +266,9 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
     setMutationError(undefined);
     try {
       await memoryService.delete(deleting.id);
-      setMemories(current => current.filter(memory => memory.id !== deleting.id));
-      setTotal(current => Math.max(0, current - 1));
-      setAllTotal(current => Math.max(0, current - 1));
+      setMemories((current) => current.filter((memory) => memory.id !== deleting.id));
+      setTotal((current) => Math.max(0, current - 1));
+      setAllTotal((current) => Math.max(0, current - 1));
       summaryRequestVersion.current += 1;
       setSummaryLoading(false);
       setSummaryError(undefined);
@@ -261,7 +297,11 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
       setSummaryError(undefined);
       setError(undefined);
       setNextCursor(undefined);
-      setShowClear(false);
+      setSearch("");
+      setDebouncedSearch("");
+      setCleared(managerOpen);
+      clearRequest?.onCleared?.();
+      setClearRequest(undefined);
     } catch {
       setMutationError("Memories could not be cleared. Try again.");
     } finally {
@@ -282,50 +322,108 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
     setDeleting(memory);
   };
 
-  const openClear = () => {
+  const openClear = (onCleared?: () => void) => {
     setMutationError(undefined);
-    setShowClear(true);
+    setClearRequest({ onCleared });
+  };
+
+  const cancelClear = () => {
+    if (mutationInFlight.current) return;
+    setMutationError(undefined);
+    setClearRequest(undefined);
   };
 
   return (
     <section className={`memory-settings ${theme}`} aria-labelledby="memory-settings-title">
       <div>
-        {projectId ? <h5 id="memory-settings-title">Memory</h5> : <h2 id="memory-settings-title" className="settings-panel-title">Memory</h2>}
+        {projectId ? (
+          <h5 id="memory-settings-title">Memory</h5>
+        ) : (
+          <h2 id="memory-settings-title" className="settings-panel-title">
+            Memory
+          </h2>
+        )}
         <p className="settings-help-text mb-0">Choose what GAIA remembers and manage what it has saved.</p>
       </div>
 
-      {!projectId && <MemoryLearningSettings>
-        <Form.Check type="switch" id="conversation-recall-toggle" label="Reference conversation history"
-          aria-describedby="recall-help" checked={recallEnabled && recallAvailable}
-          disabled={recallLoading || !recallAvailable || recallSaving}
-          onChange={event => void updateRecallPreference(event.target.checked)} />
-        <p id="recall-help" className="settings-help-text">Search past conversations when you ask about earlier work. Turning this off keeps your chats.</p>
-        {recallLoading && <Spinner size="sm" aria-label="Loading conversation history preference" />}
-        {recallError && <span role="alert">{recallError}</span>}
-        {!recallLoading && !recallAvailable && !recallError && <span>Unavailable in this deployment.</span>}
-      </MemoryLearningSettings>}
+      {!projectId && (
+        <MemoryLearningSettings
+          theme={theme}
+          historyOff={recallAvailable && !recallEnabled}
+          readHistoryOff={readHistoryOff}
+          historySaving={recallSaving}
+          onRequestClear={openClear}
+        >
+          <div className="memory-settings__preference">
+            <Form.Check
+              type="switch"
+              id="conversation-recall-toggle"
+              label="Reference conversation history"
+              aria-describedby="recall-help"
+              checked={recallEnabled && recallAvailable}
+              disabled={recallLoading || !recallAvailable || recallSaving}
+              onChange={(event) => void updateRecallPreference(event.target.checked)}
+            />
+            <p id="recall-help" className="settings-help-text">
+              Use past chats for context. Turning this off hides learned memories and pauses learning. Saved
+              memories stay available.
+            </p>
+            {recallLoading && <Spinner size="sm" aria-label="Loading conversation history preference" />}
+            {recallError && <span role="alert">{recallError}</span>}
+            {!recallLoading && !recallAvailable && !recallError && (
+              <span>Unavailable in this deployment.</span>
+            )}
+          </div>
+        </MemoryLearningSettings>
+      )}
+
       <div className="memory-settings__section memory-settings__summary">
         <div className="memory-settings__summary-copy">
-          <strong>Stored memories</strong>
-          <span>{projectId ? 'Manage memories saved in this project. Your other memories are unchanged.' : 'Manage your personal and project memories. This owner view includes Project-only memories.'}</span>
+          <h3>Saved memories</h3>
+          <span>
+            {projectId
+              ? "Manage memories saved in this project. Your other memories are unchanged."
+              : "Search, edit, or move personal and project memories."}
+          </span>
         </div>
         <div className="memory-settings__summary-actions">
           <span className="memory-settings__summary-count" aria-live="polite">
-            {summaryLoading && <><Spinner size="sm" aria-hidden="true" /> Loading...</>}
+            {summaryLoading && (
+              <>
+                <Spinner size="sm" aria-hidden="true" /> Loading...
+              </>
+            )}
             {!summaryLoading && !summaryError && formatMemoryCount(allTotal)}
             {!summaryLoading && summaryError && summaryError}
           </span>
           {summaryError && (
             <OverlayTrigger overlay={<Tooltip>Retry memory count</Tooltip>}>
-              <Button variant="outline-secondary" className="memory-settings__icon" onClick={() => void loadSummary()} disabled={summaryLoading} aria-label="Retry memory count">
-                <FaSyncAlt aria-hidden="true" />
+              <Button
+                variant="outline-secondary"
+                className="memory-settings__icon"
+                onClick={() => void loadSummary()}
+                disabled={summaryLoading}
+                aria-label="Retry memory count"
+              >
+                <FiRefreshCw aria-hidden="true" />
               </Button>
             </OverlayTrigger>
           )}
-          <Button variant="secondary" onClick={() => setManagerOpen(true)}>Manage memories</Button>
-          {!projectId && <IdentityPageLink>View GAIA’s identity</IdentityPageLink>}
+          <Button size="sm" variant="secondary" aria-haspopup="dialog" onClick={() => setManagerOpen(true)}>
+            Manage memories
+          </Button>
         </div>
       </div>
+
+      {!projectId && (
+        <div className="memory-settings__section memory-settings__summary">
+          <div className="memory-settings__summary-copy">
+            <h3>GAIA identity</h3>
+            <span>Review GAIA’s own experiences, reflections and preferences.</span>
+          </div>
+          <IdentityPageLink>View GAIA’s identity</IdentityPageLink>
+        </div>
+      )}
 
       <Modal
         show={managerOpen}
@@ -336,49 +434,128 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
         aria-labelledby="memory-manager-title"
       >
         <Modal.Header closeButton={!mutationBusy}>
-          <Modal.Title id="memory-manager-title">Manage memories</Modal.Title>
+          <Modal.Title id="memory-manager-title">Saved memories</Modal.Title>
         </Modal.Header>
         <Modal.Body className="memory-manager__body">
           <div className="memory-manager__toolbar">
-            <Form.Control
-              type="search"
-              placeholder="Search memories"
-              value={search}
-              onChange={event => setSearch(event.target.value)}
-              disabled={mutationBusy}
-              aria-label="Search memories"
-            />
+            <div className="memory-manager__search">
+              <FiSearch aria-hidden="true" />
+              <Form.Control
+                ref={searchInput}
+                type="search"
+                autoFocus
+                placeholder="Search memories"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                disabled={mutationBusy}
+                aria-label="Search memories"
+              />
+            </div>
             <OverlayTrigger overlay={<Tooltip>Refresh memories</Tooltip>}>
-              <Button variant="outline-secondary" className="memory-settings__icon" onClick={() => void load()} disabled={loading || mutationBusy} aria-label="Refresh memories">
-                <FaSyncAlt aria-hidden="true" />
+              <Button
+                variant="outline-secondary"
+                className="memory-settings__icon"
+                onClick={() => void load()}
+                disabled={loading || mutationBusy}
+                aria-label="Refresh memories"
+              >
+                <FiRefreshCw aria-hidden="true" />
               </Button>
             </OverlayTrigger>
           </div>
 
-          {mutationError && !deleting && !showClear && <Alert variant="danger" dismissible onClose={() => setMutationError(undefined)}>{mutationError}</Alert>}
-          <div className="memory-manager__content">
-            {loading && <div className="memory-settings__state"><Spinner size="sm" /> Loading memories...</div>}
-            {!loading && error && <Alert variant="danger">{error} <Button size="sm" variant="outline-danger" onClick={() => void load()}>Retry</Button></Alert>}
+          {mutationError && !deleting && !clearRequest && (
+            <Alert variant="danger" dismissible onClose={() => setMutationError(undefined)}>
+              {mutationError}
+            </Alert>
+          )}
+
+          <div className="memory-manager__content" aria-busy={loading || loadingMore}>
+            {loading && (
+              <div className="memory-settings__state" role="status">
+                <Spinner size="sm" /> Loading memories...
+              </div>
+            )}
+            {!loading && error && (
+              <Alert variant="danger">
+                {error}{" "}
+                <Button size="sm" variant="outline-danger" onClick={() => void load()}>
+                  Retry
+                </Button>
+              </Alert>
+            )}
             {!loading && !error && memories.length === 0 && (
-              <div className="memory-settings__state">{debouncedSearch ? "No memories match your search." : "GAIA has not stored any memories yet."}</div>
+              <div className="memory-settings__state">
+                <div role="status">
+                  {cleared && !debouncedSearch
+                    ? "Saved and learned memories cleared."
+                    : debouncedSearch
+                      ? "No memories match your search."
+                      : projectId
+                        ? "No memories saved in this project yet."
+                        : "No saved memories yet."}
+                </div>
+                {debouncedSearch && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="mt-3"
+                    onClick={() => {
+                      setSearch("");
+                      setDebouncedSearch("");
+                      searchInput.current?.focus();
+                    }}
+                  >
+                    Clear search
+                  </Button>
+                )}
+              </div>
             )}
             {!loading && !error && memories.length > 0 && (
               <div className="memory-settings__list" aria-live="polite">
-                {memories.map(memory => (
-                  <article className="memory-settings__item" key={memory.id}>
+                {memories.map((memory) => (
+                  <article className="memory-settings__item" key={memory.id} aria-label={memory.content}>
+                    <div className="memory-settings__location">
+                      {memory.projectId ? <FiFolder aria-hidden="true" /> : <FiUser aria-hidden="true" />}
+                      <ProjectAssociation projectId={memory.projectId} />
+                    </div>
                     <p>{memory.content}</p>
                     <div className="memory-settings__meta">
-                      <ProjectAssociation projectId={memory.projectId} />
-                      <span>Updated: {formatTimestamp(memory.updatedAt)}</span>
-                      <span>Created: {formatTimestamp(memory.createdAt)}</span>
+                      <SavedDate label="Created" value={memory.createdAt} />
+                      {memoryTimestamp(memory.updatedAt) !== memoryTimestamp(memory.createdAt) && (
+                        <SavedDate label="Updated" value={memory.updatedAt} />
+                      )}
                     </div>
                     <div className="memory-settings__actions">
-                      <Button size="sm" variant="outline-secondary" disabled={mutationBusy} onClick={() => setMoving(memory)}>Move</Button>
+                      <Button
+                        size="sm"
+                        variant="outline-secondary"
+                        disabled={mutationBusy}
+                        onClick={() => setMoving(memory)}
+                      >
+                        Move
+                      </Button>
                       <OverlayTrigger overlay={<Tooltip>Edit memory</Tooltip>}>
-                        <Button variant="outline-primary" className="memory-settings__icon" onClick={() => openEdit(memory)} disabled={mutationBusy} aria-label="Edit memory"><FaPen aria-hidden="true" /></Button>
+                        <Button
+                          variant="outline-secondary"
+                          className="memory-settings__icon"
+                          onClick={() => openEdit(memory)}
+                          disabled={mutationBusy}
+                          aria-label="Edit memory"
+                        >
+                          <FiEdit2 aria-hidden="true" />
+                        </Button>
                       </OverlayTrigger>
                       <OverlayTrigger overlay={<Tooltip>Delete memory</Tooltip>}>
-                        <Button variant="outline-danger" className="memory-settings__icon" onClick={() => openDelete(memory)} disabled={mutationBusy} aria-label="Delete memory"><FaTrash aria-hidden="true" /></Button>
+                        <Button
+                          variant="outline-danger"
+                          className="memory-settings__icon"
+                          onClick={() => openDelete(memory)}
+                          disabled={mutationBusy}
+                          aria-label="Delete memory"
+                        >
+                          <FiTrash2 aria-hidden="true" />
+                        </Button>
                       </OverlayTrigger>
                     </div>
                   </article>
@@ -386,69 +563,174 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
               </div>
             )}
             {!loading && nextCursor && (
-              <Button variant="outline-secondary" className="memory-manager__load-more" onClick={() => void load(nextCursor)} disabled={loadingMore || mutationBusy}>
+              <Button
+                variant="outline-secondary"
+                className="memory-manager__load-more"
+                onClick={() => void load(nextCursor)}
+                disabled={loadingMore || mutationBusy}
+              >
                 {loadingMore ? "Loading..." : "Load more"}
               </Button>
             )}
           </div>
         </Modal.Body>
         <Modal.Footer className="memory-manager__footer">
-          <span>{debouncedSearch ? `${total} matching` : formatMemoryCount(allTotal)}</span>
+          <span aria-live="polite">
+            {debouncedSearch ? `${total} of ${formatMemoryCount(allTotal)}` : formatMemoryCount(allTotal)}
+          </span>
           <div className="memory-manager__footer-actions">
-            <Button variant="outline-danger" size="sm" onClick={openClear} disabled={allTotal === 0 || mutationBusy}>Clear all</Button>
-            <Button variant="secondary" onClick={closeManager} disabled={mutationBusy}>Close</Button>
+            <Button
+              variant="outline-danger"
+              size="sm"
+              onClick={() => openClear()}
+              disabled={mutationBusy || cleared || loading}
+            >
+              Clear all memories
+            </Button>
+            <Button variant="secondary" onClick={closeManager} disabled={mutationBusy}>
+              Close
+            </Button>
           </div>
         </Modal.Footer>
       </Modal>
 
-      <Modal show={Boolean(editing)} onHide={() => { if (!mutationInFlight.current) setEditing(undefined); }} centered className={`settings-nested-modal memory-action-modal ${theme}`} backdropClassName="memory-action-backdrop" aria-labelledby="memory-edit-title">
-        <Modal.Header closeButton={!mutationBusy}><Modal.Title id="memory-edit-title">Edit memory</Modal.Title></Modal.Header>
+      <Modal
+        show={Boolean(editing)}
+        onHide={() => {
+          if (!mutationInFlight.current) setEditing(undefined);
+        }}
+        centered
+        className={`settings-nested-modal memory-action-modal ${theme}`}
+        backdropClassName="memory-action-backdrop"
+        aria-labelledby="memory-edit-title"
+      >
+        <Modal.Header closeButton={!mutationBusy}>
+          <Modal.Title id="memory-edit-title">Edit memory</Modal.Title>
+        </Modal.Header>
         <Modal.Body>
           {editConflict && <Alert variant="danger">{editConflict}</Alert>}
-          <Form.Control aria-label="Memory content" as="textarea" rows={5} maxLength={MAX_MEMORY_LENGTH} value={editText} onChange={event => setEditText(event.target.value)} disabled={mutationBusy} autoFocus />
-          <Form.Text>{editText.length}/{MAX_MEMORY_LENGTH}</Form.Text>
+          <Form.Control
+            aria-label="Memory content"
+            as="textarea"
+            rows={5}
+            maxLength={MAX_MEMORY_LENGTH}
+            value={editText}
+            onChange={(event) => setEditText(event.target.value)}
+            disabled={mutationBusy}
+            autoFocus
+          />
+          <Form.Text>
+            {editText.length} / {MAX_MEMORY_LENGTH.toLocaleString()}
+          </Form.Text>
         </Modal.Body>
-        <Modal.Footer><Button variant="secondary" onClick={() => setEditing(undefined)} disabled={mutationBusy}>Cancel</Button><Button onClick={() => void saveEdit()} disabled={!editText.trim() || mutationBusy}>{busyId === editing?.id ? "Saving..." : "Save"}</Button></Modal.Footer>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setEditing(undefined)} disabled={mutationBusy}>
+            Cancel
+          </Button>
+          <Button onClick={() => void saveEdit()} disabled={!editText.trim() || mutationBusy}>
+            {busyId === editing?.id ? "Saving..." : "Save"}
+          </Button>
+        </Modal.Footer>
       </Modal>
-      <Modal show={Boolean(deleting)} onHide={() => { if (!mutationInFlight.current) setDeleting(undefined); }} centered className={`settings-nested-modal memory-action-modal ${theme}`} backdropClassName="memory-action-backdrop" aria-labelledby="memory-delete-title">
-        <Modal.Header closeButton={!mutationBusy}><Modal.Title id="memory-delete-title">Delete memory?</Modal.Title></Modal.Header>
-        <Modal.Body>
-          {mutationError && <Alert variant="danger">{mutationError}</Alert>}
-          This removes this memory and its search index. This cannot be undone.
-        </Modal.Body>
-        <Modal.Footer><Button variant="secondary" onClick={() => setDeleting(undefined)} disabled={mutationBusy}>Cancel</Button><Button variant="danger" onClick={() => void confirmDelete()} disabled={mutationBusy}>{busyId === deleting?.id ? "Deleting..." : "Delete"}</Button></Modal.Footer>
-      </Modal>
-      <Modal show={showClear} onHide={() => { if (!mutationInFlight.current) setShowClear(false); }} centered className={`settings-nested-modal memory-action-modal ${theme}`} backdropClassName="memory-action-backdrop" aria-labelledby="memory-clear-title">
-        <Modal.Header closeButton={!mutationBusy}><Modal.Title id="memory-clear-title">Clear all memories?</Modal.Title></Modal.Header>
-        <Modal.Body>
-          {mutationError && <Alert variant="danger">{mutationError}</Alert>}
-          This permanently deletes all {allTotal} memories {projectId ? "in this project. Memories outside this project are kept." : "stored for your account, including project memories."}
-        </Modal.Body>
-        <Modal.Footer><Button variant="secondary" onClick={() => setShowClear(false)} disabled={mutationBusy}>Cancel</Button><Button variant="danger" onClick={() => void confirmClear()} disabled={mutationBusy}>{busyId === "clear" ? "Clearing..." : "Clear all"}</Button></Modal.Footer>
-      </Modal>
-      {moving && <ResourceProjectDialog
-        name={moving.content}
-        kind="memory"
-        className="memory-action-modal"
-        backdropClassName="memory-action-backdrop"
-        projectId={moving.projectId}
-        onClose={() => setMoving(undefined)}
-        onMove={async destination => {
-          if (mutationInFlight.current) throw new Error("Another memory change is in progress.");
-
-          mutationInFlight.current = true;
-          invalidatePendingPageLoad();
-          setBusyId(moving.id);
-
-          try {
-            await memoryService.move(moving.id, destination);
-            await Promise.all([load(), loadSummary()]);
-          } finally {
-            mutationInFlight.current = false;
-            setBusyId(undefined);
-          }
+      <Modal
+        show={Boolean(deleting)}
+        onHide={() => {
+          if (!mutationInFlight.current) setDeleting(undefined);
         }}
-      />}
+        centered
+        className={`settings-nested-modal memory-action-modal ${theme}`}
+        backdropClassName="memory-action-backdrop"
+        aria-labelledby="memory-delete-title"
+      >
+        <Modal.Header closeButton={!mutationBusy}>
+          <Modal.Title id="memory-delete-title">Delete memory?</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {mutationError && <Alert variant="danger">{mutationError}</Alert>}
+          This permanently deletes the saved memory. You can’t undo this.
+          <blockquote className="memory-settings__preview">{deleting?.content}</blockquote>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            autoFocus
+            variant="secondary"
+            onClick={() => setDeleting(undefined)}
+            disabled={mutationBusy}
+          >
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={() => void confirmDelete()} disabled={mutationBusy}>
+            {busyId === deleting?.id ? "Deleting..." : "Delete"}
+          </Button>
+        </Modal.Footer>
+      </Modal>
+      <Modal
+        show={!!clearRequest}
+        onHide={cancelClear}
+        centered
+        className={`settings-nested-modal memory-action-modal ${theme}`}
+        backdropClassName="memory-action-backdrop"
+        aria-labelledby="memory-clear-title"
+      >
+        <Modal.Header closeButton={!mutationBusy}>
+          <Modal.Title id="memory-clear-title">
+            {projectId ? "Clear this project’s memories?" : "Clear all memories?"}
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {mutationError && <Alert variant="danger">{mutationError}</Alert>}
+          <div>
+            {projectId
+              ? "This permanently deletes all saved and learned memories in this project. Memories outside this project are kept."
+              : "This permanently deletes all saved and learned memories from Personal and every project, including project-only memories."}
+          </div>
+          {search.trim() && (
+            <div className="mt-2">
+              <strong>This includes memories outside your search results.</strong>
+            </div>
+          )}
+          <div className="mt-2">
+            This includes learned memories hidden while conversation history is off.
+          </div>
+          <div className="mt-2">
+            {!summaryError && !summaryLoading && allTotal > 0 && <>Saved memories: {allTotal}. </>}
+            Your conversations will stay. You can’t undo this.
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button autoFocus variant="secondary" onClick={cancelClear} disabled={mutationBusy}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={() => void confirmClear()} disabled={mutationBusy}>
+            {busyId === "clear" ? "Clearing..." : "Clear all"}
+          </Button>
+        </Modal.Footer>
+      </Modal>
+      {moving && (
+        <ResourceProjectDialog
+          name={moving.content}
+          kind="memory"
+          className="memory-action-modal"
+          backdropClassName="memory-action-backdrop"
+          projectId={moving.projectId}
+          onClose={() => setMoving(undefined)}
+          onMove={async (destination) => {
+            if (mutationInFlight.current) throw new Error("Another memory change is in progress.");
+
+            mutationInFlight.current = true;
+            invalidatePendingPageLoad();
+            setBusyId(moving.id);
+
+            try {
+              await memoryService.move(moving.id, destination);
+              await Promise.all([load(), loadSummary()]);
+            } finally {
+              mutationInFlight.current = false;
+              setBusyId(undefined);
+            }
+          }}
+        />
+      )}
     </section>
   );
 };
