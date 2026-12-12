@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { LearnedMemory, MemoryLearningPreference } from "@gaia-framework/browser-sdk";
+import type { ApiClientError, LearnedMemory, MemoryLearningPreference } from "@gaia-framework/browser-sdk";
 import { Alert, Button, Form, Modal, Spinner } from "react-bootstrap";
 import { LearnedEvidence } from "./LearnedEvidence";
 import { useServices } from "../../../hooks/useServices";
@@ -25,6 +25,8 @@ export function MemoryLearningSettings({
   const [pref, setPref] = useState<MemoryLearningPreference>();
   const [fresh, setFresh] = useState<boolean>();
   const [items, setItems] = useState<LearnedMemory[]>();
+  const [opening, setOpening] = useState(false);
+  const reviewVersion = useRef(0);
   const [edit, setEdit] = useState<{ id: string; text: string }>();
   const inlinePanel = useRef<HTMLDivElement>(null);
   const inlineTrigger = useRef<HTMLButtonElement | null>(null);
@@ -92,9 +94,12 @@ export function MemoryLearningSettings({
   }, [memoryService]);
   const [cursor, setCursor] = useState<string>();
   async function loadPage(after?: string) {
+    const version = reviewVersion.current;
     const page = await memoryService.listLearned(after);
+    if (version !== reviewVersion.current) return;
     // History can be paused on another device while settings stay open.
     if (!after && page.memories.length === 0) await readHistoryOff?.();
+    if (version !== reviewVersion.current) return;
     setItems((old) =>
       after
         ? [...new Map([...(old ?? []), ...page.memories].map((row) => [row.id, row])).values()]
@@ -102,13 +107,32 @@ export function MemoryLearningSettings({
     );
     setCursor(page.nextCursor);
   }
-  async function run(action: () => Promise<void>) {
+  async function openReview() {
+    const version = ++reviewVersion.current;
+    setOpening(true);
+    setItems([]);
+    setError("");
+    try {
+      if (historyOff && (await readHistoryOff?.()) !== false) return;
+      if (version === reviewVersion.current) await loadPage();
+    } catch {
+      if (version === reviewVersion.current) setError("Learned memories could not be loaded.");
+    } finally {
+      if (version === reviewVersion.current) setOpening(false);
+    }
+  }
+
+  async function run(action: () => Promise<void>, conflictMessage?: string) {
     setBusy(true);
     setError("");
     try {
       await action();
-    } catch {
-      setError("Could not complete the memory request.");
+    } catch (failure) {
+      setError(
+        conflictMessage && (failure as ApiClientError)?.status === 409
+          ? conflictMessage
+          : "Could not complete the memory request.",
+      );
     } finally {
       setBusy(false);
     }
@@ -123,6 +147,8 @@ export function MemoryLearningSettings({
 
   function closeReview() {
     if (busy) return;
+    reviewVersion.current += 1;
+    setOpening(false);
     setCleared(false);
     setItems(undefined);
     setCursor(undefined);
@@ -187,12 +213,7 @@ export function MemoryLearningSettings({
             variant="secondary"
             disabled={busy || historySaving}
             aria-haspopup="dialog"
-            onClick={() =>
-              void run(async () => {
-                if (historyOff && (await readHistoryOff?.()) !== false) setItems([]);
-                else await loadPage();
-              })
-            }
+            onClick={() => void openReview()}
           >
             Review learned memories
           </Button>
@@ -228,6 +249,7 @@ export function MemoryLearningSettings({
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
+                    setOrganized(undefined);
                     const { queued } = await memoryService.organize(projectId || null);
                     setOrganized(
                       (projects.find((p) => p.id === projectId)?.name ?? "Personal") +
@@ -235,7 +257,7 @@ export function MemoryLearningSettings({
                           ? ` · ${queued} pending ${queued === 1 ? "memory" : "memories"} prioritized.`
                           : " · No pending memories."),
                     );
-                  })
+                  }, "Organizing requires background learning to be enabled for your account and server.")
                 }
               >
                 Organize now
@@ -270,8 +292,18 @@ export function MemoryLearningSettings({
           </Modal.Header>
           <Modal.Body className="memory-manager__body">
             {error && <Alert variant="danger">{error}</Alert>}
-            <div className="memory-manager__content" aria-busy={busy}>
-              {(historyOff || items?.length === 0) && !busy && (
+            <div className="memory-manager__content" aria-busy={busy || opening}>
+              {opening && (
+                <div className="memory-settings__state" role="status">
+                  <Spinner size="sm" /> Loading learned memories...
+                </div>
+              )}
+              {error && !items?.length && (
+                <Button variant="secondary" onClick={() => void openReview()}>
+                  Retry
+                </Button>
+              )}
+              {(historyOff || items?.length === 0) && !busy && !opening && !error && (
                 <div className="memory-settings__state" role="status">
                   {cleared
                     ? "Saved and learned memories cleared."
@@ -366,12 +398,20 @@ export function MemoryLearningSettings({
                           value={edit.text}
                           onChange={(e) => setEdit({ id: item.id, text: e.target.value })}
                         />
-                        <div id="memory-correction-limit" className="memory-settings__limit">
-                          {edit.text.length} / 1,200
+                        <div id="memory-correction-limit">
+                          <div className="memory-settings__limit">{edit.text.length} / 1,200</div>
+                          {item.kind === "procedural" && item.state === "verified" && (
+                            <p>After a correction, this procedure will need verification again.</p>
+                          )}
                         </div>
                         <Button
                           size="sm"
-                          disabled={busy || !edit.text.trim() || edit.text.length > 1200}
+                          disabled={
+                            busy ||
+                            !edit.text.trim() ||
+                            edit.text.trim() === item.quote.trim() ||
+                            edit.text.length > 1200
+                          }
                           onClick={() =>
                             void run(async () => {
                               await memoryService.manageLearned(item.id, {
@@ -396,7 +436,10 @@ export function MemoryLearningSettings({
                         role="group"
                         aria-label="Forget this learned memory?"
                       >
-                        <div>Forget this memory? The original conversation stays in your history.</div>
+                        <div>
+                          This removes the current version and earlier versions. Other memories that rely on
+                          the same evidence may also be removed. The original conversation stays in your history.
+                        </div>
                         <Button
                           size="sm"
                           variant="secondary"
@@ -443,7 +486,7 @@ export function MemoryLearningSettings({
                 className="me-auto"
                 size="sm"
                 variant="outline-danger"
-                disabled={busy || cleared}
+                disabled={busy || opening || cleared}
                 onClick={() => onRequestClear(afterClear)}
               >
                 Clear all memories

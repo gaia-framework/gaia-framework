@@ -95,8 +95,10 @@ it.skipIf(!endpoint || !process.env.GAIA_MEMORY_FIXTURE_PROJECT)(
       auth: { credential: { token: process.env.GAIA_MEMORY_FIXTURE_TOKEN! } },
     });
     const memoryService = new MemoryService(client);
-    const projects = await client.projects.list();
-    expect(projects.length).toBeGreaterThan(0);
+    const project = (await client.projects.list()).find(
+      (row) => row.id === process.env.GAIA_MEMORY_FIXTURE_PROJECT,
+    );
+    if (!project) throw new Error("The requested memory fixture project is missing.");
     const rendered = render(
       <ServicesContext.Provider
         value={{ memoryService, projectsService: client.projects } as ServicesContextValue}
@@ -106,10 +108,10 @@ it.skipIf(!endpoint || !process.env.GAIA_MEMORY_FIXTURE_PROJECT)(
     );
     try {
       const button = await screen.findByRole("button", { name: "Organize now" });
-      await screen.findByRole("option", { name: projects[0].name });
+      await screen.findByRole("option", { name: project.name });
       for (const [id, name] of [
         ["", "Personal"],
-        [projects[0].id, projects[0].name],
+        [project.id, project.name],
       ]) {
         fireEvent.change(screen.getByLabelText("Memory scope"), { target: { value: id } });
         fireEvent.click(button);

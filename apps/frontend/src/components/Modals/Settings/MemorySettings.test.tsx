@@ -183,6 +183,64 @@ describe("MemorySettings", () => {
     expect(memoryServiceMock.manageLearned).not.toHaveBeenCalled();
   });
 
+  it("keeps a verified procedure intact when the correction has not changed", async () => {
+    memoryServiceMock.listLearned.mockResolvedValueOnce({
+      memories: [
+        {
+          id: "procedure",
+          kind: "procedural",
+          state: "verified",
+          quote: "Check the mount.",
+          verification: "The telescope tracked correctly.",
+          observedAt: 1000,
+          conversationId: "chat",
+        },
+      ],
+    });
+    render(<MemorySettings />);
+    fireEvent.click(screen.getByRole("button", { name: "Review learned memories" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Correct" }));
+    const editor = screen.getByRole("textbox", { name: "Corrected memory" });
+    const save = screen.getByRole("button", { name: "Save correction" });
+    expect(screen.getByText(/will need verification again/)).toBeVisible();
+    expect(save).toBeDisabled();
+    fireEvent.change(editor, { target: { value: " Check the mount. " } });
+    expect(save).toBeDisabled();
+    fireEvent.change(editor, { target: { value: "Check the tripod." } });
+    expect(save).toBeEnabled();
+    expect(memoryServiceMock.manageLearned).not.toHaveBeenCalled();
+  });
+
+  it("can close a slow review without reopening it on top of the saved manager", async () => {
+    let finish!: (page: { memories: never[] }) => void;
+    memoryServiceMock.listLearned.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<MemorySettings />);
+    fireEvent.click(screen.getByRole("button", { name: "Review learned memories" }));
+    expect(await screen.findByText("Loading learned memories...")).toBeVisible();
+    fireEvent.click(screen.getByText("Close"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const manager = await openManager();
+    await act(async () => finish({ memories: [] }));
+    expect(screen.getAllByRole("dialog")).toEqual([manager]);
+    expect(screen.queryByText("No learned memories yet.")).not.toBeInTheDocument();
+  });
+
+  it("allows retrying a failed review without showing an empty journal", async () => {
+    memoryServiceMock.listLearned
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ memories: [] });
+    render(<MemorySettings />);
+    fireEvent.click(screen.getByRole("button", { name: "Review learned memories" }));
+    expect(await screen.findByText("Learned memories could not be loaded.")).toBeVisible();
+    expect(screen.queryByText("No learned memories yet.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No learned memories yet.")).toBeVisible();
+  });
+
   it("loads older learned records using the returned cursor", async () => {
     const row = {
       id: "new",
@@ -284,6 +342,40 @@ describe("MemorySettings", () => {
     expect(screen.getByText("Preference")).toBeVisible();
     expect(screen.getByText("Earlier version")).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Correct" })).toHaveLength(1);
+    fireEvent.click(screen.getAllByRole("button", { name: "Forget" })[1]);
+    expect(screen.getByText(/current version and earlier versions/)).toBeVisible();
+    expect(screen.getByText(/same evidence may also be removed/)).toBeVisible();
+    expect(memoryServiceMock.forgetLearned).not.toHaveBeenCalled();
+  });
+
+  it("replaces an old organize receipt when learning becomes unavailable", async () => {
+    memoryServiceMock.getLearning.mockResolvedValueOnce({ enabled: true, available: true });
+    memoryServiceMock.organize.mockResolvedValueOnce({ queued: 2 }).mockRejectedValueOnce({ status: 409 });
+    render(<MemorySettings />);
+    const organize = await screen.findByRole("button", { name: "Organize now" });
+    fireEvent.click(organize);
+    expect(await screen.findByText(/2 pending memories/)).toBeVisible();
+    fireEvent.click(organize);
+    expect(await screen.findByText(/Organizing requires background learning/)).toBeVisible();
+    expect(screen.queryByText(/2 pending memories/)).not.toBeInTheDocument();
+  });
+
+  it("discards the previous search cursor when a new query fails", async () => {
+    listMock.mockResolvedValue({ memories: [storedMemories[0]], total: 2, nextCursor: "previous" });
+    render(<MemorySettings />);
+    await openManager();
+    expect(await screen.findByRole("button", { name: "Load more" })).toBeEnabled();
+    const search = screen.getByRole("searchbox");
+    expect(search).toHaveAttribute("maxlength", "512");
+    listMock.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.change(search, { target: { value: "windows" } });
+    await screen.findByText("Memories could not be loaded. Try again.");
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Use PowerShell")).not.toBeInTheDocument();
+    listMock.mockResolvedValueOnce({ memories: [storedMemories[1]], total: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Uses Windows")).toBeVisible();
+    expect(listMock).toHaveBeenLastCalledWith({ query: "windows", limit: 50, cursor: undefined });
   });
 
   it("makes the full scope of clear explicit while searching and lets you reset an empty search", async () => {

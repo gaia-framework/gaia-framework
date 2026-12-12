@@ -12,6 +12,7 @@ import ResourceProjectDialog from "../../../pages/Projects/ResourceProjectDialog
 import ProjectAssociation from "../../../pages/Projects/ProjectAssociation";
 
 const PAGE_SIZE = 50;
+const MAX_QUERY_LENGTH = 512;
 const MAX_MEMORY_LENGTH = 4096;
 
 const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -153,6 +154,8 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
       if (cursor) {
         setLoadingMore(true);
       } else {
+        // A cursor is valid only for the query that produced it.
+        setNextCursor(undefined);
         setLoading(true);
       }
       setError(undefined);
@@ -443,6 +446,7 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
               <Form.Control
                 ref={searchInput}
                 type="search"
+                maxLength={MAX_QUERY_LENGTH}
                 autoFocus
                 placeholder="Search memories"
                 value={search}
@@ -562,7 +566,7 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
                 ))}
               </div>
             )}
-            {!loading && nextCursor && (
+            {!loading && !error && nextCursor && (
               <Button
                 variant="outline-secondary"
                 className="memory-manager__load-more"
@@ -576,7 +580,9 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
         </Modal.Body>
         <Modal.Footer className="memory-manager__footer">
           <span aria-live="polite">
-            {debouncedSearch ? `${total} of ${formatMemoryCount(allTotal)}` : formatMemoryCount(allTotal)}
+            {debouncedSearch && !loading && !error
+              ? `${total} of ${formatMemoryCount(allTotal)}`
+              : formatMemoryCount(allTotal)}
           </span>
           <div className="memory-manager__footer-actions">
             <Button
