@@ -75,6 +75,28 @@ describe('workflow canvas edits', () => {
     expect(screen.getByRole('button', { name: 'Entry · Condition Deliver today?' })).toBeInTheDocument();
   });
 
+  it('identifies both outline destinations when the steps have the same name', () => {
+    const graph: WorkflowDefinition = {
+      schemaVersion: 1,
+      entry: 'review',
+      nodes: [
+        { id: 'review', kind: 'decision', prompt: 'Proceed?' },
+        { id: 'send', kind: 'output', label: 'Complete' },
+        { id: 'stop', kind: 'output', label: 'Complete' },
+      ],
+      edges: [
+        { id: 'yes', from: 'review', to: 'send', outcome: 'approve' },
+        { id: 'no', from: 'review', to: 'stop', outcome: 'reject' },
+      ],
+    };
+    const select = vi.fn();
+
+    render(<WorkflowOutline graph={graph} fullGraph={graph} selected="review" setSelected={select} />);
+    expect(screen.getByRole('button', { name: 'approve to Complete · send' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'reject to Complete · stop' }));
+    expect(select).toHaveBeenCalledWith('stop');
+  });
+
   it('keeps a filtered outline at the selected row and resets only for a new search', () => {
     const graph: WorkflowDefinition = {
       schemaVersion: 1,

@@ -28,6 +28,27 @@ export function stepLabel(node: WorkflowNode) {
   return text(node.label);
 }
 
+// Long step names can start with the same two lines on a narrow card. Detect these
+// once per graph change so the canvas and outline can identify each destination.
+export function ambiguousStepLabels(nodes: WorkflowNode[]) {
+  const first = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  for (const node of nodes) {
+    const label = stepLabel(node);
+    if (!label) continue;
+
+    const prefix = label.slice(0, 24).toLowerCase();
+    const previous = first.get(prefix);
+    if (previous === undefined) {
+      first.set(prefix, node.id);
+    } else {
+      ambiguous.add(previous);
+      ambiguous.add(node.id);
+    }
+  }
+  return ambiguous;
+}
+
 export function stepTitle(node: WorkflowNode): string {
   const label = stepLabel(node);
   if (label) return label;

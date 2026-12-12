@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { WorkflowDefinition } from '@gaia-framework/browser-sdk';
-import { matchesStep, stepLabel, stepTitle } from './workflowGraph';
+import { ambiguousStepLabels, matchesStep, stepLabel, stepTitle } from './workflowGraph';
 
 interface Props {
   graph: WorkflowDefinition;
@@ -17,6 +17,7 @@ export function WorkflowOutline({ graph: projected, fullGraph, selected, setSele
   const searchable = fullGraph.nodes.length > 12;
   const query = searchable ? search.trim().toLowerCase() : '';
   const graph = query ? fullGraph : projected;
+  const ambiguous = useMemo(() => ambiguousStepLabels(graph.nodes), [graph.nodes]);
   const nodes = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph.nodes]);
   const routes = useMemo(() => {
     const bySource = new Map<string, WorkflowDefinition['edges']>();
@@ -108,7 +109,8 @@ export function WorkflowOutline({ graph: projected, fullGraph, selected, setSele
             {(routes.get(node.id) ?? []).map((edge) => {
               const target = nodes.get(edge.to);
               const title = target ? stepTitle(target) : 'Unavailable step';
-              const caption = target && stepLabel(target) ? title : title + ' · ' + edge.to;
+              const showId = !target || !stepLabel(target) || ambiguous.has(edge.to);
+              const caption = showId ? title + ' · ' + edge.to : title;
               return (
                 <button
                   type="button"

@@ -118,6 +118,10 @@ export default function WorkflowCanvas({
     if (!focusRequest || handledFocus.current === focusRequest || !places.has(focusRequest.id)) return;
     handledFocus.current = focusRequest;
     jumpToStep(focusRequest.id);
+
+    // Let the next keyboard command act on the found step without moving the page.
+    const card = canvas.current?.querySelector<HTMLButtonElement>('button[data-workflow-node][aria-pressed="true"]');
+    if (card?.dataset.workflowNode === focusRequest.id) card.focus({ preventScroll: true });
   }, [focusRequest, places]);
 
   function zoomShortcut(event: KeyboardEvent<HTMLButtonElement>) {

@@ -2,7 +2,7 @@ import { memo, useMemo, type ButtonHTMLAttributes } from 'react';
 import DragIndicatorRoundedIcon from '@mui/icons-material/DragIndicatorRounded';
 import type { WorkflowDefinition, WorkflowNode, WorkflowPosition } from '@gaia-framework/browser-sdk';
 import { edgePath, portPoint, workflowCardSize } from './workflowLayout';
-import { countLabel, stepKinds, stepLabel, stepTitle } from './workflowGraph';
+import { ambiguousStepLabels, countLabel, stepKinds, stepLabel, stepTitle } from './workflowGraph';
 
 export type WorkflowCardHandlers = Pick<ButtonHTMLAttributes<HTMLButtonElement>,
   'onClick' | 'onDoubleClick' | 'onKeyDown' | 'onLostPointerCapture' |
@@ -24,32 +24,11 @@ interface SceneProps {
   minY: number;
 }
 
-// Two lines of a narrow card can be identical for several long names. Add a stable
-// identifier in the type line without measuring the DOM during pan or zoom.
-function ambiguousLabels(nodes: WorkflowNode[]) {
-  const first = new Map<string, string>();
-  const ambiguous = new Set<string>();
-  for (const node of nodes) {
-    const label = stepLabel(node);
-    if (!label) continue;
-
-    const prefix = node.kind + ':' + label.slice(0, 24).toLowerCase();
-    const previous = first.get(prefix);
-    if (previous === undefined) {
-      first.set(prefix, node.id);
-    } else {
-      ambiguous.add(previous);
-      ambiguous.add(node.id);
-    }
-  }
-  return ambiguous;
-}
-
 // The viewport applies a single transform. Camera motion leaves the graph's DOM and geometry intact.
 export const WorkflowCanvasScene = memo(function WorkflowCanvasScene({
   graph, selected, connecting, positions, incoming, outlets, wires, width, height, minX, minY, handlers,
 }: SceneProps) {
-  const ambiguous = useMemo(() => ambiguousLabels(graph.nodes), [graph.nodes]);
+  const ambiguous = useMemo(() => ambiguousStepLabels(graph.nodes), [graph.nodes]);
   const groups = useMemo(() => new Map(graph.groups?.map(group => ['@group:' + group.id, group])), [graph.groups]);
   return (
     <>

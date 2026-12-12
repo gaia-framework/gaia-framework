@@ -122,7 +122,9 @@ describe('workflow designer', () => {
 
     expect(screen.queryByRole('dialog', { name: 'Find step' })).toBeNull();
     expect(screen.getByLabelText('Step label')).toHaveValue('Route 255');
-    expect(screen.getByRole('button', { name: /Output Route 255/ })).toHaveAttribute('aria-pressed', 'true');
+    const found = screen.getByRole('button', { name: /Output Route 255/ });
+    expect(found).toHaveAttribute('aria-pressed', 'true');
+    expect(found).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     expect(graph.groups[0].collapsed).toBe(true);
     expect(screen.getByRole('link', { name: '← Workflows' })).toHaveAttribute('href', '/workflows?search=routes&status=all');
