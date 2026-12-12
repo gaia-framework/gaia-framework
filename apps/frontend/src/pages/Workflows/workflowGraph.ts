@@ -19,6 +19,37 @@ export const stepKinds = {
   forEach: 'For each item',
 } as const;
 
+// A saved draft can contain incomplete settings from other clients. Only render text.
+function text(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+export function stepLabel(node: WorkflowNode) {
+  return text(node.label);
+}
+
+export function stepTitle(node: WorkflowNode): string {
+  const label = stepLabel(node);
+  if (label) return label;
+  const kind = Object.hasOwn(stepKinds, node.kind) ? stepKinds[node.kind] : node.kind;
+  switch (node.kind) {
+    case 'decision':
+      return text(node.prompt) || kind;
+    case 'tool':
+      return text(node.function?.name) || kind;
+    case 'device':
+      return text(node.action) || kind;
+    case 'output':
+      return 'Return output';
+    default:
+      return kind;
+  }
+}
+
+export function matchesStep(node: WorkflowNode, search: string) {
+  return !search || [stepTitle(node), node.id, stepKinds[node.kind]].join(' ').toLowerCase().includes(search);
+}
+
 export function makeNode(kind: WorkflowNode['kind']): WorkflowNode {
   const id = kind + '-' + crypto.randomUUID().slice(0, 8);
   switch (kind) {

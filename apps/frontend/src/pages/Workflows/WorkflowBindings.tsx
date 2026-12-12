@@ -1,3 +1,4 @@
+import { readable } from './workflowGraph';
 import { useEffect, useState } from 'react';
 import { Alert, Button } from 'react-bootstrap';
 import type {
@@ -92,7 +93,7 @@ export default function WorkflowBindings({
         <ul className="wf-history">
           {rows.map((row) => (
             <li key={row.id}>
-              <strong>{row.source.kind.replace('_', ' ')}</strong> <span className="wf-status">{row.status}</span>
+              <strong>{readable(row.source.kind)}</strong> <span className={'wf-status wf-status-' + row.status}>{readable(row.status)}</span>
               <p className="wf-muted">
                 Version {row.version} · Generation {row.generation} · {row.runtimeProfile || 'Default runtime'}
               </p>

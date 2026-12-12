@@ -19,6 +19,8 @@ import { messageOf, useWorkflowAction } from './useWorkflowAction';
 import WorkflowLaunchForm from './WorkflowLaunchForm';
 import WorkflowVersions from './WorkflowVersions';
 import WorkflowSettings from './WorkflowSettings';
+import { downloadTemplate } from './WorkflowTemplates';
+import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import WorkflowDesignBoard from './WorkflowDesignBoard';
 import VersionDifference from './WorkflowVersionDifference';
 import { DraftConflict, ValidationNotice } from './WorkflowDraftFeedback';
@@ -173,6 +175,12 @@ function LoadedWorkflowDesigner({
         dirty={dirty}
         busy={busy}
         disabled={actionsDisabled}
+        exportDraft={() =>
+          void act('template-draft', async () => {
+            downloadTemplate(await api.exportTemplate(id));
+            setNotice('Template download started. Review names, labels and field names before sharing the file.');
+          })
+        }
         save={() =>
           void act('save:' + record.revision, async () => {
             await save();
@@ -328,6 +336,7 @@ function DesignerHeader({
   dirty,
   busy,
   disabled,
+  exportDraft,
   save,
   validate,
   publish,
@@ -338,6 +347,7 @@ function DesignerHeader({
   dirty: boolean;
   busy: boolean;
   disabled: boolean;
+  exportDraft: () => void;
   save: () => void;
   validate: () => void;
   publish: () => void;
@@ -353,7 +363,7 @@ function DesignerHeader({
           Validate
         </Button>
         {(panel !== 'Versions' || record.publishedVersion != null) && (
-          <Button disabled={disabled} onClick={publish}>
+          <Button variant={record.publishedVersion ? 'outline-secondary' : 'primary'} disabled={disabled} onClick={publish}>
             Publish version
           </Button>
         )}
@@ -366,8 +376,19 @@ function DesignerHeader({
         </Button>
       </WorkspacePageHeader>
       <div className="wf-meta">
-        <span>{dirty ? 'Unsaved changes' : 'Draft revision ' + record.revision}</span>
+        <span className={dirty ? 'wf-unsaved' : undefined}>{dirty ? 'Unsaved changes' : 'Draft revision ' + record.revision}</span>
         <span>{record.publishedVersion ? 'Published v' + record.publishedVersion : 'Unpublished'}</span>
+        {panel === 'Designer' && (
+          <button
+            type="button"
+            className="wf-link-button wf-export-draft"
+            onClick={exportDraft}
+            disabled={dirty || disabled}
+            title={dirty ? 'Save your changes before exporting' : 'Download the saved draft as a GAIA JSON template'}
+          >
+            <FileDownloadOutlined fontSize="inherit" /> Export draft
+          </button>
+        )}
       </div>
     </>
   );

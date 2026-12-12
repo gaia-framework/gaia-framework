@@ -2,7 +2,7 @@ import { memo, useMemo, type ButtonHTMLAttributes } from 'react';
 import DragIndicatorRoundedIcon from '@mui/icons-material/DragIndicatorRounded';
 import type { WorkflowDefinition, WorkflowNode, WorkflowPosition } from '@gaia-framework/browser-sdk';
 import { edgePath, portPoint, workflowCardSize } from './workflowLayout';
-import { countLabel, stepKinds } from './workflowGraph';
+import { countLabel, stepKinds, stepLabel, stepTitle } from './workflowGraph';
 
 export type WorkflowCardHandlers = Pick<ButtonHTMLAttributes<HTMLButtonElement>,
   'onClick' | 'onDoubleClick' | 'onKeyDown' | 'onLostPointerCapture' |
@@ -31,16 +31,7 @@ export const WorkflowCanvasScene = memo(function WorkflowCanvasScene({
   const groups = useMemo(() => new Map(graph.groups?.map(group => ['@group:' + group.id, group])), [graph.groups]);
   return (
     <>
-      <svg className="wf-wires" width={width} height={height} aria-hidden="true">
-        <defs>
-          <marker id="wf-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
-            <path d="M0 0 L6 3 L0 6" fill="none" stroke="currentColor" />
-          </marker>
-        </defs>
-        {wires.map(({ edge, path }) => (
-          <Wire key={edge.id} edge={edge} d={path.d} x={path.x} y={path.y} />
-        ))}
-      </svg>
+      <WireLayer width={width} height={height} wires={wires} />
       {graph.nodes.map(node => (
         <Card
           key={node.id}
@@ -93,6 +84,7 @@ const Card = memo(function Card({ node, entry, group, selected, connecting, posi
       type="button"
       className={'wf-node ' + (group ? 'wf-node-group' : 'wf-kind-' + node.kind)}
       aria-pressed={selected}
+      aria-label={subtitle + ' ' + title}
       style={{ left: position.x - minX, top: position.y - minY, ...workflowCardSize }}
       title={title + ' · ' + subtitle}
     >
@@ -124,22 +116,38 @@ const Ports = memo(function Ports({ id, position, minX, minY, incoming, outlets 
   );
 });
 
-type WireProps = ReturnType<typeof edgePath> & { edge: WorkflowDefinition['edges'][number] };
+type WireLayerProps = Pick<SceneProps, 'width' | 'height' | 'wires'>;
 
-const Wire = memo(function Wire({ edge, d, x, y }: WireProps) {
+const WireLayer = memo(function WireLayer({ width, height, wires }: WireLayerProps) {
   return (
-    <g data-edge={edge.id}>
-      <path d={d} markerEnd="url(#wf-arrow)" />
-      {edge.outcome !== 'success' && <text x={x} y={y}>{edge.outcome}</text>}
-    </g>
+    <svg className="wf-wires" width={width} height={height} aria-hidden="true">
+      <defs>
+        <marker id="wf-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+          <path d="M0 0 L6 3 L0 6" fill="none" stroke="currentColor" />
+        </marker>
+      </defs>
+      <g>
+        {wires.map(({ edge, path }) => (
+          <path key={edge.id} data-edge={edge.id} d={path.d} markerEnd="url(#wf-arrow)" />
+        ))}
+      </g>
+      {/* Paint labels last so a crossing or later branch cannot cover the text. */}
+      <g>
+        {wires.map(({ edge, path }) => edge.outcome !== 'success' && (
+          <text key={edge.id} x={path.x} y={path.y}>{edge.outcome}</text>
+        ))}
+      </g>
+    </svg>
   );
 });
 
 function nodeCaption(node: WorkflowNode, entry: boolean, group?: StepGroup) {
   if (group) return { title: group.label, subtitle: 'Expand · ' + countLabel(group.nodeIds.length, 'step') };
   const kind = stepKinds[node.kind] || node.kind;
-  const title = node.label || kind;
-  const hint = node.label ? kind : node.id;
+  const title = stepTitle(node);
+  const caption = node.kind === 'decision' ? 'Decision' : kind;
+  const fallback = title === kind ? node.id : caption + ' · ' + node.id;
+  const hint = stepLabel(node) ? caption : fallback;
   const subtitle = entry ? 'Entry · ' + hint : hint;
   return { title, subtitle };
 }

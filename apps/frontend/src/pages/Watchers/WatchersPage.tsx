@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { Alert, Button, Form, Modal, Spinner } from 'react-bootstrap';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import ScheduleIcon from '@mui/icons-material/Schedule';
+import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SensorsIcon from '@mui/icons-material/Sensors';
@@ -100,11 +102,14 @@ function OwnedWatchersPage() {
               </button>
             ))}
           </fieldset>
-        </div>
-        <div className="tasks-search-row">
-          <Form.Control type="search" aria-label="Search watchers" placeholder="Search your watchers" value={search}
-            onChange={event => setSearch(event.target.value)} />
-          <Button variant="outline-secondary" onClick={() => void refresh()} aria-label="Refresh watchers"><RefreshIcon /></Button>
+          <div className="tasks-search-row">
+            <div className="watcher-search">
+              <SearchIcon fontSize="small" />
+              <Form.Control type="search" aria-label="Search watchers" placeholder="Search watchers" value={search}
+                onChange={event => setSearch(event.target.value)} />
+            </div>
+            <Button variant="outline-secondary" onClick={() => void refresh()} aria-label="Refresh watchers"><RefreshIcon fontSize="small" /></Button>
+          </div>
         </div>
 
         <WatcherListFeedback
@@ -198,14 +203,17 @@ function OwnedWatchersPage() {
 function WatcherCardSummary({ watcher, onOpen }: { watcher: Watcher; onOpen: () => void }) {
   return (
     <div className="task-card__body">
-      <div className="task-card__eyebrow">
+      <div className="watcher-heading">
+        <button className="task-card__title" onClick={onOpen}>{watcher.name || watcher.instruction}</button>
         <span>{watcher.observe.kind === 'tool' ? 'Tool observation' : watcher.observe.kind === 'device_rule' ? 'Device rule' : 'Device event'}</span>
         <span className={`task-status task-status--${watcher.status === 'needs_attention' ? 'failed' : watcher.status}`}>{statusLabel(watcher.status)}</span>
       </div>
-      <button className="task-card__title" onClick={onOpen}>{watcher.name || watcher.instruction}</button>
       {watcher.name && watcher.name !== watcher.instruction && <p className="watcher-card-instruction">{watcher.instruction}</p>}
-      <p className="task-card__schedule">{describeSchedule(watcher.schedule)} · {describeSource(watcher)}</p>
-      {watcher.nextCheckAt && <p className="task-card__next">Next check {displayTime(watcher.nextCheckAt)}</p>}
+      <div className="watcher-timing">
+        <span><ScheduleIcon /> {describeSchedule(watcher.schedule)}</span>
+        {watcher.nextCheckAt && <time dateTime={watcher.nextCheckAt}>Next check {displayTime(watcher.nextCheckAt)}</time>}
+        <span>{describeSource(watcher)}</span>
+      </div>
       {watcher.lastError && <p className="text-danger">{watcher.lastError}</p>}
     </div>
   );

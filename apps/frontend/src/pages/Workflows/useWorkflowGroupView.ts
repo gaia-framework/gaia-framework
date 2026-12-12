@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import type { WorkflowDefinition } from '@gaia-framework/browser-sdk';
 import { groupPrefix, projectGroups } from './WorkflowGroups';
 
 export function useWorkflowGroupView(graph: WorkflowDefinition) {
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
   const allOpen = params.get('groups') === 'expanded';
   const opened = useMemo(() => new Set(params.getAll('group')), [params]);
   const visible = useMemo(() => allOpen ? graph : projectGroups(graph, opened), [allOpen, graph, opened]);
@@ -17,7 +18,7 @@ export function useWorkflowGroupView(graph: WorkflowDefinition) {
       const next = new URLSearchParams(current);
       change(next);
       return next;
-    }, { replace: true, preventScrollReset: true });
+    }, { replace: true, preventScrollReset: true, state });
   }
 
   function setAll(expand: boolean) {

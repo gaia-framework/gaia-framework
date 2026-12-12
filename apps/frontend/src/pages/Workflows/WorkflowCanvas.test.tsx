@@ -1,10 +1,131 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import type { WorkflowDefinition } from '@gaia-framework/browser-sdk';
 import WorkflowCanvas from './WorkflowCanvas';
+import { WorkflowDestination } from './WorkflowStepFinder';
+import { WorkflowOutline } from './WorkflowOutline';
 import { edgePath, portPoint, workflowBounds } from './workflowLayout';
 
 describe('workflow canvas edits', () => {
+  it('follows routes from the entry and preserves disconnected steps and explicit labels', () => {
+    const graph: WorkflowDefinition = {
+      schemaVersion: 1,
+      entry: 'review',
+      nodes: [
+        { id: 'done', kind: 'output', label: 'Send result' },
+        { id: 'extra', kind: 'output' },
+        { id: 'review', kind: 'decision', prompt: 'Approve the restock?' },
+      ],
+      edges: [{ id: 'go', from: 'review', to: 'done', outcome: 'approve' }],
+    };
+    render(<WorkflowOutline graph={graph} fullGraph={graph} selected="" setSelected={vi.fn()} />);
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('Approve the restock?');
+    expect(rows[1]).toHaveTextContent('Send result');
+    expect(rows[2]).toHaveTextContent('Return output');
+  });
+
+  it('keeps partial draft fields safe and distinguishes unnamed destinations on both views', () => {
+    const graph = {
+      schemaVersion: 1,
+      entry: 'review',
+      nodes: [
+        { id: 'review', kind: 'decision', prompt: { literal: 'Approve?' } },
+        { id: 'tool', kind: 'tool', function: { name: {} } },
+        { id: 'device', kind: 'device', action: {} },
+        { id: 'send', kind: 'output', label: 42 },
+        { id: 'stop', kind: 'output' },
+      ],
+      edges: [
+        { id: 'yes', from: 'review', to: 'send', outcome: 'approve' },
+        { id: 'no', from: 'review', to: 'stop', outcome: 'reject' },
+      ],
+    } as unknown as WorkflowDefinition;
+
+    const { rerender } = render(<WorkflowCanvas graph={graph} selected="" select={vi.fn()} move={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /review Human decision/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /send Return output/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /stop Return output/ })).toBeInTheDocument();
+
+    rerender(<WorkflowOutline graph={graph} fullGraph={graph} selected="" setSelected={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'approve to Return output · send' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'reject to Return output · stop' })).toBeEnabled();
+  });
+
+  it('keeps a filtered outline at the selected row and resets only for a new search', () => {
+    const graph: WorkflowDefinition = {
+      schemaVersion: 1,
+      entry: 'n0',
+      nodes: Array.from({ length: 40 }, (_, i) => ({ id: 'n' + i, kind: 'output' })),
+      edges: [],
+    };
+    const outline = (id: string) => (
+      <WorkflowOutline graph={graph} fullGraph={graph} selected={id} setSelected={vi.fn()} />
+    );
+    const { rerender } = render(outline('n0'));
+    const list = screen.getByRole('list', { name: 'Workflow outline' });
+    const search = screen.getByRole('searchbox', { name: 'Find a step' });
+    fireEvent.change(search, { target: { value: 'output' } });
+    list.scrollTop = 760;
+    rerender(outline('n39'));
+    expect(list.scrollTop).toBe(760);
+    fireEvent.change(search, { target: { value: 'n3' } });
+    expect(list.scrollTop).toBe(0);
+  });
+
+  it('paints every outcome label above all routes, even when another branch crosses it', () => {
+    const graph: WorkflowDefinition = {
+      schemaVersion: 1,
+      entry: 'review',
+      nodes: [
+        { id: 'review', kind: 'decision', prompt: 'Approve?' },
+        { id: 'send', kind: 'output' },
+        { id: 'stop', kind: 'output' },
+      ],
+      edges: [
+        { id: 'yes', from: 'review', to: 'send', outcome: 'approve' },
+        { id: 'no', from: 'review', to: 'stop', outcome: 'reject' },
+      ],
+    };
+
+    const { container } = render(<WorkflowCanvas graph={graph} selected="" select={vi.fn()} move={vi.fn()} />);
+    const routes = container.querySelectorAll('.wf-wires [data-edge], .wf-wires text');
+    expect(Array.from(routes, (item) => item.textContent)).toEqual(['', '', 'approve', 'reject']);
+  });
+
+  it('searches and disconnects a large destination set while keeping the choice explicit', () => {
+    const nodes = Array.from({ length: 255 }, (_, i) => ({ id: 'n' + i, label: 'Route ' + i, kind: 'output' as const }));
+    const choose = vi.fn();
+    render(<WorkflowDestination nodes={nodes} value="n23" label="On approve" choose={choose} />);
+    const picker = screen.getByRole('button', { name: 'On approve: Route 23 · n23' });
+
+    fireEvent.click(picker);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'n245' } });
+    fireEvent.click(screen.getByRole('button', { name: /Route 245/ }));
+    expect(choose).toHaveBeenCalledWith('n245');
+
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect step' }));
+    expect(choose).toHaveBeenLastCalledWith('');
+  });
+
+  it('requires an explicit destination before Enter can replace a connection', async () => {
+    const user = userEvent.setup();
+    const nodes = Array.from({ length: 15 }, (_, i) => ({ id: 'n' + i, label: 'Route ' + i, kind: 'output' as const }));
+    const choose = vi.fn();
+    render(<WorkflowDestination nodes={nodes} value="n7" label="On success" choose={choose} />);
+
+    await user.click(screen.getByRole('button', { name: /On success: Route 7 · n7/ }));
+    await user.keyboard('{Enter}Route{Enter}');
+    expect(choose).not.toHaveBeenCalled();
+    const search = screen.getByRole('searchbox', { name: 'Search steps' });
+    await user.clear(search);
+    await user.type(search, 'n1{Enter}');
+    expect(choose).toHaveBeenCalledExactlyOnceWith('n1');
+  });
+
   it('zooms only the canvas for a modified wheel gesture, clamps the scale and restores fit', () => {
     const graph: WorkflowDefinition = {
       schemaVersion: 1,

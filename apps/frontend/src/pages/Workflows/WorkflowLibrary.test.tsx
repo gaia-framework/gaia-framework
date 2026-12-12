@@ -95,3 +95,37 @@ it('opens a filtered library link and preserves the search when returning from a
   expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
   expect(listPage.mock.calls.at(-1)?.[0]).toMatchObject({ search: '37-step', status: undefined });
 });
+
+it('renders the draft connections and summarizes large workflows without mounting a second canvas', async () => {
+  const draft = {
+    entry: 'review',
+    nodes: [{ id: 'review', kind: 'decision' }, { id: 'done', kind: 'output' }],
+    edges: [{ id: 'yes', from: 'review', to: 'done' }],
+  };
+  const large = {
+    entry: '0',
+    nodes: Array.from({ length: 256 }, (_, i) => ({ id: String(i), kind: 'transform' })),
+    edges: [],
+  };
+  services.workflowsService.listPage.mockResolvedValue({
+    workflows: [
+      { id: 'a', name: 'Review', draft, status: 'active', updatedAt: 0 },
+      { id: 'b', name: 'Regional', draft: large, status: 'active', updatedAt: 0 },
+    ],
+  });
+
+  render(
+    <MemoryRouter>
+      <WorkflowsPage />
+    </MemoryRouter>,
+  );
+
+  const review = await screen.findByRole('link', { name: /Review/ });
+  expect(review.querySelectorAll('.wf-miniature > path')).toHaveLength(1);
+  expect(review.querySelectorAll('.wf-miniature > g')).toHaveLength(2);
+
+  const regional = screen.getByRole('link', { name: /Regional/ });
+  expect(regional).toHaveTextContent('256 steps');
+  expect(regional.querySelector('.wf-miniature')).toBeNull();
+  expect(regional.querySelector('.wf-mix')).toHaveTextContent('256');
+});

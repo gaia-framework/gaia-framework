@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react';
 import type { WorkflowNode } from '@gaia-framework/browser-sdk';
-import { stepKinds } from './workflowGraph';
+import { stepTitle } from './workflowGraph';
 
 interface Props {
   canvas: RefObject<HTMLDivElement | null>;
@@ -44,7 +44,7 @@ export function WorkflowOverviewCaption({ canvas, selectedNode }: Props) {
     };
   }, [canvas]);
 
-  const selectedTitle = selectedNode && (selectedNode.label || stepKinds[selectedNode.kind] || selectedNode.id);
+  const selectedTitle = selectedNode && stepTitle(selectedNode);
   const title = pointedTitle || selectedTitle;
   return title ? <div className="wf-overview-caption" aria-hidden="true">{title}</div> : null;
 }

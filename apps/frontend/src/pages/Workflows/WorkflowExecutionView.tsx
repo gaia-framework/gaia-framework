@@ -11,7 +11,7 @@ import type {
 import { useServices } from '../../hooks/useServices';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import { useWorkflowAction } from './useWorkflowAction';
-import { readable, stepKinds } from './workflowGraph';
+import { readable, stepKinds, stepTitle } from './workflowGraph';
 import { Field } from './WorkflowFields';
 import WorkflowRunList from './WorkflowRunList';
 import { WorkflowApprovalTarget, WorkflowOperationReceipt, WorkflowTriggerEvidence } from './WorkflowEvidence';
@@ -191,8 +191,7 @@ function ExecutionTimeline({
   const stepNames = new Map(
     steps.map((step) => {
       const node = pinnedNodes.get(step.nodeId);
-      const action = node?.kind === 'tool' ? node.function.name : node?.kind === 'device' ? node.action : undefined;
-      return [step.id, node?.label || action || (node && stepKinds[node.kind]) || readable(step.kind)];
+      return [step.id, node ? stepTitle(node) : readable(step.kind)];
     }),
   );
   function stepMetadata(step: WorkflowStep) {

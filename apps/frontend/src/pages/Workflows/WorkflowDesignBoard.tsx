@@ -13,6 +13,7 @@ import { useServices } from '../../hooks/useServices';
 import FullscreenRoundedIcon from '@mui/icons-material/FullscreenRounded';
 import FullscreenExitRoundedIcon from '@mui/icons-material/FullscreenExitRounded';
 import { WorkflowDesignerViewport } from './WorkflowDesignerViewport';
+import { WorkflowStepFinder } from './WorkflowStepFinder';
 import { WorkflowOutline } from './WorkflowOutline';
 import { arrangeWorkflow } from './workflowLayout';
 import { WorkflowGroups, groupPrefix } from './WorkflowGroups';
@@ -20,7 +21,7 @@ import { useWorkflowGroupView } from './useWorkflowGroupView';
 import WorkflowCanvas from './WorkflowCanvas';
 import { WorkflowStepGuard } from './WorkflowStepGuard';
 import { WorkflowInspector } from './WorkflowInspector';
-import { connect, countLabel, makeNode, ports, stepKinds } from './workflowGraph';
+import { connect, countLabel, makeNode, ports, stepKinds, stepTitle } from './workflowGraph';
 import { messageOf } from './useWorkflowAction';
 
 export default function WorkflowDesignBoard({
@@ -50,6 +51,7 @@ export default function WorkflowDesignBoard({
     setExpanded(false);
     requestAnimationFrame(() => expandControl.current?.focus());
   }
+  const [focusRequest, setFocusRequest] = useState<{ id: string }>();
   const [outline, setOutline] = useState(false);
   const [sourcePort, setSourcePort] = useState('');
   const [connecting, setConnecting] = useState(false);
@@ -58,6 +60,11 @@ export default function WorkflowDesignBoard({
   const groupView = useWorkflowGroupView(graph);
   function selectVisible(id: string) {
     if (!groupView.reveal(id)) setSelected(id);
+  }
+  function findStep(id: string) {
+    setConnecting(false);
+    selectVisible(id);
+    setFocusRequest({ id });
   }
   const outgoing = ports(node);
   const activePort = outgoing.includes(sourcePort) ? sourcePort : outgoing[0];
@@ -126,6 +133,7 @@ export default function WorkflowDesignBoard({
                     aria-pressed={outline}
                     onClick={() => {
                       setOutline(true);
+                      setFocusRequest(undefined);
                       setConnecting(false);
                     }}
                   >
@@ -146,8 +154,17 @@ export default function WorkflowDesignBoard({
                 </button>
               </div>
             </div>
-            <GraphSummary graph={graph} view={groupView} />
-            <WorkflowGroups key={parent.id} graph={graph} selected={selected} change={change} resetView={() => groupView.setAll(false)} />
+            <div className="wf-organization">
+              <GraphSummary graph={graph} view={groupView} />
+              {!outline && graph.nodes.length > 12 && <WorkflowStepFinder nodes={graph.nodes} choose={findStep} />}
+              <WorkflowGroups
+                key={parent.id}
+                graph={graph}
+                selected={selected}
+                change={change}
+                resetView={() => groupView.setAll(false)}
+              />
+            </div>
             {!outline && node && (
               <ConnectionControls
                 node={node}
@@ -163,6 +180,7 @@ export default function WorkflowDesignBoard({
               <WorkflowOutline graph={groupView.visible} fullGraph={graph} selected={selected} setSelected={selectVisible} />
             ) : (
               <WorkflowCanvas
+                focusRequest={focusRequest}
                 expanded={expanded}
                 initialFit={groupView.initialFit}
                 graph={groupView.visible}
@@ -306,7 +324,7 @@ function ConnectionControls({
   if (!outgoing.length) return null;
   return (
     <div className="wf-connect wf-row">
-      <span>{node.label || stepKinds[node.kind]}</span>
+      <span className="wf-source-name" title={stepTitle(node)}>{stepTitle(node)}</span>
       <select aria-label="Connection outcome" value={activePort} onChange={(e) => setSourcePort(e.target.value)}>
         {outgoing.map((port) => (
           <option key={port}>{port}</option>

@@ -78,28 +78,32 @@ export default function WorkflowVersions({
                 publishedResources={previous.resourceBindings}
                 resources={resources}
               />
-              <Button
-                variant="outline-secondary"
-                className="me-2"
-                disabled={busy}
-                onClick={() =>
-                  void act('template:' + previous.version, async () => {
-                    downloadTemplate(await api.exportTemplate(id, previous.version));
-                  })
-                }
-              >
-                Export version as template
-              </Button>
-              <Button
-                variant="outline-secondary"
-                disabled={busy || !isSupported}
-                onClick={() => {
-                  if (!dirty || window.confirm('Replace unsaved changes with this version?'))
-                    restore(previous.definition, previous.resourceBindings ?? {});
-                }}
-              >
-                Restore to draft
-              </Button>
+              <p className="wf-muted">
+                Export version {previous.version} as a JSON template. Review names, labels and field names before sharing.
+              </p>
+              <div className="wf-row">
+                <Button
+                  variant="outline-secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void act('template:' + previous.version, async () => {
+                      downloadTemplate(await api.exportTemplate(id, previous.version));
+                    })
+                  }
+                >
+                  Export version as template
+                </Button>
+                <Button
+                  variant="outline-secondary"
+                  disabled={busy || !isSupported}
+                  onClick={() => {
+                    if (!dirty || window.confirm('Replace unsaved changes with this version?'))
+                      restore(previous.definition, previous.resourceBindings ?? {});
+                  }}
+                >
+                  Restore to draft
+                </Button>
+              </div>
             </>
           )}
         </>

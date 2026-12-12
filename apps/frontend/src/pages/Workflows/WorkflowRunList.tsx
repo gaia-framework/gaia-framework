@@ -88,14 +88,16 @@ export default function WorkflowRunList({
         </Alert>
       )}
       {page.busy && <p role="status">Loading executions…</p>}
-      {page.items?.length === 0 && <p className="wf-muted">No matching executions.</p>}
+      {page.items?.length === 0 && (
+        <p className="wf-muted">{status || since || until ? 'No matching executions.' : 'No executions yet.'}</p>
+      )}
       <ul className="wf-history">
         {page.items?.map((run) => (
           <li key={run.id}>
             <Link to={'/workflow-executions/' + encodeURIComponent(run.id)}>
               {new Date(run.createdAt).toLocaleString()}
             </Link>
-            <span className="wf-status">{readable(run.status)}</span>
+            <span className={'wf-status wf-status-' + run.status}>{readable(run.status)}</span>
             <p className="wf-muted">
               Version {run.version} · {run.runtimeProfile}
             </p>
