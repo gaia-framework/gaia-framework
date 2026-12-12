@@ -70,6 +70,21 @@ describe('video analysis in the chat composer', () => {
     expect(request()).toEqual({ execution: 'server', review: 'auto' });
   });
 
+  it('explains the extra review only when advertised and using hosted video', () => {
+    const separate: LLMInfo = {
+      ...model, videoUnderstanding: { ...policy, hostedToolStrategy: 'separate_review' },
+    };
+    const { rerender } = render(<Composer model={separate} files={[clip]} />);
+    const hint = /separate video review can take longer and cost more/i;
+
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    change('Video processing', 'server');
+    expect(screen.getByText(hint)).toBeVisible();
+    rerender(<Composer model={model} files={[clip]} />);
+    expect(screen.getByLabelText('Video processing')).toHaveValue('server');
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+  });
+
   it('keeps processing preferences scoped to the model and account, including follow-ups', () => {
     const { rerender } = render(<Composer model={model} files={[clip]} />);
     expect(screen.getByText(/sampled frames and requested audio/i)).toBeVisible();

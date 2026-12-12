@@ -429,6 +429,14 @@ objectStorage:
   uploaded again on demand. Deleting the GAIA original prevents future use
   through GAIA. The provider copy can remain until its expiry.
 
+Without GAIA function tools, Astra reviews hosted video directly in the
+chat request. With those tools enabled, GAIA first asks Astra to review the
+video in a separate hosted request. GAIA sends the timestamped observations
+to the tool-enabled chat as untrusted evidence. The notes cannot authorize
+actions or replace tool approvals. The extra request can increase latency
+and cost. When hosting is available, the expanded model catalog advertises
+this behavior as `videoUnderstanding.hostedToolStrategy: "separate_review"`.
+
 Use `[server]` for hosted only. The first allowed mode is the default unless
 `defaultExecutionMode` names another enabled mode. The picker appears only when
 both modes are allowed. The server rejects unavailable selections before dispatch.

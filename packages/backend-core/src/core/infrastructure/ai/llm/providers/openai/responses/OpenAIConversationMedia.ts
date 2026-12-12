@@ -10,6 +10,8 @@ import type {
 } from 'openai/resources/responses/responses.js';
 import type { LLMInputContentItem, Message } from '../../../../../../domain/models/messages/Message.js';
 import type { ContentMediaService } from '../../../../../../domain/ports/services/media/ContentMediaService.js';
+import type { ToolExecutionContext } from '../../../../../../domain/models/tools/ToolExecutionContext.js';
+import { OpenAIHostedVideoReview, requiresHostedReview } from './OpenAIHostedVideoReview.js';
 import { OpenAIVideoReader, VideoReadError } from './OpenAIVideoReader.js';
 
 import type { OpenAI } from 'openai';
@@ -100,6 +102,7 @@ function videoBytes(url: string | Uint8Array): Uint8Array {
 
 /** Readers and the review selection are local to one run. Canonical input always uses GAIA IDs. */
 export class OpenAIConversationMedia {
+  private readonly hostedReview = new OpenAIHostedVideoReview();
   private directory?: string;
   private readonly readers = new Map<string, OpenAIVideoReader>();
 
@@ -189,8 +192,10 @@ export class OpenAIConversationMedia {
 
   async prepareRequest<T extends ResponseCreateParamsNonStreaming>(
     params: T, client: OpenAI, files: OpenAIHostedVideoFiles, signal?: AbortSignal | null,
+    context?: ToolExecutionContext,
   ): Promise<T> {
-    const request = withConversationMedia(this.fastMode ? { ...params, service_tier: 'fast' } : params);
+    const base = this.fastMode ? { ...params, service_tier: 'fast' as const } : params;
+    const request = withConversationMedia(base);
     if (!Array.isArray(request.input) || !videoIds(request.input).size) return request;
 
     const hosted = new Map<string, string>();
@@ -211,6 +216,13 @@ export class OpenAIConversationMedia {
 
     const input = this.projectReview(request.input, hosted);
     assertInlineMediaLimit(input);
+
+    if (hosted.size && requiresHostedReview(base.tools)) {
+      const reviewed = await this.hostedReview.prepare(client, {
+        input: request.input, files: hosted, selection: this.selection, fast: this.fastMode, signal, context,
+      });
+      return { ...base, input: reviewed };
+    }
 
     return {
       ...request, input,

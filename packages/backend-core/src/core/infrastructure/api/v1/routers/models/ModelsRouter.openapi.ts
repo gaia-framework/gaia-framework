@@ -39,6 +39,9 @@ const modelInfoSchema = (expanded: boolean) => z
           reviewModes: z.array(z.enum(['auto', 'full', 'range'])),
           maxHostedVideoBytes: z.int().positive().optional(),
           hostedFileExpirySeconds: z.int().min(3600).max(2592000).optional(),
+          hostedToolStrategy: z.literal('separate_review').optional().describe(
+            'When hosted video and GAIA functions are both enabled, a separate video review request may add latency and cost.',
+          ),
         }).optional().describe('Processing choices allowed by this deployment for the selected model.'),
         inputLimits: z.object({
           maxAttachments: z.int().positive().optional().describe('Total new attachments, including saved media references.'),
@@ -173,6 +176,22 @@ export const modelsContract: HttpApiContract = {
                     inputModalities: ['text', 'image', 'video'],
                     supportsAgenticVideo: true,
                     inputLimits: { maxAttachments: 20, maxVideos: 10, maxInlineBytes: 25165824 },
+                  }, {
+                    id: 'openai/gpt-6.3-astra',
+                    providerModel: 'gpt-6.3-astra',
+                    displayName: 'GPT-6.3 Astra',
+                    provider: 'openai',
+                    type: 'llm',
+                    supportsTools: true,
+                    inputModalities: ['text', 'image', 'audio', 'video'],
+                    videoUnderstanding: {
+                      allowedExecutionModes: ['client', 'server'],
+                      defaultExecutionMode: 'client',
+                      reviewModes: ['auto', 'full', 'range'],
+                      maxHostedVideoBytes: 500000000,
+                      hostedFileExpirySeconds: 3600,
+                      hostedToolStrategy: 'separate_review',
+                    },
                   }],
                   defaultModel: 'google/gemini-3.8-flash',
                 },

@@ -124,6 +124,9 @@ export function ProcessingSetting({ controls, busy }: ControlProps) {
       <small>{execution === 'server'
         ? `OpenAI holds temporary copies for ${expiry}, including earlier videos used in this chat.`
         : 'GAIA shares sampled frames and requested audio with the model.'}</small>
+      {execution === 'server' && policy.hostedToolStrategy === 'separate_review' && (
+        <small>With GAIA tools enabled, a separate video review can take longer and cost more.</small>
+      )}
     </div>
   );
 }

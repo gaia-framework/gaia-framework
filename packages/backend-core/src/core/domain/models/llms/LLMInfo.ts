@@ -12,6 +12,8 @@ export interface VideoUnderstandingCapabilities {
   reviewModes: VideoReviewMode[];
   maxHostedVideoBytes?: number;
   hostedFileExpirySeconds?: number;
+  /** With GAIA functions enabled, a separate hosted request supplies video observations. */
+  hostedToolStrategy?: 'separate_review';
 }
 
 export interface AudioUnderstandingOptions {

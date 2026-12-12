@@ -57,7 +57,15 @@ describe("ModelsController", () => {
         const inputModalities = ['audio', 'video', 'text', 'future-input', 'image'];
         const model: LLMInfoDto = { id: 'model', providerModel: 'model', displayName: 'Model',
           provider: 'google', type: 'llm', inputModalities, inputLimits: { maxAttachments: 20, maxVideos: 10 }, supportsAgenticVideo: true, supportedHostedTools: ['hosted_search'] };
-        modelAppServiceStub.getModels.resolves([model]);
+        const hosted: LLMInfoDto = {
+          id: 'hosted', providerModel: 'hosted', displayName: 'Hosted', provider: 'openai', type: 'llm',
+          inputModalities: ['text', 'video'],
+          videoUnderstanding: {
+            allowedExecutionModes: ['client', 'server'], defaultExecutionMode: 'client',
+            reviewModes: ['auto'], hostedToolStrategy: 'separate_review',
+          },
+        };
+        modelAppServiceStub.getModels.resolves([model, hosted]);
         if (accept) req.headers.accept = accept;
 
         await controller.getModels(req, res);
@@ -69,6 +77,11 @@ describe("ModelsController", () => {
         const { inputLimits: _inputLimits, supportsAgenticVideo: _agenticVideo, supportedHostedTools: _hostedTools, ...legacy } = model;
 
         expect(res._getJSON.models[0]).to.deep.equal(expanded ? model : { ...legacy, inputModalities: ['audio', 'text', 'image'] });
+        if (expanded) {
+          expect(res._getJSON.models[1].videoUnderstanding.hostedToolStrategy).to.equal('separate_review');
+        } else {
+          expect(res._getJSON.models[1]).not.to.have.property('videoUnderstanding');
+        }
         expect(model.supportsAgenticVideo).to.equal(true);
         expect(model.inputModalities).to.have.length(5);
       });

@@ -1,4 +1,5 @@
 import type OpenAI from 'openai';
+import { HOSTED_REVIEW_TOKENS, requiresHostedReview } from '../providers/openai/responses/OpenAIHostedVideoReview.js';
 import { assertInlineMediaLimit } from '../providers/openai/responses/OpenAIConversationMedia.js';
 import type { ResponseInputItem, ResponseUserInputContent, Tool } from 'openai/resources/responses/responses.js';
 import type { InputTokenCountParams } from 'openai/resources/responses/input-tokens.js';
@@ -38,6 +39,7 @@ export class OpenAIResponsesContextAdapter implements RunContextAdapter<Response
     private readonly executionContext?: ToolExecutionContext,
     private readonly countOptions?: Pick<InputTokenCountParams, 'text' | 'reasoning' | 'parallel_tool_calls' | 'tool_choice'>,
     private readonly projectMedia?: (items: ResponseInputItem[]) => ResponseInputItem[],
+    private readonly hostedVideo = false,
   ) { }
 
   async countTokens(items: readonly ResponseInputItem[], signal?: AbortSignal): Promise<number> {
@@ -60,9 +62,14 @@ export class OpenAIResponsesContextAdapter implements RunContextAdapter<Response
       return result.input_tokens + overhead;
     };
 
-    return this.inputTokenCounter
-      ? this.inputTokenCounter(request, signal, providerCount)
-      : providerCount(request, signal);
+    const count = this.inputTokenCounter
+      ? await this.inputTokenCounter(request, signal, providerCount)
+      : await providerCount(request, signal);
+
+    const review = this.hostedVideo && requiresHostedReview(request.tools)
+      && items.some(item => 'role' in item && item.role === 'user' && Array.isArray(item.content)
+        && item.content.some(part => part.type === 'input_video_reference'));
+    return review ? count + HOSTED_REVIEW_TOKENS : count;
   }
 
   async compact(items: readonly ResponseInputItem[], _targetInputTokens: number, signal?: AbortSignal): Promise<ResponseInputItem[]> {

@@ -259,7 +259,7 @@ describe('OpenAI video policy', () => {
     return openAIVideoPolicy(config);
   }
 
-  it('defaults to GAIA-only processing and omits hosted expiry when hosting is disabled', () => {
+  it('defaults to GAIA-only processing and omits hosted capabilities when hosting is disabled', () => {
     const local = { allowedExecutionModes: ['client'], defaultExecutionMode: 'client', reviewModes };
     assert.deepEqual(policy(), local);
     assert.deepEqual(policy({ allowedExecutionModes: ['client'], hostedFileExpirySeconds: 900 }), local);
@@ -267,7 +267,8 @@ describe('OpenAI video policy', () => {
 
   it('uses the only allowed mode and applies the default lifetime when hosting is required', () => {
     assert.deepEqual(policy({ allowedExecutionModes: ['server'] }), {
-      allowedExecutionModes: ['server'], defaultExecutionMode: 'server', reviewModes, maxHostedVideoBytes: 500000000, hostedFileExpirySeconds: 3600,
+      allowedExecutionModes: ['server'], defaultExecutionMode: 'server', reviewModes,
+      maxHostedVideoBytes: 500000000, hostedFileExpirySeconds: 3600, hostedToolStrategy: 'separate_review',
     });
   });
 
@@ -275,7 +276,8 @@ describe('OpenAI video policy', () => {
     assert.deepEqual(policy({
       allowedExecutionModes: ['client', 'server', 'client'], defaultExecutionMode: 'server', hostedFileExpirySeconds: 900,
     }), {
-      allowedExecutionModes: ['client', 'server'], defaultExecutionMode: 'server', reviewModes, maxHostedVideoBytes: 500000000, hostedFileExpirySeconds: 900,
+      allowedExecutionModes: ['client', 'server'], defaultExecutionMode: 'server', reviewModes,
+      maxHostedVideoBytes: 500000000, hostedFileExpirySeconds: 900, hostedToolStrategy: 'separate_review',
     });
     assert.throws(() => policy({ allowedExecutionModes: ['client'], defaultExecutionMode: 'server' }), /defaultExecutionMode/);
   });

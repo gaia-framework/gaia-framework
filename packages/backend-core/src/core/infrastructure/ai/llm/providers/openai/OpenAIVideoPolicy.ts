@@ -16,8 +16,10 @@ export function openAIVideoPolicy(config: ConfigService): VideoUnderstandingCapa
     allowedExecutionModes,
     defaultExecutionMode,
     reviewModes: ['auto', 'full', 'range'],
-    ...(allowedExecutionModes.includes('server')
-      ? { maxHostedVideoBytes: Math.min(settings?.maxHostedVideoBytes ?? MAX_HOSTED_VIDEO_BYTES, MAX_HOSTED_VIDEO_BYTES),
-          hostedFileExpirySeconds: settings?.hostedFileExpirySeconds ?? 3600 } : {}),
+    ...(allowedExecutionModes.includes('server') && {
+      maxHostedVideoBytes: Math.min(settings?.maxHostedVideoBytes ?? MAX_HOSTED_VIDEO_BYTES, MAX_HOSTED_VIDEO_BYTES),
+      hostedFileExpirySeconds: settings?.hostedFileExpirySeconds ?? 3600,
+      hostedToolStrategy: 'separate_review' as const,
+    }),
   };
 }

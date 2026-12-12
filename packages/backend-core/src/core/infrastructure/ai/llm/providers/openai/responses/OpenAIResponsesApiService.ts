@@ -391,7 +391,7 @@ export class OpenAIResponsesApiService {
 
           return withContextOverflowRecovery(toolExecutionContext, async () => client.responses.create(
             options?.media
-              ? await options.media.prepareRequest(request, client, this.videoFiles, requestSignal)
+              ? await options.media.prepareRequest(request, client, this.videoFiles, requestSignal, toolExecutionContext)
               : withConversationMedia(request),
             { signal: requestSignal, ...(isAccountedModelRequest(toolExecutionContext) ? { maxRetries: 0 } : {}) },
           ), reduced => {
@@ -707,6 +707,7 @@ export class OpenAIResponsesApiService {
       { text: createParams.text, reasoning: createParams.reasoning,
         tool_choice: createParams.tool_choice, parallel_tool_calls: createParams.parallel_tool_calls },
       options?.media?.projectReview.bind(options.media),
+      options?.media?.execution === 'server',
     );
 
     if (!isAccountedModelRequest(params.toolExecutionContext)) return native;
@@ -870,7 +871,7 @@ export class OpenAIResponsesApiService {
     const outgoing = options?.requestPolicy ? options.requestPolicy(request, params.settings, params.tools) : request;
     const offered = params.ordinaryVoiceReceiptTurn?.offer(outgoing) ?? outgoing;
     const prepared = options?.media
-      ? await options.media.prepareRequest(offered, client, this.videoFiles, options.signal ?? params.abortSignal)
+      ? await options.media.prepareRequest(offered, client, this.videoFiles, options.signal ?? params.abortSignal, params.toolExecutionContext)
       : withConversationMedia(offered);
     const createParams = {
       ...prepared,

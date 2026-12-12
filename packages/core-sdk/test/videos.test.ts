@@ -9,11 +9,15 @@ import type { Transport } from '../src/transport';
 test('chat catalog requests extensible input modalities and respects an explicit Accept header', async () => {
   const accepts: string[] = [];
   const inputLimits = { maxAttachments: 20, maxVideos: 10, maxInlineBytes: 25165824 };
+  const videoUnderstanding = {
+    allowedExecutionModes: ['client', 'server'], defaultExecutionMode: 'client',
+    reviewModes: ['auto'], hostedToolStrategy: 'separate_review',
+  };
 
   const client = new ModelsClient({
     request: async (_, init) => {
       accepts.push(new Headers(init.headers).get('accept')!);
-      const model = accepts.at(-1) === 'application/json' ? { id: 'test' } : { id: 'test', inputLimits };
+      const model = accepts.at(-1) === 'application/json' ? { id: 'test' } : { id: 'test', inputLimits, videoUnderstanding };
       return Response.json({ models: [model], defaultModel: model.id });
     },
   } satisfies Transport);
@@ -21,7 +25,9 @@ test('chat catalog requests extensible input modalities and respects an explicit
   const expanded = await client.getModels('llm');
   const legacy = await client.getModels('llm', { headers: { accept: 'application/json' } });
   assert.deepEqual(expanded.models[0].inputLimits, inputLimits);
+  assert.equal(expanded.models[0].videoUnderstanding?.hostedToolStrategy, 'separate_review');
   assert.equal(legacy.models[0].inputLimits, undefined);
+  assert.equal(legacy.models[0].videoUnderstanding, undefined);
 
   assert.deepEqual(accepts, ['application/vnd.gaia.model-catalog+json, application/json;q=0.9', 'application/json']);
 });
