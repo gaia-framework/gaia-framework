@@ -22,14 +22,14 @@ function isResolvedContentMedia(value: JsonObject): boolean {
     && (typeof value.url === "string" || value.url instanceof Uint8Array);
 }
 
-/** Video read results contain untyped frame and audio objects keyed by time. */
+/** Tag untyped read results in checkpoints. A timestamp and mediaId alone can also be ordinary tool data. */
 export function providerMediaType(value: JsonObject): 'image' | 'audio' | undefined {
-  if (value.type === 'input_image') return 'image';
-  if (value.type === 'input_audio') return 'audio';
+  if (value.type === 'input_image' || value.type === 'video_read_frame') return 'image';
+  if (value.type === 'input_audio' || value.type === 'video_read_audio') return 'audio';
   if (value.type !== undefined) return undefined;
 
-  if (typeof value.timestamp_seconds === 'number') return 'image';
-  if (typeof value.start_seconds === 'number') return 'audio';
+  if (typeof value.timestamp_seconds === 'number' && typeof value.image_url === 'string') return 'image';
+  if (typeof value.start_seconds === 'number' && typeof value.audio_url === 'string') return 'audio';
 
   return undefined;
 }

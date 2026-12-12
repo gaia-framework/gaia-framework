@@ -146,7 +146,8 @@ export class DefaultContentMediaService implements ContentMediaService {
             inputType, url, this.defaultMimeType(inputType), context, mediaIndex,
           );
 
-          return { ...metadata, mediaId: media.id };
+          const type = metadata.type ?? (inputType === 'image' ? 'video_read_frame' : 'video_read_audio');
+          return { ...metadata, type, mediaId: media.id };
         }
 
         if (typeof candidate.mediaId === 'string') {
@@ -187,6 +188,10 @@ export class DefaultContentMediaService implements ContentMediaService {
         const media = await this.requireOwnedMedia(mediaId, userId, inputType);
         const resolvedItem = await this.resolveMedia(media, purpose);
         const field = inputType === 'image' ? 'image_url' : 'audio_url';
+
+        if (metadata.type === 'video_read_frame' || metadata.type === 'video_read_audio') {
+          delete metadata.type;
+        }
 
         return { ...metadata, [field]: resolvedItem.url };
       }

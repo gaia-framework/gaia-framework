@@ -131,7 +131,7 @@ GAIA reads the regional foundation model catalog and system inference profiles. 
 
 For Claude, choose a listed route such as `amazon/us.anthropic.claude-opus-5-5`. The picker includes active text models that support both Converse operations. It excludes embeddings and models that need a different inference API. GAIA offers function tools on supported Amazon and Claude families. Other compatible models currently provide chat.
 
-The key needs `bedrock:ListFoundationModels` and `bedrock:ListInferenceProfiles` for discovery, plus `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the chosen routes. For cross-region inference, authorize the selected profile and its destination foundation models. Operators can complete Anthropic's first-use requirements and Marketplace agreements separately from the runtime key. [Bedrock API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html) Â· [Model discovery](https://docs.aws.amazon.com/bedrock/latest/userguide/models-get-info.html) Â· [API compatibility](https://docs.aws.amazon.com/bedrock/latest/userguide/models-api-compatibility.html)
+The key needs `bedrock:ListFoundationModels` and `bedrock:ListInferenceProfiles` for discovery, plus `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the chosen routes. For cross-region inference, authorize the selected profile and its destination foundation models. Operators can complete Anthropic's first-use requirements and Marketplace agreements separately from the runtime key. [Bedrock API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html) · [Model discovery](https://docs.aws.amazon.com/bedrock/latest/userguide/models-get-info.html) · [API compatibility](https://docs.aws.amazon.com/bedrock/latest/userguide/models-api-compatibility.html)
 
 ## NVIDIA hosted chat
 
@@ -151,7 +151,7 @@ GAIA reads the project catalog and offers the supported models that are ready an
 | Abliterated Large v2 | `abliteration/abliterated-model-large-v2` | Text |
 | Abliterated Large Flash | `abliteration/abliterated-model-large-flash` | Text and images |
 
-All three use the stateless Responses API for chat and streaming. GAIA runs function tools and handles approvals. Reasoning effort is model-specific. Large v2 always reasons, and the base model supports up to `xhigh`. [OpenAI compatibility](https://docs.abliteration.ai/api/openai-compatibility) Â· [Reasoning effort](https://docs.abliteration.ai/capabilities/thinking)
+All three use the stateless Responses API for chat and streaming. GAIA runs function tools and handles approvals. Reasoning effort is model-specific. Large v2 always reasons, and the base model supports up to `xhigh`. [OpenAI compatibility](https://docs.abliteration.ai/api/openai-compatibility) · [Reasoning effort](https://docs.abliteration.ai/capabilities/thinking)
 
 ## Empero
 
@@ -165,7 +165,7 @@ Create a fine-grained Hugging Face token with **Make calls to Inference Provider
 
 GAIA discovers live text-output routes from the router's `GET /v1/models` catalog. An ID such as `huggingface/together/owner/model` selects the Hugging Face repository `owner/model` served by Together. GAIA sends `owner/model:together` to `POST /v1/responses` for both streaming and buffered chat. Use a current ID from your picker. Availability and context limits can differ between providers serving the same model.
 
-GAIA offers function tools on routes that advertise tool support and forwards image inputs on vision models. GAIA owns the conversation history and tool approvals. [Hugging Face Responses API (beta)](https://huggingface.co/docs/inference-providers/guides/responses-api) Â· [Model catalog](https://huggingface.co/inference/models)
+GAIA offers function tools on routes that advertise tool support and forwards image inputs on vision models. GAIA owns the conversation history and tool approvals. [Hugging Face Responses API (beta)](https://huggingface.co/docs/inference-providers/guides/responses-api) · [Model catalog](https://huggingface.co/inference/models)
 
 ## MiniMax
 
@@ -199,10 +199,10 @@ Prefix each route below with `requesty/` when selecting a GAIA model.
 | Requesty route | Generation and whole-image edits |
 | --- | --- |
 | `openai/gpt-image-2` | GPT Image 2 quality, format and size controls |
-| `azure/openai/gpt-image-1`, `azure/openai/gpt-image-1.5`, `azure/openai/gpt-image-2` | Single PNG, automatic size or 1024 Ã— 1024 |
-| `azure/mai-image-2.5` | Single PNG, automatic size or 1024 Ã— 1024 |
-| `openai/gpt-image-2.5-flare`, `openai/gpt-image-2.5-sunburst` | Single PNG, automatic size or 1024 Ã— 1024 |
-| `vertex/google/gemini-2.5-flash-image`, `vertex/google/gemini-3.1-flash-image`, `vertex/gemini-3.1-flash-image@eu` | Gemini Flash Image through Vertex, including the EU route for 3.1. Single PNG, automatic size or 1024 Ã— 1024 |
+| `azure/openai/gpt-image-1`, `azure/openai/gpt-image-1.5`, `azure/openai/gpt-image-2` | Single PNG, automatic size or 1024 × 1024 |
+| `azure/mai-image-2.5` | Single PNG, automatic size or 1024 × 1024 |
+| `openai/gpt-image-2.5-flare`, `openai/gpt-image-2.5-sunburst` | Single PNG, automatic size or 1024 × 1024 |
+| `vertex/google/gemini-2.5-flash-image`, `vertex/google/gemini-3.1-flash-image`, `vertex/gemini-3.1-flash-image@eu` | Gemini Flash Image through Vertex, including the EU route for 3.1. Single PNG, automatic size or 1024 × 1024 |
 
 For **Select area**, choose an editor listed in the painted-selection menu. The Azure, Flare, Sunburst and Gemini Flash routes in this table support whole-image edits only.
 
@@ -210,13 +210,13 @@ The provider sends generation and edit requests to [Requesty's Images API](https
 
 ## Perplexity
 
-Set `PERPLEXITY_API_KEY` on the backend and `PERPLEXITY_LLM_PROVIDER_ENABLED=true` to populate the model picker from `GET /v1/models`. A GAIA model ID such as `perplexity/anthropic/claude-haiku-5-5` sends `anthropic/claude-haiku-5-5` to the Agent API. Chat uses the OpenAI Responses client. All discovered routes are available for text chat. The expanded model catalog reports verified GAIA function calling in `supportsTools` and provider-hosted tools in `supportedHostedTools`. Newly discovered routes start with text chat until each capability is verified. Agent inference requires purchased API credits. The catalog can be available before inference is enabled. [Agent API](https://docs.perplexity.ai/docs/agent-api/openai-compatibility) Â· [Model discovery](https://docs.perplexity.ai/api-reference/models-get)
+Set `PERPLEXITY_API_KEY` on the backend and `PERPLEXITY_LLM_PROVIDER_ENABLED=true` to populate the model picker from `GET /v1/models`. A GAIA model ID such as `perplexity/anthropic/claude-haiku-5-5` sends `anthropic/claude-haiku-5-5` to the Agent API. Chat uses the OpenAI Responses client. All discovered routes are available for text chat. The expanded model catalog reports verified GAIA function calling in `supportsTools` and provider-hosted tools in `supportedHostedTools`. Newly discovered routes start with text chat until each capability is verified. Agent inference requires purchased API credits. The catalog can be available before inference is enabled. [Agent API](https://docs.perplexity.ai/docs/agent-api/openai-compatibility) · [Model discovery](https://docs.perplexity.ai/api-reference/models-get)
 
 To ground a response, select **perplexity_web_search** on a Perplexity model that lists it in `supportedHostedTools`. Referenced results appear as source links in the answer. Ordinary chat does not enable hosted search. GAIA replays conversation history and handles approvals for its own functions.
 
 For ranked results with any tool-capable provider, enable `PERPLEXITY_TOOL_ENABLED=true` and select **perplexity_search**. It takes a query and an optional `max_results` from 1 to 10 (default 5). It returns titles, URLs, excerpts and available dates. For approval before sending a search query, configure `toolApprovals.functions.perplexity_search.mode: always` and use the standalone tool. GAIA suppresses hosted search under that policy. [Search API](https://docs.perplexity.ai/docs/search/overview)
 
-Pass `search_domain_filter` to limit results to domains, subdomains, paths or top-level domains. Prefix a rule with `-` to exclude matching sources. Pass `search_recency_filter` to search within the last `hour`, `day`, `week`, `month` or `year`. For example, these arguments search the RFC Editor for recent publications. [Domain filters](https://docs.perplexity.ai/docs/search/filters/domain-filter) Â· [Time filters](https://docs.perplexity.ai/docs/search/filters/date-time-filters)
+Pass `search_domain_filter` to limit results to domains, subdomains, paths or top-level domains. Prefix a rule with `-` to exclude matching sources. Pass `search_recency_filter` to search within the last `hour`, `day`, `week`, `month` or `year`. For example, these arguments search the RFC Editor for recent publications. [Domain filters](https://docs.perplexity.ai/docs/search/filters/domain-filter) · [Time filters](https://docs.perplexity.ai/docs/search/filters/date-time-filters)
 
 ```json
 {
@@ -236,11 +236,11 @@ Enable image generation with `TOGETHERAI_IMAGES_PROVIDER_ENABLED=true`. FLUX.2 D
 
 Enable video separately with `TOGETHERAI_VIDEOS_PROVIDER_ENABLED=true`. Select `togetherai/ByteDance/Seedance-1.0-lite` for a five-second text-to-video clip. The provider may keep processing a submitted job after GAIA stops waiting. [Together AI video generation](https://docs.together.ai/docs/inference/videos/overview)
 
-Set `TOGETHERAI_SPEECH_PROVIDER_ENABLED=true` for Whisper Large v3 file transcription and Kokoro WAV speech synthesis. Select Together AI for the specific speech operation. [Transcription](https://docs.together.ai/docs/inference/transcription/overview) Â· [Speech synthesis](https://docs.together.ai/docs/inference/text-to-speech/overview)
+Set `TOGETHERAI_SPEECH_PROVIDER_ENABLED=true` for Whisper Large v3 file transcription and Kokoro WAV speech synthesis. Select Together AI for the specific speech operation. [Transcription](https://docs.together.ai/docs/inference/transcription/overview) · [Speech synthesis](https://docs.together.ai/docs/inference/text-to-speech/overview)
 
 ## OpenCode
 
-To use OpenCode as a model gateway, create a personal or service-account API key in the workspace that will pay for requests. A restricted key needs **Models â€º Request** to list and call the workspaceâ€™s models. Set the following variables on the GAIA backend (in `apps/backend/.env` for the stock app), then restart it. [OpenCode API key permissions](https://opencode.ai/docs/console/api/#permissions)
+To use OpenCode as a model gateway, create a personal or service-account API key in the workspace that will pay for requests. A restricted key needs **Models › Request** to list and call the workspace’s models. Set the following variables on the GAIA backend (in `apps/backend/.env` for the stock app), then restart it. [OpenCode API key permissions](https://opencode.ai/docs/console/api/#permissions)
 
 ```dotenv
 OPENCODE_LLM_PROVIDER_ENABLED=true
@@ -249,7 +249,7 @@ OPENCODE_API_KEY=your-workspace-api-key
 
 In a chat, open the model picker, select **OpenCode**, and choose a model. For example, `opencode/deepseek/deepseek-v4.1-flash` sends the upstream ID `deepseek-v4.1-flash` to OpenCode. GAIA keeps the entire upstream route after the vendor prefix, even when the route itself contains a vendor name. Use the exact ID from `GET /api/v1/models?type=llm` when configuring an assistant or calling the GAIA API.
 
-GAIA lists paid text-chat models from the workspace's authenticated OpenCode Models catalog. OpenCode reserves its free chat tier for its own client. Go subscriptions and custom provider connections have separate endpoints. GAIA sends requests through the OpenAI Chat Completions endpoint. OpenCode translates them for text models whose native API is Anthropic Messages, Gemini, or OpenAI Responses. [Model catalog](https://opencode.ai/docs/console/api/models/) Â· [Model endpoints and translation](https://opencode.ai/docs/console/models/#endpoints) Â· [Inference and billing](https://opencode.ai/docs/console/api/inference/)
+GAIA lists paid text-chat models from the workspace's authenticated OpenCode Models catalog. OpenCode reserves its free chat tier for its own client. Go subscriptions and custom provider connections have separate endpoints. GAIA sends requests through the OpenAI Chat Completions endpoint. OpenCode translates them for text models whose native API is Anthropic Messages, Gemini, or OpenAI Responses. [Model catalog](https://opencode.ai/docs/console/api/models/) · [Model endpoints and translation](https://opencode.ai/docs/console/models/#endpoints) · [Inference and billing](https://opencode.ai/docs/console/api/inference/)
 
 Tool calls, reasoning settings, and image input depend on the selected model. GAIA can request a strict JSON schema when the model advertises structured output. For a task that only needs a JSON object, such as citation review, GAIA can also ask the model for JSON in the prompt and validate the returned object before using it.
 
@@ -271,7 +271,7 @@ On Cloudflare, these GAIA routes support tool approvals.
 - `cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast`
 - `cloudflare/@cf/openai/gpt-oss-20b`
 
-Other existing Cloudflare catalog entries retain their text-only route. A selected tool requires a model that accepts function schemas and a matching tool result on a subsequent request. [Cohere compatibility API](https://docs.cohere.com/docs/compatibility-api) Â· [Cloudflare compatible endpoints](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/)
+Other existing Cloudflare catalog entries retain their text-only route. A selected tool requires a model that accepts function schemas and a matching tool result on a subsequent request. [Cohere compatibility API](https://docs.cohere.com/docs/compatibility-api) · [Cloudflare compatible endpoints](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/)
 
 ## Retired GitHub Models service
 
@@ -1042,8 +1042,8 @@ vision model, upload JPEG, PNG or WebP images. GAIA sends their bytes as
 base64 data URLs. Convert AVIF to a supported format before uploading it.
 Use a provider with structured-output support for features that require a JSON
 response format. [Ollama Cloud model names](https://docs.ollama.com/cloud/models)
-Â· [OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility)
-Â· [Structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+· [OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility)
+· [Structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
 
 To verify tool calling against your account, run the following from the repo
 root. It uses the backend environment file and makes live requests, exercising
@@ -1129,9 +1129,9 @@ model does not advertise the corresponding capability.
 Use the same GAIA provider with the LM Studio desktop app or the standalone
 `llmster` daemon.
 
-- **Desktop app** â€” Open LM Studio, download a model, and turn on the server
+- **Desktop app** — Open LM Studio, download a model, and turn on the server
   from the Developer page. [LM Studio API quickstart](https://lmstudio.ai/docs/developer/rest/quickstart)
-- **Headless with `llmster`** â€” Follow the upstream installation steps, then
+- **Headless with `llmster`** — Follow the upstream installation steps, then
   start the daemon and the HTTP server with the commands below. Use `lms get`
   to download a model if you need one. [LM Studio headless setup](https://lmstudio.ai/docs/developer/core/headless)
 

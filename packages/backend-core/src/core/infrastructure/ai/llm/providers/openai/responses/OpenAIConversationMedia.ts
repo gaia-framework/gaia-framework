@@ -170,7 +170,7 @@ export class OpenAIConversationMedia {
     const { frames, duration } = await reader.overview(!!range, signal);
     const offset = range?.[0] ?? 0;
     const scope = range
-      ? 'Review only ' + offset + 'â€“' + range[1] + 's. The attached clip starts at original time ' + offset + 's.'
+      ? 'Review only ' + offset + '–' + range[1] + 's. The attached clip starts at original time ' + offset + 's.'
       : 'Review the full ' + duration + 's video from start to finish.';
     const samples: ResponseUserInputContent[] = [{
       type: 'input_text',

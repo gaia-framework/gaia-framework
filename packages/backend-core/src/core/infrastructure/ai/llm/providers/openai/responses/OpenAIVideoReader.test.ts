@@ -72,6 +72,7 @@ describe('OpenAI client video reads', function () {
     await media.prepareReview(input, { review: 'range', startSeconds: 1.25, endSeconds: 2.5 });
     const projected = media.projectReview(input);
 
+    assert.match(JSON.stringify(projected[0]), /Review only 1\.25\u20132\.5s\./);
     assert.match(JSON.stringify(projected[0]), /1.250 s/);
     assert.match(JSON.stringify(projected[0]), /input_image/);
     assert.equal(projected[1], input[1]);

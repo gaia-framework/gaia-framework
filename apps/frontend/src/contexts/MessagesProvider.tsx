@@ -1030,7 +1030,7 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
     if (images) {
       newContent.push(...images.map((file): MessageContentItem => {
         const type = chatAttachmentKind(file.type);
-        if (type === 'video' && file.mediaId && file.urlExpiresAt) {
+        if (type !== 'image' && file.mediaId && file.urlExpiresAt) {
           return { type, url: file.data, mediaId: file.mediaId, urlExpiresAt: file.urlExpiresAt };
         }
         if (type !== 'image') return { type, url: file.data };

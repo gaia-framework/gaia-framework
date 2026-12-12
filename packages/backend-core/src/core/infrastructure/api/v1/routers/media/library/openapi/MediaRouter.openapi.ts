@@ -90,7 +90,7 @@ export const mediaHttpContract: HttpApiContract = {
           },
         },
         responses: {
-          201: jsonResponse(mediaDto, 'Video saved to the accountâ€™s Media Library.'),
+          201: jsonResponse(mediaDto, 'Video saved to the account’s Media Library.'),
           ...errorResponses([400, 401, 403, 413, 415, 429, 500, 503]),
         },
       }),

@@ -388,6 +388,20 @@ describe("DefaultContentMediaService", () => {
     expect(result).to.deep.equal({ type: "input_image", mediaId: "media-1" });
   });
 
+  it('leaves timestamped tool arguments alone when they are not media read results', async () => {
+    const argumentsList = [
+      { mediaId: 'clip', start_seconds: 1, end_seconds: 2 },
+      { mediaId: 'clip', timestamp_seconds: 3 },
+    ];
+
+    const stored = await service.storeStructuredMedia(argumentsList, context);
+
+    expect(stored).to.deep.equal(argumentsList);
+    expect(await service.resolveStructuredMedia(stored, 'model_input', context.userId)).to.deep.equal(argumentsList);
+    sinon.assert.notCalled(mediaRepository.findByIdForUser);
+    sinon.assert.notCalled(objectStorage.getObject);
+  });
+
   it("stores and reauthorizes native audio and timestamped video reads across approval pauses", async () => {
     const audio = storedMedia({ id: "sound", type: "audio", mimeType: "audio/wav", key: "stored/sound.wav" });
     const frame = storedMedia({ id: "frame", type: "image", mimeType: "image/jpeg" });
@@ -416,8 +430,8 @@ describe("DefaultContentMediaService", () => {
       {
         type: "video_read_call_output",
         output: {
-          frames: [{ timestamp_seconds: 0, mediaId: "frame" }],
-          audio: { start_seconds: 0.5, mediaId: "sound" },
+          frames: [{ type: "video_read_frame", timestamp_seconds: 0, mediaId: "frame" }],
+          audio: { type: "video_read_audio", start_seconds: 0.5, mediaId: "sound" },
         },
       },
     ]);
