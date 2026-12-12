@@ -1,3 +1,4 @@
+import type { ContentMediaService } from '../../../../../../domain/ports/services/media/ContentMediaService.js';
 import { OpenAIConversationMedia } from './OpenAIConversationMedia.js';
 import { OpenAIVideoReader } from './OpenAIVideoReader.js';
 import { decodeOpenAIResponsesCheckpointItems } from './OpenAIResponsesCheckpointCodec.js';
@@ -59,6 +60,62 @@ const makeToolInvocationService = () => ({
 });
 
 describe("OpenAIResponsesApiService", () => {
+  it('scopes the first hosted upload and follow-ups to the current credential, including after rotation', async () => {
+    const sandbox = sinon.createSandbox();
+
+    try {
+      const config = sandbox.createStubInstance(ConfigService);
+      const key = config.getString.withArgs('ai.llm.providers.openai.apiKey');
+      key.returns('fixture-a');
+      const events: string[] = [];
+      const client = new OpenAIClient({
+        apiKey: async () => config.getString('ai.llm.providers.openai.apiKey'),
+        baseURL: 'https://provider.invalid/v1',
+        fetch: async (url, init) => {
+          if (String(url) === 'data:,') return new Response();
+
+          const auth = new Headers(init?.headers).get('authorization');
+          if (String(url).endsWith('/responses')) {
+            events.push(`respond ${auth}`);
+            return new Response('data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+          }
+
+          events.push(`${init?.method} ${auth}`);
+          return Response.json({ id: 'file-1', expires_at: Math.floor(Date.now() / 1000) + 3600 });
+        },
+      });
+      const processor = sandbox.createStubInstance(ToolProcessor);
+      processor.toTools.returns([]);
+      const service = new OpenAIResponsesApiService(
+        sandbox.createStubInstance(WinstonLoggerService), client, sandbox.createStubInstance(DefaultToolExecutor),
+        processor, config, testPromptTemplates,
+      );
+      const content = {
+        resolveContentMedia: sandbox.stub().resolves([{ type: 'video', mediaId: 'original' }]),
+        readChatVideo: sandbox.stub().resolves(Buffer.from([1, 2, 3])),
+      } as unknown as ContentMediaService;
+
+      for (const credential of ['fixture-a', 'fixture-a', 'fixture-b']) {
+        key.returns(credential);
+        const media = new OpenAIConversationMedia('owner', content, 'server');
+        const stream = await service.getResponseStream({
+          model: 'openai/gpt-6.3-astra',
+          messages: [{ role: 'user', content: [{ type: 'input_video_reference', execution: 'client', video_id: 'original' }] }],
+        }, { media });
+
+        for await (const _event of stream) { /* consume the owned fixture */ }
+      }
+
+      expect(events).to.deep.equal([
+        'POST Bearer fixture-a', 'respond Bearer fixture-a',
+        'GET Bearer fixture-a', 'respond Bearer fixture-a',
+        'POST Bearer fixture-b', 'respond Bearer fixture-b',
+      ]);
+    } finally {
+      sandbox.restore();
+    }
+  });
+
   for (const asynchronousRootKey of [false, true]) {
     it(`preserves the original empty canonical URL plus alias policy with a ${asynchronousRootKey ? 'dynamic' : 'static'} root key`, async () => {
       const sandbox = sinon.createSandbox();

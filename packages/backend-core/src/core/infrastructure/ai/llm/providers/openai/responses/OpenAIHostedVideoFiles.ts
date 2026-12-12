@@ -28,6 +28,8 @@ const publish = "if redis.call('get', KEYS[2]) == ARGV[1] then return redis.call
 const unlock = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0";
 
 function cacheKey({ client, userId, mediaId, range, seconds, maxBytes }: Upload): string {
+  if (!client.apiKey) throw new Error('Hosted video requires a resolved OpenAI credential.');
+
   const digest = createHash('sha256').update(JSON.stringify([
     client.baseURL, client.organization, client.project, client.apiKey, userId, mediaId, range, seconds, maxBytes,
   ])).digest('hex');

@@ -810,7 +810,11 @@ export class OpenAIResponsesApiService {
       });
     }
 
+    // The SDK's lazy key is null on first use and can change on a later request.
+    // Pin one credential for both the Files cache and the corresponding Responses request.
+    const hosted = options?.media?.execution === 'server';
     const overrides = {
+      ...(hosted ? { apiKey: this.configService.getString('ai.llm.providers.openai.apiKey') } : {}),
       ...(options?.timeout !== undefined ? { timeout: options.timeout } : {}),
       ...(options?.maxRetries !== undefined ? { maxRetries: options.maxRetries } : {}),
       ...(options?.logLevel !== undefined ? { logLevel: options.logLevel } : {}),

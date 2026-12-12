@@ -108,7 +108,7 @@ export class OpenAIConversationMedia {
   constructor(
     private readonly userId: string,
     private readonly media?: ContentMediaService,
-    private readonly execution: VideoExecutionMode = 'client',
+    readonly execution: VideoExecutionMode = 'client',
     private readonly hostedFileExpirySeconds = 3600,
     private readonly maxHostedBytes?: number,
     private readonly fastMode = false,
