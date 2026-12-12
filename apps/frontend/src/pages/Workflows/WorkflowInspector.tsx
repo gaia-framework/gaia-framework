@@ -12,6 +12,7 @@ import type {
 import { upstreamWorkflowNodes } from '@gaia-framework/browser-sdk';
 import { AssistantContext } from '../../contexts/AssistantContext';
 import { WorkflowChildCatalog, WorkflowChildPicker } from './WorkflowChildPicker';
+import { WorkflowDestination } from './WorkflowStepFinder';
 import { WorkflowFunctionPicker } from './WorkflowFunctionPicker';
 import { WorkflowAccountField } from './WorkflowAccountField';
 import { SourceFields, workflowSourceFields } from './workflowSourceFields';
@@ -191,19 +192,13 @@ export function WorkflowInspector({
           />
         )}
         {ports(node).map((port) => (
-          <Field label={'On ' + port} key={port}>
-            <select
-              value={graph.edges.find((edge) => edge.from === node.id && edge.outcome === port)?.to ?? ''}
-              onChange={(e) => change(connect(graph, node.id, port, e.target.value))}
-            >
-              <option value="">Choose next step</option>
-              {destinations.map((other) => (
-                <option key={other.id} value={other.id}>
-                  {other.label || stepKinds[other.kind]} · {other.id}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <WorkflowDestination
+            key={port}
+            label={'On ' + port}
+            value={graph.edges.find((edge) => edge.from === node.id && edge.outcome === port)?.to ?? ''}
+            nodes={destinations}
+            choose={(id) => change(connect(graph, node.id, port, id))}
+          />
         ))}
         <div className="wf-row">
           <button

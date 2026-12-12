@@ -169,19 +169,22 @@ export default function WatcherEditor({ watcher, watchAgain, onCreate, onUpdate,
             {editing && watcher?.status === 'completed' && <p className="mb-0 text-body-secondary">Edits keep this watcher completed.</p>}
             <Form.Group controlId="watcher-name">
               <Form.Label>Name (optional)</Form.Label>
-              <Form.Control value={name} onChange={event => setName(event.target.value)} />
+              <Form.Control placeholder="Inventory alert" value={name} onChange={event => setName(event.target.value)} />
             </Form.Group>
             <Form.Group controlId="watcher-instruction">
               <Form.Label>What should GAIA watch for?</Form.Label>
               <Form.Control as="textarea" required rows={2} value={instruction}
+                placeholder="Notify me when fewer than 10 units remain."
                 onChange={event => setInstruction(event.target.value)} />
             </Form.Group>
 
+            <h3 className="watcher-section">What to check</h3>
             <WatcherSourceFields source={source} onChange={next => {
               if (next.kind !== source.kind) setScheduleType(next.kind === 'device_event' ? 'event' : 'interval');
               setSource(next);
             }} />
 
+            <h3 className="watcher-section">Timing</h3>
             <Form.Group controlId="watcher-cadence">
               <Form.Label>Check schedule</Form.Label>
               <Form.Select value={scheduleType} onChange={event => setScheduleType(event.target.value)}>
@@ -226,6 +229,7 @@ export default function WatcherEditor({ watcher, watchAgain, onCreate, onUpdate,
               </div>
             )}
 
+            <h3 className="watcher-section">When the condition is met</h3>
             <div className="watcher-field-pair">
               <Form.Group controlId="watcher-repeat">
                 <Form.Label>After a match</Form.Label>

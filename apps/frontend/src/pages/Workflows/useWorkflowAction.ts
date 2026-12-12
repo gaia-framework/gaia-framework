@@ -31,7 +31,7 @@ export function useWorkflowAction() {
       running.current = false;
     }
   }
-  return { busy, error, status, act };
+  return { busy, error, status, act, clearError: () => setError('') };
 }
 
 export type WorkflowAction = ReturnType<typeof useWorkflowAction>['act'];

@@ -43,6 +43,10 @@ export default function WorkflowSettings({
       >
         Export saved draft as template
       </Button>
+      <p className="wf-muted">
+        {dirty ? 'Save your changes before exporting. ' : ''}
+        Templates keep names, labels and layout. Review the JSON before sharing it.
+      </p>
       <Field label="Workflow name">
         <input value={editName} onChange={(e) => setEditName(e.target.value)} />
       </Field>

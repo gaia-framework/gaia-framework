@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button } from 'react-bootstrap';
-import { countLabel } from './workflowGraph';
+import { countLabel, stepTitle } from './workflowGraph';
 import type { WorkflowDefinition, WorkflowNode } from '@gaia-framework/browser-sdk';
 
 type Group = NonNullable<WorkflowDefinition['groups']>[number];
@@ -73,7 +73,7 @@ export function WorkflowGroups({
       <p className="wf-group-help">Group related steps to collapse or expand them together in the designer.</p>
       {step && (
         <div className="wf-group-selection">
-          <span>Selected step <strong>{step.label || step.id}</strong></span>
+          <span>Selected step <strong>{stepTitle(step)}</strong></span>
           {groups.length > 0 && (
             <label className="wf-field">
               <span>Assigned group</span>

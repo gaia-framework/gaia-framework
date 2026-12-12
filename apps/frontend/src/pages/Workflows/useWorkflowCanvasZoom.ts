@@ -8,11 +8,18 @@ type ZoomMode = number | 'fit' | 'readable';
 const maximum = 3;
 const minimumReadable = 0.8;
 
+// Keep the selected step in view across an outline switch, dialog reparenting or a resize.
+function scrollOffset(size: number, worldSize: number, position: number, scale: number, inset = 0) {
+  const overflow = Math.max(0, worldSize * scale - size);
+  if (overflow === 0) return size;
+  return size + Math.min(overflow + inset, Math.max(0, position * scale - size / 2));
+}
+
 export function useWorkflowCanvasZoom(
   canvas: RefObject<HTMLDivElement | null>,
   area: Size,
   bounds: Size,
-  entry: Point,
+  subject: Point,
   expanded: boolean,
   initialFit: boolean,
 ) {
@@ -22,9 +29,9 @@ export function useWorkflowCanvasZoom(
   const fit = area.width && area.height ? Math.min(1, area.width / bounds.width, area.height / bounds.height) : 1;
   const minimum = Math.min(0.04, fit);
   const zoom = typeof mode === 'number' ? mode : mode === 'fit' ? fit : Math.max(fit, minimumReadable);
-  const view = useRef({ zoom, minimum, entry, mode, bounds });
+  const view = useRef({ zoom, minimum, subject, mode, bounds });
   useLayoutEffect(() => {
-    view.current = { zoom, minimum, entry, mode, bounds };
+    view.current = { zoom, minimum, subject, mode, bounds };
   });
 
   const scaleAt = useCallback((factor: number, client: Point) => {
@@ -79,11 +86,10 @@ export function useWorkflowCanvasZoom(
     const frame = requestAnimationFrame(() => {
       const element = canvas.current;
       if (!element) return;
-      const { mode: active, zoom: scale, entry: start, bounds: world } = view.current;
-      const cropX = active === 'readable' && world.width * scale > area.width;
-      const cropY = active === 'readable' && world.height * scale > area.height;
-      element.scrollLeft = area.width + (cropX ? Math.max(0, start.x * scale - area.width * 0.2) : 0);
-      element.scrollTop = area.height + (cropY ? Math.max(0, start.y * scale - area.height / 2) : 0);
+      const { zoom: scale, subject: point, bounds: world } = view.current;
+      element.scrollLeft = scrollOffset(area.width, world.width, point.x, scale);
+      // Leave room for the floating zoom controls below the last row.
+      element.scrollTop = scrollOffset(area.height, world.height, point.y, scale, 56);
     });
     return () => cancelAnimationFrame(frame);
   }, [canvas, area.width, area.height, expanded]);

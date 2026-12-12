@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import RemoveRoundedIcon from '@mui/icons-material/RemoveRounded';
 import MyLocationRoundedIcon from '@mui/icons-material/MyLocationRounded';
@@ -27,6 +27,7 @@ export default function WorkflowCanvas({
   select,
   move,
   connectTarget,
+  focusRequest,
   expanded = false,
   initialFit = false,
 }: {
@@ -35,6 +36,7 @@ export default function WorkflowCanvas({
   select: (id: string) => void;
   move: (id: string, position: WorkflowPosition) => void;
   connectTarget?: (id: string) => void;
+  focusRequest?: { id: string };
   expanded?: boolean;
   initialFit?: boolean;
 }) {
@@ -93,9 +95,10 @@ export default function WorkflowCanvas({
     });
   }, [graph.edges, positions, outlets, minX, minY]);
   const entry = places.get(graph.entry);
+  const start = places.get(selected) ?? entry;
   const viewport = useWorkflowCanvasZoom(canvas, area, { width, height }, {
-    x: (entry?.x ?? minX) - minX,
-    y: (entry?.y ?? minY) - minY + workflowCardSize.height / 2,
+    x: (start?.x ?? minX) - minX + workflowCardSize.width / 2,
+    y: (start?.y ?? minY) - minY + workflowCardSize.height / 2,
   }, expanded, initialFit);
   const zoom = preview?.zoom ?? viewport.zoom;
   const selectedPosition = positions.get(selected);
@@ -108,6 +111,18 @@ export default function WorkflowCanvas({
       y: position.y - minY + workflowCardSize.height / 2,
     }, targetZoom);
   }
+
+  const handledFocus = useRef<typeof focusRequest>(undefined);
+  const jumpToStep = useEffectEvent((id: string) => focusStep(places.get(id), Math.max(1, viewport.zoom)));
+  useLayoutEffect(() => {
+    if (!focusRequest || handledFocus.current === focusRequest || !places.has(focusRequest.id)) return;
+    handledFocus.current = focusRequest;
+    jumpToStep(focusRequest.id);
+
+    // Let the next keyboard command act on the found step without moving the page.
+    const card = canvas.current?.querySelector<HTMLButtonElement>('button[data-workflow-node][aria-pressed="true"]');
+    if (card?.dataset.workflowNode === focusRequest.id) card.focus({ preventScroll: true });
+  }, [focusRequest, places]);
 
   function zoomShortcut(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
