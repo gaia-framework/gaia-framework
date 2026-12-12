@@ -71,11 +71,11 @@ separate argument arrays, exact SHA validation and evidence containment prevent
 accidental command/path interpretation; they do not make an attacker-supplied
 executable or baseline safe to execute. Do not run untrusted revisions with secrets.
 
-Candidate CI installation permits locked dependency lifecycle scripts because the
-backend tests use native dependencies. Baseline installation uses `--mode=skip-build`.
-Disabling candidate scripts without qualifying those native modules would change
-what the application build tests. This is an intentional CI trust boundary, not
-permission to execute arbitrary external pull requests with repository secrets.
+Both candidate and baseline CI installations use `--immutable --mode=skip-build`
+to skip dependency build scripts. Native modules must provide compatible binaries
+for the pinned Node.js version on the Linux runner. Verify those binaries when
+updating dependencies or Node.js. The explicit backend build and tests still run
+code from the candidate revision, so keep untrusted runs isolated from secrets.
 
 The static reference allows inline **styles** for Scalar's generated styles and
 layout attributes. Scripts remain restricted to locally packaged assets; inline

@@ -78,8 +78,7 @@ jobs:
           echo "OASDIFF_BINARY=$RUNNER_TEMP/oasdiff/oasdiff" >> "$GITHUB_ENV"
 
       - name: Install candidate dependencies from its immutable lockfile
-        # Native backend test dependencies require their locked lifecycle scripts.
-        run: yarn install --immutable 2>&1 | tee artifacts/openapi/candidate-install.log
+        run: yarn install --immutable --mode=skip-build 2>&1 | tee artifacts/openapi/candidate-install.log
 
       - name: Install the pinned compatibility checker
         shell: bash

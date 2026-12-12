@@ -435,7 +435,7 @@ for (const client of ['better-sqlite3', ...(process.env.GAIA_TEST_VOICE_PG_PORT 
       }
     });
 
-    for (const conflict of ['none', 'review', 'source', 'replacedSource'] as const)
+    for (const conflict of ['none', 'review', 'source', 'replacedSource', 'duplicateMedia'] as const)
       it(`commits retained source resolution with the decision claim atomically (${conflict})`, async () => {
         const request = await pendingRequest();
 
@@ -509,12 +509,13 @@ for (const client of ['better-sqlite3', ...(process.env.GAIA_TEST_VOICE_PG_PORT 
           expectedRevision: 1,
           earliestContextRevision: 1,
           supportingEvidenceIds: [request.id, review.id],
+          mediaIds: conflict === 'duplicateMedia' ? ['A', 'b', 'b'] : ['A', 'b'],
           evidence: {
             id: review.id,
             messageId: 'input',
             contextRevision: 2,
             text: ' approve',
-            mediaIds: []
+            mediaIds: ['b', 'A']
           }
         };
 

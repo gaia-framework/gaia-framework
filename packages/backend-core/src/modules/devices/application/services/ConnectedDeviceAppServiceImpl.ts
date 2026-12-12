@@ -2,6 +2,7 @@ import { inject, injectable, optional } from "inversify";
 import bcrypt from "bcrypt";
 import crypto, { randomBytes } from "node:crypto";
 import { validateProtocolId, type RealtimeMediaSourceDescriptor } from "@gaia-framework/connected-device-protocol";
+import { compareOrdinalStrings } from "@gaia-framework/workspace-machine-protocol/ordinal";
 import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
 import { LoggerService } from "../../../../core/domain/ports/services/LoggerService.js";
 import CoreTypes from "../../../../core/infrastructure/di/types.js";
@@ -2367,7 +2368,7 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
     const updatedAt = now.toISOString();
     return [...new Set(actions)]
       .filter(action => Boolean(this.normalizeDescriptorText(action, 120)))
-      .sort()
+      .sort(compareOrdinalStrings)
       .slice(0, 100)
       .map(action => ({ action, status: "available" as const, updatedAt }));
   }
@@ -2502,14 +2503,16 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
     if (!actions) {
       return undefined;
     }
-    return [...new Set(actions.filter(action => typeof action === "string" && action.trim()).map(action => action.trim()))].sort();
+    return [...new Set(actions.filter(action => typeof action === "string" && action.trim()).map(action => action.trim()))]
+      .sort(compareOrdinalStrings);
   }
 
   private normalizeSupportedEvents(events?: string[]): string[] | undefined {
     if (!events) {
       return undefined;
     }
-    return [...new Set(events.filter(event => typeof event === "string" && event.trim()).map(event => event.trim().slice(0, 160)))].sort();
+    return [...new Set(events.filter(event => typeof event === "string" && event.trim()).map(event => event.trim().slice(0, 160)))]
+      .sort(compareOrdinalStrings);
   }
 
   private normalizeActionDescriptors(
