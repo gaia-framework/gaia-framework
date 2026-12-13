@@ -464,6 +464,20 @@ jobs:
           mkdir -p out/ci-backend-build
           tar -xzf "$RUNNER_TEMP/backend-build.tar.gz" -C out/ci-backend-build
 
+      # Exercise the real non-root image checks without a second set of builds.
+      - name: Simulate a checkout with umask 077
+        if: matrix.group == 'backend' || matrix.group == 'frontend' || matrix.group == 'admin-frontend'
+        run: |
+          chmod -R go-rwx apps packages .yarn/releases docker package.json yarn.lock LICENSE
+          if [ -d out/ci-backend-build ]; then
+            chmod -R go-rwx out/ci-backend-build
+          fi
+          test "$(stat -c %a package.json)" = 600
+
+      - name: Verify the non-root MCP gateway with restricted inputs
+        if: matrix.group == 'backend'
+        run: docker buildx build --output=type=cacheonly -f apps/mcp-gateway/Dockerfile .
+
       - name: Prepare image build plan
         env:
           IMAGE_GROUP: ${{ matrix.group }}

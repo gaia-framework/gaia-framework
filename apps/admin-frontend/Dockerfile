@@ -38,10 +38,16 @@ RUN node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/core-sdk build
     node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/browser-sdk build && \
     node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/admin-frontend build
 
+# Vite copies files from public/ with the checkout's modes, including under umask 077.
+RUN find apps/admin-frontend/build -type d -exec chmod 0755 {} + && \
+    find apps/admin-frontend/build -type f -exec chmod 0644 {} +
+
 # Stage 2: Serve dashboard with NGINX
 FROM nginx:alpine
 
-COPY LICENSE /usr/share/licenses/gaia/LICENSE
+# Create the directory separately so it keeps traversal permission.
+RUN mkdir -p /usr/share/licenses/gaia
+COPY --chmod=0444 LICENSE /usr/share/licenses/gaia/LICENSE
 
 WORKDIR /usr/share/nginx/html
 
@@ -49,21 +55,26 @@ COPY --from=builder /app/apps/admin-frontend/build ./
 
 # The packaged site is generated on the writable NGINX cache volume.
 RUN ln -sf /var/cache/nginx/gaia-web-site.conf /etc/nginx/conf.d/default.conf
-COPY apps/admin-frontend/docker/nginx/frontend.conf.template /etc/nginx/conf.d/frontend.conf.template
+COPY --chmod=0444 apps/admin-frontend/docker/nginx/frontend.conf.template /etc/nginx/conf.d/frontend.conf.template
 
 # Keep the packaged template available when a deployment mounts its own web root.
-COPY apps/admin-frontend/public/env-config.template.js /usr/local/share/gaia-env-config.template.js
+COPY --chmod=0444 apps/admin-frontend/public/env-config.template.js /usr/local/share/gaia-env-config.template.js
 
 COPY --chmod=0555 docker/render-web-config.sh /usr/local/bin/render-web-config
 COPY apps/admin-frontend/docker/start.sh /start.sh
 
 # Static build assets remain root-owned; only generated configuration is writable.
-RUN sed -i 's/\r$//' /start.sh && chmod +x /start.sh && \
+RUN sed -i 's/\r$//' /start.sh && chmod 0555 /start.sh && \
     sed -i '/^user /d; s|^pid .*;|pid /var/cache/nginx/nginx.pid;|' /etc/nginx/nginx.conf && \
     chown -R nginx:nginx /etc/nginx/conf.d /var/cache/nginx && \
     ln -sf /var/cache/nginx/env-config.js /usr/share/nginx/html/env-config.js
 
 USER 101:101
+RUN test -x /start.sh && sh -n /start.sh && \
+    test -r /usr/share/licenses/gaia/LICENSE && \
+    test -r /etc/nginx/conf.d/frontend.conf.template && \
+    test -r /usr/local/share/gaia-env-config.template.js && \
+    test -r env-config.template.js && test -r index.html && test -r manifest.json
 ENV NGINX_HTTP_PORT=80
 
 # Expose NGINX (80)
