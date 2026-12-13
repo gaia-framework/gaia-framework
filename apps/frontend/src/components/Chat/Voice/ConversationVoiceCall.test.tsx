@@ -42,7 +42,7 @@ it.each(['inline', 'modal', 'floating'] as const)('turns off the companion durin
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   const dock = display === 'floating' ? {
     pinned: true, minimized: true, slot: null, pin: vi.fn(), minimize: vi.fn(), restore: vi.fn(),
-    notifyFailure: vi.fn(), setIdleHeader: vi.fn(),
+    notifyEnd: vi.fn(), setIdleHeader: vi.fn(),
   } : undefined;
   const session = (enabled: boolean) =>
     <AuthContext.Provider value={{ currentUser: { id: 'owner' } } as ContextType<typeof AuthContext>}>

@@ -74,7 +74,7 @@ it.each(['snapshot', 'absent', 'unreadable', 'failed-sink'])('preserves terminal
     })));
 
     expect(view.result.current.error).toBe(error.message);
-    expect(view.result.current.terminalFailure).toBe(true);
+    expect(view.result.current.endNotice).toBe('failure');
     expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
     expect(options.stopMicrophone).toHaveBeenCalled();
     expect(closeTransport).toHaveBeenCalledOnce();
@@ -226,7 +226,7 @@ it('keeps terminal startup failures disconnected through late close events until
     expect(connect).toHaveBeenCalledTimes(1);
     expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
     expect(view.result.current.error).toBe('OpenAI API credits are exhausted.');
-    expect(view.result.current.terminalFailure).toBe(true);
+    expect(view.result.current.endNotice).toBe('failure');
     expect(options.startMicrophone).not.toHaveBeenCalled();
     await act(async () => {
       view.result.current.begin(connect);
@@ -234,7 +234,7 @@ it('keeps terminal startup failures disconnected through late close events until
     });
     expect(connect).toHaveBeenCalledTimes(2);
     expect(options.onStatus).toHaveBeenLastCalledWith('Ready');
-    expect(view.result.current.terminalFailure).toBe(false);
+    expect(view.result.current.endNotice).toBeUndefined();
     expect(view.result.current.error).toBeUndefined();
   } finally { view.unmount(); prepare.mockRestore(); }
 });
@@ -445,7 +445,7 @@ it.each([false, true])('reports socket readiness only for a microphone that fini
   view.unmount();
 });
 
-it.each(['closed', 'disconnected', 'timeout'])('ends on one click despite delayed %s events', async state => {
+async function openVoiceForCloseTest() {
   vi.useFakeTimers();
   const options = { onCaption: vi.fn(), onStatus: vi.fn(), onModel: vi.fn(), startMicrophone: vi.fn().mockResolvedValue(true),
     stopMicrophone: vi.fn(), purgeMicrophone: vi.fn(), muteMicrophone: vi.fn() };
@@ -461,16 +461,38 @@ it.each(['closed', 'disconnected', 'timeout'])('ends on one click despite delaye
     view.result.current.open(model, 'conversation', 'marin', send, () => 0, closeTransport);
     view.result.current.accept(event('voice.session.ready', { voice: 'marin', model }));
   });
+  return { view, options, model, event, send, closeTransport };
+}
+
+it('treats a server time limit as a final close until the user starts another call', async () => {
+  const { view, options, event, closeTransport } = await openVoiceForCloseTest();
+  act(() => {
+    view.result.current.accept(event('voice.session.closed', { state: 'closed', reason: 'duration_limit' }));
+    view.result.current.transportClosed();
+    view.result.current.accept(event('voice.session.ready', {}));
+  });
+  expect(closeTransport).toHaveBeenCalledOnce();
+  expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
+  expect(options.startMicrophone).toHaveBeenCalledOnce();
+  expect(view.result.current.endNotice).toBe('duration_limit');
+  act(() => view.result.current.begin(vi.fn()));
+  expect(view.result.current.endNotice).toBeUndefined();
+  view.unmount();
+});
+
+it.each(['closed', 'disconnected', 'timeout'])('ends on one click despite delayed %s events', async state => {
+  const { view, options, model, event, send, closeTransport } = await openVoiceForCloseTest();
   act(() => view.result.current.close());
   expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
-  expect(view.result.current.terminalFailure).toBe(false);
+  expect(view.result.current.endNotice).toBeUndefined();
   options.onStatus.mockClear();
   act(() => {
     view.result.current.accept(event('voice.session.state', { state: 'closing' }));
     view.result.current.accept(event('voice.session.ready', { voice: 'marin', model }));
     view.result.current.close();
-    if (state !== 'timeout') view.result.current.accept(event('voice.session.closed', { state }));
+    if (state !== 'timeout') view.result.current.accept(event('voice.session.closed', { state, reason: 'duration_limit' }));
   });
+  expect(view.result.current.endNotice).toBeUndefined();
   await act(async () => vi.advanceTimersByTimeAsync(5000));
   if (state === 'timeout') {
     expect(closeTransport).not.toHaveBeenCalled();

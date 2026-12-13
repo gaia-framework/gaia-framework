@@ -80,7 +80,7 @@ function VoiceSession({
   const ready = connectionStatus === 'Ready';
   const idle = connectionStatus === 'Disconnected';
 
-  const { pin, pinned, minimized, setIdleHeader, notifyFailure } = placement ?? {};
+  const { pin, pinned, minimized, setIdleHeader, notifyEnd } = placement ?? {};
   const { live } = call;
   useLayoutEffect(() => {
     setIdleHeader?.(view === 'inline' && idle && !call.preparing);
@@ -88,7 +88,7 @@ function VoiceSession({
   useLayoutEffect(() => {
     if (pinned && idle) {
       if (minimized) {
-        if (live.terminalFailure) notifyFailure?.();
+        if (live.endNotice) notifyEnd?.(live.endNotice);
         onClose();
       }
       else pin?.();
@@ -96,7 +96,7 @@ function VoiceSession({
       pin?.(conversationId);
     }
   }, [pin, pinned, minimized, idle, isLive, ready, conversationId, live.sessionId, live.conversationId,
-    live.terminalFailure, notifyFailure, onClose]);
+    live.endNotice, notifyEnd, onClose]);
 
   useEffect(() => { setView(display); }, [display, show]);
   useEffect(() => { if (model) setPlatform(model.provider); }, [model, setPlatform]);

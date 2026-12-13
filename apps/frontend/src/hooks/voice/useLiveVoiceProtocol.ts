@@ -12,6 +12,7 @@ import { mergeVoiceRequests } from '../../utils/voice/voiceRequests';
 import { voiceRequestPresentation } from '../../services/voice/VoiceRequestPresentation';
 
 type ReceiptBoard = ReadonlyMap<string, Pick<VoiceToolReceipt, 'revision' | 'confirmation'>>;
+export type VoiceEndNotice = 'failure' | 'duration_limit';
 
 function mergeReceipts(previous: ReceiptBoard, receipts: VoiceToolReceipt[]): ReceiptBoard {
   let updated: Map<string, Pick<VoiceToolReceipt, 'revision' | 'confirmation'>> | undefined;
@@ -102,7 +103,7 @@ export function useLiveVoiceProtocol(options: Options) {
   const [taskIds, setTaskIds] = useState<string[]>([]);
   const [pendingRequests, setPendingRequests] = useState<VoicePendingRequest[]>([]);
   const [error, setError] = useState<string>();
-  const [terminalFailure, setTerminalFailure] = useState(false);
+  const [endNotice, setEndNotice] = useState<VoiceEndNotice>();
   const [entries, setEntries] = useState<VoiceTranscriptEntry[]>([]);
   const [presence] = useState(() => new VoicePresence());
   const [pendingText, setPendingText] = useState(false);
@@ -174,7 +175,7 @@ export function useLiveVoiceProtocol(options: Options) {
       // Terminal failure has the same lifecycle fence as End Call. Late state
       // events cannot revive it; only another explicit Connect clears the fence.
       closeRequested.current = true;
-      setTerminalFailure(true);
+      setEndNotice('failure');
       setError(message);
       callbacks.current.onStatus('Disconnected');
     },
@@ -481,6 +482,11 @@ export function useLiveVoiceProtocol(options: Options) {
         if (payload.state === 'disconnected' && !closeRequested.current)
           recovery.lost();
         else {
+          // Expiry is a clean server close. Notify an absent caller, but never
+          // turn a delayed close after End Call into an unsolicited notice.
+          if (!closeRequested.current && payload.reason === 'duration_limit')
+            setEndNotice('duration_limit');
+          closeRequested.current = true;
           recovery.stop();
           callbacks.current.onStatus('Disconnected');
           closeTransport.current();
@@ -775,7 +781,7 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [recovery, stopMedia]);
 
   const begin = useCallback((connect: () => void) => {
-    setTerminalFailure(false);
+    setEndNotice(undefined);
     generation.current++;
     clearTimeout(closeTimer.current);
     callbacks.current.stopMicrophone();
@@ -802,7 +808,7 @@ export function useLiveVoiceProtocol(options: Options) {
     decideCompanion,
     presence,
     error,
-    terminalFailure,
+    endNotice,
     pendingText,
     restoredContext,
     refreshRequests: () => setFinalSnapshot(value => value + 1),

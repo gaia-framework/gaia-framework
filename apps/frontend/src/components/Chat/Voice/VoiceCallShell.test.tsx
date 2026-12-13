@@ -15,9 +15,9 @@ import { RunDock } from '../Companion/RunDock';
 
 const fixture = vi.hoisted(() => ({
   display: 'inline', start: vi.fn(), end: vi.fn(), mute: vi.fn(), speak: vi.fn(), stop: vi.fn(),
-  mount: vi.fn(), persist: vi.fn(), callback: vi.fn(), notify: vi.fn(), dismiss: vi.fn(),
+  mount: vi.fn(), persist: vi.fn(), callback: vi.fn(), notify: vi.fn(), info: vi.fn(), dismiss: vi.fn(),
 }));
-vi.mock('react-toastify', () => ({ toast: { error: fixture.notify, dismiss: fixture.dismiss } }));
+vi.mock('react-toastify', () => ({ toast: { error: fixture.notify, info: fixture.info, dismiss: fixture.dismiss } }));
 
 const model = {
   id: 'live', runtime: 'live', provider: 'openai', displayName: 'Live',
@@ -40,11 +40,11 @@ vi.mock('../Messages/Message', () => ({ default: () => <div>Private caption</div
 vi.mock('../../../hooks/useVoiceChat', () => ({
   useVoiceChat: (props: { conversationId?: string; onRealtimeMessagePersisted: () => void }) => {
     const [source, setSource] = useState<string>();
-    const [terminalFailure, setTerminalFailure] = useState(false);
+    const [endNotice, setEndNotice] = useState<string>();
     const [presence] = useState(() => new VoicePresence());
     fixture.callback = props.onRealtimeMessagePersisted as typeof fixture.callback;
-    fixture.stop.mockImplementation((fatal = false) => {
-      setTerminalFailure(fatal);
+    fixture.stop.mockImplementation((reason?: string) => {
+      setEndNotice(reason);
       setSource(undefined);
     });
     return {
@@ -53,7 +53,7 @@ vi.mock('../../../hooks/useVoiceChat', () => ({
       endSession() { fixture.end(); setSource(undefined); },
       setPlatform: vi.fn(),
       live: {
-        terminalFailure, error: terminalFailure ? 'Sensitive provider details' : undefined,
+        endNotice, error: endNotice === 'failure' ? 'Sensitive provider details' : undefined,
         sessionId: source && 'call-a', conversationId: source,
         presence, preparePlayback: vi.fn(), entries: source ? [{ id: 'entry', text: 'secret' }] : [],
         recording: !!source, recordingStatus: source ? 'on' : 'off',
@@ -273,31 +273,35 @@ it('dismisses a remotely ended minimized session without reconnecting or changin
   fireEvent.click(screen.getByText('Tasks'));
   act(() => { fixture.stop(); });
   expect(fixture.notify).not.toHaveBeenCalled();
+  expect(fixture.info).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('Minimized voice call')).toBeNull();
   expect(voiceCallCoordinator.getInput()).toBeUndefined();
   expect(screen.getByTestId('path')).toHaveTextContent('/tasks');
   expect(fixture.start).toHaveBeenCalledOnce();
 });
 
-it('reports a fatal minimized disconnect once with a safe way back to the original chat', () => {
+it.each([
+  ['failure', 'Voice call ended unexpectedly', fixture.notify],
+  ['duration_limit', 'Voice call reached its time limit', fixture.info],
+] as const)('reports a minimized %s once with a safe way back to the original chat', (reason, message, notify) => {
   start();
   fireEvent.click(screen.getByText('Other chat'));
-  act(() => { fixture.stop(true); });
+  act(() => { fixture.stop(reason); });
   expect(screen.queryByLabelText('Minimized voice call')).toBeNull();
   expect(screen.getByTestId('path')).toHaveTextContent('/conversations/b');
-  expect(fixture.notify).toHaveBeenCalledOnce();
-  const toast = render(fixture.notify.mock.calls[0][0]);
-  expect(toast.container).toHaveTextContent('Voice call ended unexpectedly');
+  expect(notify).toHaveBeenCalledOnce();
+  const toast = render(notify.mock.calls[0][0]);
+  expect(toast.container).toHaveTextContent(message);
   expect(toast.container).not.toHaveTextContent(/Sensitive|Private|secret/);
   click('Open chat');
   expect(screen.getByTestId('path')).toHaveTextContent('/conversations/a');
   expect(fixture.start).toHaveBeenCalledOnce();
-  expect(fixture.dismiss).toHaveBeenCalledWith(fixture.notify.mock.calls[0][1].toastId);
+  expect(fixture.dismiss).toHaveBeenCalledWith(notify.mock.calls[0][1].toastId);
 });
 
 it('keeps failure details in the full call panel and leaves the toast for minimized calls', () => {
   start();
-  act(() => { fixture.stop(true); });
+  act(() => { fixture.stop('failure'); });
   expect(screen.getByText('Sensitive provider details')).toBeVisible();
   expect(fixture.notify).not.toHaveBeenCalled();
 });

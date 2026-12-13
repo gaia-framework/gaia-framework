@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import type { RealtimeApprovalSession } from '../../../types';
 import { useConversation } from '../../../hooks/useConversation';
 import { useSettings } from '../../../hooks/useSettings';
+import type { VoiceEndNotice } from '../../../hooks/voice/useLiveVoiceProtocol';
 import { getWebSocketUrl } from '../../../utils/websocketUtils';
 import { ConversationVoiceCall } from './ConversationVoiceCall';
 
@@ -26,7 +27,7 @@ export interface CallDock {
   minimized: boolean;
   pin: (conversationId?: string) => void;
   setIdleHeader: (idle: boolean) => void;
-  notifyFailure: () => void;
+  notifyEnd: (reason: VoiceEndNotice) => void;
   minimize: () => void;
   restore: () => void;
 }
@@ -59,7 +60,7 @@ export function VoiceCallShell({ children }: { children: ReactNode }) {
   const [call, setCall] = useState<{ owner?: string; minimized?: boolean; completedIn?: string }>();
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [idleHeader, setIdleHeader] = useState(false);
-  const failureId = useId();
+  const noticeId = useId();
   const [approvalSession, setApprovalSession] = useState<RealtimeApprovalSession | null>(null);
   const owner = call?.owner;
   const away = !!owner && owner !== routeId;
@@ -72,19 +73,21 @@ export function VoiceCallShell({ children }: { children: ReactNode }) {
     setIdleHeader(false);
     setApprovalSession(null);
   }, []);
-  useLayoutEffect(() => () => { toast.dismiss(failureId); }, [failureId]);
-  const notifyFailure = useCallback(() => {
+  useLayoutEffect(() => () => { toast.dismiss(noticeId); }, [noticeId]);
+  const notifyEnd = useCallback((reason: VoiceEndNotice) => {
     if (!owner) return;
     // A minimized call may be over a different chat. Never include the
     // provider error, captions or conversation title in the notification.
-    toast.error(<div>
-      Voice call ended unexpectedly.{' '}
+    const expired = reason === 'duration_limit';
+    const notify = expired ? toast.info : toast.error;
+    notify(<div>
+      {expired ? 'Voice call reached its time limit.' : 'Voice call ended unexpectedly.'}{' '}
       <button type="button" className="btn btn-link p-0" onClick={() => {
-        toast.dismiss(failureId);
+        toast.dismiss(noticeId);
         navigate('/conversations/' + encodeURIComponent(owner));
       }}>Open chat</button>
-    </div>, { toastId: failureId });
-  }, [failureId, owner, navigate]);
+    </div>, { toastId: noticeId });
+  }, [noticeId, owner, navigate]);
   const pin = useCallback((id?: string) => {
     setCall(previous => {
       if (!previous || previous.owner === id) return previous;
@@ -103,7 +106,7 @@ export function VoiceCallShell({ children }: { children: ReactNode }) {
     setCall(previous => ({ ...previous, minimized: false }));
   };
   const dock = {
-    slot, minimized, pinned: !!owner, pin, restore, setIdleHeader, notifyFailure,
+    slot, minimized, pinned: !!owner, pin, restore, setIdleHeader, notifyEnd,
     minimize: () => setCall({ owner, minimized: true }),
   };
 
