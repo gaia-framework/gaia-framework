@@ -14,7 +14,7 @@ yarn node apps/frontend/native-companion/build.mjs \
   ../gaia-windows/src/GaiaDesktop.WinUI/Assets/Companion
 ```
 
-Each output contains the same self-contained `index.html` and `voice-companion/calm.webp`. Replace both when rebuilding. Compare the emitted SHA-256 values. Never patch the generated script by hand. Its integrity hash is part of the content security policy. Keep the viewer and Blender projects separate.
+Each output contains the same self-contained `index.html` and `voice-companion/calm.webp`. Replace both when rebuilding. Compare the emitted SHA-256 values. Regenerate the bundle after changing a script or the stylesheet. The content security policy pins both scripts and the stylesheet by SHA-256. Confirm that the canvas appears, the still image takes over with reduced motion, and the page reports no policy violations or external requests. Keep the viewer and Blender projects separate.
 
 ## Checking the first typing gesture
 
