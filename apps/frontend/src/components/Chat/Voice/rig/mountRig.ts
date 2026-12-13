@@ -23,6 +23,7 @@ export function mountRig(
   signal: AbortSignal,
   failed: () => void,
   inspect?: (dt: number) => Frame['inspection'] & { paused?: boolean; conversation?: boolean },
+  onFirstFrame?: (play: (cue: MotionCue) => void) => void,
 ) {
   signal.throwIfAborted();
   const surface = canvas.transferControlToOffscreen();
@@ -32,6 +33,10 @@ export function mountRig(
   let last = 0,
     raf = 0;
   const sequence = new ReactionSequence();
+  const play = (reaction: MotionCue) => {
+    sequence.begin(reaction, performance.now(), presence.interrupt);
+  };
+  let firstFrame = onFirstFrame;
   let cueId = 0;
   const render = (now: number) => {
     if (signal.aborted || document.hidden || !visible) return;
@@ -87,6 +92,13 @@ export function mountRig(
     if (data.behavior && canvas.dataset.behavior !== data.behavior) canvas.dataset.behavior = data.behavior;
     if (data.phase && canvas.dataset.phase !== data.phase) canvas.dataset.phase = data.phase;
     if (data.reaction && canvas.dataset.reaction !== data.reaction) canvas.dataset.reaction = data.reaction;
+    // The worker's ready message only means the assets loaded. A phase is
+    // reported after drawing, including on GPUs with slow shader startup.
+    if (data.phase && firstFrame) {
+      const notify = firstFrame;
+      firstFrame = undefined;
+      notify(play);
+    }
   };
   worker.onerror = failed;
   signal.addEventListener(
@@ -102,7 +114,5 @@ export function mountRig(
   );
   const url = new URL(import.meta.env.BASE_URL + 'voice-companion/', document.baseURI).href;
   worker.postMessage({ canvas: surface, url }, [surface]);
-  return (reaction: MotionCue) => {
-    sequence.begin(reaction, performance.now(), presence.interrupt);
-  };
+  return play;
 }

@@ -74,6 +74,7 @@ it.each(['snapshot', 'absent', 'unreadable', 'failed-sink'])('preserves terminal
     })));
 
     expect(view.result.current.error).toBe(error.message);
+    expect(view.result.current.terminalFailure).toBe(true);
     expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
     expect(options.stopMicrophone).toHaveBeenCalled();
     expect(closeTransport).toHaveBeenCalledOnce();
@@ -225,6 +226,7 @@ it('keeps terminal startup failures disconnected through late close events until
     expect(connect).toHaveBeenCalledTimes(1);
     expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
     expect(view.result.current.error).toBe('OpenAI API credits are exhausted.');
+    expect(view.result.current.terminalFailure).toBe(true);
     expect(options.startMicrophone).not.toHaveBeenCalled();
     await act(async () => {
       view.result.current.begin(connect);
@@ -232,6 +234,7 @@ it('keeps terminal startup failures disconnected through late close events until
     });
     expect(connect).toHaveBeenCalledTimes(2);
     expect(options.onStatus).toHaveBeenLastCalledWith('Ready');
+    expect(view.result.current.terminalFailure).toBe(false);
     expect(view.result.current.error).toBeUndefined();
   } finally { view.unmount(); prepare.mockRestore(); }
 });
@@ -460,6 +463,7 @@ it.each(['closed', 'disconnected', 'timeout'])('ends on one click despite delaye
   });
   act(() => view.result.current.close());
   expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
+  expect(view.result.current.terminalFailure).toBe(false);
   options.onStatus.mockClear();
   act(() => {
     view.result.current.accept(event('voice.session.state', { state: 'closing' }));

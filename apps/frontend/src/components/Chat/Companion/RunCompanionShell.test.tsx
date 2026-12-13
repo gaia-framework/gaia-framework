@@ -204,9 +204,9 @@ it.each([
   const view = render(app(task));
   act(() => progress({ runId: task.runId, conversationId: 'a', state: 'started', hasText: true, companion }));
   await act(() => vi.advanceTimersByTimeAsync(5));
-  const [canvas, , , , inspect] = vi.mocked(mountRig).mock.calls[0];
-  canvas.dataset.phase = 'busy';
-  act(() => { inspect!(.03); });
+  const firstFrame = vi.mocked(mountRig).mock.calls[0][5]!;
+  expect(service.decideCompanion).not.toHaveBeenCalled();
+  act(() => firstFrame(vi.fn()));
   service.decideCompanion.mockReturnValue(new Promise(() => {}));
   await act(() => vi.advanceTimersByTimeAsync(800));
   expect(service.decideCompanion).toHaveBeenCalledTimes(expected ? 1 : 0);

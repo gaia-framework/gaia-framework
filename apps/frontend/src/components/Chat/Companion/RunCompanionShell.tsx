@@ -24,7 +24,8 @@ export function RunCompanionShell({ children }: { children: ReactNode }) {
   const { text, background } = preferences;
   const enabled = !!userId && preferences.enabled !== false && (text !== 'off' || background !== 'off');
   const { hash, state } = useLocation();
-  const blocked = !!voice?.active || !!voice?.showing || !!getSettingsTabFromHash(hash);
+  // An idle inline header keeps replay controls but owns no animation slot.
+  const blocked = voice?.active || (voice?.showing && !voice.idleHeader) || !!getSettingsTabFromHash(hash);
   const [hidden, setHidden] = useState(document.hidden);
   const [records, setRecords] = useState(() => new Map<string, Work>());
   const [director] = useState(() => new RunDirection());

@@ -42,6 +42,7 @@ it.each(['inline', 'modal', 'floating'] as const)('turns off the companion durin
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   const dock = display === 'floating' ? {
     pinned: true, minimized: true, slot: null, pin: vi.fn(), minimize: vi.fn(), restore: vi.fn(),
+    notifyFailure: vi.fn(), setIdleHeader: vi.fn(),
   } : undefined;
   const session = (enabled: boolean) =>
     <AuthContext.Provider value={{ currentUser: { id: 'owner' } } as ContextType<typeof AuthContext>}>
@@ -58,7 +59,7 @@ it.each(['inline', 'modal', 'floating'] as const)('turns off the companion durin
   const { presence, decideCompanion } = call.live;
   const pending = Promise.withResolvers<unknown>();
   decideCompanion.mockReturnValueOnce(pending.promise);
-  rig.load.mockResolvedValue(rig.play);
+  rig.load.mockImplementation((...args) => args[5](rig.play));
   const { rerender } = render(session(false));
   expect(screen.queryByRole('button', { name: 'AI Companion' })).toBeNull();
   expect(document.querySelector('.voice-companion-stage')).toBeNull();
@@ -100,7 +101,7 @@ it.each(['inline', 'modal', 'floating'] as const)('turns off the companion durin
 it.each(['inline', 'modal'] as const)('moves a single active companion from %s and back without reconnecting', async initial => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   const decide = call.live.decideCompanion.mockResolvedValue({ mood: 'curious', gesture: 'compare', face: 'Puzzled' });
-  rig.load.mockResolvedValue(rig.play);
+  rig.load.mockImplementation((...args) => args[5](rig.play));
   const { rerender } = render(panel(initial));
   expect(rig.load).not.toHaveBeenCalled();
   const toggle = button('AI Companion');

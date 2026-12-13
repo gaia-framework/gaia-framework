@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState, type ContextType } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -6,11 +6,18 @@ import { VoicePresence } from '../../../utils/voice/VoicePresence';
 import { voiceCallCoordinator } from '../../../services/voice/VoiceCallCoordinator';
 import { useVoiceComposerInput } from '../../../hooks/voice/useVoiceComposerInput';
 import { VoiceCallShell, useVoiceCallDock } from './VoiceCallShell';
+import { AuthContext } from '../../../contexts/AuthContext';
+import { RunActivityContext, type PendingConversationRun } from '../../../contexts/RunActivityContext';
+import { ServicesContext } from '../../../contexts/ServicesContext';
+import { SettingsContext } from '../../../contexts/SettingsContext';
+import { RunCompanionShell } from '../Companion/RunCompanionShell';
+import { RunDock } from '../Companion/RunDock';
 
 const fixture = vi.hoisted(() => ({
   display: 'inline', start: vi.fn(), end: vi.fn(), mute: vi.fn(), speak: vi.fn(), stop: vi.fn(),
-  mount: vi.fn(), persist: vi.fn(), callback: vi.fn(),
+  mount: vi.fn(), persist: vi.fn(), callback: vi.fn(), notify: vi.fn(), dismiss: vi.fn(),
 }));
+vi.mock('react-toastify', () => ({ toast: { error: fixture.notify, dismiss: fixture.dismiss } }));
 
 const model = {
   id: 'live', runtime: 'live', provider: 'openai', displayName: 'Live',
@@ -33,15 +40,20 @@ vi.mock('../Messages/Message', () => ({ default: () => <div>Private caption</div
 vi.mock('../../../hooks/useVoiceChat', () => ({
   useVoiceChat: (props: { conversationId?: string; onRealtimeMessagePersisted: () => void }) => {
     const [source, setSource] = useState<string>();
+    const [terminalFailure, setTerminalFailure] = useState(false);
     const [presence] = useState(() => new VoicePresence());
     fixture.callback = props.onRealtimeMessagePersisted as typeof fixture.callback;
-    fixture.stop.mockImplementation(() => setSource(undefined));
+    fixture.stop.mockImplementation((fatal = false) => {
+      setTerminalFailure(fatal);
+      setSource(undefined);
+    });
     return {
       connectionStatus: source ? 'Ready' : 'Disconnected',
       startSession() { fixture.start(props.conversationId); setSource(props.conversationId); },
       endSession() { fixture.end(); setSource(undefined); },
       setPlatform: vi.fn(),
       live: {
+        terminalFailure, error: terminalFailure ? 'Sensitive provider details' : undefined,
         sessionId: source && 'call-a', conversationId: source,
         presence, preparePlayback: vi.fn(), entries: source ? [{ id: 'entry', text: 'secret' }] : [],
         recording: !!source, recordingStatus: source ? 'on' : 'off',
@@ -53,10 +65,12 @@ vi.mock('../../../hooks/useVoiceChat', () => ({
 
 function Page() {
   const dock = useVoiceCallDock()!;
+  const run = useContext(RunDock);
   const { conversationId } = useParams();
   const composer = useVoiceComposerInput(conversationId);
   return <>
     <div ref={dock.setSlot} />
+    {run && <div ref={run.mount} />}
     <button onClick={dock.requestCall}>{dock.active ? 'Resume' : 'Start'}</button>
     <output data-testid="composer">{composer.active ? 'in-call' : 'ordinary'}</output>
   </>;
@@ -163,6 +177,7 @@ it('keeps the source session and canvas through routes and sends other drafts on
   expect(signal.aborted).toBe(false);
   fireEvent.click(screen.getByText('Tasks'));
   click('End Call');
+  expect(fixture.notify).not.toHaveBeenCalled();
   expect(signal.aborted).toBe(true);
   expect(voiceCallCoordinator.getInput()).toBeUndefined();
   expect(screen.queryByLabelText('Minimized voice call')).toBeNull();
@@ -192,6 +207,38 @@ it('tears down a finished call before another chat can see its replay controls',
   expect(screen.queryByText('Connect')).toBeNull();
   expect(screen.queryByText('Draft in original conversation')).toBeNull();
   expect(fixture.start).toHaveBeenCalledOnce();
+});
+
+it('restores the chat and another pending approval at hangup and yields both on reconnect', () => {
+  const task: PendingConversationRun = { runId: 'running', conversationId: 'a', recoveryState: 'attached',
+    createdAt: new Date().toISOString() };
+  const approval = { ...task, conversationId: 'b', runId: 'approval',
+    pendingApproval: { approvalRequestId: 'review' } as PendingConversationRun['pendingApproval'] };
+  const pendingRuns = new Map([['a', task], ['b', approval]]);
+  const settings = { companionByUser: { first: { enabled: true, still: true, text: 'activity', background: 'all' } } };
+  const runChatService = { observeProgress: () => () => {} };
+  render(<MemoryRouter initialEntries={['/conversations/a']}>
+    <AuthContext.Provider value={{ currentUser: { id: 'first' } } as ContextType<typeof AuthContext>}>
+      <ServicesContext.Provider value={{ runChatService } as unknown as ContextType<typeof ServicesContext>}>
+        <SettingsContext.Provider value={{ settings } as unknown as ContextType<typeof SettingsContext>}>
+          <RunActivityContext.Provider value={{ pendingRuns } as ContextType<typeof RunActivityContext>}>
+            <VoiceCallShell><RunCompanionShell><Navigation /></RunCompanionShell></VoiceCallShell>
+          </RunActivityContext.Provider>
+        </SettingsContext.Provider>
+      </ServicesContext.Provider>
+    </AuthContext.Provider>
+  </MemoryRouter>);
+  click('Start');
+  click('Connect');
+  expect(screen.queryByLabelText('Chat companion')).toBeNull();
+  expect(screen.queryByText('Review request')).toBeNull();
+  click('End Call');
+  expect(screen.getByText('Connect')).toBeVisible();
+  expect(screen.getByLabelText('Chat companion')).toBeVisible();
+  expect(screen.getByText('Review request')).toHaveAttribute('href', '/conversations/b');
+  click('Connect');
+  expect(screen.queryByLabelText('Chat companion')).toBeNull();
+  expect(screen.queryByText('Review request')).toBeNull();
 });
 
 it('only the original conversation deletion ends a minimized call, even without a text composer', () => {
@@ -225,8 +272,32 @@ it('dismisses a remotely ended minimized session without reconnecting or changin
   start();
   fireEvent.click(screen.getByText('Tasks'));
   act(() => { fixture.stop(); });
+  expect(fixture.notify).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('Minimized voice call')).toBeNull();
   expect(voiceCallCoordinator.getInput()).toBeUndefined();
   expect(screen.getByTestId('path')).toHaveTextContent('/tasks');
   expect(fixture.start).toHaveBeenCalledOnce();
+});
+
+it('reports a fatal minimized disconnect once with a safe way back to the original chat', () => {
+  start();
+  fireEvent.click(screen.getByText('Other chat'));
+  act(() => { fixture.stop(true); });
+  expect(screen.queryByLabelText('Minimized voice call')).toBeNull();
+  expect(screen.getByTestId('path')).toHaveTextContent('/conversations/b');
+  expect(fixture.notify).toHaveBeenCalledOnce();
+  const toast = render(fixture.notify.mock.calls[0][0]);
+  expect(toast.container).toHaveTextContent('Voice call ended unexpectedly');
+  expect(toast.container).not.toHaveTextContent(/Sensitive|Private|secret/);
+  click('Open chat');
+  expect(screen.getByTestId('path')).toHaveTextContent('/conversations/a');
+  expect(fixture.start).toHaveBeenCalledOnce();
+  expect(fixture.dismiss).toHaveBeenCalledWith(fixture.notify.mock.calls[0][1].toastId);
+});
+
+it('keeps failure details in the full call panel and leaves the toast for minimized calls', () => {
+  start();
+  act(() => { fixture.stop(true); });
+  expect(screen.getByText('Sensitive provider details')).toBeVisible();
+  expect(fixture.notify).not.toHaveBeenCalled();
 });

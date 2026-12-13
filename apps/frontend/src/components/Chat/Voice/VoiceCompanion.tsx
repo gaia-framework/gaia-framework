@@ -31,25 +31,27 @@ function CompanionStage({ presence, decide, style, still, personalize }: Props &
   useEffect(() => {
     if (!canvas || !motion) return;
     const controller = new AbortController();
-    let detach = () => {};
     const suspend = () => { if (document.hidden) presence.clear(); };
-    document.addEventListener('visibilitychange', suspend);
-    const fallback = () => { if (!controller.signal.aborted) setFailed(true); };
-    void import('./rig/mountRig').then(async ({ mountRig }) => {
-      if (controller.signal.aborted) return;
-      const play = await mountRig(canvas, presence, controller.signal, fallback);
-      if (controller.signal.aborted) return;
-      detach = presence.attach(new VoiceDirector(decide, direction => {
-        if (controller.signal.aborted || document.hidden) return;
-        setUnavailable(!direction);
-        if (direction) play(direction);
-      }, style, personalize));
-    }).catch(fallback);
-    return () => {
-      document.removeEventListener('visibilitychange', suspend);
+    const { signal } = controller;
+    document.addEventListener('visibilitychange', suspend, { signal });
+    const fallback = () => {
+      if (signal.aborted) return;
       controller.abort();
-      detach();
+      setFailed(true);
     };
+    void import('./rig/mountRig').then(({ mountRig }) => {
+      if (signal.aborted) return;
+      mountRig(canvas, presence, signal, fallback, undefined, play => {
+        if (signal.aborted) return;
+        const detach = presence.attach(new VoiceDirector(decide, direction => {
+          if (signal.aborted || document.hidden) return;
+          setUnavailable(!direction);
+          if (direction) play(direction);
+        }, style, personalize));
+        signal.addEventListener('abort', detach, { once: true });
+      });
+    }).catch(fallback);
+    return () => controller.abort();
   }, [canvas, presence, motion, decide, style, personalize]);
 
   return <>

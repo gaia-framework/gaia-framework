@@ -102,6 +102,7 @@ export function useLiveVoiceProtocol(options: Options) {
   const [taskIds, setTaskIds] = useState<string[]>([]);
   const [pendingRequests, setPendingRequests] = useState<VoicePendingRequest[]>([]);
   const [error, setError] = useState<string>();
+  const [terminalFailure, setTerminalFailure] = useState(false);
   const [entries, setEntries] = useState<VoiceTranscriptEntry[]>([]);
   const [presence] = useState(() => new VoicePresence());
   const [pendingText, setPendingText] = useState(false);
@@ -173,6 +174,7 @@ export function useLiveVoiceProtocol(options: Options) {
       // Terminal failure has the same lifecycle fence as End Call. Late state
       // events cannot revive it; only another explicit Connect clears the fence.
       closeRequested.current = true;
+      setTerminalFailure(true);
       setError(message);
       callbacks.current.onStatus('Disconnected');
     },
@@ -773,6 +775,7 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [recovery, stopMedia]);
 
   const begin = useCallback((connect: () => void) => {
+    setTerminalFailure(false);
     generation.current++;
     clearTimeout(closeTimer.current);
     callbacks.current.stopMicrophone();
@@ -799,6 +802,7 @@ export function useLiveVoiceProtocol(options: Options) {
     decideCompanion,
     presence,
     error,
+    terminalFailure,
     pendingText,
     restoredContext,
     refreshRequests: () => setFinalSnapshot(value => value + 1),

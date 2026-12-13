@@ -38,15 +38,8 @@ function MovingStage({ work, preferences, director, service, inline, relaxed, fa
     observer.observe(canvas);
     void import('../Voice/rig/mountRig').then(({ mountRig }) => {
       if (controller.signal.aborted) return;
-      // Wait for a frame painted by the worker. Slow shader startup or
-      // an unavailable GPU should not waste a paid decision.
-      let drawn = false;
       let settled: string | undefined;
-      const animate = mountRig(canvas, presence, controller.signal, fail, () => {
-        if (!drawn && canvas.dataset.phase) {
-          drawn = true;
-          setPlay(() => animate);
-        }
+      mountRig(canvas, presence, controller.signal, fail, () => {
         // Let an authored gesture land before the inline card folds away.
         const id = presence.completed;
         if (id && id !== settled && canvas.dataset.reaction === 'rest' && canvas.dataset.face === 'Soft') {
@@ -54,7 +47,7 @@ function MovingStage({ work, preferences, director, service, inline, relaxed, fa
           relaxed(id);
         }
         return { portrait: false, conversation: true, hold: id ? 'Soft' : undefined };
-      });
+      }, animate => setPlay(() => animate));
     }).catch(fail);
     return () => {
       controller.abort();

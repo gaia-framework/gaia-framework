@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useMatch, useNavigate } from 'react-router-dom';
+import { toast } from 'react-toastify';
 import type { RealtimeApprovalSession } from '../../../types';
 import { useConversation } from '../../../hooks/useConversation';
 import { useSettings } from '../../../hooks/useSettings';
@@ -11,6 +12,7 @@ interface ChatDock {
   setSlot: (node: HTMLDivElement | null) => void;
   showing: boolean;
   active: boolean;
+  idleHeader: boolean;
   approvalSession: RealtimeApprovalSession | null;
 }
 
@@ -23,6 +25,8 @@ export interface CallDock {
   pinned: boolean;
   minimized: boolean;
   pin: (conversationId?: string) => void;
+  setIdleHeader: (idle: boolean) => void;
+  notifyFailure: () => void;
   minimize: () => void;
   restore: () => void;
 }
@@ -54,6 +58,8 @@ export function VoiceCallShell({ children }: { children: ReactNode }) {
   const inChat = !!useMatch('/') || !!routeId;
   const [call, setCall] = useState<{ owner?: string; minimized?: boolean; completedIn?: string }>();
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [idleHeader, setIdleHeader] = useState(false);
+  const failureId = useId();
   const [approvalSession, setApprovalSession] = useState<RealtimeApprovalSession | null>(null);
   const owner = call?.owner;
   const away = !!owner && owner !== routeId;
@@ -63,8 +69,22 @@ export function VoiceCallShell({ children }: { children: ReactNode }) {
   const present = !!call && (inChat || !!owner) && (!call.completedIn || call.completedIn === routeId);
   const close = useCallback(() => {
     setCall(undefined);
+    setIdleHeader(false);
     setApprovalSession(null);
   }, []);
+  useLayoutEffect(() => () => { toast.dismiss(failureId); }, [failureId]);
+  const notifyFailure = useCallback(() => {
+    if (!owner) return;
+    // A minimized call may be over a different chat. Never include the
+    // provider error, captions or conversation title in the notification.
+    toast.error(<div>
+      Voice call ended unexpectedly.{' '}
+      <button type="button" className="btn btn-link p-0" onClick={() => {
+        toast.dismiss(failureId);
+        navigate('/conversations/' + encodeURIComponent(owner));
+      }}>Open chat</button>
+    </div>, { toastId: failureId });
+  }, [failureId, owner, navigate]);
   const pin = useCallback((id?: string) => {
     setCall(previous => {
       if (!previous || previous.owner === id) return previous;
@@ -83,12 +103,12 @@ export function VoiceCallShell({ children }: { children: ReactNode }) {
     setCall(previous => ({ ...previous, minimized: false }));
   };
   const dock = {
-    slot, minimized, pinned: !!owner, pin, restore,
+    slot, minimized, pinned: !!owner, pin, restore, setIdleHeader, notifyFailure,
     minimize: () => setCall({ owner, minimized: true }),
   };
 
   return <Dock.Provider value={{
-    requestCall: restore, setSlot, showing: present && !minimized, active: !!owner,
+    requestCall: restore, setSlot, showing: present && !minimized, active: !!owner, idleHeader,
     approvalSession: minimized ? null : approvalSession,
   }}>
     {present && <MountedCall conversationId={owner ?? routeId} dock={dock}

@@ -5,10 +5,14 @@ import { SettingsContext } from '../../../contexts/SettingsContext';
 import type { ContextType } from 'react';
 import { VoicePresence } from '../../../utils/voice/VoicePresence';
 import { VoiceMediaRow } from './VoiceMediaRow';
+import type { mountRig } from './rig/mountRig';
 
 const { play, load } = vi.hoisted(() => {
   const play = vi.fn();
-  return { play, load: vi.fn(async () => play) };
+  return { play, load: vi.fn<typeof mountRig>((...args) => {
+    args[5]?.(play);
+    return play;
+  }) };
 });
 vi.mock('./rig/mountRig', () => ({ mountRig: load }));
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
@@ -100,10 +104,55 @@ it('honors reduced motion without starting the graphics engine', () => {
 
 it('falls back to the still if the graphics engine cannot start', async () => {
   const { toggle, source, view } = row();
-  load.mockRejectedValueOnce(new Error('No WebGL'));
+  load.mockImplementationOnce(() => { throw new Error('No WebGL'); });
   toggle();
   await waitFor(() => expect(view.container.querySelector('canvas')).toBeNull());
   expect(source()).toContain('calm.webp');
+});
+
+it('requires a drawn frame before accepting captions and cancels decisions on context loss', async () => {
+  const real = await vi.importActual<typeof import('./rig/mountRig')>('./rig/mountRig');
+  load.mockImplementationOnce(real.mountRig);
+  const presence = new VoicePresence();
+  const decide = vi.fn().mockReturnValue(new Promise<never>(() => {}));
+  let receive!: (event: { data: object }) => void;
+  vi.stubGlobal('Worker', class {
+    set onmessage(listener: typeof receive) { receive = listener; }
+    postMessage() {}
+    terminate() {}
+  });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('requestAnimationFrame', vi.fn());
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const { toggle, source, view } = row(presence, decide);
+  toggle();
+  const canvas = view.container.querySelector('canvas')!;
+  canvas.transferControlToOffscreen = vi.fn();
+  await waitFor(() => expect(receive).toBeDefined());
+  const talk = (turn: string) => {
+    presence.caption('user', turn, false, false, 'u' + turn);
+    presence.caption('assistant', 'Reply', false, false, 'a' + turn);
+  };
+  receive({ data: { ready: true } });
+  talk('before');
+  expect(decide).not.toHaveBeenCalled();
+  const attach = vi.spyOn(presence, 'attach');
+  receive({ data: { phase: 'idle' } });
+  receive({ data: { phase: 'busy' } });
+  expect(attach).toHaveBeenCalledOnce();
+  talk('after');
+  await waitFor(() => expect(decide).toHaveBeenCalledOnce());
+  expect(decide).toHaveBeenCalledWith(expect.objectContaining({
+    lines: [expect.objectContaining({ text: 'after' }), expect.objectContaining({ text: 'Reply' })],
+  }), expect.any(AbortSignal));
+  const signal = decide.mock.calls[0][1];
+  act(() => receive({ data: { failed: true } }));
+  expect(signal.aborted).toBe(true);
+  expect(source()).toContain('calm.webp');
+  expect(view.container.querySelector('canvas')).toBeNull();
+  receive({ data: { phase: 'idle' } });
+  talk('after failure');
+  expect(decide).toHaveBeenCalledOnce();
 });
 
 it.each(['legacy', 'account'])('applies a %s opt-in only for its owner and does not start a director for a still', async source => {
