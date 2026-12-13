@@ -167,11 +167,12 @@ test('both production backend images require offline runtime checks instead of a
     const dockerfile = readFileSync(new URL('../apps/backend/Dockerfile', import.meta.url), 'utf8');
     assert(!dockerfile.includes('workspace @gaia-framework/backend-core test'));
     assert(dockerfile.includes('workspaces focus --production @gaia-framework/backend'));
+    assert.match(dockerfile, /FROM scratch AS runtime-check\r?\nCOPY --chmod=444 apps\/backend\/scripts\/check-runtime-image\.mjs \/check-runtime-image\.mjs/);
     for (const [stage, user, kind] of [['voice-media', 'node', 'voice-media'], ['final', '10001:10001', 'backend']]) {
         const body = dockerfile.split(/^FROM /m).find(section => section.split('\n')[0].trimEnd().endsWith(`AS ${stage}`));
         assert(body, `Missing production stage ${stage}`);
         const userIndex = body.indexOf(`USER ${user}`);
-        const checkIndex = body.indexOf('RUN --network=none --mount=type=bind,source=apps/backend/scripts/check-runtime-image.mjs');
+        const checkIndex = body.indexOf('RUN --network=none --mount=type=bind,from=runtime-check,source=/check-runtime-image.mjs,target=/app/check-runtime-image.mjs');
         assert(userIndex >= 0 && checkIndex > userIndex, 'Check the actual non-root runtime image');
         assert(body.includes('limit=60s; if [ "$BUILDARCH" != "$TARGETARCH" ]; then limit=300s; fi'));
         assert(body.includes(`timeout "$limit" node --expose-gc /app/check-runtime-image.mjs ${kind}`));
