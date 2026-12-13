@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useQueuedRunMessage } from './useQueuedRunMessage';
-import type { RecoverRunResponse, RunChatService } from '../../../services/RunChatService';
+import type { RecoverRunResponse, RunChatService, SendRunChatMessageOptions } from '../../../services/RunChatService';
 
 const completed = { finalStatus: 'completed', run: { id: 'original', conversationId: 'chat' } } as RecoverRunResponse;
 function setup() {
@@ -9,7 +9,8 @@ function setup() {
   const send = vi.fn(async () => { });
   const options = {
     scope: 'owner:chat:computer', text: 'Follow up', runId: 'original' as string | undefined,
-    conversationId: 'chat', waiting: true, eligible: true, service, send
+    conversationId: 'chat', waiting: true, eligible: true, service, send,
+    companion: undefined as SendRunChatMessageOptions['companion'],
   };
   const hook = renderHook((props: typeof options) => useQueuedRunMessage(props), { initialProps: options });
   act(() => hook.result.current.enqueue());
@@ -18,6 +19,12 @@ function setup() {
 }
 
 describe('queued chat follow-up', () => {
+  it('does not authorize interpreting a queued message after a later opt-in', async () => {
+    const h = setup();
+    h.service.recoverRun.mockResolvedValue(completed);
+    h.rerender({ ...h.options, waiting: false, runId: undefined, companion: { owner: 'one', personalize: true } });
+    await waitFor(() => expect(h.send).toHaveBeenCalledWith(undefined));
+  });
   it('delivers once after the originating Run completes and keeps the initial Run intact', async () => {
     const h = setup();
     expect(h.result.current.queued).toBe(true);

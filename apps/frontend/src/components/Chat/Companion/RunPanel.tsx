@@ -11,6 +11,8 @@ const labels: Record<Work['phase'], string> = {
   researching: 'Researching',
   tool: 'Using a tool',
   approval: 'Approval needed',
+  waiting_for_budget: 'Paused for budget',
+  waiting_for_recovery: 'Paused for recovery',
   cancelling: 'Cancelling',
   detached: 'Connection paused',
   restoring: 'Reconnecting',
@@ -37,14 +39,15 @@ type Props = ComponentProps<typeof RunStage> & {
   docked: boolean;
   dock: () => void;
   status: boolean;
+  compact?: boolean;
 };
 
-export function RunPanel({ dismiss, docked, dock, count, next, status, ...stage }: Props) {
+export function RunPanel({ dismiss, docked, dock, count, next, status, compact, ...stage }: Props) {
   const { inline, work } = stage;
   const link = work.phase === 'approval' ? 'Review request' : work.ended ? 'View chat' : 'Open chat';
   return <section className="run-companion" aria-label={inline ? 'Chat companion' : 'Background task'}
-    data-place={inline ? 'chat' : 'floating'} data-state={work.phase} data-docked={docked}>
-    <RunStage {...stage} />
+    data-place={inline ? 'chat' : 'floating'} data-state={work.phase} data-docked={docked} data-compact={compact}>
+    {!compact && <RunStage {...stage} />}
     <div className="run-companion-info">
       <div className="run-companion-title">
         <span role="status">{status ? statusLabel(work.phase, inline) : 'GAIA'}</span>
@@ -65,7 +68,7 @@ export function RunPanel({ dismiss, docked, dock, count, next, status, ...stage 
         aria-label={docked ? 'Float task' : 'Dock task under header'} title={docked ? 'Float task' : 'Dock task under header'}>
         {docked ? <FiArrowUpRight /> : <FiMinus />}
       </button>}
-      <button type="button" onClick={dismiss} aria-label="Dismiss companion for this task" title="Hide companion for this task">
+      <button type="button" onClick={dismiss} aria-label={compact ? 'Dismiss background task update' : 'Dismiss companion for this task'} title="Hide companion for this task">
         <FiX />
       </button>
     </div>

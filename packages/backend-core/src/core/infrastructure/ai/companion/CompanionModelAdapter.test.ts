@@ -59,9 +59,29 @@ describe('Companion model selection', () => {
     sinon.assert.notCalled(registry.getLlmProviderForModel);
   });
 
+  it('withholds dialogue unless the selected model explicitly supports both required capabilities', async () => {
+    const model = 'local/voice-direction';
+    const { choose, fetch, registry } = fixture(model);
+    const provider = sandbox.createStubInstance(OpenAILLMProvider);
+    registry.getLlmProviderForModel.resolves(provider);
+    for (const [toolFree, structured] of [[false, false], [true, false], [false, true]]) {
+      provider.supportsToolFreeCompletion.withArgs(model).returns(toolFree);
+      provider.supportsStructuredOutput.withArgs(model).returns(structured);
+      assert.equal(await choose(), undefined);
+    }
+    registry.getLlmProviderForModel.resolves(Object.assign(provider, {
+      supportsToolFreeCompletion: undefined, supportsStructuredOutput: undefined,
+    }));
+    assert.equal(await choose(), undefined);
+    sinon.assert.notCalled(provider.getResponse);
+    sinon.assert.notCalled(fetch);
+  });
+
   it('uses only final text from configured models and rejects mixed tool or media responses', async () => {
     const { choose, registry } = fixture('local/voice-direction');
     const provider = sandbox.createStubInstance(OpenAILLMProvider);
+    provider.supportsToolFreeCompletion.withArgs('local/voice-direction').returns(true);
+    provider.supportsStructuredOutput.withArgs('local/voice-direction').returns(true);
     registry.getLlmProviderForModel.resolves(provider);
     const reasoning = { type: 'reasoning_text', text: '{"gesture":"rest"}' } as const;
     const answer = { type: 'text', text: '{"gesture":"nod"}' } as const;
@@ -80,6 +100,8 @@ describe('Companion model selection', () => {
   it('routes YAML overrides through the GAIA registry with a closed schema, no tools, and the caller signal', async () => {
     const { choose, fetch, registry, signal } = fixture('azure/voice-direction');
     const provider = sandbox.createStubInstance(OpenAILLMProvider);
+    provider.supportsToolFreeCompletion.withArgs('azure/voice-direction').returns(true);
+    provider.supportsStructuredOutput.withArgs('azure/voice-direction').returns(true);
     registry.getLlmProviderForModel.resolves(provider);
     provider.getResponse.resolves({ role: 'assistant', content: [{ type: 'text', text: '{"gesture":"nod"}' }] });
     assert.deepEqual(await choose(), { gesture: 'nod' });

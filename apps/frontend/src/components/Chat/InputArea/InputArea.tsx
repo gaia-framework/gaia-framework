@@ -9,6 +9,7 @@ import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import { toast } from 'react-toastify';
 import { useMessages } from '../../../hooks/useMessages';
 import { useSettings } from '../../../hooks/useSettings';
+import { companionPreferences } from '../../../utils/companionPreferences';
 import { useComposerDraft } from '../../../contexts/ComposerDrafts';
 import AudioAttachmentRecorder from './AudioAttachmentRecorder';
 import { attachmentCapacity, chatAttachmentIssue, chatAttachmentTypes } from '../../../utils/chatAttachments';
@@ -212,7 +213,14 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     inputConversation?.model === selectedInputModel ? inputConversation?.settings?.reasoningEffort : undefined,
   );
 
-  const getChatResponse = async (input: string, convoId: string, accepted: () => void, images?: SendRunChatMessageOptions['images'],
+  // Snapshot permission on Send or Queue, before file uploads and chat setup.
+  const owner = currentUser?.id;
+  const preference = companionPreferences(settings, owner);
+  const companionConsent = owner && preference.enabled !== false && preference.text === 'expressive' && !preference.still
+    ? { owner, personalize: preference.personalize } : undefined;
+
+  const getChatResponse = async (input: string, convoId: string, accepted: () => void,
+    companion: SendRunChatMessageOptions['companion'], images?: SendRunChatMessageOptions['images'],
     imageMediaIds?: string[], imageEditSelection?: SendRunChatMessageOptions['imageEditSelection']): Promise<void> => {
     logger.log(`ConvoId when sending message: ${convoId}`);
 
@@ -269,6 +277,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
         ...(imageEditSelection ? { imageEditSelection } : {}),
         tools: chatTools,
         providerStreamingEnabled: settings.streamingEnabled,
+        ...(companion && { companion }),
       },
       {
         onRunCreated: async (runId, _conversationId, triggerMessageId) => {
@@ -439,7 +448,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     return { id, target, snapshot };
   };
 
-  const handleSendMessage = async () => {
+  const handleSendMessage = async (companion: SendRunChatMessageOptions['companion']) => {
     const submitted = entry.get();
     if (attachmentIssue || switchingChats || submitted.submitting || submitted.reading) return;
     if (!voiceInput.active && (isWaitingForResponse || isUpdatingConversationModel || computerUnavailable || !input.trim())) return;
@@ -535,7 +544,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
         accepted = true;
         target.removeSubmitted(targetSubmission);
         target.update({ submitting: false });
-      }, images, mediaIds, painted?.selection);
+      }, companion, images, mediaIds, painted?.selection);
     } catch (error) {
       if (!store.active) return;
       logger.error('Error sending message:', error);
@@ -554,7 +563,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     conversationId: activeConversationId, runId: activePendingRun?.runId, waiting: isWaitingForResponse,
     eligible: !!computerOwner && !!activeConversationId && !switchingChats && !draft.submitting && !draft.reading && !computerUnavailable && !isUpdatingConversationModel
       && !isActiveRunCancelling && !voiceInput.active && !selectedFiles.length && !imageReferences.length,
-    text: input, service: runChatService, send: handleSendMessage,
+    text: input, service: runChatService, companion: companionConsent, send: handleSendMessage,
   });
 
   const handleStopRun = async () => {
@@ -694,7 +703,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
 
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                void handleSendMessage();
+                void handleSendMessage(companionConsent);
               }
             }}
             onPaste={handlePaste}
@@ -783,7 +792,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
               isUpdatingConversationModel={isUpdatingConversationModel || computerUnavailable || Boolean(followUp.queued)}
               draftBusy={Boolean(attachmentIssue) || switchingChats || draft.submitting || draft.reading > 0} hasText={Boolean(input.trim())}
               hasAttachments={selectedFiles.length > 0 || imageReferences.length > 0}
-              onSend={handleSendMessage} onStop={handleStopRun} />
+              onSend={() => handleSendMessage(companionConsent)} onStop={handleStopRun} />
           </div>
 
         </div>

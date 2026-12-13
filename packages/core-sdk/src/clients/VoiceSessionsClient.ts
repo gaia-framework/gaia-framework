@@ -45,7 +45,10 @@ export class VoiceSessionsClient {
     signal?: AbortSignal
   ): Promise<VoiceCompanionDirection> {
     const path = `/voice/sessions/${encodeURIComponent(sessionId)}/companion-direction`;
-    const body = { ...input };
+    const body = {
+      ...input,
+      recent: input.recent?.map(({ gesture, face }) => ({ gesture, face })),
+    };
     if (input.previous) {
       const { gesture, face, mood, style, delivery } = input.previous;
       body.previous = { gesture, face, mood, style, delivery };

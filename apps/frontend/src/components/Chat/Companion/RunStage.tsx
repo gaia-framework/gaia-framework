@@ -73,7 +73,7 @@ function MovingStage({ work, preferences, director, service, inline, relaxed, fa
     presence.completed = phase === 'completed' ? work.runId : undefined;
     presence.phase = phase === 'approval' ? 'attend'
       : phase === 'working' || phase === 'tool' || phase === 'researching' ? 'busy' : 'idle';
-    if (['approval', 'cancelled', 'cancelling', 'detached', 'failed'].includes(phase)) presence.clear();
+    if (['approval', 'cancelled', 'cancelling', 'detached', 'failed', 'waiting_for_budget', 'waiting_for_recovery'].includes(phase)) presence.clear();
   }, [phase, work.runId, presence]);
 
   useEffect(() => {

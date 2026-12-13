@@ -499,6 +499,28 @@ describe('InputArea', () => {
     view.unmount();
   });
 
+  it.each([false, true])('captures companion permission at Send before new chat setup finishes (enabled=%s)', async enabled => {
+    const created = Promise.withResolvers<string>();
+    const addConversation = vi.fn(() => created.promise);
+    useConversationMock.mockReturnValue({ ...useConversationMock(), activeConversationId: null,
+      currentConversation: null, conversations: [], addConversation });
+    const choose = (enabled: boolean) => useSettingsMock.mockReturnValue({ settings: {
+      companionByUser: { 'owner-a': { enabled, text: 'expressive', personalize: true } },
+    } });
+    choose(enabled);
+    const send = useServicesMock().runChatService.sendMessageWithRunStream;
+    send.mockResolvedValue({ text: 'ok', finalStatus: 'completed' });
+    const view = render(<InputArea />);
+    fireEvent.change(screen.getByPlaceholderText('Type your message'), { target: { value: 'Test turn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(addConversation).toHaveBeenCalled());
+    choose(true);
+    view.rerender(<InputArea />);
+    created.resolve('new-conversation');
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0][2].companion).toEqual(enabled ? { owner: 'owner-a', personalize: true } : undefined);
+  });
+
   it('saves the new-chat subagent choice before starting its first Run', async () => {
     const addConversation = vi.fn().mockResolvedValue('new-conversation');
 

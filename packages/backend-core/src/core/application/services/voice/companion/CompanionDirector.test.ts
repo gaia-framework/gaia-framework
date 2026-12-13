@@ -164,7 +164,7 @@ describe('AI direction for voice calls', () => {
     const optedIn = { ...turn, personalize: true };
     await director.decide(optedIn, signal, 'owner', 'first');
     await director.decide(optedIn, signal, 'owner', 'second');
-    assert.deepEqual(read.args, [['owner', 'first'], ['owner', 'second']]);
+    assert.deepEqual(read.args, [['owner', 'first', undefined], ['owner', 'second', undefined]]);
     for (const call of choose.getCalls().slice(1))
       assert.deepEqual(JSON.parse(call.args[0]).personality, profile);
     read.rejects(new Error('revoked'));

@@ -186,7 +186,17 @@ export type StepPhase = 'lead' | 'bridge' | 'settle';
 export type DirectionStep = PoseChoice & { mood: Mood; delivery: Delivery; style: Style; phase: StepPhase };
 export type Direction = PoseChoice & { sequence?: DirectionStep[]; mood: Mood; delivery?: Delivery; style?: Style };
 export type Line = { speaker: 'user' | 'assistant'; text: string };
-export type DirectionRequest = { surface?: 'chat'; activity?: Activity; personalize?: boolean; lines: Line[]; previous?: Direction; recent?: PoseChoice[]; style?: Style };
+export type DirectionRequest = {
+  surface?: 'chat';
+  /** Captured by the Run service only. Never accepted from a client or sent to a model. */
+  runScope?: { readonly projectId: string | null; readonly fresh: boolean };
+  activity?: Activity;
+  personalize?: boolean;
+  lines: Line[];
+  previous?: Direction;
+  recent?: PoseChoice[];
+  style?: Style;
+};
 
 
 function validPose(value: unknown): value is Direction {

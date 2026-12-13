@@ -29,12 +29,19 @@ This works inside one authenticated web app tab. Refreshing or closing the tab, 
 accounts or deleting the original conversation releases the call. The legacy Realtime transport keeps
 its previous page-scoped behavior.
 
+Wait for **Ready** before leaving the conversation. Switching chats during setup cancels that attempt.
+Voice guidance stays with the conversation and the selected runtime. Starting a call from New Chat
+keeps the setup when GAIA creates the conversation.
+
 ## AI Companion
 
 In the web app, turn off **Settings → AI Companion → Enable AI Companion** to hide the preview,
 in-call control, chat character and background window. This stops new companion requests and keeps
 your other choices for this account on this browser. Calls and tasks continue. Turning it back on
 restores the in-call button. Automatic display applies when you start a new call.
+Changes to companion preferences apply across open tabs for the same account in this browser.
+Turning on Expressive mode applies to future sends. A message already queued or submitted while
+it was off remains ineligible for dialogue interpretation.
 
 When enabled, select **AI Companion** in a voice call to show or hide the character.
 Under **Settings → AI Companion**, choose **Calm**, **Balanced** (default) or
@@ -47,6 +54,10 @@ WebGL 2 there. When the renderer cannot start, the web app shows a still charact
 device, try **Always show a still image** to keep the status without loading the 3D model.
 Use the preview in Settings to check motion on the current device. The preview uses local
 animation only.
+
+The bundled Nginx configuration allows WebAssembly for the fingerprinted renderer worker so it
+can decode the model. If you serve the frontend behind a custom content security policy, allow
+`'wasm-unsafe-eval'` in `script-src` for that worker response only. Keep the document policy intact.
 
 Voice and expressive chat reactions use the same AI configuration. Configure the backend separately from the voice model.
 
@@ -66,8 +77,8 @@ VOICE_MEDIA_COMPANION_MODEL=openai/gpt-6-luna
 
 These settings configure the reaction model. Each user chooses where the character appears.
 **Activity** and the local preview require no reaction provider. To use another model,
-specify its registered `provider/model` name
-and configure that provider for structured JSON output. Choose a model that can respond within the
+specify its registered `provider/model` name. The provider must declare support for tool-free
+completion and enforced structured output for that model. Choose a model that can respond within the
 2.4-second decision deadline. Missing credentials, invalid results and timeouts leave the call running
 without a new reaction. GAIA never switches to a keyword classifier or a different model.
 
@@ -123,6 +134,10 @@ The window follows chat runs tracked by this browser, including work that needs 
 a monitor for every scheduled job. It stays clear of chat inputs and docks below the header on narrow
 screens. Dismissing the companion leaves the run active. **Review request** returns to the conversation
 for approval. A voice call takes precedence. Closing a browser tab does not keep the renderer alive.
+
+When another chat is answering, background updates use a compact panel with a link back to the task.
+The inline chat keeps the animated character. Computer runs waiting for budget or recovery show a
+paused status until work resumes. Select **Open chat** to review the next step.
 
 Expressive mode can make one dialogue decision per eligible new turn plus at most one longer tool
 activity decision and one approval decision. The server reads up to 480 UTF-16 units from the end of

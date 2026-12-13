@@ -32,13 +32,15 @@ function Slot() {
   </>;
 }
 
-function app(pending: PendingConversationRun | undefined, user = 'one', still = false, enabled?: boolean) {
+function app(pending: PendingConversationRun | undefined, user = 'one', still = false, enabled?: boolean,
+  other: PendingConversationRun[] = []) {
   const accounts = { one: { text: 'expressive', background: 'all', style: 'calm', still, enabled } };
+  const items = pending ? [pending, ...other] : other;
   return <MemoryRouter initialEntries={['/conversations/a']}>
     <AuthContext.Provider value={{ currentUser: { id: user } } as ContextType<typeof AuthContext>}>
       <ServicesContext.Provider value={{ runChatService: service } as unknown as ContextType<typeof ServicesContext>}>
         <SettingsContext.Provider value={{ settings: { companionByUser: accounts } } as unknown as ContextType<typeof SettingsContext>}>
-          <RunActivityContext.Provider value={{ pendingRuns: new Map(pending ? [['a', pending]] : []) } as ContextType<typeof RunActivityContext>}>
+          <RunActivityContext.Provider value={{ pendingRuns: new Map(items.map(item => [item.conversationId, item])) } as ContextType<typeof RunActivityContext>}>
             <RunCompanionShell><Slot /></RunCompanionShell>
           </RunActivityContext.Provider>
         </SettingsContext.Provider>
@@ -60,7 +62,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clear
 it('keeps the original canvas across early navigation, approval and return, then retires on completion', async () => {
   const view = render(app(undefined));
   view.rerender(app(task));
-  act(() => progress({ state: 'started', conversationId: 'a', runId: 'work', hasText: true }));
+  act(() => progress({ state: 'started', conversationId: 'a', runId: 'work', hasText: true, companion: { owner: 'one', personalize: false } }));
   expect(screen.getByText('Working on your request')).toBeVisible();
   const canvas = screen.getByTestId('dock').querySelector('canvas');
   expect(canvas).toBeTruthy();
@@ -88,7 +90,7 @@ it('keeps the original canvas across early navigation, approval and return, then
 
 it('relaxes only after success and waits for an active gesture to land before folding', async () => {
   const view = render(app(task));
-  act(() => progress({ state: 'started', conversationId: 'a', runId: 'work', hasText: true }));
+  act(() => progress({ state: 'started', conversationId: 'a', runId: 'work', hasText: true, companion: { owner: 'one', personalize: false } }));
   await act(() => vi.advanceTimersByTimeAsync(5));
   const [canvas, , , , inspect] = vi.mocked(mountRig).mock.calls[0];
   expect(inspect!(.04).hold).toBeUndefined();
@@ -146,4 +148,69 @@ it('dismissing a task never cancels work or brings the companion back for the sa
   view.rerender(app(undefined));
   expect(screen.queryByLabelText('Background task')).toBeNull();
   expect(service.decideCompanion).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['waiting_for_budget', 'Paused for budget'],
+  ['waiting_for_recovery', 'Paused for recovery'],
+] as const)('shows a parked Computer task as %s across navigation until work resumes', async (state, label) => {
+  render(app(task));
+  fireEvent.click(screen.getByText('Tasks'));
+  act(() => progress({ runId: task.runId, state }));
+  await act(() => vi.advanceTimersByTimeAsync(3500));
+  expect(screen.getByText(label)).toBeVisible();
+  expect(screen.queryByText('Working on your request')).toBeNull();
+  act(() => progress({ runId: task.runId, state: 'responding' }));
+  expect(screen.getByText('Writing a reply')).toBeVisible();
+});
+
+it('keeps a separate review link and presents queued outcomes alongside a busy chat with one renderer', async () => {
+  const approval = { ...task, conversationId: 'b', runId: 'approval',
+    pendingApproval: { approvalRequestId: 'request' } as PendingConversationRun['pendingApproval'] };
+  const finishing = { ...task, conversationId: 'c', runId: 'finishing' };
+  const view = render(app(task, 'one', false, true, [approval, finishing]));
+  expect(screen.getByText('Working on your request')).toBeVisible();
+  expect(screen.getByText('Review request')).toHaveAttribute('href', '/conversations/b');
+  const canvas = screen.getByLabelText('Chat companion').querySelector('canvas');
+  expect(document.querySelectorAll('canvas')).toHaveLength(1);
+  await act(() => vi.advanceTimersByTimeAsync(4000));
+  act(() => progress({ runId: 'finishing', state: 'failed' }));
+  view.rerender(app(task, 'one', false, true, [approval]));
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  expect(screen.getByText('Review request')).toBeVisible();
+  fireEvent.click(screen.getByLabelText('Next task, 2 tasks'));
+  expect(screen.getByText('Task failed')).toBeVisible();
+  expect(screen.getByText('View chat')).toHaveAttribute('href', '/conversations/c');
+  await act(() => vi.advanceTimersByTimeAsync(6600));
+  expect(screen.queryByText('Task failed')).toBeNull();
+  fireEvent.click(screen.getByText('Review request'));
+  expect(screen.getByTestId('review-target')).toHaveTextContent('approval');
+  expect(screen.getByText('Waiting for approval')).toBeVisible();
+  expect(screen.getByLabelText('Chat companion').querySelector('canvas')).toBe(canvas);
+  expect(document.querySelectorAll('canvas')).toHaveLength(1);
+});
+
+it.each([
+  [undefined, false],
+  [{ owner: 'two', personalize: false }, false],
+  [{ owner: 'one', personalize: true }, false],
+  [{ owner: 'one', personalize: false }, true],
+] as const)('checks submission consent and account before deciding with %j', async (companion, expected) => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private notify: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe() { this.notify([{ isIntersecting: true }]); }
+    disconnect() {}
+  });
+  const view = render(app(task));
+  act(() => progress({ runId: task.runId, conversationId: 'a', state: 'started', hasText: true, companion }));
+  await act(() => vi.advanceTimersByTimeAsync(5));
+  const [canvas, , , , inspect] = vi.mocked(mountRig).mock.calls[0];
+  canvas.dataset.phase = 'busy';
+  act(() => { inspect!(.03); });
+  service.decideCompanion.mockReturnValue(new Promise(() => {}));
+  await act(() => vi.advanceTimersByTimeAsync(800));
+  expect(service.decideCompanion).toHaveBeenCalledTimes(expected ? 1 : 0);
+  view.rerender(app(task, 'one', false, false));
+  if (expected) expect(service.decideCompanion.mock.calls[0][2].aborted).toBe(true);
+  expect(screen.queryByLabelText('Chat companion')).toBeNull();
 });

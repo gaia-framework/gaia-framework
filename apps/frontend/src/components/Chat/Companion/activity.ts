@@ -1,5 +1,5 @@
 import type { PendingConversationRun } from '../../../contexts/RunActivityContext';
-import type { RunProgress } from '../../../services/RunChatService';
+import type { RunPause, RunProgress } from '../../../services/RunChatService';
 import type { CompanionPreferences } from '../../../types';
 
 type Phase = Exclude<RunProgress['state'], 'started'> | 'approval' | 'cancelling' | 'detached' | 'restoring';
@@ -9,6 +9,7 @@ export type Work = {
   conversationId: string;
   started: number;
   ended?: number;
+  notifiedAt?: number;
   relaxedAt?: number;
   closing?: boolean;
   phase: Phase;
@@ -22,6 +23,12 @@ export type ActivityOptions = Pick<CompanionPreferences, 'text' | 'background'>;
 const backgroundDelay = 3000;
 const finishDuration = 6500;
 export const collapseMs = 440;
+
+// Give each queued outcome its own reading time, even if an approval or
+// voice call held the slot. Avoid resurfacing stale outcomes on a later visit.
+function backgroundEnd(work: Work, ended: number) {
+  return work.notifiedAt === undefined ? ended + 60000 : work.notifiedAt + finishDuration;
+}
 
 function inlineEnd(work: Work, ended: number) {
   // A quiet response can settle promptly. Give gestures already in motion
@@ -51,16 +58,17 @@ export function recordProgress(previous: Map<string, Work>, event: RunProgress, 
 
 /** The pending collection owns liveness and approvals. Removal alone does
  * not indicate success. Recovery never authorizes sending an old message. */
-export function reconcileWork(previous: Map<string, Work>, pending: Map<string, PendingConversationRun>, now: number) {
+export function reconcileWork(previous: Map<string, Work>, pending: Map<string, PendingConversationRun>, now: number,
+  pause?: (runId: string) => RunPause | undefined) {
   const next = new Map(previous);
   for (const [id, work] of previous) {
-    if (work.ended !== undefined ? now >= work.ended + finishDuration : pending.get(work.conversationId)?.runId !== id)
+    if (work.ended !== undefined ? now >= backgroundEnd(work, work.ended) : pending.get(work.conversationId)?.runId !== id)
       next.delete(id);
   }
   for (const item of pending.values()) {
     if (!next.has(item.runId) && item.recoveryState === 'attached') {
       next.set(item.runId, { conversationId: item.conversationId, runId: item.runId,
-        started: Date.parse(item.createdAt) || now, phase: 'working', expressive: false });
+        started: Date.parse(item.createdAt) || now, phase: pause?.(item.runId) ?? 'working', expressive: false });
     }
   }
   return next;
@@ -79,7 +87,7 @@ export function visibleWork(records: Map<string, Work>, pending: Map<string, Pen
     // background window waits, never a character moving between surfaces.
     const delay = current || entry.shown ? 0 : backgroundDelay;
     if (entry.ended !== undefined) {
-      const expires = current ? inlineEnd(entry, entry.ended) : entry.ended + finishDuration;
+      const expires = current ? inlineEnd(entry, entry.ended) : backgroundEnd(entry, entry.ended);
       if (now >= expires) continue;
       const collapseAt = expires - collapseMs;
       work.closing = current && now >= collapseAt;
@@ -93,7 +101,7 @@ export function visibleWork(records: Map<string, Work>, pending: Map<string, Pen
       else if (run.recoveryState !== 'attached') work.phase = run.recoveryState;
     }
     if (entry.dismissed || (current ? options.text === 'off' : options.background === 'off')) continue;
-    if (work.phase !== 'approval') {
+    if (work.phase !== 'approval' && work.phase !== 'waiting_for_budget' && work.phase !== 'waiting_for_recovery') {
       if (!current && options.background === 'important' && !entry.ended) continue;
       if (delay && now < entry.started + delay) {
         nextAt = Math.min(nextAt, entry.started + delay);
@@ -103,7 +111,8 @@ export function visibleWork(records: Map<string, Work>, pending: Map<string, Pen
     if (current) chat = work;
     else items.push(work);
   }
-  const priority = (work: Work) => work.phase === 'approval' ? 0 : work.ended ? 2 : 1;
+  const priority = (work: Work) => work.phase === 'approval' ? 0
+    : work.phase === 'waiting_for_budget' || work.phase === 'waiting_for_recovery' ? 1 : work.ended ? 2 : 3;
   items.sort((a, b) => priority(a) - priority(b) || b.started - a.started);
   return { chat, items, nextAt };
 }

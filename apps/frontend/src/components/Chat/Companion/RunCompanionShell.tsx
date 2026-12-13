@@ -38,11 +38,13 @@ export function RunCompanionShell({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     if (!enabled || !service) return;
     return service.observeProgress(event => {
-      const allow = !blocked && !document.hidden && text === 'expressive' && !preferences.still;
+      const allow = event.state === 'started' && event.companion?.owner === userId
+        && event.companion?.personalize === !!preferences.personalize
+        && !blocked && !document.hidden && text === 'expressive' && !preferences.still;
       const now = Date.now();
       setRecords(previous => recordProgress(previous, event, now, allow));
     });
-  }, [enabled, service, text, blocked, preferences.still]);
+  }, [enabled, service, text, blocked, preferences.still, preferences.personalize, userId]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -61,18 +63,18 @@ export function RunCompanionShell({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     if (!enabled || !pending) return;
     const now = Date.now();
-    setRecords(previous => reconcileWork(previous, pending, now));
-  }, [enabled, pending]);
+    setRecords(previous => reconcileWork(previous, pending, now, id => service?.pausedStatus?.(id)));
+  }, [enabled, pending, service]);
 
-  useEffect(() => {
-    if (text !== 'expressive' || preferences.still) {
-      director.stop(true);
-      setRecords(previous => {
-        if (![...previous.values()].some(item => item.expressive)) return previous;
-        return new Map([...previous].map(([id, item]) => [id, { ...item, expressive: false }]));
-      });
-    }
-  }, [text, preferences.still, director]);
+  useLayoutEffect(() => {
+    // Consent changes apply to future turns. Cancel any queued/active decision
+    // and never apply an expanded scope to a previously submitted message.
+    director.stop(true);
+    setRecords(previous => {
+      if (![...previous.values()].some(item => item.expressive)) return previous;
+      return new Map([...previous].map(([id, item]) => [id, { ...item, expressive: false }]));
+    });
+  }, [text, preferences.still, preferences.personalize, director]);
 
   const now = Date.now();
   const { chat, items, nextAt } = enabled && !hidden && !blocked && pending
@@ -85,16 +87,25 @@ export function RunCompanionShell({ children }: { children: ReactNode }) {
   }, [nextAt]);
 
   const index = Math.max(0, items.findIndex(item => item.runId === selected));
-  const work = chat ?? items[index];
-  const visibleId = work?.runId;
+  const backgroundWork = items[index];
+  const work = chat ?? backgroundWork;
+  const chatId = chat?.runId;
+  const backgroundId = backgroundWork?.runId;
   useLayoutEffect(() => {
-    if (!visibleId) return;
+    if (!chatId && !backgroundId) return;
+    const shownAt = Date.now();
     setRecords(previous => {
-      const record = previous.get(visibleId);
-      if (!record || record.shown) return previous;
-      return new Map(previous).set(visibleId, { ...record, shown: true });
+      let next = previous;
+      for (const id of [chatId, backgroundId]) {
+        if (!id) continue;
+        const record = previous.get(id);
+        if (!record || (record.shown && (record.ended === undefined || record.notifiedAt !== undefined))) continue;
+        if (next === previous) next = new Map(previous);
+        next.set(id, { ...record, shown: true, notifiedAt: record.ended === undefined ? undefined : shownAt });
+      }
+      return next;
     });
-  }, [visibleId]);
+  }, [chatId, backgroundId, chat?.ended, backgroundWork?.ended]);
   const mount = useCallback((slot: HTMLDivElement | null) => {
     if (slot) slot.appendChild(host);
   }, [host]);
@@ -111,18 +122,28 @@ export function RunCompanionShell({ children }: { children: ReactNode }) {
       return new Map(previous).set(id, { ...record, relaxedAt });
     });
   }, [setRecords]);
-  const dismiss = () => {
-    if (work) setRecords(previous => new Map(previous).set(work.runId, { ...work, dismissed: true }));
-    setSelected(undefined);
+  const dismiss = (id: string) => {
+    setRecords(previous => {
+      const record = previous.get(id);
+      return record ? new Map(previous).set(id, { ...record, dismissed: true }) : previous;
+    });
+    if (id === backgroundId) setSelected(undefined);
+  };
+  const panel = {
+    preferences, director, relaxed, docked, count: items.length, dock: () => setDocked(value => !value),
+    next: items.length > 1 ? () => setSelected(items[(index + 1) % items.length].runId) : undefined,
   };
 
   return <RunDock.Provider value={dock}>
-    {work && service && createPortal(<RunPanel work={work} preferences={preferences} director={director} service={service}
-      inline={!!chat} relaxed={relaxed} status={!chat || settings?.showRunStatusAndDuration !== false}
-      count={items.length} dismiss={dismiss} docked={docked} dock={() => setDocked(value => !value)}
-      next={items.length > 1 ? () => setSelected(items[(index + 1) % items.length].runId) : undefined}
+    {work && service && createPortal(<RunPanel {...panel} work={work} service={service}
+      inline={!!chat} status={!chat || settings?.showRunStatusAndDuration !== false} dismiss={() => dismiss(work.runId)}
     />, host)}
-    {work && !chat && <div ref={mount} className="run-companion-dock" />}
+    {backgroundWork && service && (chat
+      ? <div key="compact" className="run-companion-dock">
+          <RunPanel {...panel} work={backgroundWork} service={service} compact inline={false}
+            status dismiss={() => dismiss(backgroundWork.runId)} />
+        </div>
+      : <div ref={mount} className="run-companion-dock" />)}
     <ReviewCompanionRun.Provider value={enabled ? state?.reviewCompanionRun : undefined}>
       {children}
     </ReviewCompanionRun.Provider>

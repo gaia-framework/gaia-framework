@@ -35,6 +35,8 @@ export interface RunChatStreamHandlers extends RunStreamHandlers {
 }
 
 export interface SendRunChatMessageOptions {
+  /** Local eligibility captured on Send. Never forward it to createRun. */
+  companion?: { owner: string; personalize: boolean };
   computerId?: string;
   workspaceId?: string;
   settings?: LLMSettings;
@@ -113,22 +115,43 @@ interface RunStreamAccumulator extends Pick<MessageRecord, 'webSources' | 'voice
   pendingApproval?: PendingRunApproval;
 }
 
+export type RunPause = 'waiting_for_budget' | 'waiting_for_recovery';
+
 export type RunProgress =
-  | { runId: string; state: 'started'; conversationId: string; hasText: boolean }
-  | { runId: string; state: 'responding' | 'researching' | 'tool' | 'working' | 'completed' | 'failed' | 'cancelled' };
+  | { runId: string; state: 'started'; conversationId: string; hasText: boolean; companion?: SendRunChatMessageOptions['companion'] }
+  | { runId: string; state: RunPause | 'responding' | 'researching' | 'tool' | 'working' | 'completed' | 'failed' | 'cancelled' };
 
 export class RunChatService {
   constructor(private readonly client: GaiaFrameworkClient) {}
 
   private readonly observers = new Set<(event: RunProgress) => void>();
+  // An open Computer stream can park indefinitely, including while the
+  // companion is disabled. Remember only its reason until the stream exits.
+  private readonly paused = new Map<string, RunPause>();
+
+  pausedStatus(runId: string) {
+    return this.paused.get(runId);
+  }
+
+  private reconcilePause(runId: string, snapshot: Pick<RunDto, 'status' | 'statusDetail'>, reconnecting = false) {
+    const detail = snapshot.statusDetail;
+    if (snapshot.status === 'running' && (detail === 'waiting_for_budget' || detail === 'waiting_for_recovery')) {
+      if (this.paused.get(runId) !== detail) this.report({ runId, state: detail });
+    } else if ((reconnecting || this.paused.has(runId)) && (snapshot.status === 'running' || snapshot.status === 'queued')) {
+      this.report({ runId, state: 'working' });
+    }
+  }
 
   observeProgress(listener: (event: RunProgress) => void) {
     this.observers.add(listener);
     return () => { this.observers.delete(listener); };
   }
 
-  private report(event: RunProgress) {
-    for (const listener of this.observers) {
+  private report(event: RunProgress, recipients = this.observers) {
+    if (event.state === 'waiting_for_budget' || event.state === 'waiting_for_recovery') this.paused.set(event.runId, event.state);
+    else this.paused.delete(event.runId);
+    for (const listener of recipients) {
+      if (!this.observers.has(listener)) continue;
       // A display failure must never interrupt a run or trigger an SSE retry.
       try { listener(event); } catch { /* progress is optional */ }
     }
@@ -255,6 +278,9 @@ export class RunChatService {
     options: SendRunChatMessageOptions = {},
     handlers: RunChatStreamHandlers = {},
   ): Promise<RunChatStreamResponse> {
+    // Only a continuous subscription may authorize this turn. A new listener
+    // can still display local progress through the normal pending Run state.
+    const recipients = new Set(this.observers);
     const run = await this.client.runs.createRun({
       conversationId,
       content: this.buildContent(userMessage, options.images, options.imageMediaIds, Boolean(options.imageEditSelection)),
@@ -274,9 +300,11 @@ export class RunChatService {
     });
 
     await handlers.onRunCreated?.(run.runId, conversationId, run.triggerMessageId);
-    this.report({ runId: run.runId, conversationId, state: 'started', hasText: !!userMessage.trim() });
+    this.report({ runId: run.runId, conversationId, state: 'started', hasText: !!userMessage.trim(),
+      ...(options.companion && { companion: options.companion }) }, recipients);
 
-    const stream = await this.streamRunWithFallback(run.runId, handlers);
+    const stream = await this.streamRunWithFallback(run.runId, handlers)
+      .finally(() => this.paused.delete(run.runId));
 
     let result: RunResultResponse | null = null;
     let finalStatus: RunChatStreamResponse['finalStatus'] = 'error';
@@ -334,6 +362,7 @@ export class RunChatService {
     handlers: RunChatStreamHandlers = {},
     options: ContinueRecoveredRunOptions = {},
   ): Promise<RunChatStreamResponse> {
+    this.reconcilePause(snapshot.runId, snapshot, true);
     const stream = await this.streamRunWithFallback(snapshot.runId, handlers, {
       after: snapshot.latestSequence,
       signal: options.signal,
@@ -342,7 +371,7 @@ export class RunChatService {
       seedPendingApproval: snapshot.pendingApproval ?? undefined,
       seedContent: snapshot.partialMessage?.contentItems ?? [],
       seedMetadata: getRecoverySnapshotMetadata(snapshot),
-    });
+    }).finally(() => this.paused.delete(snapshot.runId));
 
     let result: RunResultResponse | null = null;
     let finalStatus: RunChatStreamResponse['finalStatus'] = 'error';
@@ -477,6 +506,7 @@ export class RunChatService {
             ...(options.signal ? { signal: options.signal } : {}),
           });
 
+          this.reconcilePause(runId, recovery);
           this.mergeRecoveryContent(accumulator, recovery);
 
           accumulator.pendingApproval = recovery.pendingApproval ?? undefined;
@@ -520,6 +550,7 @@ export class RunChatService {
         }
 
         const run = await this.tryGetRun(runId, options.signal);
+        if (run) this.reconcilePause(runId, run);
 
         if (run?.status === 'completed' || run?.status === 'cancelled' || run?.status === 'failed') {
           this.updateSavedMessageMetadata(accumulator, run.resultMessageId);
@@ -552,12 +583,18 @@ export class RunChatService {
   ): RunChatStreamHandlers {
     let last: RunProgress['state'] = 'working';
     const progress = (state: 'responding' | 'working' | 'researching' | 'tool') => {
-      if (state === last) return;
+      if (state === last && !this.paused.has(runId)) return;
       last = state;
       this.report({ runId, state });
     };
     return {
       onEvent: async (event, data, sequence) => {
+        if (event === 'run.waiting_for_budget' || event === 'run.recovery_required') {
+          this.report({ runId, state: event === 'run.waiting_for_budget' ? 'waiting_for_budget' : 'waiting_for_recovery' });
+        } else if (this.paused.has(runId) && (event.startsWith('message.') || event === 'tool_call' || event === 'approval.required')) {
+          // The server keeps the same stream open across a manual resume.
+          progress('working');
+        }
         if (event.startsWith('subagent.') && typeof window !== 'undefined') {
           window.dispatchEvent(new Event(SUBAGENT_ACTIVITY_EVENT));
         }
@@ -753,6 +790,7 @@ export class RunChatService {
       if (signal?.aborted)
         throw new DOMException('The operation was aborted.', 'AbortError');
 
+      this.reconcilePause(runId, recovery);
       for (const item of recovery.partialMessage?.contentItems ?? []) {
         if (item.type === 'tool_invocation') {
           await handlers.onToolInvocationUpdated?.(item, { toolInvocation: item }, recovery.latestSequence);

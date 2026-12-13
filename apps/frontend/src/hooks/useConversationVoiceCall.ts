@@ -11,10 +11,14 @@ type Options = Omit<Parameters<typeof useVoiceChat>[0], 'isActive' | 'conversati
   visible?: boolean;
   pinned?: boolean;
   assistantId?: string;
+  onConversationCreated?: (id: string) => void;
+  onNewChat?: () => void;
 };
 
 /** Live may continue in the app shell only after admission pins its original conversation. */
-export function useConversationVoiceCall({ conversationId, assistantId, visible = true, pinned = false, ...options }: Options) {
+export function useConversationVoiceCall({
+  conversationId, assistantId, visible = true, pinned = false, onConversationCreated, onNewChat, ...options
+}: Options) {
   const location = useLocation();
   const { addConversation, setActiveConversation } = useConversation();
   const { selectedModel } = useModels();
@@ -74,6 +78,8 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
 
     const retained = pinned && options.sessionModel?.runtime === 'live' && !!conversationId;
     if (!visible || (changed && !activatingCreatedConversation && !retained)) {
+      // New Chat from the blank page starts a fresh draft without changing IDs.
+      if (changed && !conversationId) onNewChat?.();
       disconnect();
 
       return;
@@ -84,9 +90,10 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
       setPreparing(false);
       startSession();
     }
-  }, [location.key, location.pathname, location.hash, conversationId, visible, pinned, options.sessionModel?.runtime, preparing, disconnect, startSession]);
+  }, [location.key, location.pathname, location.hash, conversationId, visible, pinned, options.sessionModel?.runtime,
+    preparing, disconnect, startSession, onNewChat]);
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     voiceCallCoordinator.release(owner.current);
     attempt.current = null;
     endSession.current();
@@ -121,6 +128,7 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
         return;
 
       request.targetId = id;
+      onConversationCreated?.(id);
 
       await setActiveConversation(id);
     } catch {

@@ -70,6 +70,27 @@ test('voice companion keeps only the main pose when a previous response includes
   assert.equal(previous.sequence?.[0].phase, 'lead');
 });
 
+test('voice companion projects full responses and sequence steps to gesture and face history', async () => {
+  const direction: VoiceCompanionDirection = {
+    gesture: 'quietCelebration', face: 'Admiration', mood: 'encouraging', delivery: 'natural', style: 'balanced',
+    sequence: [{ phase: 'lead', gesture: 'leanIn', face: 'Concerned', mood: 'engaged', delivery: 'light', style: 'balanced' }],
+  };
+  const sent: unknown[] = [];
+  const client = new VoiceSessionsClient({
+    async request(_path, init) {
+      sent.push(JSON.parse(String(init.body)));
+      return Response.json(direction);
+    },
+  });
+  const previous = await client.decideCompanion('room', input);
+  const recent = [...previous.sequence!, previous];
+  const history = [{ gesture: 'leanIn', face: 'Concerned' }, { gesture: 'quietCelebration', face: 'Admiration' }];
+  await client.decideCompanion('room', { ...input, recent });
+  await client.decideCompanion('room', { activity: 'tool', lines: [], recent });
+  assert.deepEqual(sent, [input, { ...input, recent: history }, { activity: 'tool', lines: [], recent: history }]);
+  assert.deepEqual(previous, direction);
+});
+
 test('voice companion sends only the activity label and empty captions after a personalized turn', async () => {
   const activities: VoiceCompanionActivity[] = [
     'working', 'researching', 'tool', 'approval', 'completed', 'failed', 'cancelled',

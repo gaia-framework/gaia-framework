@@ -34,7 +34,8 @@ export class RunDirection {
     if (preferences.enabled === false || preferences.text !== 'expressive' || !work.expressive || preferences.still)
       return this.stop(true);
     if (this.context?.conversation !== conversationId) this.context = undefined;
-    if (phase === 'cancelled' || phase === 'cancelling' || phase === 'detached' || phase === 'restoring' || phase === 'failed')
+    if (phase === 'cancelled' || phase === 'cancelling' || phase === 'detached' || phase === 'restoring' || phase === 'failed'
+      || phase === 'waiting_for_budget' || phase === 'waiting_for_recovery')
       return this.stop(true);
     // A late decision must not restart the performance as the card closes.
     if (phase === 'completed') return this.stop();

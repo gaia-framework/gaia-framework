@@ -3,10 +3,18 @@ import type { ConfigService } from '@gaia-framework/config';
 import CoreTypes from '../../../../infrastructure/di/types.js';
 import type { CognitiveMemoryStore } from '../../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import type { ContextScopeResolver } from '../../../../domain/ports/services/ContextScopeResolver.js';
+import type { DirectionRequest } from '../../../../domain/models/voice/CompanionDirection.js';
+import { AppError } from '../../../../../shared/types/errorTypes.js';
 import { containsSensitiveConversationRecallText } from '../../../../domain/services/conversation-recall/ConversationRecallPolicy.js';
 import { AdaptiveIdentityService } from '../../identity/AdaptiveIdentityService.js';
 
 export type Personality = { preferences: string[]; traits: string[] };
+
+export class CompanionScopeChanged extends AppError {
+  constructor() {
+    super(409, 'This Run has no eligible chat message.');
+  }
+}
 
 function excerpts(values: string[]) {
   return [...new Set(values.map(value => value.trim()))]
@@ -25,8 +33,10 @@ export class CompanionPersonality {
     @inject(CoreTypes.ConfigService) private readonly config: Pick<ConfigService, 'getOptionalBoolean'>,
   ) {}
 
-  async read(userId: string, conversationId: string): Promise<Personality | undefined> {
+  async read(userId: string, conversationId: string, expected?: DirectionRequest['runScope']): Promise<Personality | undefined> {
     const scope = await this.scopes.resolve(userId, conversationId);
+    if (expected && (scope.projectId !== expected.projectId || !!scope.fresh !== expected.fresh))
+      throw new CompanionScopeChanged();
     if (scope.fresh) return;
     const useMemory = this.config.getOptionalBoolean('memory.context.enabled') !== false;
     const [saved, learned, identity] = await Promise.all([
@@ -34,6 +44,9 @@ export class CompanionPersonality {
       useMemory ? this.memory.list(userId, scope, 'user_model') : [],
       this.identity.companionTraits(userId, conversationId, scope),
     ]);
+    // An idle conversation can move while we collect the profile. The resolver
+    // checks project membership, memory mode and freshness against the capture.
+    if (expected) await this.scopes.resolve(userId, conversationId, scope);
     const preferences = excerpts([
       ...saved.map(item => item.content),
       ...learned.filter(item => item.state === 'stated' && !item.supersededAt).map(item => item.quote),

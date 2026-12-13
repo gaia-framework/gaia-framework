@@ -42,6 +42,7 @@ export class RunCompanionService {
     if (input.dialogue) {
       if (room.purpose === 'subagent' || (room.projectId ?? null) !== (run.projectId ?? null))
         throw new AppError(409, 'This Run has no eligible chat message.');
+      context.runScope = { projectId: run.projectId ?? null, fresh: !!room.fresh };
       context.lines = [{ speaker: 'user', text: await this.triggerText(run) }];
       context.personalize = input.personalize;
     } else {

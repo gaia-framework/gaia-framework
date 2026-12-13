@@ -32,6 +32,8 @@ export class CompanionModelAdapter implements CompanionModel {
     // Operators can select a different configured GAIA provider with structured output.
     const provider = await this.providers.getLlmProviderForModel(model);
     signal.throwIfAborted();
+    // An empty tools array alone cannot disable a provider's implicit tools.
+    if (!provider.supportsToolFreeCompletion?.(model) || !provider.supportsStructuredOutput?.(model)) return;
     const properties = Object.fromEntries(questions.map(q => [
       q.name, { type: 'string', enum: q.choices.map(c => c.value) }
     ]));

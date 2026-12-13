@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect, useRef } from "react";
 import type { Settings } from "../types";
 import { SettingsContext } from "./SettingsContext";
 import { parseCompanionAccounts } from "../utils/companionPreferences";
@@ -29,9 +29,11 @@ function parseSavedSettings(savedSettings: string): Partial<Settings> {
   }
 }
 
-export const SettingsProvider: React.FC<{ children: React.ReactNode; }> = ({ children }) => {
-  const SETTINGS_STORAGE_KEY = 'userSettings';
-  const defaultSettings: Settings = {
+const SETTINGS_STORAGE_KEY = 'userSettings';
+
+function readSettings(): Settings {
+  const saved = localStorage.getItem(SETTINGS_STORAGE_KEY);
+  return {
     theme: 'dark',
     currentVoice: '',
     currentVoicePlatform: '',
@@ -47,24 +49,57 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode; }> = ({ chi
     realtimeVoice: '',
     realtimeCallDisplayMode: 'inline',
     voiceCompanionStyle: 'balanced',
+    ...(saved && parseSavedSettings(saved)),
   };
+}
 
-  const [settings, setSettings] = useState<Settings>(() => {
-    const savedSettings = localStorage.getItem(SETTINGS_STORAGE_KEY);
+// A sibling tab may change consent during a call. Keep the rest of this
+// tab's presentation, including its voice and model selection, undisturbed.
+function syncCompanion(local: Settings, saved: Settings): Settings {
+  const { companionByUser, voiceCompanionAutoFor, voiceCompanionPersonalizeFor, voiceCompanionStill, voiceCompanionStyle } = saved;
+  return { ...local, companionByUser, voiceCompanionAutoFor, voiceCompanionPersonalizeFor, voiceCompanionStill, voiceCompanionStyle };
+}
 
-    if (!savedSettings) {
-      return defaultSettings;
+export const SettingsProvider: React.FC<{ children: React.ReactNode; }> = ({ children }) => {
+  const [settings, update] = useState(readSettings);
+  const local = useRef(settings);
+  // Rebase edits on the current browser copy, even when another tab's
+  // storage event hasn't arrived yet. Never persist a stale render on effect.
+  const setSettings = useCallback<React.Dispatch<React.SetStateAction<Settings>>>(change => {
+    const saved = readSettings();
+    const current = syncCompanion(local.current, saved);
+    const next = typeof change === 'function' ? change(current)
+      : change.companionByUser === local.current.companionByUser ? syncCompanion(change, saved) : change;
+    // Only persist this edit. A tab with a different active voice must not
+    // overwrite the other tab's saved selection on a companion change.
+    const edited = new Set([...Object.keys(current), ...Object.keys(next)] as (keyof Settings)[]);
+    for (const key of edited) {
+      if (current[key] !== next[key]) Object.assign(saved, { [key]: next[key] });
     }
-
-    return {
-      ...defaultSettings,
-      ...parseSavedSettings(savedSettings),
-    };
-  });
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(saved));
+    local.current = next;
+    update(next);
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-  }, [settings]);
+    const refresh = () => {
+      local.current = syncCompanion(local.current, readSettings());
+      update(local.current);
+    };
+    const storage = (event: StorageEvent) => {
+      if ((event.key === SETTINGS_STORAGE_KEY || event.key === null) && (!event.storageArea || event.storageArea === localStorage))
+        refresh();
+    };
+    window.addEventListener('storage', storage);
+    window.addEventListener('pageshow', refresh);
+    // Scrub legacy instructions once, without echoing remote settings events.
+    const saved = readSettings();
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(saved));
+    return () => {
+      window.removeEventListener('storage', storage);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
 
   return (
     <SettingsContext.Provider value={{ settings, setSettings }}>

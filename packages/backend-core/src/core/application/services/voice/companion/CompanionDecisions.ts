@@ -3,6 +3,7 @@ import CoreTypes from '../../../../infrastructure/di/types.js';
 import type { Direction, DirectionRequest } from '../../../../domain/models/voice/CompanionDirection.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 import type { CompanionDirector } from './CompanionDirector.js';
+import { CompanionScopeChanged } from './CompanionPersonality.js';
 
 /** One process-local budget per owner, shared by voice and Run decisions. */
 @injectable()
@@ -21,7 +22,8 @@ export class CompanionDecisions {
       const decision = await this.director.decide(input, signal, userId, conversationId);
       signal.throwIfAborted();
       if (decision) return decision;
-    } catch {
+    } catch (error) {
+      if (error instanceof CompanionScopeChanged) throw error;
       // Provider errors can contain request details. Do not log or expose them.
     } finally {
       this.inFlight.delete(userId);

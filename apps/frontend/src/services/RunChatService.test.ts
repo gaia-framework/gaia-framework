@@ -3,6 +3,54 @@ import { RunChatService } from './RunChatService';
 import { RunsClient } from '../../../../packages/core-sdk/src/clients/RunsClient';
 
 describe('RunChatService', () => {
+  it('only admits listeners present at submission and admission and never sends companion settings in createRun', async () => {
+    const admission = Promise.withResolvers<{ runId: string }>();
+    const createRun = vi.fn(() => admission.promise);
+    const streamRunEvents = vi.fn().mockResolvedValue({ terminalEvent: 'run.cancelled' });
+    const service = new RunChatService({ runs: { createRun, streamRunEvents } } as any);
+    const stable = vi.fn(), old = vi.fn(), late = vi.fn();
+    service.observeProgress(stable);
+    const off = service.observeProgress(old);
+    const companion = { owner: 'one', personalize: true };
+    const sending = service.sendMessageWithRunStream('private', 'chat', { companion });
+    off();
+    service.observeProgress(late);
+    admission.resolve({ runId: 'r' });
+    await sending;
+    expect(createRun).toHaveBeenCalledWith({ conversationId: 'chat', content: [{ type: 'text', text: 'private' }] });
+    expect(stable).toHaveBeenCalledWith({ state: 'started', runId: 'r', conversationId: 'chat', hasText: true, companion });
+    expect(old).not.toHaveBeenCalled();
+    expect(late.mock.calls.flat()).toEqual([{ state: 'cancelled', runId: 'r' }]);
+  });
+
+  it.each([
+    ['run.waiting_for_budget', 'waiting_for_budget'],
+    ['run.recovery_required', 'waiting_for_recovery'],
+  ] as const)('tracks %s through open streams, manual resumption and reconnection', async (event, detail) => {
+    const createRun = vi.fn().mockResolvedValue({ runId: 'run' });
+    const streamRunEvents = vi.fn(async (_id: string, handlers: import('./RunChatService').RunChatStreamHandlers) => {
+      await handlers.onEvent?.(event, { runId: 'run' }, 1);
+      await handlers.onEvent?.('message.delta', { delta: 'next' }, 2);
+      await handlers.onMessageDelta?.('next', {}, 2);
+      return { terminalEvent: 'run.cancelled' };
+    });
+    const service = new RunChatService({ runs: { createRun, streamRunEvents } } as any);
+    const progress = vi.fn();
+    service.observeProgress(progress);
+    await service.sendMessageWithRunStream('do work', 'chat', { computerId: 'computer' });
+    expect(progress.mock.calls.map(([item]) => item.state)).toEqual(['started', detail, 'working', 'responding', 'cancelled']);
+    progress.mockClear();
+    const paused = vi.fn();
+    streamRunEvents.mockImplementationOnce(async () => {
+      paused(service.pausedStatus('run'));
+      return { terminalEvent: 'run.cancelled' };
+    });
+    await service.continueRunFromRecovery({ runId: 'run', status: 'running', statusDetail: detail, latestSequence: 1 } as any);
+    expect(paused).toHaveBeenCalledWith(detail);
+    expect(progress.mock.calls.map(([item]) => item.state)).toEqual([detail, 'cancelled']);
+    expect(service.pausedStatus('run')).toBeUndefined();
+  });
+
   it('reports only changes of state without message text, arguments or results and isolates observer failures', async () => {
     const createRun = vi.fn().mockResolvedValue({ runId: 'run', conversationId: 'chat', status: 'queued' });
     const streamRunEvents = vi.fn(async (_id: string, handlers: import('./RunChatService').RunChatStreamHandlers) => {

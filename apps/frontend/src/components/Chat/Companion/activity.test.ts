@@ -30,7 +30,15 @@ it('does not flash a short turn or treat a missing stream, cancellation or tool 
   const stopped = recordProgress(records, { runId: 'run-a', state: 'cancelled' }, 5100, false);
   expect(recordProgress(stopped, { runId: 'run-a', state: 'completed' }, 5300, false)).toBe(stopped);
   expect(visibleWork(stopped, new Map(), options, 'b', 5200).items[0].phase).toBe('cancelled');
+  stopped.get('run-a')!.notifiedAt = 5200;
   expect(visibleWork(stopped, new Map(), options, 'b', 11900).items).toHaveLength(0);
+});
+
+it('retains unseen outcomes for a bounded time while the call window takes priority', () => {
+  const records = recordProgress(start('a'), { runId: 'run-a', state: 'failed' }, 5000, false);
+  const waiting = reconcileWork(records, new Map(), 18000);
+  expect(visibleWork(waiting, new Map(), options, 'b', 18000).items[0].phase).toBe('failed');
+  expect(visibleWork(waiting, new Map(), options, 'b', 70000).items).toHaveLength(0);
 });
 
 it('keeps a visible turn when pending registration precedes the stream event', () => {

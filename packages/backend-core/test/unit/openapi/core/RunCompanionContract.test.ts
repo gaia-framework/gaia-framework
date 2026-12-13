@@ -6,6 +6,10 @@ import sinon from 'sinon';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { createDocument } from 'zod-openapi';
 import { CompanionDirector } from '../../../../src/core/application/services/voice/companion/CompanionDirector.js';
+import { CompanionPersonality } from '../../../../src/core/application/services/voice/companion/CompanionPersonality.js';
+import { ContextScopeResolverImpl } from '../../../../src/core/application/services/projects/ContextScopeResolverImpl.js';
+import { ConversationRepositoryImpl } from '../../../../src/core/infrastructure/persistence/repositories/conversations/ConversationRepositoryImpl.js';
+import { KnexProjectRepository } from '../../../../src/core/infrastructure/persistence/repositories/projects/KnexProjectRepository.js';
 import { CompanionDecisions } from '../../../../src/core/application/services/voice/companion/CompanionDecisions.js';
 import { VoiceCompanionService } from '../../../../src/core/application/services/voice/companion/VoiceCompanionService.js';
 import { RunCompanionService } from '../../../../src/core/application/services/runs/RunCompanionService.js';
@@ -39,7 +43,7 @@ describe('Run companion authorization and wire contract', () => {
   const validInput = ajv.getSchema(base + 'requestBody/content/application~1json/schema')!;
   const validOutput = ajv.getSchema(base + 'responses/200/content/application~1json/schema')!;
 
-  function fixture(authenticated = true) {
+  function fixture(authenticated = true, actualDirector?: CompanionDirector) {
     const director = sandbox.createStubInstance(CompanionDirector);
     director.decide.resolves(pose);
     const run: Run = {
@@ -55,7 +59,7 @@ describe('Run companion authorization and wire contract', () => {
     const getById = sandbox.stub().withArgs('run').resolves(run);
     const getConversation = sandbox.stub().resolves({ id: 'room', userId: 'owner', title: 'private' });
     const getMessage = sandbox.stub().resolves(trigger);
-    const decisions = new CompanionDecisions(director);
+    const decisions = new CompanionDecisions(actualDirector ?? director);
     const service = new RunCompanionService({ getById }, { getConversation }, { getMessage }, decisions);
     const api = express().use(express.json(), (req, _res, next) => {
       if (authenticated) Object.assign(req, { userId: 'owner' });
@@ -71,6 +75,7 @@ describe('Run companion authorization and wire contract', () => {
     for (const invalid of [
       {}, { dialogue: false }, { activity: 'invented' }, { ...activity, lines: [] }, { ...activity, personalize: true },
       { ...activity, ...optIn }, { ...optIn, text: 'hello' }, { ...optIn, model: 'other' },
+      { ...optIn, runScope: { projectId: 'caller-chosen', fresh: false } },
       { ...activity, previous: { ...pose, sequence: [] } }, { ...optIn, recent: Array(5).fill({ gesture: 'rest', face: 'Soft' }) },
     ]) {
       assert(!validInput(invalid));
@@ -112,6 +117,56 @@ describe('Run companion authorization and wire contract', () => {
     await request(api).post(route).send(optIn).expect(409);
     sinon.assert.notCalled(getMessage);
     sinon.assert.notCalled(director.decide);
+  });
+
+  for (const moveAt of ['trigger', 'profile', 'never']) {
+    it(`keeps a completed Run's trigger and personality in the same project (move at ${moveAt})`, async () => {
+      const conversations = sandbox.createStubInstance(ConversationRepositoryImpl);
+      const projects = sandbox.createStubInstance(KnexProjectRepository);
+      let projectId = 'original-project';
+      const room = () => ({ id: 'room', userId: 'owner', title: 'Chat', model: 'fixture', projectId });
+      conversations.getConversationById.callsFake(async () => room());
+      projects.get.callsFake(async (id, userId) => ({
+        id, userId, name: id, instructions: '', pinned: false, revision: 1, memoryMode: 'project-only',
+        createdAt: new Date(), updatedAt: new Date(),
+      }));
+      const explicitPreferences = sandbox.stub().callsFake(async () => {
+        if (moveAt === 'profile') projectId = 'other-project';
+        return [{ content: 'Gentle encouragement.' }];
+      });
+      const personality = new CompanionPersonality(
+        new ContextScopeResolverImpl(conversations, projects), { explicitPreferences, list: sandbox.stub().resolves([]) },
+        { companionTraits: sandbox.stub().resolves([]) }, { getOptionalBoolean: sandbox.stub().returns(true) },
+      );
+      const choose = sandbox.stub().resolves({ ...pose, style: 'keep', sequence: 'single' });
+      const { api, run, getConversation, getMessage, trigger } = fixture(true, new CompanionDirector({ choose }, personality));
+      run.projectId = projectId;
+      run.status = 'completed';
+      getConversation.callsFake(async () => room());
+      getMessage.callsFake(async () => {
+        if (moveAt === 'trigger') projectId = 'other-project';
+        return trigger;
+      });
+      if (moveAt === 'never') {
+        await request(api).post(route).send(optIn).expect(200);
+        sinon.assert.calledOnce(choose);
+        assert.deepEqual(JSON.parse(choose.firstCall.args[0]).personality.preferences, ['Gentle encouragement.']);
+        assert(!choose.firstCall.args[0].includes(projectId));
+      } else {
+        await request(api).post(route).send(optIn).expect(409, { error: 'This Run has no eligible chat message.' });
+        sinon.assert.notCalled(choose);
+        sinon.assert.callCount(explicitPreferences, moveAt === 'trigger' ? 0 : 1);
+      }
+    });
+  }
+
+  it('withholds personalized Run text when its scope cannot be verified', async () => {
+    const choose = sandbox.stub();
+    const read = sandbox.stub().rejects(new Error('private scope details'));
+    const { api } = fixture(true, new CompanionDirector({ choose }, { read }));
+    await request(api).post(route).send(optIn).expect(503, { error: 'Run companion unavailable.' });
+    sinon.assert.calledOnceWithExactly(read, 'owner', 'room', { projectId: null, fresh: false });
+    sinon.assert.notCalled(choose);
   });
 
   it('posts the activity only and does not read the trigger or personalize', async () => {

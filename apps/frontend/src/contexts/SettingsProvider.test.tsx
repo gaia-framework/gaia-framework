@@ -1,15 +1,46 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useSettings } from '../hooks/useSettings';
+import { saveCompanionPreferences } from '../utils/companionPreferences';
 import { SettingsProvider } from './SettingsProvider';
 
 function Probe() {
-  const { settings } = useSettings();
-  return <div data-testid="settings">{JSON.stringify(settings)}</div>;
+  const { settings, setSettings } = useSettings();
+  return <>
+    <div data-testid="settings">{JSON.stringify(settings)}</div>
+    <button onClick={() => setSettings(prev => ({ ...prev, showReasoningText: !prev.showReasoningText }))}>Toggle reasoning</button>
+    <button onClick={() => setSettings(prev => ({ ...prev, realtimeVoice: 'nova' }))}>Change voice</button>
+    <button onClick={() => setSettings(prev => saveCompanionPreferences(prev, 'owner', { enabled: false }))}>Disable</button>
+  </>;
 }
 
 describe('SettingsProvider', () => {
   beforeEach(() => localStorage.clear());
+
+  it.each([true, false])('preserves a cross-tab opt-out during unrelated edits even before event delivery (%s)', delivered => {
+    localStorage.setItem('userSettings', JSON.stringify({ realtimeVoice: 'marin', companionByUser: {
+      owner: { enabled: true, text: 'expressive', auto: true, personalize: true },
+      other: { enabled: true, text: 'activity' },
+    } }));
+    render(<SettingsProvider><Probe /></SettingsProvider>);
+    render(<SettingsProvider><Probe /></SettingsProvider>);
+    fireEvent.click(screen.getAllByText('Change voice')[0]);
+    fireEvent.click(screen.getAllByText('Disable')[0]);
+    const saved = localStorage.getItem('userSettings')!;
+    const readSecond = () => JSON.parse(screen.getAllByTestId('settings')[1].textContent!);
+    if (delivered) {
+      act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'userSettings', newValue: saved, storageArea: localStorage })); });
+      expect(readSecond().companionByUser.owner.enabled).toBe(false);
+      expect(localStorage.getItem('userSettings')).toBe(saved);
+    }
+    fireEvent.click(screen.getAllByText('Toggle reasoning')[1]);
+    const updated = JSON.parse(localStorage.getItem('userSettings')!);
+    expect(updated.realtimeVoice).toBe('nova');
+    expect(readSecond()).toMatchObject({ realtimeVoice: 'marin', showReasoningText: false, companionByUser: {
+      owner: { enabled: false, text: 'expressive', auto: true, personalize: true }, other: { text: 'activity' },
+    } });
+    expect(updated.companionByUser).toEqual(readSecond().companionByUser);
+  });
 
   it.each([
     [undefined, 'inline'],

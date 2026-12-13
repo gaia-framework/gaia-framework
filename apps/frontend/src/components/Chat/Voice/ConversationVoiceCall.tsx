@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import type { VoiceModel } from '@gaia-framework/browser-sdk';
 import { createPortal } from 'react-dom';
 import type { RealtimeApprovalSession } from '../../../types';
 import { useConversationVoiceCall } from '../../../hooks/useConversationVoiceCall';
@@ -33,19 +34,45 @@ export interface VoiceCallView {
   controls: ReactNode;
 }
 
+interface SessionScope {
+  conversationId?: string | null;
+  createdId?: string;
+  generation: number;
+}
+
+export function ConversationVoiceCall(props: Props) {
+  const selection = useVoiceSelection();
+  const { conversationId } = props;
+  const [scope, setScope] = useState<SessionScope>({ conversationId, generation: 0 });
+  // Bind the hooks and their late callbacks to one chat before rendering them.
+  // Only Connect's own new-chat activation can carry setup into another route.
+  if (conversationId !== scope.conversationId) {
+    const activating = conversationId && conversationId === scope.createdId;
+    setScope({ conversationId, generation: activating ? scope.generation : scope.generation + 1 });
+  }
+  return <VoiceSession key={scope.generation} {...props} selection={selection}
+    onConversationCreated={createdId => setScope(previous => ({ ...previous, createdId }))} />;
+}
+
 // The shell owns one session. Changing where it appears must never restart
 // capture, acquire a second socket, or create a second animation director.
-export function ConversationVoiceCall({
+function VoiceSession({
   display, dock: placement, show = true, backendUrl, conversationId, onClose, onRealtimeMessagePersisted, onApprovalSessionChange,
-}: Props) {
-  const selection = useVoiceSelection();
-  const [sessionInstructions, setSessionInstructions] = useState('');
+  selection, onConversationCreated,
+}: Props & { selection: VoiceCallView['selection']; onConversationCreated: (id: string) => void }) {
+  const [drafts, setDrafts] = useState<Partial<Record<VoiceModel['runtime'], string>>>({});
+  const clearDrafts = useCallback(() => setDrafts({}), []);
   const [view, setView] = useState(display);
+  const runtime = selection.model?.runtime;
+  const sessionInstructions = runtime && (runtime === 'live' || view === 'modal') ? drafts[runtime] ?? '' : '';
+  const setSessionInstructions = (value: string) => {
+    if (runtime) setDrafts(previous => ({ ...previous, [runtime]: value }));
+  };
   const [startedAt, setStartedAt] = useState<number>();
   const call = useConversationVoiceCall({
     backendUrl, conversationId, assistantId: selection.assistantId, visible: show, pinned: placement?.pinned, sessionInstructions,
     initialPlatform: selection.model?.provider, sessionModel: selection.model,
-    sessionVoice: selection.voice?.id, onRealtimeMessagePersisted,
+    sessionVoice: selection.voice?.id, onRealtimeMessagePersisted, onConversationCreated, onNewChat: clearDrafts,
   });
   const { refresh, model } = selection;
   const { setPlatform, connectionStatus } = call;
@@ -83,7 +110,7 @@ export function ConversationVoiceCall({
   const hasControls = isLive && (view === 'inline' || !idle || live.entries.length > 0 || !!live.error || !!live.sessionId);
   const close = () => {
     call.disconnect();
-    setSessionInstructions('');
+    clearDrafts();
     onClose();
   };
   const common: VoiceCallView = {
