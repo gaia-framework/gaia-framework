@@ -37,6 +37,7 @@ interface ImageLabels {
 }
 
 interface RuntimeEvidence {
+    architecture: Architecture;
     runtime: string;
     reference: string;
     engine: string;
@@ -54,7 +55,7 @@ interface WorkspaceManifest {
 
 export interface Registry {
     digest(reference: string): string | undefined;
-    labels(reference: string): ImageLabels;
+    labels(reference: string, bothPlatforms?: boolean): ImageLabels;
     copy(source: string, target: string): void;
 }
 
@@ -74,12 +75,18 @@ export function skopeoRegistry(run: Skopeo): Registry {
                 throw error;
             }
         },
-        labels(reference) {
-            const config = JSON.parse(run(['inspect', '--config', `docker://${reference}`]).toString());
-            return {
-                version: config.config?.Labels?.['org.opencontainers.image.version'],
-                revision: config.config?.Labels?.['org.opencontainers.image.revision'],
-            };
+        labels(reference, bothPlatforms = false) {
+            const configs = (bothPlatforms ? architectures : ['amd64']).map(arch => {
+                const config = JSON.parse(run(['inspect', '--override-arch', arch, '--config', `docker://${reference}`]).toString());
+                assert.equal(config.os, 'linux');
+                assert.equal(config.architecture, arch);
+                return {
+                    version: config.config?.Labels?.['org.opencontainers.image.version'],
+                    revision: config.config?.Labels?.['org.opencontainers.image.revision'],
+                };
+            });
+            if (bothPlatforms) assert.deepEqual(configs[0], configs[1], `Platform labels differ on ${reference}`);
+            return configs[0];
         },
         copy(source, target) {
             run(['copy', '--all', '--preserve-digests', `docker://${source}`, `docker://${target}`]);
@@ -122,7 +129,7 @@ function verifySources(release: ImageRelease, images: ReleaseImage[], registry: 
     for (const image of images) {
         const source = `${image.primary}@${image.digest}`;
         assert.equal(registry.digest(source), image.digest, `Missing or incorrect source digest for ${image.name}`);
-        assert.deepEqual(registry.labels(source), { revision: release.revision, version: release.version }, source);
+        assert.deepEqual(registry.labels(source, true), { revision: release.revision, version: release.version }, source);
     }
 }
 
@@ -223,6 +230,69 @@ export function workspaceInventory() {
     };
 }
 
+const architectures = ['amd64', 'arm64'] as const;
+type Architecture = typeof architectures[number];
+
+interface Descriptor {
+    platform?: { os: string; architecture: string };
+    annotations?: Record<string, string>;
+}
+
+export function stageIndex(repo: string, sources: string[], docker: (args: string[]) => Buffer): string {
+    const create = ['buildx', 'imagetools', 'create'];
+    // Buildx prints the exact index bytes followed by one newline. Address
+    // the index by its content digest so staging never creates a public tag.
+    const raw = docker([...create, '--dry-run', ...sources]).toString().replace(/\n$/, '');
+    const { manifests }: { manifests: Descriptor[] } = JSON.parse(raw);
+    const platforms = manifests
+        .filter(item => item.annotations?.['vnd.docker.reference.type'] !== 'attestation-manifest')
+        .map(item => `${item.platform?.os}/${item.platform?.architecture}`);
+    assert.deepEqual(platforms, architectures.map(arch => `linux/${arch}`), `Invalid platform set for ${repo}`);
+
+    const digest = 'sha256:' + createHash('sha256').update(raw).digest('hex');
+    docker([...create, '--tag', `${repo}@${digest}`, ...sources]);
+    return digest;
+}
+
+export function assembleRelease(
+    release: ImageRelease, receipts: ImageReceipt[], evidence: RuntimeEvidence[],
+    stage: (repo: string, sources: string[]) => string,
+) {
+    const builds = architectures.map(architecture => {
+        const selected = receipts.filter(item => item.release.architecture === architecture);
+        const digests = collectImages({ ...release, architecture }, selected);
+        return { architecture, digests };
+    });
+
+    const tests = Object.entries(releaseImages).flatMap(([key, definition]) => {
+        if (!('runtime' in definition)) return [];
+        const name = key as Image;
+        const results = builds.map(({ architecture, digests }) => {
+            const reference = `${repository(release, name)}@${digests[name]}`;
+            const tested = evidence.find(entry => entry.runtime === definition.runtime &&
+                entry.architecture === architecture && entry.reference === reference);
+            assert(tested?.engine && /@sha256:[a-f0-9]{64}$/.test(tested.base),
+                `Missing ${architecture} runtime test evidence for ${reference}`);
+            return tested;
+        });
+        return [{ name, results }];
+    });
+
+    const digests: ImageReceipt['digests'] = {};
+    for (const name of Object.keys(releaseImages) as Image[]) {
+        const repo = repository(release, name);
+        const sources = builds.map(build => `${repo}@${build.digests[name]}`);
+        digests[name] = stage(repo, sources);
+    }
+
+    // Keep the existing runtime inventory keyed by the published reference.
+    const runtimes = tests.map(({ name, results }) => ({
+        runtime: results[0].runtime, engine: results[0].engine, base: results[0].base,
+        reference: `${repository(release, name)}@${digests[name]}`, platforms: results,
+    }));
+    return { receipt: { release, digests }, runtimes };
+}
+
 function main() {
     const [directory, output] = process.argv.slice(2);
     assert(directory && output, 'Expected receipt directory and release manifest output');
@@ -235,21 +305,15 @@ function main() {
     assert(release.registry === 'ghcr.io' && release.namespace === 'gaia-framework');
     const filenames = readdirSync(directory);
     const receipts = readImageReceipts(directory);
-    const digests = collectImages(release, receipts);
     const evidence = filenames.filter(name => name.endsWith('.runtime.json'))
         .map(name => JSON.parse(readFileSync(resolve(directory, name), 'utf8')) as RuntimeEvidence);
-    const runtimes = Object.entries(releaseImages).flatMap(([name, definition]) => {
-        if (!('runtime' in definition)) return [];
-        const reference = `${repository(release, name as Image)}@${digests[name as Image]}`;
-        const tested = evidence.find(entry => entry.runtime === definition.runtime && entry.reference === reference);
-        assert(tested?.engine && /@sha256:[a-f0-9]{64}$/.test(tested.base), `Missing runtime test evidence for ${reference}`);
-        return [tested];
-    });
+    const { receipt, runtimes } = assembleRelease(release, receipts, evidence, (repo, sources) =>
+        stageIndex(repo, sources, args => execFileSync('/usr/bin/docker', args, { stdio: ['ignore', 'pipe', 'pipe'] })));
     const inventory = workspaceInventory();
     const registry = skopeoRegistry(args => execFileSync('/usr/bin/skopeo', args, {
         stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024,
     }));
-    const { latest, ...publication } = publishContainers(release, receipts, 'docker.io/gaiaframework', registry);
+    const { latest, ...publication } = publishContainers(release, [receipt], 'docker.io/gaiaframework', registry);
     writeFileSync(output, JSON.stringify({ ...publication, inventory, runtimes }, null, 2) + '\n');
     console.log(latest ? 'Published and verified latest in both registries.' : 'Verified immutable release tags in both registries.');
 }

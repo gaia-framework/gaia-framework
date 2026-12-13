@@ -6,8 +6,7 @@ Routine CI verifies the application images and Helm chart. The release workflow 
 
 ## Build graph
 
-The main `build` job starts alongside the SDK matrix. Five image jobs run
-after both checks and release versioning succeed:
+The main `build` job starts alongside the SDK matrix. After both checks and release versioning succeed, each of the five groups runs on native Linux AMD64 and ARM64 runners.
 
 | Job | Images | Reason |
 | --- | --- | --- |
@@ -22,40 +21,28 @@ results remain available. A newer push cancels obsolete `codex/**`, `feature/**`
 `bugfix/**` or `deps/**` runs. Develop, release, hotfix, main and tag runs are not coalesced
 or cancelled by this concurrency policy.
 
-## Optional Azure Container Registry publication
+## Validation and release publication
 
-By default CI builds the images inside BuildKit, checks their digests and packages
-the Helm chart locally. To publish to Azure Container Registry, set the GitHub
-Actions repository variable `PUBLISH_TO_AZURE_ACR` to `true` and configure
-the `ACR_LOGIN_SERVER`, `ACR_USERNAME` and `ACR_PASSWORD` secrets. Setting the
-variable to `false` or removing it turns publication off. The same switch gates
-runtime image pushes. Docs and npm releases have their own workflows.
+Routine CI builds inside BuildKit without registry writes. The `build-images`
+job waits for the image groups and CLI validation. It checks receipts for
+all seven application images on each architecture before Helm validation.
 
-With publication enabled, eligible release channels upload candidates **by digest**, without semantic,
-commit-SHA or channel tags. Small receipts record the seven digests and bind
-them to the workflow run, attempt, commit and release policy.
+When `PUBLISH_CONTAINERS` is enabled, the separate release workflow stages
+the application images and five runtimes by digest in GHCR. It tests each
+runtime by digest, then exercises authenticated execution on both architectures.
+The publisher combines each pair into one multi-platform index and verifies
+both image configurations before promoting any tags. Docker Hub receives
+the same index digest, including the build attestations.
 
-The aggregate `build-images` job waits for every image group and CLI validation.
-It rejects incomplete, duplicate or mismatched receipts; checks every candidate's
-revision and every existing semantic tag; then promotes the complete set to the
-planned version, SHA and channel tags. Helm remains downstream of
-this gate, with its existing validation and publication policy.
-
-No release tags advance when a build fails. Registry tag writes themselves are
-**not transactional**: a registry outage during promotion can still leave a
-partially tagged set, as it could before. The job fails and Helm cannot publish.
-Do not bypass the gate or silently move a semantic tag owned by another commit.
-Digest-only candidates from failed publishing runs can remain untagged in ACR;
-this change does not alter registry retention or delete existing artifacts.
-
-GitHub's **Re-run failed jobs** can reuse successful receipts from earlier
-attempts of the *same run and commit*. The newest successful receipt per image
-wins. Receipts expire after one day; if required receipts have expired, rerun all
-jobs. A different run, commit, version or publication policy is never accepted.
+A registry outage during promotion can leave a partially tagged set. Rerun the
+failed job to complete missing tags. A conflicting immutable tag blocks promotion.
+The newest successful receipt for each image and architecture from the same run,
+commit and release policy wins. Validation receipts expire after one day and
+release receipts after 14 days. Rerun all jobs if required receipts have expired.
 
 ## Cache boundaries and cost
 
-BuildKit restores GitHub Actions cache v2 with a separate scope per image.
+BuildKit restores GitHub Actions cache v2 with a separate scope per image and architecture.
 A publishing run can refresh the full backend cache (`mode=max`). Routine
 validation skips that backend cache export. Base, voice-media, workspace and
 both frontend caches retain their existing export settings. Cache export is
@@ -124,7 +111,7 @@ script, templates, license and static assets as the Nginx user.
 Both backend and voice-media targets run
 `apps/backend/scripts/check-runtime-image.mjs` **after** production dependency
 pruning and assembly, as their configured non-root user. BuildKit disables
-networking for these checks and a 60-second bound fails a hung check. The script
+networking for these checks. Native checks time out after 60 seconds. Cross-architecture builds allow 300 seconds for emulation. The script
 loads public backend/protocol modules, checks entrypoint syntax and packaged
 OpenAPI/configuration files, loads all bundled parent/child/live/code-review
 instructions, executes an in-memory SQLite round trip, allocates/closes native

@@ -4,11 +4,14 @@ title: Container images
 
 # Container images
 
-All twelve release images target `linux/amd64`. Use the platform version from the [Framework release](https://github.com/gaia-framework/gaia-framework/releases), such as `1.0.0`, with either registry: `ghcr.io/gaia-framework/<image>` or `docker.io/gaiaframework/<image>`. Each registry's version tag identifies the same manifest digest. The [1.0.0 image manifest](https://github.com/gaia-framework/gaia-framework/releases/download/v1.0.0/containers.json) records the digests, source revision and runtime inventory.
+All twelve images now build for `linux/amd64` and `linux/arm64`. Each version tag resolves to the same image index on `ghcr.io/gaia-framework/<image>` and `docker.io/gaiaframework/<image>`. Docker selects the matching Linux image automatically, including ARM64 on Apple silicon. Pin the index digest from the [Framework release](https://github.com/gaia-framework/gaia-framework/releases) `containers.json` to use one reference across both architectures.
+
+Previously published tags keep their original platforms. Check a specific version with `docker buildx imagetools inspect ghcr.io/gaia-framework/backend:<version>`. The `unknown/unknown` entries are build attestations.
 
 ```sh
-docker pull ghcr.io/gaia-framework/backend:1.0.0
-docker pull docker.io/gaiaframework/backend:1.0.0
+# Set VERSION to the verified release number without the leading v.
+docker pull "ghcr.io/gaia-framework/backend:${VERSION:?Set VERSION to a release tag}"
+docker pull "docker.io/gaiaframework/backend:${VERSION:?Set VERSION to a release tag}"
 ```
 
 Pin a deployment by using a full reference such as `ghcr.io/gaia-framework/backend@sha256:<digest-from-containers.json>`. Stable releases can advance `latest`. A beta uses its exact tag, such as `1.1.0-beta.2`. Application npm packages have independent versions. See [release channels](./versioning.md).

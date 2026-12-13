@@ -99,7 +99,7 @@ jobs:
 
   build:
     needs: version
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 50
     permissions:
       contents: read
@@ -107,6 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        arch: [amd64, arm64]
         group:
           - backend
           - frontend
@@ -121,6 +122,7 @@ jobs:
     env:
       IMAGE_VERSION: ${{ needs.version.outputs.version }}
       IMAGE_CHANNEL: ${{ needs.version.outputs.channel }}
+      IMAGE_ARCH: ${{ matrix.arch }}
       IMAGE_GROUP: ${{ matrix.group }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,12 +166,12 @@ jobs:
           BAKE_METADATA: ${{ steps.bake.outputs.metadata }}
         run: |
           mkdir -p "$RUNNER_TEMP/container-receipts"
-          node scripts/ci-images.ts record "$IMAGE_GROUP" "$RUNNER_TEMP/container-receipts/$IMAGE_GROUP-$GITHUB_RUN_ATTEMPT.json"
+          node scripts/ci-images.ts record "$IMAGE_GROUP" "$RUNNER_TEMP/container-receipts/$IMAGE_ARCH-$IMAGE_GROUP-$GITHUB_RUN_ATTEMPT.json"
 
       - name: Test the exact runtime image
         if: endsWith(matrix.group, '-runtime')
         run: |
-          receipt="$RUNNER_TEMP/container-receipts/$IMAGE_GROUP-$GITHUB_RUN_ATTEMPT.json"
+          receipt="$RUNNER_TEMP/container-receipts/$IMAGE_ARCH-$IMAGE_GROUP-$GITHUB_RUN_ATTEMPT.json"
           digest="$(jq -er --arg group "$IMAGE_GROUP" '.digests[$group]' "$receipt")"
           image="$REGISTRY/$IMAGE_NAMESPACE/$IMAGE_GROUP@$digest"
           docker pull "$image"
@@ -178,19 +180,24 @@ jobs:
       - name: Upload the tested digest receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: container-receipt-${{ github.run_attempt }}-${{ matrix.group }}
+          name: container-receipt-${{ matrix.arch }}-${{ github.run_attempt }}-${{ matrix.group }}
           path: ${{ runner.temp }}/container-receipts/
           if-no-files-found: error
           retention-days: 14
 
   runtime-smoke:
     needs: [version, build]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     timeout-minutes: 25
     permissions:
       contents: read
       packages: read
     env:
+      IMAGE_ARCH: ${{ matrix.arch }}
       IMAGE_VERSION: ${{ needs.version.outputs.version }}
       IMAGE_CHANNEL: ${{ needs.version.outputs.channel }}
     steps:
@@ -209,7 +216,7 @@ jobs:
       - name: Download the runtime image digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: container-receipt-*
+          pattern: container-receipt-${{ matrix.arch }}-*
           path: ${{ runner.temp }}/container-receipts
           merge-multiple: true
 
@@ -250,6 +257,8 @@ jobs:
         with:
           node-version: '24.23.0'
           package-manager-cache: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Install registry copy tooling
         run: |

@@ -100,8 +100,11 @@ RUN printf 'nodeLinker: node-modules\nyarnPath: .yarn/releases/yarn-4.12.0.cjs\n
     && chown node:node /var/lib/gaia-voice /app/apps/backend/logs /app/apps/backend/data /app/apps/backend/tmp
 USER node
 WORKDIR /app/apps/backend
+ARG BUILDARCH
+ARG TARGETARCH
 RUN --network=none --mount=type=bind,from=runtime-check,source=/check-runtime-image.mjs,target=/app/check-runtime-image.mjs \
-    timeout 60s node --expose-gc /app/check-runtime-image.mjs voice-media
+    limit=60s; if [ "$BUILDARCH" != "$TARGETARCH" ]; then limit=300s; fi; \
+    timeout "$limit" node --expose-gc /app/check-runtime-image.mjs voice-media
 EXPOSE 9010
 HEALTHCHECK --interval=10s --timeout=3s --start-period=40s CMD node -e "fetch('http://127.0.0.1:9010/health/live').then(r=>{process.exitCode=r.ok?0:1}).catch(()=>{process.exitCode=1})"
 CMD ["node", "--expose-gc", "build/workers/voice-media.js"]
@@ -122,7 +125,10 @@ RUN ln -s /app/packages/backend-core/bin/gaia-backend.js /usr/local/bin/gaia-bac
 RUN node --input-type=module -e "await import('@gaia-framework/connected-device-protocol'); await import('@gaia-framework/workspace-machine-protocol')"
 USER 10001:10001
 WORKDIR /app/apps/backend
+ARG BUILDARCH
+ARG TARGETARCH
 RUN --network=none --mount=type=bind,from=runtime-check,source=/check-runtime-image.mjs,target=/app/check-runtime-image.mjs \
-    gaia-backend --help && timeout 60s node --expose-gc /app/check-runtime-image.mjs backend
+    limit=60s; if [ "$BUILDARCH" != "$TARGETARCH" ]; then limit=300s; fi; \
+    gaia-backend --help && timeout "$limit" node --expose-gc /app/check-runtime-image.mjs backend
 EXPOSE 3001
 CMD ["node", "--expose-gc", "build/start.js"]

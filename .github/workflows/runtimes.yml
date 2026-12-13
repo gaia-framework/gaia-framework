@@ -18,10 +18,11 @@ permissions:
 
 jobs:
   build-and-test-runtimes:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     strategy:
       matrix:
+        arch: [amd64, arm64]
         runtime: [node, python, ubuntu, jupyter, dotnet]
     steps:
       - name: Checkout code
@@ -64,6 +65,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./runtimes/${{ matrix.runtime }}
+          platforms: linux/${{ matrix.arch }}
           load: true
           push: false
           tags: gaia-${{ matrix.runtime }}-runtime:check

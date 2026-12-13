@@ -174,9 +174,13 @@ test('both production backend images require offline runtime checks instead of a
         const userIndex = body.indexOf(`USER ${user}`);
         const checkIndex = body.indexOf('RUN --network=none --mount=type=bind,from=runtime-check,source=/check-runtime-image.mjs,target=/app/check-runtime-image.mjs');
         assert(userIndex >= 0 && checkIndex > userIndex, 'Check the actual non-root runtime image');
-        assert(body.includes(`timeout 60s node --expose-gc /app/check-runtime-image.mjs ${kind}`));
+        assert(body.includes('limit=60s; if [ "$BUILDARCH" != "$TARGETARCH" ]; then limit=300s; fi'));
+        assert(body.includes(`timeout "$limit" node --expose-gc /app/check-runtime-image.mjs ${kind}`));
     }
     const workflow = readFileSync(new URL('../.github/workflows/main.yml', import.meta.url), 'utf8');
     assert(workflow.includes('yarn workspace @gaia-framework/backend-core coverage'));
-    assert.match(workflow, /image-build:\s*\n\s*runs-on: ubuntu-latest\s*\n\s*needs: \[build, build-sdks, version\]/);
+    const imageJob = workflow.split('  image-build:')[1].split('  build-images:')[0];
+    assert(imageJob.includes("runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}"));
+    assert(imageJob.includes('needs: [build, build-sdks, version]'));
+    assert(imageJob.includes('arch: [amd64, arm64]'));
 });
