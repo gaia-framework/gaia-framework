@@ -10,7 +10,7 @@ import { getSettingsTabFromHash } from '../../Modals/Settings/settingsRoute';
 import { useVoiceCallDock } from '../Voice/VoiceCallShell';
 import { reconcileWork, recordProgress, visibleWork, type Work } from './activity';
 import { RunDirection } from './RunDirection';
-import { ReviewCompanionRun, RunDock } from './RunDock';
+import { ReviewCompanionRun, RunConsent, RunDock } from './RunDock';
 import { RunPanel } from './RunPanel';
 
 export function RunCompanionShell({ children }: { children: ReactNode }) {
@@ -23,6 +23,9 @@ export function RunCompanionShell({ children }: { children: ReactNode }) {
   const preferences = companionPreferences(settings, userId);
   const { text, background } = preferences;
   const enabled = !!userId && preferences.enabled !== false && (text !== 'off' || background !== 'off');
+  const consent = useMemo(() => enabled && userId && text === 'expressive' && !preferences.still
+    ? { owner: userId, personalize: !!preferences.personalize } : undefined,
+  [enabled, userId, text, preferences.still, preferences.personalize]);
   const { hash, state } = useLocation();
   // An idle inline header keeps replay controls but owns no animation slot.
   const blocked = voice?.active || (voice?.showing && !voice.idleHeader) || !!getSettingsTabFromHash(hash);
@@ -39,13 +42,13 @@ export function RunCompanionShell({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     if (!enabled || !service) return;
     return service.observeProgress(event => {
-      const allow = event.state === 'started' && event.companion?.owner === userId
-        && event.companion?.personalize === !!preferences.personalize
-        && !blocked && !document.hidden && text === 'expressive' && !preferences.still;
+      // Re-enabling identical settings cannot revive a queued or uploading message.
+      const allow = event.state === 'started' && !!consent && event.companion === consent
+        && !blocked && !document.hidden;
       const now = Date.now();
       setRecords(previous => recordProgress(previous, event, now, allow));
     });
-  }, [enabled, service, text, blocked, preferences.still, preferences.personalize, userId]);
+  }, [enabled, service, consent, blocked]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -146,7 +149,7 @@ export function RunCompanionShell({ children }: { children: ReactNode }) {
         </div>
       : <div ref={mount} className="run-companion-dock" />)}
     <ReviewCompanionRun.Provider value={enabled ? state?.reviewCompanionRun : undefined}>
-      {children}
+      <RunConsent.Provider value={consent}>{children}</RunConsent.Provider>
     </ReviewCompanionRun.Provider>
   </RunDock.Provider>;
 }

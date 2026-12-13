@@ -9,7 +9,7 @@ import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import { toast } from 'react-toastify';
 import { useMessages } from '../../../hooks/useMessages';
 import { useSettings } from '../../../hooks/useSettings';
-import { companionPreferences } from '../../../utils/companionPreferences';
+import { RunConsent } from '../Companion/RunDock';
 import { useComposerDraft } from '../../../contexts/ComposerDrafts';
 import AudioAttachmentRecorder from './AudioAttachmentRecorder';
 import { attachmentCapacity, chatAttachmentIssue, chatAttachmentTypes } from '../../../utils/chatAttachments';
@@ -214,10 +214,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
   );
 
   // Snapshot permission on Send or Queue, before file uploads and chat setup.
-  const owner = currentUser?.id;
-  const preference = companionPreferences(settings, owner);
-  const companionConsent = owner && preference.enabled !== false && preference.text === 'expressive' && !preference.still
-    ? { owner, personalize: preference.personalize } : undefined;
+  const companionConsent = React.useContext(RunConsent);
 
   const getChatResponse = async (input: string, convoId: string, accepted: () => void,
     companion: SendRunChatMessageOptions['companion'], images?: SendRunChatMessageOptions['images'],

@@ -1,4 +1,4 @@
-import { useContext, type ContextType } from 'react';
+import { useContext, useLayoutEffect, type ContextType } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Link, useMatch } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -8,13 +8,14 @@ import { ServicesContext } from '../../../contexts/ServicesContext';
 import { SettingsContext } from '../../../contexts/SettingsContext';
 import type { RunProgress } from '../../../services/RunChatService';
 import { RunCompanionShell } from './RunCompanionShell';
-import { ReviewCompanionRun, RunDock } from './RunDock';
+import { ReviewCompanionRun, RunConsent, RunDock } from './RunDock';
 import { mountRig } from '../Voice/rig/mountRig';
 
 const call = vi.hoisted(() => ({ active: false }));
 vi.mock('../Voice/VoiceCallShell', () => ({ useVoiceCallDock: () => call }));
 
 let progress: (event: RunProgress) => void;
+let submission: ContextType<typeof RunConsent>;
 const service = { observeProgress: vi.fn((listener: typeof progress) => {
   progress = listener;
   return () => { progress = () => {}; };
@@ -25,6 +26,8 @@ const task: PendingConversationRun = { runId: 'work', conversationId: 'a', recov
 function Slot() {
   const chat = useMatch('/conversations/:id');
   const dock = useContext(RunDock);
+  const consent = useContext(RunConsent);
+  useLayoutEffect(() => { submission = consent; }, [consent]);
   return <>
     <Link to="/tasks">Tasks</Link>
     <output data-testid="review-target">{useContext(ReviewCompanionRun)}</output>
@@ -62,7 +65,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clear
 it('keeps the original canvas across early navigation, approval and return, then retires on completion', async () => {
   const view = render(app(undefined));
   view.rerender(app(task));
-  act(() => progress({ state: 'started', conversationId: 'a', runId: 'work', hasText: true, companion: { owner: 'one', personalize: false } }));
+  act(() => progress({ state: 'started', conversationId: 'a', runId: 'work', hasText: true, companion: submission }));
   expect(screen.getByText('Working on your request')).toBeVisible();
   const canvas = screen.getByTestId('dock').querySelector('canvas');
   expect(canvas).toBeTruthy();
@@ -90,7 +93,7 @@ it('keeps the original canvas across early navigation, approval and return, then
 
 it('relaxes only after success and waits for an active gesture to land before folding', async () => {
   const view = render(app(task));
-  act(() => progress({ state: 'started', conversationId: 'a', runId: 'work', hasText: true, companion: { owner: 'one', personalize: false } }));
+  act(() => progress({ state: 'started', conversationId: 'a', runId: 'work', hasText: true, companion: submission }));
   await act(() => vi.advanceTimersByTimeAsync(5));
   const [canvas, , , , inspect] = vi.mocked(mountRig).mock.calls[0];
   expect(inspect!(.04).hold).toBeUndefined();
@@ -191,17 +194,27 @@ it('keeps a separate review link and presents queued outcomes alongside a busy c
 });
 
 it.each([
-  [undefined, false],
-  [{ owner: 'two', personalize: false }, false],
-  [{ owner: 'one', personalize: true }, false],
-  [{ owner: 'one', personalize: false }, true],
-] as const)('checks submission consent and account before deciding with %j', async (companion, expected) => {
+  ['no permission', undefined, false],
+  ['other account', { owner: 'two', personalize: false }, false],
+  ['changed personalization', { owner: 'one', personalize: true }, false],
+  ['continuous permission', 'captured', true],
+  ['revoked during upload', 'captured', false],
+] as const)('checks submission consent before deciding with %s', async (scenario, input, expected) => {
   vi.stubGlobal('IntersectionObserver', class {
     constructor(private notify: (entries: { isIntersecting: boolean }[]) => void) {}
     observe() { this.notify([{ isIntersecting: true }]); }
     disconnect() {}
   });
-  const view = render(app(task));
+  const view = render(app(undefined));
+  const companion = input === 'captured' ? submission : input;
+  expect(submission).toEqual({ owner: 'one', personalize: false });
+  if (scenario === 'revoked during upload') {
+    view.rerender(app(undefined, 'one', false, false));
+    expect(submission).toBeUndefined();
+    view.rerender(app(undefined));
+    expect(submission).not.toBe(companion);
+  }
+  view.rerender(app(task));
   act(() => progress({ runId: task.runId, conversationId: 'a', state: 'started', hasText: true, companion }));
   await act(() => vi.advanceTimersByTimeAsync(5));
   const firstFrame = vi.mocked(mountRig).mock.calls[0][5]!;
