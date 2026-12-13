@@ -201,12 +201,15 @@ describe("SettingsModal navigation", () => {
     );
 
     expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event('resize'));
+    expect(scrollIntoView).toHaveBeenCalledTimes(3);
   });
 });
 
 describe("settings route compatibility", () => {
   it("round-trips every settings key through its existing hash", () => {
-    expect(SETTINGS_TAB_KEYS).toHaveLength(13);
+    expect(SETTINGS_TAB_KEYS).toHaveLength(14);
+    expect(SETTINGS_TAB_KEYS).toContain("companion");
     expect(SETTINGS_TAB_KEYS).toContain("identity");
 
     SETTINGS_TAB_KEYS.forEach(tabKey => {

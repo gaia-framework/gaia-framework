@@ -36,6 +36,8 @@ export interface SubagentBackendFixtureOptions {
   workflowReviewQualification?: boolean;
   workflowReviewProfile?: 'native' | 'temporal-self-hosted' | 'temporal-cloud';
   scriptedVoice?: boolean;
+  /** Include saved facts from this disposable owner's database in live voice context. */
+  liveVoiceSavedMemory?: boolean;
   spokenToolEffort?: 'low' | 'high';
   driveThroughCart?: boolean;
   responsesCart?: boolean;
@@ -142,6 +144,7 @@ export async function startSubagentBackendFixture(options: SubagentBackendFixtur
     const root = fileURLToPath(new URL('../../../../../../../', import.meta.url));
     const template = await readFile(join(root, 'apps/backend/config.yaml'), 'utf8');
     const env = fixtureEnvironment(template, root, directory, base);
+    if (options.liveVoice && options.liveVoiceSavedMemory) env.MEMORY_CONTEXT_ENABLED = 'true';
 
     if (options.profile === 'distributed') {
       const resources = await startSubagentDistributedResources(options.runLeaseTiming, options.preserveFailureArtifacts ? directory : undefined);

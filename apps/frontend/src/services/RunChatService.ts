@@ -13,6 +13,7 @@ import {
   type MessageRecord,
   type LLMSettings,
 } from '@gaia-framework/browser-sdk';
+import { toolActivity } from '../utils/voice/companionActivity';
 import { SUBAGENT_ACTIVITY_EVENT } from './SubagentsService';
 import { mergeToolInvocation } from '../utils/toolInvocationState';
 import { getSavedMessageMetadata, getRecoverySnapshotMetadata, reconcileSavedMessageMetadata } from '../utils/runMessageUtils';
@@ -112,8 +113,30 @@ interface RunStreamAccumulator extends Pick<MessageRecord, 'webSources' | 'voice
   pendingApproval?: PendingRunApproval;
 }
 
+export type RunProgress =
+  | { runId: string; state: 'started'; conversationId: string; hasText: boolean }
+  | { runId: string; state: 'responding' | 'researching' | 'tool' | 'working' | 'completed' | 'failed' | 'cancelled' };
+
 export class RunChatService {
   constructor(private readonly client: GaiaFrameworkClient) {}
+
+  private readonly observers = new Set<(event: RunProgress) => void>();
+
+  observeProgress(listener: (event: RunProgress) => void) {
+    this.observers.add(listener);
+    return () => { this.observers.delete(listener); };
+  }
+
+  private report(event: RunProgress) {
+    for (const listener of this.observers) {
+      // A display failure must never interrupt a run or trigger an SSE retry.
+      try { listener(event); } catch { /* progress is optional */ }
+    }
+  }
+
+  decideCompanion(runId: string, input: Parameters<GaiaFrameworkClient['runs']['decideCompanion']>[1], signal: AbortSignal) {
+    return this.client.runs.decideCompanion(runId, input, { signal });
+  }
 
   async listConversationRuns(conversationId: string, signal?: AbortSignal): Promise<RunDto[]> {
     return this.client.runs.listRuns(conversationId, { limit: 200, signal });
@@ -140,6 +163,7 @@ export class RunChatService {
       ...(options.signal ? { signal: options.signal } : {}),
     });
     const cancellationResponse = response as { runId?: unknown; status: string };
+    if (cancellationResponse.status === 'cancelled') this.report({ runId, state: 'cancelled' });
 
     return {
       runId: typeof cancellationResponse.runId === 'string' ? cancellationResponse.runId : runId,
@@ -163,6 +187,8 @@ export class RunChatService {
     const snapshot = await this.client.runs.getRunRecovery(runId, {
       ...(options.signal ? { signal: options.signal } : {}),
     });
+    if (snapshot.status === 'completed' || snapshot.status === 'cancelled' || snapshot.status === 'failed')
+      this.report({ runId: snapshot.runId, state: snapshot.status });
     const run: RunDto = {
       id: snapshot.runId,
       conversationId: snapshot.conversationId,
@@ -248,6 +274,7 @@ export class RunChatService {
     });
 
     await handlers.onRunCreated?.(run.runId, conversationId, run.triggerMessageId);
+    this.report({ runId: run.runId, conversationId, state: 'started', hasText: !!userMessage.trim() });
 
     const stream = await this.streamRunWithFallback(run.runId, handlers);
 
@@ -264,6 +291,9 @@ export class RunChatService {
     } else if (stream.terminalEvent === 'run.failed') {
       finalStatus = 'failed';
     }
+
+    if (finalStatus !== 'waiting_for_approval' && finalStatus !== 'error')
+      this.report({ runId: run.runId, state: finalStatus });
 
     if (stream.resultMessageId && ['failed', 'cancelled', 'error'].includes(finalStatus)) {
       result = await this.getRunResultWithRetry(run.runId);
@@ -327,6 +357,9 @@ export class RunChatService {
     } else if (stream.terminalEvent === 'run.failed') {
       finalStatus = 'failed';
     }
+
+    if (finalStatus !== 'waiting_for_approval' && finalStatus !== 'error')
+      this.report({ runId: snapshot.runId, state: finalStatus });
 
     if (stream.resultMessageId && ['failed', 'cancelled', 'error'].includes(finalStatus)) {
       result = await this.getRunResultWithRetry(snapshot.runId, options.signal);
@@ -426,7 +459,7 @@ export class RunChatService {
       pendingApproval: options.seedPendingApproval,
       retainedContent: this.mergeRetainedContent([], options.seedContent ?? []),
     };
-    const forwardingHandlers = this.createForwardingHandlers(handlers, accumulator);
+    const forwardingHandlers = this.createForwardingHandlers(handlers, accumulator, runId);
 
     for (let attempt = 1; attempt <= SSE_MAX_RECOVERY_ATTEMPTS; attempt += 1) {
       try {
@@ -515,7 +548,14 @@ export class RunChatService {
   private createForwardingHandlers(
     handlers: RunChatStreamHandlers,
     accumulator: RunStreamAccumulator,
+    runId: string,
   ): RunChatStreamHandlers {
+    let last: RunProgress['state'] = 'working';
+    const progress = (state: 'responding' | 'working' | 'researching' | 'tool') => {
+      if (state === last) return;
+      last = state;
+      this.report({ runId, state });
+    };
     return {
       onEvent: async (event, data, sequence) => {
         if (event.startsWith('subagent.') && typeof window !== 'undefined') {
@@ -527,6 +567,7 @@ export class RunChatService {
         await handlers.onEvent?.(event, data, sequence);
       },
       onMessageDelta: async (delta, data, sequence) => {
+        if (delta) progress('responding');
         accumulator.lastSequence = sequence ?? accumulator.lastSequence;
 
         if (sequence === undefined || sequence > (accumulator.retainedSequence ?? -1)) {
@@ -559,6 +600,11 @@ export class RunChatService {
         await handlers.onIntermediateMessageDelta?.(delta, data, sequence);
       },
       onToolInvocationUpdated: async (toolInvocation, data, sequence) => {
+        if (toolInvocation.type === 'tool_invocation') {
+          const activity = toolActivity(toolInvocation);
+          if (activity === 'researching' || activity === 'tool') progress(activity);
+          else if (last === 'researching' || last === 'tool') progress('working');
+        }
         accumulator.lastSequence = sequence ?? accumulator.lastSequence;
         accumulator.retainedContent = this.mergeRetainedContent(accumulator.retainedContent, [toolInvocation]);
 
@@ -636,6 +682,8 @@ export class RunChatService {
         accumulator.terminalEvent = 'run.cancelled';
         accumulator.terminalPayload = data;
 
+        // The caller can clear its pending entry synchronously in this handler.
+        this.report({ runId, state: 'cancelled' });
         await handlers.onRunCancelled?.(data, sequence);
       },
       onError: async (data, sequence) => {
@@ -644,6 +692,7 @@ export class RunChatService {
         accumulator.terminalEvent = data?.runId ? 'run.failed' : 'error';
         accumulator.terminalPayload = data;
 
+        if (data?.runId === runId) this.report({ runId, state: 'failed' });
         await handlers.onError?.(data, sequence);
       },
     };

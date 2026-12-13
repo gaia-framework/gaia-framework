@@ -3,7 +3,7 @@ import { Form, Modal, Nav, Spinner, Tab } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import {
   FiBell, FiChevronRight, FiCpu, FiDatabase, FiGrid, FiKey, FiLock, FiMic,
-  FiMonitor, FiSearch, FiSettings, FiShield, FiSliders, FiTool, FiUser,
+  FiMonitor, FiSearch, FiSettings, FiShield, FiSliders, FiStar, FiTool, FiUser,
 } from 'react-icons/fi';
 import { integrationPath } from './integrations/navigation';
 import './SettingsModal.css';
@@ -20,6 +20,7 @@ const sectionIcons = {
   general: FiSettings,
   notifications: FiBell,
   personalization: FiSliders,
+  companion: FiStar,
   memory: FiDatabase,
   identity: FiCpu,
   speech: FiMic,
@@ -40,6 +41,7 @@ const ProfileSettings = lazy(() => import('./ProfileSettings'));
 const GeneralSettings = lazy(() => import('./GeneralSettings'));
 const NotificationsSettings = lazy(() => import('./NotificationsSettings'));
 const PersonalizationSettings = lazy(() => import('./PersonalizationSettings'));
+const CompanionSettings = lazy(() => import('./CompanionSettings'));
 const IdentitySummary = lazy(() => import('./IdentitySummary'));
 const MemorySettings = lazy(() => import('./MemorySettings'));
 const SpeechSettings = lazy(() => import('./SpeechSettings'));
@@ -98,9 +100,13 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
       return;
     }
 
-    navigationRef.current
+    const reveal = () => navigationRef.current
       ?.querySelector<HTMLElement>(`[data-settings-tab="${activeKey}"]`)
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    reveal();
+    // The navigation changes from a sidebar to a horizontal strip on compact screens.
+    window.addEventListener('resize', reveal);
+    return () => window.removeEventListener('resize', reveal);
   }, [activeKey, searchQuery, show]);
 
   useEffect(() => {
@@ -197,6 +203,11 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
             <Tab.Pane eventKey="personalization">
               <SettingsTabBoundary>
                 {shouldRenderTab('personalization') && <PersonalizationSettings />}
+              </SettingsTabBoundary>
+            </Tab.Pane>
+            <Tab.Pane eventKey="companion" data-bs-theme={theme}>
+              <SettingsTabBoundary>
+                {show && activeKey === 'companion' && <CompanionSettings />}
               </SettingsTabBoundary>
             </Tab.Pane>
             <Tab.Pane eventKey="memory">

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import type { Settings } from "../types";
 import { SettingsContext } from "./SettingsContext";
+import { parseCompanionAccounts } from "../utils/companionPreferences";
 
 function parseSavedSettings(savedSettings: string): Partial<Settings> {
   try {
@@ -16,6 +17,12 @@ function parseSavedSettings(savedSettings: string): Partial<Settings> {
     if (settings.realtimeCallDisplayMode !== 'modal' && settings.realtimeCallDisplayMode !== 'inline') {
       delete settings.realtimeCallDisplayMode;
     }
+    if (typeof settings.voiceCompanionStyle !== 'string' || !['calm', 'balanced', 'lively'].includes(settings.voiceCompanionStyle))
+      delete settings.voiceCompanionStyle;
+    if (typeof settings.voiceCompanionAutoFor !== 'string') delete settings.voiceCompanionAutoFor;
+    if (typeof settings.voiceCompanionPersonalizeFor !== 'string') delete settings.voiceCompanionPersonalizeFor;
+    if (typeof settings.voiceCompanionStill !== 'boolean') delete settings.voiceCompanionStill;
+    settings.companionByUser = parseCompanionAccounts(settings.companionByUser);
     return settings as Partial<Settings>;
   } catch {
     return {};
@@ -39,6 +46,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode; }> = ({ chi
     realtimeProvider: '',
     realtimeVoice: '',
     realtimeCallDisplayMode: 'inline',
+    voiceCompanionStyle: 'balanced',
   };
 
   const [settings, setSettings] = useState<Settings>(() => {

@@ -1,0 +1,176 @@
+/* The same media buttons and canvas move with the call. On small screens
+   reserve space beneath the navbar to keep the composer and keyboard clear. */
+.voice-call-floating {
+  --accent: #00788a;
+  --stage: 5.35rem;
+  --button: 2.75rem;
+  --pad: .4rem;
+  position: relative;
+  z-index: 1;
+  align-self: flex-end;
+  margin-inline-end: .8rem;
+  max-height: 40dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(4, var(--button));
+  gap: .4rem;
+  align-content: safe center;
+  flex-shrink: 0;
+  padding: var(--pad);
+  border: 1px solid var(--shell-border-strong);
+  border-radius: 1rem;
+  background: linear-gradient(115deg, #12ceee12, transparent 65%), var(--shell-elevated);
+  color: var(--shell-text);
+  box-shadow: 0 .15rem .5rem #0001;
+}
+.App.dark .voice-call-floating { --accent: #5ce0f3; }
+.voice-call-floating:has(.voice-companion-stage) {
+  min-height: calc(var(--stage) + .5rem);
+  padding-inline-start: calc(var(--stage) + .35rem);
+}
+.voice-call-floating .voice-companion-stage {
+  position: absolute;
+  inset-inline-start: .15rem;
+  inset-block: 0;
+  width: var(--stage);
+  height: var(--stage);
+  margin-block: auto;
+  background: radial-gradient(ellipse 41% 7% at 50% 88%, #11cadd55, transparent),
+              radial-gradient(ellipse closest-side, #41c2ee25, transparent);
+}
+.voice-call-floating .voice-controls-slot,
+.voice-call-floating .voice-controls-slot > div,
+.voice-call-floating .voice-live-controls,
+.voice-call-floating .voice-call-media-controls,
+.voice-call-floating .voice-call-secondary-actions { display: contents; }
+.voice-call-floating-title {
+  display: flex;
+  gap: .25rem;
+  align-items: center;
+  grid-column: 1 / -1;
+}
+.voice-call-floating .voice-call-restore,
+.voice-call-floating .voice-call-position {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  border-radius: .5rem;
+  font-size: .86rem;
+  font-weight: 650;
+  min-height: 2rem;
+  padding-inline: .2rem;
+}
+.voice-call-floating .voice-call-restore {
+  flex: 1;
+  min-width: 0;
+}
+.voice-call-floating .voice-call-restore svg,
+.voice-call-floating .voice-call-position {
+  font-size: 1rem;
+}
+.voice-call-floating .voice-call-position {
+  display: none;
+  flex: 0 0 2rem;
+  justify-content: center;
+  color: var(--shell-muted);
+}
+.voice-call-floating .voice-call-position:hover,
+.voice-call-floating .voice-call-restore:hover { background: var(--shell-hover); }
+.voice-call-floating .voice-call-inline-duration {
+  color: var(--accent);
+  background: none;
+  padding: 0;
+  margin-inline-start: auto;
+}
+.voice-call-floating .voice-call-restore > [role=status] {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+}
+.voice-call-floating .voice-call-restore > [role=status]::before {
+  content: '';
+  flex: none;
+  width: .42rem;
+  height: .42rem;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.voice-call-floating .voice-call-media-controls > .btn,
+.voice-call-floating .voice-call-hangup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--button);
+  height: var(--button);
+  border-radius: 50%;
+  padding: 0;
+  grid-row: 2;
+}
+.voice-call-floating .voice-call-media-controls > .btn {
+  color: inherit;
+  background: var(--shell-hover);
+  border: 1px solid var(--shell-border);
+}
+.voice-call-floating .voice-call-media-controls > .btn:hover { background: var(--shell-active); }
+.voice-call-floating .voice-call-media-controls > .btn[aria-pressed=true] {
+  background: color-mix(in srgb, var(--shell-danger) 15%, transparent);
+  color: var(--shell-danger);
+}
+.voice-call-floating .voice-companion-label { display: none; }
+.voice-call-floating .voice-call-media-controls > .voice-companion-toggle[aria-pressed=true] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.voice-call-floating .voice-call-hangup {
+  grid-column: 4;
+  border: none;
+  background: #c93745;
+  color: white;
+}
+.voice-call-floating .voice-call-hangup:hover { background: #b52734; }
+.voice-call-floating button:focus-visible { outline: 2px solid var(--shell-focus); outline-offset: 2px; }
+.voice-call-floating .voice-call-rec,
+.voice-call-floating .voice-call-secondary-actions > span,
+.voice-call-floating .voice-call-media-controls > small,
+.voice-call-floating .voice-live-controls > button {
+  grid-column: 1 / -1;
+  order: 1;
+  text-align: center;
+  font-size: .8rem;
+}
+.voice-call-floating .voice-call-rec { color: var(--shell-danger); }
+.voice-call-floating .voice-review-request { width: 100%; color: var(--shell-text); background: #d68f101a; }
+/* A wide page can float the panel, unless it contains a chat composer.
+   The position control frees the corner without ending or restarting a call. */
+@media (width > 78rem) and (height > 32rem) {
+  .voice-call-floating:not(:has(+ .app-shell__content .chat-desktop-layout)) .voice-call-position {
+    display: inline-flex;
+  }
+  .voice-call-floating[data-docked=false]:not(:has(+ .app-shell__content .chat-desktop-layout)) {
+    --stage: 6.4rem;
+    --pad: .75rem;
+    position: fixed;
+    z-index: 32;
+    inset-block-end: calc(1.25rem + env(safe-area-inset-bottom));
+    inset-inline-end: 1.25rem;
+    margin: 0;
+    border-radius: 1.35rem;
+    box-shadow: 0 .6rem 2rem #0002, 0 .12rem .3rem #0001;
+  }
+}
+@media (max-width: 36rem) {
+  .app-shell__main > .voice-call-floating {
+    align-self: center;
+    margin-inline: 0;
+    max-width: calc(100% - 1rem);
+    --stage: clamp(3.25rem, 100vw - 14.5rem, 5.35rem);
+    --button: clamp(2.5rem, 12vw, 2.75rem);
+    gap: .25rem .4rem;
+  }
+  .voice-call-floating .voice-call-restore { min-height: 2.25rem; }
+}

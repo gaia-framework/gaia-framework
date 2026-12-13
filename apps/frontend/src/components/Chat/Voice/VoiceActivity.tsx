@@ -102,7 +102,7 @@ function cycleActivityFocus(event: KeyboardEvent<HTMLDivElement>) {
   }
 }
 
-export function VoiceActivity({ live }: { live: Live }) {
+export function VoiceActivity({ live, onReturn }: { live: Live; onReturn?: () => void }) {
   const { theme } = useTheme();
   const titleId = useId();
   const title = useRef<HTMLDivElement>(null);
@@ -136,6 +136,9 @@ export function VoiceActivity({ live }: { live: Live }) {
   const needsAttention = requests.some(request => request.question) || live.taskIds.some(id => attention(reviews[id]))
     || activity.groups.some(group => group.workers.some(worker => subagentActivity(worker).label === 'Needs approval'));
   const selectedReview = selected ? reviews[selected] : undefined;
+  useLayoutEffect(() => {
+    if (onReturn) setOpen(false);
+  }, [onReturn]);
 
   useLayoutEffect(() => {
     if (!returnTaskId.current) return;
@@ -166,11 +169,16 @@ export function VoiceActivity({ live }: { live: Live }) {
   };
   return <>
     {live.conversationId && live.taskIds.map(id => <TaskObserver key={id} id={id} conversationId={live.conversationId!} report={report} />)}
-    {(live.taskIds.length > 0 || requests.length > 0) && <Button size="sm" variant={needsAttention ? 'outline-warning' : 'outline-secondary'}
+    {onReturn && needsAttention && <span role="status">
+      <Button className="voice-review-request" size="sm" variant="outline-warning" onClick={onReturn}>
+        Review request
+      </Button>
+    </span>}
+    {!onReturn && (live.taskIds.length > 0 || requests.length > 0) && <Button size="sm" variant={needsAttention ? 'outline-warning' : 'outline-secondary'}
       aria-haspopup="dialog" aria-expanded={open} onClick={show}>
       Activity{count ? ' (' + count + ')' : ''}{needsAttention ? ' · Needs attention' : ''}
     </Button>}
-    <Modal show={open} onHide={() => setOpen(false)} size="lg" centered scrollable
+    <Modal show={open && !onReturn} onHide={() => setOpen(false)} size="lg" centered scrollable
       onKeyDown={cycleActivityFocus} onFocusCapture={(event: FocusEvent<HTMLDivElement>) => { focused.current = event.target as HTMLElement; }}
       className={'voice-task-modal voice-activity-modal ' + theme} data-bs-theme={theme} aria-labelledby={titleId}>
       <Modal.Header closeButton><Modal.Title ref={title} tabIndex={-1} id={titleId}>Activity</Modal.Title></Modal.Header>

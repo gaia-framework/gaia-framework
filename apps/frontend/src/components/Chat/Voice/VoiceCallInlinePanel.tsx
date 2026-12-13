@@ -1,42 +1,30 @@
 import type { RealtimeApprovalSession } from '../../../types';
-import React, { useEffect, useRef, useState } from 'react';
-import { Button, Modal } from 'react-bootstrap';
+import React, { useEffect, useId, useState } from 'react';
+import { Button, Form, Modal } from 'react-bootstrap';
 import SettingsIcon from '@mui/icons-material/Settings';
 import { useTheme } from '../../../hooks/useTheme';
 import CloseIcon from '@mui/icons-material/Close';
 import HeadsetMicIcon from '@mui/icons-material/HeadsetMic';
-import { useVoiceSelection } from '../../../hooks/voice/useVoiceSelection';
-import { useConversationVoiceCall } from '../../../hooks/useConversationVoiceCall';
+import OpenInFullIcon from '@mui/icons-material/OpenInFull';
+import { CallDuration, MinimizeCall } from './FloatingVoiceCall';
+import type { VoiceCallView } from './ConversationVoiceCall';
 import { VoiceToolHandling } from './VoiceToolHandling';
 import { VoiceModelPicker } from './VoiceModelPicker';
-import { LiveVoiceControls } from './LiveVoiceControls';
 import './VoiceCallInlinePanel.css';
 
-interface VoiceCallInlinePanelProps {
-  backendUrl: string;
-  conversationId?: string | null;
-  onClose: () => void;
-  onRealtimeMessagePersisted?: (role: 'user' | 'assistant', sequence?: number | null) => void;
+interface VoiceCallInlinePanelProps extends VoiceCallView {
+  startedAt?: number;
   onApprovalSessionChange?: (session: RealtimeApprovalSession | null) => void;
 }
 
 const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
-  backendUrl, conversationId, onClose, onRealtimeMessagePersisted, onApprovalSessionChange,
+  call, selection, sessionInstructions, setSessionInstructions, onClose, onSwitch, onMinimize, onApprovalSessionChange, controls, startedAt,
 }) => {
-  const selection = useVoiceSelection();
-  const call = useConversationVoiceCall({
-    backendUrl, conversationId, assistantId: selection.assistantId, onRealtimeMessagePersisted,
-    initialPlatform: selection.model?.provider, sessionModel: selection.model, sessionVoice: selection.voice?.id
-  });
-  const [seconds, setSeconds] = useState(0);
-  const connectedAt = useRef<number | null>(null);
+  const guidanceId = useId();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { theme } = useTheme();
-  const { setPlatform, submitToolApprovalDecision } = call;
+  const { submitToolApprovalDecision } = call;
   const isLive = selection.model?.runtime === 'live';
-  useEffect(() => {
-    if (selection.model) setPlatform(selection.model.provider);
-  }, [selection.model, setPlatform]);
   useEffect(() => {
     const session = !isLive && call.connectionStatus === 'Ready' && call.realtimeSessionId
       ? { id: call.realtimeSessionId, decide: submitToolApprovalDecision }
@@ -45,29 +33,7 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
 
     return () => onApprovalSessionChange?.(null);
   }, [isLive, call.connectionStatus, call.realtimeSessionId, onApprovalSessionChange, submitToolApprovalDecision]);
-  useEffect(() => {
-    if (call.connectionStatus === 'Disconnected') {
-      connectedAt.current = null;
-      return;
-    }
-
-    if (call.connectionStatus === 'Ready') connectedAt.current ??= performance.now();
-    const started = connectedAt.current;
-    if (started === null) return;
-
-    const tick = () => setSeconds(Math.floor((performance.now() - started) / 1000));
-    tick();
-    const timer = window.setInterval(tick, 1000);
-
-    return () => clearInterval(timer);
-  }, [call.connectionStatus]);
   const idle = call.connectionStatus === 'Disconnected';
-  const { refresh } = selection;
-
-  useEffect(() => {
-    if (idle)
-      return refresh();
-  }, [idle, refresh]);
 
   return <section className="voice-call-inline-panel" aria-label="Voice call">
     <div className="voice-call-inline-main">
@@ -76,8 +42,12 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
         <span className={`voice-call-inline-status ${call.connectionStatus === 'Ready' ? 'ready' : idle ? 'disconnected' : 'configuring'}`}>
           {call.connectionStatus}
         </span>
-        <span className="voice-call-inline-duration">{Math.floor(seconds / 60).toString().padStart(2, '0')}:{(seconds % 60).toString().padStart(2, '0')}</span>
+        <CallDuration startedAt={startedAt} />
         {isLive && !idle && <>
+          {onMinimize && <MinimizeCall onClick={onMinimize} />}
+          {onSwitch && <Button size="sm" variant="outline-secondary" aria-label="Expand call" title="Expand call" onClick={onSwitch}>
+            <OpenInFullIcon fontSize="small" />
+          </Button>}
           <Button size="sm" variant="outline-secondary" aria-label="Call settings" onClick={() => setSettingsOpen(true)}><SettingsIcon fontSize="small" /></Button>
           <Button className="voice-call-end" size="sm" variant="danger" onClick={call.disconnect}>End Call</Button>
         </>}
@@ -90,13 +60,21 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
           </Button>
           : <Button size="sm" variant="danger" onClick={call.disconnect}>End Call</Button>}
       </div>}
+      {idle && isLive && <details className="voice-inline-guidance">
+        <summary>Voice guidance</summary>
+        <Form.Group className="mt-2" controlId={guidanceId}>
+          <Form.Label visuallyHidden>Voice guidance</Form.Label>
+          <Form.Control as="textarea" rows={2} value={sessionInstructions} maxLength={8_000}
+            disabled={call.preparing} onChange={event => setSessionInstructions(event.target.value)}
+            placeholder="Set the greeting or speaking style for this call." />
+        </Form.Group>
+      </details>}
       {idle && isLive && selection.model?.defaultDelegationMode && <VoiceToolHandling value={call.delegationMode}
         inherited={selection.defaultDelegationMode} disabled={call.preparing} onChange={call.setDelegationMode} />}
       {(selection.error || call.connectError) && <div className="voice-call-inline-error" role="alert">{selection.error || call.connectError}</div>}
       {call.effectiveModel && call.effectiveModel !== selection.model?.providerModel &&
         <small className="voice-call-inline-model">Connected model: {call.effectiveModel}</small>}
-      {isLive && <LiveVoiceControls compact live={call.live} ready={call.connectionStatus === 'Ready'}
-        recordingAllowed={selection.model?.capabilities.fullCallRecording === true} />}
+      {controls}
       <Modal show={settingsOpen} onHide={() => setSettingsOpen(false)} centered
         dialogClassName={`custom-modal voice-call-settings ${theme}`} data-bs-theme={theme} aria-labelledby="voice-call-settings-title">
         <Modal.Header closeButton closeVariant={theme === 'dark' ? 'white' : undefined}>
@@ -104,16 +82,14 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
         </Modal.Header>
         <Modal.Body>
           <VoiceModelPicker selection={selection} disabled={!idle || call.preparing} labelled />
+          {sessionInstructions && <p className="voice-call-settings-guidance">Voice guidance · {sessionInstructions}</p>}
           {!idle && <p className="voice-call-settings-hint">End the call to change the model or voice.</p>}
         </Modal.Body>
       </Modal>
     </div>
-    <button type="button" className="voice-call-inline-close" onClick={() => {
-      call.disconnect();
-      onClose();
-    }} aria-label="Close voice call">
+    {!onMinimize && <button type="button" className="voice-call-inline-close" onClick={onClose} aria-label="Close voice call">
       <CloseIcon fontSize="small" />
-    </button>
+    </button>}
   </section>;
 };
 export default VoiceCallInlinePanel;

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Form, Modal, Button } from 'react-bootstrap';
 import { FaChevronRight } from 'react-icons/fa';
 import { useTheme } from '../../../hooks/useTheme';
+import { buildSettingsHash } from './settingsRoute';
 import { useSettings } from '../../../hooks/useSettings';
 import { toast } from 'react-toastify';
 import './PersonalizationSettings.css';
@@ -128,6 +129,7 @@ const PersonalizationSettings = () => {
       <section className="settings-card realtime-settings-section">
         <div className="realtime-settings-header">
           <h3>Realtime Voice</h3>
+          <a href={buildSettingsHash('companion')}>AI Companion settings</a>
         </div>
         <div className="realtime-settings-grid">
           <Form.Group controlId="personalization-voice-display" className="realtime-settings-field realtime-settings-field-wide">

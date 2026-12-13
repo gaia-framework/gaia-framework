@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { RunCompanionRequestSchema } from '../../../requests/runs/RunCompanionRequestSchema.js';
+import { VoiceCompanionDirectionSchema } from '../../../requests/voice/VoiceSessionHttpRequestSchemas.js';
 import { ActiveRunsOnlyQuerySchema, HasSubagentsQuerySchema } from '../../../requests/runs/ListRunsRequestSchema.js';
 
 import { subagentRunPaths } from '../../subagents/openapi/SubagentRunAliases.openapi.js';
@@ -358,6 +360,37 @@ export const runsContract: HttpApiContract = {
           409: jsonResponse(RunResumeFailureSchema, 'Task is closed or cancelling, or revision/idempotency/limit conflicts', { code: 'subagent_budget_revision_conflict', message: 'Shared budget could not be extended. Refresh the budget and check the requested limits.' }),
           501: jsonResponse(HttpErrorSchema, 'Configured service lacks budget extension', { error: 'Budget changes are unavailable' }),
           503: jsonResponse(RunResumeFailureSchema, 'Shared budget persistence unavailable', { message: 'Shared budget changes are unavailable.' }),
+        },
+      },
+    },
+    '/{runId}/companion/decisions': {
+      parameters: [idParameter],
+      post: {
+        operationId: 'decideRunCompanion',
+        summary: 'Direct one optional companion reaction for an owned Run',
+        description:
+          'Requires an authenticated Run and conversation owner. Uses the configured voiceMedia.companionModel and may incur model usage. No voice session is needed. '
+          + 'Send either an activity label with no text or dialogue=true for an interactive chat Run. Activity labels are presentation hints only. '
+          + 'Terminal events must match the saved Run outcome. Decisions cannot change a Run or authorize work. '
+          + 'Dialogue uses up to the last 480 UTF-16 units of the triggering user text. It excludes attachments, other messages and text flagged by the sensitive-content filter. '
+          + 'Only dialogue accepts personalize=true for eligible preferences and identity traits. The optional previous pose excludes its sequence.',
+        tags: ['Runs'],
+        security: writeSecurity,
+        requestBody: jsonBody(RunCompanionRequestSchema, { activity: 'researching', style: 'balanced' }),
+        responses: {
+          ...errorResponses(400, 401, 403, 500),
+          200: {
+            ...jsonResponse(VoiceCompanionDirectionSchema, 'One main pose, optionally with a lead, bridge and settle.', {
+              gesture: 'lookUp', face: 'Focused', mood: 'engaged', delivery: 'light', style: 'balanced',
+            }),
+            headers: { 'Cache-Control': { schema: { type: 'string', const: 'no-store' } } },
+          },
+          404: jsonResponse(HttpErrorSchema, 'Run or conversation missing or inaccessible', { error: 'Run not found.' }),
+          409: jsonResponse(HttpErrorSchema, 'Ineligible trigger or stale activity', { error: 'This Run has no eligible chat message.' }),
+          415: jsonResponse(HttpErrorSchema, 'JSON required', { error: 'Expected a JSON request.' }),
+          422: jsonResponse(HttpErrorSchema, 'Invalid or mixed inputs', { error: 'Invalid run companion context.' }),
+          429: jsonResponse(HttpErrorSchema, 'Shared voice and Run decision limit reached', { error: 'Companion is busy. Please wait before trying again.' }),
+          503: jsonResponse(HttpErrorSchema, 'Model unavailable or returned an invalid direction', { error: 'Run companion unavailable.' }),
         },
       },
     },

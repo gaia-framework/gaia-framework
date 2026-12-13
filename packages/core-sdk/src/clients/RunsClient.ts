@@ -2,6 +2,13 @@ import type { MessageRecord, MessageContentInput, MessageContentItem } from "../
 import type { LLMSettings } from "../models/llms/LLMSettings.js";
 import type { ToolReference } from "../models/tools/ToolReference.js";
 import { createApiClientError } from "./AuthClient.js";
+import type { VoiceCompanionActivity, VoiceCompanionDirection, VoiceCompanionDirectionRequest } from '../voice/VoiceCompanion.js';
+
+/** Presentation only. The server resolves any text from the owned Run, never a client transcript. */
+export type RunCompanionDirectionRequest = Pick<VoiceCompanionDirectionRequest, 'previous' | 'recent' | 'style'> & (
+  | { activity: VoiceCompanionActivity; dialogue?: never; personalize?: never }
+  | { dialogue: true; personalize?: boolean; activity?: never }
+);
 
 export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 
@@ -347,6 +354,35 @@ const logBrowserRunStreamTiming = (message: string, data: Record<string, unknown
 
 export class RunsClient {
   constructor(private readonly transport: TransportLike) {}
+
+  /** Ask for a single reaction to an activity or, with opt-in, to the user text starting this Run. */
+  async decideCompanion(
+    runId: string,
+    input: RunCompanionDirectionRequest,
+    options?: RunsRequestOptions
+  ): Promise<VoiceCompanionDirection> {
+    const previous = input.previous;
+    const body = {
+      ...(input.dialogue === true ? { dialogue: true, personalize: input.personalize } : { activity: input.activity }),
+      style: input.style,
+      previous: previous && {
+        gesture: previous.gesture, face: previous.face, mood: previous.mood,
+        delivery: previous.delivery, style: previous.style,
+      },
+      recent: input.recent?.map(({ gesture, face }) => ({ gesture, face })),
+    };
+    const response = await this.transport.request(`/runs/${encodeURIComponent(runId)}/companion/decisions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(body),
+      signal: options?.signal,
+    }, options?.token);
+
+    if (!response.ok)
+      throw await createApiClientError(response, 'Unable to direct the Run companion');
+
+    return response.json();
+  }
 
   async answerVoiceClarification(
     context: NonNullable<RunRecoveryResponse['voiceContext']>,

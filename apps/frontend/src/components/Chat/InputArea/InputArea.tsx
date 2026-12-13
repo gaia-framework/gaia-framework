@@ -19,13 +19,11 @@ import { useServices } from '../../../hooks/useServices';
 import { useAuth } from '../../../hooks/useAuth';
 import { useSelectedComputer } from '../../../hooks/computers/useChatComputer';
 import useModels from '../../../hooks/useModels';
-import VoiceCallModal from '../../Modals/VoiceCallModal';
 import { useConversation } from '../../../hooks/useConversation';
 import { useAssistant } from '../../../hooks/useAssistant';
 import { useRunToolNames } from '../../../hooks/useRunToolNames';
 import { allowsResolvedTool } from '../../../utils/runTools';
 import { useRunActivity } from '../../../hooks/useRunActivity';
-import { getWebSocketUrl } from '../../../utils/websocketUtils';
 import { createConversationTitle } from '../../../utils/stringUtils';
 import logger from '../../../utils/logger';
 import { usePromptInstructions } from '../../../hooks/usePromptInstructions';
@@ -50,7 +48,8 @@ import { blockedComputerStates } from '../../../hooks/computers/computerAvailabi
 
 interface InputAreaProps {
   routeConversationId?: string | null;
-  onInlineVoiceCallRequest?: () => void;
+  onVoiceCallRequest?: () => void;
+  voiceCallActive?: boolean;
   desktopActions?: React.ReactNode;
 }
 
@@ -63,7 +62,7 @@ const computerStatusMessages = {
   unavailable: 'The selected Computer is unavailable. Choose another Computer to send a new message.',
 };
 
-const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeConversationId, desktopActions }) => {
+const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActive, routeConversationId, desktopActions }) => {
   const {
     activeConversationId,
     addConversation,
@@ -135,7 +134,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   const voiceInput = useVoiceComposerInput(activeConversationId);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [showVoiceCallModal, setShowVoiceCallModal] = useState(false);
   const [isStoppingRun, setIsStoppingRun] = useState(false);
   const visibleDraft = useRef<typeof entry | null>(null);
   useLayoutEffect(() => {
@@ -159,7 +157,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     isConversationWaiting,
   } = useRunActivity();
 
-  const wsUrl = getWebSocketUrl();
 
   useEffect(() => {
     logger.log(`ActiveConvoId updated in inputarea: ${activeConversationId}`);
@@ -419,23 +416,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
     if (response.runId) accepted();
     reconcileRunChatResponse(response, getResponseState(), responseActions, getDisplayContent);
-  };
-
-  const handleCloseVoiceCallModal = () => {
-    setShowVoiceCallModal(false);
-  }
-
-  const handleRealtimeMessagePersisted = (role: 'user' | 'assistant', sequence?: number | null) => {
-    if (!activeConversationId) {
-      return;
-    }
-
-    markConversationActivity(
-      activeConversationId,
-      role === 'user' ? 'user_message' : 'assistant_message',
-      undefined,
-      sequence,
-    );
   };
 
   const createConversationForDraft = async (submitted: typeof draft) => {
@@ -757,17 +737,9 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
           <button
             className="icon-button"
-            onClick={() => {
-              if (settings.realtimeCallDisplayMode === 'inline') {
-                onInlineVoiceCallRequest?.();
-
-                return;
-              }
-
-              setShowVoiceCallModal(true);
-            }}
-            title="Start voice call"
-            aria-label="Start voice call"
+            onClick={onVoiceCallRequest}
+            title={voiceCallActive ? 'Return to active call' : 'Start voice call'}
+            aria-label={voiceCallActive ? 'Return to active call' : 'Start voice call'}
           >
             <HeadsetMicIcon />
           </button>
@@ -828,14 +800,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
       {voiceInput.error && <div className="voice-composer-feedback voice-composer-error" role="alert">{voiceInput.error}</div>}
       <div className="response-warning">GAIA can make mistakes. Please double-check responses.</div>
 
-      {settings.realtimeCallDisplayMode !== 'inline' && (
-        <VoiceCallModal
-          show={showVoiceCallModal}
-          onHide={handleCloseVoiceCallModal}
-          backendUrl={wsUrl}
-          conversationId={activeConversationId}
-          onRealtimeMessagePersisted={handleRealtimeMessagePersisted} />
-      )}
     </div>
   );
 };

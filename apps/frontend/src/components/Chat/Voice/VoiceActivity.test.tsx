@@ -60,6 +60,18 @@ it('opens one task directly in an Activity dialog with exact arguments and a sep
   fireEvent.click(approve);
   expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('approval', 'approve');
 });
+it('keeps observing approval work while minimized and brings the caller back before reviewing', () => {
+  const onReturn = vi.fn();
+  const view = render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact onReturn={onReturn} />);
+  expect(screen.queryByText('Multiply numbers')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Review request' }));
+  expect(onReturn).toHaveBeenCalledOnce();
+  expect(fixtures.review.decide).not.toHaveBeenCalled();
+  view.rerender(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
+  expect(screen.getByRole('button', { name: 'Activity (1) · Needs attention' })).toBeVisible();
+});
+
 it('dismissing Activity does not cancel or recreate accepted work', async () => {
   render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
   const entry = screen.getByRole('button', { name: 'Activity (1) · Needs attention' });

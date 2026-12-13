@@ -1,6 +1,6 @@
 import { GaiaFrameworkClient } from "@gaia-framework/browser-sdk";
 import type { GetRealtimeProvidersResponse } from "@gaia-framework/browser-sdk";
-import type { VoiceRequestAnswer, VoiceRequestDecision } from '@gaia-framework/browser-sdk';
+import type { VoiceCompanionDirectionRequest, VoiceRequestAnswer, VoiceRequestDecision } from '@gaia-framework/browser-sdk';
 
 export class RealtimeService {
   private readonly imagePreviews = new Map<string, { mediaId: string; type: string; data: string }>();
@@ -14,6 +14,10 @@ export class RealtimeService {
 
   async listModels(signal?: AbortSignal) {
     return this.client.voiceSessions.getModels({ signal });
+  }
+
+  decideCompanion(sessionId: string, request: VoiceCompanionDirectionRequest, signal: AbortSignal) {
+    return this.client.voiceSessions.decideCompanion(sessionId, request, signal);
   }
 
   async getVoiceSession(sessionId: string, signal?: AbortSignal) {

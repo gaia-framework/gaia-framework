@@ -3,6 +3,35 @@ import { RunChatService } from './RunChatService';
 import { RunsClient } from '../../../../packages/core-sdk/src/clients/RunsClient';
 
 describe('RunChatService', () => {
+  it('reports only changes of state without message text, arguments or results and isolates observer failures', async () => {
+    const createRun = vi.fn().mockResolvedValue({ runId: 'run', conversationId: 'chat', status: 'queued' });
+    const streamRunEvents = vi.fn(async (_id: string, handlers: import('./RunChatService').RunChatStreamHandlers) => {
+      const tool = { type: 'tool_invocation' as const, toolInvocationId: 'call', toolId: 'test',
+        functionName: 'web_search', displayArguments: { private: true }, displayResult: 'not public' };
+      await handlers.onToolInvocationUpdated?.({ ...tool, status: 'started' }, {});
+      await handlers.onToolInvocationUpdated?.({ ...tool, status: 'executing' }, {});
+      await handlers.onToolInvocationUpdated?.({ ...tool, status: 'completed' }, {});
+      await handlers.onMessageDelta?.('secret', {});
+      await handlers.onMessageDelta?.('text', {});
+      return { terminalEvent: 'run.cancelled' };
+    });
+    const client = { runs: { createRun, streamRunEvents } } as unknown as ConstructorParameters<typeof RunChatService>[0];
+    const service = new RunChatService(client);
+    service.observeProgress(() => { throw new Error('optional panel'); });
+    const progress = vi.fn();
+    const detach = service.observeProgress(progress);
+    const response = await service.sendMessageWithRunStream('private', 'chat');
+    expect(response.finalStatus).toBe('cancelled');
+    expect(streamRunEvents).toHaveBeenCalledTimes(1);
+    expect(progress.mock.calls.flat()).toStrictEqual([
+      { runId: 'run', conversationId: 'chat', state: 'started', hasText: true },
+      ...['researching', 'working', 'responding', 'cancelled'].map(state => ({ state, runId: 'run' })),
+    ]);
+    detach();
+    await service.sendMessageWithRunStream('another', 'chat');
+    expect(progress).toHaveBeenCalledTimes(5);
+  });
+
   it.each([undefined, 'selected-computer'])('requests durable execution only for an explicitly selected Computer (%s)', async computerId => {
     const createRun = vi.fn().mockResolvedValue({ runId: 'run', conversationId: 'chat', status: 'queued' });
     const streamRunEvents = vi.fn().mockResolvedValue({ terminalEvent: 'run.cancelled', lastSequence: 1 });

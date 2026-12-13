@@ -21,7 +21,8 @@ it('keeps a pointer stroke intact if Space is pressed before the pointer is rele
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   const drawing = { clearRect: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(),
     moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn() };
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(drawing as unknown as CanvasRenderingContext2D);
+  const canvas: { getContext(id: '2d'): Pick<CanvasRenderingContext2D, keyof typeof drawing> | null } = HTMLCanvasElement.prototype;
+  vi.spyOn(canvas, 'getContext').mockReturnValue(drawing);
   render(<ImageMaskEditor sourceUrl="/source.png" onApply={vi.fn()} onCancel={vi.fn()} />);
   const image = screen.getByAltText('Original image');
   Object.defineProperties(image, { naturalWidth: { value: 64 }, naturalHeight: { value: 64 } });

@@ -9,11 +9,12 @@ import { voiceCallCoordinator } from '../services/voice/VoiceCallCoordinator';
 type Options = Omit<Parameters<typeof useVoiceChat>[0], 'isActive' | 'conversationId'> & {
   conversationId?: string | null;
   visible?: boolean;
+  pinned?: boolean;
   assistantId?: string;
 };
 
-/** A call belongs to the current page, never a remembered conversation ID. */
-export function useConversationVoiceCall({ conversationId, assistantId, visible = true, ...options }: Options) {
+/** Live may continue in the app shell only after admission pins its original conversation. */
+export function useConversationVoiceCall({ conversationId, assistantId, visible = true, pinned = false, ...options }: Options) {
   const location = useLocation();
   const { addConversation, setActiveConversation } = useConversation();
   const { selectedModel } = useModels();
@@ -51,7 +52,8 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
         sessionId: voice.live.sessionId,
         ready: voice.connectionStatus === 'Ready',
         sendText: voice.live.sendText
-      } : undefined
+      } : undefined,
+      conversationId ?? undefined
     );
   }, [
     visible,
@@ -70,7 +72,8 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
     const targetId = attempt.current?.targetId;
     const activatingCreatedConversation = targetId && location.pathname === `/conversations/${targetId}`;
 
-    if (!visible || (changed && !activatingCreatedConversation)) {
+    const retained = pinned && options.sessionModel?.runtime === 'live' && !!conversationId;
+    if (!visible || (changed && !activatingCreatedConversation && !retained)) {
       disconnect();
 
       return;
@@ -81,7 +84,7 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
       setPreparing(false);
       startSession();
     }
-  }, [location.key, location.pathname, location.hash, conversationId, visible, preparing, disconnect, startSession]);
+  }, [location.key, location.pathname, location.hash, conversationId, visible, pinned, options.sessionModel?.runtime, preparing, disconnect, startSession]);
 
   useEffect(() => () => {
     voiceCallCoordinator.release(owner.current);

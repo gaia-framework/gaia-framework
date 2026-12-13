@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import VoiceCallInlinePanel from '../components/Chat/Voice/VoiceCallInlinePanel';
-import VoiceCallModal from '../components/Modals/VoiceCallModal';
+import { ConversationVoiceCall } from '../components/Chat/Voice/ConversationVoiceCall';
+import { VoiceCallShell } from '../components/Chat/Voice/VoiceCallShell';
 import { ConversationProvider } from '../contexts/ConversationProvider';
 import { MessagesProvider } from '../contexts/MessagesProvider';
 import { useConversation } from './useConversation';
@@ -28,7 +28,7 @@ const services = { conversationService: {
 }, messageService: { getMessagesByConversationId: vi.fn(async (): Promise<ChatMessage[]> => []), getSignedMediaUrl: vi.fn() } };
 const runActivity = { pendingRuns: new Map(), isConversationWaiting: () => false };
 vi.mock('./useRunActivity', () => ({ useRunActivity: () => runActivity }));
-vi.mock('../components/Chat/InputArea/InputArea', () => ({ default: ({ onInlineVoiceCallRequest }: { onInlineVoiceCallRequest: () => void }) => <button onClick={onInlineVoiceCallRequest}>Open call</button> }));
+vi.mock('../components/Chat/InputArea/InputArea', () => ({ default: ({ onVoiceCallRequest }: { onVoiceCallRequest: () => void }) => <button onClick={onVoiceCallRequest}>Open call</button> }));
 vi.mock('./useVoices', () => ({ default: () => ({ currentVoice: undefined }) }));
 vi.mock('./audio/useAudio', () => ({ useAudio: () => ({ volume: 1, handleAudioPlay: vi.fn(), handleAudioEnd: vi.fn() }) }));
 const subscribe = () => () => undefined;
@@ -85,9 +85,9 @@ function Page({ surface }: { surface: 'inline' | 'modal' | 'chat' }) {
     <button data-testid="settings" onClick={() => navigate(`${location.pathname}#settings`)}>Settings</button>
     <div data-testid="path">{location.pathname}</div>
     <output data-testid="messages">{JSON.stringify(messages.get(conversationId ?? '') ?? [])}</output>
-    {surface === 'chat' ? visible && <ChatPage /> : surface === 'inline'
-      ? visible && <VoiceCallInlinePanel backendUrl="ws://localhost:3001/realtime" conversationId={conversationId} onClose={() => setVisible(false)} />
-      : <VoiceCallModal backendUrl="ws://localhost:3001/realtime" conversationId={conversationId} show={visible} onHide={() => setVisible(false)} />}
+    {surface === 'chat' ? visible && <VoiceCallShell><ChatPage /></VoiceCallShell> : surface === 'inline'
+      ? visible && <ConversationVoiceCall display="inline" backendUrl="ws://localhost:3001/realtime" conversationId={conversationId} onClose={() => setVisible(false)} />
+      : <ConversationVoiceCall display="modal" backendUrl="ws://localhost:3001/realtime" conversationId={conversationId} show={visible} onClose={() => setVisible(false)} />}
   </>;
 }
 

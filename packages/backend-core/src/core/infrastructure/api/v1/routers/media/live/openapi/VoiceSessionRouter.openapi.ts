@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  VoiceCompanionDirectionSchema,
+  VoiceCompanionRequestSchema,
   VoiceRequestCancelRequestSchema,
   VoiceRequestClarificationRequestSchema,
   VoiceSessionListRequestSchema,
@@ -27,6 +29,13 @@ import {
   voiceSummary,
   voiceTranscriptEntry,
 } from './VoiceSessionHttpSchemas.js';
+
+const noStoreHeaders = { 'Cache-Control': { schema: { type: 'string' as const, const: 'no-store' } } };
+const companionError = (error: string) => ({
+  description: error,
+  headers: noStoreHeaders,
+  content: { 'application/json': { schema: z.object({ error: z.string() }), example: { error } } },
+});
 
 const commandResponses = {
   202: jsonResponse(
@@ -128,6 +137,32 @@ export const voiceSessionHttpContract: HttpApiContract = {
         responses: {
           200: { description: 'ZIP archive.', content: binaryContent('application/zip'), headers: downloadHeaders },
           ...errorResponses([401, 403, 404, 409, 413, 422, 429, 503]),
+        },
+      }),
+    },
+    '/sessions/{sessionId}/companion-direction': {
+      post: mediaOperation('decideVoiceCompanion', 'Direct a companion reaction during a live voice call', {
+        tags: ['Voice sessions'],
+        security: userWriteSecurity,
+        parameters: pathParameters('sessionId'),
+        description:
+          'The caller must own an active session with an unexpired lease. Supply one to four recent captions including a user line, optionally requesting eligible scoped preferences and identity traits. For task reactions send an activity label with an empty lines array. This never acts on a task. The configured model processes this context and may incur provider usage. Disconnecting cancels inference. Each API process permits eight simultaneous decisions, one per caller, at least 400 ms apart and at most 30 per caller per minute.',
+        requestBody: jsonBody(VoiceCompanionRequestSchema, {
+          lines: [{ speaker: 'user', text: 'Should we walk or take the train?' }],
+          previous: { gesture: 'rest', face: 'Neutral', mood: 'steady' },
+          recent: [{ gesture: 'listen', face: 'Attentive' }],
+          style: 'balanced',
+        }),
+        responses: {
+          200: { ...jsonResponse(VoiceCompanionDirectionSchema, 'Main pose with optional lead and bridge before it, and a quiet settle after speech.'), headers: noStoreHeaders },
+          ...errorResponses([401, 403]),
+          404: companionError('Voice session not found.'),
+          409: companionError('An active voice call is required.'),
+          415: companionError('Expected a JSON request.'),
+          422: companionError('Invalid voice companion context.'),
+          429: companionError('Voice companion is busy. Please wait before trying again.'),
+          500: companionError('Voice companion unavailable.'),
+          503: companionError('Voice companion unavailable.'),
         },
       }),
     },

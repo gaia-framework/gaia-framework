@@ -22,7 +22,9 @@ afterEach(() => {
 it('switches rates, pauses, hides and reconnects using fresh owner-bound grants on a WebRTC-only browser', async () => {
   vi.stubGlobal('RTCPeerConnection', class { });
   vi.stubGlobal('VideoDecoder', undefined);
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ clearRect: vi.fn() } as unknown as CanvasRenderingContext2D);
+  // Narrow the overload for this 2D test even when WebGPU types are loaded.
+  const canvas: { getContext(id: '2d'): Pick<CanvasRenderingContext2D, 'clearRect'> | null } = HTMLCanvasElement.prototype;
+  vi.spyOn(canvas, 'getContext').mockReturnValue({ clearRect: vi.fn() });
   const old = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, 'requestVideoFrameCallback');
   Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', { configurable: true, value: vi.fn() });
   let hidden = false;

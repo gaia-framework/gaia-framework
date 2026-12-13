@@ -42,6 +42,8 @@ logging:
 
 auth:
   jwtIssuer: ${JWT_ISSUER:-gaia-backend-app-starter}
+  websocketRenewal:
+    enabled: ${AUTH_WEBSOCKET_RENEWAL_ENABLED:-true}
   accessTokens:
     audience: ${AUTH_ACCESS_TOKEN_AUDIENCE:-gaia-api}
     activeKid: ${AUTH_ACCESS_TOKEN_ACTIVE_KID:-""}

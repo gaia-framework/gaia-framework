@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import MessageList from './MessageList';
+import { RunDock } from '../Companion/RunDock';
 import { MemoryRouter } from 'react-router-dom';
 import type { PendingRunApproval } from '@gaia-framework/browser-sdk';
 import type { ChatMessage } from '../../../types';
@@ -431,6 +432,63 @@ describe('MessageList', () => {
       },
     ],
   };
+
+  it.each([true, false])('hands off to the actual history row without replacing the answer, status enabled=%s', show => {
+    const run = { id: 'current', conversationId: 'chat', status: 'completed' as const,
+      createdAt: '2026-11-27T12:00:00Z', completedAt: '2026-11-27T12:00:06Z' };
+    const dock = { runId: run.id, conversationId: run.conversationId, mount: vi.fn() };
+    const view = (closing?: boolean) => (
+      <RunDock.Provider value={closing === undefined ? null : { ...dock, closing }}>
+        <MessageList conversationId="chat" runs={[run]} showRunStatusAndDuration={show}
+          messages={[{ id: 'answer', role: 'assistant', runId: run.id, content: [{ type: 'text', text: 'The answer' }] }]} />
+      </RunDock.Provider>
+    );
+    const { rerender, container } = render(view(false));
+    const answer = screen.getByText('The answer');
+    expect(screen.queryByText('Completed')).toBeNull();
+    rerender(view(true));
+    expect(container.querySelector('.run-companion-mount')).toHaveAttribute('inert');
+    expect(screen.queryAllByText('6s')).toHaveLength(show ? 1 : 0);
+    rerender(view());
+    expect(screen.queryAllByText('6s')).toHaveLength(show ? 1 : 0);
+    expect(screen.getByText('The answer')).toBe(answer);
+    expect(container.querySelector('.run-companion-slot')).toBeNull();
+  });
+
+  it('uses one progress slot through approval and restores the ordinary row and controls on dismissal', () => {
+    const run = { id: 'current', conversationId: 'chat', createdAt: '2026-11-27T12:00:00Z', status: 'running' as const };
+    const host = document.createElement('div');
+    const dock = { runId: run.id, conversationId: run.conversationId, mount: (slot: HTMLDivElement | null) => slot?.appendChild(host) };
+    const decision = vi.fn();
+    const view = (enabled: boolean, waiting: boolean) => (
+      <RunDock.Provider value={enabled ? dock : null}>
+        <MessageList conversationId="chat" runs={[run]} pendingRun={{
+          runId: run.id, conversationId: 'chat', createdAt: run.createdAt, recoveryState: 'attached',
+          pendingApproval: waiting ? approval : null,
+        }} messages={[{ role: 'assistant', runId: run.id, isStreaming: true,
+          content: waiting ? [{ type: 'text', text: 'Checking details' }] : [] }]}
+          pendingApproval={waiting ? approval : null} onApprovalDecision={decision} showTypingIndicator={!waiting} />
+      </RunDock.Provider>
+    );
+    const { rerender, container } = render(view(false, false));
+    expect(screen.getByText('Running')).toBeVisible();
+    expect(screen.getByRole('status', { name: 'Typing' })).toBeVisible();
+    for (const waiting of [false, true]) {
+      rerender(view(true, waiting));
+      expect(container.querySelectorAll('.run-companion-slot')).toHaveLength(1);
+      expect(container).toContainElement(host);
+      expect(screen.queryByRole('group', { name: 'Run status' })).toBeNull();
+      expect(screen.queryByRole('status', { name: 'Typing' })).toBeNull();
+    }
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    const reject = screen.getByRole('button', { name: 'Reject' });
+    rerender(view(false, true));
+    expect(screen.getByText('Waiting for approval')).toBeVisible();
+    expect(container.querySelector('.run-companion-slot')).toBeNull();
+    expect(approve).toBeVisible();
+    expect(reject).toBeVisible();
+    expect(decision).not.toHaveBeenCalled();
+  });
 
   it('hides only Run status rows while preserving messages, tool activity, approvals and failure actions', () => {
     const messages: ChatMessage[] = [

@@ -61,10 +61,6 @@ vi.mock('../../../hooks/useModels', () => ({
   },
 }));
 
-vi.mock('../../Modals/VoiceCallModal', () => ({
-  default: () => null,
-}));
-
 vi.mock('../../PhotoGallery/PhotoGallery', () => ({
   default: () => null,
 }));

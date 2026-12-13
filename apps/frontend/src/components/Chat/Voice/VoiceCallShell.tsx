@@ -1,0 +1,98 @@
+import { createContext, useCallback, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useMatch, useNavigate } from 'react-router-dom';
+import type { RealtimeApprovalSession } from '../../../types';
+import { useConversation } from '../../../hooks/useConversation';
+import { useSettings } from '../../../hooks/useSettings';
+import { getWebSocketUrl } from '../../../utils/websocketUtils';
+import { ConversationVoiceCall } from './ConversationVoiceCall';
+
+interface ChatDock {
+  requestCall: () => void;
+  setSlot: (node: HTMLDivElement | null) => void;
+  showing: boolean;
+  active: boolean;
+  approvalSession: RealtimeApprovalSession | null;
+}
+
+const Dock = createContext<ChatDock | null>(null);
+
+export const useVoiceCallDock = () => useContext(Dock);
+
+export interface CallDock {
+  slot: HTMLDivElement | null;
+  pinned: boolean;
+  minimized: boolean;
+  pin: (conversationId?: string) => void;
+  minimize: () => void;
+  restore: () => void;
+}
+
+function MountedCall({ dock, conversationId, close, onApproval }: {
+  dock: CallDock;
+  conversationId?: string;
+  close: () => void;
+  onApproval: (value: RealtimeApprovalSession | null) => void;
+}) {
+  const { settings } = useSettings();
+  const { markConversationActivity } = useConversation();
+  const persisted = useCallback((role: 'user' | 'assistant', sequence?: number | null) => {
+    if (conversationId) markConversationActivity(conversationId, role === 'user' ? 'user_message' : 'assistant_message',
+      undefined, sequence);
+  }, [conversationId, markConversationActivity]);
+
+  return <ConversationVoiceCall display={settings.realtimeCallDisplayMode} dock={dock}
+    backendUrl={getWebSocketUrl()} conversationId={conversationId} onClose={close}
+    onRealtimeMessagePersisted={persisted} onApprovalSessionChange={onApproval} />;
+}
+
+// Inside the authenticated, account-keyed app shell, outside the routed pages.
+// Only an admitted Live session can pin a conversation. Never persist a call
+// or try to join one on a reload, login or route change.
+export function VoiceCallShell({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
+  const routeId = useMatch('/conversations/:conversationId')?.params.conversationId;
+  const inChat = !!useMatch('/') || !!routeId;
+  const [call, setCall] = useState<{ owner?: string; minimized?: boolean; completedIn?: string }>();
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [approvalSession, setApprovalSession] = useState<RealtimeApprovalSession | null>(null);
+  const owner = call?.owner;
+  const away = !!owner && owner !== routeId;
+  const minimized = !!owner && (away || !!call?.minimized);
+  // On hangup the current page may still show its captions and replay controls.
+  // Never carry that finished session into another conversation.
+  const present = !!call && (inChat || !!owner) && (!call.completedIn || call.completedIn === routeId);
+  const close = useCallback(() => {
+    setCall(undefined);
+    setApprovalSession(null);
+  }, []);
+  const pin = useCallback((id?: string) => {
+    setCall(previous => {
+      if (!previous || previous.owner === id) return previous;
+      return id ? { owner: id } : { completedIn: previous.owner };
+    });
+  }, []);
+  useLayoutEffect(() => {
+    if (call && !present) close();
+  }, [present, call, close]);
+
+  const restore = () => {
+    // A second chat's headset button always leads back to the current call.
+    // Route matching, not the sidebar's possibly stale selection, controls
+    // when the source conversation's panel may be shown.
+    if (away) navigate('/conversations/' + encodeURIComponent(owner));
+    setCall(previous => ({ ...previous, minimized: false }));
+  };
+  const dock = {
+    slot, minimized, pinned: !!owner, pin, restore,
+    minimize: () => setCall({ owner, minimized: true }),
+  };
+
+  return <Dock.Provider value={{
+    requestCall: restore, setSlot, showing: present && !minimized, active: !!owner,
+    approvalSession: minimized ? null : approvalSession,
+  }}>
+    {present && <MountedCall conversationId={owner ?? routeId} dock={dock}
+      close={close} onApproval={setApprovalSession} />}
+    {children}
+  </Dock.Provider>;
+}

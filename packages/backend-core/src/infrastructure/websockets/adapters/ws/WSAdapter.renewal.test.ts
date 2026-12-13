@@ -73,7 +73,6 @@ describe('Negotiated renewal over actual application WebSockets', function() {
     authority = sinon.createStubInstance(AuthorizationSessionServiceImpl);
     authority.validateActive.resolves(true);
     config = sinon.createStubInstance(ConfigService);
-    config.getOptionalBoolean.withArgs('auth.websocketRenewal.enabled').returns(true);
     config.getOptionalString.withArgs('auth.accessTokens.audience').returns('gaia-api');
     config.getString.withArgs('nodeEnv').returns('development');
     config.getString.withArgs('auth.csrfHmacKey').returns('disposable-csrf-key');
@@ -143,6 +142,7 @@ describe('Negotiated renewal over actual application WebSockets', function() {
   });
 
   it('exchanges a real connection challenge only through authenticated, CSRF-protected HTTP', async () => {
+    config.getOptionalBoolean.withArgs('auth.websocketRenewal.enabled').returns(true);
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 
     const address = server.address();
@@ -237,8 +237,33 @@ describe('Negotiated renewal over actual application WebSockets', function() {
     expect((await post({ authorization: 'Bearer ' + fresh })).status).to.equal(401);
   });
 
-  for (const route of ['live', 'session', 'realtime'])
-    it('preserves the ' + route + ' socket through two real access expiries, then enforces revocation', async () => {
+  for (const route of ['live', 'session', 'realtime']) {
+    for (const rollback of [false, true]) {
+      const reason = rollback ? 'after explicit rollback' : 'for a client without renewal support';
+
+      it('keeps ' + route + ' on authenticated reconnect ' + reason, async () => {
+        if (rollback)
+          config.getOptionalBoolean.withArgs('auth.websocketRenewal.enabled').returns(false);
+
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        const address = server.address();
+        if (!address || typeof address === 'string')
+          throw new Error('No fixture port');
+
+        const query = rollback ? '?authRenewal=1' : '';
+        client = new WebSocket('ws://127.0.0.1:' + address.port + '/' + route + query,
+          { headers: { Authorization: 'Bearer ' + tokens.generateBearerToken(claims, 90).token } });
+        const types: string[] = [];
+        client.on('message', data => types.push(JSON.parse(data.toString()).type));
+        await once(client, 'open');
+
+        client.send(route === 'live' ? Buffer.alloc(1_952) : JSON.stringify({ type: 'fixture.ping' }));
+        await until(() => types.includes('fixture.echo'));
+        expect(types).not.to.include('connection.auth.challenge');
+      });
+    }
+
+    it('preserves the ' + route + ' socket by default through two real access expiries, then enforces revocation', async () => {
       await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 
       const address = server.address();
@@ -309,6 +334,7 @@ describe('Negotiated renewal over actual application WebSockets', function() {
 
       expect(code).to.equal(1008);
     });
+  }
 });
 
 async function until(predicate: () => boolean): Promise<void> {
