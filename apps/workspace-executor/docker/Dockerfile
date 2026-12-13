@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Only manifest bytes cross this stage boundary. Source-only changes may rerun
 # this cheap collection, but do not invalidate dependency installation layers.
 FROM node:24.23.0-bookworm-slim AS workspace-manifests
@@ -48,8 +49,11 @@ RUN wget https://dot.net/v1/dotnet-install.sh && \
 # The unprivileged executor must be able to traverse the Node installation.
 ENV NVM_DIR=/opt/nvm \
     NODE_VERSION=24.23.0
+# nvm v0.40.4. Verify the archive before sourcing any of its scripts.
+ADD --checksum=sha256:f215c2f08c30bcc7fc64b3eaec7136a3ac90994a91524f1f74517186025419d1 \
+    https://codeload.github.com/nvm-sh/nvm/tar.gz/62387b8f92aa012d48202747fd75c40850e5e261 /tmp/nvm.tar.gz
 RUN mkdir -p "$NVM_DIR" && \
-	curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.4/install.sh | bash && \
+	tar -xzf /tmp/nvm.tar.gz -C "$NVM_DIR" --strip-components=1 && \
 	. $NVM_DIR/nvm.sh && \
 	nvm install 20 && \
 	nvm install 22 && \
