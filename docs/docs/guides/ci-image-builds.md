@@ -114,7 +114,14 @@ including the distributed tests that cannot run inside an ordinary Docker build.
 An image build cannot bypass that job in CI. Standalone local `docker build`
 validates packaging; it is not a replacement for running the test suite.
 
-Both backend and voice-media targets instead run
+The backend, frontend and Admin validation jobs restrict build inputs to their
+owner, simulating a checkout with `umask 077`. The backend job also restricts the
+restored build artifact and builds the optional MCP gateway, which checks its
+entrypoint and imports its runtime as the Node user. The images set permissions
+on the public files their runtime users need. Both web images check their startup
+script, templates, license and static assets as the Nginx user.
+
+Both backend and voice-media targets run
 `apps/backend/scripts/check-runtime-image.mjs` **after** production dependency
 pruning and assembly, as their configured non-root user. BuildKit disables
 networking for these checks and a 60-second bound fails a hung check. The script
