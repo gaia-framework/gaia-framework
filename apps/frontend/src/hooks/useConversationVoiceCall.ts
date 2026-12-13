@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { VoiceDelegationMode } from '@gaia-framework/browser-sdk';
 import { useLocation } from 'react-router-dom';
 import { useConversation } from './useConversation';
@@ -33,8 +33,12 @@ export function useConversationVoiceCall({
   const endSession = useRef(voice.endSession);
   endSession.current = voice.endSession;
 
-  useEffect(() => {
-    if (voice.connectionStatus === 'Disconnected') setDelegationMode(undefined);
+  useLayoutEffect(() => {
+    if (voice.connectionStatus !== 'Disconnected') return;
+    // Expiry and terminal errors can leave the inline history open without
+    // running the End Call handler. Let that history play saved audio.
+    voiceCallCoordinator.release(owner.current);
+    setDelegationMode(undefined);
   }, [voice.connectionStatus]);
 
   const disconnect = useCallback(() => {

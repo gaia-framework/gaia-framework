@@ -305,3 +305,16 @@ it('keeps failure details in the full call panel and leaves the toast for minimi
   expect(screen.getByText('Sensitive provider details')).toBeVisible();
   expect(fixture.notify).not.toHaveBeenCalled();
 });
+
+it.each(['duration_limit', 'failure'])('releases replay when the inline call ends with %s', reason => {
+  const playback = {};
+  const stop = vi.fn();
+  start();
+  expect(voiceCallCoordinator.playRecording(playback, stop)).toBe(false);
+  act(() => { fixture.stop(reason); });
+  expect(screen.getByText('Connect')).toBeVisible();
+  expect(voiceCallCoordinator.playRecording(playback, stop)).toBe(true);
+  click('Connect');
+  expect(stop).toHaveBeenCalledOnce();
+  expect(voiceCallCoordinator.playRecording(playback, stop)).toBe(false);
+});
