@@ -9,6 +9,7 @@ apps/workspace-machine-agent/deploy/maintenance-contract.json text eol=lf
 apps/workspace-machine-agent/deploy/systemd/gaia-workspace-machine-agent-verified@.service text eol=lf
 apps/workspace-machine-agent/deploy/systemd/gaiaworkloads.slice text eol=lf
 scripts/workspaces/machine-agent/qualification/qualify-release-package.sh text eol=lf
+apps/workspace-executor/docker/gui/start-x11vnc.sh text eol=lf
 apps/workspace-executor/docker/isolated-gui/sandbox-launch.sh text eol=lf
 apps/frontend/docker/start.sh text eol=lf
 apps/admin-frontend/docker/start.sh text eol=lf

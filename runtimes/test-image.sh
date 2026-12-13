@@ -50,6 +50,8 @@ if [[ $# -eq 3 ]]; then
       ;;
   esac
   base=$(awk 'toupper($1) == "FROM" { print $2; exit }' "$root/${runtime%-notebook-pdf}/Dockerfile")
-  jq -n --arg runtime "$runtime" --arg ref "$image" --arg engine "$engine" --arg base "$base" \
-    '{runtime: $runtime, reference: $ref, engine: $engine, base: $base}' > "$3"
+  architecture=$(docker image inspect "$image" --format '{{.Architecture}}')
+  [[ "$architecture" == "${IMAGE_ARCH:-$architecture}" ]]
+  jq -n --arg architecture "$architecture" --arg runtime "$runtime" --arg ref "$image" --arg engine "$engine" --arg base "$base" \
+    '{architecture: $architecture, runtime: $runtime, reference: $ref, engine: $engine, base: $base}' > "$3"
 fi

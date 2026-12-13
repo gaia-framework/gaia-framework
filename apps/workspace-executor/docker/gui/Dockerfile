@@ -154,8 +154,9 @@ RUN set -eux; \
 # Install nvm and Node.js 24, set as default for all users
 RUN bash -c ' \
   set -eux; \
+  export NVM_DIR="/opt/nvm"; \
+  mkdir -p "$NVM_DIR"; \
   curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.4/install.sh | bash; \
-  export NVM_DIR="/root/.nvm"; \
   [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"; \
   nvm install 24; \
   nvm alias default 24; \
@@ -199,6 +200,8 @@ RUN set -eu; \
     mkdir -p /workspace/artifacts /workspace-state; \
     chown -R myuser:myuser /workspace /workspace-state; \
     chmod 0750 /workspace /workspace/artifacts
+
+RUN runuser -u myuser -- /usr/local/bin/node --check /app/apps/workspace-executor/dist/index.js
 
 EXPOSE 5900 3000 3001
 

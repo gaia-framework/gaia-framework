@@ -45,9 +45,11 @@ RUN wget https://dot.net/v1/dotnet-install.sh && \
 	rm dotnet-install.sh
 
 # Install nvm and Node.js 20, 22, 24 (24 as default).
-ENV NVM_DIR=/root/.nvm \
+# The unprivileged executor must be able to traverse the Node installation.
+ENV NVM_DIR=/opt/nvm \
     NODE_VERSION=24.23.0
-RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.4/install.sh | bash && \
+RUN mkdir -p "$NVM_DIR" && \
+	curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.4/install.sh | bash && \
 	. $NVM_DIR/nvm.sh && \
 	nvm install 20 && \
 	nvm install 22 && \
@@ -95,6 +97,7 @@ COPY --from=builder /app/packages/action-executor-core/dist ./packages/action-ex
 RUN mkdir -p /workspace/artifacts /workspace-state && chown -R node:node /workspace /workspace-state
 LABEL org.gaia.desktop.max-fps="60" org.gaia.desktop.interactive-drag="1" org.gaia.desktop.ordered-pointer="1" org.gaia.desktop.hover-gesture="1"
 USER node
+RUN test -x "$NVM_DIR/versions/node/v$NODE_VERSION/bin/node" && node --check /app/apps/workspace-executor/dist/index.js
 WORKDIR /workspace
 
 EXPOSE 3000 3001

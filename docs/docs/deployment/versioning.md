@@ -57,9 +57,11 @@ same digests under `docker.io/gaiaframework`.
 | Platform | `base`, `backend`, `voice-media`, `frontend`, `admin-frontend`, `gaia-workspace-executor`, `gaia-workspace-executor-gui` |
 | Execution runtimes | `node-runtime`, `python-runtime`, `ubuntu-runtime`, `jupyter-runtime`, `dotnet-runtime` |
 
-Images are built for `linux/amd64`. Each release builds the images once,
-stages the digests in GHCR, and mirrors those digests to Docker Hub. The
-publisher checks all receipts, source labels, and destination tags before
+Each release builds `linux/amd64` and `linux/arm64` on native runners.
+Both architectures must pass runtime tests and authenticated execution
+checks. The publisher assembles each pair of staged GHCR digests into
+one image index, then mirrors that index and its contents to Docker Hub.
+It checks both sets of receipts, source labels, and destination tags before
 moving stable aliases. Run failed publisher jobs again to reuse the
 verified digests. If a more recent release already owns `latest`, the
 older release can complete its immutable tags without moving that alias.
@@ -68,7 +70,8 @@ Use the exact version, commit tag, or digest in deployments. The
 `containers.json` workflow artifact records both registry references and
 digests, the source revision, the lockfile hash, public workspace versions,
 per-image workspace dependency inputs, and the runtime versions observed in
-the tested images. Stable releases also attach it to the GitHub Release.
+the tested images. Each runtime includes the tested reference and engine version
+for each architecture under `platforms`. Stable releases also attach it to the GitHub Release.
 The release's npm manifest lists package tarballs and their integrity hashes.
 
 ### Enable container publishing
