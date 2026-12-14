@@ -1,0 +1,558 @@
+.insights-page {
+  overflow-wrap: anywhere;
+  scroll-padding-block: 1rem 6rem;
+}
+.insights-page :is(button, select, textarea, input:not(.form-check-input)) {
+  color: inherit;
+  background: var(--task-surface);
+  border: 1px solid var(--task-border);
+  border-radius: 0.6rem;
+  padding: 0.5rem 0.85rem;
+  min-height: 2.5rem;
+  max-width: 100%;
+  font: inherit;
+  font-size: 0.92rem;
+}
+.insights-page button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+.insights-page button:disabled {
+  opacity: 0.58;
+}
+.insights-page button:not(:disabled):hover,
+.insights-page button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--task-accent) 13%, var(--task-surface));
+  border-color: var(--task-accent);
+}
+.insights-page :is(button, summary, a, input, textarea, select):focus-visible {
+  outline: 2px solid var(--task-accent);
+  outline-offset: 3px;
+}
+.insights-page button.insight-primary {
+  background: var(--task-accent);
+  color: var(--task-surface);
+}
+.insights-page button.insight-primary:hover:not(:disabled) {
+  background: var(--task-accent);
+  filter: brightness(0.95);
+}
+.insights-page a {
+  color: var(--task-accent);
+}
+.insight-toolbar,
+.insight-meta,
+.insight-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.insight-toolbar {
+  justify-content: space-between;
+  margin: 1.25rem 0;
+}
+.insight-actions {
+  margin-top: 0.85rem;
+}
+.insight-toolbar .insight-actions {
+  margin: 0;
+}
+.insight-open-chat {
+  display: block;
+  margin-top: 0.6rem;
+}
+.insight-past {
+  margin-top: 1rem;
+  max-block-size: min(48vh, 30rem);
+  overflow: auto;
+  scrollbar-color: var(--task-border) transparent;
+}
+.insight-past > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem;
+  margin-bottom: 0.5rem;
+  background: var(--task-field);
+  border: 1px solid var(--task-border);
+  border-radius: 0.75rem;
+  cursor: pointer;
+}
+.insight-past > label:has(:checked) {
+  border-color: var(--task-accent);
+}
+.insight-past > label > span {
+  display: grid;
+  gap: 0.25rem;
+}
+.insights-page .insight-past input[type='checkbox'] {
+  min-height: 0;
+  width: 1.15rem;
+  height: 1.15rem;
+  flex-shrink: 0;
+  margin-top: 0.2rem;
+  accent-color: var(--task-accent);
+}
+.insight-activity-panel {
+  margin-top: 1rem;
+  border-top: 1px solid var(--task-border);
+}
+.insight-activity-panel .insight-toolbar {
+  margin: 0.85rem 0 0;
+}
+.insight-activity-panel :is(.insight-toolbar h3, dd, small) {
+  margin: 0;
+}
+.insight-activity {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+.insight-activity dt {
+  font-size: 0.85rem;
+  color: var(--task-muted);
+}
+.insight-sources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.insight-sources li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.75rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--task-border);
+}
+.insight-sources small {
+  margin-inline-start: auto;
+}
+.insight-panel,
+.insight-empty {
+  padding: clamp(1rem, 2vw, 1.4rem);
+  background: var(--task-surface);
+  border: 1px solid var(--task-border);
+  border-radius: 1rem;
+  min-width: 0;
+}
+.insight-feed,
+.insight-settings {
+  display: grid;
+  gap: 1rem;
+  justify-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+}
+.insight-feed > button {
+  justify-self: start;
+}
+.insight-empty {
+  text-align: center;
+  padding-block: 3.5rem;
+  border-style: dashed;
+}
+.insight-empty svg {
+  color: var(--task-accent);
+  font-size: 2.25rem;
+  margin-bottom: 0.9rem;
+}
+.insights-page :is(h2, h3, legend) {
+  float: none;
+  font-size: 1.12rem;
+  font-weight: 650;
+  margin: 0 0 0.65rem;
+}
+.insights-page :is(p, small):where(:not(.workspace-heading *)) {
+  margin: 0 0 0.65rem;
+  line-height: 1.55;
+}
+.insight-muted,
+.insight-meta,
+.insights-page small,
+.insight-settings fieldset > p {
+  color: var(--task-muted);
+  font-size: 0.9rem;
+}
+.insight-meta {
+  margin-bottom: 0.6rem;
+  font-size: 0.83rem;
+  text-transform: capitalize;
+}
+.insight-meta strong {
+  color: var(--task-accent);
+}
+.insight-meta time {
+  margin-inline-start: auto;
+}
+.insight-evidence {
+  border-block: 1px solid var(--task-border);
+  padding: 0.8rem 0;
+}
+.insight-evidence summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.insight-evidence ul {
+  list-style: none;
+  margin: 0.85rem 0;
+  padding: 0;
+}
+.insight-evidence li,
+.insight-review {
+  padding: 1rem;
+  background: var(--task-field);
+  border-radius: 0.65rem;
+  margin-top: 0.6rem;
+  white-space: pre-wrap;
+}
+.insight-settings fieldset legend {
+  float: left;
+  padding: 0;
+}
+.insight-settings fieldset legend + * {
+  clear: both;
+}
+.insight-settings .form-check-input,
+.insight-settings .form-check-label {
+  cursor: pointer;
+}
+.insight-settings .form-check-input:checked:focus {
+  box-shadow: 0 0 0 0.18rem color-mix(in srgb, var(--task-accent) 22%, transparent);
+}
+.insight-settings .form-check-label small {
+  display: block;
+  margin: 0;
+}
+.insight-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 0.55rem 1.2rem;
+}
+.insight-choices label > input,
+.insight-choices label > select {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+}
+.insight-choices.insight-schedule {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  gap: 0.45rem 1.4rem;
+}
+.insight-date-questions {
+  border-top: 1px solid var(--task-border);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+.insight-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.4rem;
+}
+.insight-options .form-check {
+  flex: 1 1 18rem;
+}
+.insight-options:has(> .form-check:nth-child(4):last-child) .form-check {
+  flex-basis: max(18rem, 42%);
+}
+.insight-model-limit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin-top: 0.9rem;
+  border-top: 1px solid var(--task-border);
+  padding-top: 1rem;
+}
+.insight-model-limit label {
+  display: flex;
+  gap: 0.85rem;
+  align-items: center;
+  font-weight: 600;
+}
+.insight-model-limit input {
+  width: 6.25rem;
+}
+.insight-model-limit small {
+  flex: 1 1 18rem;
+}
+.insight-settings .insight-topics {
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: 0.4rem 1rem;
+}
+.insight-settings .form-check {
+  margin-block: 0.28rem;
+  min-width: 0;
+}
+.insight-settings .form-check-input {
+  background-color: var(--task-field);
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.insight-settings .form-check-input:checked {
+  background-color: var(--task-accent);
+  border-color: var(--task-accent);
+}
+.insights-page.dark .insight-settings .form-check-input:checked {
+  background-color: #2477a6;
+  border-color: #8ed2f5;
+}
+.insight-settings .form-check-label {
+  padding-inline-start: 0.25rem;
+}
+.insight-options .form-check-label,
+.insight-choices .form-check-label {
+  display: block;
+}
+.insight-settings .insight-options .form-check-label small {
+  margin-top: 0.2rem;
+}
+.insight-source-filter,
+.insight-delivery-summary,
+.insight-save {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.insight-source-filter input {
+  flex: 1 1 16rem;
+}
+.insight-source-group + .insight-source-group {
+  border-top: 1px solid var(--task-border);
+  padding-top: 1rem;
+  margin-top: 1rem;
+}
+.insight-settings .insight-source-group h3 {
+  font-size: 1rem;
+}
+.insight-delivery-summary {
+  justify-content: space-between;
+  margin-bottom: 0.7rem;
+}
+.insight-delivery-summary span {
+  flex: 1 1 18rem;
+}
+.insight-settings p.insight-muted:last-child,
+.insight-schedule + small {
+  display: block;
+  margin: 0.6rem 0 0;
+}
+.insight-schedule + small + p {
+  margin-top: 0.75rem;
+  font-weight: 600;
+}
+.insight-save {
+  justify-content: flex-end;
+}
+.insight-save[data-changed='true'] {
+  position: sticky;
+  bottom: 0.4rem;
+  z-index: 1;
+  background: var(--task-surface);
+  border: 1px solid var(--task-border);
+  box-shadow: 0 4px 20px #0002;
+  border-radius: 0.8rem;
+  padding: 0.65rem;
+}
+.insight-save span {
+  margin-right: auto;
+  font-size: 0.9rem;
+}
+.insights-page button.insight-destructive {
+  color: #a62525;
+  border-color: currentColor;
+}
+.insights-page.dark button.insight-destructive {
+  color: #ffaaa4;
+}
+.insight-additional {
+  margin-top: 1rem;
+}
+.insight-panel:has(.insight-discussion) > :is(.insight-actions, .insight-additional) {
+  display: none;
+}
+.insight-additional summary {
+  cursor: pointer;
+  color: var(--task-accent);
+  width: fit-content;
+  font-weight: 600;
+}
+.insight-discussion label,
+.insight-discussion textarea {
+  display: block;
+  width: 100%;
+}
+.insight-discussion textarea {
+  margin-top: 0.4rem;
+  field-sizing: content;
+  min-height: 8rem;
+  max-height: min(22rem, 50dvh);
+  resize: vertical;
+}
+@media (max-width: 36rem) {
+  .insight-discussion textarea {
+    min-height: min(15rem, 45dvh);
+  }
+}
+@media (min-width: 68rem) {
+  .insight-settings .insight-schedule {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 38rem) {
+  .insight-meta time {
+    margin: 0;
+  }
+  .insights-page .tasks-filters button {
+    padding-inline: 0.5rem;
+  }
+  .insights-page .tasks-filters {
+    gap: 0.25rem;
+  }
+  .insight-actions > * {
+    flex: auto;
+  }
+}
+.insights-page .tasks-filters button:not([aria-pressed='true']):not(:hover) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--task-muted);
+}
+.insights-page .workspace-page-actions button {
+  min-height: 2.375rem;
+}
+.insight-revisions {
+  margin-top: 1rem;
+}
+.insight-visit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.insight-visit p:last-child,
+.insight-result p:last-child {
+  margin: 0;
+}
+.insight-visit > div {
+  flex: 1 1 20rem;
+}
+.insight-group {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+.insights-page .insight-group > h2 {
+  margin: 0.5rem 0 0;
+}
+.insight-results {
+  min-width: 0;
+}
+.insight-comparison {
+  width: 100%;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+.insight-comparison :is(th, td) {
+  padding: 0.7rem 0.25rem;
+  text-align: center;
+  vertical-align: middle;
+}
+.insight-comparison th:first-child {
+  width: 44%;
+  text-align: left;
+  padding-inline-start: 0;
+}
+.insight-comparison thead th {
+  color: var(--task-muted);
+  font-size: 0.91rem;
+}
+.insight-comparison tbody tr {
+  border-top: 1px solid var(--task-border);
+}
+.insight-comparison tbody tr:first-child {
+  font-weight: 600;
+}
+.insight-comparison tbody tr:not(:first-child) th {
+  font-weight: 400;
+}
+.insight-comparison thead th:last-child,
+.insight-comparison tbody tr:first-child td:last-child {
+  color: var(--task-accent);
+}
+@media (max-width: 38rem) {
+  .insight-comparison {
+    font-size: 0.9rem;
+  }
+  .insight-comparison th:first-child {
+    width: 38%;
+  }
+}
+.insight-result .insight-sources {
+  margin-top: 0.5rem;
+}
+.insight-result .insight-sources li:last-child {
+  padding-bottom: 0;
+}
+.insight-result h3 {
+  color: var(--task-accent);
+}
+.insight-simulator .insight-choices {
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+}
+.insight-simulator .insight-actions label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+}
+.insight-simulator .insight-actions input[type='checkbox'] {
+  width: 1.1rem;
+  min-height: 1.1rem;
+  accent-color: var(--task-accent);
+}
+@media (max-width: 38rem) {
+  .insights-page .tasks-filters {
+    flex-wrap: wrap;
+  }
+  .insight-visit button {
+    width: 100%;
+  }
+  .insights-page .workspace-page-actions {
+    width: 100%;
+  }
+  .insights-page .workspace-page-actions button {
+    flex: auto;
+  }
+}
+.insight-simulator legend {
+  float: none;
+}
+.insight-result .insight-sources li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+}
+@media (max-width: 38rem) {
+  .insight-toolbar .tasks-filters {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .insight-toolbar .tasks-filters button {
+    font-size: 0.865rem;
+    padding-inline: 0.2rem;
+  }
+  .insight-toolbar .tasks-filters button.insight-view-catch-up {
+    grid-column: span 2;
+  }
+  .insight-toolbar {
+    margin-block: 1rem;
+  }
+}

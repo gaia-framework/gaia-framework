@@ -1012,6 +1012,26 @@ workflows:
     certificateFile: ${WORKFLOWS_TEMPORAL_CLOUD_CERT_FILE:-}
     privateKeyFile: ${WORKFLOWS_TEMPORAL_CLOUD_KEY_FILE:-}
 
+proactiveIntelligence:
+  enabled: ${PROACTIVE_INTELLIGENCE_ENABLED:-false}
+  shadow: ${PROACTIVE_INTELLIGENCE_SHADOW:-true}
+  visibleCategories: ${PROACTIVE_INTELLIGENCE_VISIBLE_CATEGORIES:-all}
+  interruptionCategories: ${PROACTIVE_INTELLIGENCE_INTERRUPTION_CATEGORIES:-none}
+  memoryEnabled: ${PROACTIVE_INTELLIGENCE_MEMORY_ENABLED:-true}
+  deliveryEnabled: ${PROACTIVE_INTELLIGENCE_DELIVERY_ENABLED:-true}
+  notificationsEnabled: ${PROACTIVE_INTELLIGENCE_NOTIFICATIONS_ENABLED:-true}
+  voiceEnabled: ${PROACTIVE_INTELLIGENCE_VOICE_ENABLED:-true}
+  personalizationEnabled: ${PROACTIVE_INTELLIGENCE_PERSONALIZATION_ENABLED:-true}
+  actionsEnabled: ${PROACTIVE_INTELLIGENCE_ACTIONS_ENABLED:-false}
+  githubEnabled: ${PROACTIVE_INTELLIGENCE_GITHUB_ENABLED:-false}
+  calendarEnabled: ${PROACTIVE_INTELLIGENCE_CALENDAR_ENABLED:-false}
+  mailEnabled: ${PROACTIVE_INTELLIGENCE_MAIL_ENABLED:-false}
+  deviceEnabled: ${PROACTIVE_INTELLIGENCE_DEVICE_ENABLED:-false}
+  model: ${PROACTIVE_INTELLIGENCE_MODEL:-}
+  dailyModelLimit: ${PROACTIVE_INTELLIGENCE_DAILY_MODEL_LIMIT:-10}
+  dailyNotificationLimit: ${PROACTIVE_INTELLIGENCE_DAILY_NOTIFICATION_LIMIT:-3}
+  reconcileIntervalMs: ${PROACTIVE_INTELLIGENCE_RECONCILE_INTERVAL_MS:-60000}
+
 watchers:
   enabled: ${WATCHERS_ENABLED:-true}
   pollIntervalMs: ${WATCHERS_POLL_INTERVAL_MS:-15000}
@@ -1022,6 +1042,8 @@ tools:
   capabilities:
     workflows:
       enabled: ${WORKFLOWS_TOOL_ENABLED:-true}
+    insights:
+      enabled: ${INSIGHTS_TOOL_ENABLED:-false}
     watchers:
       enabled: ${WATCHERS_TOOL_ENABLED:-true}
     integrations:

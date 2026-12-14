@@ -36,6 +36,7 @@ export interface NotificationSummary {
 }
 
 export type UserEventType =
+  | "insight.changed"
   | "project.updated"
   | "conversation.metadata.updated"
   | "conversation.deleted"
@@ -47,7 +48,7 @@ export type UserEventType =
   | "notification.archived"
   | "notification.deleted";
 
-export type UserEventFamily = "conversation" | "notification";
+export type UserEventFamily = "conversation" | "notification" | "insight";
 
 export interface UserConversationEventOrigin {
   originatorUserId?: string | null;
@@ -127,6 +128,7 @@ export interface NotificationDeletedPayload {
 }
 
 export type UserEventPayload =
+  | { reason: "items" | "preferences" | "review" | "withdrawal" }
   | { projectId: string }
   | UserConversationMetadataUpdatedPayload
   | UserConversationDeletedPayload

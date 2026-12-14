@@ -105,6 +105,9 @@ function ProjectWorkspace({ projectId }: { projectId?: string }) {
           {project ? (
             <div className="project-actions">
               <ProjectPinButton project={project} onError={setActionError} />
+              <Link className="btn btn-outline-secondary" to={'/insights?projectId=' + encodeURIComponent(project.id)}>
+                Insights
+              </Link>
               <Button
                 variant="outline-secondary"
                 onClick={() => setEditor(project)}

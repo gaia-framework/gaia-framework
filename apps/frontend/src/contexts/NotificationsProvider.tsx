@@ -11,9 +11,11 @@ import type {
   NotificationPreferences,
 } from '../services/NotificationService';
 import type { UserEvent } from '../services/UserService';
+import { insightNotificationPath } from '../lib/notifications/insightNotificationPath';
 import { workflowNotificationPath } from '../lib/notifications/workflowNotificationPath';
 import { getNotificationPreferenceCategory, shouldDisplayNotificationToast } from '../lib/notifications/notificationPreferences';
 import { reconcileBrowserPushRegistration } from '../lib/notifications/browserPush';
+import { ConversationContext } from './ConversationContext';
 import { NotificationsContext } from './NotificationsContext';
 
 interface NotificationsProviderProps {
@@ -30,12 +32,13 @@ const hasEnabledPushCategory = (preferences: NotificationPreferences): boolean =
 );
 
 export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ children }) => {
-  const { accessToken, useCookies } = useAuth();
+  const { accessToken, useCookies, currentUser } = useAuth();
   const { notificationsService } = useServices();
   const { subscribe, setHydrationCursor } = useUserEvents();
   const location = useLocation();
   const navigate = useNavigate();
   const routeMatch = matchPath('/conversations/:conversationId', location.pathname);
+  const chat = React.useContext(ConversationContext);
   const routeConversationId = routeMatch?.params.conversationId ?? null;
   const [{ notifications, unreadCount }, setNotificationState] = useState<{
     notifications: Notification[];
@@ -115,6 +118,28 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
       setPreferencesLoading(false);
     }
   };
+
+  const reloadInsightChannels = useEffectEvent(() => {
+    void refreshNotificationPreferences().catch(() => {
+      // Avoid using an outdated opt-in after an unsuccessful refresh.
+      setNotificationPreferences(previous => {
+        if (!previous?.categories.insights) return previous;
+        return {
+          ...previous,
+          categories: { ...previous.categories, insights: { toast: false, push: false } },
+        };
+      });
+    });
+  });
+
+  useEffect(() => {
+    if (!currentUser?.id || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('gaia.insights.' + currentUser.id);
+    channel.onmessage = ({ data }) => {
+      if (data === 'preferences') reloadInsightChannels();
+    };
+    return () => channel.close();
+  }, [currentUser?.id]);
 
   const upsertNotification = (notification: Notification) => {
     setNotificationState((previous) => {
@@ -211,6 +236,30 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     }
     const isVideo = notification.type === 'media.video_saved' || notification.type === 'media.video_failed';
     if (isVideo && location.pathname === '/library') return;
+
+    if (category === 'insights') {
+      const path = insightNotificationPath(notification.action);
+      if (location.pathname === '/') return;
+      if (routeConversationId) {
+        const active = chat?.conversations.find((c) => c.id === routeConversationId);
+        if (!active || active.fresh || active.projectId || active.assistantId) return;
+      }
+      if (!path || !document.hasFocus() || location.pathname.startsWith('/insights')) return;
+
+      displayedToastIdsRef.current.add(notification.id);
+      toast.info(
+        <div>
+          <strong>GAIA Insights</strong>
+          <div>An update is ready to review.</div>
+          <Link to={{ pathname: path, search: '?' + new URLSearchParams({ notificationId: notification.id }) }}>
+            View Insights
+          </Link>
+        </div>,
+        { toastId: `notification:${notification.id}` },
+      );
+
+      return;
+    }
 
     displayedToastIdsRef.current.add(notification.id);
     const executionPath = workflowNotificationPath(notification.action);

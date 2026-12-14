@@ -1,0 +1,142 @@
+import type { ImportGrant, OperationsStore } from './Operations.js';
+import type { ChangeReason, ReviewStore } from './Review.js';
+import type { ToolExecutionContext } from '../../../core/domain/models/tools/ToolExecutionContext.js';
+import type { ZonePeriod } from '../domain/CommitmentDate.js';
+import type { Candidate, Preferences, Scope, Source, State } from '../domain/Insight.js';
+
+export interface SourceDiagnostic {
+  source: string;
+  status: 'ok' | 'unavailable' | 'blocked' | 'rate_limited' | 'incomplete' | 'timeout';
+  checkedAt: number;
+  retryAt?: number;
+}
+export interface Account {
+  userId: string;
+  settings: Preferences;
+  since: number;
+  revision: number;
+  due: number;
+  imports?: ImportGrant[];
+  zoneHistory?: ZonePeriod[];
+  grantedAt?: Record<string, number>;
+}
+export interface Item extends Scope {
+  id: string;
+  userId: string;
+  fingerprint: string;
+  reviewedDigest?: string | null;
+  digest: string;
+  revision: number;
+  state: State;
+  seen: boolean;
+  createdAt: number;
+  updatedAt: number;
+  snooze: number | null;
+  expires: number;
+  response: string | null;
+  notified: number | null;
+}
+export interface Preview {
+  id: string;
+  userId: string;
+  itemId: string;
+  revision: number;
+  epoch: number;
+  action: string;
+  expires: number;
+  used: boolean;
+}
+
+/** Reserve every effect for one operation together, or leave the budget unchanged. */
+export type ReservationKeys = string | readonly [string, ...string[]];
+
+export interface Repository {
+  review: ReviewStore;
+  changed?(userId: string, reason: ChangeReason): Promise<void>;
+  operations?: OperationsStore;
+  account(userId: string): Promise<Account>;
+  save(account: Account, prefs: Preferences, now: number): Promise<boolean>;
+  request(userId: string, now: number): Promise<void>;
+  due(now: number): Promise<string[]>;
+  claim(userId: string, token: string, now: number): Promise<boolean>;
+  release(userId: string, token: string, next: number, started: number, failed: boolean): Promise<void>;
+  heartbeat(now: number): Promise<void>;
+  health(userId: string): Promise<{ heartbeat: number | null; due: number | null; failed?: boolean }>;
+  item(userId: string, id: string): Promise<Item | undefined>;
+  items(userId: string, scope: Scope): Promise<Item[]>;
+  sync(
+    account: Account,
+    scope: Scope,
+    rows: Item[],
+    now: number,
+    token: string,
+    inputs?: Map<string, Candidate>,
+  ): Promise<boolean>;
+  feedback(row: Item, previousRevision: number): Promise<boolean>;
+  clear(userId: string, now?: number): Promise<number>;
+  preview(input: Preview): Promise<void>;
+  intent(userId: string, id: string): Promise<Preview | undefined>;
+  consume(input: Preview, now: number): Promise<boolean>;
+  reserve(
+    userId: string,
+    epoch: number,
+    key: ReservationKeys,
+    bucket: string,
+    limit: number,
+    now: number,
+    gap: number,
+  ): Promise<boolean>;
+  delivery(
+    account: Account,
+    item: Item,
+    briefing: boolean,
+    date: string,
+    id: string,
+    limit: number,
+    now: number,
+  ): Promise<string | undefined>;
+  notify(item: Item, now: number): Promise<boolean>;
+  cleanup(now: number): Promise<void>;
+}
+export interface Initiative {
+  automationAvailable(userId: string, conversationId: string): Promise<boolean>;
+  prepared(a: Account, c: Candidate, intent: Preview): Promise<unknown>;
+  dispatch(
+    a: Account,
+    c: Candidate,
+    intent: Preview,
+    input: unknown,
+    ctx: ToolExecutionContext,
+  ): Promise<unknown>;
+  actions(a: Account, c: Candidate): Promise<string[]>;
+  describe(a: Account, c: Candidate, action: string, id: string): Promise<string>;
+  execute(
+    a: Account,
+    c: Candidate,
+    intent: Preview,
+  ): Promise<{ status: string; summary: string; runId?: string; conversationId?: string }>;
+  activity(
+    a: Account,
+    item: Item,
+  ): Promise<Array<{ action: string; status: string; at: string; runId?: string; conversationId?: string }>>;
+  applyStanding(a: Account, c: Candidate, item: Item, now: number): Promise<void>;
+}
+export interface Sources {
+  history?(a: Account, scope: Scope, now: number): Promise<Candidate[]>;
+  initiative?: Initiative;
+  catalog(userId: string, discover?: boolean): Promise<Source[]>;
+  destinations(account: Account): Promise<Scope[]>;
+  valid(userId: string, scope: Scope): Promise<boolean>;
+  collect(
+    account: Account,
+    scope: Scope,
+    now: number,
+    report?: (event: SourceDiagnostic) => void,
+  ): Promise<Candidate[]>;
+  voiceAllowed(userId: string, conversationId: string, sessionId: string): Promise<boolean>;
+  channels(userId: string): Promise<{ toast: boolean; push: boolean }>;
+  updateChannels(userId: string, channels: { toast: boolean; push: boolean }): Promise<void>;
+  notify(userId: string, id: string, itemId: string | null, canPush: () => Promise<boolean>): Promise<void>;
+  investigate(account: Account, scope: Scope, candidate: Candidate): Promise<string>;
+  rank(userId: string, candidates: Candidate[], model: string): Promise<number[]>;
+}

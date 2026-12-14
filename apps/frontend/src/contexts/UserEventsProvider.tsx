@@ -19,6 +19,7 @@ export const UserEventsProvider: React.FC<UserEventsProviderProps> = ({ children
   const liveCursorsRef = useRef<Record<UserEventFamily, number>>({
     conversation: 0,
     notification: 0,
+    insight: 0,
   });
   const hydrationStateRef = useRef<{
     cursors: Record<UserEventFamily, number>;
@@ -28,10 +29,12 @@ export const UserEventsProvider: React.FC<UserEventsProviderProps> = ({ children
     cursors: {
       conversation: 0,
       notification: 0,
+      insight: 0,
     },
     ready: {
       conversation: false,
       notification: false,
+      insight: true,
     },
     subscribedOnce: false,
   });
@@ -58,6 +61,12 @@ export const UserEventsProvider: React.FC<UserEventsProviderProps> = ({ children
   });
 
   const getEffectiveCursors = useCallback((): UserEventCursors => ({
+    // The first Insights view hydrates from REST. Avoid replaying unrelated
+    // events from the start of the account on every reconnect.
+    insight: liveCursorsRef.current.insight || Math.min(
+      hydrationStateRef.current.cursors.conversation,
+      hydrationStateRef.current.cursors.notification,
+    ),
     conversation: Math.max(
       hydrationStateRef.current.cursors.conversation,
       liveCursorsRef.current.conversation,
@@ -99,15 +108,18 @@ export const UserEventsProvider: React.FC<UserEventsProviderProps> = ({ children
       liveCursorsRef.current = {
         conversation: 0,
         notification: 0,
+        insight: 0,
       };
       hydrationStateRef.current = {
         cursors: {
           conversation: 0,
           notification: 0,
+          insight: 0,
         },
         ready: {
           conversation: false,
           notification: false,
+          insight: true,
         },
         subscribedOnce: false,
       };

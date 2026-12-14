@@ -1,0 +1,451 @@
+import { reducesAccess, unavailableGrant } from '../domain/Consent.js';
+import { visible as categoryVisible, canInterrupt, deliveryOpen } from '../domain/CategoryPolicy.js';
+import { InsightOperations } from './Operations.js';
+import { InsightReview } from './Review.js';
+import { allowsSpeech } from '../domain/Interruption.js';
+import type { ToolExecutionContext } from '../../../core/domain/models/tools/ToolExecutionContext.js';
+import { isLinked } from './initiative/LinkedPlan.js';
+import { randomUUID } from 'node:crypto';
+import { AppError } from '../../../shared/types/errorTypes.js';
+import {
+  iso,
+  day,
+  personal,
+  sameDestination,
+  modelBudget,
+  type Preferences,
+  type Feedback,
+  type InsightSettings,
+  type Scope,
+} from '../domain/Insight.js';
+import { quiet, localTime } from '../domain/Timing.js';
+import { collect, destination, match, present, respond, prioritize, awake, type Match } from './Selection.js';
+import type { Repository, Sources, Account } from './Ports.js';
+import type { Page } from './Inputs.js';
+
+const missing = () => new AppError(404, 'Insight unavailable');
+const stale = () => new AppError(409, 'This changed. Refresh and try again.');
+export class InsightService {
+  get review() {
+    return new InsightReview(
+      this.db,
+      this.sources,
+      this.config,
+      this.clock,
+      this.current.bind(this),
+      this.display.bind(this),
+    );
+  }
+  get operations() {
+    return new InsightOperations(this.db, this.sources, this.config, this.clock);
+  }
+  constructor(
+    private readonly db: Repository,
+    private readonly sources: Sources,
+    readonly config: InsightSettings,
+    private readonly clock = Date.now,
+  ) {}
+  async status(userId: string) {
+    const now = this.clock();
+    const { heartbeat, due, failed } = await this.db.health(userId);
+    const c = this.config;
+    const delivery = c.enabled && !c.shadow && deliveryOpen(c);
+    return {
+      available: c.enabled,
+      reviewEnabled: true,
+      shadow: c.shadow,
+      running:
+        c.enabled && !failed && !!heartbeat && now - heartbeat < Math.max(120000, c.reconcileIntervalMs * 3),
+      oldestDueSeconds: due === null ? null : Math.max(0, Math.floor((now - due) / 1000)),
+      modelEnabled: c.personalizationEnabled !== false && !!c.model && c.dailyModelLimit > 0,
+      modelRequestCeiling: c.dailyModelLimit,
+      actionsEnabled: c.actionsEnabled,
+      notificationsEnabled: delivery && c.notificationsEnabled !== false,
+      voiceEnabled: delivery && c.voiceEnabled !== false && canInterrupt(c, 'commitment'),
+      serverTime: iso(now),
+    };
+  }
+  async catalog(userId: string, destinationsOnly = false) {
+    const { settings } = await this.db.account(userId);
+    const sources = this.config.enabled
+      ? await this.sources.catalog(userId, !destinationsOnly && settings.enabled && !settings.paused)
+      : [];
+    if (destinationsOnly) {
+      return {
+        sources: sources.filter(
+          (s) => ['project', 'assistant'].includes(s.kind) && settings.sources.includes(s.id),
+        ),
+      };
+    }
+    const visible = new Set(sources.map((s) => s.id));
+    const missing = settings.sources.map(unavailableGrant).filter((s) => !visible.has(s.id));
+    return { sources: [...sources, ...missing] };
+  }
+  async settings(userId: string) {
+    const a = await this.db.account(userId);
+    return { ...a.settings, ...(await this.sources.channels(userId)) };
+  }
+  async save(userId: string, changes: Partial<Preferences> & { revision: number }) {
+    const a = await this.db.account(userId);
+    if (changes.revision !== a.revision) throw stale();
+    const current = { ...a.settings, ...(await this.sources.channels(userId)) };
+    const settings = { ...current, ...changes, revision: a.revision + 1 };
+    if (!this.config.enabled && !reducesAccess(current, settings)) throw missing();
+    this.validateChannels(current, settings);
+    this.applyDeploymentPolicy(settings);
+    if (changes.dailyModelLimit !== undefined) {
+      settings.dailyModelLimit = modelBudget(settings, this.config.dailyModelLimit);
+    }
+    if (changes.sources && settings.enabled) await this.checkSources(a, settings);
+    this.normalizeConsent(settings);
+    if (!(await this.db.save(a, settings, this.clock()))) throw stale();
+    await this.saveChannels(userId, settings.enabled ? changes : { toast: false, push: false });
+    await this.db.changed?.(userId, 'preferences');
+    return this.settings(userId);
+  }
+
+  private applyDeploymentPolicy(settings: Preferences) {
+    if (this.config.personalizationEnabled === false) {
+      settings.personalize = false;
+      settings.model = false;
+    }
+    if (this.config.deliveryEnabled === false) {
+      settings.voice = false;
+      settings.briefingTime = null;
+    }
+  }
+
+  private async checkSources(a: Account, settings: Preferences) {
+    const granted = new Set(a.settings.sources);
+    const added = settings.sources.filter((id) => !granted.has(id));
+    if (added.length) {
+      const ids = new Set((await this.catalog(a.userId)).sources.map((s) => s.id));
+      if (added.some((id) => !ids.has(id))) throw new AppError(400, 'Review source access before saving.');
+    }
+    settings.sources = [...new Set(settings.sources)];
+  }
+
+  private validateChannels(current: Preferences, next: Preferences) {
+    if (!next.enabled) return;
+    const voice = next.voice && !current.voice;
+    const channels = ['push', 'toast'] as const;
+    const notification = channels.some((key) => next[key] && !current[key]);
+    const disabled = !deliveryOpen(this.config);
+    const speech = this.config.voiceEnabled !== false && canInterrupt(this.config, 'commitment');
+    if (
+      (voice && (disabled || !speech)) ||
+      (notification && (disabled || this.config.notificationsEnabled === false))
+    )
+      throw new AppError(400, 'This delivery channel is paused by the server.');
+  }
+
+  private normalizeConsent(settings: Preferences) {
+    if (!settings.enabled || !settings.sources.includes('learned') || !settings.categories.includes('commitment'))
+      settings.clarifyDates = false;
+    if (!settings.enabled || !settings.sources.includes('recall') || !settings.investigate)
+      settings.semantic = false;
+    if (!settings.enabled) {
+      settings.sources = [];
+      settings.toast = false;
+      settings.push = false;
+      settings.briefingTime = null;
+      settings.voice = false;
+      settings.investigate = false;
+      settings.model = false;
+      settings.personalize = false;
+    }
+  }
+
+  private async saveChannels(userId: string, changes: Partial<Preferences>) {
+    if (changes.toast === undefined && changes.push === undefined) return;
+    const current = await this.sources.channels(userId);
+    await this.sources.updateChannels(userId, {
+      toast: changes.toast ?? current.toast,
+      push: changes.push ?? current.push,
+    });
+  }
+  async refresh(userId: string, target: Partial<Scope>) {
+    const a = await this.db.account(userId);
+    if (!this.config.enabled || a.settings.paused || !a.settings.enabled) return { queued: 0 };
+    if (!(await this.sources.valid(userId, destination(target)))) throw missing();
+    const now = this.clock();
+    if (
+      !(await this.db.reserve(
+        userId,
+        a.revision,
+        'refresh:' + Math.floor(now / 30000),
+        'refresh:' + Math.floor(now / day),
+        144,
+        now,
+        30000,
+      ))
+    )
+      return { queued: 0 };
+    await this.db.request(userId, now);
+    return { queued: 1 };
+  }
+  async current(a: Account, s: Scope, now: number) {
+    if (this.config.shadow || !this.config.enabled || a.settings.paused || !a.settings.enabled) return [];
+    const candidates = await collect(this.sources, a, s, now, this.config);
+    if (!candidates.length) return [];
+    const live = candidates.filter((c) => categoryVisible(this.config, c.kind));
+    const result = match(await this.db.items(a.userId, s), live, now);
+    if ((await this.db.account(a.userId)).revision !== a.revision) return [];
+    return result;
+  }
+  private async display(a: Account, item: Match, now: number) {
+    const visible = present(item.row, item.candidate, now);
+    const initiative = this.sources.initiative;
+    if (item.candidate.historical || !this.config.actionsEnabled || !initiative || !awake(item.row, now))
+      return visible;
+    const extras = await initiative.actions(a, item.candidate);
+    return {
+      ...visible,
+      actions: [...visible.actions, ...extras],
+      activity: await initiative.activity(a, item.row),
+    };
+  }
+  private pageStart(selected: Match[], after?: string) {
+    if (!after) return 0;
+    const start = selected.findIndex((x) => x.row.id === after) + 1;
+    if (!start) throw stale();
+    return start;
+  }
+
+  async list(userId: string, page: Page, brief = false) {
+    const a = await this.db.account(userId),
+      now = this.clock();
+    const matches = await this.current(a, destination(page), now);
+    const rows = brief ? matches.filter((x) => !x.candidate.historical) : matches;
+    const selected =
+      page.history === 'true' && !brief ? rows.filter((x) => !awake(x.row, now)) : prioritize(rows, a, now);
+    const start = this.pageStart(selected, page.after);
+    const items = await Promise.all(
+      selected.slice(start, start + (brief ? 5 : (page.limit ?? 30))).map((x) => this.display(a, x, now)),
+    );
+    if ((await this.db.account(userId)).revision !== a.revision) throw stale();
+    return {
+      items,
+      nextCursor: !brief && selected.length > start + items.length ? (items.at(-1)?.id ?? null) : null,
+    };
+  }
+  private async find(userId: string, id: string, revision?: number) {
+    const record = await this.db.item(userId, id);
+    if (!record) throw missing();
+    const account = await this.db.account(userId);
+    const found = (await this.current(account, destination(record), this.clock())).find((x) => x.row.id === id);
+    if (!found) throw missing();
+    if (revision !== undefined && revision !== found.row.revision) throw stale();
+    return { ...found, account };
+  }
+  async automationAvailable(userId: string, conversationId: string) {
+    return (await this.sources.initiative?.automationAvailable(userId, conversationId)) ?? false;
+  }
+
+  private async automationIntent(userId: string, intentId: string, action: string) {
+    const intent = await this.db.intent(userId, intentId);
+    const initiative = this.sources.initiative;
+    if (!initiative || !intent?.used || intent.action !== action || !isLinked(action)) throw stale();
+    const { account, candidate } = await this.find(userId, intent.itemId, intent.revision);
+    if (intent.epoch !== account.revision || Number(intent.expires) <= this.clock()) throw stale();
+    return { initiative, account, candidate, intent };
+  }
+
+  async approvedAutomation(
+    userId: string,
+    intentId: string,
+    action: string,
+    input?: unknown,
+    ctx?: ToolExecutionContext,
+  ) {
+    const current = await this.automationIntent(userId, intentId, action).catch((error: unknown) => {
+      // Before the dispatch claim a withdrawn approval has a definite outcome.
+      // Never convert errors from the native handler into a safe rejection.
+      if (ctx && error instanceof AppError && [404, 409].includes(error.statusCode)) return null;
+      throw error;
+    });
+    if (!current)
+      return {
+        action,
+        status: 'not_created',
+        summary: 'The suggestion changed or expired before approval. No automation was created.',
+      };
+    const { initiative, account, candidate, intent } = current;
+    if (!ctx) return initiative.prepared(account, candidate, intent);
+    const scope = ctx.contextScope;
+    if (!scope || scope.fresh) throw stale();
+    if (!sameDestination({ projectId: scope.projectId, assistantId: null }, candidate)) throw stale();
+    return initiative.dispatch(account, candidate, intent, input, ctx);
+  }
+
+  async get(userId: string, id: string) {
+    const found = await this.find(userId, id);
+    const item = await this.display(found.account, found, this.clock());
+    const revisions = await this.db.review.revisions(userId, id);
+    if ((await this.db.account(userId)).revision !== found.account.revision) throw stale();
+    const latest = await this.db.item(userId, id);
+    if (
+      !latest ||
+      latest.revision !== found.row.revision ||
+      latest.state !== found.row.state ||
+      latest.expires <= this.clock()
+    )
+      throw missing();
+    if (!(await this.sources.valid(userId, destination(latest)))) throw missing();
+    return { ...item, revisions };
+  }
+  async feedback(userId: string, id: string, f: Feedback) {
+    const { row, candidate, account } = await this.find(userId, id, f.revision);
+    const now = this.clock();
+    const updated = respond(row, f, now);
+    if (f.action === 'snooze' && (!updated.snooze || updated.snooze <= now || updated.snooze >= row.expires))
+      throw new AppError(400, 'Choose a future time before this insight expires.');
+    if (!(await this.db.feedback(updated, row.revision))) throw stale();
+    await this.db.changed?.(userId, 'items');
+    const result = await this.display(account, { row: updated, candidate }, now);
+    if ((await this.db.account(userId)).revision !== account.revision) throw stale();
+    return result;
+  }
+  async clear(userId: string) {
+    const cleared = await this.db.clear(userId, this.clock());
+    if (cleared) await this.db.changed?.(userId, 'withdrawal');
+    return { cleared };
+  }
+  private async checkAction(item: Match & { account: Account }, action: string) {
+    if (item.candidate.historical || !this.config.actionsEnabled || !awake(item.row, this.clock()))
+      throw missing();
+    if (item.candidate.actions.includes(action)) return;
+    const extra = await this.sources.initiative?.actions(item.account, item.candidate);
+    if (!extra?.includes(action)) throw missing();
+  }
+  async preview(userId: string, itemId: string, { revision, action }: { revision: number; action: string }) {
+    const found = await this.find(userId, itemId, revision);
+    await this.checkAction(found, action);
+    const id = randomUUID(),
+      expires = Math.min(this.clock() + 300000, found.row.expires);
+    await this.db.preview({
+      id,
+      userId,
+      itemId,
+      revision,
+      action,
+      epoch: found.account.revision,
+      expires,
+      used: false,
+    });
+    const description = found.candidate.actions.includes(action)
+      ? undefined
+      : await this.sources.initiative?.describe(found.account, found.candidate, action, id);
+    return {
+      id,
+      title: found.candidate.title,
+      description:
+        description ??
+        (action === 'investigate'
+          ? found.account.settings.semantic
+            ? 'Search up to three authorized excerpts. The configured embedding provider may receive the first 180 characters of this item. A lexical search is used when unavailable or over budget.'
+            : 'Search up to three matching conversation excerpts in this destination once. Nothing will be sent.'
+          : 'Prepare a private draft using the evidence shown here. Nothing will be sent or scheduled.'),
+      expiresAt: iso(expires),
+      requiresApproval: true,
+    };
+  }
+  async confirm(
+    userId: string,
+    itemId: string,
+    { revision, previewId }: { revision: number; previewId: string },
+  ) {
+    const intent = await this.db.intent(userId, previewId);
+    if (!intent || intent.used || intent.itemId !== itemId || intent.revision !== revision) throw stale();
+    const found = await this.find(userId, itemId, revision);
+    await this.checkAction(found, intent.action);
+    if (intent.epoch !== found.account.revision || !(await this.db.consume(intent, this.clock())))
+      throw stale();
+    if (!found.candidate.actions.includes(intent.action) && this.sources.initiative) {
+      return this.sources.initiative.execute(found.account, found.candidate, intent);
+    }
+    const summary =
+      intent.action === 'investigate'
+        ? await this.investigate(found, intent.id)
+        : [
+            'Draft for review',
+            found.candidate.title,
+            ...new Set([found.candidate.summary, ...found.candidate.evidence.map((e) => e.excerpt)]),
+            'Confirm the current status before taking action.',
+          ].join('\n');
+    if ((await this.find(userId, itemId, revision)).account.revision !== intent.epoch) throw stale();
+    return { status: 'completed', summary };
+  }
+  private async investigate(found: Match & { account: Account }, id: string) {
+    const a = found.account,
+      now = this.clock();
+    const limit = modelBudget(a.settings, this.config.dailyModelLimit);
+    const semantic = Boolean(
+      a.settings.semantic &&
+        a.settings.sources.includes('recall') &&
+        a.settings.investigate &&
+        limit > 0 &&
+        (await this.db.reserve(
+          a.userId,
+          a.revision,
+          'query:' + id,
+          'model:' + localTime(now, a.settings.timeZone).date,
+          limit,
+          now,
+          0,
+        )),
+    );
+    if ((await this.db.account(a.userId)).revision !== a.revision) throw stale();
+    return this.sources.investigate(
+      { ...a, settings: { ...a.settings, semantic } },
+      destination(found.row),
+      found.candidate,
+    );
+  }
+  private canOffer(p: Preferences, now: number) {
+    return (
+      this.config.enabled &&
+      !this.config.shadow &&
+      canInterrupt(this.config, 'commitment') &&
+      this.config.deliveryEnabled !== false &&
+      this.config.voiceEnabled !== false &&
+      p.enabled &&
+      !p.paused &&
+      p.voice &&
+      p.level !== 'minimal' &&
+      !quiet(p, now)
+    );
+  }
+
+  async voice(userId: string, request: { sessionId: string; conversationId: string }) {
+    const a = await this.db.account(userId),
+      p = a.settings,
+      now = this.clock();
+    const none = { announcement: null };
+    if (!this.canOffer(p, now)) return none;
+    if (!(await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId))) return none;
+    const primary = prioritize(await this.current(a, personal, now), a, now).find(
+      ({ row, candidate }) => !row.seen && !row.notified && allowsSpeech(candidate, p),
+    );
+    if (!primary || !(await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId)))
+      return none;
+    const dispatch = this.clock();
+    if (
+      quiet(p, dispatch) ||
+      primary.row.expires <= dispatch ||
+      Date.parse(primary.candidate.expiresAt) <= dispatch
+    )
+      return none;
+    const allowed = await this.db.reserve(
+      userId,
+      a.revision,
+      'alert:' + primary.row.id,
+      'alert:' + localTime(dispatch, p.timeZone).date,
+      Math.min(p.dailyLimit, this.config.dailyNotificationLimit),
+      dispatch,
+      3600000,
+    );
+    if (!allowed || !(await this.db.notify(primary.row, dispatch))) return none;
+    return { announcement: 'There is a time-sensitive item in your Insights. Would you like to review it?' };
+  }
+}

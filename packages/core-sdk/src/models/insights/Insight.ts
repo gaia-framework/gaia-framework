@@ -1,0 +1,186 @@
+export const InsightCategories = [
+  'commitment',
+  'dependency',
+  'meeting',
+  'follow_up',
+  'failure',
+  'trend',
+  'automation',
+  'conflict',
+  'device',
+  'recommendation',
+] as const;
+
+export type InsightCategory = (typeof InsightCategories)[number];
+export const InsightActions = [
+  'draft',
+  'investigate',
+  'delegate_checklist',
+  'allow_checklist_refresh',
+  'review_checklist',
+  'revoke_checklist_refresh',
+  'allow_report_refresh',
+  'review_report',
+  'revoke_report_refresh',
+  'create_reminder',
+  'create_watcher',
+  'create_workflow_draft',
+] as const;
+export type InsightAction = (typeof InsightActions)[number];
+export type InsightClassification = 'verified' | 'supported' | 'suggestion';
+export interface InsightPreferences {
+  revision: number;
+  enabled: boolean;
+  paused: boolean;
+  level: 'minimal' | 'balanced' | 'proactive' | 'custom';
+  categories: InsightCategory[];
+  sources: string[];
+  timeZone: string;
+  quietStart: string;
+  quietEnd: string;
+  dailyLimit: number;
+  /** Optional owner cap. Zero disables Insights model requests, including semantic investigation. */
+  dailyModelLimit?: number;
+  briefingTime: string | null;
+  voice: boolean;
+  personalize: boolean;
+  model: boolean;
+  investigate: boolean;
+  semantic?: boolean;
+  /** Ask for a missing day within an eligible conversation or call. Omitted by older servers. */
+  clarifyDates?: boolean;
+  toast: boolean;
+  push: boolean;
+}
+export interface InsightSource {
+  id: string;
+  label: string;
+  kind: string;
+  description: string;
+}
+export interface InsightScope {
+  projectId: string | null;
+  assistantId: string | null;
+}
+export interface InsightEvidence {
+  label: string;
+  excerpt: string;
+  observedAt: string;
+  source: string;
+  conversationId?: string;
+  messageId?: string;
+  url?: string;
+}
+export interface InsightCandidate extends InsightScope {
+  key: string;
+  historical?: boolean;
+  kind: InsightCategory;
+  title: string;
+  summary: string;
+  why: string;
+  classification: InsightClassification;
+  urgent: boolean;
+  verifiedAt: string;
+  expiresAt: string;
+  evidence: InsightEvidence[];
+  actions: InsightAction[];
+}
+export type InsightState = 'active' | 'snoozed' | 'resolved' | 'dismissed' | 'expired' | 'withdrawn';
+export interface Insight extends Omit<InsightCandidate, 'key'> {
+  revisions?: { revision: number; at: string; reason: string }[];
+  activity?: { action: string; status: string; at: string; conversationId?: string; runId?: string }[];
+  id: string;
+  revision: number;
+  state: InsightState;
+  read: boolean;
+  createdAt: string;
+  snoozedUntil: string | null;
+}
+export const InsightFeedbackActions = [
+  'read',
+  'snooze',
+  'dismiss',
+  'resolve',
+  'inaccurate',
+  'wrong_timing',
+  'fewer',
+  'undo',
+  'mute',
+] as const;
+export type InsightFeedback = {
+  revision: number;
+  action: (typeof InsightFeedbackActions)[number];
+  until?: string;
+};
+
+export interface InsightStatus {
+  available: boolean;
+  shadow: boolean;
+  running: boolean;
+  oldestDueSeconds: number | null;
+  modelEnabled: boolean;
+  /** Absent on servers that do not implement per-owner model limits. */
+  modelRequestCeiling?: number;
+  actionsEnabled: boolean;
+  notificationsEnabled?: boolean;
+  voiceEnabled?: boolean;
+  reviewEnabled?: boolean;
+  serverTime: string;
+}
+export type InsightFilter = {
+  projectId?: string;
+  assistantId?: string;
+  limit?: number;
+  after?: string;
+  history?: boolean;
+};
+export interface InsightPage {
+  items: Insight[];
+  nextCursor: string | null;
+}
+export interface InsightPreview {
+  id: string;
+  title: string;
+  description: string;
+  expiresAt: string;
+  requiresApproval: boolean;
+}
+export interface InsightResult {
+  status: string;
+  summary: string;
+  conversationId?: string;
+  runId?: string;
+}
+export type InsightHistoryQuery = Pick<InsightFilter, 'projectId' | 'assistantId'> & { revision: number };
+export interface InsightHistoryPreview {
+  previewId: string;
+  expiresAt: string;
+  items: { id: string; title: string; summary: string; source: string; observedAt: string }[];
+}
+export interface InsightDiagnostics {
+  lastSweepAt: string | null;
+  pending: number;
+  staleLease: boolean;
+  modelRequests: number;
+  interruptions: number;
+  sources: { source: string; status: string; checkedAt: string; retryAt: string | null }[];
+}
+export type InsightDestination = Pick<InsightFilter, 'projectId' | 'assistantId'>;
+export interface InsightCatchUp {
+  items: Insight[];
+  remaining: number;
+  lastVisitAt: string | null;
+  asOf: string;
+  checkpoint: string | null;
+}
+export type InsightSimulation = Partial<
+  Pick<InsightPreferences, 'level' | 'quietStart' | 'quietEnd' | 'dailyLimit' | 'toast' | 'push' | 'voice'>
+>;
+export interface InsightQuietDecision {
+  eligible: number;
+  reasons: { code: string; label: string; count: number }[];
+}
+export interface InsightQuiet extends InsightQuietDecision {
+  asOf: string;
+  preview: InsightQuietDecision | null;
+}

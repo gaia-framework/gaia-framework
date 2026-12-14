@@ -9,6 +9,7 @@ interface ScheduledVoiceAudio {
   source: AudioBufferSourceNode;
   startsAt: number;
   samples: number;
+  hasSignal: boolean;
 }
 
 /** AudioContext rendering positions are playback evidence, not proof of human audibility. */
@@ -83,7 +84,7 @@ export class BrowserVoiceAudioPlayer {
     source.buffer = buffer;
     source.connect(context.destination);
     const startsAt = Math.max(this.nextAt, context.currentTime + (this.nextAt <= context.currentTime ? 0.15 : 0));
-    const item = { source, startsAt, samples };
+    const item = { source, startsAt, samples, hasSignal: channel.some(sample => Math.abs(sample) > 0.02) };
     this.scheduled.push(item);
     this.nextAt = startsAt + samples / 24_000;
     source.onended = () => {
@@ -97,6 +98,11 @@ export class BrowserVoiceAudioPlayer {
       source.disconnect();
     };
     source.start(startsAt);
+  }
+
+  /** A managed stream can queue continuous digital silence between turns. */
+  get isQuiet(): boolean {
+    return this.context?.state === 'running' && !this.scheduled.some(item => item.hasSignal);
   }
 
   report(): VoicePlaybackReport {

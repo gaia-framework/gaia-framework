@@ -63,7 +63,11 @@ export class NotificationAppServiceImpl implements NotificationAppService {
     return notification;
   }
 
-  async createNotificationOnce(id: string, input: CreateNotificationInput): Promise<Notification> {
+  async createNotificationOnce(
+    id: string,
+    input: CreateNotificationInput,
+    canPush?: () => Promise<boolean>,
+  ): Promise<Notification> {
     const { notification, pending } = await this.notificationRepository.createOrGet(id, input);
     if (!pending) return notification;
 
@@ -75,7 +79,10 @@ export class NotificationAppServiceImpl implements NotificationAppService {
       if (!advanced) throw new Error("Notification creation delivery changed during dispatch");
     }
 
-    await this.pushDeliveryService.deliverNotification(notification);
+    // Authorization may have changed since event delivery or a previous attempt.
+    if (!canPush || await canPush()) {
+      await this.pushDeliveryService.deliverNotification(notification);
+    }
     await this.notificationRepository.advanceCreationDelivery(notification.userId, id, "push", null);
 
     return notification;

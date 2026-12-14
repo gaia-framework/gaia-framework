@@ -3,7 +3,8 @@ import { AdaptiveIdentityService } from '../identity/AdaptiveIdentityService.js'
 import type { CognitiveMemoryStore } from '../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../domain/models/projects/ContextScope.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
+import { dateClarification, type DateClarification, type DateContext } from '../../../../shared/application/chat/DateClarification.js';
 import { ConfigService } from "@gaia-framework/config";
 import { GaiaPromptTemplates } from "../../../domain/models/prompts/GaiaPromptTemplates.js";
 import { MemoryRepository } from "../../../domain/ports/repositories/knowledge/MemoryRepository.js";
@@ -36,7 +37,23 @@ export class MemoryContextAppServiceImpl implements MemoryContextAppService {
     @inject(CoreTypes.GaiaPromptTemplates) private readonly promptTemplates: GaiaPromptTemplates,
     @inject(CoreTypes.CognitiveMemoryStore) private readonly learned?: CognitiveMemoryStore,
     @inject(AdaptiveIdentityService) private readonly identity?: AdaptiveIdentityService,
+    @inject(dateClarification) @optional() private readonly datePolicy?: DateClarification,
   ) {}
+
+  private async questionInstruction(input: DateContext) {
+    try {
+      return (await this.datePolicy?.instruction(input)) ?? '';
+    } catch {
+      // Optional guidance must fail closed without blocking a chat or call.
+      this.loggerService.warn('Date clarification unavailable');
+      return '';
+    }
+  }
+
+  async voiceDateQuestion(userId: string, conversationId: string, scope: ContextScope) {
+    if (scope.fresh) return '';
+    return this.questionInstruction({ userId, conversationId, projectId: scope.projectId, mode: 'voice' });
+  }
 
   async validateIdentityClaims(runId: string, userId: string, conversationId?: string, scope?: ContextScope) {
     await this.identity?.validateRun(runId, userId, conversationId, scope);
@@ -50,6 +67,13 @@ export class MemoryContextAppServiceImpl implements MemoryContextAppService {
   ): Promise<string> {
     if (contextScope.fresh) return instructions?.trim() || this.promptTemplates.defaultSystemMessage;
     let baseInstructions = instructions?.trim() || this.promptTemplates.defaultSystemMessage;
+    if (options?.includeLearned && options.dateQuestionAt && options.conversationId && options.identityQuery) {
+      const guide = await this.questionInstruction({
+        userId, projectId: contextScope.projectId, conversationId: options.conversationId,
+        mode: 'chat', text: options.identityQuery, requestedAt: options.dateQuestionAt,
+      });
+      if (guide) baseInstructions += '\n\n' + guide;
+    }
     if (options?.includeLearned && options.conversationId && this.identity?.available) {
       const context = await this.identity.context(userId, options.conversationId, contextScope, options.identityQuery, options.voiceStartedAt);
       if (context) baseInstructions += '\n\n' + context;

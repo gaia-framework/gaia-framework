@@ -10,6 +10,16 @@ import { defaultImageEditLimits } from '../core/domain/models/images/ImageEditin
 import { WorkspaceMachineProfileSchema, WorkspaceMachinesSchema } from './WorkspaceMachinesConfig.js';
 import { AzureHostedComputersSchema, hostedSizePolicies } from './AzureHostedComputersConfig.js';
 import { checkWorkflowConnection } from './WorkflowConnectionSettings.js';
+import { parseCategories } from '../modules/proactive-intelligence/domain/CategoryPolicy.js';
+
+const insightCategories = z.string().refine((text) => {
+  try {
+    parseCategories(text);
+    return true;
+  } catch {
+    return false;
+  }
+}, "Use all, none or a comma-separated list of Insights categories.");
 
 const zBool = z.preprocess(v => {
   if (typeof v === "boolean")
@@ -2477,6 +2487,26 @@ export const BackendConfigSchema = z.object({
   voiceMedia: VoiceMediaConfig,
   scheduledTasks: ScheduledTasksConfig.optional(),
   workflows: WorkflowsConfigSchema.optional(),
+  proactiveIntelligence: z.object({
+    enabled: zBool.default(false),
+    shadow: zBool.default(true),
+    visibleCategories: insightCategories.default("all"),
+    interruptionCategories: insightCategories.default("none"),
+    memoryEnabled: zBool.default(true),
+    deliveryEnabled: zBool.default(true),
+    notificationsEnabled: zBool.default(true),
+    voiceEnabled: zBool.default(true),
+    personalizationEnabled: zBool.default(true),
+    actionsEnabled: zBool.default(false),
+    githubEnabled: zBool.default(false),
+    calendarEnabled: zBool.default(false),
+    mailEnabled: zBool.default(false),
+    deviceEnabled: zBool.default(false),
+    model: z.string().default(""),
+    dailyModelLimit: zNum.pipe(z.number().int().min(0).max(1000)).default(10),
+    dailyNotificationLimit: zNum.pipe(z.number().int().min(0).max(1000)).default(3),
+    reconcileIntervalMs: zNum.pipe(z.number().int().min(1000).max(3600000)).default(60000),
+  }).optional(),
   watchers: z.object({
     enabled: zBool.default(true),
     pollIntervalMs: zNum.pipe(z.number().int().min(250).max(3_600_000)).default(15_000),

@@ -1,7 +1,8 @@
 import type { MemoryAssertionIdentity, MemorySaveResult } from '../../../domain/models/memories/Memory.js';
 import type { ContextScopeResolver } from '../../../domain/ports/services/ContextScopeResolver.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
+import type { MemoryChangeListener } from '../../../domain/ports/services/MemoryChangeListener.js';
 import { MemoryService } from "../../../domain/services/memory/MemoryService.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { MemoryDto } from "../../dtos/index.js";
@@ -31,11 +32,13 @@ export class MemoryAppServiceImpl implements MemoryAppService {
     @inject(CoreTypes.EmbeddingService) private readonly embeddingService: EmbeddingService,
     @inject(CoreTypes.EmbeddingProjectionGenerationRepository) private readonly generationRepository: EmbeddingProjectionGenerationRepository,
     @inject(CoreTypes.ContextScopeResolver) private readonly scopes?: ContextScopeResolver,
+    @inject(CoreTypes.MemoryChangeListener) @optional() private readonly changes?: MemoryChangeListener,
   ) {}
 
   async createMemory(userId: string, memory: string, contextScope?: ContextScope, sourceConversationId?: string, assertion?: MemoryAssertionIdentity): Promise<MemorySaveResult<MemoryDto>> {
     const savedMemory = await this.memoryService.createMemory({ userId, content: memory, contextScope, sourceConversationId, ...(assertion && { assertion }) });
     await this.scheduleProjection(savedMemory);
+    await this.changes?.changed(userId);
     return { ...MemoryMapper.toDto(savedMemory), saveStatus: savedMemory.saveStatus, ...(savedMemory.assertionVersion && { assertionVersion: savedMemory.assertionVersion }) };
   }
 
@@ -66,21 +69,28 @@ export class MemoryAppServiceImpl implements MemoryAppService {
   async updateMemory(id: string, userId: string, content: string, contextScope?: ContextScope): Promise<MemoryDto> {
     const memory = await this.memoryService.updateMemory({ id, userId, content, contextScope });
     await this.scheduleProjection(memory);
+    await this.changes?.changed(userId);
     return MemoryMapper.toDto(memory);
   }
 
   async deleteMemoryForUser(id: string, userId: string, contextScope?: ContextScope): Promise<boolean> {
-    return this.memoryService.deleteMemoryForUser(id, userId, contextScope);
+    const changed = await this.memoryService.deleteMemoryForUser(id, userId, contextScope);
+    if (changed) await this.changes?.changed(userId);
+    return changed;
   }
 
   async moveMemory(id: string, userId: string, projectId: string | null): Promise<boolean> {
     await this.scopes!.forProject(userId, projectId);
-    return this.memoryService.moveMemory(id, userId, projectId);
+    const changed = await this.memoryService.moveMemory(id, userId, projectId);
+    if (changed) await this.changes?.changed(userId);
+    return changed;
   }
 
   async clearMemoriesForUser(userId: string, contextScope?: ContextScope, projectId?: string | null): Promise<number> {
     if (projectId) await this.scopes!.forProject(userId, projectId);
-    return this.memoryService.clearMemoriesForUser(userId, contextScope, projectId);
+    const changed = await this.memoryService.clearMemoriesForUser(userId, contextScope, projectId);
+    if (changed) await this.changes?.changed(userId);
+    return changed;
   }
 
   private async scheduleProjection(memory: Memory): Promise<void> {

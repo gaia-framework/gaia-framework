@@ -8,6 +8,20 @@ import GithubInstallationsModal from '../modals/GithubInstallationsModal';
 describe('configured GitHub authorization actions', () => {
   afterEach(cleanup);
 
+  it('distinguishes the personal OAuth client from GitHub App discovery', () => {
+    const authorize = vi.fn();
+    const connect = vi.fn();
+    render(<ProviderActions provider="github" showConnect showInstallApp showAppAuthorization
+      connectLoading={false} installAppLoading={false} enableDiscoveryLoading={false}
+      onConnect={connect} onInstallApp={vi.fn()} onEnableGithubDiscovery={authorize} />);
+    fireEvent.click(screen.getByRole('button', { name: /Authorize GitHub App/ }));
+    expect(authorize).toHaveBeenCalledOnce();
+    expect(connect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Connect personal account/ }));
+    expect(connect).toHaveBeenCalledWith('github');
+    expect(authorize).toHaveBeenCalledOnce();
+  });
+
   it('offers App authorization and installation without a legacy Connect action', () => {
     const authorize = vi.fn();
     const connect = vi.fn();

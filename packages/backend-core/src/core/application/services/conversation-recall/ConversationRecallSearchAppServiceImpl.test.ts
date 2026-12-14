@@ -1,4 +1,5 @@
-import { expect } from "chai";
+import { expect, use } from "chai";
+import chaiAsPromised from "chai-as-promised";
 import sinon from "sinon";
 import { ConfigService } from "@gaia-framework/config";
 import { EmbeddingServiceImpl } from "../../../domain/services/memory/EmbeddingServiceImpl.js";
@@ -10,6 +11,8 @@ import { ConversationRecallPreferenceAppServiceImpl } from "./ConversationRecall
 import { ConversationRecallSearchAppServiceImpl } from "./ConversationRecallSearchAppServiceImpl.js";
 import type { ConversationRecallChunk, ConversationRecallResult } from "../../../domain/models/conversation-recall/ConversationRecall.js";
 
+use(chaiAsPromised);
+
 describe("ConversationRecallSearchAppServiceImpl", () => {
   const sandbox = sinon.createSandbox();
   const tokens = {
@@ -18,6 +21,48 @@ describe("ConversationRecallSearchAppServiceImpl", () => {
   };
 
   afterEach(() => sandbox.restore());
+
+  for (const mode of ["auto", "required"] as const) {
+    it(`keeps lexical-only searches local even when semantic mode is ${mode}`, async () => {
+      const search = sandbox.createStubInstance(KnexConversationRecallSearchRepository);
+      const preferences = sandbox.createStubInstance(ConversationRecallPreferenceAppServiceImpl);
+      const embeddings = sandbox.createStubInstance(EmbeddingServiceImpl);
+      const config = sandbox.createStubInstance(ConfigService);
+      preferences.isEnabled.resolves(true);
+      config.getOptional.withArgs("conversationRecall.search.semantic.mode").returns(mode);
+      search.searchLexical.onFirstCall().resolves([]);
+      search.searchLexical.onSecondCall().rejects(new Error("database unavailable"));
+      const service = new ConversationRecallSearchAppServiceImpl(
+        search,
+        sandbox.createStubInstance(KnexConversationRecallCanonicalRepository),
+        preferences,
+        embeddings,
+        config,
+        sandbox.createStubInstance(WinstonLoggerService),
+        sandbox.createStubInstance(TelemetryMetricsService),
+        tokens,
+      );
+      const input = {
+        userId: "user-1",
+        query: "private checklist",
+        dateFrom: new Date("2026-01-02T00:00:00Z"),
+        identityAssistantId: "assistant-1",
+        lexicalOnly: true,
+      };
+
+      expect((await service.search(input)).mode).to.equal("lexical");
+      sinon.assert.calledOnceWithMatch(search.searchLexical, {
+        userId: input.userId,
+        identityAssistantId: input.identityAssistantId,
+        dateFrom: input.dateFrom,
+        query: input.query,
+      });
+      await expect(service.search(input)).to.be.rejectedWith("Conversation recall search is temporarily unavailable");
+      sinon.assert.notCalled(embeddings.createEmbedding);
+      sinon.assert.notCalled(embeddings.embedInSpace);
+      sinon.assert.notCalled(search.searchSemantic);
+    });
+  }
 
   it("reports an outage when lexical search fails and semantic search is disabled", async () => {
     const searchRepository = sandbox.createStubInstance(KnexConversationRecallSearchRepository);

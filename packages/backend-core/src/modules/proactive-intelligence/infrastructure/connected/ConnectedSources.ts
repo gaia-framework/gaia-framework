@@ -1,0 +1,155 @@
+import type { ConfigService } from '@gaia-framework/config';
+import type { Container } from 'inversify';
+import { SharedTypes } from '../../../../shared/di/types.js';
+import { DeviceTypes } from '../../../devices/infrastructure/di/types.js';
+import { IntegrationTypes } from '../../../integrations/infrastructure/di/types.js';
+import type { Account, SourceDiagnostic } from '../../application/Ports.js';
+import type { Candidate, Scope, Source } from '../../domain/Insight.js';
+import { collectBounded, commitments, isolated, type Connector, type ReadContext } from './Binding.js';
+import { DeviceInsights } from './devices/DeviceInsights.js';
+import { Cooldowns, SourceChecks } from './SourceChecks.js';
+import { GitHubDependencies } from './github/GitHubDependencies.js';
+import { CalendarInsights } from './workspace/CalendarInsights.js';
+import { MailInsights } from './workspace/MailInsights.js';
+import type { Office } from './workspace/Accounts.js';
+
+type Feature = 'github' | 'device' | 'calendar' | 'mail';
+interface Adapter {
+  feature: Feature;
+  create(): Connector;
+}
+
+function eligible(feature: Feature, context: ReadContext) {
+  const { account, scope } = context;
+  const { categories, sources } = account.settings;
+  if (!sources.some((source) => source.startsWith(feature + ':'))) return false;
+  // Ambient account data has no project attribution. Only a direct owner reference in a
+  // matching commitment may join an external record to a scoped destination.
+  if (feature === 'calendar' || feature === 'device') {
+    if (scope.projectId || scope.assistantId) return false;
+    if (feature === 'calendar') return categories.includes('meeting');
+    return categories.includes('device') || categories.includes('trend');
+  }
+  if (!commitments(context).length) return false;
+  return categories.includes(feature === 'github' ? 'dependency' : 'follow_up');
+}
+
+export class ConnectedSources {
+  private readonly cooldowns = new Cooldowns();
+
+  constructor(private readonly services: Container) {}
+
+  async catalog(userId: string): Promise<Source[]> {
+    const groups = await Promise.all(
+      this.adapters().map((adapter) =>
+        isolated(async (signal) => {
+          const bindings = await adapter.create().bindings(userId, signal);
+          return bindings.map((binding) => binding.source);
+        }),
+      ),
+    );
+    return [...new Map(groups.flat().map((source) => [source.id, source])).values()];
+  }
+
+  async collect(
+    account: Account,
+    scope: Scope,
+    now: number,
+    base: Candidate[],
+    report?: (event: SourceDiagnostic) => void,
+  ): Promise<Candidate[]> {
+    const grants = account.settings.sources;
+    if (!account.settings.enabled || account.settings.paused) return [];
+    if (scope.projectId && !grants.includes('project:' + scope.projectId)) return [];
+    if (scope.assistantId && !grants.includes('assistant:' + scope.assistantId)) return [];
+    const checks = new SourceChecks(account, now, this.cooldowns);
+    const context: ReadContext = {
+      account,
+      scope,
+      now,
+      base,
+      failed: (source, error) => checks.failed(source, error),
+      permitted: (source) => checks.ready(source),
+    };
+    const selected = this.adapters().filter((adapter) => eligible(adapter.feature, context));
+    const features = new Set<string>(selected.map((adapter) => adapter.feature));
+    if (features.has('calendar')) features.add('document');
+    const attempted = grants.filter((id) => features.has(id.split(':')[0]));
+    const ready = attempted.filter((id) => checks.ready(id));
+    const groups = await Promise.all(selected.map((adapter) => this.read(adapter, context, ready, checks)));
+    checks.finish(attempted, report);
+    return groups.flat().filter((item) => item.evidence.every((e) => grants.includes(e.source)));
+  }
+
+  private async read(adapter: Adapter, context: ReadContext, ready: string[], checks: SourceChecks) {
+    const prefix = adapter.feature + ':';
+    if (!ready.some((id) => id.startsWith(prefix))) return [];
+    return isolated(
+      async (signal) => {
+        const bindings = await adapter.create().bindings(context.account.userId, signal, ready, context.failed);
+        const allowed = bindings.filter((binding) => ready.includes(binding.source.id));
+        return collectBounded(
+          allowed,
+          async (binding) => {
+            const items = await binding.read(context, signal);
+            signal.throwIfAborted();
+            checks.checked(binding.source.id);
+            return items;
+          },
+          signal,
+          (error, binding) => checks.failed(binding.source.id, error),
+        );
+      },
+      (error) => checks.discoveryFailed(prefix, error),
+    );
+  }
+
+  private adapters(): Adapter[] {
+    const config = this.services.get<ConfigService>(SharedTypes.ConfigService);
+    const candidates: Adapter[] = [
+      {
+        feature: 'github',
+        create: () =>
+          new GitHubDependencies(
+            this.services.get(IntegrationTypes.IntegrationAppService),
+            this.services.get(SharedTypes.GitHubInteractiveCredentialProvider),
+          ),
+      },
+      {
+        feature: 'device',
+        create: () => new DeviceInsights(this.services.get(DeviceTypes.ConnectedDeviceAppService)),
+      },
+      ...this.workspaces('google'),
+      ...this.workspaces('microsoft'),
+    ];
+    return candidates.filter(
+      ({ feature }) => config.getOptionalBoolean('proactiveIntelligence.' + feature + 'Enabled') === true,
+    );
+  }
+
+  private workspaces(provider: Office['provider']): Adapter[] {
+    const services = this.services;
+    const office = (): Office =>
+      provider === 'google'
+        ? { provider, client: services.get(SharedTypes.GoogleIntegrationService) }
+        : { provider, client: services.get(SharedTypes.MicrosoftIntegrationService) };
+    const calendar =
+      provider === 'google' ? SharedTypes.GoogleCalendarService : SharedTypes.MicrosoftCalendarService;
+    return [
+      { feature: 'calendar', create: () => new CalendarInsights(office(), services.get(calendar)) },
+      {
+        feature: 'mail',
+        create: () =>
+          new MailInsights(
+            office(),
+            provider === 'microsoft'
+              ? {
+                  accounts: services.get(IntegrationTypes.MicrosoftIntegrationAppService),
+                  graph: services.get(IntegrationTypes.MicrosoftGraphGateway),
+                }
+              : undefined,
+          ),
+      },
+    ];
+  }
+}

@@ -1,0 +1,138 @@
+export const categories = [
+  'commitment',
+  'dependency',
+  'meeting',
+  'follow_up',
+  'failure',
+  'trend',
+  'automation',
+  'conflict',
+  'device',
+  'recommendation',
+] as const;
+
+export type Category = (typeof categories)[number];
+export type Classification = 'verified' | 'supported' | 'suggestion';
+export interface Preferences {
+  revision: number;
+  enabled: boolean;
+  paused: boolean;
+  level: 'minimal' | 'balanced' | 'proactive' | 'custom';
+  categories: Category[];
+  sources: string[];
+  timeZone: string;
+  quietStart: string;
+  quietEnd: string;
+  dailyLimit: number;
+  dailyModelLimit?: number;
+  briefingTime: string | null;
+  voice: boolean;
+  personalize: boolean;
+  model: boolean;
+  investigate: boolean;
+  semantic?: boolean;
+  clarifyDates?: boolean;
+  toast: boolean;
+  push: boolean;
+}
+export function modelBudget(settings: Preferences, ceiling: number) {
+  return Math.min(settings.dailyModelLimit ?? ceiling, ceiling);
+}
+
+export const defaults = (): Preferences => ({
+  revision: 0,
+  enabled: false,
+  paused: false,
+  level: 'balanced',
+  categories: [...categories],
+  sources: [],
+  timeZone: 'UTC',
+  quietStart: '22:00',
+  quietEnd: '08:00',
+  dailyLimit: 3,
+  briefingTime: null,
+  voice: false,
+  personalize: false,
+  model: false,
+  investigate: false,
+  semantic: false,
+  clarifyDates: false,
+  toast: false,
+  push: false,
+});
+export interface Source {
+  id: string;
+  label: string;
+  kind: string;
+  description: string;
+}
+export interface Scope {
+  projectId: string | null;
+  assistantId: string | null;
+}
+export interface Evidence {
+  label: string;
+  excerpt: string;
+  observedAt: string;
+  source: string;
+  conversationId?: string;
+  messageId?: string;
+  url?: string;
+}
+export interface Candidate extends Scope {
+  covered?: true | 'unknown';
+  historical?: boolean;
+  key: string;
+  kind: Category;
+  title: string;
+  summary: string;
+  why: string;
+  classification: Classification;
+  urgent: boolean;
+  verifiedAt: string;
+  expiresAt: string;
+  evidence: Evidence[];
+  actions: string[];
+}
+export type State = 'active' | 'snoozed' | 'resolved' | 'dismissed' | 'expired' | 'withdrawn';
+export interface Insight extends Omit<Candidate, 'key'> {
+  id: string;
+  revision: number;
+  state: State;
+  read: boolean;
+  createdAt: string;
+  snoozedUntil: string | null;
+}
+export const feedbackActions = [
+  'read',
+  'snooze',
+  'dismiss',
+  'resolve',
+  'inaccurate',
+  'wrong_timing',
+  'fewer',
+  'undo',
+  'mute',
+] as const;
+export type Feedback = { revision: number; action: (typeof feedbackActions)[number]; until?: string };
+export interface InsightSettings {
+  visibleCategories?: readonly Category[];
+  interruptionCategories?: readonly Category[];
+  memoryEnabled?: boolean;
+  deliveryEnabled?: boolean;
+  notificationsEnabled?: boolean;
+  voiceEnabled?: boolean;
+  personalizationEnabled?: boolean;
+  enabled: boolean;
+  shadow: boolean;
+  model: string;
+  actionsEnabled: boolean;
+  dailyModelLimit: number;
+  dailyNotificationLimit: number;
+  reconcileIntervalMs: number;
+}
+export const iso = (time: number) => new Date(time).toISOString();
+export const day = 86400000;
+export const personal: Scope = { projectId: null, assistantId: null };
+export const sameDestination = (a: Scope, b: Scope) =>
+  a.projectId === b.projectId && a.assistantId === b.assistantId;

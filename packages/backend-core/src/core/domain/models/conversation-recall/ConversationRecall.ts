@@ -91,8 +91,12 @@ export interface ConversationRecallDateRange {
 }
 
 export interface ConversationRecallSearchInput {
-    /** Internal identity binding; absent for ordinary conversation recall. */
-    readonly identityAssistantId?: string | null;
+  /** Internal callers can forbid sending a query to an embedding provider. */
+  readonly lexicalOnly?: boolean;
+  /** Internal identity binding; absent for ordinary conversation recall. */
+  readonly identityAssistantId?: string | null;
+  /** Constrain ordinary recall to one assistant. Null selects built-in GAIA. */
+  readonly conversationAssistantId?: string | null;
   readonly contextScope?: ContextScope;
   readonly userId: string;
   readonly query: string;

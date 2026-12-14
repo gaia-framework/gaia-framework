@@ -1,0 +1,397 @@
+import { useInsightRefresh } from './useInsightRefresh';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import TipsAndUpdatesOutlinedIcon from '@mui/icons-material/TipsAndUpdatesOutlined';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import { Alert, Spinner } from 'react-bootstrap';
+import type {
+  InsightPreferences,
+  InsightStatus,
+  InsightSource,
+  InsightPage,
+  InsightCatchUp,
+  InsightQuiet,
+} from '@gaia-framework/browser-sdk';
+import { useServices } from '../../hooks/useServices';
+import { useAuth } from '../../hooks/useAuth';
+import { useTheme } from '../../hooks/useTheme';
+import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
+import InsightSettings from './InsightSettings';
+import InsightCard from './InsightCard';
+import { CatchUp, QuietView } from './VisitViews';
+import InsightHistory from './InsightHistory';
+import '../Tasks/TasksPage.css';
+import './Insights.css';
+
+const views = {
+  inbox: 'Inbox',
+  'catch-up': 'Since my last visit',
+  briefing: 'Briefing',
+  history: 'History',
+  settings: 'Settings',
+};
+type Data = {
+  status: InsightStatus;
+  prefs: InsightPreferences;
+  sources: InsightSource[];
+  page: InsightPage;
+  catchUp?: InsightCatchUp;
+  quiet?: InsightQuiet;
+};
+
+function historicalDestination(data: Data, project?: string, assistant?: string) {
+  const { prefs, status, sources } = data;
+  if (!status.available || status.shadow || !prefs.enabled || prefs.paused) return;
+  if (
+    !prefs.categories.includes('commitment') ||
+    !prefs.sources.some((id) => id === 'memory' || id === 'learned')
+  )
+    return;
+  const label = (id: string) => prefs.sources.includes(id) && sources.find((s) => s.id === id)?.label;
+  const projectName = project ? label('project:' + project) : 'Personal';
+  const assistantName = assistant ? label('assistant:' + assistant) : 'GAIA';
+  return projectName && assistantName ? projectName + ' · ' + assistantName : undefined;
+}
+function Health({ data }: { data: Data }) {
+  const { status, prefs } = data;
+  if (!status.available) return <p>Insights are unavailable on this server.</p>;
+  if (status.shadow) return <p>Evaluation mode is on. No suggestions or alerts are delivered.</p>;
+  if (!prefs.enabled) return <p>Insights are off. Choose the sources you want GAIA to check in Settings.</p>;
+  if (prefs.paused) return <p>Checks are paused. You can resume them in Settings.</p>;
+  if (!status.running) return <p role="status">Waiting for the background worker. Updates may be delayed.</p>;
+  return (
+    <p className="insight-muted" role="status">
+      Checks are running
+      {status.oldestDueSeconds ? ' · Oldest check waiting ' + status.oldestDueSeconds + 's' : ''}
+    </p>
+  );
+}
+export default function InsightsPage() {
+  const { currentUser } = useAuth();
+  const { id } = useParams();
+  const [query] = useSearchParams();
+  const back = useRef<ReturnPoint | null>(null);
+  return <OwnedInsights key={[currentUser?.id, id, query.toString()].join('/')} id={id} params={query} back={back}/>;
+}
+
+type ReturnPoint = {owner?:string;query:string;item:string;offset:number};
+
+function useEvidenceReturn(back:RefObject<ReturnPoint|null>,loaded:boolean,owner:string|undefined,query:string,id?:string) {
+  const container=useRef<HTMLElement>(null);
+  useLayoutEffect(()=>{
+    if(id || !loaded) return;
+    const saved=back.current;
+    back.current=null;
+    const page=container.current;
+    if(!page || !saved || saved.owner!==owner || saved.query!==query) return;
+    const link=Array.from(page.querySelectorAll<HTMLAnchorElement>('a[data-insight-detail]'))
+      .find(node=>node.dataset.insightDetail===saved.item);
+    if(!link) return;
+    const evidence=link.closest('details');
+    if(evidence)evidence.open=true;
+    page.scrollTop=saved.offset;
+    link.focus({preventScroll:true});
+    const rect=link.getBoundingClientRect();
+    const viewport=page.getBoundingClientRect();
+    if(rect.top<viewport.top || rect.bottom>viewport.bottom)link.scrollIntoView({block:'center'});
+  },[back,loaded,owner,query,id]);
+  function remember(e:React.MouseEvent<HTMLElement>){
+    if(e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const item=e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[data-insight-detail]')?.dataset.insightDetail;
+    if(item) back.current={owner,query,item,offset:e.currentTarget.scrollTop};
+  }
+  return {ref:container,onClickCapture:remember};
+}
+
+function OwnedInsights({ id, params,back }: { id?: string; params: URLSearchParams;back:RefObject<ReturnPoint|null> }) {
+  const { insightsService: api } = useServices();
+  const { theme } = useTheme();
+  const [data, setData] = useState<Data>();
+  const { currentUser } = useAuth();
+  const [error, setError] = useState('');
+  const [message, notify] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const returnPoint=useEvidenceReturn(back,!!data,currentUser?.id,params.toString(),id);
+  const [, navigate] = useSearchParams();
+  const view = id ? 'detail' : (params.get('view') ?? 'inbox');
+  const projectId = params.get('projectId') || undefined,
+    assistantId = params.get('assistantId') || undefined;
+  const cursor = params.get('after') || undefined;
+  const scope = { projectId, assistantId };
+  const { changed, reload, update } = useInsightRefresh(currentUser?.id, view === 'settings');
+  useEffect(() => {
+    const controller = new AbortController(),
+      opts = { signal: controller.signal };
+    const filter = { projectId, assistantId, after: cursor, history: view === 'history' };
+    async function load() {
+      const status = await api.status(opts);
+      const prefs = await api.preferences(opts);
+      const catalog = view === 'settings' ? await api.sources(opts) : { sources: [] };
+      if (
+        view !== 'settings' &&
+        prefs.sources.some((id) => id.startsWith('assistant:') || id.startsWith('project:'))
+      ) {
+        const { sources } = await api.sources({ ...opts, destinationsOnly: true });
+        catalog.sources = sources.filter((s) => s.kind === 'project' || s.kind === 'assistant');
+      }
+      let page: InsightPage = { items: [], nextCursor: null };
+      const destination = { projectId, assistantId };
+      const catchUp =
+        view === 'catch-up' && status.reviewEnabled ? await api.catchUp(destination, opts) : undefined;
+      const quiet = view === 'quiet' && status.reviewEnabled ? await api.quiet(destination, opts) : undefined;
+      if (id) page.items = [await api.get(id, opts)];
+      else if (view === 'briefing') page = await api.briefing(filter, opts);
+      else if (!['settings', 'catch-up', 'quiet'].includes(view)) page = await api.list(filter, opts);
+      if (!controller.signal.aborted) {
+        setError('');
+        setData({ status, prefs, sources: catalog.sources, page, catchUp, quiet });
+      }
+    }
+    void load().catch(() => {
+      if (!controller.signal.aborted) {
+        setData(undefined);
+        setError(
+          id
+            ? 'This item is no longer available.'
+            : 'Insights could not be loaded. Check your connection and server version.',
+        );
+      }
+    });
+    return () => controller.abort();
+  }, [api, projectId, assistantId, view, id, update, cursor]);
+  async function run(work: () => Promise<string>) {
+    setBusy(true);
+    setError('');
+    try {
+      notify(await work());
+      changed();
+    } catch {
+      setError('Unable to save this change. Reload to review the current settings.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  function filter(name: string, value: string) {
+    const next = new URLSearchParams(params);
+    next.delete('after');
+    if (value) next.set(name, value);
+    else next.delete(name);
+    navigate(next);
+  }
+  const destinations = (kind: string) =>
+    data?.sources.filter((s) => s.kind === kind && data.prefs.sources.includes(s.id)) ?? [];
+  function choose(kind: 'project' | 'assistant', value?: string) {
+    const sources = destinations(kind);
+    if (!sources.length) return null;
+    return (
+      <select
+        aria-label={kind === 'project' ? 'Project' : 'Assistant'}
+        value={value ?? ''}
+        onChange={(e) => filter(kind + 'Id', e.target.value)}
+      >
+        <option value="">{kind === 'project' ? 'Personal' : 'GAIA'}</option>
+        {sources.map((s) => (
+          <option key={s.id} value={s.id.slice(kind.length + 1)}>
+            {s.label}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  const canCheck = data?.prefs.enabled && !data.prefs.paused && data.status.available && !data.status.shadow;
+  const fromView = Object.entries(views).find(([key]) => key === params.get('view'))?.[1];
+  const ungranted =
+    data &&
+    ((projectId && !destinations('project').some((s) => s.id === 'project:' + projectId)) ||
+      (assistantId && !destinations('assistant').some((s) => s.id === 'assistant:' + assistantId)));
+  const historical = data && view === 'history' && historicalDestination(data, projectId, assistantId);
+  return (
+    <main
+      {...returnPoint}
+      className={'tasks-page insights-page workspace-page-scroll ' + theme}
+      data-bs-theme={theme}
+      aria-labelledby="insights-title"
+    >
+      <div className="workspace-page-body">
+        <WorkspacePageHeader
+          id="insights-title"
+          title="Insights"
+          icon={<TipsAndUpdatesOutlinedIcon />}
+          description="Your private inbox for follow-ups, upcoming commitments and suggestions."
+        >
+          {data?.status.reviewEnabled && !id && (
+            <button aria-pressed={view === 'quiet'} onClick={() => filter('view', 'quiet')}>
+              Why was GAIA quiet?
+            </button>
+          )}
+          {canCheck && view !== 'settings' && view !== 'quiet' && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const r = await api.refresh(scope);
+                  return r.queued
+                    ? 'Check requested. New items appear after processing.'
+                    : 'A recent check was already requested.';
+                })
+              }
+            >
+              <RefreshIcon fontSize="small" /> Check now
+            </button>
+          )}
+        </WorkspacePageHeader>
+        {id ? (
+          <Link to={{ pathname: '/insights', search: params.toString() }}>
+            {fromView === 'Since my last visit'
+              ? 'Back to updates'
+              : fromView && fromView !== 'Inbox'
+                ? 'Back to ' + fromView
+                : 'Back to inbox'}
+          </Link>
+        ) : (
+          <div className="insight-toolbar">
+            <nav className="tasks-filters" aria-label="Insight views">
+              {Object.entries(views)
+                .filter(([key]) => key !== 'catch-up' || data?.status.reviewEnabled)
+                .map(([key, v]) => (
+                  <button
+                    key={key}
+                    className={'insight-view-' + key}
+                    aria-pressed={view === key}
+                    onClick={() => filter('view', key)}
+                  >
+                    {v}
+                  </button>
+                ))}
+            </nav>
+            {view !== 'settings' && (
+              <div className="insight-actions">
+                {choose('project', projectId)}
+                {choose('assistant', assistantId)}
+              </div>
+            )}
+          </div>
+        )}
+        {error && (
+          <Alert variant="warning">
+            {error} <button onClick={reload}>Reload</button>
+          </Alert>
+        )}
+        {message && <p role="status">{message}</p>}
+        {!data && !error && <Spinner size="sm" role="status" aria-label="Loading insights" />}
+        {data && (
+          <>
+            <Health data={data} />
+            {ungranted && view !== 'settings' && !id && (
+              <p role="status">
+                This destination is unavailable or has no access.{' '}
+                <button onClick={() => filter('view', 'settings')}>Review source access</button>
+              </p>
+            )}
+            {view === 'settings' ? (
+              <InsightSettings
+                api={api}
+                key={data.prefs.revision}
+                initial={data.prefs}
+                busy={busy}
+                sources={data.sources}
+                status={data.status}
+                save={(settings) =>
+                  void run(async () => {
+                    await api.update(settings);
+                    return 'Settings saved.';
+                  })
+                }
+              />
+            ) : ungranted && (data.quiet || data.catchUp) ? null : data.quiet ? (
+              <QuietView
+                key={data.prefs.revision}
+                api={api}
+                scope={scope}
+                prefs={data.prefs}
+                current={data.quiet}
+                settings={() => filter('view', 'settings')}
+              />
+            ) : data.catchUp && (!canCheck || !data.prefs.sources.length || !data.prefs.categories.length) ? (
+              <section className="insight-empty">
+                <TipsAndUpdatesOutlinedIcon />
+                <h2>Review unavailable</h2>
+                <p>Updates appear here when Insights is active and has access to a source.</p>
+                <button onClick={() => filter('view', 'settings')}>Manage settings</button>
+              </section>
+            ) : data.catchUp ? (
+              <CatchUp api={api} scope={scope} page={data.catchUp} changed={changed} />
+            ) : ['catch-up', 'quiet'].includes(view) ? (
+              <p>This server doesn’t support this review yet.</p>
+            ) : (
+              <div className="insight-feed">
+                {historical && !cursor && (
+                  <InsightHistory
+                    key={data.prefs.revision}
+                    api={api}
+                    query={{ ...scope, revision: data.prefs.revision }}
+                    destination={historical}
+                    changed={changed}
+                  />
+                )}
+                {data.page.items.map((item) => (
+                  <InsightCard key={item.id + ':' + item.revision} api={api} item={item} changed={changed} />
+                ))}
+                {!ungranted && !data.page.items.length && (
+                  <section className="insight-empty">
+                    <TipsAndUpdatesOutlinedIcon />
+                    <h2>
+                      {view === 'history'
+                        ? 'No past items'
+                        : canCheck && data.status.running && data.prefs.sources.length && data.prefs.categories.length
+                          ? 'Nothing needs your attention'
+                          : 'Choose your updates'}
+                    </h2>
+                    <p>
+                      {view === 'history'
+                        ? 'Dismissed, resolved and snoozed items with current evidence appear here.'
+                        : 'Updates appear here without starting a chat. Choose your sources and how GAIA can reach you in Settings.'}
+                    </p>
+                    <button onClick={() => filter('view', 'settings')}>Manage settings</button>
+                  </section>
+                )}
+                {cursor && <button onClick={() => filter('after', '')}>First page</button>}
+                {data.page.nextCursor && (
+                  <button onClick={() => filter('after', data.page.nextCursor!)}>Next page</button>
+                )}
+                {view === 'history' &&
+                  data.prefs.enabled &&
+                  (!clearing ? (
+                    <button onClick={() => setClearing(true)}>Clear history</button>
+                  ) : (
+                    <div className="insight-panel">
+                      <p>
+                        Clear dismissed, resolved, expired and withdrawn items in all destinations, including
+                        their ranking feedback? Active items, snoozes and source memories will stay in place.
+                      </p>
+                      <div className="insight-actions">
+                        <button
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              const r = await api.clear();
+                              setClearing(false);
+                              return 'Cleared ' + r.cleared + ' items.';
+                            })
+                          }
+                        >
+                          Clear all history
+                        </button>
+                        <button onClick={() => setClearing(false)}>Cancel</button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  );
+}

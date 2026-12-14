@@ -1,4 +1,5 @@
 import { startSchedulerWorkerHost as startTaskWorker } from "../../core/infrastructure/workers/scheduler/startSchedulerWorkerHost.js";
+import { startInsightWorkerHost } from "../../modules/proactive-intelligence/infrastructure/workers/startInsightWorkerHost.js";
 import { startWatcherWorkerHost } from "../../modules/watchers/infrastructure/workers/startWatcherWorkerHost.js";
 import { startWorkflowHost } from "../../modules/workflows/infrastructure/runtime/WorkflowHost.js";
 import type { WorkerHostHandle } from "../../shared/runtime/workers/WorkerHostHandle.js";
@@ -13,7 +14,7 @@ export async function startSchedulerWorkerHost(
     if (tasks) hosts.push(tasks);
     const container = getActiveContainer();
     const mode = options.mode ?? "dedicated-worker";
-    for (const start of [startWatcherWorkerHost, startWorkflowHost]) {
+    for (const start of [startWatcherWorkerHost, startWorkflowHost, startInsightWorkerHost]) {
       const host = await start(container, mode);
       if (host) hosts.push(host);
     }

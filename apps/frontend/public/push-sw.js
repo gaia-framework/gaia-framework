@@ -1,9 +1,35 @@
+const insightTarget = (value) => {
+  try {
+    const url = new URL(value, self.location.origin);
+    if (url.origin === self.location.origin && /^\/insights\/[A-Za-z0-9_-]{1,160}$/.test(url.pathname)) {
+      return url.pathname;
+    }
+  } catch {
+    // Missing and malformed targets both fall back to the authenticated inbox.
+  }
+
+  return '/insights';
+};
+
 self.addEventListener('push', (event) => {
   if (!event.data) {
     return;
   }
 
   const payload = event.data.json();
+  if (payload.data?.notificationType === 'insight.available') {
+    const { notificationId, notificationType, url } = payload.data;
+    event.waitUntil(self.registration.showNotification('GAIA Insights', {
+      body: 'An update is ready to review.',
+      icon: '/gaia-app-icon-192.png',
+      badge: '/favicon.png',
+      tag: notificationId,
+      data: { notificationId, notificationType, url: insightTarget(url) },
+    }));
+
+    return;
+  }
+
   const title = payload.title || 'New notification';
   const options = {
     body: payload.body,
@@ -41,7 +67,9 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   const targetUrl = withNotificationReadMarker(
-    event.notification.data?.url,
+    event.notification.data?.notificationType === 'insight.available'
+      ? insightTarget(event.notification.data.url)
+      : event.notification.data?.url,
     event.notification.data?.notificationId,
   );
   if (!targetUrl) {

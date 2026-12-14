@@ -54,6 +54,11 @@ class ComposerDrafts {
 
 const Context = createContext<ComposerDrafts | null>(null);
 
+/** Only a shell-owned draft can survive navigation to the new conversation. */
+export function useSharedComposerDrafts() {
+  return useContext(Context);
+}
+
 function useOwnedDraftStore() {
   const [store] = useState(() => new ComposerDrafts());
   useLayoutEffect(() => {

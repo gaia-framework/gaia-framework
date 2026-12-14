@@ -1,4 +1,5 @@
 import type { MemoryEvidence } from '../../../domain/models/memories/ConsolidatedMemory.js';
+import { includeExplicitPromise } from '../../../domain/models/memories/ExplicitPromise.js';
 import type { CognitiveMemoryStore } from '../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import {
   validateClaims,
@@ -16,6 +17,7 @@ export class MemoryConsolidation {
     private readonly clock: () => number = Date.now,
     private readonly settings: {
       onRequest?: (lag: number) => void;
+      onCommit?: (userId: string) => Promise<void>;
       dailyLimit?: number;
       useStoredEmbeddings?: boolean;
       onProposal?: (proposed: number, accepted: number) => void;
@@ -40,7 +42,7 @@ export class MemoryConsolidation {
         this.settings.onRequest?.(Math.max(0, this.clock() - evidence.observedAt));
         const response = await this.provider.propose(evidence, deadline);
         deadline.throwIfAborted();
-        const items = validateClaims(evidence.text, response, evidence.sources);
+        const items = includeExplicitPromise(evidence, validateClaims(evidence.text, response, evidence.sources));
         this.settings.onProposal?.(
           typeof response === 'object' && response && 'items' in response && Array.isArray(response.items)
             ? response.items.length
@@ -54,8 +56,10 @@ export class MemoryConsolidation {
             this.clock(),
             this.settings.shadow,
           )
-        )
+        ) {
           processed++;
+          if (!this.settings.shadow) await this.settings.onCommit?.(evidence.userId);
+        }
       } catch (error) {
         this.settings.onFailure?.(error);
         await this.store.retry(evidence, this.clock());

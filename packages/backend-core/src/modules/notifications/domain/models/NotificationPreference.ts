@@ -6,6 +6,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORIES = [
   'conversation_responses',
   'tool_approvals',
   'device_rules',
+  'insights',
   'watchers',
   'workflows',
 ] as const;
@@ -38,6 +39,7 @@ export const createDefaultNotificationCategoryPreferences = (): NotificationCate
   conversation_responses: { toast: false, push: false },
   tool_approvals: { toast: false, push: false },
   device_rules: { toast: true, push: false },
+  insights: { toast: false, push: false },
   watchers: { toast: true, push: false },
   workflows: { toast: true, push: false },
 });
@@ -103,6 +105,9 @@ export const resolveNotificationPreferenceCategory = (notificationType: string):
     return 'workflows';
   }
 
+  if (notificationType === 'insight.available') {
+    return 'insights';
+  }
   if (notificationType === 'watcher.match') {
     return 'watchers';
   }

@@ -169,6 +169,9 @@ export class KnexConversationRecallSearchRepository implements ConversationRecal
       const semanticInput = input as { generationId?: string; embeddingKey?: string };
       query.where("s.activeSemanticGenerationId", semanticInput.generationId ?? semanticInput.embeddingKey);
     }
+    if (input.conversationAssistantId !== undefined) {
+      query.where({ 'eligible.assistantId': input.conversationAssistantId, 'eligible.userId': input.userId });
+    }
     restrictToJournal(query, this.knexClient, input);
     if (input.conversationId) query.where("c.conversationId", input.conversationId);
     this.applyActiveContextFilter(query, input);

@@ -34,6 +34,23 @@ describe("NotificationAppServiceImpl", () => {
     updatedAt: new Date("2026-04-17T17:36:41.000Z"),
   });
 
+  it("retires a pending push after revocation without sending or replaying it", async () => {
+    const notification = { ...buildNotification(), type: "insight.available" };
+    let pending: "push" | null = "push";
+    const repository = {
+      createOrGet: async () => ({ notification, pending }),
+      advanceCreationDelivery: async () => { pending = null; return true; },
+    } as unknown as NotificationRepository;
+    const push = sinon.stub().resolves();
+    const service = new NotificationAppServiceImpl(repository,
+      { deliverNotification: push } as unknown as PushDeliveryService,
+      {} as UserEventDispatcher, {} as LoggerService);
+    await service.createNotificationOnce(notification.id, notification, async () => false);
+    await service.createNotificationOnce(notification.id, notification, async () => true);
+    expect(push.callCount).to.equal(0);
+    expect(pending).to.equal(null);
+  });
+
   it("resumes a failed creation event and an interrupted push without inserting another alert", async () => {
     const notification = buildNotification();
     let pending: "event" | "push" | null = "event";

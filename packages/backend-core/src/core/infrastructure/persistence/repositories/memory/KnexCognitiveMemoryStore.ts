@@ -10,6 +10,7 @@ import {
   sharesMemorySubject,
 } from '../../../../domain/models/memories/ConsolidatedMemory.js';
 import { storedEvidenceNeighbors } from './storedEvidenceNeighbors.js';
+import { adjacentReplies } from './AdjacentReplies.js';
 import { announceMemoryWork } from './MemoryWorkNotification.js';
 import { randomUUID } from 'node:crypto';
 import type { ConfigService } from '@gaia-framework/config';
@@ -55,6 +56,29 @@ const STOP_WORDS = new Set([
   'about',
   'memory',
 ]);
+
+interface CallerEntry {
+  messageId: string;
+  conversationId: string;
+  sequence: number | string | null;
+  realtimeSessionId: string | null;
+  realtimeEntryId: string | null;
+}
+
+function previousCaller(row: CallerEntry, recent: CallerEntry[]) {
+  const sequence = Number(row.sequence);
+  if (!row.realtimeSessionId || !row.realtimeEntryId || !Number.isSafeInteger(sequence) || sequence < 1)
+    return;
+  return recent.find(
+    (candidate) =>
+      candidate.conversationId === row.conversationId &&
+      candidate.realtimeSessionId === row.realtimeSessionId &&
+      candidate.realtimeEntryId &&
+      candidate.realtimeEntryId !== row.realtimeEntryId &&
+      candidate.sequence != null &&
+      Number(candidate.sequence) + 1 === sequence,
+  )?.messageId;
+}
 
 // Rank within the authorized destination before applying the model's evidence budget.
 function relevantFirst(q: Knex.QueryBuilder, column: string, text: string) {
@@ -102,6 +126,25 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
 
   async setChatDefault(userId: string, fresh: boolean) {
     await this.db('memory_chat_defaults').insert({ userId, fresh }).onConflict('userId').merge({ fresh });
+  }
+
+  async privateChat(userId: string, conversationId: string) {
+    const query = this.db('conversations as c').where({ 'c.id': conversationId, 'c.userId': userId });
+    authorizedMemoryConversation(query, false);
+    return Boolean(await query.first('c.id'));
+  }
+
+  async canLearnFrom(userId: string, conversationId: string) {
+    const query = this.db('conversations as c')
+      .join('memory_learning as p', 'p.userId', 'c.userId')
+      .where({ 'c.id': conversationId, 'c.userId': userId, 'p.enabled': true });
+    authorizedMemoryConversation(query);
+    return Boolean(await query.first('c.id'));
+  }
+
+  adjacentReplies(userId: string, statementIds: string[]) {
+    const eligible = () => this.sources(this.db).where({ 's.userId': userId, 's.allowSupport': true });
+    return adjacentReplies(this.db, eligible, statementIds);
   }
 
   async learning(userId: string) {
@@ -269,7 +312,7 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
         .orderBy('s.priority', 'desc')
         .orderBy('s.availableAt')
         .orderBy('s.messageId')
-        .select('s.*', 'm.content');
+        .select('s.*', 'm.content', 'm.sequence', 'm.realtimeSessionId', 'm.realtimeEntryId');
       if (tx.client.config.client === 'pg') q.forUpdate('s').skipLocked();
       const row = await q.first();
       if (!row) return null;
@@ -344,9 +387,11 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
         .whereNull('s.availableAt')
         .modify(promoteNeighbors)
         .modify((q) => relevantFirst(q, 'm.content', text))
-        .select('s.messageId', 's.conversationId', 's.observedAt', 'm.content')
+        .select('s.messageId', 's.conversationId', 's.observedAt', 'm.content',
+          'm.sequence', 'm.realtimeSessionId', 'm.realtimeEntryId')
         .orderBy('s.observedAt', 'desc')
         .limit(6);
+      const precedingCallerId = previousCaller(row, recent);
       const sources = recent.flatMap(
         (r: { content: unknown; messageId: string; conversationId: string; observedAt: number | string }) => {
           const t = sourceText(r.content, true);
@@ -374,6 +419,7 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
       return {
         saved,
         sources,
+        ...(precedingCallerId && { precedingCallerId }),
         userId: row.userId,
         conversationId: row.conversationId,
         projectId: row.projectId,
