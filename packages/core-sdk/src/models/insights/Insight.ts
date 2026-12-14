@@ -28,7 +28,42 @@ export const InsightActions = [
 ] as const;
 export type InsightAction = (typeof InsightActions)[number];
 export type InsightClassification = 'verified' | 'supported' | 'suggestion';
+export interface InsightReliability {
+  priorities: string[];
+  reserve: number;
+  bypassCooldown: boolean;
+  allowBusy: boolean;
+  criticalQuiet: boolean;
+  criticalCategories: InsightCategory[];
+  criticalSources: string[];
+  alertProjects: string[];
+  autoReminders: boolean;
+  leadMinutes: number;
+  retryMinutes: number;
+  retryLimit: number;
+  planning: boolean;
+  effortMinutes: number;
+  travelMinutes: number;
+  discoverDependencies: boolean;
+  learnOutcomes: boolean;
+  learnBehavior?: boolean;
+  predictiveAlerts?: boolean;
+}
+export type InsightOutcome =
+  | 'useful'
+  | 'bad_timing'
+  | 'prefer_push'
+  | 'prefer_voice'
+  | 'accurate'
+  | 'incorrect'
+  | 'already_done'
+  | 'missed';
+export type InsightReaction = { revision: number } & (
+  | { action: 'received'; notificationId: string }
+  | { action: 'acknowledge' | 'protect' | 'unprotect' | 'clear_outcome' | InsightOutcome }
+);
 export interface InsightPreferences {
+  reliability?: InsightReliability;
   revision: number;
   enabled: boolean;
   paused: boolean;
@@ -93,6 +128,18 @@ export interface InsightCandidate extends InsightScope {
 }
 export type InsightState = 'active' | 'snoozed' | 'resolved' | 'dismissed' | 'expired' | 'withdrawn';
 export interface Insight extends Omit<InsightCandidate, 'key'> {
+  priority?: 'informational' | 'normal' | 'important' | 'urgent' | 'critical';
+  planningNote?: string;
+  delivery?: {
+    stage: string;
+    attempts: number;
+    acknowledged: boolean;
+    protected: boolean;
+    canProtect: boolean;
+    notificationId?: string;
+    outcome?: InsightOutcome;
+    events: { stage: string; at: string; detail: string }[];
+  };
   revisions?: { revision: number; at: string; reason: string }[];
   activity?: { action: string; status: string; at: string; conversationId?: string; runId?: string }[];
   id: string;
@@ -120,6 +167,8 @@ export type InsightFeedback = {
 };
 
 export interface InsightStatus {
+  reliabilityEnabled?: boolean;
+  automaticRemindersEnabled?: boolean;
   continuityEnabled?: boolean;
   available: boolean;
   shadow: boolean;
@@ -195,7 +244,28 @@ export interface InsightGoal {
   steps: (InsightMilestone & { detail: string })[];
   matches: string[];
 }
+export type InsightRelationship = 'verified' | 'confirmed' | 'suggested' | 'excluded' | 'available';
+export interface InsightSituation {
+  id: string;
+  title: string;
+  summary: string;
+  updatedAt: string;
+  links: { itemId: string; title: string; reason: string; relationship: InsightRelationship }[];
+  history: { at: string; detail: string }[];
+  plan?: string;
+  investigation?: string;
+}
 export interface InsightContinuity extends InsightLearning {
+  situations?: InsightSituation[];
+  investigationLimit?: number;
+  suggestions?: {
+    id: string;
+    text: string;
+    question?: boolean;
+    evidence?: string;
+    undo?: boolean;
+    effect?: 'channels' | 'briefing';
+  }[];
   revision: number;
   goals: InsightGoal[];
   signals: { id: string; kind: string; reason: string; expiresAt: string }[];
@@ -203,7 +273,9 @@ export interface InsightContinuity extends InsightLearning {
   reflections: string[];
 }
 export type InsightContinuityChange =
-  | ({ action: 'settings' } & Partial<InsightLearning>)
+  | { action: 'accept_suggestion' | 'dismiss_suggestion'; id: string }
+  | ({ action: 'settings'; investigationLimit?: number } & Partial<InsightLearning>)
+  | { action: 'situation_link'; id: string; itemId: string; decision: 'confirm' | 'exclude' | 'restore' }
   | { action: 'save_goal'; id?: string; title: string; state: InsightGoalState; steps: InsightMilestone[] }
   | { action: 'delete_goal'; id: string }
   | { action: 'reset'; id?: string };

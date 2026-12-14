@@ -1,18 +1,58 @@
 import { interruptionHold } from './Availability.js';
 import type { MetricAttributes, MetricsService } from '../../../core/domain/ports/metrics/MetricsService.js';
-import { allowsNotification } from '../domain/Interruption.js';
+import { available, dispatchPlan, reasonToHold, type PushStage } from './reliability/Alerts.js';
+import { priority, pressing, projectAllowed } from '../domain/reliability/Policy.js';
+import { priorityRank } from '../domain/reliability/Ranking.js';
+import {
+  emptyCapacity,
+  forecast,
+  includeCapacity,
+  routineAllowance,
+  type Capacity,
+} from '../domain/reliability/Forecast.js';
+import { situationBatch } from './continuity/Situations.js';
+import { investigating } from './continuity/GoalProgress.js';
+import { activeRelease, currentGoals } from '../domain/continuity/Continuity.js';
+import { holdForBriefing } from '../domain/Interruption.js';
+import { scheduleApproved } from './reliability/Reminders.js';
 import { randomUUID } from 'node:crypto';
 import { canInterrupt, visible } from '../domain/CategoryPolicy.js';
 import type { Account, Repository, Sources, SourceDiagnostic } from './Ports.js';
-import { isBriefingSlot, localTime, quiet } from '../domain/Timing.js';
+import { isBriefingSlot, localTime } from '../domain/Timing.js';
 import {
   modelBudget,
-  personal,
   sameDestination,
   type Scope,
   type InsightSettings,
+  type Candidate,
 } from '../domain/Insight.js';
 import { collect, reference, prioritize, digest, hash, match, type Match } from './Selection.js';
+
+// Only ordering metadata crosses destination boundaries. Evidence, model inputs,
+// muted categories and grouped notifications stay inside the scoped operation.
+interface AlertOffer {
+  rank: number;
+  deadline: number;
+  send: () => Promise<void>;
+}
+interface PendingAlerts {
+  offers: AlertOffer[];
+  capacity: Capacity;
+}
+
+async function sendInOrder(offers: AlertOffer[], signal?: AbortSignal) {
+  offers.sort((a, b) => b.rank - a.rank || a.deadline - b.deadline);
+  let success = true;
+  for (const offer of offers) {
+    if (signal?.aborted) break;
+    try {
+      await offer.send();
+    } catch {
+      success = false;
+    }
+  }
+  return success;
+}
 
 export class InsightWorker {
   constructor(
@@ -74,14 +114,22 @@ export class InsightWorker {
       this.measure('insights_queue_lag_ms', Math.max(0, started - a.due));
       if (!this.shouldScan(a)) return;
       const diagnostics: SourceDiagnostic[] = [];
-      for (const s of await this.sources.destinations(a)) {
+      const destinations = await this.sources.destinations(a);
+      // Defer only when destinations compete for the same interruption allowance.
+      const shared = destinations.filter((s) => projectAllowed(a.settings, s)).length > 1;
+      const pending: PendingAlerts | undefined = shared
+        ? { offers: [], capacity: emptyCapacity() }
+        : undefined;
+      for (const s of destinations) {
         if (signal?.aborted) return;
         try {
-          if (!(await this.evaluate(a, s, token, diagnostics, signal))) return;
+          if (!(await this.evaluate(a, s, token, diagnostics, pending, signal))) return;
         } catch {
           failed = true;
         }
       }
+      if (pending && !(await sendInOrder(pending.offers, signal))) failed = true;
+      if (signal?.aborted) return;
       await this.db.operations?.record(a, token, diagnostics, this.clock(), !failed);
     } catch {
       failed = true;
@@ -102,25 +150,23 @@ export class InsightWorker {
     s: Scope,
     token: string,
     diagnostics: SourceDiagnostic[],
+    pending?: PendingAlerts,
     signal?: AbortSignal,
   ) {
     const candidates = await collect(this.sources, a, s, this.clock(), this.config, (event) =>
       diagnostics.push(event),
     );
     const live = candidates.filter((c) => visible(this.config, c.kind));
-    this.countCandidates(
-      live.length,
-      candidates.length - live.length,
-      this.config.shadow || !!a.settings.shadow,
-    );
+    const shadow = this.config.shadow || !!a.settings.shadow;
+    this.countCandidates(live.length, candidates.length - live.length, shadow);
     const entries = live.map((c) => reference(a, c, this.clock()));
     const inputs = new Map(live.map((c) => [hash(c), c]));
     const account =
-      this.config.shadow || this.config.personalizationEnabled === false
-        ? { ...a, settings: { ...a.settings, personalize: false } }
+      shadow || this.config.personalizationEnabled === false
+        ? { ...a, settings: { ...a.settings, shadow, personalize: false } }
         : a;
     if (!(await this.db.sync(account, s, entries, this.clock(), token, inputs))) return false;
-    if (this.config.shadow || a.settings.shadow || !entries.length || signal?.aborted) return true;
+    if (shadow || !entries.length || signal?.aborted) return true;
     const eligible = prioritize(
       match(
         await this.db.items(a.userId, s),
@@ -131,7 +177,15 @@ export class InsightWorker {
       this.clock(),
       this.config.personalizationEnabled,
     );
-    if (sameDestination(s, personal)) await this.deliver(a, eligible);
+    if (this.config.actionsEnabled && a.settings.reliability?.autoReminders)
+      await scheduleApproved(a, eligible, this.db, this.sources, this.config, this.clock);
+    if (projectAllowed(a.settings, s)) {
+      const offers = await this.alerts(a, eligible, live, pending?.capacity ?? emptyCapacity());
+      if (pending) pending.offers.push(...offers);
+      else {
+        for (const offer of offers) await offer.send();
+      }
+    }
     if (this.config.actionsEnabled && this.sources.initiative) {
       for (const { row, candidate } of eligible) {
         if (signal?.aborted) return false;
@@ -146,12 +200,37 @@ export class InsightWorker {
     if (withheld) this.count('insights_candidates_total', withheld, { shadow: true });
   }
 
-  private async choose(a: Account, choices: Match[], date: string) {
+  private async chooseRoutine(a: Account, choices: Match[], date: string) {
     const { model } = this.config;
     const dailyModelLimit = modelBudget(a.settings, this.config.dailyModelLimit);
-    // A model may break ties within the highest urgency tier only.
-    const urgent = choices.filter(({ candidate }) => candidate.urgent);
-    const top = (urgent.length ? urgent : choices).slice(0, 8);
+    // Accepted preferences outlive the rating samples that prompted them.
+    const overrides = [
+      ...(a.continuity?.tuning ?? []),
+      ...(a.continuity?.contextual ?? []).filter((t) => activeRelease(a.continuity, t)),
+    ];
+    // Urgent and critical alerts are already handled without model ranking.
+    if (
+      (a.settings.personalize &&
+        a.signals?.some(
+          (s) =>
+            s.ranked &&
+            s.expires > this.clock() &&
+            choices.some(
+              ({ candidate }) =>
+                sameDestination(s, candidate) &&
+                s.kind === candidate.kind &&
+                s.source === candidate.evidence[0]?.source,
+            ),
+        )) ||
+      (a.settings.personalize &&
+        overrides.some((t) =>
+          choices.some(({ candidate }) => sameDestination(t, candidate) && t.kind === candidate.kind),
+        )) ||
+      a.settings.reliability?.priorities.length ||
+      choices.some((m) => m.candidate.evidence.some((e) => e.label === 'Stated priority'))
+    )
+      return choices[0];
+    const top = choices.slice(0, 8);
     if (
       !dailyModelLimit ||
       this.config.personalizationEnabled === false ||
@@ -186,28 +265,76 @@ export class InsightWorker {
     }
   }
 
-  private async deliver(a: Account, eligible: Match[]) {
-    const { settings: p, userId } = a,
+  private async alerts(
+    a: Account,
+    eligible: Match[],
+    live: Candidate[],
+    capacity: Capacity,
+  ): Promise<AlertOffer[]> {
+    const { settings: p } = a,
       now = this.clock();
     const limit = Math.min(p.dailyLimit, this.config.dailyNotificationLimit);
-    if (this.config.deliveryEnabled === false || this.config.notificationsEnabled === false) return;
-    if (!limit || quiet(p, now)) return;
-    const briefing = isBriefingSlot(p, now);
-    const options = eligible.filter(
-      ({ row, candidate: c }) =>
-        !row.seen &&
-        !row.notified &&
-        (!a.continuity?.smartCatchUp || row.reviewedDigest !== row.digest) &&
-        canInterrupt(this.config, c.kind) &&
-        allowsNotification(c, p, briefing),
-    );
-    if (!options.length) return;
-    const channels = await this.sources.channels(userId);
-    if (!channels.push && !channels.toast) return;
-    if (await interruptionHold(this.sources, a, now)) return;
-    const { date } = localTime(now, p.timeZone);
-    const selected = await this.choose(a, options, date);
-    await this.dispatch(a, selected, options, briefing, date, limit);
+    if (this.config.deliveryEnabled === false || this.config.notificationsEnabled === false) return [];
+    if (!limit) return [];
+    const slot = isBriefingSlot(p, now);
+    const projected = forecast(this.config, p, eligible, live, now, a.continuity?.smartCatchUp);
+    includeCapacity(capacity, projected.capacity);
+    const candidates = eligible.filter((m) => {
+      const start = projected.starts.get(m.row.id);
+      return (
+        canInterrupt(this.config, m.candidate.kind) &&
+        available(a, m, now, slot, start) &&
+        !holdForBriefing(this.config, p, a.continuity, m, slot, start)
+      );
+    });
+    if (!candidates.length || !(await this.canDispatch(a))) return [];
+    const hold = await interruptionHold(this.sources, a, now);
+    const options = candidates.filter((m) => !reasonToHold(a, m, now, hold));
+    if (!options.length) return [];
+    const urgent = options.filter((m) => pressing(priority(p, m.candidate, m.row.alert)));
+    const date = () => localTime(this.clock(), p.timeZone).date;
+    if (urgent.length) {
+      const multiple = p.reliability?.bypassCooldown && p.level !== 'minimal';
+      return urgent.slice(0, multiple ? limit : 1).map((item) => {
+        const critical = priority(p, item.candidate, item.row.alert) === 'critical';
+        const briefing = !multiple && slot && (!critical || p.level === 'minimal');
+        return {
+          rank: priorityRank(p, item.candidate, item.row.alert, false),
+          deadline: item.candidate.urgent ? item.row.expires : 0,
+          send: () => this.dispatch(a, item, [item], briefing, date(), limit),
+        };
+      });
+    }
+    const opening = options
+      .filter((item) => projected.starts.has(item.row.id))
+      .sort((x, y) => x.row.expires - y.row.expires)[0];
+    if (opening) {
+      // The last uninterrupted start gets a single advisory. It is not an
+      // urgent alert and cannot use reserved priority slots or skip cooldowns.
+      return [
+        {
+          rank: 200,
+          deadline: opening.row.expires,
+          send: () => this.dispatch(a, opening, [opening], false, date(), limit),
+        },
+      ];
+    }
+    return [
+      {
+        // Account-wide priorities break ties between ordinary destinations.
+        // Learned signals belong to their own destination.
+        rank: priorityRank(p, options[0].candidate, options[0].row.alert, false),
+        deadline: 0,
+        send: async () => {
+          // Other destinations may have added demand since this offer was prepared.
+          const budget = routineAllowance(limit, capacity, this.clock(), p.reliability?.reserve);
+          if (!budget.limit || !budget.routineLimit) return;
+          const today = date();
+          const selected = await this.chooseRoutine(a, options, today);
+          await this.dispatch(a, selected, options, slot, today, limit, capacity);
+        },
+      },
+    ];
   }
 
   private async canDispatch(account: Account) {
@@ -219,20 +346,28 @@ export class InsightWorker {
   private async canPush(a: Account, item: Match, briefing: boolean) {
     if (!(await this.sources.channels(a.userId)).push) return false;
     if ((await this.db.account(a.userId)).revision !== a.revision) return false;
-    const candidates = await collect(this.sources, a, personal, this.clock(), this.config);
-    const rows = await this.db.items(a.userId, personal);
+    const scope = { projectId: item.row.projectId, assistantId: item.row.assistantId };
+    const candidates = await collect(this.sources, a, scope, this.clock(), this.config);
+    const rows = await this.db.items(a.userId, scope);
     const now = this.clock();
-    if (quiet(a.settings, now) || (briefing && !isBriefingSlot(a.settings, now))) return false;
-    if (await interruptionHold(this.sources, a, now)) return false;
+    if (briefing && !isBriefingSlot(a.settings, now)) return false;
+    const hold = await interruptionHold(this.sources, a, now);
     const eligible = prioritize(match(rows, candidates, now), a, now, this.config.personalizationEnabled);
+    const { starts } = forecast(
+      this.config,
+      a.settings,
+      eligible,
+      candidates,
+      now,
+      a.continuity?.smartCatchUp,
+    );
     const current = eligible.some(
-      ({ row, candidate }) =>
-        !candidate.covered &&
-        (!a.continuity?.smartCatchUp || row.reviewedDigest !== row.digest) &&
-        row.id === item.row.id &&
-        row.revision === item.row.revision &&
-        !row.seen &&
-        !row.notified,
+      (m) =>
+        m.row.id === item.row.id &&
+        m.row.revision === item.row.revision &&
+        available(a, m, now, briefing, starts.get(m.row.id)) &&
+        !holdForBriefing(this.config, a.settings, a.continuity, m, briefing, starts.get(m.row.id)) &&
+        !reasonToHold(a, m, now, hold),
     );
     return current && (await this.db.account(a.userId)).revision === a.revision;
   }
@@ -244,26 +379,43 @@ export class InsightWorker {
     briefing: boolean,
     date: string,
     limit: number,
+    routineCapacity?: Capacity,
   ) {
     const { settings: p, userId } = a;
-    const latest = await collect(this.sources, a, personal, this.clock(), this.config);
-    const valid = match(await this.db.items(userId, personal), latest, this.clock());
+    const scope = { projectId: selected.row.projectId, assistantId: selected.row.assistantId };
+    const latest = await collect(this.sources, a, scope, this.clock(), this.config);
+    const valid = match(await this.db.items(userId, scope), latest, this.clock());
     const ordered = prioritize(valid, a, this.clock(), this.config.personalizationEnabled);
     const current = ordered.find(
       (x) => x.row.id === selected.row.id && x.row.revision === selected.row.revision,
     );
-    if (
-      !current ||
-      current.candidate.covered ||
-      current.row.notified ||
-      current.row.seen ||
-      quiet(p, this.clock())
-    )
-      return;
-    if (a.continuity?.smartCatchUp && current.row.reviewedDigest === current.row.digest) return;
-    const batch = deliveryBatch(ordered, options, current, briefing, !!a.continuity?.smartCatchUp);
+    const projected = forecast(this.config, p, ordered, latest, this.clock(), a.continuity?.smartCatchUp);
+    const start = projected.starts.get(selected.row.id);
+    if (!current || !available(a, current, this.clock(), briefing, start)) return;
+    if (holdForBriefing(this.config, p, a.continuity, current, briefing, start)) return;
     if (briefing && !isBriefingSlot(p, this.clock())) return;
-    if (await interruptionHold(this.sources, a, this.clock())) return;
+    const hold = await interruptionHold(this.sources, a, this.clock());
+    if (reasonToHold(a, current, this.clock(), hold)) return;
+    const routine = options.filter(
+      (m) => !pressing(priority(p, m.candidate, m.row.alert)) && !reasonToHold(a, m, this.clock(), hold),
+    );
+    const high = pressing(priority(p, current.candidate, current.row.alert));
+    const batch =
+      high || start !== undefined
+        ? [current]
+        : deliveryBatch(
+            ordered,
+            routine.filter((x) => !projected.starts.has(x.row.id)),
+            current,
+            briefing,
+            a,
+          );
+    const plan = dispatchPlan(a, current, this.clock(), limit);
+    if (routineCapacity && !high) {
+      const budget = routineAllowance(limit, routineCapacity, this.clock(), p.reliability?.reserve);
+      if (!budget.limit || !budget.routineLimit) return;
+      Object.assign(plan, budget);
+    }
     const delivery = await this.db.delivery(
       a,
       current.row,
@@ -272,6 +424,7 @@ export class InsightWorker {
       randomUUID(),
       limit,
       this.clock(),
+      plan,
     );
     if (!delivery) {
       this.count('insights_suppressed_total', 1, { reason: 'budget_or_duplicate' });
@@ -279,11 +432,26 @@ export class InsightWorker {
     }
     if (!(await this.canDispatch(a))) return;
     // A worker crash after dispatch reuses the same id through createNotificationOnce.
-    await this.sources.notify(userId, delivery, briefing || batch.length > 1 ? null : current.row.id, () =>
-      this.canPush(a, current, briefing),
+    const grouped = briefing || batch.length > 1;
+    let push: PushStage | undefined;
+    await this.sources.notify(
+      userId,
+      delivery,
+      grouped ? null : current.row.id,
+      () => this.canPush(a, current, briefing),
+      (status) => {
+        if (push !== 'accepted') push = status;
+      },
     );
     this.count('insights_dispatch_total', 1, { briefing });
-    for (const item of batch) await this.db.notify(item.row, this.clock());
+    for (const item of batch)
+      await this.db.notify(item.row, this.clock(), {
+        id: grouped ? undefined : delivery,
+        push,
+        urgent: item.candidate.urgent,
+        grouped,
+      });
+    await this.db.changed?.(userId, 'items');
   }
 }
 
@@ -294,8 +462,9 @@ function deliveryBatch(
   options: Match[],
   current: Match,
   briefing: boolean,
-  smart: boolean,
+  account: Account,
 ) {
+  const smart = !!account.continuity?.smartCatchUp;
   if (!briefing && (!smart || current.candidate.urgent)) return [current];
   const allowed = new Map(options.map((x) => [x.row.id, x.row.revision]));
   const others = ordered.filter(
@@ -308,5 +477,15 @@ function deliveryBatch(
       (!smart || row.reviewedDigest !== row.digest) &&
       (briefing || !candidate.urgent),
   );
+  if (smart && !briefing) {
+    const grouped = situationBatch(
+      current,
+      others,
+      currentGoals(account.continuity, current.candidate),
+      ordered,
+      investigating(account),
+    );
+    if (grouped) return grouped;
+  }
   return [current, ...others.slice(0, 4)];
 }

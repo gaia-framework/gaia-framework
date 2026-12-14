@@ -405,6 +405,14 @@ describe('NotificationsProvider', () => {
     expect(screen.getByTestId('unread-count')).toHaveTextContent('0');
   });
 
+  it('cleans up a withdrawn insight marker without dropping other route state', async () => {
+    notificationsServiceMock.markNotificationRead.mockRejectedValueOnce(new Error('withdrawn'));
+    renderWithRouterInStrictMode(['/insights/expired?notificationId=stale-item&view=briefing']);
+
+    await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^\?view=briefing$/));
+    expect(notificationsServiceMock.markNotificationRead).toHaveBeenCalledWith('stale-item');
+  });
+
   it('keeps unread count authoritative when a loaded notification is marked read from a larger server total', async () => {
     listNotificationsMock.mockResolvedValueOnce({
       notifications: [

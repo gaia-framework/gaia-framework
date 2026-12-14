@@ -1,3 +1,7 @@
+import SetupSummary from './settings/SetupSummary';
+import { automaticSources } from './settings/setup';
+import SettingsLayout from './settings/SettingsLayout';
+import AlertSettings, { constrained, prioritiesValid, priorityTopics } from './reliability/AlertSettings';
 import { useState, type FormEvent } from 'react';
 import { Form } from 'react-bootstrap';
 import { InsightDelivery, ScheduleHint } from './InsightDelivery';
@@ -29,6 +33,7 @@ type Props = {
   sources: InsightSource[];
   status: InsightStatus;
   busy: boolean;
+  onEdit: (revision?: number) => void;
   save: (input: InsightPreferences) => void;
 };
 function toggle<T>(list: T[], key: T) {
@@ -38,14 +43,29 @@ function supportsDateQuestions(p: InsightPreferences) {
   return p.enabled && p.sources.includes('learned') && p.categories.includes('commitment');
 }
 
-export default function InsightSettings({ api, initial, sources, status, busy, save }: Readonly<Props>) {
+export default function InsightSettings({
+  api,
+  initial,
+  sources,
+  status,
+  busy,
+  save,
+  onEdit,
+}: Readonly<Props>) {
   const [baseline] = useState(() =>
     initial.revision ? initial : { ...initial, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
   );
   const [draft, set] = useState(baseline);
   const changed = JSON.stringify(draft) !== JSON.stringify(baseline);
-  const disabling = initial.enabled && !draft.enabled;
+  const conflict = changed && baseline.revision !== initial.revision;
+  const sourceCount = automaticSources(draft.sources, sources).length;
+  const disabling = baseline.enabled && !draft.enabled;
   const [zoneError, invalid] = useState(false);
+  function discard() {
+    invalid(false);
+    set(baseline);
+    onEdit();
+  }
   const patch = (input: Partial<InsightPreferences>) => {
     const next = { ...draft, ...input };
     if (next.clarifyDates && !supportsDateQuestions(next)) next.clarifyDates = false;
@@ -53,18 +73,33 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
       next.semantic = false;
     }
     if (!next.personalize || !next.sources.includes('identity')) next.reflectOnFeedback = false;
+    if (next.reliability) next.reliability = constrained(next, next.reliability);
+    onEdit(JSON.stringify(next) === JSON.stringify(baseline) ? undefined : baseline.revision);
     set(next);
   };
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!changed || disabling || busy || !draft.enabled) return;
+    if (!changed || conflict || disabling || busy || !draft.enabled) return;
     try {
       new Intl.DateTimeFormat('en', { timeZone: draft.timeZone });
     } catch {
       invalid(true);
+      e.currentTarget.querySelector<HTMLInputElement>('input[list="insight-zones"]')?.focus();
       return;
     }
-    save(draft);
+    if (!prioritiesValid(draft.reliability)) return;
+    const reliability = draft.reliability;
+    save(
+      reliability
+        ? {
+            ...draft,
+            reliability: {
+              ...reliability,
+              priorities: priorityTopics(reliability.priorities),
+            },
+          }
+        : draft,
+    );
   }
   function setting(
     key:
@@ -99,8 +134,8 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
     );
   }
   return (
-    <form className="insight-settings" onSubmit={submit}>
-      <div className="insight-panel">
+    <SettingsLayout onSubmit={submit} enabled={draft.enabled} reliability={!!draft.reliability}>
+      <div className="insight-panel" data-section="general" tabIndex={-1}>
         <h2>Proactive insights</h2>
         <p className="insight-muted">
           Updates appear in Insights → Inbox. GAIA won’t start a chat unless you ask.
@@ -109,8 +144,16 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
           {setting(
             'enabled',
             'Look for useful updates',
-            'Check only the sources you select. Fresh chats are excluded.',
+            'Check only the sources you select. Fresh chats and calls are excluded.',
           )}
+        </div>
+        {draft.enabled && <SetupSummary draft={draft} status={status} sourceCount={sourceCount} />}
+        {!initial.enabled && !draft.enabled && (
+          <p className="insight-muted">
+            Turn this on to choose sources and topics. Nothing changes until you save.
+          </p>
+        )}
+        <div className="insight-options">
           {draft.enabled &&
             setting('paused', 'Pause checks', 'Keep your history and settings while checks and alerts stop.')}
           {draft.enabled &&
@@ -118,7 +161,7 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
             setting(
               'shadow',
               'Preview only',
-              'Keep checking privately. Hide updates and stop alerts, actions and date questions.',
+              'Check sources without showing updates, sending alerts or taking action.',
             )}
         </div>
         {status.serverShadow && (
@@ -133,14 +176,15 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
               This removes your insights, goals, feedback, permissions and alert choices. Your memories,
               tasks, Watchers and workflow drafts stay in place.
             </p>
+            {conflict && <p role="alert">Settings changed elsewhere. Cancel to see the latest choices.</p>}
             <div className="insight-actions">
-              <button type="button" disabled={busy} onClick={() => set(baseline)}>
+              <button type="button" disabled={busy} onClick={discard}>
                 Cancel
               </button>
               <button
                 type="button"
                 className="insight-destructive"
-                disabled={busy}
+                disabled={busy || conflict}
                 onClick={() => save({ ...initial, enabled: false })}
               >
                 Turn off and clear
@@ -154,8 +198,7 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
       </div>
       {draft.enabled && (
         <>
-          <InsightDelivery initial={initial} draft={draft} status={status} patch={patch} />
-          <fieldset className="insight-panel">
+          <fieldset className="insight-panel" data-section="sources" tabIndex={-1}>
             <legend>Sources and access</legend>
             <p>Choose where GAIA can look. Project and assistant selections each have a separate inbox.</p>
             {!status.available && (
@@ -174,16 +217,14 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
               selected={draft.sources}
               toggle={(id) => patch({ sources: toggle(draft.sources, id) })}
             />
-            {!draft.sources.some(
-              (id) => !id.startsWith('project:') && !id.startsWith('assistant:') && id !== 'recall',
-            ) && (
+            {!sourceCount && (
               <p role="status">
                 Choose a source for automatic checks. Conversation recall is only used when you request a
                 search.
               </p>
             )}
           </fieldset>
-          <fieldset className="insight-panel">
+          <fieldset className="insight-panel" data-section="topics" tabIndex={-1}>
             <legend>What to look for</legend>
             <div className="insight-choices insight-topics">
               {InsightCategories.map((kind) => (
@@ -222,7 +263,14 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
               </div>
             )}
           </fieldset>
-          <fieldset className="insight-panel">
+          <InsightDelivery
+            initial={initial}
+            draft={draft}
+            status={status}
+            patch={patch}
+            sourceCount={sourceCount}
+          />
+          <fieldset className="insight-panel" data-section="personalization" tabIndex={-1}>
             <legend>Personalization and model access</legend>
             <div className="insight-options">
               {setting(
@@ -270,7 +318,7 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
               />
             )}
           </fieldset>
-          <fieldset className="insight-panel">
+          <fieldset className="insight-panel" data-section="schedule" tabIndex={-1}>
             <legend>Schedule and limits</legend>
             {status.serverShadow !== undefined && (
               <>
@@ -365,18 +413,18 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
             <ScheduleHint draft={draft} />
             {zoneError && <p role="alert">Choose a valid time zone.</p>}
           </fieldset>
+          <AlertSettings draft={draft} status={status} names={labels} sources={sources} patch={patch} />
           <div className="insight-save" data-changed={changed}>
             {changed && (
               <>
-                <span role="status">Unsaved changes</span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    invalid(false);
-                    set(baseline);
-                  }}
-                >
+                <span role="status">
+                  {conflict
+                    ? 'Settings changed elsewhere. Discard your edits to see the latest choices.'
+                    : prioritiesValid(draft.reliability)
+                      ? 'Unsaved changes'
+                      : 'Review your priorities to save.'}
+                </span>
+                <button type="button" disabled={busy} onClick={discard}>
                   Discard
                 </button>
               </>
@@ -384,14 +432,20 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
             <button
               className="insight-primary"
               type="submit"
-              disabled={busy || !changed || (!status.available && !initial.enabled)}
+              disabled={
+                busy ||
+                conflict ||
+                !changed ||
+                !prioritiesValid(draft.reliability) ||
+                (!status.available && !initial.enabled)
+              }
             >
               Save settings
             </button>
           </div>
         </>
       )}
-    </form>
+    </SettingsLayout>
   );
 }
 

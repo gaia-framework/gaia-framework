@@ -132,8 +132,70 @@ node --import tsx "$tests/InsightsContinuity.acceptance.mts" --disposable-owner
 node --import tsx "$tests/InsightsContinuityBrowser.acceptance.mts" --disposable-owner
 ```
 
-The 180-day personalization replay compares fixed ordering, short-lived feedback, remembered feedback, stated priorities and a no-hold control. It asserts that urgent choices survive and remembered feedback never reduces useful deliveries versus the two baseline modes in each synthetic profile. This is a regression check. Measure real owner satisfaction separately.
+## Situations and owner approvals
+
+Start a new disposable fixture with `--voice --situation` to seed one goal and a possible link. Set the browser URL and fixture file as above. Run the cases in sequence. The browser changes settings revisions, while each read-only chat and speech check expects an unchanged revision.
+
+```powershell
+$tests = 'packages/backend-core/test/acceptance/insights'
+node --import tsx "$tests/SituationsBrowser.acceptance.mts" --disposable-owner
+node --import tsx "$tests/SituationsConversation.acceptance.mts" --disposable-owner
+node --import tsx "$tests/SituationsConversation.acceptance.mts" --disposable-owner --voice
+node --import tsx "$tests/SituationsConversation.acceptance.mts" --disposable-owner --realtime
+```
+
+Both speech cases synthesize the caller and inspect returned audio and captions. The same question should reveal the exact first step in a regular conversation and withhold it in a Fresh one. This does not test physical speaker playback.
+
+For approval checks, use a separate fresh fixture **without** `--situation`. Run `node --import tsx packages/backend-core/test/acceptance/insights/SituationApprovals.acceptance.mts --disposable-owner`. It rejects one new goal, approves another, removes the association, approves linking the same item to the existing goal, and checks that no permissions changed. Use another empty fixture for `InsightsContinuity.acceptance.mts` to verify journal evidence on a supported proposal, acceptance, reversal and loss of consent. These checks incur live model usage.
+
+## Independent resilience replay
+
+From the repository root run the replay against in-memory SQLite.
+
+```sh
+node --import tsx packages/backend-core/test/acceptance/insights/InsightsResilience.acceptance.mts
+node --import tsx packages/backend-core/test/acceptance/insights/InsightsResilience.acceptance.mts --two-years
+```
+
+The backend unit suite also runs the same deadline and recovery scenarios plus a 16-day version of the ranking comparison. The standalone run uses 64 simulated days per profile. Both exercise the production worker, account settings, memory rules, queue, ranking, reactions, and SQL repository. Only synthetic owner statements, external events, elapsed time, transport responses and client requests are supplied. No service, credentials or provider calls are required.
+
+Run with `--two-years` for 730 simulated days per profile. The device check alternates the acknowledging device at 24 monthly checkpoints. The outage check isolates a failed source for seven days and verifies that stale events stay suppressed on recovery. These checks simulate devices and providers.
+
+Each run emits one JSON report per line. The stability report pairs each learning run with a second run using the same arrival order and no ratings. Both items must reach the inbox each day. The owner prefers production failures and gives an incorrect rating on exactly half the days. The nine deterministic schedules cover paired arrivals, two previously unstable arrival seeds (2635 and 3455) and six separately shuffled arrival and rating sequences. A large apparent improvement under contradictory feedback can signal the same instability as a large decline.
+
+The regression gates allow up to four decisions of drift for alternating errors and the square root of the number of days, rounded up, for shuffled errors. The longest unwanted streak can exceed the paired baseline by at most fourteen days. These are test tolerances for a single routine alert slot. They do not measure urgent delivery. After a genuine preference reversal the engine must at least match recency for that half of the run with at most seven unwanted alerts.
+
+The situations check follows a reviewed milestone into a later visit. It requires matching source evidence before verifying a link, checks a similar title and another project separately, exercises exclusion, stale requests and withdrawal, and rejects unwarranted installation or failure-cause claims. Every SQL replay rejects duplicate persisted notification IDs. Retrying the same reservation after an interrupted write remains valid.
+
+Run `InsightsBehavior.acceptance.mts --disposable-owner` with a separate local fixture to check opt-in, review, scoped scheduling, one-use investigation, reset and revocation against HTTP, the scheduler and Adaptive Identity. Use a fresh disposable owner for each acceptance script.
+
+The clarification check plays four mixed ratings, waits for an evidence-backed question, and verifies no schedule change before acceptance. It checks routine holds, delivery during a release, undo, dismissal and unchanged account permissions.
+
+Read the JSON reports separately.
+
+- **Wording** checks twelve positive examples against exact UTC deadlines and twelve cases that should never schedule an interruption. Missed phrase numbers refer to the numbered order in `replay/Commitments.ts`. These include indirect phrasing to expose coverage limits. A second independently written set in `replay/Holdout.ts` adds 16 statements and 16 decoys. The unit suite requires all 28 exact times and zero false alerts across both sets. These are regression cases once used to improve the detector.
+- **Delivery** checks competing project deadlines, edits and cancellation, source recovery, a notification store outage longer than 15 minutes, and a protected deadline with repeats. The expected total counts eligible in-app notifications, including authorized follow-ups. Separate fields show intentional holds and delays. A mismatch fails the run. The push probe distinguishes transport failure, unavailable endpoints, provider acceptance, client receipt and cross-device acknowledgment. It cannot establish delivery on a physical device.
+- **Ranking** compares two ordinary items per day with one interruption available. The expected useful topic is set independently of ratings. The silent profile measures recency alone. Sparse and noisy profiles must at least match it, consistent dismissals must improve it, and explicit priorities must survive adversarial ratings. When the useful topic switches halfway through, the engine must follow the change and at least match the silent score overall. When every other rating is reversed, the score can lag the silent score by at most two decisions. These scores measure unwanted interruptions separately from missed deadlines.
+
+## Deadline and delivery reliability
+
+Use a separate isolated owner for each browser or API exercise. The scheduled reminder test waits for a one-time task to fire and verifies the rendered message and conversation. Identity, account and provider data are synthetic.
+
+```powershell
+node --import tsx "$tests/InsightsReliability.acceptance.mts" --disposable-owner
+node --import tsx "$tests/InsightsScheduledReminder.acceptance.mts" --disposable-owner
+# Requires a configured OpenAI model for two synthetic follow-up conversations.
+node --import tsx "$tests/InsightsReminderRevision.acceptance.mts" --disposable-owner
+node --import tsx "$tests/InsightsPlanning.acceptance.mts" --disposable-owner
+node --import tsx "$tests/InsightsReliabilityBrowser.acceptance.mts" --disposable-owner
+```
+
+The 180-day personalization replay compares fixed ordering, short-lived feedback, seven-day feedback, 30-day opt-in feedback, stated priorities and a no-hold control. The opt-in run has a 90% usefulness gate. Stated priorities have a 98% gate. It asserts that urgent choices survive and remembered feedback never reduces useful deliveries versus the two baseline modes in each synthetic profile. This is a regression check. Measure real owner satisfaction separately.
 
 ## Interpreting results
+
+The paired ranking replay uses four synthetic owners with one interruption per available day. Each owner has 180 days, 17 held days and 163 selections. A selection counts as useful when it matches that day's hidden preference or selects an urgent item. The test alternates which ordinary item is newer, checks the urgent choices separately and allows negative feedback on two out of three days. The stated-preference run supplies a recognized preference record three days after a change. It does not test recognition of arbitrary text.
+
+Report this metric as useful selections out of 652. It does not measure detection recall, successful push delivery or whether the owner read an alert. The SQL lifecycle suite separately covers competing Personal and project alerts, enforced limits, acknowledgments and retries.
 
 The managed voice exercise checks the caller transcript, response audio and memory attribution. The browser exercise checks one generic announcement, playback events and Fresh suppression in a muted browser. Neither proves physical speaker output. Use separate native device checks for audible speech, accessibility, background handling, deep links and OS push. Provider sandboxes, signed push delivery, simultaneous device testing and independent held-out incident sets are separate release checks.

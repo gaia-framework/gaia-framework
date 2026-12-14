@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import TipsAndUpdatesOutlinedIcon from '@mui/icons-material/TipsAndUpdatesOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
 import { Alert, Spinner } from 'react-bootstrap';
 import type {
   InsightPreferences,
@@ -16,6 +17,7 @@ import { useServices } from '../../hooks/useServices';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
+import { automaticSources } from './settings/setup';
 import InsightSettings from './InsightSettings';
 import GoalsView from './continuity/GoalsView';
 import type { InsightContinuity, InsightContinuityChange } from '@gaia-framework/browser-sdk';
@@ -56,6 +58,11 @@ function historicalDestination(data: Data, project?: string, assistant?: string)
   const assistantName = assistant ? label('assistant:' + assistant) : 'GAIA';
   return projectName && assistantName ? projectName + ' · ' + assistantName : undefined;
 }
+function missingSetup({ prefs, sources }: Data) {
+  if (!automaticSources(prefs.sources, sources).length) return 'sources';
+  if (!prefs.categories.length) return 'topics';
+}
+
 function Health({ data }: { data: Data }) {
   const { status, prefs } = data;
   if (!status.available) return <p>Insights are unavailable on this server.</p>;
@@ -68,9 +75,18 @@ function Health({ data }: { data: Data }) {
     );
   if (!prefs.enabled) return <p>Insights are off. Choose the sources you want GAIA to check in Settings.</p>;
   if (prefs.paused) return <p>Checks are paused. You can resume them in Settings.</p>;
+  const missing = missingSetup(data);
+  if (missing)
+    return (
+      <p role="status">
+        {missing === 'sources'
+          ? 'Choose a source to start automatic checks.'
+          : 'Choose a topic to start automatic checks.'}
+      </p>
+    );
   if (!status.running) return <p role="status">Waiting for the background worker. Updates may be delayed.</p>;
   return (
-    <p className="insight-muted" role="status">
+    <p className="insight-muted insight-health" role="status">
       Checks are running
       {status.oldestDueSeconds ? ' · Oldest check waiting ' + status.oldestDueSeconds + 's' : ''}
     </p>
@@ -145,6 +161,7 @@ function OwnedInsights({
   const [error, setError] = useState('');
   const [message, notify] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editingRevision, setEditingRevision] = useState<number>();
   const [clearing, setClearing] = useState(false);
   const returnPoint = useEvidenceReturn(back, !!data, currentUser?.id, params.toString(), id);
   const [, navigate] = useSearchParams();
@@ -235,8 +252,10 @@ function OwnedInsights({
       setBusy(false);
     }
   }
-  function filter(name: string, value: string) {
+  function filter(name: string, value: string, section?: string) {
     const next = new URLSearchParams(params);
+    if (section) next.set('section', section);
+    else next.delete('section');
     next.delete('after');
     if (value) next.set(name, value);
     else next.delete(name);
@@ -262,6 +281,7 @@ function OwnedInsights({
       </select>
     );
   }
+  const setup = data && missingSetup(data);
   const canCheck = data?.prefs.enabled && !data.prefs.paused && data.status.available && !data.status.shadow;
   const fromView = Object.entries(views).find(([key]) => key === params.get('view'))?.[1];
   const ungranted =
@@ -288,7 +308,7 @@ function OwnedInsights({
               Why was GAIA quiet?
             </button>
           )}
-          {canCheck && view !== 'settings' && view !== 'quiet' && (
+          {canCheck && !setup && view !== 'settings' && view !== 'quiet' && (
             <button
               disabled={busy}
               onClick={() =>
@@ -305,7 +325,8 @@ function OwnedInsights({
           )}
         </WorkspacePageHeader>
         {id ? (
-          <Link to={{ pathname: '/insights', search: params.toString() }}>
+          <Link className="insight-return" to={{ pathname: '/insights', search: params.toString() }}>
+            <ArrowBackOutlined fontSize="small" />
             {fromView === 'Since my last visit'
               ? 'Back to updates'
               : fromView && fromView !== 'Inbox'
@@ -346,7 +367,7 @@ function OwnedInsights({
         {!data && !error && <Spinner size="sm" role="status" aria-label="Loading insights" />}
         {data && (
           <>
-            <Health data={data} />
+            {view !== 'settings' && <Health data={data} />}
             {ungranted && view !== 'settings' && !id && (
               <p role="status">
                 This destination is unavailable or has no access.{' '}
@@ -360,7 +381,7 @@ function OwnedInsights({
                   prefs={data.prefs}
                   onChange={saveContinuity}
                   busy={busy}
-                  settings={() => filter('view', 'settings')}
+                  settings={(section) => filter('view', 'settings', section)}
                 />
               ) : (
                 <p>Enable Insights for this destination to manage goals.</p>
@@ -368,14 +389,17 @@ function OwnedInsights({
             ) : view === 'settings' ? (
               <InsightSettings
                 api={api}
-                key={data.prefs.revision}
+                key={editingRevision ?? data.prefs.revision}
+                onEdit={setEditingRevision}
                 initial={data.prefs}
                 busy={busy}
                 sources={data.sources}
                 status={data.status}
                 save={(settings) =>
                   void run(async () => {
-                    await api.update(settings);
+                    const saved = await api.update(settings);
+                    setEditingRevision(undefined);
+                    if (saved) setData((current) => current && { ...current, prefs: saved });
                     return 'Settings saved.';
                   })
                 }
@@ -390,12 +414,14 @@ function OwnedInsights({
                 current={data.quiet}
                 settings={() => filter('view', 'settings')}
               />
-            ) : data.catchUp && (!canCheck || !data.prefs.sources.length || !data.prefs.categories.length) ? (
+            ) : data.catchUp && (!canCheck || setup) ? (
               <section className="insight-empty">
                 <TipsAndUpdatesOutlinedIcon />
                 <h2>Review unavailable</h2>
                 <p>Updates appear here when Insights is active and has access to a source.</p>
-                <button onClick={() => filter('view', 'settings')}>Manage settings</button>
+                <button onClick={() => filter('view', 'settings', canCheck ? setup : undefined)}>
+                  Manage settings
+                </button>
               </section>
             ) : data.catchUp ? (
               <CatchUp api={api} scope={scope} page={data.catchUp} changed={changed} />
@@ -418,6 +444,7 @@ function OwnedInsights({
                     api={api}
                     item={item}
                     changed={changed}
+                    learning={data.prefs.reliability?.learnOutcomes}
                     reminderZone={data.status.timedReminders ? data.prefs.timeZone : undefined}
                   />
                 ))}
@@ -427,11 +454,8 @@ function OwnedInsights({
                     <h2>
                       {view === 'history'
                         ? 'No past items'
-                        : canCheck &&
-                            data.status.running &&
-                            data.prefs.sources.length &&
-                            data.prefs.categories.length
-                          ? 'Nothing needs your attention'
+                        : canCheck && data.status.running && !setup
+                          ? 'No new updates'
                           : 'Choose your updates'}
                     </h2>
                     <p>
@@ -439,7 +463,9 @@ function OwnedInsights({
                         ? 'Dismissed, resolved and snoozed items with current evidence appear here.'
                         : 'Updates appear here without starting a chat. Choose your sources and how GAIA can reach you in Settings.'}
                     </p>
-                    <button onClick={() => filter('view', 'settings')}>Manage settings</button>
+                    <button onClick={() => filter('view', 'settings', canCheck ? setup : undefined)}>
+                      Manage settings
+                    </button>
                   </section>
                 )}
                 {cursor && <button onClick={() => filter('after', '')}>First page</button>}

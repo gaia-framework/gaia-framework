@@ -11,14 +11,24 @@ const insightTarget = (value) => {
   return '/insights';
 };
 
+const insightMarker = (id) =>
+  typeof id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(id) ? id : undefined;
+
 self.addEventListener('push', (event) => {
   if (!event.data) {
     return;
   }
 
-  const payload = event.data.json();
+  let payload;
+  try {
+    payload = event.data.json();
+  } catch {
+    return;
+  }
+  if (!payload || typeof payload !== 'object') return;
   if (payload.data?.notificationType === 'insight.available') {
-    const { notificationId, notificationType, url } = payload.data;
+    const { notificationType, url } = payload.data;
+    const notificationId = insightMarker(payload.data.notificationId);
     event.waitUntil(self.registration.showNotification('GAIA Insights', {
       body: 'An update is ready to review.',
       icon: '/gaia-app-icon-192.png',
@@ -63,14 +73,31 @@ const withNotificationReadMarker = (targetUrl, notificationId) => {
   }
 };
 
+// Leave chats, edited settings, other destinations and in-progress reviews untouched.
+const openInsight = async (windows, targetUrl) => {
+  const inbox = self.location.origin + '/insights';
+  const target = new URL(targetUrl, self.location.origin).href;
+  const existing = windows.find((client) => client.url === target)
+    || windows.find((client) => client.url === inbox);
+  if (existing) {
+    try {
+      if (!existing.focused) await existing.focus();
+      if (existing.url === target || await existing.navigate(targetUrl)) return;
+    } catch {
+      // The window may close between enumeration and activation.
+    }
+  }
+  await self.clients.openWindow(targetUrl);
+};
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
+  const data = event.notification.data;
+  const insight = data?.notificationType === 'insight.available';
   const targetUrl = withNotificationReadMarker(
-    event.notification.data?.notificationType === 'insight.available'
-      ? insightTarget(event.notification.data.url)
-      : event.notification.data?.url,
-    event.notification.data?.notificationId,
+    insight ? insightTarget(data.url) : data?.url,
+    insight ? insightMarker(data.notificationId) : data?.notificationId,
   );
   if (!targetUrl) {
     return;
@@ -78,6 +105,7 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil((async () => {
     const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (insight) return openInsight(clientList, targetUrl);
     const existingClient = clientList.find((client) => 'focus' in client);
 
     if (existingClient) {

@@ -157,7 +157,7 @@ export function validateClaims(
     // Commands that ask GAIA to recall, save or erase a record are not independent observations.
     if (
       /\?\s*$/u.test(item.quote) ||
-      /^(?:please\s+)?(?:remember\b|forget\b|(?:use|call|invoke)\s+(?:the\s+)?(?:create_memory|query_memory|search_memories|update_memory|delete_memory)\b)/iu.test(
+      /^(?:please\s+)?(?:remember\b|forget\b|(?:use|call|invoke)\s+(?:the\s+)?(?:create_memory|query_memory|search_memories|update_memory|delete_memory|review[ _]situations|list[ _]insights|show[ _]insight|get[ _]insight[ _]briefing|start[ _]situation|track[ _]situation[ _]update)\b)/iu.test(
         item.quote,
       )
     )

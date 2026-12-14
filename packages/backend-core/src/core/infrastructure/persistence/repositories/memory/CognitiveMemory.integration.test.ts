@@ -173,6 +173,37 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       return { messageId, runId };
     }
 
+    it('recovers an omitted clock promise only from a newly authorized statement', async () => {
+      const quote = 'I will send the observatory report at five p.m.';
+      await store.setLearning('owner', true);
+      let since: number | undefined;
+      const worker = new MemoryConsolidation(
+        store,
+        { propose: async () => ({ items: [] }) },
+        () => time,
+        { clockGrant: async () => since },
+      );
+      const run = async () => {
+        expect(await worker.runCycle(new AbortController().signal)).to.deep.equal({ processed: 1, failed: 0 });
+      };
+      await turn(quote);
+      await run();
+      expect(await store.list('owner', personal)).to.be.empty;
+      const sources = [];
+      for (const conversationId of ['first-call', 'second-call']) {
+        time += 10000;
+        since = time - 1;
+        await db('conversations').insert({ id: conversationId, userId: 'owner', purpose: 'chat' });
+        await db('conversation_participants').insert({ conversationId, userId: 'owner', participantType: 'user' });
+        const { messageId } = await turn(quote, 'interactive', conversationId);
+        sources.push(messageId);
+        await run();
+        const rows = await store.list('owner', personal, 'prospective');
+        expect(rows.map(row => row.messageId)).to.have.members(sources);
+        expect(rows.every(row => row.quote === quote && row.previousId === null)).to.equal(true);
+      }
+    });
+
     it('keeps both clarification turns private, consecutive and bound to their original content', async () => {
       await store.setLearning('owner', true);
       const { messageId: first } = await turn('I will send the report at 5 PM.');

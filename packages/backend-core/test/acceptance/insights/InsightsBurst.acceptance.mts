@@ -1,5 +1,6 @@
 import { up as visits } from '../../../src/modules/proactive-intelligence/infrastructure/persistence/db/knex/migrations/insights/20261213000500_insight_reviews.js';
 import { up as continuity } from '../../../src/modules/proactive-intelligence/infrastructure/persistence/db/knex/migrations/insights/20261214000300_insight_continuity.js';
+import { up as alerts } from '../../../src/modules/proactive-intelligence/infrastructure/persistence/db/knex/migrations/insights/20261214000400_insight_alerts.js';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import knex from 'knex';
@@ -65,6 +66,7 @@ try {
   await operations(db);
   await visits(db);
   await continuity(db);
+  await alerts(db);
   const worker = new InsightWorker(repo, input, {
     enabled: true,
     shadow: false,

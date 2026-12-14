@@ -115,7 +115,7 @@ describe('FcmPushDeliveryProvider', () => {
     expect(observedPriorities).to.deep.equal(['HIGH', 'NORMAL']);
   });
 
-  it('keeps independently matched watchers separate while offline', async () => {
+  it('keeps independent watcher and insight alerts separate while offline', async () => {
     const messages: { data: { notificationId: string }; android: { collapse_key?: string } }[] = [];
     const send = sinon.stub().callsFake(async (_url: string, init: RequestInit) => {
       messages.push(JSON.parse(String(init.body)).message);
@@ -125,8 +125,9 @@ describe('FcmPushDeliveryProvider', () => {
       { getAccessToken: sinon.stub().resolves('token') }, sinon.stub().resolves(), () => 0);
     for (const id of ['first', 'second']) {
       await provider.deliver(buildEndpoint(), { ...buildNotification(), id, type: 'watcher.match' });
+      await provider.deliver(buildEndpoint(), { ...buildNotification(), id: 'insight-' + id, type: 'insight.available' });
     }
-    expect(messages.map(message => message.data.notificationId)).to.deep.equal(['first', 'second']);
+    expect(messages.map(message => message.data.notificationId)).to.deep.equal(['first', 'insight-first', 'second', 'insight-second']);
     expect(messages.every(message => message.android.collapse_key === undefined)).to.equal(true);
   });
 

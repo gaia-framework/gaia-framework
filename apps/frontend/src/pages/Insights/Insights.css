@@ -2,7 +2,7 @@
   overflow-wrap: anywhere;
   scroll-padding-block: 1rem 6rem;
 }
-.insights-page :is(button, select, textarea, input:not(.form-check-input)) {
+.insights-page :is(button, select, textarea, input:where(:not(.form-check-input))) {
   color: inherit;
   background: var(--task-surface);
   border: 1px solid var(--task-border);
@@ -188,14 +188,60 @@
 }
 .insight-meta time {
   margin-inline-start: auto;
+  text-transform: none;
+}
+.insight-meta .insight-deadline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+.insight-meta .insight-deadline svg {
+  font-size: 1rem;
 }
 .insight-evidence {
   border-block: 1px solid var(--task-border);
-  padding: 0.8rem 0;
+}
+.insight-evidence + .insight-evidence {
+  border-top: 0;
+}
+.insight-evidence[open] {
+  padding-bottom: 0.8rem;
 }
 .insight-evidence summary {
   cursor: pointer;
   font-weight: 600;
+}
+.insight-evidence > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.95rem;
+  padding-block: 0.6rem;
+  list-style: none;
+}
+.insight-evidence > summary::-webkit-details-marker {
+  display: none;
+}
+.insight-evidence > summary::after {
+  content: '';
+  margin-inline: auto 0.45rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  flex-shrink: 0;
+  border: solid var(--task-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.insight-evidence[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+.insight-evidence > summary svg {
+  color: var(--task-muted);
+}
+.insight-evidence > summary:hover,
+.insight-evidence[open] > summary svg {
+  color: var(--task-accent);
 }
 .insight-evidence ul {
   list-style: none;
@@ -418,10 +464,52 @@
     flex: auto;
   }
 }
-.insights-page .tasks-filters button:not([aria-pressed='true']):not(:hover) {
+.insights-page .tasks-filters button {
+  min-height: 2.5rem;
+  font-size: 0.875rem;
+  padding: 0.5rem 0.75rem;
   background: transparent;
   border-color: transparent;
   color: var(--task-muted);
+}
+.insights-page .tasks-filters button[aria-pressed='true'] {
+  color: inherit;
+  background: var(--task-surface);
+  font-weight: 600;
+  border-color: var(--task-border);
+}
+.insight-health {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.insight-health::before {
+  content: '';
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--bs-success-text-emphasis);
+}
+.insights-page .insight-return {
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.93rem;
+  min-height: 2.5rem;
+  text-decoration: none;
+  margin-bottom: 0.35rem;
+}
+.insights-page .insight-return:hover {
+  text-decoration: underline;
+}
+.insights-page .insight-health {
+  margin-bottom: 1rem;
+}
+.insights-page .insight-toolbar .insight-actions select {
+  min-width: 0;
+  max-inline-size: min(18rem, 100%);
 }
 .insights-page .workspace-page-actions button {
   min-height: 2.375rem;

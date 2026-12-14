@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { includeExplicitPromise } from './ExplicitPromise.js';
+import { includeExplicitPromise, recoverClockPromise } from './ExplicitPromise.js';
 import { validateClaims, type MemoryEvidence } from './ConsolidatedMemory.js';
 
 function check(text: string) {
@@ -37,6 +37,73 @@ describe('Direct time-bound owner promises', () => {
       assert.deepEqual(check(line), [], line);
     }
   });
+  it('uses new evidence after a fresh grant without inheriting an older date or changing prior records', async () => {
+    const quote = 'I will send the observatory report at five p.m.';
+    const current: MemoryEvidence = {
+      text: quote,
+      observedAt: 300,
+      messageId: 'new',
+      userId: 'owner',
+      conversationId: 'second',
+      token: 'test',
+      projectId: null,
+      sources: [],
+      saved: [],
+      prior: [
+        {
+          id: 'old',
+          kind: 'prospective',
+          quote: 'I will send the observatory report at 5 p.m.',
+          state: 'open',
+          verification: '',
+          previousId: null,
+          basis: 'owner_statement',
+          pinned: false,
+          conversationId: 'first',
+          messageId: 'old',
+          projectId: null,
+          observedAt: 100,
+          supersededAt: null,
+        },
+      ],
+    };
+    const granted = async () => 200;
+    const [item] = await recoverClockPromise(current, [], granted);
+    assert.equal(item.quote, quote);
+    assert.equal(item.previousId, null);
+    assert.deepEqual(await recoverClockPromise(current, []), []);
+    for (const since of [0, 301, undefined]) {
+      assert.deepEqual(await recoverClockPromise(current, [], async () => since), []);
+    }
+    for (const text of [
+      'Tomorrow.',
+      'I will check the report if asked at five PM.',
+      'I will send my password at five PM.',
+      'I might send it at five PM.',
+    ]) {
+      assert.deepEqual(await recoverClockPromise({ ...current, text }, [], granted), []);
+    }
+    assert.deepEqual(await recoverClockPromise({ ...current, conversationId: 'first' }, [], granted), []);
+    assert.deepEqual(
+      await recoverClockPromise({ ...current, precedingCallerId: 'partial' }, [], granted),
+      [],
+    );
+    assert.deepEqual(
+      await recoverClockPromise({ ...current, prior: [{ ...current.prior[0], pinned: true }] }, [], granted),
+      [],
+    );
+  });
+
+  it('does not store a request to review Insights as a personal promise', () => {
+    for (const quote of [
+      'Use the review situations tool to tell me the next step of my active goal.',
+      'Please invoke list_insights.',
+    ]) {
+      const claim = { kind: 'prospective', state: 'open', quote, previousId: null, verification: '' };
+      assert.deepEqual(validateClaims(quote, { items: [claim] }), []);
+    }
+  });
+
   it('never turns a day-only answer into a standalone promise or fact', () => {
     for (const quote of ['Tomorrow.', 'Today', 'on 2026-12-15', 'December 15th, 2026', '15 December 2026']) {
       const item = { kind: 'prospective', state: 'open', quote, verification: '', previousId: null };

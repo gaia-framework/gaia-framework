@@ -14,6 +14,7 @@ export const categories = [
 export type Category = (typeof categories)[number];
 export type Classification = 'verified' | 'supported' | 'suggestion';
 export interface Preferences {
+  reliability?: import('./reliability/Policy.js').Policy;
   revision: number;
   enabled: boolean;
   paused: boolean;
@@ -89,6 +90,10 @@ export interface Evidence {
   url?: string;
 }
 export interface Candidate extends Scope {
+  planningNote?: string;
+  effortHistory?: { minutes: number; samples: number };
+  meetingEnd?: string;
+  reservedTask?: { status: 'active' | 'completed'; at: number };
   investigation?: string;
   covered?: true | 'unknown';
   historical?: boolean;
@@ -138,6 +143,7 @@ export interface InsightSettings {
   shadow: boolean;
   model: string;
   actionsEnabled: boolean;
+  automaticRemindersEnabled?: boolean;
   dailyModelLimit: number;
   dailyNotificationLimit: number;
   reconcileIntervalMs: number;

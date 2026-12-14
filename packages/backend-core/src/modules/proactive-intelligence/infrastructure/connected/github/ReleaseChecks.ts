@@ -47,7 +47,7 @@ const release = z.object({
 });
 const file = z.object({
   type: z.literal('file'),
-  path: z.literal('package.json'),
+  path: z.string(),
   encoding: z.literal('base64'),
   content: z.string().max(1500000),
 });
@@ -57,7 +57,32 @@ const manifest = z.object({
   devDependencies: dependencies,
   peerDependencies: dependencies,
   optionalDependencies: dependencies,
+  workspaces: z.unknown().optional(),
 });
+export async function readManifest(
+  root: string,
+  path: string,
+  token: string,
+  signal: AbortSignal,
+  read: Reader,
+  head?: string,
+) {
+  const data = await read(root + '/contents/' + path + (head ? '?ref=' + head : ''), token, file, signal);
+  if (data.path !== path) throw new SourceError('incomplete');
+  return manifest.parse(JSON.parse(Buffer.from(data.content, 'base64').toString('utf8')));
+}
+export function declarations(pkg: z.infer<typeof manifest>, name: string) {
+  const groups = [pkg.dependencies, pkg.devDependencies, pkg.peerDependencies, pkg.optionalDependencies];
+  return groups.flatMap((group) => (group && Object.hasOwn(group, name) ? [group[name]] : []));
+}
+
+// Never echo registry URLs, file paths, auth fragments or arbitrary package metadata.
+export function versionDeclaration(ranges: string[]) {
+  return ranges.every((v) => v.length <= 64 && /^[~^]?\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(v))
+    ? [...new Set(ranges)].join(', ')
+    : undefined;
+}
+
 async function consumer(
   t: Extract<Tracker, { kind: 'consumer' }>,
   root: string,
@@ -65,11 +90,8 @@ async function consumer(
   signal: AbortSignal,
   read: Reader,
 ): Promise<Proof> {
-  const data = await read(root + '/contents/package.json', token, file, signal);
-  const pkg = manifest.parse(JSON.parse(Buffer.from(data.content, 'base64').toString('utf8')));
-  const ranges = Object.values(pkg).flatMap((group) =>
-    group && Object.hasOwn(group, t.name) ? [group[t.name]] : [],
-  );
+  const pkg = await readManifest(root, 'package.json', token, signal, read);
+  const ranges = declarations(pkg, t.name);
   if (!ranges.length)
     return {
       done: false,
@@ -81,13 +103,13 @@ async function consumer(
       done: true,
       detail: 'Root package.json pins the requested version. Build and installation are unverified.',
     };
-  const simple = ranges.every((v) => /^[~^]?\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(v));
+  const simple = versionDeclaration(ranges);
   return {
     done: false,
     actionable: true,
     detail: simple
       ? 'Root package.json declares ' +
-        ranges.join(', ') +
+        simple +
         '. Review ' +
         t.name +
         '@' +

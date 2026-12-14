@@ -6,12 +6,17 @@ type Props = {
   draft: InsightPreferences;
   initial: InsightPreferences;
   status: InsightStatus;
+  sourceCount: number;
   patch: (changes: Partial<InsightPreferences>) => void;
 };
 
 const channels: Array<[Channel, string, string]> = [
   ['toast', 'In-app alerts', 'Show a brief alert while GAIA is open.'],
-  ['push', 'Push notifications', 'Notify registered devices when system permissions allow.'],
+  [
+    'push',
+    'Push notifications',
+    'Turn on notifications for this device in GAIA settings and allow them in your system.',
+  ],
   ['voice', 'Voice offers', 'Offer an urgent commitment during a pause in a supported personal call.'],
 ];
 
@@ -19,15 +24,14 @@ function available(key: Channel, status: InsightStatus) {
   return status.available && (key === 'voice' ? status.voiceEnabled : status.notificationsEnabled) !== false;
 }
 
-function explanation(draft: InsightPreferences, status: InsightStatus) {
+function explanation(draft: InsightPreferences, status: InsightStatus, sourceCount: number) {
   if (!status.available || (status.serverShadow ?? status.shadow))
     return 'The server is not delivering updates.';
+  if (draft.paused) return 'Checks and alerts are paused. Your choices are kept.';
   if (draft.shadow) return 'Preview only keeps these choices for when you resume delivery.';
   if (Date.parse(draft.focusUntil ?? '') > Date.now())
     return 'Alerts are paused while you focus. Inbox updates continue.';
-  if (draft.paused) return 'Checks and alerts are paused. Your choices are kept.';
-  if (!draft.sources.length || !draft.categories.length)
-    return 'Select a source and a topic to receive updates.';
+  if (!sourceCount || !draft.categories.length) return 'Select a source and a topic to receive updates.';
   if (!draft.dailyLimit) return 'Inbox only. A daily limit of zero stops all interruptions.';
   const notify = available('toast', status) && (draft.toast || draft.push);
   if (draft.level === 'minimal') {
@@ -36,16 +40,18 @@ function explanation(draft: InsightPreferences, status: InsightStatus) {
     return 'Only a scheduled briefing can interrupt you. Voice offers are off at this level.';
   }
   if (!notify && !(available('voice', status) && draft.voice)) return 'Inbox only. No interruptions.';
+  if (draft.reliability?.alertProjects.length)
+    return 'Personal and selected projects can alert you. Voice stays Personal.';
   return 'Only Personal updates can interrupt you. Project and assistant updates stay in their own inboxes.';
 }
 
-export function InsightDelivery({ initial, draft, status, patch }: Readonly<Props>) {
+export function InsightDelivery({ initial, draft, status, patch, sourceCount }: Readonly<Props>) {
   const selected = channels.some(([key]) => draft[key]);
   return (
-    <fieldset className="insight-panel">
+    <fieldset className="insight-panel" data-section="channels" tabIndex={-1}>
       <legend>How GAIA reaches you</legend>
       <div className="insight-delivery-summary">
-        <span role="status">{explanation(draft, status)}</span>
+        <span role="status">{explanation(draft, status, sourceCount)}</span>
         {selected && (
           <button type="button" onClick={() => patch({ toast: false, push: false, voice: false })}>
             Use inbox only
@@ -87,9 +93,7 @@ export function ScheduleHint({ draft }: Readonly<{ draft: InsightPreferences }>)
       : quietStart > quietEnd && (briefingTime >= quietStart || briefingTime < quietEnd));
   return (
     <>
-      <small>
-        Zero stops interruptions. Server limits also apply. Set the same start and end to disable quiet hours.
-      </small>
+      <small>Set the same start and end to turn off quiet hours.</small>
       {overlaps && (
         <p role="status">
           Your briefing starts during quiet hours and may be skipped. Choose a time outside that window.

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Tracker, Proof } from '../../domain/continuity/Tracking.js';
+import type { ConsumerEvidence, Publication, Tracker, Proof } from '../../domain/continuity/Tracking.js';
 import type { Account } from '../../application/Ports.js';
 import type { Candidate, Scope, Source } from '../../domain/Insight.js';
 import { sameDestination } from '../../domain/Insight.js';
@@ -15,7 +15,8 @@ export interface ReadContext {
 
 export interface Binding {
   repository?: string;
-  verify?(step: Tracker, signal: AbortSignal): Promise<Proof>;
+  verify?(step: Tracker, signal: AbortSignal, owner?: Account): Promise<Proof>;
+  consumers?(targets: Publication[], signal: AbortSignal): Promise<ConsumerEvidence[]>;
   source: Source;
   read(context: ReadContext, signal: AbortSignal): Promise<Candidate[]>;
   /** Optional interruption signal for this exact grant. Never creates inbox evidence. */
@@ -58,9 +59,10 @@ export function consentSince(account: Account, source: string) {
 export async function isolated<T>(
   operation: (signal: AbortSignal) => Promise<T[]>,
   failed?: (error: unknown) => void,
+  signal = AbortSignal.timeout(10_000),
 ): Promise<T[]> {
-  const signal = AbortSignal.timeout(10_000);
   try {
+    signal.throwIfAborted();
     return await Promise.race([
       operation(signal),
       new Promise<T[]>((_, reject) =>

@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { isMemoryToolReference } from '../../../../core/domain/services/memory/FreshChatPolicy.js';
 import { contextualize } from '../../domain/ContextualEvidence.js';
 import { defaults, day, personal, iso, type Candidate } from '../../domain/Insight.js';
+import { defaultPolicy } from '../../domain/reliability/Policy.js';
 import { prioritize, reference, type Match } from '../../application/Selection.js';
 import type { Account } from '../../application/Ports.js';
 import type { Statement } from '../../domain/MemoryRules.js';
@@ -32,9 +33,49 @@ function item(key: string, kind: Candidate['kind']): Match {
   return { candidate, row: reference(owner, candidate, time) };
 }
 describe('Reproducible ranking and access scenarios', () => {
+  it('applies extended fewer feedback only to its source and respects forgetting the rating', () => {
+    const previous = item('rated', 'failure');
+    previous.row.state = 'dismissed';
+    previous.row.response = 'fewer';
+    const same = item('same source', 'failure');
+    const other = item('external build', 'failure');
+    other.candidate.evidence[0].source = 'github:selected';
+    const meeting = item('calendar', 'meeting');
+    other.row.createdAt -= 1;
+    meeting.row.createdAt -= 2;
+    const account: Account = {
+      ...owner,
+      settings: {
+        ...owner.settings,
+        personalize: true,
+        sources: ['activity', 'github:selected'],
+        reliability: { ...defaultPolicy(), learnOutcomes: true },
+      },
+      signals: [
+        {
+          ...personal,
+          id: previous.row.id,
+          kind: 'failure',
+          source: 'activity',
+          ranked: true,
+          reason: 'outcome_fewer',
+          at: time,
+          expires: time + 30 * day,
+          journal: false,
+        },
+      ],
+    };
+    const choices = [previous, same, other, meeting];
+    assert.deepEqual(prioritize(choices, account, time), [other, meeting, same]);
+    assert.deepEqual(prioritize(choices, { ...account, signals: [] }, time), [same, other, meeting]);
+  });
+
   it('excludes the entire capability and all underlying tools from Fresh', () => {
     for (const key of [
       'insights',
+      'review_situations',
+      'track_situation_update',
+      'start_situation',
       'list_insights',
       'get_insight_briefing',
       'show_insight',
@@ -58,7 +99,10 @@ describe('Reproducible ranking and access scenarios', () => {
     ];
     const { candidate } = item('watcher:' + resource, 'failure');
     assert.equal(contextualize(records, candidate, false).evidence.length, 4);
-    assert.equal(contextualize(records, { ...candidate, key: 'watcher:another-id' }, false).evidence.length, 1);
+    assert.equal(
+      contextualize(records, { ...candidate, key: 'watcher:another-id' }, false).evidence.length,
+      1,
+    );
     assert.equal(contextualize(records.slice(0, 1), candidate, false).evidence.length, 2);
   });
   it('improves top-choice relevance over a recency tie-break at an identical alert volume without overriding urgency', () => {
@@ -92,7 +136,8 @@ describe('Reproducible ranking and access scenarios', () => {
     assert.equal(contextualize(notes, candidate, false).evidence.length, 1);
     assert.equal(contextualize(notes, candidate, true).evidence.length, 2);
     assert.equal(
-      contextualize([{ ...notes[0], quote: 'I prefer fewer meeting briefs' }], candidate, true).evidence.length,
+      contextualize([{ ...notes[0], quote: 'I prefer fewer meeting briefs' }], candidate, true).evidence
+        .length,
       1,
     );
   });

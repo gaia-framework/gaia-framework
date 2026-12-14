@@ -54,6 +54,8 @@ export interface CognitiveMemoryStore {
     memoryId: string,
     kind: MemoryActionKind,
     fingerprint: string,
+    /** Stable server-generated reservation for an idempotent standing action. */
+    reservedResourceId?: string,
   ): Promise<MemoryActionLink>;
   confirmAction(resourceId: string): Promise<void>;
   hasCreatedAction?(

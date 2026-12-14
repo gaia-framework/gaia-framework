@@ -137,6 +137,46 @@ function seedHistory() {
 }
 
 describe('Proactive insights', () => {
+  it('keeps unsaved changes while navigating and only shows supported sections', async () => {
+    open('/insights?view=settings');
+    const navigation = await screen.findByRole('navigation', { name: 'Settings sections' });
+    const toggle = screen.getByLabelText(/Adapt to my feedback/);
+    fireEvent.click(toggle);
+    const topics = screen.getByRole('group', { name: 'What to look for' });
+    topics.scrollIntoView = vi.fn();
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Topics' }));
+    expect(topics).toHaveFocus();
+    expect(toggle).toBeChecked();
+    expect(within(navigation).queryByRole('button', { name: 'Priorities' })).toBeNull();
+    expect(client.update).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Discard'));
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('labels the confirmed deadline and orders the delivery log by time without changing the record', async () => {
+    const due = '2026-12-14T10:30:00.000Z';
+    const events = [
+      { stage: 'verified', detail: 'Evidence rechecked', at: '2026-12-13T18:20:00Z' },
+      { stage: 'protected', detail: 'Protected', at: time },
+    ];
+    client.list.mockResolvedValue({
+      items: [
+        {
+          ...item,
+          confirmedDueAt: due,
+          delivery: { stage: 'protected', events, attempts: 0, protected: true },
+        },
+      ],
+    });
+    open();
+    const card = await screen.findByRole('article');
+    expect(within(card).getByText(/^Due /)).toHaveAttribute('datetime', due);
+    fireEvent.click(within(card).getByText(/Delivery/));
+    const list = within(card).getByRole('list', { name: 'Delivery history' });
+    expect(list.firstElementChild).toHaveTextContent('Protected');
+    expect(events[0].stage).toBe('verified');
+  });
+
   it('uses only the reviewed text and keeps scoped discussions unsent until the user sends', async () => {
     const source = { ...item, projectId: 'park', assistantId: 'guide' };
     client.list.mockResolvedValue({ items: [source] });
@@ -410,7 +450,7 @@ describe('Proactive insights', () => {
     seedHistory();
     client.briefing.mockResolvedValue({ items: [] });
     open('/insights?view=briefing&projectId=park&assistantId=guide');
-    await screen.findByText('Nothing needs your attention');
+    await screen.findByText('No new updates');
     expect(client.briefing).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: 'park', assistantId: 'guide' }),
       expect.anything(),
@@ -448,11 +488,52 @@ describe('Proactive insights', () => {
     await waitFor(() => expect(client.update).toHaveBeenCalledWith(expect.objectContaining({ sources: [] })));
   });
 
+  it('keeps a dirty settings draft across refreshes and cannot overwrite another device', async () => {
+    open('/insights?view=settings');
+    const push = await screen.findByLabelText(/Push notifications/);
+    fireEvent.click(push);
+    client.preferences.mockResolvedValue({ ...preferences, revision: 4, toast: true });
+    fireEvent(window, new Event('online'));
+    await screen.findByText(/Settings changed elsewhere/);
+    expect(push).toBeChecked();
+    expect(screen.getByText('Save settings')).toBeDisabled();
+    fireEvent.click(screen.getByText('Discard'));
+    expect(screen.getByLabelText(/In-app alerts/)).toBeChecked();
+    expect(screen.getByLabelText(/Push notifications/)).not.toBeChecked();
+    expect(client.update).not.toHaveBeenCalled();
+  });
+
+  it('does not count recall and destinations as automatic checks', async () => {
+    client.preferences.mockResolvedValue({
+      ...preferences,
+      sources: ['project:park', 'assistant:guide', 'recall'],
+    });
+    client.list.mockResolvedValue({ items: [] });
+    open();
+    await screen.findByText('Choose a source to start automatic checks.');
+    expect(screen.queryByText('Check now')).toBeNull();
+    expect(screen.queryByText('Checks are running')).toBeNull();
+  });
+
+  it('distinguishes unavailable grants from active sources without enabling any', async () => {
+    client.sources.mockResolvedValue({
+      sources: [{ id: 'memory', kind: 'unavailable', label: 'Unavailable source' }],
+    });
+    open('/insights?view=settings');
+    const setup = await screen.findByRole('group', { name: 'Review your setup' });
+    expect(within(setup).getByText('Choose sources')).toBeDefined();
+    expect(within(setup).getByText('Inbox only')).toBeDefined();
+    const source = screen.getByLabelText('Unavailable source');
+    fireEvent.click(source);
+    expect(source).toBeDisabled();
+    expect(client.update).not.toHaveBeenCalled();
+  });
+
   it('does not describe an inaccessible project as an empty inbox', async () => {
     client.list.mockResolvedValue({ items: [] });
     open('/insights?projectId=revoked');
     await screen.findByText('Review source access');
-    expect(screen.queryByText('Nothing needs your attention')).toBeNull();
+    expect(screen.queryByText('No new updates')).toBeNull();
   });
 
   it('offers short snoozes only when there is enough time left', async () => {

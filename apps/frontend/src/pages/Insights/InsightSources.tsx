@@ -61,6 +61,7 @@ export default function InsightSources({ sources, selected, toggle }: Readonly<P
                   type="checkbox"
                   id={'grant-' + s.id}
                   checked={selected.includes(s.id)}
+                  disabled={s.kind === 'unavailable' && !selected.includes(s.id)}
                   onChange={() => toggle(s.id)}
                   label={
                     <>

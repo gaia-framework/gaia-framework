@@ -1,7 +1,13 @@
+import { InsightsTool } from '../ai/InsightsTool.js';
+import { PERSONAL_CONTEXT_SCOPE } from '../../../../core/domain/models/projects/ContextScope.js';
+import { briefing, track } from '../../application/continuity/Conversation.js';
+import { defaultPolicy, type Policy } from '../../domain/reliability/Policy.js';
+import { emptyContinuity } from '../../domain/continuity/Continuity.js';
 import * as visits from '../persistence/db/knex/migrations/insights/20261213000500_insight_reviews.js';
 import * as initiative from '../persistence/db/knex/migrations/insights/20261213000200_initiative.js';
 import * as controls from '../persistence/db/knex/migrations/insights/20261214000100_insight_controls.js';
 import * as continuity from '../persistence/db/knex/migrations/insights/20261214000300_insight_continuity.js';
+import * as alerts from '../persistence/db/knex/migrations/insights/20261214000400_insight_alerts.js';
 import * as operations from '../persistence/db/knex/migrations/insights/20261213000300_insight_operations.js';
 import { recordingZone } from '../../domain/CommitmentDate.js';
 import { strict as assert } from 'node:assert';
@@ -118,6 +124,7 @@ describe('Insights lifecycle with a real SQL lease', () => {
     await initiative.up(db);
     await controls.up(db);
     await continuity.up(db);
+    await alerts.up(db);
     repo = new KnexInsightRepository(db, undefined, undefined, async (_, _owner, patch) => {
       channels = { toast: patch.toast ?? channels.toast, push: patch.push ?? channels.push };
     });
@@ -173,6 +180,7 @@ describe('Insights lifecycle with a real SQL lease', () => {
     worker = new InsightWorker(repo, sources, config, () => now);
   });
   afterEach(async () => {
+    await alerts.down(db);
     await continuity.down(db);
     await controls.down(db);
     await initiative.down(db);
@@ -182,6 +190,604 @@ describe('Insights lifecycle with a real SQL lease', () => {
     await db.destroy();
   });
   const enable = () => api.save(owner, { revision: 0, enabled: true, sources: ['memory'], voice: true });
+
+  describe('deadline protection under competing delivery constraints', () => {
+    const configure = (policy: Partial<Policy>, prefs: Partial<ReturnType<typeof defaults>> = {}) =>
+      api.save(owner, {
+        revision: 0,
+        enabled: true,
+        sources: ['memory'],
+        toast: true,
+        reliability: { ...defaultPolicy(), ...policy },
+        ...prefs,
+      });
+    const deadline = (key: string, minutes: number): Candidate => ({
+      ...candidates[0],
+      key,
+      confirmedDueAt: iso(now + minutes * 60000),
+      expiresAt: iso(now + minutes * 60000),
+      urgent: minutes <= 30,
+    });
+    const protect = async () => {
+      const first = (await page()).items[0];
+      return api.response(owner, first.id, { revision: first.revision, action: 'protect' });
+    };
+    it('dispatches concurrent urgent items once and stops at the physical allowance', async () => {
+      await configure({ bypassCooldown: true, reserve: 2 }, { dailyLimit: 2 });
+      candidates = [deadline('later', 25), deadline('early', 18), deadline('last', 30)];
+      await Promise.all([worker.sweep(), worker.sweep()]);
+      assert.equal(new Set(deliveries).size, 2);
+      assert.equal((await page()).items.length, 3);
+      assert.equal(
+        (await page()).items.find((x) => x.confirmedDueAt === candidates[2].confirmedDueAt)?.delivery
+          ?.attempts,
+        0,
+      );
+      await tick();
+      assert.equal(deliveries.length, 2);
+      assert.equal((await api.review.quiet(owner, {})).eligible, 0);
+    });
+    it('reserves the final routine slot and bypasses a recent routine alert only when authorized', async () => {
+      await configure({ reserve: 1, bypassCooldown: true }, { level: 'proactive', dailyLimit: 2 });
+      candidates = [deadline('earlier', 200)];
+      await tick();
+      candidates.push(deadline('another', 240));
+      await tick(3600001);
+      assert.equal(deliveries.length, 1);
+      assert.ok((await api.review.quiet(owner, {})).reasons.some((x) => x.code === 'reserved'));
+      candidates.push(deadline('urgent', 15));
+      await tick();
+      assert.equal(deliveries.length, 2);
+    });
+    it('counts an urgent alert against the shared limit without reserving that slot twice', async () => {
+      await configure({ reserve: 1, bypassCooldown: true }, { level: 'proactive', dailyLimit: 2 });
+      candidates = [deadline('urgent', 15)];
+      await tick();
+      candidates = [deadline('routine', 200)];
+      await tick(3600001);
+      assert.equal(deliveries.length, 2);
+      candidates.push(deadline('next', 15));
+      await tick();
+      assert.equal(deliveries.length, 2);
+    });
+    it('keeps an older device receipt from obscuring the latest voice offer', async () => {
+      await configure(
+        { criticalCategories: ['commitment'], retryLimit: 1, retryMinutes: 5, bypassCooldown: true },
+        { voice: true },
+      );
+      candidates = [deadline('voice', 25)];
+      await tick();
+      const item = (await page()).items[0];
+      await api.response(owner, item.id, {
+        revision: item.revision,
+        action: 'received',
+        notificationId: deliveries[0],
+      });
+      const received = await api.get(owner, item.id);
+      assert.equal(received.revision, item.revision);
+      assert.equal(received.revisions[0].revision, item.revision);
+      now += 310000;
+      assert.ok((await api.voice(owner, { conversationId: 'regular', sessionId: 'active' })).announcement);
+      assert.equal((await api.get(owner, item.id)).delivery?.stage, 'voice_offered');
+    });
+    it('lets an urgent event follow a routine alert in the same hour', async () => {
+      await configure({ bypassCooldown: true }, { level: 'proactive' });
+      candidates = [deadline('routine', 120)];
+      await tick();
+      candidates.push(deadline('urgent', 8));
+      await tick();
+      assert.equal(deliveries.length, 2);
+    });
+    it('keeps a read and reviewed deadline eligible at the urgency transition, then honors acknowledgment across devices', async () => {
+      await configure({ retryMinutes: 5, retryLimit: 2, bypassCooldown: true }, { voice: true });
+      candidates = [deadline('later', 40)];
+      await tick();
+      const protectedItem = await protect();
+      await api.feedback(owner, protectedItem.id, { revision: protectedItem.revision, action: 'read' });
+      await tick();
+      assert.equal(deliveries.length, 0);
+      candidates[0].urgent = true;
+      await tick(9 * 60000);
+      const item = await api.get(owner, protectedItem.id);
+      assert.equal(item.priority, 'critical');
+      assert.equal(deliveries.length, 1);
+      await assert.rejects(
+        api.response('other', item.id, { action: 'acknowledge', revision: item.revision }),
+      );
+      const ack = await api.response(owner, item.id, { action: 'acknowledge', revision: item.revision });
+      assert.ok(ack.read && ack.delivery?.acknowledged);
+      await assert.rejects(api.response(owner, item.id, { action: 'protect', revision: item.revision }));
+      await tick(6 * 60000);
+      assert.equal(deliveries.length, 1);
+      assert.equal(
+        (await api.voice(owner, { conversationId: 'regular', sessionId: 'active' })).announcement,
+        null,
+      );
+    });
+    for (const allowBusy of [false, true]) {
+      it(
+        'holds through a short meeting and respects the owner when a meeting outlasts a deadline ' +
+          allowBusy,
+        async () => {
+          await configure({ allowBusy, bypassCooldown: true }, { respectAvailability: true });
+          sources.busy = async () => true;
+          candidates = [deadline('first', 5), deadline('second', 20)];
+          await tick();
+          assert.equal(deliveries.length, allowBusy ? 2 : 0);
+          sources.busy = async () => false;
+          await tick(6 * 60000);
+          assert.equal(deliveries.length, allowBusy ? 2 : 1);
+        },
+      );
+    }
+    it('respects focus, unknown availability and opt-in quiet overrides, including voice', async () => {
+      await configure(
+        { criticalCategories: ['commitment'], allowBusy: true, criticalQuiet: true },
+        {
+          quietStart: '11:00',
+          quietEnd: '15:00',
+          respectAvailability: true,
+          focusUntil: iso(now + 2 * 60000),
+          voice: true,
+        },
+      );
+      candidates = [deadline('protected', 24)];
+      const offer = () => api.voice(owner, { sessionId: 'active', conversationId: 'regular' });
+      sources.busy = async () => true;
+      await tick();
+      assert.equal((await offer()).announcement, null);
+      sources.busy = async () => {
+        throw new Error('offline');
+      };
+      await tick(120000);
+      assert.equal(deliveries.length, 0);
+      assert.equal((await offer()).announcement, null);
+      sources.busy = async () => true;
+      assert.equal((await api.review.quiet(owner, {})).eligible, 1);
+      assert.ok((await offer()).announcement);
+      await tick();
+      assert.equal(deliveries.length, 0);
+    });
+    it('reuses the same reservation after dispatch failure, reports provider state and bounds follow-ups', async () => {
+      await configure(
+        { criticalSources: ['memory'], retryMinutes: 5, retryLimit: 1, bypassCooldown: true },
+        { push: true },
+      );
+      candidates = [deadline('retry', 26)];
+      sources.notify = async (_user, id, _item, check, report) => {
+        assert.ok(await check());
+        deliveries.push(id);
+        if (deliveries.length === 1) throw new Error('Worker terminated');
+        report?.(deliveries.length === 2 ? 'unavailable' : 'accepted');
+      };
+      await tick();
+      await tick();
+      assert.equal(deliveries.length, 2);
+      assert.equal(deliveries[0], deliveries[1]);
+      assert.equal((await page()).items[0].delivery?.stage, 'unavailable');
+      await tick(4 * 60000);
+      assert.equal(deliveries.length, 2);
+      await tick();
+      const item = (await page()).items[0];
+      assert.equal(item.delivery?.stage, 'accepted');
+      assert.equal(item.delivery?.attempts, 2);
+      assert.notEqual(deliveries[2], deliveries[1]);
+      await assert.rejects(
+        api.response(owner, item.id, {
+          revision: item.revision,
+          action: 'received',
+          notificationId: deliveries[0],
+        }),
+      );
+      await tick(6 * 60000);
+      assert.equal(deliveries.length, 3);
+    });
+    it('never sends a protected deadline after revocation, or when marked covered', async () => {
+      const p = await configure({ bypassCooldown: true });
+      candidates = [deadline('later', 48)];
+      await tick();
+      await protect();
+      candidates[0].urgent = true;
+      candidates[0].covered = true;
+      await tick(20 * 60000);
+      assert.equal(deliveries.length, 0);
+      await api.save(owner, { revision: p.revision, sources: [] });
+      delete candidates[0].covered;
+      await tick();
+      assert.equal(deliveries.length, 0);
+    });
+    it('records every owner reaction in revision history without storing the rating', async () => {
+      await configure({ learnOutcomes: true }, { personalize: true });
+      candidates = [deadline('history', 55)];
+      await tick();
+      const first = (await page()).items[0];
+      let revision = first.revision;
+      for (const [action, reason] of [
+        ['protect', 'deadline_protected'],
+        ['unprotect', 'deadline_unprotected'],
+        ['useful', 'alert_feedback_changed'],
+        ['clear_outcome', 'alert_feedback_changed'],
+        ['acknowledge', 'acknowledged'],
+      ] as const) {
+        await api.response(owner, first.id, { revision, action });
+        const latest = await api.get(owner, first.id);
+        assert.equal(latest.revision, revision + 1);
+        assert.equal(latest.revisions[0].revision, latest.revision);
+        assert.equal(latest.revisions[0].reason, reason);
+        revision = latest.revision;
+      }
+    });
+
+    describe('predictive alert timing', () => {
+      const predictive = { planning: true, predictiveAlerts: true, effortMinutes: 45 };
+      const grants = ['memory', 'calendar:work'];
+      const project = { projectId: 'selected', assistantId: null };
+      const meeting = (): Candidate => ({
+        ...candidates[0],
+        kind: 'meeting',
+        classification: 'verified',
+        key: 'busy',
+        summary: 'Preparing for an appointment',
+        evidence: [
+          { source: 'calendar:work', label: 'Owner', excerpt: 'Do not disclose', observedAt: iso(start) },
+        ],
+        urgent: false,
+        expiresAt: iso(start + 60 * 60000),
+        meetingEnd: iso(start + 225 * 60000),
+      });
+      beforeEach(() => {
+        sources.catalog = async () =>
+          [...grants, 'project:selected'].map((id) => ({ id, label: id, description: id, kind: 'memory' }));
+        candidates = [deadline('notes', 240), meeting()];
+      });
+
+      it('sends one advisory at 12:15, preserving identity, urgency and the 4 PM deadline', async () => {
+        await configure(predictive, { sources: grants });
+        await tick(60000);
+        const first = (await page()).items.find((item) => item.kind === 'commitment')!;
+        assert.match(first.planningNote!, /12:15 PM/);
+        assert.ok((await api.review.quiet(owner, {})).reasons.some((reason) => reason.code === 'planned'));
+        assert.equal(deliveries.length, 0);
+        await tick(14 * 60000);
+        const offered = await api.get(owner, first.id);
+        assert.equal(offered.revision, first.revision);
+        assert.equal(offered.priority, 'important');
+        assert.equal(offered.urgent, false);
+        assert.equal(offered.confirmedDueAt, iso(start + 240 * 60000));
+        assert.equal(offered.delivery?.attempts, 1);
+        candidates[0].urgent = true;
+        await tick(200 * 60000);
+        assert.equal(deliveries.length, 1);
+      });
+
+      it('rechecks live bookings before notification and again before push', async () => {
+        await configure(predictive, { sources: grants, push: true });
+        let checked = false;
+        sources.collect = async () => (++reads === 2 ? [candidates[0]] : candidates);
+        await tick(15 * 60000);
+        assert.deepEqual(deliveries, []);
+        sources.notify = async (_, _id, _target, canPush) => {
+          candidates = [candidates[0]];
+          assert.equal(await canPush(), false);
+          checked = true;
+        };
+        await tick();
+        assert.ok(checked);
+      });
+
+      it('keeps owner-protected, read deadlines for their exact urgency transition', async () => {
+        await configure(predictive, { sources: grants });
+        await tick();
+        const first = (await page()).items.find((item) => item.kind === 'commitment')!;
+        const protectedRow = await api.response(owner, first.id, {
+          revision: first.revision,
+          action: 'protect',
+        });
+        await api.feedback(owner, first.id, { revision: protectedRow.revision, action: 'read' });
+        await tick(15 * 60000);
+        assert.equal(deliveries.length, 0);
+        candidates[0].urgent = true;
+        await tick(195 * 60000);
+        assert.equal(deliveries.length, 1);
+        assert.equal((await api.get(owner, first.id)).priority, 'critical');
+      });
+
+      it('requires the planning grant before predictive alerts can be enabled', async () => {
+        await assert.rejects(configure({ predictiveAlerts: true }), /Enable deadline planning/);
+      });
+
+      for (const block of [
+        'shadow',
+        'minimal',
+        'no channel',
+        'quiet',
+        'busy',
+        'focus',
+        'reserve',
+        'category',
+        'covered',
+        'revoked',
+        'prediction off',
+      ]) {
+        it('respects ' + block + ' for a predicted start', async () => {
+          sources.busy = async () => block === 'busy';
+          const saved = await configure(
+            {
+              ...predictive,
+              reserve: block === 'reserve' ? 1 : 0,
+              predictiveAlerts: block !== 'prediction off',
+            },
+            {
+              sources: grants,
+              dailyLimit: 1,
+              respectAvailability: true,
+              shadow: block === 'shadow',
+              toast: block !== 'no channel',
+              level: block === 'minimal' ? 'minimal' : 'balanced',
+              quietStart: block === 'quiet' ? '12:00' : '22:00',
+              focusUntil: block === 'focus' ? iso(start + 3600000) : null,
+            },
+          );
+          if (block === 'category') config.interruptionCategories = ['failure'];
+          if (block === 'covered') candidates[0].covered = true;
+          if (block === 'revoked') await api.save(owner, { revision: saved.revision, sources: ['memory'] });
+          await tick(15 * 60000);
+          assert.equal(deliveries.length, 0);
+          assert.equal((await db('insight_reservations')).length, 0);
+          assert.equal((await api.review.quiet(owner, {})).eligible, 0);
+        });
+      }
+
+      it('protects the cooldown across approved destinations without disclosing their information', async () => {
+        sources.destinations = async () => [personal, project];
+        await configure(
+          { ...predictive, alertProjects: ['selected'] },
+          { sources: ['memory', 'project:selected'], dailyLimit: 3, level: 'proactive' },
+        );
+        candidates = [
+          { ...candidates[0], confirmedDueAt: undefined, urgent: false },
+          { ...deadline('private', 60), ...project, summary: 'Undisclosed work' },
+        ];
+        await tick(60000);
+        const why = await api.review.quiet(owner, {});
+        assert.ok(why.reasons.some((reason) => reason.code === 'forecast'));
+        assert.doesNotMatch(JSON.stringify(why), /Undisclosed|private|selected/);
+        assert.equal(deliveries.length, 0);
+        await tick(14 * 60000);
+        const [item] = (await api.list(owner, { projectId: project.projectId })).items;
+        assert.deepEqual(deliveries, [item.delivery?.notificationId]);
+        assert.equal((await page()).items[0].delivery?.attempts, 0);
+      });
+
+      it('protects the last ordinary slot for the estimate alongside the urgent reserve', async () => {
+        await configure({ ...predictive, reserve: 1 }, { dailyLimit: 2, level: 'proactive' });
+        candidates = [
+          { ...candidates[0], confirmedDueAt: undefined, urgent: false },
+          deadline('forecast', 175),
+        ];
+        await tick();
+        assert.equal(deliveries.length, 0);
+        const why = await api.review.quiet(owner, {});
+        assert.ok(why.reasons.some((reason) => reason.code === 'forecast'));
+        await tick(130 * 60000);
+        const forecast = (await page()).items.find((item) => item.confirmedDueAt);
+        assert.deepEqual(deliveries, [forecast?.delivery?.notificationId]);
+        await tick(61 * 60000);
+        candidates.push(deadline('urgent', 15));
+        await tick();
+        assert.equal(deliveries.length, 2);
+      });
+
+      it('saves multiple remaining slots, releasing one when a commitment is acknowledged', async () => {
+        await configure(predictive, { dailyLimit: 2, level: 'proactive' });
+        candidates = [
+          { ...candidates[0], confirmedDueAt: undefined, urgent: false },
+          deadline('a', 150),
+          deadline('b', 240),
+        ];
+        await tick();
+        assert.equal(deliveries.length, 0);
+        const item = (await page()).items.find((x) => x.confirmedDueAt)!;
+        await api.response(owner, item.id, { action: 'acknowledge', revision: item.revision });
+        await tick();
+        assert.equal(deliveries.length, 1);
+      });
+
+      it('never delays an urgent interruption to save forecast capacity', async () => {
+        await configure(predictive, { dailyLimit: 1 });
+        candidates = [deadline('urgent', 10), deadline('future', 60)];
+        await tick();
+        assert.deepEqual(deliveries, [(await page()).items[0].delivery?.notificationId]);
+      });
+
+      it('defers an approved topic only outside briefings, never at the last opportunity', async () => {
+        const prefs = await configure(
+          { ...predictive, learnOutcomes: true },
+          {
+            sources: grants,
+            level: 'proactive',
+            personalize: true,
+            briefingTime: '14:00',
+          },
+        );
+        const next = { ...emptyContinuity(), briefingTopics: [{ ...personal, kind: 'commitment' as const }] };
+        assert.ok(
+          await repo.save(await repo.account(owner), { ...prefs, revision: 2 }, now, undefined, { next }),
+        );
+        candidates.push({ ...candidates[0], key: 'routine', confirmedDueAt: undefined });
+        await tick(60000);
+        assert.ok(
+          (await api.review.quiet(owner, {})).reasons.some((reason) => reason.code === 'topicBriefing'),
+        );
+        await tick(14 * 60000);
+        assert.equal(deliveries.length, 1);
+        await tick(105 * 60000);
+        assert.equal(deliveries.length, 2);
+      });
+    });
+
+    describe('shared alert budget across destinations', () => {
+      const project = { projectId: 'first', assistantId: null };
+      const grants = ['memory', 'project:first'];
+      beforeEach(() => {
+        sources.destinations = async () => [personal, project];
+        sources.catalog = async () =>
+          grants.map((id) => ({ id, label: id, description: id, kind: 'memory' }));
+      });
+
+      for (const competitor of ['routine', 'urgent']) {
+        it(
+          'protects an approaching project deadline ahead of ' + competitor + ' Personal alerts',
+          async () => {
+            const urgent = competitor === 'urgent';
+            const saved = await configure(
+              { alertProjects: ['first'], reserve: urgent ? 1 : 0, bypassCooldown: urgent },
+              { sources: grants, dailyLimit: 1 },
+            );
+            candidates = [{ ...deadline('renewal', 40), ...project }];
+            await tick();
+            const [item] = (await api.list(owner, { projectId: project.projectId })).items;
+            await api.response(owner, item.id, { revision: item.revision, action: 'protect' });
+            await api.save(owner, { revision: saved.revision, level: 'proactive' });
+            const other = urgent
+              ? { ...deadline('personal', 59), ...personal, urgent: true }
+              : {
+                  ...candidates[0],
+                  ...personal,
+                  key: 'personal',
+                  confirmedDueAt: undefined,
+                  urgent: false,
+                  expiresAt: iso(start + day),
+                };
+            candidates = [{ ...candidates[0], urgent: true }, other];
+            await tick(29 * 60000);
+            const deadlineItem = await api.get(owner, item.id);
+            assert.equal(deadlineItem.priority, 'critical');
+            assert.equal(deadlineItem.delivery?.protected, true);
+            assert.equal(deadlineItem.delivery?.attempts, 1);
+            assert.equal((await page()).items[0].delivery?.attempts, 0);
+            assert.deepEqual(deliveries, [deadlineItem.delivery?.notificationId]);
+          },
+        );
+      }
+
+      it('respects an explicit topic when routine Personal and project alerts compete', async () => {
+        await configure(
+          { alertProjects: ['first'], priorities: ['Orchid renewal'] },
+          { sources: grants, dailyLimit: 1, level: 'proactive' },
+        );
+        candidates = [
+          { ...deadline('first', 100), title: 'Review plans' },
+          { ...deadline('second', 120), ...project, title: 'Orchid renewal' },
+        ];
+        await tick();
+        const [chosen] = (await api.list(owner, { projectId: project.projectId })).items;
+        assert.equal(chosen.delivery?.attempts, 1);
+        assert.deepEqual(deliveries, [chosen.delivery?.notificationId]);
+        assert.equal((await page()).items[0].delivery?.attempts, 0);
+      });
+
+      it('interleaves urgent deadlines by time when several interruptions are allowed', async () => {
+        await configure(
+          { alertProjects: ['first'], bypassCooldown: true },
+          { sources: grants, dailyLimit: 2 },
+        );
+        candidates = [
+          deadline('personal-first', 10),
+          deadline('personal-last', 25),
+          { ...deadline('project-between', 15), ...project },
+        ];
+        await tick();
+        const [first, last] = (await page()).items;
+        const [middle] = (await api.list(owner, { projectId: project.projectId })).items;
+        assert.deepEqual(deliveries, [first.delivery?.notificationId, middle.delivery?.notificationId]);
+        assert.equal(last.delivery?.attempts, 0);
+      });
+
+      it('still sends an eligible alert when another destination fails revalidation', async () => {
+        await configure({ alertProjects: ['first'] }, { sources: grants, dailyLimit: 1 });
+        candidates = [deadline('personal', 25), { ...deadline('earliest', 10), ...project }];
+        let projectReads = 0;
+        sources.collect = async (_, scope) => {
+          if (scope.projectId && ++projectReads > 1) throw new Error('Project unavailable');
+          return candidates;
+        };
+        await tick();
+        assert.equal(projectReads, 2);
+        assert.deepEqual(deliveries, [(await page()).items[0].delivery?.notificationId]);
+        assert.equal((await repo.items(owner, project))[0].notified, null);
+        assert.ok((await db('insight_accounts').where({ userId: owner }).first()).failed);
+      });
+
+      it('keeps routine model ranking and catch-up batches inside the selected destination', async () => {
+        config.model = 'test-model';
+        config.dailyModelLimit = 2;
+        const saved = await configure(
+          { alertProjects: ['first'] },
+          { sources: grants, model: true, level: 'proactive' },
+        );
+        await api.continuity.update(owner, {
+          revision: saved.revision,
+          action: 'settings',
+          smartCatchUp: true,
+        });
+        const ranked: (string | null)[][] = [];
+        sources.rank = async (_, items) => {
+          ranked.push(items.map((item) => item.projectId));
+          return [0, 1];
+        };
+        candidates = [
+          deadline('personal-first', 60),
+          deadline('personal-second', 80),
+          { ...deadline('project-first', 65), ...project },
+          { ...deadline('project-second', 85), ...project },
+        ];
+        await tick();
+        assert.deepEqual(ranked, [[null, null]]);
+        assert.equal(deliveries.length, 1);
+        assert.deepEqual(
+          (await repo.items(owner, personal)).map((row) => row.notified),
+          [now, now],
+        );
+        assert.deepEqual(
+          (await repo.items(owner, project)).map((row) => row.notified),
+          [null, null],
+        );
+        await tick(3600000);
+        assert.deepEqual(ranked, [
+          [null, null],
+          ['first', 'first'],
+        ]);
+        assert.equal(deliveries.length, 2);
+      });
+    });
+
+    it('limits project interruptions to the selected project and never uses assistant evidence', async () => {
+      const destinations = [
+        { projectId: 'first', assistantId: null },
+        { projectId: 'second', assistantId: null },
+        { projectId: 'first', assistantId: 'one' },
+      ];
+      sources.destinations = async () => destinations;
+      sources.catalog = async () =>
+        ['memory', 'project:first', 'project:second', 'assistant:one'].map((id) => ({
+          id,
+          label: id,
+          description: id,
+          kind: 'memory',
+        }));
+      await configure(
+        { alertProjects: ['first'], criticalSources: ['memory'], bypassCooldown: true },
+        { sources: ['memory', 'project:first', 'project:second', 'assistant:one'] },
+      );
+      candidates = destinations.map((scope, i) => ({ ...deadline('case' + i, 20), ...scope }));
+      await tick();
+      assert.equal(deliveries.length, 1);
+      assert.equal((await repo.items(owner, destinations[0]))[0].notified, now);
+      assert.equal((await repo.items(owner, destinations[1]))[0].notified, null);
+      assert.equal((await repo.items(owner, destinations[2]))[0].notified, null);
+    });
+  });
 
   it('surfaces the next verified milestone after a previous update expired without repeating unchanged evidence', async () => {
     sources.checkSteps = async () => new Map([['npm example@1.0.0', { done: true, detail: 'Published' }]]);
@@ -242,6 +848,638 @@ describe('Insights lifecycle with a real SQL lease', () => {
     assert.equal((await db('insight_learning')).length, 0);
     await api.save(owner, { revision: paused.revision, paused: false });
     assert.deepEqual((await api.continuity.read(owner, {})).signals, []);
+  });
+
+  describe('persistent situations across visits and devices', () => {
+    const read = () => api.continuity.read(owner, personal);
+    const save = {
+      action: 'save_goal',
+      title: 'Observatory briefing',
+      state: 'active',
+      steps: [{ label: 'Check the solar map', done: false }],
+    } as const;
+    const create = async () => {
+      await enable();
+      candidates = [
+        { ...candidates[0], summary: 'Prepare the observatory briefing', urgent: false },
+        { ...candidates[0], key: 'other', summary: 'Private unrelated appointment', urgent: false },
+      ];
+      await api.continuity.update(owner, { ...save, steps: [...save.steps], revision: 1 });
+      await tick();
+      const view = await read();
+      const [situation] = view.situations;
+      const suggested = situation.links.find((link) => link.relationship === 'suggested');
+      assert.ok(suggested);
+      assert.equal(situation.links.filter((link) => link.relationship === 'available').length, 1);
+      const item = (await page()).items.find((i) => i.id === suggested.itemId)!;
+      return { revision: view.revision, goalId: situation.id, itemId: item.id, itemRevision: item.revision };
+    };
+
+    const conversationTools = (isPrivate = () => true) => {
+      type Args = ConstructorParameters<typeof InsightsTool>;
+      return new InsightsTool(
+        api,
+        { privateChat: async (_owner, id) => id !== 'shared' && isPrivate() } as Args[1],
+        {
+          getConversationById: async (id) => ({
+            id,
+            title: 'Acceptance',
+            userId: id === 'wrong' ? 'other' : owner,
+            model: 'fixture',
+            fresh: id === 'fresh',
+            purpose: id === 'delegated' ? 'subagent' : 'chat',
+          }),
+        } as Args[2],
+        {
+          resolve: async (_owner, id) =>
+            id === 'fresh-after-resolution'
+              ? { ...PERSONAL_CONTEXT_SCOPE, fresh: true }
+              : PERSONAL_CONTEXT_SCOPE,
+          forProject: async () => PERSONAL_CONTEXT_SCOPE,
+        },
+      );
+    };
+
+    it('checks the actual tool boundary for private, Fresh, delegated and wrong-owner chats', async () => {
+      const request = await create();
+      const functions = conversationTools().getFunctions();
+      const review = functions.find((f) => f.schema.name === 'review_situations');
+      const follow = functions.find((f) => f.schema.name === 'track_situation_update');
+      assert.ok(review && follow);
+      assert.equal(follow.approval?.mode, 'always');
+      assert.equal(follow.approval?.mandatory, true);
+      const inquiry = { focus: 'waiting' };
+      for (const id of ['shared', 'wrong', 'fresh', 'delegated', 'fresh-after-resolution']) {
+        await assert.rejects(async () => review.handler(inquiry, owner, id), /unavailable/);
+        await assert.rejects(async () => follow.handler(request, owner, id), /unavailable/);
+      }
+      const context = { userId: owner, contextScope: { ...PERSONAL_CONTEXT_SCOPE, fresh: true as const } };
+      await assert.rejects(async () => follow.handler(request, owner, 'regular', context), /unavailable/);
+      await assert.rejects(
+        async () =>
+          review.handler(inquiry, owner, 'regular', {
+            userId: owner,
+            subagentCoordination: true,
+          }),
+        /unavailable/,
+      );
+      assert.equal((await read()).revision, request.revision);
+      const view = await review.handler(inquiry, owner, 'regular');
+      assert.match(JSON.stringify(view), /Observatory briefing/);
+      assert.doesNotMatch(JSON.stringify(view), /unrelated/);
+    });
+
+    const approved = (authorizeDispatch = async () => {}) => ({
+      userId: owner,
+      runId: 'run',
+      conversation: { id: 'regular' },
+      authorizeDispatch,
+    });
+
+    const newSituation = async () => {
+      await enable();
+      await tick();
+      const [item] = (await page()).items;
+      return {
+        itemId: item.id,
+        itemRevision: item.revision,
+        revision: (await read()).revision,
+        title: 'Weather report',
+        step: 'Read the forecast',
+      };
+    };
+
+    it('supplies the current revision for every review mode even with no goals', async () => {
+      const input = await newSituation();
+      const tool = conversationTools();
+      for (const focus of ['learning', 'waiting', 'priorities', 'changes', 'quiet', 'blockers']) {
+        const answer = await tool.handle('review_situations', { focus }, owner, 'regular');
+        assert.equal(answer.revision, input.revision);
+      }
+    });
+
+    it('reports a definite stale refusal without treating uncertain failures as safe to repeat', async () => {
+      const input = await newSituation();
+      const tool = conversationTools();
+      const invoke = (request: typeof input, authorize?: () => Promise<void>) =>
+        tool.handle('start_situation', request, owner, 'regular', approved(authorize));
+      await assert.rejects(invoke({ ...input, revision: input.revision - 1 }), {
+        code: 'insight_situation_not_applied',
+        retryable: false,
+        outcome: 'not_executed',
+      });
+      let dispatches = 0;
+      const failure = new Error('unknown dispatch result');
+      await assert.rejects(
+        invoke(input, async () => {
+          dispatches++;
+          throw failure;
+        }),
+        (error) => error === failure,
+      );
+      assert.equal(dispatches, 1);
+      assert.deepEqual((await read()).goals, []);
+    });
+
+    it('binds the update revision from list_insights even when the settings revision has not changed', async () => {
+      const request = await create();
+      const tools = conversationTools().getFunctions();
+      const follow = tools.find((f) => f.schema.name === 'track_situation_update')!;
+      const list = tools.find((f) => f.schema.name === 'list_insights')!;
+      const link = (input: unknown) => follow.handler(input, owner, 'regular', approved());
+      await assert.rejects(link({ ...request, itemRevision: undefined }));
+      await assert.rejects(follow.handler(request, owner, 'regular'), /unavailable/);
+      candidates[0].summary = 'A changed observatory briefing';
+      await tick();
+      const update = (await list.handler({}, owner, 'regular')).items.find(
+        (i: { id: string }) => i.id === request.itemId,
+      );
+      assert.ok(update.revision > request.itemRevision);
+      await assert.rejects(link(request), /changed/);
+      assert.equal((await read()).revision, request.revision);
+      const receipt = await link({ ...request, itemRevision: update.revision });
+      assert.equal(receipt.goalId, request.goalId);
+      assert.equal(receipt.linked, true);
+    });
+
+    it('starts one private manual goal and link in a single approved revision without changing permissions', async () => {
+      const input = await newSituation();
+      const before = await repo.account(owner);
+      const tool = conversationTools();
+      const createGoal = tool.getFunctions().find((f) => f.schema.name === 'start_situation')!;
+      assert.equal(createGoal.approval?.mode, 'always');
+      assert.equal(createGoal.approval?.mandatory, true);
+      assert.equal(createGoal.approval?.preview, 'exact');
+      const prepared = await tool.prepareArguments('start_situation', input, owner);
+      assert.deepEqual(prepared, input);
+      let grants = 0;
+      const receipt = await createGoal.handler(
+        prepared,
+        owner,
+        'regular',
+        approved(async () => {
+          grants++;
+        }),
+      );
+      assert.equal(grants, 1);
+      assert.equal(receipt.revision, input.revision + 1);
+      const after = await repo.account(owner);
+      assert.deepEqual(after.settings, { ...before.settings, revision: receipt.revision });
+      const goals = after.continuity!.goals;
+      assert.equal(goals.length, 1);
+      assert.equal(goals[0].id, receipt.goalId);
+      assert.equal(goals[0].title, input.title);
+      assert.deepEqual(goals[0].steps, [{ label: input.step, done: false }]);
+      assert.equal(goals[0].links?.length, 1);
+      assert.equal((await read()).situations[0].links[0].relationship, 'confirmed');
+      await assert.rejects(createGoal.handler(input, owner, 'regular', approved()), /changed/);
+      assert.equal((await read()).goals.length, 1);
+    });
+
+    it('rejects injected trackers, delegated writes, invalid owners and revoked private access', async () => {
+      const input = await newSituation();
+      let available = true;
+      const tool = conversationTools(() => available);
+      const createGoal = tool.getFunctions().find((f) => f.schema.name === 'start_situation')!;
+      for (const step of [
+        'pr demo/framework#1',
+        ' release demo/repo v1',
+        'NPM pkg@1.0.0',
+        'consumer demo/repo pkg@1.0.0',
+      ]) {
+        await assert.rejects(tool.prepareArguments('start_situation', { ...input, step }, owner));
+        await assert.rejects(createGoal.handler({ ...input, step }, owner, 'regular', approved()));
+      }
+      await assert.rejects(
+        createGoal.handler({ ...input, projectId: 'forged' }, owner, 'regular', approved()),
+      );
+      await assert.rejects(createGoal.handler(input, owner, 'regular', { ...approved(), userId: 'other' }));
+      await assert.rejects(
+        createGoal.handler(input, owner, 'regular', { ...approved(), subagentCoordination: true }),
+      );
+      await assert.rejects(createGoal.handler(input, owner, 'other-chat', approved()));
+      const revoke = approved(async () => {
+        available = false;
+      });
+      await assert.rejects(createGoal.handler(input, owner, 'regular', revoke), /unavailable/);
+      const result = await read();
+      assert.equal(result.revision, input.revision);
+      assert.deepEqual(result.goals, []);
+    });
+
+    it('rejects private results when the chat becomes shared during list or review', async () => {
+      await create();
+      for (const name of ['list_insights', 'get_insight_briefing', 'review_situations']) {
+        let calls = 0;
+        const reader = conversationTools(() => ++calls === 1)
+          .getFunctions()
+          .find((f) => f.schema.name === name)!;
+        await assert.rejects(reader.handler({ focus: 'waiting' }, owner, 'regular'), /unavailable/);
+      }
+    });
+
+    it('rejects the entire start when feedback changes the selected item during dispatch', async () => {
+      const input = await newSituation();
+      const createGoal = conversationTools()
+        .getFunctions()
+        .find((f) => f.schema.name === 'start_situation')!;
+      const race = approved(async () => {
+        await api.feedback(owner, input.itemId, { action: 'read', revision: input.itemRevision });
+      });
+      await assert.rejects(createGoal.handler(input, owner, 'regular', race), {
+        code: 'insight_situation_not_applied',
+        outcome: 'not_executed',
+        retryable: false,
+      });
+      const result = await read();
+      assert.equal(result.revision, input.revision);
+      assert.deepEqual(result.goals, []);
+    });
+
+    it('does not create a partial goal when the owner declines or the source disappears during approval', async () => {
+      const input = await newSituation();
+      const tool = conversationTools();
+      const attempt = (authorize: () => Promise<void>) =>
+        tool.handle('start_situation', input, owner, 'regular', approved(authorize));
+      await assert.rejects(
+        attempt(async () => {
+          throw new Error('Declined');
+        }),
+        /Declined/,
+      );
+      await assert.rejects(
+        attempt(async () => {
+          sources.valid = async () => false;
+        }),
+        /unavailable/,
+      );
+      const account = await repo.account(owner);
+      assert.equal(account.revision, input.revision);
+      assert.deepEqual(account.continuity?.goals ?? [], []);
+    });
+
+    it('creates only one private goal for concurrent approvals of the same revision', async () => {
+      const input = await newSituation();
+      const tool = conversationTools();
+      const attempt = () => tool.handle('start_situation', input, owner, 'regular', approved());
+      const results = await Promise.allSettled([attempt(), attempt()]);
+      assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+      const current = await read();
+      assert.equal(current.revision, input.revision + 1);
+      assert.equal(current.goals.length, 1);
+      assert.equal(current.situations[0].links.filter((link) => link.relationship === 'confirmed').length, 1);
+    });
+
+    it('requires explicit disambiguation when the same wording matches multiple goals', async () => {
+      const request = await create();
+      const other = await api.continuity.update(owner, {
+        ...save,
+        title: 'Prepare observatory',
+        steps: [...save.steps],
+        revision: request.revision,
+      });
+      const { itemId, goalId } = request;
+      const second = other.goals.find((goal) => goal.id !== goalId)!;
+      assert.ok(
+        other.situations.every((entry) =>
+          entry.links.some((link) => link.itemId === itemId && link.relationship === 'suggested'),
+        ),
+      );
+      const waiting = () => briefing(api, owner, personal, { focus: 'waiting' });
+      const before = await waiting();
+      assert.equal(before.situations?.length, 2);
+      assert.ok(before.situations?.every((entry) => entry.links.length === 0));
+      await assert.rejects(track(api, owner, personal, { revision: other.revision, itemId }));
+      await track(api, owner, personal, { ...request, revision: other.revision, goalId: second.id });
+      const after = await waiting();
+      assert.deepEqual(after.situations?.find((entry) => entry.id === goalId)?.links, []);
+      assert.equal(after.situations?.find((entry) => entry.id === second.id)?.links[0].itemId, itemId);
+    });
+
+    it('never elevates a negated topic or silently re-links an excluded insight', async () => {
+      const request = await create();
+      const choice = { action: 'situation_link', id: request.goalId, itemId: request.itemId } as const;
+      const excluded = await api.continuity.update(owner, {
+        ...choice,
+        decision: 'exclude',
+        revision: request.revision,
+      });
+      const stale = { ...request, revision: excluded.revision };
+      await assert.rejects(track(api, owner, personal, stale));
+      candidates[0].summary = 'This is not the observatory briefing';
+      await tick();
+      const latest = await read();
+      assert.equal(latest.revision, excluded.revision);
+      const relationship = (view: typeof latest) =>
+        view.situations[0].links.find((link) => link.itemId === request.itemId)?.relationship;
+      assert.equal(relationship(latest), 'excluded');
+      const restored = await api.continuity.update(owner, {
+        ...choice,
+        decision: 'restore',
+        revision: latest.revision,
+      });
+      assert.equal(relationship(restored), 'available');
+      assert.deepEqual(restored.goals[0].matches, []);
+      await assert.rejects(
+        api.continuity.update(owner, { ...choice, decision: 'restore', revision: restored.revision }),
+      );
+    });
+
+    it('ignores paused goals in open questions, then removes all history when a goal is deleted', async () => {
+      const request = await create();
+      const receipt = await track(api, owner, personal, request);
+      const paused = await api.continuity.update(owner, {
+        ...save,
+        id: request.goalId,
+        revision: receipt.revision,
+        state: 'paused',
+        steps: [...save.steps],
+      });
+      const waiting = await briefing(api, owner, personal, { focus: 'waiting' });
+      assert.deepEqual(waiting.situations, []);
+      const focused = { focus: 'waiting', goalId: request.goalId };
+      const context = await briefing(api, owner, personal, focused);
+      assert.match(context.situations?.[0].summary ?? '', /paused/);
+      await api.continuity.update(owner, {
+        action: 'delete_goal',
+        revision: paused.revision,
+        id: request.goalId,
+      });
+      assert.deepEqual((await read()).situations, []);
+      await assert.rejects(briefing(api, owner, personal, focused), /unavailable/);
+    });
+
+    it('keeps the same confirmed connection when a later goal revision changes the wording', async () => {
+      const { revision, goalId, itemId } = await create();
+      const linked = await api.continuity.update(owner, {
+        revision,
+        action: 'situation_link',
+        id: goalId,
+        itemId,
+        decision: 'confirm',
+      });
+      const original = (await page()).items.find((item) => item.id === itemId)!;
+      await api.feedback(owner, itemId, { action: 'read', revision: original.revision });
+      await tick(2 * day);
+      const service = new InsightService(repo, sources, config, () => now);
+      const renamed = await service.continuity.update(owner, {
+        ...save,
+        id: goalId,
+        revision: linked.revision,
+        title: 'Spring launch',
+        steps: [{ label: 'Review checklist', done: true }],
+      });
+      const [situation] = renamed.situations;
+      assert.equal(situation.id, goalId);
+      assert.equal(situation.title, 'Spring launch');
+      assert.equal(situation.links.find((link) => link.itemId === itemId)?.relationship, 'confirmed');
+      assert.ok(situation.history.some((e) => e.detail.includes('Reviewed')));
+      assert.ok(situation.history.some((e) => e.detail.includes('updated')));
+      assert.deepEqual((await read()).situations, renamed.situations);
+      assert.equal((await repo.items(owner, personal)).find((row) => row.id === itemId)?.seen, true);
+    });
+
+    it('shows only verified or confirmed links in conversation and never acknowledges a visit by reading', async () => {
+      const request = await create();
+      const { goalId, itemId } = request;
+      const before = await api.review.catchUp(owner, {});
+      const ask = (focus: string) => briefing(api, owner, personal, { focus, goalId });
+      const first = await ask('waiting');
+      assert.ok(first.situations);
+      assert.deepEqual(first.situations[0].links, []);
+      assert.doesNotMatch(JSON.stringify(first), /unrelated|Prepare the/);
+      const receipt = await track(api, owner, personal, request);
+      assert.equal(receipt.linked, true);
+      assert.equal(receipt.title, save.title);
+      await assert.rejects(track(api, owner, personal, request), /changed/);
+      const linked = await ask('changes');
+      assert.ok('updates' in linked && linked.updates && linked.situations);
+      assert.deepEqual(
+        linked.situations[0].links.map((link) => link.itemId),
+        [itemId],
+      );
+      assert.deepEqual(
+        linked.updates.map((u) => u.id),
+        [itemId],
+      );
+      assert.doesNotMatch(JSON.stringify(linked), /unrelated/);
+      assert.ok('destinationWideReasons' in (await ask('quiet')));
+      assert.ok('priorities' in (await briefing(api, owner, personal, { focus: 'priorities' })));
+      assert.ok('suggestions' in (await briefing(api, owner, personal, { focus: 'learning' })));
+      const latest = await api.review.catchUp(owner, {});
+      assert.equal(latest.lastVisitAt, before.lastVisitAt);
+      assert.deepEqual(latest.items.map((i) => i.id).sort(), before.items.map((i) => i.id).sort());
+      assert.ok(latest.checkpoint);
+      await api.review.acknowledge(owner, { checkpoint: latest.checkpoint });
+      const unchanged = await ask('changes');
+      assert.ok('updates' in unchanged && unchanged.updates && unchanged.situations);
+      assert.deepEqual(unchanged.updates, []);
+      assert.deepEqual(unchanged.situations, []);
+    });
+
+    it('does not keep private text or authorize a stale command after source revocation', async () => {
+      const request = await create();
+      const linked = await track(api, owner, personal, request);
+      const stored = (await repo.account(owner)).continuity?.goals[0].links;
+      assert.equal(stored?.length, 1);
+      assert.doesNotMatch(JSON.stringify(stored), /Prepare the|unrelated|A reminder/);
+      await api.save(owner, { revision: linked.revision, sources: ['learned'] });
+      const current = await read();
+      assert.deepEqual(current.situations[0].links, []);
+      assert.doesNotMatch(JSON.stringify(current.situations), /Prepare the|unrelated|A reminder/);
+      assert.equal((await repo.account(owner)).continuity?.goals[0].links?.length, 0);
+      await assert.rejects(
+        track(api, owner, personal, { ...request, revision: current.revision }),
+        /no longer available/,
+      );
+      await api.save(owner, { revision: current.revision, sources: ['memory'] });
+      candidates[0] = {
+        ...candidates[0],
+        evidence: candidates[0].evidence.map((e) => ({ ...e, observedAt: iso(now + 1) })),
+      };
+      await tick();
+      const restored = await read();
+      assert.equal(restored.situations[0].links[0]?.relationship, 'suggested');
+    });
+
+    it('rejects a duplicate or ambiguous command and separates same-name project and assistant goals', async () => {
+      const project = { projectId: 'team', assistantId: null };
+      const assistant = { projectId: 'team', assistantId: 'sky' };
+      const grants = ['memory', 'project:team', 'assistant:sky'];
+      sources.destinations = async () => [personal, project, assistant];
+      sources.catalog = async () => grants.map((id) => ({ id, kind: id, label: id, description: '' }));
+      const c = candidates[0];
+      candidates = [personal, project, assistant].map((s, i) => ({
+        ...c,
+        ...s,
+        title: 'Report ' + i,
+        summary: 'Observatory briefing ' + i,
+        urgent: false,
+      }));
+      await api.save(owner, { revision: 0, enabled: true, sources: grants });
+      const ids: string[] = [];
+      for (const scope of [{}, { projectId: 'team' }, assistant]) {
+        const saved = await api.continuity.update(owner, {
+          ...save,
+          ...scope,
+          revision: ids.length + 1,
+          steps: [...save.steps],
+        });
+        ids.push(saved.goals[0].id);
+      }
+      await tick();
+      const p = await api.continuity.read(owner, project);
+      const link = p.situations[0].links[0];
+      assert.equal(p.situations[0].links.length, 1);
+      assert.match(link.title, /Report 1/);
+      const item = (await api.list(owner, { projectId: project.projectId })).items.find(
+        (i) => i.id === link.itemId,
+      )!;
+      const request = {
+        revision: p.revision,
+        goalId: ids[1],
+        itemId: link.itemId,
+        itemRevision: item.revision,
+      };
+      await assert.rejects(
+        briefing(api, owner, assistant, { focus: 'waiting', goalId: ids[1] }),
+        /unavailable/,
+      );
+      await assert.rejects(
+        track(api, owner, assistant, { ...request, goalId: ids[2] }),
+        /no longer available/,
+      );
+      await assert.rejects(track(api, owner, project, { ...request, goalId: ids[0] }), /no longer available/);
+      await assert.rejects(track(api, owner, project, { revision: p.revision, itemId: link.itemId }));
+      const results = await Promise.allSettled([
+        track(api, owner, project, request),
+        track(api, owner, project, request),
+      ]);
+      assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+      const answer = await briefing(api, owner, project, { focus: 'waiting' });
+      assert.match(JSON.stringify(answer), /Report 1/);
+      assert.doesNotMatch(JSON.stringify(answer), /Report [02]/);
+      sources.valid = async () => false;
+      await assert.rejects(briefing(api, owner, project, { focus: 'waiting' }), /unavailable/);
+    });
+  });
+
+  describe('Verified goal notifications', () => {
+    const source = 'github:selected';
+    const label = 'pr demo/framework#2';
+    const url = 'https://github.com/demo/framework/pull/2';
+    const pkg = 'npm demo@1.4.0';
+
+    beforeEach(async () => {
+      config.interruptionCategories = ['dependency'];
+      sources.catalog = async () =>
+        [source, 'memory'].map((id) => ({ id, kind: id, label: id, description: id }));
+      sources.checkSteps = async () =>
+        new Map([
+          [label, { source, url, done: true, detail: 'Merged' }],
+          [pkg, { done: true, detail: 'Published' }],
+        ]);
+      await api.save(owner, {
+        revision: 0,
+        enabled: true,
+        sources: ['memory', source],
+        level: 'proactive',
+        push: true,
+        investigate: true,
+      });
+      await api.continuity.update(owner, {
+        revision: 1,
+        action: 'settings',
+        smartCatchUp: true,
+        backgroundInvestigations: true,
+      });
+      await api.continuity.update(owner, {
+        revision: 2,
+        action: 'save_goal',
+        title: 'Ship release',
+        state: 'active',
+        steps: [label, pkg].map((step) => ({ label: step, done: false })),
+      });
+      candidates = Array.from({ length: 5 }, (_, index) => ({
+        ...candidates[0],
+        key: 'linked-' + index,
+        title: 'Dependency ' + index,
+        kind: 'dependency',
+        urgent: false,
+        evidence: [{ source, label, excerpt: 'Merged', observedAt: iso(now), url }],
+      }));
+    });
+
+    it('uses a previously seen release to explain a new blocker without announcing that release twice', async () => {
+      const pending = { ...candidates[0], title: 'Windows compatibility failure', summary: 'New blocker' };
+      candidates = [];
+      await tick();
+      const [anchor] = (await page()).items;
+      await api.feedback(owner, anchor.id, { action: 'read', revision: anchor.revision });
+      const sent = (await repo.items(owner, personal)).find((r) => r.id === anchor.id)?.notified;
+      assert.equal(sent, now);
+      candidates = [pending];
+      await tick(3 * 3600000);
+      const latest = await api.continuity.read(owner, personal);
+      const [board] = latest.situations;
+      const [link] = board.links;
+      assert.equal(link.relationship, 'verified');
+      assert.match(board.summary, /possible blockers/);
+      assert.deepEqual(
+        latest.groups.map((g) => g.itemIds),
+        [[link.itemId]],
+      );
+      assert.match(latest.groups[0].summary, /published on npm/);
+      assert.equal((await repo.items(owner, personal)).find((r) => r.id === anchor.id)?.notified, sent);
+      const question = await briefing(api, owner, personal, { focus: 'blockers', goalId: board.id });
+      assert.ok(question.situations);
+      assert.match(question.situations[0].findings ?? '', /Merged/);
+      const cmd = { action: 'situation_link', id: board.id, itemId: link.itemId } as const;
+      const excluded = await api.continuity.update(owner, {
+        ...cmd,
+        revision: latest.revision,
+        decision: 'exclude',
+      });
+      assert.equal(excluded.situations[0].links[0].relationship, 'excluded');
+      assert.doesNotMatch(excluded.situations[0].summary, /blocker/);
+      assert.ok(excluded.groups.every((g) => g.title !== board.title));
+      await tick(2 * 3600000);
+      const persisted = await api.continuity.read(owner, personal);
+      assert.equal(persisted.situations[0].links[0].relationship, 'excluded');
+      const restored = await api.continuity.update(owner, {
+        ...cmd,
+        revision: persisted.revision,
+        decision: 'restore',
+      });
+      assert.equal(restored.situations[0].links[0].relationship, 'verified');
+      sources.checkSteps = async () => new Map();
+      const outage = await api.continuity.read(owner, personal);
+      assert.equal(outage.situations[0].links[0].relationship, 'available');
+      assert.doesNotMatch(JSON.stringify(outage.situations), /Merged|Published/);
+    });
+
+    it('batches six verified routine updates once and withdraws stale and revoked release evidence', async () => {
+      const targets: (string | null)[] = [];
+      sources.notify = async (_, id, target) => {
+        deliveries.push(id);
+        targets.push(target);
+      };
+      await tick();
+      const { groups } = await api.continuity.read(owner, personal);
+      assert.equal(groups.length, 1);
+      assert.equal(groups[0].itemIds.length, 6);
+      assert.match(groups[0].summary, /demo@1.4.0 published on npm/);
+      assert.deepEqual(targets, [null]);
+      assert.equal((await repo.items(owner, personal)).filter((row) => row.notified === now).length, 6);
+      await tick(3600000);
+      assert.equal(deliveries.length, 1);
+      sources.checkSteps = async () => new Map();
+      const unavailable = await api.continuity.read(owner, personal);
+      assert.equal(unavailable.groups[0].itemIds.length, 5);
+      assert.doesNotMatch(unavailable.groups[0].summary, /published on npm/);
+      await api.save(owner, { revision: unavailable.revision, sources: ['memory'] });
+      assert.deepEqual((await api.continuity.read(owner, personal)).groups, []);
+    });
   });
 
   describe('smart catch-up delivery', () => {

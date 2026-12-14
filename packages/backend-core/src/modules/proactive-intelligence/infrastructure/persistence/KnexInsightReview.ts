@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
-import { day, iso, type Scope } from '../../domain/Insight.js';
+import { iso, type Scope } from '../../domain/Insight.js';
+import { currentUsage, ordinaryCount } from './InterruptionBudget.js';
 import type { ReviewStore } from '../../application/Review.js';
 import type { Account, Item } from '../../application/Ports.js';
 import { digest } from '../../application/Selection.js';
@@ -56,14 +57,8 @@ export class KnexInsightReview implements ReviewStore {
   }
 
   async usage(userId: string, date: string, now: number, ids: string[]) {
-    const rows = await this.db('insight_reservations')
-      .where({ userId })
-      .andWhere((q) =>
-        q
-          .where('bucket', 'alert:' + date)
-          .orWhere((b) => b.where('bucket', 'like', 'alert:%').where('at', '>', now - day)),
-      )
-      .select('effect', 'at')
+    const rows = await currentUsage(this.db, userId, 'alert:' + date, now)
+      .select('effect', 'at', 'bucket')
       .orderBy('at', 'desc');
     // A crash between reservation and dispatch still consumes this effect
     // after it has dropped out of the rolling daily allowance.
@@ -80,6 +75,7 @@ export class KnexInsightReview implements ReviewStore {
     }
     return {
       count: rows.length,
+      ordinaryCount: ordinaryCount(rows),
       last: rows.length ? Number(rows[0].at) : null,
       briefed: rows.some((r) => r.effect === 'digest:' + date),
       reserved,

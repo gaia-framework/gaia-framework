@@ -31,6 +31,45 @@ export interface Proof {
   detail: string;
   source?: string;
   url?: string;
+  consumers?: ConsumerEvidence[];
+}
+export type Publication = Extract<Tracker, { kind: 'npm' }>;
+type Declaration = 'pinned' | 'allows' | 'older' | 'newer' | 'review';
+export interface ConsumerEvidence {
+  source: string;
+  target: Publication;
+  repository: string;
+  manifest: string;
+  declaration: string;
+  relation: Declaration;
+  compatibilityFailure: boolean;
+  compatibility?: 'failed' | 'passed' | 'unknown' | 'pending';
+  head?: string;
+  resolved?: string;
+}
+
+const simpleVersion = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
+
+// Deliberately limited to full stable versions. Unknown syntax never implies an upgrade is needed.
+function compareRange(value: string, target: string): Declaration {
+  if (value === target) return 'pinned';
+  const operator = value.match(/^[~^]/)?.[0] ?? '';
+  const base = value.slice(operator.length);
+  if (!simpleVersion.test(base) || !simpleVersion.test(target)) return 'review';
+  const from = base.split('.').map(Number);
+  const to = target.split('.').map(Number);
+  const changed = from.findIndex((part, i) => part !== to[i]);
+  if (changed < 0) return 'allows';
+  if (from[changed] > to[changed]) return 'newer';
+  if (operator === '~' && changed === 2) return 'allows';
+  if (operator === '^' && from.slice(0, changed).some((part) => part > 0)) return 'allows';
+  return 'older';
+}
+
+export function compareDeclarations(values: string[], target: string): Declaration {
+  const states = new Set(values.map((value) => compareRange(value, target)));
+  if (states.size === 1) return [...states][0];
+  return states.size === 2 && states.has('pinned') && states.has('allows') ? 'allows' : 'review';
 }
 export type Checks = Map<string, Proof>;
 export const unknownProof = (): Proof => ({

@@ -1,105 +1,12 @@
-import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { setTimeout as delay } from 'node:timers/promises';
-import WebSocket from 'ws';
-import { fixture } from './DisposableInsightsOwner.mjs';
-import { verifyDateCall, verifyExchange } from './InsightsDateCall.mjs';
+import { managed, realtime, verifyDateCall, verifyExchange } from './InsightsDateCall.mjs';
+import { realtimeSpeech } from './RealtimeSpeech.mjs';
 
-type Message = { id: string; role: string; content: { text?: string }[] };
-type Frame = { type: string; delta?: string; message?: Message; entryStatus?: string };
-
-// Send 24 kHz microphone frames through GAIA's authenticated Realtime route.
-async function verifyCall(conversationId: string, first: Uint8Array, second: Uint8Array) {
-  const origin = new URL(fixture.GAIA_INSIGHTS_FIXTURE_API).origin;
-  const url = new URL('/realtime', origin);
-  url.protocol = 'ws:';
-  url.searchParams.set('platform', 'openai');
-  url.searchParams.set('conversationId', conversationId);
-  const ws = new WebSocket(url, {
-    headers: { authorization: 'Bearer ' + fixture.GAIA_INSIGHTS_FIXTURE_TOKEN, origin },
-  });
-  const events = new Set<string>();
-  const messages = new Map<string, Message>();
-  const output: Buffer[] = [];
-  ws.on('error', () => events.add('error'));
-  ws.on('message', (raw, binary) => {
-    if (binary) {
-      output.push(Buffer.from(raw as Buffer));
-      return;
-    }
-    const envelope = JSON.parse(raw.toString()) as Frame & { data?: Frame };
-    const frame = envelope.data?.type ? envelope.data : envelope;
-    events.add(frame.type);
-    if (frame.type === 'response.output_audio.delta' && frame.delta) {
-      output.push(Buffer.from(frame.delta, 'base64'));
-    }
-    if (
-      frame.type === 'conversation.message.persisted' &&
-      frame.message &&
-      frame.entryStatus === 'completed'
-    ) {
-      messages.set(frame.message.id, frame.message);
-    }
-  });
-
-  async function waitFor(ready: () => boolean) {
-    const deadline = Date.now() + 45000;
-    while (!ready() && Date.now() < deadline && ws.readyState === WebSocket.OPEN && !events.has('error')) {
-      await delay(100);
-    }
-    assert.ok(ready(), 'Missing Realtime response. Events received ' + [...events].slice(-15).join(', '));
-  }
-
-  async function speak(pcm: Uint8Array, turn: 1 | 2) {
-    events.clear();
-    output.length = 0;
-    messages.clear();
-    // Close the spoken turn with silence so server VAD can finish transcription.
-    for (const block of [pcm, Buffer.alloc(2 * 48000)]) {
-      for (let i = 0; i < block.length; i += 4800) {
-        ws.send(block.subarray(i, i + 4800));
-        await delay(100);
-      }
-    }
-    await waitFor(() => events.has('response.done') && messages.size >= 2);
-    assert.ok(!events.has('response.function_call_arguments.done'), 'Unexpected tool invocation');
-    const words = (m: Message) =>
-      m.content
-        .map((part) => part.text ?? '')
-        .join(' ')
-        .trim();
-    const saved = [...messages.values()];
-    const callers = saved.filter((m) => m.role === 'user');
-    assert.equal(callers.length, 1);
-    const reply = saved
-      .filter((m) => m.role === 'assistant')
-      .map(words)
-      .join(' ');
-    const audio = Buffer.concat(output);
-    assert.ok(
-      audio.some((_, i) => i % 2 === 0 && Math.abs(audio.readInt16LE(i)) > 20),
-      'Missing spoken audio',
-    );
-    verifyExchange(turn, audio.length, words(callers[0]), reply);
-    return callers[0].id;
-  }
-
-  try {
-    await once(ws, 'open', { signal: AbortSignal.timeout(15000) });
-    ws.send(
-      JSON.stringify({
-        type: 'realtime.configure',
-        payload: { useAudio: true, tools: [], model: 'gpt-realtime-2.1', voice: 'marin' },
-      }),
-    );
-    await waitFor(() => events.has('realtime.configured'));
-    const statement = await speak(first, 1);
-    const answer = await speak(second, 2);
-    assert.ok(statement && answer && statement !== answer);
-    return [statement, answer];
-  } finally {
-    ws.close();
-  }
-}
-
-await verifyDateCall(verifyCall);
+// Run after InsightsDateVoice on the same owner to exercise a new grant with identical words.
+const scenario = process.argv.includes('--repeat-managed') ? managed : realtime;
+await verifyDateCall(
+  (id, first, second) =>
+    realtimeSpeech(id, [first, second], [], (turn, ...args) =>
+      verifyExchange(turn === 1 ? 1 : 2, ...args, scenario),
+    ),
+  scenario,
+);

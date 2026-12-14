@@ -1,5 +1,8 @@
 import { z } from 'zod';
+import type { Account } from '../../../application/Ports.js';
+import { comparePassing, type Investigate } from './Comparison.js';
 import { failureInvestigation } from './FailureInvestigation.js';
+import { ConsumerDiscovery } from './ConsumerDiscovery.js';
 import { repositoryProof } from './ReleaseChecks.js';
 import type { Tracker, Proof } from '../../../domain/continuity/Tracking.js';
 import { investigating } from '../../../application/continuity/GoalProgress.js';
@@ -45,6 +48,7 @@ const checks = z.object({
   check_runs: z.array(
     z.object({
       head_sha: z.string(),
+      app: z.object({ id: z.number().int().positive() }).nullish(),
       id: z.number().int().positive().optional(),
       status: z.string(),
       conclusion: z.string().nullable(),
@@ -142,7 +146,7 @@ async function readEvidence(
   number: number,
   token: string,
   signal: AbortSignal,
-  investigate = false,
+  investigate: boolean | Investigate = false,
 ): Promise<Reading | undefined> {
   const root = '/repos/' + repo.full_name;
   const path = root + '/pulls/' + number;
@@ -176,7 +180,13 @@ async function readEvidence(
   return reading;
 }
 
-async function openEvidence(repo: Repo, pr: Pull, token: string, signal: AbortSignal, investigate: boolean) {
+async function openEvidence(
+  repo: Repo,
+  pr: Pull,
+  token: string,
+  signal: AbortSignal,
+  investigate: boolean | Investigate,
+) {
   const root = '/repos/' + repo.full_name;
   const head = pr.head.sha;
   const runs = await github(
@@ -199,11 +209,31 @@ async function openEvidence(repo: Repo, pr: Pull, token: string, signal: AbortSi
       check.completed_at,
   );
   if (failure?.completed_at) {
+    const at = Date.parse(failure.completed_at);
+    const extra =
+      typeof investigate === 'function' && failure.id && failure.app && at <= Date.now()
+        ? await investigate(
+            { head, name: failure.name, app: failure.app.id, at, id: failure.id },
+            (bounded) =>
+              comparePassing(
+                root,
+                { head, name: failure.name, app: failure.app!.id, at, id: failure.id! },
+                token,
+                bounded,
+                github,
+              ),
+          ).catch(() => undefined)
+        : undefined;
     return {
       title: 'Dependency check failed',
       ...(investigate &&
         failure.id && {
-          investigation: await failureInvestigation(root, pr.number, failure.id, token, signal, github),
+          investigation: [
+            await failureInvestigation(root, pr.number, failure.id, token, signal, github),
+            extra,
+          ]
+            .filter(Boolean)
+            .join(' '),
         }),
       observed: Date.parse(failure.completed_at),
       excerpt: failure.name + ' failed · Head ' + head,
@@ -253,6 +283,7 @@ export class GitHubDependencies implements Connector {
   constructor(
     private readonly accounts: Pick<IntegrationAppService, 'listConnectedIntegrations'>,
     private readonly credentials: GitHubInteractiveCredentialProvider,
+    private readonly investigation?: (a: Account, source: string, signal: AbortSignal) => Investigate,
   ) {}
 
   async bindings(userId: string, signal: AbortSignal, grants?: readonly string[]): Promise<Binding[]> {
@@ -273,12 +304,19 @@ export class GitHubDependencies implements Connector {
       const id = gitHubGrant(account, identity.id, String(repo.id), repo.full_name);
       const label = identity.login + ' · ' + repo.full_name;
       const description =
-        'Check pull requests linked to your commitments for merges, required checks, reviews and conflicts.';
+        'Check linked pull requests, releases and milestones. With dependency discovery on, check package manifests and compatibility failures.';
       const selection = { account: { ...account }, identityId: identity.id, repo, id };
       return {
         source: { id, kind: 'github', label, description },
         repository: repo.full_name,
-        verify: (step: Tracker, abort: AbortSignal) => this.verify(userId, selection, step, abort),
+        verify: (step: Tracker, abort: AbortSignal, owner?: Account) =>
+          this.verify(userId, selection, step, abort, owner),
+        consumers: async (targets, abort) => {
+          const token = await this.readToken(userId, selection);
+          const evidence = await new ConsumerDiscovery(repo, token, abort, github).inspect(id, targets);
+          await this.verifyCurrent(userId, selection);
+          return evidence;
+        },
         read: (context, abort) => this.read(selection, context, abort),
       };
     });
@@ -294,13 +332,20 @@ export class GitHubDependencies implements Connector {
     selection: Selection,
     step: Tracker,
     signal: AbortSignal,
+    owner?: Account,
   ): Promise<Proof> {
     if (step.kind === 'npm' || step.repo.toLowerCase() !== selection.repo.full_name.toLowerCase())
       throw new SourceError('blocked');
     const token = await this.readToken(userId, selection);
     let proof: Proof;
     if (step.kind === 'pr') {
-      const result = await readEvidence(selection.repo, step.number, token, signal, true);
+      const result = await readEvidence(
+        selection.repo,
+        step.number,
+        token,
+        signal,
+        owner ? (this.investigation?.(owner, selection.id, signal) ?? true) : true,
+      );
       if (!result || !Number.isFinite(result.observed) || result.observed > Date.now())
         throw new SourceError('incomplete');
       proof = {
@@ -310,9 +355,13 @@ export class GitHubDependencies implements Connector {
         url: 'https://github.com/' + selection.repo.full_name + '/pull/' + step.number,
       };
     } else proof = await repositoryProof(step, token, signal, github);
+    await this.verifyCurrent(userId, selection);
+    return { ...proof, source: selection.id };
+  }
+
+  private async verifyCurrent(userId: string, selection: Selection) {
     const current = await primary(this.accounts, userId);
     if (!current || bindingKey(current) !== bindingKey(selection.account)) throw new SourceError('blocked');
-    return { ...proof, source: selection.id };
   }
   private async readToken(userId: string, { account, repo, identityId }: Selection) {
     const [owner, name] = repo.full_name.split('/');
@@ -356,7 +405,14 @@ export class GitHubDependencies implements Connector {
     const rows = await collectBounded(
       [...linked].slice(0, 5),
       async ([number, items]) => {
-        const reading = await readEvidence(repo, number, token, signal, investigating(context.account));
+        const reading = await readEvidence(
+          repo,
+          number,
+          token,
+          signal,
+          investigating(context.account) &&
+            (this.investigation?.(context.account, selection.id, signal) ?? true),
+        );
         if (!reading) return [];
         return items.flatMap((item) => dependency(context, selection, number, item, reading));
       },

@@ -1,9 +1,11 @@
+import { planDeadlines } from '../domain/reliability/Planning.js';
+import { priorityRank, feedbackScore } from '../domain/reliability/Ranking.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { checkGoals, goalCandidates, investigating } from './continuity/GoalProgress.js';
 import { investigation } from './continuity/Briefing.js';
 import { visible } from '../domain/CategoryPolicy.js';
 import type { Checks } from '../domain/continuity/Tracking.js';
-import { currentGoals, matchesGoal, weight } from '../domain/continuity/Continuity.js';
+import { currentGoals } from '../domain/continuity/Continuity.js';
 import type { Account, Item, Sources, SourceDiagnostic } from './Ports.js';
 import {
   iso,
@@ -47,11 +49,14 @@ export const hash = (c: Candidate) =>
     c.evidence.map((e) => (e.source.startsWith('calendar:') ? { ...e, observedAt: undefined } : e)),
     c.actions,
   ]);
+function fingerprint(a: Account, c: Candidate) {
+  return digest([a.userId, c.projectId, c.assistantId, c.kind, c.key]);
+}
 export function reference(a: Account, c: Candidate, now: number): Item {
   return {
     ...destination(c),
     userId: a.userId,
-    fingerprint: digest([a.userId, c.projectId, c.assistantId, c.kind, c.key]),
+    fingerprint: fingerprint(a, c),
     digest: hash(c),
     revision: 1,
     id: randomUUID(),
@@ -68,7 +73,14 @@ export function reference(a: Account, c: Candidate, now: number): Item {
 export const awake = (row: Item, now: number) =>
   row.state === 'active' || (row.state === 'snoozed' && row.snooze !== null && row.snooze <= now);
 export function present(row: Item, candidate: Candidate, now: number): Insight {
-  const { key: _key, covered: _covered, ...content } = candidate;
+  const {
+    key: _key,
+    covered: _covered,
+    reservedTask: _reserved,
+    meetingEnd: _end,
+    effortHistory: _history,
+    ...content
+  } = candidate;
   return {
     ...content,
     id: row.id,
@@ -148,9 +160,18 @@ export async function collect(
           ? c.actions.filter((x) => x !== 'investigate' || (p.investigate && p.sources.includes('recall')))
           : [],
     }));
-  if (!background) return accepted;
   const permitted = accepted.filter((c) => visible(config, c.kind));
-  return accepted.map((c) => (visible(config, c.kind) ? investigation(c, permitted) : c));
+  const planned = planDeadlines(
+    permitted,
+    p,
+    now,
+    currentGoals(a.continuity, s).filter((g) => g.state === 'active'),
+    (c) => fingerprint(a, c),
+  );
+  const results = new Map(
+    permitted.map((c, i) => [c, background ? investigation(planned[i], permitted) : planned[i]]),
+  );
+  return accepted.map((c) => results.get(c) ?? c);
 }
 
 export interface Match {
@@ -175,33 +196,47 @@ export function prioritize(entries: Match[], a: Account, now: number, personaliz
     if (
       personalize &&
       !a.continuity?.rememberFeedback &&
+      // Extended learning already applies "fewer" to the rated source. Replaying
+      // the inbox row would also penalize unrelated sources and survive a reset.
+      !(a.settings.reliability?.learnOutcomes && row.response === 'fewer') &&
       row.updatedAt >= (a.continuity?.rankingSince ?? 0) &&
-      ['fewer', 'inaccurate', 'wrong_timing'].includes(row.response ?? '')
+      row.response === 'fewer'
     ) {
-      // Wrong timing is a short-lived scheduling signal. Do not turn one
-      // bad interruption into an indefinite veto on an entire category.
-      const days = row.response === 'wrong_timing' ? 1 : 7;
+      const days = 7;
       const decay = Math.exp(-Math.max(0, now - row.updatedAt) / (days * 86400000));
       if (decay >= 0.1) scores.set(c.kind, (scores.get(c.kind) ?? 0) - decay);
     }
   }
-  const learned = (c: Candidate) =>
-    personalize && a.continuity?.rememberFeedback
-      ? (a.signals ?? []).reduce((sum, s) => sum + weight(s, c, now), 0)
-      : 0;
+  const tier = ({ row, candidate: c }: Match) =>
+    priorityRank(a.settings, c, row.alert, personalize, a.continuity);
   const score = ({ row, candidate: c }: Match) =>
     (c.classification === 'verified' ? 2 : 0) +
     (row.seen ? 0 : 1) +
-    (currentGoals(a.continuity, c).some((g) => matchesGoal(g, c)) ? 2 : 0) +
-    (personalize && c.evidence.some((e) => e.label === 'Stated priority') ? 3 : 0) +
-    // Repeated, scoped feedback can outweigh the verified-source bonus (+2),
-    // but never the stated priority bonus (+3) or the urgency tier.
-    Math.max(a.continuity?.rememberFeedback ? -2.5 : -2, (scores.get(c.kind) ?? 0) - learned(c));
+    (currentGoals(a.continuity, c).some(
+      (g) =>
+        g.state === 'active' &&
+        (c.key === 'goal:' + g.id || g.links?.some((l) => !l.excluded && l.fingerprint === row.fingerprint)),
+    )
+      ? 2
+      : 0) +
+    Math.max(-2, scores.get(c.kind) ?? 0) +
+    (personalize
+      ? feedbackScore(
+          c,
+          a.signals ?? [],
+          now,
+          !!a.continuity?.rememberFeedback,
+          !!a.settings.reliability?.learnOutcomes,
+          !!a.settings.reliability?.learnBehavior && tier({ row, candidate: c }) === 0,
+        )
+      : 0);
   return entries
     .filter(({ row, candidate: c }) => awake(row, now) && !muted.has(c.kind))
     .sort(
       (a, b) =>
+        tier(b) - tier(a) ||
         Number(b.candidate.urgent) - Number(a.candidate.urgent) ||
+        (b.candidate.urgent && a.candidate.urgent ? a.row.expires - b.row.expires : 0) ||
         score(b) - score(a) ||
         b.row.createdAt - a.row.createdAt ||
         a.row.id.localeCompare(b.row.id),

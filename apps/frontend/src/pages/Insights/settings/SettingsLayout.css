@@ -1,0 +1,178 @@
+.insight-settings-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+.insight-setup {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.6rem;
+  margin-block: 1rem 1.15rem;
+}
+.insights-page .insight-setup button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: start;
+  padding: 0.65rem 0.85rem;
+}
+.insight-setup button span small {
+  display: block;
+  color: var(--task-muted);
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+.insight-setup button strong {
+  display: block;
+  margin-top: 0.15rem;
+  font-weight: 600;
+}
+.insight-setup svg {
+  color: var(--task-muted);
+}
+@media (max-width: 43rem) {
+  .insight-setup {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+  .insight-setup button span {
+    display: flex;
+    flex: 1;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .insight-setup button strong {
+    margin-top: 0;
+  }
+}
+.insight-settings-nav {
+  position: sticky;
+  z-index: 2;
+  top: -1.25rem;
+  padding-block: 0.55rem;
+  background: var(--task-field);
+}
+.insights-page.dark .insight-settings-nav {
+  background: #181818;
+}
+.insight-settings-nav > label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--task-muted);
+  font-size: 0.92rem;
+}
+.insight-settings-nav > label select {
+  flex: 1;
+  min-width: 0;
+  color: var(--shell-text);
+  font-weight: 600;
+}
+.insight-settings-nav > div {
+  display: none;
+}
+.insight-settings [data-section] {
+  scroll-margin-block-start: 3.75rem;
+}
+.insight-settings [data-section]:focus {
+  outline: none;
+}
+.insight-settings [data-section]:focus-visible {
+  border-color: var(--task-accent);
+  outline: 2px solid var(--task-accent);
+  outline-offset: -2px;
+}
+.insight-settings-layout:has(nav) .insight-settings :is(input, select, textarea, button, a) {
+  scroll-margin-block-start: 3.75rem;
+}
+.insight-settings .form-check-input:disabled ~ .form-check-label {
+  color: var(--task-muted);
+  opacity: 1;
+}
+.insight-settings .insight-choices.insight-schedule {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+}
+.insight-settings .insight-schedule label {
+  min-width: 0;
+}
+.insight-settings .insight-schedule small[id] {
+  display: block;
+  margin: 0.35rem 0 0;
+}
+.insight-settings .insight-focus .insight-actions {
+  margin-top: 0;
+}
+.insight-settings .insight-save[data-changed='true'] {
+  bottom: max(0.45rem, env(safe-area-inset-bottom));
+}
+@media (min-width: 74rem) and (min-height: 38rem) {
+  .insight-settings-layout:has(nav) {
+    grid-template-columns: 13.75rem minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+  .insight-settings-nav,
+  .insights-page.dark .insight-settings-nav {
+    top: 0;
+    max-height: calc(100dvh - 6rem);
+    padding: 0.3rem;
+    overflow-y: auto;
+    scrollbar-color: var(--task-border) transparent;
+    background: none;
+    border: 0;
+  }
+  .insight-settings-nav > label {
+    display: none;
+  }
+  .insight-settings-nav > div {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .insights-page .insight-settings-nav button {
+    justify-content: flex-start;
+    gap: 0.75rem;
+    padding: 0.7rem 0.8rem;
+    color: var(--task-muted);
+    font-weight: 500;
+    text-align: left;
+    background: transparent;
+    border: none;
+  }
+  .insights-page .insight-settings-nav button:hover:not(:disabled),
+  .insights-page .insight-settings-nav button[aria-current] {
+    color: inherit;
+    background: color-mix(in srgb, var(--task-accent) 12%, var(--task-surface));
+  }
+  .insights-page .insight-settings-nav button[aria-current] {
+    font-weight: 650;
+  }
+  .insight-settings-nav button[aria-current] svg {
+    color: var(--task-accent);
+  }
+  .insight-settings [data-section],
+  .insight-settings-layout:has(nav) .insight-settings :is(input, select, textarea, button, a) {
+    scroll-margin-block-start: 0;
+  }
+  .insight-settings .insight-choices.insight-schedule {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 32rem) {
+  .insight-save[data-changed='true'] {
+    justify-content: stretch;
+    gap: 0.4rem;
+  }
+  .insight-save[data-changed='true'] span {
+    flex-basis: 100%;
+    text-align: center;
+  }
+  .insight-save[data-changed='true'] button {
+    flex: auto;
+    padding-inline: 0.6rem;
+  }
+}

@@ -6,7 +6,7 @@ import type { LoggerService } from '../../../../../core/domain/ports/services/Lo
 import CoreTypes from '../../../../../core/infrastructure/di/types.js';
 import type { Notification, NotificationPushEndpoint, PushDeliveryResult } from '../../../domain/models/Notification.js';
 import type { PushDeliveryProvider } from '../../../domain/ports/services/PushDeliveryProvider.js';
-import { buildNotificationPushPayload } from './pushPayload.js';
+import { buildNotificationPushPayload, isIndependentAlert } from './pushPayload.js';
 
 const createApnsJwt = (teamId: string, keyId: string, privateKey: string): string => {
   const header = Buffer.from(JSON.stringify({ alg: 'ES256', kid: keyId })).toString('base64url');
@@ -117,7 +117,7 @@ export class ApnsPushDeliveryProvider implements PushDeliveryProvider {
           ':path': `/3/device/${endpoint.address}`,
           authorization: `bearer ${token}`,
           'apns-topic': bundleId,
-          ...(notification.type === 'watcher.match' && { 'apns-collapse-id': notification.id }),
+          ...(isIndependentAlert(notification.type) && { 'apns-collapse-id': notification.id }),
           'apns-push-type': 'alert',
         });
 

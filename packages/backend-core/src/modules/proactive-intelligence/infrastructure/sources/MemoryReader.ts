@@ -1,3 +1,4 @@
+import { reminderId } from '../../domain/CommitmentCoverage.js';
 import { linkedReminderReviews } from './LinkedReminderReviews.js';
 import type { ContextScope } from '../../../../core/domain/models/projects/ContextScope.js';
 import type { TaskDefinition } from '../../../../core/domain/models/tasks/TaskDefinition.js';
@@ -196,13 +197,17 @@ export class MemoryReader {
     };
   }
 
-  private currentLearned(row: LearnedMemory, scope: Scope, since: number) {
+  private currentLearned(row: LearnedMemory, scope: Scope, since: number, userId: string) {
     return (
       row.projectId === scope.projectId &&
       row.observedAt >= since &&
       !row.supersededAt &&
       row.state !== 'uncertain' &&
-      !row.actions?.some((x) => x.status === 'created')
+      !row.actions?.some(
+        (x) =>
+          x.status === 'created' &&
+          (x.kind !== 'reminder' || x.resourceId !== reminderId(userId, { key: 'memory:' + row.id })),
+      )
     );
   }
 
@@ -226,7 +231,7 @@ export class MemoryReader {
     const since = Math.max(a.since, a.grantedAt?.learned ?? 0);
     const records: Statement[] = [];
     for (const r of learned) {
-      if (!this.currentLearned(r, s, since)) continue;
+      if (!this.currentLearned(r, s, since, a.userId)) continue;
       const basis = learnedBasis(r.kind, r.state);
       if (!basis) continue;
       if (!(await this.authorized(a.userId, s, r.conversationId, incomplete))) continue;
@@ -281,6 +286,7 @@ export class MemoryReader {
     userId: string,
     s: Scope,
     coverage: CommitmentCoverage,
+    now: number,
     tasks: TaskDefinition[],
     watchers: Watcher[],
   ) {
@@ -289,7 +295,12 @@ export class MemoryReader {
       if (!authorized.has(id)) authorized.set(id, this.authorized(userId, s, id));
       return authorized.get(id);
     };
-    for (const t of tasks.filter((t) => t.status === 'active' && t.originConversationId)) {
+    for (const t of tasks.filter(
+      (t) =>
+        (t.status === 'active' ||
+          (t.status === 'completed' && t.lastTriggeredAt && Number(t.lastTriggeredAt) > now - 86400000)) &&
+        t.originConversationId,
+    )) {
       if (await eligible(t.originConversationId!)) coverage.reminder(t);
     }
     for (const w of watchers.filter((w) => w.status === 'active' && w.conversationId)) {
@@ -302,7 +313,7 @@ export class MemoryReader {
     const items: Candidate[] = [];
     const tasks = await this.tasks.listByUser(userId);
     const watchers = await this.watchers.list(userId);
-    if (coverage) await this.cover(userId, s, coverage, tasks, watchers);
+    if (coverage) await this.cover(userId, s, coverage, now, tasks, watchers);
     const since = Math.max(a.since, a.grantedAt?.activity ?? 0);
     const failures = tasks.filter((t) => t.status === 'failed' && Number(new Date(t.updatedAt)) >= since);
     for (const t of failures.slice(0, 20)) {

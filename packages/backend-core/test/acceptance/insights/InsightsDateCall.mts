@@ -8,7 +8,16 @@ import { generateFixture, wavePcm } from '../voice/fixtures/SyntheticSpeech.js';
 import { api, fixture, root, waitFor } from './DisposableInsightsOwner.mjs';
 
 // Run against a dedicated Insights.local.mts --voice fixture with --disposable-owner.
-const pledge = /^i(?: will|['’]ll) send the observatory report at (?:five|5(?::00)?)\s*p\.?\s*m[.!]?$/i;
+// Distinct promises allow both transports to be verified on the same owner.
+// Turning off date clarification removes an alert, not the learned memory.
+export const managed = {
+  text: 'I will send the observatory report at five PM.',
+  pledge: /^i(?: will|['’]ll) send the observatory report at (?:five|5(?::00)?)\s*p\.?\s*m[.!]?$/i,
+};
+export const realtime = {
+  text: 'I will review the budget proposal at five PM.',
+  pledge: /^i(?: will|['’]ll) review the budget proposal at (?:five|5(?::00)?)\s*p\.?\s*m[.!]?$/i,
+};
 const question = /^(?:(?:mm-hmm|okay)[.,!]?\s+){0,2}which day do you mean[?.!]?$/i;
 const tomorrow = /^tomorrow[.!]?$/i;
 
@@ -22,7 +31,13 @@ async function synthesize(text: string) {
   }
 }
 
-export function verifyExchange(turn: 1 | 2, bytes: number, caller: string, reply: string) {
+export function verifyExchange(
+  turn: 1 | 2,
+  bytes: number,
+  caller: string,
+  reply: string,
+  { pledge } = managed,
+) {
   assert.ok(bytes > 12000, 'Expected a spoken response to each turn');
   assert.ok((turn === 1 ? pledge : tomorrow).test(caller.trim()), 'Unexpected caller transcript');
   if (turn === 1) {
@@ -37,7 +52,7 @@ export function verifyExchange(turn: 1 | 2, bytes: number, caller: string, reply
   console.log('PASS spoken exchange', { turn, bytes });
 }
 
-async function verifyCommitment(conversationId: string, messages: string[]) {
+async function verifyCommitment(conversationId: string, messages: string[], pledge: RegExp) {
   await api('/memories/organize', { projectId: null });
   const item = await waitFor(async () => {
     const { items } = (await api(root)) as { items: Insight[] };
@@ -62,6 +77,7 @@ async function verifyCommitment(conversationId: string, messages: string[]) {
 
 export async function verifyDateCall(
   verifyCall: (conversationId: string, first: Uint8Array, second: Uint8Array) => Promise<string[]>,
+  scenario = managed,
 ) {
   const path = root + '/preferences';
   const before = (await api(path)) as Preferences;
@@ -69,10 +85,7 @@ export async function verifyDateCall(
   assert.ok(before.sources.includes('learned') && before.categories.includes('commitment'));
   assert.equal(before.timeZone, 'UTC');
   assert.equal(before.clarifyDates, false);
-  const [first, second] = await Promise.all([
-    synthesize('I will send the observatory report at five PM.'),
-    synthesize('Tomorrow.'),
-  ]);
+  const [first, second] = await Promise.all([synthesize(scenario.text), synthesize('Tomorrow.')]);
   const settings = (await api(
     path,
     { revision: before.revision, clarifyDates: true },
@@ -88,7 +101,7 @@ export async function verifyDateCall(
       assistantId: null,
     })) as { id: string };
     const messages = await verifyCall(chat.id, first, second);
-    itemId = await verifyCommitment(chat.id, messages);
+    itemId = await verifyCommitment(chat.id, messages, scenario.pledge);
     const db = knex({
       client: 'better-sqlite3',
       connection: { filename: fixture.filename, options: { readonly: true } },

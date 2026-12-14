@@ -1,6 +1,15 @@
+import { KnexAlerts, parseAlert } from './KnexAlerts.js';
+import { currentUsage, ordinaryCount } from './InterruptionBudget.js';
+import { sent, type Receipt, type Dispatch } from '../../application/reliability/Alerts.js';
 import { feedbackReflection, type FeedbackContext } from '../../application/FeedbackReflection.js';
-import { signals, persistChoices, rememberDecision, reviewPatterns } from './ContinuityStore.js';
-import type { ContinuityUpdate } from '../../domain/continuity/Continuity.js';
+import {
+  recordSituations,
+  signals,
+  persistChoices,
+  rememberDecision,
+  reviewPatterns,
+} from './ContinuityStore.js';
+import { emptyContinuity, type ContinuityUpdate } from '../../domain/continuity/Continuity.js';
 import type { FeedbackReflection } from '../../../../core/infrastructure/persistence/repositories/identity/RecordFeedbackReflection.js';
 import { KnexInsightReview } from './KnexInsightReview.js';
 import { indexDecision, recordRevision, revokeDecisions } from './DecisionIndex.js';
@@ -28,6 +37,7 @@ const heartbeatKey = { name: 'scheduler' };
 function fromDb(row: Item): Item {
   return {
     ...row,
+    alert: parseAlert(row.alert as unknown as string),
     seen: Boolean(row.seen),
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
@@ -56,6 +66,7 @@ async function insertReservations(tx: Knex, userId: string, effects: string[], b
 }
 
 export class KnexInsightRepository implements Repository {
+  readonly alerts: KnexAlerts;
   readonly operations: KnexOperations;
   readonly review: KnexInsightReview;
   constructor(
@@ -68,6 +79,7 @@ export class KnexInsightRepository implements Repository {
       patch: ChannelChanges,
     ) => Promise<void>,
   ) {
+    this.alerts = new KnexAlerts(db, reflect);
     this.review = new KnexInsightReview(db);
     this.operations = new KnexOperations(db);
   }
@@ -94,6 +106,24 @@ export class KnexInsightRepository implements Repository {
     if (!this.channelWriter) throw new Error('No Insights channel writer is configured');
     await this.channelWriter(tx, userId, patch);
   }
+  private async lockSituationItem(
+    tx: Knex.Transaction,
+    { userId, revision }: Account,
+    expected: NonNullable<ContinuityUpdate['expectedItem']>,
+    now: number,
+  ) {
+    // Take the same locks in the same order as sync and feedback. An item can
+    // change while an approval is open without advancing the settings revision.
+    if (!(await tx(users).where({ userId, revision, enabled: true }).forUpdate().first('userId')))
+      return false;
+    return Boolean(
+      await tx(items)
+        .where({ userId, ...expected })
+        .where('expires', '>', now)
+        .forUpdate()
+        .first('id'),
+    );
+  }
   async save(
     a: Account,
     p: Preferences,
@@ -103,13 +133,21 @@ export class KnexInsightRepository implements Repository {
   ) {
     return this.db.transaction(async (tx) => {
       const { userId } = a;
+      if (continuity?.expectedItem && !(await this.lockSituationItem(tx, a, continuity.expectedItem, now)))
+        return false;
       const changed = a.settings.enabled !== p.enabled;
       const grants = Object.fromEntries(p.sources.map((s) => [s, changed ? now : (a.grantedAt?.[s] ?? now)]));
       if (p.clarifyDates && !p.shadow && !p.paused) grants.clarifyDates = a.grantedAt?.clarifyDates ?? now;
       if (p.reflectOnFeedback && !p.shadow && !p.paused)
         grants.reflectOnFeedback = a.grantedAt?.reflectOnFeedback ?? now;
+      if (p.reliability?.autoReminders && !p.shadow && !p.paused)
+        grants.autoReminders = a.grantedAt?.autoReminders ?? now;
       const update = {
         settings: JSON.stringify(p),
+        ...(!a.revision &&
+          (p.reliability?.learnOutcomes || p.reliability?.learnBehavior) && {
+            continuity: JSON.stringify(emptyContinuity()),
+          }),
         revision: p.revision,
         enabled: p.enabled && !p.paused,
         grantedAt: JSON.stringify(grants),
@@ -238,13 +276,37 @@ export class KnexInsightRepository implements Repository {
             .first())
         )
           continue;
+        const input = inputs?.get(row.digest);
+        const deadline = input?.confirmedDueAt;
+        const initial = deadline ? JSON.stringify({ deadline }) : null;
         if (!previous) {
-          await tx(items).insert(row);
+          await tx(items).insert({ ...row, alert: initial });
           await indexDecision(tx, row, inputs?.get(row.digest));
           updated = true;
-        } else if (previous.digest !== row.digest || previous.state === 'withdrawn') {
+        } else if (previous.digest === row.digest && previous.state !== 'withdrawn') {
+          // Goal candidates expire a day after their latest verification. Renew
+          // that window only on a fresh successful check, without replaying the
+          // alert, moving the review cursor or fabricating a new revision.
+          if (
+            input?.key.startsWith('goal:') &&
+            Number(previous.expires) <= now + day / 2 &&
+            row.expires > now &&
+            row.expires > Number(previous.expires)
+          ) {
+            await tx(items)
+              .where({ id: previous.id, revision: previous.revision })
+              .update({
+                expires: row.expires,
+                state: this.stateAfterUpdate(previous, now),
+              });
+            if (Number(previous.expires) <= now) updated = true;
+          }
+        } else {
           updated = true;
           await indexDecision(tx, row, inputs?.get(row.digest), previous);
+          const last = parseAlert(previous.alert);
+          const moved = !!deadline && !!last.deadline && last.deadline !== deadline;
+          const preserveDeadline = deadline && last.deadline === deadline && previous.state !== 'withdrawn';
           const muted = ['resolved', 'dismissed'].includes(previous.state);
           const milestoneChanged =
             !muted && previous.digest !== row.digest && inputs?.get(row.digest)?.key.startsWith('goal:');
@@ -256,12 +318,14 @@ export class KnexInsightRepository implements Repository {
               expires: row.expires,
               updatedAt: now,
               state: this.stateAfterUpdate(previous, now),
+              alert: preserveDeadline ? previous.alert : initial,
               reviewedDigest: null,
-              seen: !milestoneChanged && (muted || Boolean(previous.seen)),
-              ...(milestoneChanged && { notified: null }),
+              seen: !(milestoneChanged || moved) && (muted || Boolean(previous.seen)),
+              ...((milestoneChanged || moved) && { notified: null }),
             });
         }
       }
+      if (inputs && (await recordSituations(tx, account, scope, rows, inputs, now))) updated = true;
       withdrawn = await tx(items)
         .where({ userId, ...scope })
         .whereIn('state', ['active', 'snoozed'])
@@ -304,12 +368,29 @@ export class KnexInsightRepository implements Repository {
           row.updatedAt,
           row.response ?? (row.seen ? 'read' : 'undo'),
         );
-      if (changed && context) await rememberDecision(tx, row, context);
+      const recorded = changed && context ? await rememberDecision(tx, row, context) : undefined;
       if (changed && context && this.reflect) {
-        const event = feedbackReflection(row, context);
+        const event = feedbackReflection(row, context, recorded);
         if (event) await this.reflect(tx, event);
       }
       return !!changed;
+    });
+  }
+  async investigated(account: Account, row: Item, candidate: Candidate, now: number) {
+    const { userId, revision } = account;
+    await this.db.transaction(async (tx) => {
+      if (!(await tx(users).where({ userId, revision, enabled: true }).forUpdate().first('userId'))) return;
+      const current = await tx(items)
+        .where({ userId, id: row.id, revision: row.revision, state: 'active', digest: row.digest })
+        .where('expires', '>', now)
+        .forUpdate()
+        .first('id');
+      if (!current) return;
+      const updated = { ...row, updatedAt: now };
+      const context = { account, candidate, action: 'investigate' as const };
+      const recorded = await rememberDecision(tx, updated, context);
+      const event = feedbackReflection(updated, context, recorded);
+      if (event && this.reflect) await this.reflect(tx, event);
     });
   }
   async clear(userId: string, now = Date.now()) {
@@ -352,6 +433,7 @@ export class KnexInsightRepository implements Repository {
     limit: number,
     now: number,
     gap: number,
+    routineLimit?: number,
   ) {
     const effects = typeof key === 'string' ? [key] : [...key];
     if (!effects.length || effects.length > limit || new Set(effects).size !== effects.length) return false;
@@ -363,18 +445,10 @@ export class KnexInsightRepository implements Repository {
       if (!lock) return false;
       // Retain only the opaque reservation for the rolling cap. A timezone change,
       // DST or an opt-out and re-enable cannot reset the physical request budget.
-      const type = bucket.split(':')[0];
-      const recent = tx(usage).where({ userId });
-      if (type === 'model' || type === 'alert') {
-        recent.andWhere((q) =>
-          q
-            .where({ bucket })
-            .orWhere((inner) => inner.where('bucket', 'like', type + ':%').andWhere('at', '>', now - day)),
-        );
-      } else recent.andWhere({ bucket });
-      const rows = await recent.orderBy('at', 'desc').limit(limit);
+      const rows = await currentUsage(tx, userId, bucket, now).orderBy('at', 'desc').limit(limit);
       if (rows.length + effects.length > limit || (rows.length && now - Number(rows[0].at) < gap))
         return false;
+      if (routineLimit !== undefined && ordinaryCount(rows) + effects.length > routineLimit) return false;
       return insertReservations(tx, userId, effects, bucket, now);
     });
   }
@@ -386,9 +460,10 @@ export class KnexInsightRepository implements Repository {
     id: string,
     limit: number,
     now: number,
+    plan?: Dispatch,
   ) {
     const { userId, revision: epoch } = account;
-    const binding = { userId, itemId: item.id, revision: item.revision, epoch, briefing };
+    const binding = { userId, itemId: item.id, revision: item.revision, epoch };
     return this.db.transaction(async (tx) => {
       const locked = await tx(users)
         .where({ userId, revision: epoch, enabled: true })
@@ -396,46 +471,86 @@ export class KnexInsightRepository implements Repository {
       if (!locked) return;
       const current = await tx(items)
         .where({ id: item.id, userId, revision: item.revision })
-        .whereNull('notified')
         .where('expires', '>', now)
         .first();
       if (
         !current ||
-        current.seen ||
-        (account.continuity?.smartCatchUp && current.reviewedDigest === current.digest)
+        (current.notified !== null && (!plan?.repeat || Number(current.notified) !== item.notified)) ||
+        parseAlert(current.alert).acknowledged ||
+        (!plan?.overrideRead &&
+          (current.seen || (account.continuity?.smartCatchUp && current.reviewedDigest === current.digest)))
       )
         return;
+      const key = briefing ? 'digest:' + date : (plan?.key ?? 'alert:' + item.id);
+      const bucket = 'alert:' + date + (plan && plan.routineLimit === undefined ? ':priority' : '');
       const pending = await tx('insight_deliveries').where(binding).first();
-      if (pending) return now - Number(pending.created) < 900000 ? String(pending.id) : undefined;
-      const key = briefing ? 'digest:' + date : 'alert:' + item.id;
+      if (pending) {
+        // A briefing is eligible only during its original 15-minute window.
+        // An individual notification can recover while its evidence remains current.
+        if (Boolean(pending.briefing) !== briefing || (briefing && now - Number(pending.created) >= 900000))
+          return;
+        const resumed = await renewReservation(tx, userId, key, bucket, now, plan?.limit ?? limit, plan);
+        return resumed ? String(pending.id) : undefined;
+      }
       const reserved = await new KnexInsightRepository(tx).reserve(
         userId,
         epoch,
         key,
-        'alert:' + date,
-        limit,
+        bucket,
+        plan?.limit ?? limit,
         now,
-        3600000,
+        plan?.gap ?? 3600000,
+        plan?.routineLimit,
       );
       if (!reserved) return;
-      await tx('insight_deliveries').insert({ id, ...binding, created: now });
+      await tx('insight_deliveries').insert({ id, ...binding, briefing, created: now });
+      const state = parseAlert(current.alert);
+      await tx(items)
+        .where({ userId, id: item.id })
+        .update({
+          alert: JSON.stringify({
+            ...state,
+            notificationId: briefing ? undefined : id,
+            receivedAt: undefined,
+          }),
+        });
       return id;
     });
   }
-  async notify(item: Item, now: number) {
-    return Boolean(
-      await this.db(items)
-        .where({ id: item.id, userId: item.userId, revision: item.revision })
-        .whereNull('notified')
-        .update({ notified: now }),
-    );
+  async notify(item: Item, now: number, receipt?: Receipt) {
+    return this.db.transaction(async (tx) => {
+      const q = () => tx(items).where({ id: item.id, userId: item.userId, revision: item.revision });
+      const row = await q().forUpdate().first();
+      if (!row || (row.notified !== null && (!receipt || Number(row.notified) !== item.notified)))
+        return false;
+      const alert = parseAlert(row.alert);
+      if (alert.acknowledged) return false;
+      const updated = receipt ? sent(alert, receipt, now) : alert;
+      await q().update({ notified: now, alert: JSON.stringify(updated) });
+      await tx('insight_deliveries')
+        .where({ userId: item.userId, itemId: item.id, revision: item.revision })
+        .del();
+      return true;
+    });
   }
   async cleanup(now: number) {
     await this.operations.cleanup(now);
     await this.db('insight_learning').where('expires', '<=', now).del();
     await this.db(intents).where('expires', '<=', now).del();
     await this.db('insight_deliveries')
-      .where('created', '<', now - 900000)
+      .where('created', '<=', now - 900000)
+      .andWhere((q) =>
+        q
+          .where({ briefing: true })
+          .orWhereNotExists(
+            this.db(items)
+              .select('id')
+              .where('id', this.db.ref('insight_deliveries.itemId'))
+              .where('revision', this.db.ref('insight_deliveries.revision'))
+              .whereIn('state', ['active', 'snoozed'])
+              .where('expires', '>', now),
+          ),
+      )
       .del();
     await this.db(usage)
       .where('at', '<', now - 90 * day)
@@ -443,10 +558,36 @@ export class KnexInsightRepository implements Repository {
     await this.db(items)
       .where('expires', '<=', now)
       .whereIn('state', ['active', 'snoozed'])
-      .update({ state: 'expired', updatedAt: now });
+      // Expiration is housekeeping. Keep the time of the actual change or review.
+      .update({ state: 'expired' });
+    const cutoff = now - 30 * day;
     await this.db(items)
-      .where('updatedAt', '<', now - 30 * day)
-      .whereIn('state', ['expired', 'withdrawn', 'resolved', 'dismissed'])
+      .where((q) => q.where({ state: 'expired' }).where('expires', '<', cutoff))
+      .orWhere((q) =>
+        q.whereIn('state', ['withdrawn', 'resolved', 'dismissed']).where('updatedAt', '<', cutoff),
+      )
       .del();
   }
+}
+
+// The owner lock is held. A retry occupies the original slot, but must still
+// respect other interruptions, current limits and any newly reserved capacity.
+async function renewReservation(
+  tx: Knex.Transaction,
+  userId: string,
+  effect: string,
+  bucket: string,
+  now: number,
+  limit: number,
+  plan?: Dispatch,
+) {
+  if (limit <= 0) return false;
+  const others = await currentUsage(tx, userId, bucket, now)
+    .whereNot({ effect })
+    .orderBy('at', 'desc')
+    .limit(limit);
+  if (others.length >= limit || (others.length && now - Number(others[0].at) < (plan?.gap ?? 3600000)))
+    return false;
+  if (plan?.routineLimit !== undefined && ordinaryCount(others) >= plan.routineLimit) return false;
+  return !!(await tx(usage).where({ userId, effect }).update({ bucket, at: now }));
 }

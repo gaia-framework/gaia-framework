@@ -3,6 +3,30 @@ import { test } from 'node:test';
 import { InsightsClient } from '../src/clients/InsightsClient';
 import { InsightActions } from '../src/models/insights/Insight';
 
+test('situation edits are revision checked and keep the selected project, Assistant and zero limit', async () => {
+  const scope = { projectId: 'project', assistantId: 'assistant' };
+  const commands: unknown[] = [];
+  const client = new InsightsClient({
+    async request(path, init) {
+      assert.equal(path, '/me/insights/continuity');
+      commands.push(JSON.parse(String(init.body)));
+      return Response.json({ situations: [], investigationLimit: 0 });
+    },
+  });
+  const edit = {
+    ...scope,
+    revision: 7,
+    action: 'situation_link',
+    id: 'goal',
+    itemId: 'item',
+    decision: 'exclude',
+  } as const;
+  const budget = { ...scope, revision: 8, action: 'settings', investigationLimit: 0 } as const;
+  assert.deepEqual((await client.updateContinuity(edit)).situations, []);
+  assert.equal((await client.updateContinuity(budget)).investigationLimit, 0);
+  assert.deepEqual(commands, [edit, budget]);
+});
+
 test('Preview accepts each supported operation without submitting a confirmation', async () => {
   const requests: string[] = [];
   const client = new InsightsClient({
@@ -47,6 +71,8 @@ test('Insights uses owner routes with explicit revision, channel and preview det
   await client.briefing({}, options);
   await client.get('a b', options);
   await client.evidence('a b', options);
+  await client.response('a b', { action: 'acknowledge', revision: 3 }, options);
+  await client.response('a b', { action: 'received', revision: 3, notificationId: 'notice' }, options);
   await client.feedback('a b', { action: 'dismiss', revision: 3 }, options);
   await client.refresh(scope, options);
   await client.clear(options);
@@ -66,6 +92,8 @@ test('Insights uses owner routes with explicit revision, channel and preview det
     ['GET /me/insights/briefing', undefined],
     ['GET /me/insights/a%20b', undefined],
     ['GET /me/insights/a%20b/evidence', undefined],
+    ['POST /me/insights/a%20b/response', { action: 'acknowledge', revision: 3 }],
+    ['POST /me/insights/a%20b/response', { action: 'received', revision: 3, notificationId: 'notice' }],
     ['POST /me/insights/a%20b/feedback', { action: 'dismiss', revision: 3 }],
     ['POST /me/insights/refresh', scope],
     ['DELETE /me/insights/history', undefined],

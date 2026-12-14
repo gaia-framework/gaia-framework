@@ -5,7 +5,7 @@ import type { LoggerService } from '../../../../../core/domain/ports/services/Lo
 import CoreTypes from '../../../../../core/infrastructure/di/types.js';
 import type { Notification, NotificationPushEndpoint, PushDeliveryResult } from '../../../domain/models/Notification.js';
 import type { PushDeliveryProvider } from '../../../domain/ports/services/PushDeliveryProvider.js';
-import { buildNotificationPushPayload } from './pushPayload.js';
+import { buildNotificationPushPayload, isIndependentAlert } from './pushPayload.js';
 
 @injectable()
 export class WebPushDeliveryProvider implements PushDeliveryProvider {
@@ -35,7 +35,7 @@ export class WebPushDeliveryProvider implements PushDeliveryProvider {
 
     try {
       await webpush.sendNotification(endpoint.subscription as unknown as webpush.PushSubscription, JSON.stringify(buildNotificationPushPayload(notification)), {
-        ...(notification.type === 'watcher.match' && { topic: notification.id.replaceAll('-', '').slice(0, 32) }),
+        ...(isIndependentAlert(notification.type) && { topic: notification.id.replaceAll('-', '').slice(0, 32) }),
         TTL: this.configService.getOptionalNumber('notifications.push.webPush.ttlSeconds') ?? 60,
       });
       return { outcome: 'delivered' };

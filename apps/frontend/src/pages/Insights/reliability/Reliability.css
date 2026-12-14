@@ -1,0 +1,179 @@
+.insights-page .alert-policy {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.insights-page .alert-policy p {
+  margin: 0;
+}
+.insights-page .alert-policy small,
+.insights-page .delivery-log time {
+  display: block;
+  color: var(--task-muted);
+  line-height: 1.5;
+}
+.insights-page .alert-policy textarea {
+  display: block;
+  resize: vertical;
+  width: 100%;
+  margin-top: 0.55rem;
+  line-height: 1.6;
+}
+.insights-page .priority-editor {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.2rem 0.75rem;
+  align-items: baseline;
+  font-weight: 600;
+}
+.insights-page .priority-editor small {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.insights-page .priority-editor textarea {
+  grid-column: 1 / -1;
+  background: var(--task-field);
+  font-weight: 400;
+}
+.insights-page .priority-editor textarea[aria-invalid='true'] {
+  border-color: var(--bs-danger-text-emphasis);
+}
+.insights-page .alert-policy > small {
+  margin-bottom: 0;
+}
+.insights-page .alert-policy > .form-check + .form-check {
+  border-top: 1px solid var(--task-border);
+  margin-top: 0;
+  padding-top: 0.95rem;
+}
+.insights-page .alert-policy > .form-check + .form-check .form-check-input {
+  margin-top: 0.25rem;
+}
+.insights-page .alert-policy > .form-check-label,
+.insights-page .alert-policy .form-check-label {
+  display: block;
+}
+.insights-page .alert-policy > .form-check .form-check-label small {
+  margin: 0.2rem 0 0;
+}
+.insights-page .policy-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1rem;
+}
+.insights-page .policy-numbers label {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.insights-page .alert-choices > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.insights-page .alert-choices button {
+  border-radius: 2rem;
+  min-height: 2.25rem;
+}
+.insights-page .alert-choices button[aria-pressed='true'] {
+  border-color: var(--task-accent);
+}
+.insights-page .delivery-log {
+  border-inline-start: 2px solid var(--task-border);
+  padding-inline-start: 1.1rem;
+  margin: 0.85rem 0 0.85rem 0.35rem;
+  list-style: none;
+}
+.insights-page .delivery-log li {
+  position: relative;
+  margin: 0;
+  padding: 0.45rem 0;
+  background: none;
+  white-space: normal;
+}
+.insights-page .delivery-log li:before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -1.41rem;
+  top: 0.95rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--task-accent);
+}
+.insights-page .delivery-log time {
+  font-size: 0.82rem;
+}
+.insights-page .alert-rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  margin-inline-start: auto;
+  color: var(--task-muted);
+  font-size: 0.9rem;
+}
+.insights-page .alert-rating select {
+  color: var(--shell-text);
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.9rem;
+}
+.insights-page .alert-priority {
+  text-transform: capitalize;
+  border: 1px solid var(--task-border);
+  padding: 0.12rem 0.55rem;
+  border-radius: 2rem;
+}
+.insights-page .alert-priority[data-high='true'] {
+  background: color-mix(in srgb, currentColor 9%, var(--task-surface));
+  border-color: color-mix(in srgb, currentColor 55%, transparent);
+  color: var(--bs-warning-text-emphasis);
+}
+.insights-page .alert-priority[data-priority='critical'] {
+  color: var(--bs-danger-text-emphasis);
+}
+.insights-page .alert-protection {
+  padding-block: 0.8rem;
+  display: flex;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  align-items: center;
+  border-bottom: 1px solid var(--task-border);
+}
+.insights-page .alert-protection > .insight-actions {
+  margin: 0;
+}
+.insights-page .alert-protection [role='status'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  color: var(--task-muted);
+}
+.insights-page .alert-protection [role='status'] svg {
+  color: var(--task-accent);
+}
+.insights-page .alert-protection .insight-review {
+  flex-basis: 100%;
+  margin: 0;
+}
+@media (max-width: 42rem) {
+  .insights-page .alert-protection > .insight-actions,
+  .insights-page .alert-rating {
+    width: 100%;
+  }
+  .insights-page .alert-rating {
+    justify-content: space-between;
+  }
+  .insights-page .alert-rating select {
+    flex: 1;
+  }
+}
+.insights-page .alert-protection p {
+  margin: 0.5rem 0;
+}

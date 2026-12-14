@@ -1,3 +1,5 @@
+import type { TaskDefinitionService } from '../../../../core/application/services/tasks/TaskDefinitionService.js';
+import { estimateEffort } from '../../domain/reliability/Planning.js';
 import { CommitmentCoverage } from '../../domain/CommitmentCoverage.js';
 import type { Goal } from '../../domain/continuity/Continuity.js';
 import { feedbackSources } from '../../../../core/infrastructure/persistence/repositories/identity/RecordFeedbackReflection.js';
@@ -249,7 +251,7 @@ export class GaiaSources implements Sources {
             .read(a, s, now, visible(this.config, 'commitment') && visible(this.config, 'conflict'))
             .catch(() => undefined)
         : undefined;
-    const coverage = new CommitmentCoverage(now, Math.max(a.since, a.grantedAt?.activity ?? 0));
+    const coverage = new CommitmentCoverage(now, Math.max(a.since, a.grantedAt?.activity ?? 0), a.userId);
     if (p.includes('activity')) jobs.push(this.reader.activity(a, s, now, coverage));
     if (p.includes('identity') && this.adaptive) jobs.push(this.reader.recommendations(a, s, now));
     const settled = await Promise.allSettled(jobs);
@@ -272,9 +274,23 @@ export class GaiaSources implements Sources {
         visible(this.config, 'recommendation') && a.settings.categories.includes('recommendation'),
       ),
     );
-    const guarded = this.applyCoverage(live, coverage, p, settled);
+    const estimates =
+      a.settings.reliability?.planning && p.includes('learned') && context?.health.get('learned') === 'ok'
+        ? live.map(estimateEffort(context.records, now, s, this.historyStart(a, s)))
+        : live;
+    const guarded = this.applyCoverage(estimates, coverage, p, settled);
     return [...guarded, ...(await this.previous(a, s, now).catch(() => []))];
   }
+
+  private historyStart(a: Account, s: Scope) {
+    return Math.max(
+      a.since,
+      a.grantedAt?.learned ?? 0,
+      a.grantedAt?.['project:' + s.projectId] ?? 0,
+      a.grantedAt?.['assistant:' + s.assistantId] ?? 0,
+    );
+  }
+
   private applyCoverage(
     live: Candidate[],
     coverage: CommitmentCoverage,
@@ -285,6 +301,8 @@ export class GaiaSources implements Sources {
     return live.map((c): Candidate => {
       if (c.kind !== 'commitment') return c;
       if (unknown) return { ...c, covered: 'unknown' };
+      const reservedTask = coverage.reservation(c);
+      if (reservedTask) return { ...c, covered: true, reservedTask };
       return coverage.covers(c) ? { ...c, covered: true } : c;
     });
   }
@@ -312,7 +330,42 @@ export class GaiaSources implements Sources {
       (await this.preferences.getPreferences(userId)).categories.insights ?? { toast: false, push: false }
     );
   }
-  async notify(userId: string, id: string, itemId: string | null, canPush: () => Promise<boolean>) {
+  async scheduleReminder(a: Account, c: Candidate, id: string, dueAt: string) {
+    const conversationId = c.evidence[0]?.conversationId;
+    if (!conversationId || !(await this.reader.authorized(a.userId, personal, conversationId)))
+      throw new Error('Source no longer available');
+    const tasks = this.services.get<TaskDefinitionService>(CoreTypes.TaskDefinitionService);
+    const store = this.services.get<CognitiveMemoryStore>(CoreTypes.CognitiveMemoryStore);
+    const memoryId = c.key.slice('memory:'.length);
+    if (!c.key.startsWith('memory:') || !(await store.learning(a.userId)))
+      throw new Error('Commitment unavailable');
+    const link = await store.reserveAction(a.userId, null, memoryId, 'reminder', id, id);
+    if (link.resourceId !== id) throw new Error('A reminder is already linked');
+    if (link.status === 'created') return;
+    if (!(await tasks.recoverReservedTask?.(id, a.userId)))
+      await tasks.createTask(
+        a.userId,
+        {
+          executionMode: 'message',
+          conversationRoutingPolicy: 'reply_to_origin',
+          deliveryChannels: ['conversation'],
+          schedule: { dueAt, timezone: 'UTC' },
+          payload: {
+            kind: 'message',
+            content: [{ type: 'text', text: 'Review this commitment. ' + c.summary }],
+          },
+        },
+        { conversationId, reservedId: id },
+      );
+    await store.confirmAction(id);
+  }
+  async notify(
+    userId: string,
+    id: string,
+    itemId: string | null,
+    canPush: () => Promise<boolean>,
+    report?: Parameters<Sources['notify']>[4],
+  ) {
     const notifications = this.services.get<NotificationAppService>(NotificationTypes.NotificationAppService);
     await notifications.createNotificationOnce(
       id,
@@ -329,6 +382,7 @@ export class GaiaSources implements Sources {
         },
       },
       canPush,
+      report,
     );
   }
   async investigate(a: Account, s: Scope, candidate: Candidate) {

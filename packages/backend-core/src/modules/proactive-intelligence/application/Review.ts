@@ -1,10 +1,18 @@
+import { projectAllowed } from '../domain/reliability/Policy.js';
 import { interruptionHold } from './Availability.js';
 import { AppError } from '../../../shared/types/errorTypes.js';
-import { iso, type InsightSettings, type Preferences, type Scope } from '../domain/Insight.js';
+import {
+  iso,
+  sameDestination,
+  type InsightSettings,
+  type Preferences,
+  type Scope,
+} from '../domain/Insight.js';
 import type { Account, Item, Repository, Sources } from './Ports.js';
 import { digest, destination, prioritize, type Match } from './Selection.js';
-import { localTime } from '../domain/Timing.js';
-import { explain, type Interruptions } from '../domain/Interruption.js';
+import { isBriefingSlot, localTime } from '../domain/Timing.js';
+import { explain, holdForBriefing, type Interruptions } from '../domain/Interruption.js';
+import { emptyCapacity, forecast, includeCapacity, predictive } from '../domain/reliability/Forecast.js';
 import type { QuietRequest } from './Inputs.js';
 
 export type ChangeReason = 'items' | 'preferences' | 'review' | 'withdrawal';
@@ -29,7 +37,11 @@ export class InsightReview {
     private readonly config: InsightSettings,
     private readonly clock: () => number,
     private readonly current: (a: Account, scope: Scope, now: number) => Promise<Match[]>,
-    private readonly display: (a: Account, m: Match, now: number) => Promise<unknown>,
+    private readonly display: (
+      a: Account,
+      m: Match,
+      now: number,
+    ) => Promise<{ id: string; title: string; why: string }>,
   ) {}
 
   private async permitted(a: Account, scope: Scope) {
@@ -100,6 +112,34 @@ export class InsightReview {
     return { reviewed: rows.length };
   }
 
+  private async sharedDemand(a: Account, scope: Scope, now: number) {
+    const total = emptyCapacity();
+    for (const other of await this.sources.destinations(a)) {
+      if (sameDestination(scope, other) || !projectAllowed(a.settings, other)) continue;
+      // Only recheck explicitly enabled destinations with an indexed deadline.
+      // Never include their titles, individual times or identifiers in the response.
+      try {
+        const rows = await this.db.items(a.userId, other);
+        if (!rows.some((r) => r.alert?.deadline && r.expires > now && !r.alert.acknowledged)) continue;
+        const entries = await this.current(a, other, now);
+        const live = prioritize(entries, a, now, this.config.personalizationEnabled);
+        const next = forecast(
+          this.config,
+          a.settings,
+          live,
+          entries.map((entry) => entry.candidate),
+          now,
+          a.continuity?.smartCatchUp,
+        );
+        includeCapacity(total, next.capacity);
+      } catch {
+        // As in the worker, an unavailable source cannot reserve speculative capacity.
+        continue;
+      }
+    }
+    return total;
+  }
+
   async quiet(userId: string, request: QuietRequest) {
     const a = await this.db.account(userId);
     const scope = destination(request);
@@ -112,24 +152,59 @@ export class InsightReview {
       now,
       entries.map((e) => e.row.id),
     );
-    const allowed = new Set(
-      prioritize(entries, a, now, this.config.personalizationEnabled).map(({ row }) => row.id),
-    );
+    const live = prioritize(entries, a, now, this.config.personalizationEnabled);
+    const allowed = new Set(live.map(({ row }) => row.id));
     const hold =
-      this.config.enabled && !this.config.shadow && !scope.projectId && !scope.assistantId
+      this.config.enabled && !this.config.shadow && projectAllowed(settings, scope)
         ? await interruptionHold(this.sources, a, now)
         : undefined;
-    const reviewed = entries.map((entry) => ({
-      ...entry,
-      reviewed: !!a.continuity?.smartCatchUp && entry.row.reviewedDigest === entry.row.digest,
-    }));
-    const run = (p: Preferences) => explain(this.config, p, scope, reviewed, allowed, log, now, hold);
+    const preview = request.preview ? { ...settings, ...request.preview } : undefined;
+    const relevant = predictive(this.config, settings) ? settings : preview;
+    const outside =
+      relevant &&
+      entries.length &&
+      projectAllowed(settings, scope) &&
+      predictive(this.config, relevant) &&
+      relevant.reliability?.alertProjects.length
+        ? await this.sharedDemand({ ...a, settings: relevant }, scope, now)
+        : emptyCapacity();
+    const run = (p: Preferences) => {
+      const projection = forecast(
+        this.config,
+        p,
+        live,
+        entries.map((entry) => entry.candidate),
+        now,
+        a.continuity?.smartCatchUp,
+      );
+      if (predictive(this.config, p)) includeCapacity(projection.capacity, outside);
+      const slot = isBriefingSlot(p, now);
+      const reviewed = entries.map((entry) => {
+        const plannedStart = projection.starts.get(entry.row.id);
+        return {
+          ...entry,
+          plannedStart,
+          waitForBriefing: holdForBriefing(this.config, p, a.continuity, entry, slot, plannedStart),
+          reviewed: !!a.continuity?.smartCatchUp && entry.row.reviewedDigest === entry.row.digest,
+        };
+      });
+      return explain(
+        this.config,
+        p,
+        scope,
+        reviewed,
+        allowed,
+        { ...log, forecast: projection.capacity },
+        now,
+        hold,
+      );
+    };
     if (entries.length) await this.assertCurrent(a, scope);
     else if ((await this.db.account(userId)).revision !== a.revision) throw stale();
     return {
       asOf: iso(now),
       ...run(settings),
-      preview: request.preview ? run({ ...settings, ...request.preview }) : null,
+      preview: preview ? run(preview) : null,
     };
   }
 }

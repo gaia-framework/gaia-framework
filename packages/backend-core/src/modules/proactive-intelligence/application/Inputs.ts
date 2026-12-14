@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { policy } from './reliability/Contract.js';
 import { categories, feedbackActions } from '../domain/Insight.js';
 
 const identifier = z.string().trim().min(1).max(160);
@@ -11,6 +12,7 @@ export const page = scope.extend({
   history: z.enum(['true', 'false']).optional(),
 });
 export const preferences = z.strictObject({
+  reliability: policy.optional(),
   revision,
   enabled: z.boolean(),
   paused: z.boolean(),

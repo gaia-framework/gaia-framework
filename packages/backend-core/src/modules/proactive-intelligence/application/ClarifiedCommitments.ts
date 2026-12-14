@@ -75,8 +75,16 @@ export async function clarifyCommitments(
     if (s.observed < start || !undatedClock(s.quote)) continue;
     outstanding.set(s.messageId, s);
   }
-  if (!outstanding.size) return;
-  for (const reply of await read([...outstanding.keys()])) {
+  // The adjacent-turn repository accepts at most 300 IDs per snapshot. The
+  // outstanding commitments index can span many such pages. Resolve only after
+  // all reads succeed so a later page error cannot publish partial evidence.
+  const ids = [...outstanding.keys()];
+  const replies: Reply[] = [];
+  const batch = 300;
+  for (let offset = 0; offset < ids.length; offset += batch) {
+    replies.push(...(await read(ids.slice(offset, offset + batch))));
+  }
+  for (const reply of replies) {
     const record = outstanding.get(reply.statementId);
     if (record) record.dayAnswer = resolveDay(owner, record, reply, now);
   }

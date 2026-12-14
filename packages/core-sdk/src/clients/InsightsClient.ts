@@ -11,6 +11,7 @@ import type {
   InsightAction,
   InsightEvidence,
   InsightFeedback,
+  InsightReaction,
   InsightFilter,
   InsightPage,
   InsightPreferences,
@@ -113,6 +114,10 @@ export class InsightsClient {
       'GET',
       options,
     );
+  }
+
+  response(id: string, input: InsightReaction, options?: RequestOptions) {
+    return this.request<Insight>(`/me/insights/${segment(id)}/response`, 'POST', options, input);
   }
 
   feedback(id: string, input: InsightFeedback, options?: RequestOptions) {

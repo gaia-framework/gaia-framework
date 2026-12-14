@@ -1,13 +1,31 @@
+import { projectAllowed, pressing, timed, priority, type Alert } from './reliability/Policy.js';
 import { canInterrupt, deliveryOpen } from './CategoryPolicy.js';
 import type { Candidate, InsightSettings, Preferences, Scope } from './Insight.js';
-import { personal, sameDestination } from './Insight.js';
 import { quiet, isBriefingSlot } from './Timing.js';
+import { routineAllowance, type Capacity } from './reliability/Forecast.js';
+import { prefersBriefing, type Continuity } from './continuity/Continuity.js';
 
-export type Interruptions = { count: number; last: number | null; briefed: boolean; reserved: Set<string> };
+export type Interruptions = {
+  count: number;
+  ordinaryCount?: number;
+  last: number | null;
+  briefed: boolean;
+  reserved: Set<string>;
+  forecast?: Capacity;
+};
 interface Entry {
   candidate: Candidate;
   reviewed?: boolean;
-  row: { id: string; state: string; seen: boolean; notified: number | null; snooze: number | null };
+  plannedStart?: number;
+  waitForBriefing?: boolean;
+  row: {
+    alert?: Alert;
+    id: string;
+    state: string;
+    seen: boolean;
+    notified: number | null;
+    snooze: number | null;
+  };
 }
 
 const labels = {
@@ -25,6 +43,12 @@ const labels = {
   cooldown: 'An interruption was reserved in the past hour.',
   quiet: 'Quiet hours are in effect.',
   empty: 'No current items qualify for an alert.',
+  acknowledged: 'Already acknowledged on a device',
+  protected: 'Protected until the last 30 minutes before the deadline',
+  reserved: 'Remaining capacity is reserved for urgent and critical alerts',
+  forecast: 'Saving alert capacity for an upcoming deadline.',
+  planned: 'Waiting until the estimated time to start this commitment.',
+  topicBriefing: 'You chose to receive these updates in your briefing.',
   snoozed: 'Snoozed until later',
   muted: 'Category muted',
   read: 'Already read',
@@ -40,6 +64,26 @@ const labels = {
   covered: 'Already covered by a scheduled reminder or Watcher',
 };
 type Code = keyof typeof labels;
+
+export function holdForBriefing(
+  config: InsightSettings,
+  p: Preferences,
+  continuity: Continuity | undefined,
+  entry: Entry,
+  briefing: boolean,
+  plannedStart?: number,
+) {
+  if (
+    briefing ||
+    plannedStart !== undefined ||
+    !p.briefingTime ||
+    !p.personalize ||
+    config.personalizationEnabled === false
+  )
+    return false;
+  if (entry.row.alert?.protected || pressing(priority(p, entry.candidate, entry.row.alert))) return false;
+  return prefersBriefing(continuity, entry.candidate);
+}
 
 export function allowsNotification(c: Candidate, p: Preferences, briefing: boolean) {
   return (
@@ -63,7 +107,7 @@ function deployment(c: InsightSettings, p: Preferences, s: Scope): Code | undefi
   if (!c.enabled || !p.enabled) return 'off';
   if (p.paused) return 'paused';
   if (c.shadow || p.shadow) return 'shadow';
-  if (!sameDestination(s, personal)) return 'private';
+  if (!projectAllowed(p, s)) return 'private';
   if (!p.sources.length) return 'access';
   if (!deliveryOpen(c)) return 'operator';
 }
@@ -89,28 +133,70 @@ function withheld(
 ): Code | undefined {
   const { candidate: item, row } = entry;
   if (row.state === 'snoozed' && (row.snooze ?? 0) > now) return 'snoozed';
-  if (row.notified !== null) return 'sent';
-  if (log.reserved.has('alert:' + row.id) && !isBriefingSlot(p, now)) return 'sent';
-  if (row.seen) return 'read';
-  if (entry.reviewed) return 'reviewed';
+  if (row.alert?.acknowledged) return 'acknowledged';
+  if (row.alert?.protected && !item.urgent) return 'protected';
+  const critical = priority(p, item, row.alert) === 'critical';
+  const due = critical && timed(item) && item.urgent && !row.alert?.urgentAlerted;
+  const r = p.reliability;
+  const attempts = row.alert?.attempts ?? 0;
+  const again =
+    critical &&
+    r?.retryLimit &&
+    attempts &&
+    attempts <= r.retryLimit &&
+    row.notified !== null &&
+    now - row.notified >= r.retryMinutes * 60000;
+  if (!due && !again) {
+    if (row.notified !== null || (log.reserved.has('alert:' + row.id) && !isBriefingSlot(p, now)))
+      return 'sent';
+    if (row.seen) return 'read';
+    if (entry.reviewed) return 'reviewed';
+  }
   if (item.historical) return 'imported';
   if (item.classification === 'suggestion') return 'suggestion';
   if (item.covered === 'unknown') return 'unavailable';
   if (item.covered) return 'covered';
-  return timingReason(c, p, item, log, now);
+  const limit = Math.min(p.dailyLimit, c.dailyNotificationLimit);
+  if (
+    !pressing(priority(p, item, row.alert)) &&
+    r?.reserve &&
+    (log.ordinaryCount ?? log.count) >= limit - r.reserve &&
+    log.count < limit
+  )
+    return 'reserved';
+  return timingReason(c, p, entry, log, now, critical);
 }
 function timingReason(
   c: InsightSettings,
   p: Preferences,
-  item: Candidate,
+  entry: Entry,
   log: Interruptions,
   now: number,
+  critical: boolean,
 ): Code | undefined {
+  const item = entry.candidate;
   if (!canInterrupt(c, item.kind)) return 'category';
   if (!channel(c, p)) return p.voice && c.voiceEnabled !== false ? 'voice' : undefined;
   const briefing = isBriefingSlot(p, now);
+  if (critical && p.level !== 'minimal') return;
+  if (entry.plannedStart !== undefined) return entry.plannedStart > now ? 'planned' : undefined;
+  if (entry.waitForBriefing) return 'topicBriefing';
   if (briefing && log.briefed) return 'briefing';
   if (!allowsNotification(item, p, briefing)) return 'timing';
+  const limit = Math.min(p.dailyLimit, c.dailyNotificationLimit);
+  if (log.forecast && !item.urgent && log.count < limit) {
+    const budget = routineAllowance(limit, log.forecast, now, p.reliability?.reserve);
+    if (log.count >= budget.limit || (log.ordinaryCount ?? log.count) >= budget.routineLimit)
+      return 'forecast';
+  }
+}
+
+function exception(code: Code, p: Preferences, entry: Entry) {
+  const level = priority(p, entry.candidate, entry.row.alert);
+  if (code === 'cooldown') return pressing(level) && p.reliability?.bypassCooldown;
+  if (code === 'busy') return (level === 'important' || pressing(level)) && p.reliability?.allowBusy;
+  if (code === 'quiet') return level === 'critical' && p.reliability?.criticalQuiet;
+  return false;
 }
 
 export function explain(
@@ -127,13 +213,15 @@ export function explain(
   const blocked = deployment(c, p, s);
   const global = blocked ? [blocked] : policy(c, p, log, now);
   if (!blocked && hold) global.push(hold);
-  for (const reason of global) counts.set(reason, 0);
+  if (!entries.length || blocked) for (const reason of global) counts.set(reason, 0);
   let eligible = 0;
   for (const entry of blocked ? [] : entries) {
     if (!['active', 'snoozed'].includes(entry.row.state)) continue;
+    const applicable = global.filter((code) => !exception(code, p, entry));
+    for (const code of applicable) if (!counts.has(code)) counts.set(code, 0);
     const reason = withheld(c, p, entry, log, now) ?? (allowed.has(entry.row.id) ? undefined : 'muted');
     if (reason) counts.set(reason, (counts.get(reason) ?? 0) + 1);
-    else if (!global.length) eligible++;
+    else if (!applicable.length) eligible++;
   }
   if (counts.size + eligible === 0) counts.set('empty', 0);
   const reasons = Array.from(counts, ([code, count]) => ({ code, label: labels[code], count }));

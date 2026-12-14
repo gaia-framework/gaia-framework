@@ -1,4 +1,7 @@
 import { interruptionHold } from './Availability.js';
+import { defaultPolicy, restrictPolicy } from '../domain/reliability/Policy.js';
+import { available, describe, dispatchPlan, validateResponse, reasonToHold } from './reliability/Alerts.js';
+import type { Reaction } from './reliability/Contract.js';
 import { ContinuityService } from './continuity/ContinuityService.js';
 import { reducesAccess, unavailableGrant } from '../domain/Consent.js';
 import { visible as categoryVisible, canInterrupt, deliveryOpen } from '../domain/CategoryPolicy.js';
@@ -21,7 +24,7 @@ import {
   type InsightSettings,
   type Scope,
 } from '../domain/Insight.js';
-import { quiet, localTime } from '../domain/Timing.js';
+import { localTime } from '../domain/Timing.js';
 import { collect, destination, match, present, respond, prioritize, awake, type Match } from './Selection.js';
 import type { Repository, Sources, Account } from './Ports.js';
 import type { Page } from './Inputs.js';
@@ -61,6 +64,9 @@ export class InsightService {
       available: c.enabled,
       reviewEnabled: true,
       continuityEnabled: true,
+      reliabilityEnabled: true,
+      automaticRemindersEnabled:
+        c.actionsEnabled && c.automaticRemindersEnabled !== false && c.memoryEnabled !== false,
       shadow: c.shadow || !!settings.shadow,
       serverShadow: c.shadow,
       notificationCeiling: Math.min(c.dailyNotificationLimit, 100),
@@ -101,6 +107,7 @@ export class InsightService {
       ...(await this.sources.channels(userId)),
     };
     this.applyDeploymentPolicy(effective);
+    effective.reliability = restrictPolicy(effective.reliability ?? defaultPolicy(), effective);
     return effective;
   }
   async save(userId: string, changes: Partial<Preferences> & { revision: number }) {
@@ -124,6 +131,7 @@ export class InsightService {
     }
     if (changes.sources && settings.enabled) await this.checkSources(a, settings);
     this.normalizeConsent(settings);
+    this.normalizeReliability(settings, current);
     const channels = settings.enabled
       ? { toast: changes.toast, push: changes.push }
       : { toast: false, push: false };
@@ -132,6 +140,50 @@ export class InsightService {
     return this.settings(userId);
   }
 
+  private normalizeReliability(p: Preferences, previous: Preferences) {
+    const r = p.reliability;
+    if (!r) return;
+    if (!p.enabled) {
+      p.reliability = defaultPolicy();
+      return;
+    }
+    const allowed = restrictPolicy(
+      {
+        ...r,
+        learnBehavior: r.learnBehavior ?? previous.reliability?.learnBehavior,
+        predictiveAlerts: r.predictiveAlerts ?? previous.reliability?.predictiveAlerts,
+      },
+      p,
+    );
+    if (r.learnBehavior && !previous.reliability?.learnBehavior && !allowed.learnBehavior)
+      throw new AppError(400, 'Enable personalization before learning from actions.');
+    if (r.predictiveAlerts && !previous.reliability?.predictiveAlerts && !allowed.predictiveAlerts)
+      throw new AppError(400, 'Enable deadline planning before using predictive alerts.');
+    if (
+      r.autoReminders &&
+      !previous.reliability?.autoReminders &&
+      (!this.config.actionsEnabled ||
+        this.config.memoryEnabled === false ||
+        this.config.automaticRemindersEnabled === false ||
+        !allowed.autoReminders ||
+        p.shadow ||
+        p.paused ||
+        this.config.shadow)
+    )
+      throw new AppError(
+        400,
+        'Enable actions, activity and learned commitments before authorizing reminders.',
+      );
+    if (
+      r.discoverDependencies &&
+      !previous.reliability?.discoverDependencies &&
+      !allowed.discoverDependencies
+    )
+      throw new AppError(400, 'Select GitHub repositories, dependencies and investigation permission.');
+    if (r.learnOutcomes && !previous.reliability?.learnOutcomes && !allowed.learnOutcomes)
+      throw new AppError(400, 'Personalization is required for learning.');
+    p.reliability = allowed;
+  }
   private applyDeploymentPolicy(settings: Preferences) {
     if (this.config.personalizationEnabled === false) {
       settings.personalize = false;
@@ -231,7 +283,7 @@ export class InsightService {
     return result;
   }
   private async display(a: Account, item: Match, now: number) {
-    const visible = present(item.row, item.candidate, now);
+    const visible = { ...present(item.row, item.candidate, now), ...describe(a, item, now) };
     const initiative = this.sources.initiative;
     if (item.candidate.historical || !this.config.actionsEnabled || !initiative || !awake(item.row, now))
       return visible;
@@ -336,6 +388,17 @@ export class InsightService {
     if (!(await this.sources.valid(userId, destination(latest)))) throw missing();
     return { ...item, revisions };
   }
+  async response(userId: string, id: string, input: Reaction) {
+    const found = await this.find(userId, id, input.revision);
+    this.applyDeploymentPolicy(found.account.settings);
+    if (!found.account.settings.personalize && found.account.settings.reliability)
+      found.account.settings.reliability.learnOutcomes = false;
+    validateResponse(found.account, found, input);
+    if (!(await this.db.alerts.respond(found.account, found.row, found.candidate, input, this.clock())))
+      throw stale();
+    await this.db.changed?.(userId, 'items');
+    return this.get(userId, id);
+  }
   async feedback(userId: string, id: string, f: Feedback) {
     const { row, candidate, account } = await this.find(userId, id, f.revision);
     const now = this.clock();
@@ -428,6 +491,13 @@ export class InsightService {
             'Confirm the current status before taking action.',
           ].join('\n');
     if ((await this.find(userId, itemId, revision)).account.revision !== intent.epoch) throw stale();
+    if (
+      intent.action === 'investigate' &&
+      this.config.personalizationEnabled !== false &&
+      found.account.settings.reliability?.learnBehavior
+    ) {
+      await this.db.investigated?.(found.account, found.row, found.candidate, this.clock());
+    }
     return { status: 'completed', summary };
   }
   private async investigate(found: Match & { account: Account }, id: string) {
@@ -456,7 +526,7 @@ export class InsightService {
       found.candidate,
     );
   }
-  private canOffer(p: Preferences, now: number) {
+  private canOffer(p: Preferences) {
     return (
       this.config.enabled &&
       !this.config.shadow &&
@@ -467,8 +537,7 @@ export class InsightService {
       p.enabled &&
       !p.paused &&
       p.voice &&
-      p.level !== 'minimal' &&
-      !quiet(p, now)
+      p.level !== 'minimal'
     );
   }
 
@@ -477,39 +546,41 @@ export class InsightService {
       p = a.settings,
       now = this.clock();
     const none = { announcement: null };
-    if (!this.canOffer(p, now)) return none;
+    if (!this.canOffer(p)) return none;
     if (!(await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId))) return none;
     const primary = prioritize(
       await this.current(a, personal, now),
       a,
       now,
       this.config.personalizationEnabled,
-    ).find(
-      ({ row, candidate }) =>
-        !row.seen &&
-        !row.notified &&
-        (!a.continuity?.smartCatchUp || row.reviewedDigest !== row.digest) &&
-        allowsSpeech(candidate, p),
-    );
-    if (!primary || (await interruptionHold(this.sources, a, this.clock(), request.sessionId))) return none;
+    ).find((item) => available(a, item, now, false) && allowsSpeech(item.candidate, p));
+    if (!primary) return none;
+    const hold = await interruptionHold(this.sources, a, this.clock(), request.sessionId);
     if (!(await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId))) return none;
     const dispatch = this.clock();
     if (
-      quiet(p, dispatch) ||
+      reasonToHold(a, primary, dispatch, hold) ||
       primary.row.expires <= dispatch ||
       Date.parse(primary.candidate.expiresAt) <= dispatch
     )
       return none;
+    const plan = dispatchPlan(
+      a,
+      primary,
+      dispatch,
+      Math.min(p.dailyLimit, this.config.dailyNotificationLimit),
+    );
     const allowed = await this.db.reserve(
       userId,
       a.revision,
-      'alert:' + primary.row.id,
-      'alert:' + localTime(dispatch, p.timeZone).date,
-      Math.min(p.dailyLimit, this.config.dailyNotificationLimit),
+      plan.key,
+      'alert:' + localTime(dispatch, p.timeZone).date + ':priority',
+      plan.limit,
       dispatch,
-      3600000,
+      plan.gap,
     );
-    if (!allowed || !(await this.db.notify(primary.row, dispatch))) return none;
+    if (!allowed || !(await this.db.notify(primary.row, dispatch, { voice: true, urgent: true })))
+      return none;
     return { announcement: 'There is a time-sensitive item in your Insights. Would you like to review it?' };
   }
 }

@@ -1,11 +1,16 @@
+import { resolveSituations } from './Situations.js';
+import { changeLink, situationBoard } from './SituationBoard.js';
+import { suggestions } from '../reliability/Suggestions.js';
 import type { Repository, Sources, Account } from '../Ports.js';
-import { AppError } from '../../../../shared/types/errorTypes.js';
+import { UnappliedSituation } from './UnappliedSituation.js';
 import { visible } from '../../domain/CategoryPolicy.js';
 import {
   accessible,
   currentGoals,
   emptyContinuity,
   matchesGoal,
+  type ContinuityUpdate,
+  type Signal,
 } from '../../domain/continuity/Continuity.js';
 import { iso, sameDestination, type Scope, type InsightSettings } from '../../domain/Insight.js';
 import { destination, match, collect, prioritize } from '../Selection.js';
@@ -13,8 +18,19 @@ import { changeChoices } from './Choices.js';
 import { checkGoals, progress, investigating } from './GoalProgress.js';
 import { catchUpGroups, summarizeFeedback } from './Briefing.js';
 import type { Command } from './Contract.js';
+import type { SituationRequest } from './Conversation.js';
 
-const stale = () => new AppError(409, 'Settings changed. Reload your goals.');
+// Cite only the eligible journal reflections supporting this exact proposal.
+// Ranking and journal consent remain independent. Never expose signal IDs here.
+export function proposalEvidence(reviewed: Signal[], ids?: string[], explanation?: string) {
+  if (!ids?.length) return explanation;
+  const eligible = reviewed.filter((signal) => ids.includes(signal.id));
+  const summary = summarizeFeedback(eligible);
+  if (!summary.length) return explanation;
+  return [explanation, 'Adaptive Identity · ' + summary.join(' ')].filter(Boolean).join(' ');
+}
+
+const stale = () => new UnappliedSituation(409, 'Settings or the update changed. Reload your goals.');
 export class ContinuityService {
   constructor(
     private readonly db: Repository,
@@ -26,6 +42,7 @@ export class ContinuityService {
     const a = await this.db.account(userId);
     const p = a.settings;
     if (
+      a.userId !== userId ||
       !this.config.enabled ||
       this.config.shadow ||
       !p.enabled ||
@@ -34,23 +51,96 @@ export class ContinuityService {
       !accessible(p, s) ||
       !(await this.sources.valid(userId, s))
     )
-      throw new AppError(404, 'Goals unavailable');
+      throw new UnappliedSituation(404, 'Goals unavailable');
     return a;
   }
   async update(userId: string, cmd: Command) {
     const s = destination(cmd);
     const a = await this.account(userId, s);
     if (a.revision !== cmd.revision) throw stale();
-    const change = changeChoices(a, s, cmd, this.config, this.clock());
+    const change =
+      cmd.action === 'situation_link'
+        ? changeLink(a.continuity, s, cmd, await this.liveItems(a, s), this.clock())
+        : changeChoices(a, s, cmd, this.config, this.clock());
+    await this.save(a, change);
+    return this.read(userId, s);
+  }
+  private async save(a: Account, change: ContinuityUpdate) {
     if (
       !(await this.db.save(a, { ...a.settings, revision: a.revision + 1 }, this.clock(), undefined, change))
     )
       throw stale();
-    await this.db.changed?.(userId, 'preferences');
-    return this.read(userId, s);
+    await this.db.changed?.(a.userId, 'preferences');
+  }
+  async linkSituation(userId: string, s: Scope, request: SituationRequest, recheck?: () => Promise<void>) {
+    const a = await this.account(userId, s);
+    if (a.revision !== request.revision) throw stale();
+    const matches = await this.liveItems(a, s);
+    const now = this.clock();
+    const live = prioritize(matches, a, now, this.config.personalizationEnabled);
+    const item = live.find(({ row }) => row.id === request.itemId);
+    if (!item || item.row.userId !== userId || !sameDestination(item.row, s))
+      throw new UnappliedSituation(409, 'The situation or source is no longer available.');
+    const { id, revision, digest } = item.row;
+    if (revision !== request.itemRevision)
+      throw new UnappliedSituation(409, 'The update changed. Review it again.');
+
+    // Compose both edits in memory. No unlinked goal survives a rejected or stale approval.
+    const { continuity, goal } = this.selectGoal(a, s, request, now);
+    const change = changeLink(
+      continuity,
+      s,
+      {
+        action: 'situation_link',
+        revision: a.revision,
+        id: goal.id,
+        itemId: id,
+        decision: 'confirm',
+      },
+      matches,
+      now,
+    );
+    await recheck?.();
+    if ((await this.account(userId, s)).revision !== a.revision) throw stale();
+    await this.save(a, { ...change, expectedItem: { ...destination(s), id, revision, digest } });
+    return { goalId: goal.id, title: goal.title, linked: true, revision: a.revision + 1 };
+  }
+  private selectGoal(a: Account, s: Scope, request: SituationRequest, now: number) {
+    if ('goalId' in request) {
+      const goal = currentGoals(a.continuity, s).find((g) => g.id === request.goalId && g.state === 'active');
+      if (!goal) throw new UnappliedSituation(409, 'The situation is no longer available.');
+      return { continuity: a.continuity, goal };
+    }
+    const { next } = changeChoices(
+      a,
+      s,
+      {
+        action: 'save_goal',
+        revision: a.revision,
+        title: request.title,
+        state: 'active',
+        steps: [{ label: request.step, done: false }],
+      },
+      this.config,
+      now,
+    );
+    const goal = next.goals.at(-1);
+    if (!goal) throw stale();
+    return { continuity: next, goal };
+  }
+  private async liveItems(a: Account, s: Scope) {
+    const now = this.clock();
+    const candidates = await collect(this.sources, a, s, now, this.config);
+    return match(
+      await this.db.items(a.userId, s),
+      candidates.filter((c) => visible(this.config, c.kind)),
+      now,
+    );
   }
   private async feedback(a: Account, s: Scope, now: number) {
     const c = a.continuity;
+    // Outcome signals can outlive an item but never the owner's access to
+    // the source or the destination to which the feedback was given.
     const rows =
       a.signals?.filter(
         (x) =>
@@ -63,10 +153,24 @@ export class ContinuityService {
       ) ?? [];
     const personalize = this.config.personalizationEnabled !== false && a.settings.personalize;
     const signals =
-      personalize && c?.rememberFeedback
+      personalize &&
+      (c?.rememberFeedback || a.settings.reliability?.learnOutcomes || a.settings.reliability?.learnBehavior)
         ? rows
-            .filter((x) => x.ranked)
-            .map((x) => ({ id: x.id, kind: x.kind, reason: x.reason, expiresAt: iso(x.expires) }))
+            .filter(
+              (x) =>
+                x.ranked &&
+                (x.reason.startsWith('outcome_')
+                  ? a.settings.reliability?.learnOutcomes
+                  : x.reason.startsWith('behavior_')
+                    ? a.settings.reliability?.learnBehavior
+                    : c?.rememberFeedback),
+            )
+            .map((x) => ({
+              id: x.id,
+              kind: x.kind,
+              reason: x.reason.replace(/^outcome_/, ''),
+              expiresAt: iso(x.expires),
+            }))
         : [];
     const reviewed = rows.filter((r) => r.journal && r.reviewedAt && r.source === 'learned');
     if (
@@ -76,7 +180,7 @@ export class ContinuityService {
       reviewed.length < 2 ||
       !this.sources.reviewSources
     )
-      return { signals, reflections: [] };
+      return { signals, reviewed: [] };
     const allowed = new Set(
       await this.sources.reviewSources(
         a,
@@ -84,7 +188,7 @@ export class ContinuityService {
         reviewed.map((r) => r.id),
       ),
     );
-    return { signals, reflections: summarizeFeedback(reviewed.filter((r) => allowed.has(r.id))) };
+    return { signals, reviewed: reviewed.filter((r) => allowed.has(r.id)) };
   }
   async read(userId: string, selection: Partial<Scope>) {
     const s = destination(selection);
@@ -105,21 +209,46 @@ export class ContinuityService {
       now,
     );
     const live = prioritize(items, a, now, this.config.personalizationEnabled);
+    const resolved = resolveSituations(items, scopeGoals);
     const goals = scopeGoals.map((g) => ({
       id: g.id,
       title: g.title,
       state: g.state,
       steps: progress(g, checks, enabled),
-      matches: live.filter((x) => matchesGoal(g, x.candidate)).map((x) => x.row.id),
+      matches: live
+        .filter((x) => {
+          const link = g.links?.find((l) => l.fingerprint === x.row.fingerprint);
+          return link ? !link.excluded : resolved.get(x)?.id === g.id || matchesGoal(g, x.candidate);
+        })
+        .map((x) => x.row.id),
     }));
-    const groups = c.smartCatchUp ? catchUpGroups(live, scopeGoals) : [];
-    const feedback = await this.feedback(a, s, now);
+    const groups = c.smartCatchUp ? catchUpGroups(live, scopeGoals, enabled ? checks : undefined) : [];
+    const { signals, reviewed } = await this.feedback(a, s, now);
+    const options = suggestions(a, s, this.config, now);
+    // Notification preferences can be managed independently of Insights.
+    // If their current value is unavailable, withhold just the channel advice.
+    const permitted = options.some((o) => o.channel === 'push')
+      ? await this.sources.channels(userId).catch(() => undefined)
+      : undefined;
     if ((await this.account(userId, s)).revision !== a.revision) throw stale();
     return {
       revision: a.revision,
       goals,
+      investigationLimit: c.investigationLimit ?? 6,
+      situations: scopeGoals.map((g) => situationBoard(g, items, checks, enabled, resolved)),
       groups,
-      ...feedback,
+      signals,
+      reflections: summarizeFeedback(reviewed),
+      suggestions: options
+        .filter((o) => o.channel !== 'push' || permitted?.push === false)
+        .map(({ id, text, undo, effect, question, evidence, supportIds }) => ({
+          evidence: proposalEvidence(reviewed, supportIds, evidence),
+          id,
+          text,
+          undo,
+          ...(effect && { effect }),
+          ...(question && { question }),
+        })),
       smartCatchUp: c.smartCatchUp,
       rememberFeedback: c.rememberFeedback && this.config.personalizationEnabled !== false,
       backgroundInvestigations: c.backgroundInvestigations,

@@ -1054,13 +1054,20 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
     memoryId: string,
     kind: MemoryActionKind,
     fingerprint: string,
+    reservedResourceId?: string,
   ): Promise<MemoryActionLink> {
     return this.db.transaction(async (tx) => {
       const eligible = this.eligibleAction(tx, userId, projectId, memoryId, kind);
       if (tx.client.config.client === 'pg') eligible.forUpdate('l');
       if (!(await eligible.first('l.id'))) throw new Error('No eligible memory in this destination');
       await tx('memory_actions')
-        .insert({ memoryId, kind, fingerprint, status: 'requested', resourceId: randomUUID() })
+        .insert({
+          memoryId,
+          kind,
+          fingerprint,
+          status: 'requested',
+          resourceId: reservedResourceId ?? randomUUID(),
+        })
         .onConflict(['memoryId', 'kind'])
         .ignore();
       const link = await tx('memory_actions').where({ memoryId, kind }).first();

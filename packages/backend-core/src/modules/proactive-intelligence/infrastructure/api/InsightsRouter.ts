@@ -5,6 +5,7 @@ import { AppError } from '../../../../shared/types/errorTypes.js';
 import type { InsightService } from '../../application/InsightService.js';
 import * as inputs from '../../application/Inputs.js';
 import { command } from '../../application/continuity/Contract.js';
+import { reaction } from '../../application/reliability/Contract.js';
 
 function owner(req: AuthenticatedRequest) {
   if (!req.userId) throw new AppError(401, 'Unauthorized');
@@ -83,6 +84,9 @@ export class InsightsRouter {
     });
     this.router.get('/:id/evidence', async (req, res) => {
       res.json({ evidence: (await service.get(owner(req), id(req))).evidence });
+    });
+    this.router.post('/:id/response', async (req, res) => {
+      res.json(await service.response(owner(req), id(req), parse(reaction, req.body)));
     });
     this.router.post('/:id/feedback', async (req, res) => {
       res.json(await service.feedback(owner(req), id(req), parse(inputs.feedback, req.body)));

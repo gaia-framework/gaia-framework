@@ -13,6 +13,7 @@ import type {
   InsightGoal,
 } from '@gaia-framework/browser-sdk';
 import './GoalsView.css';
+import { SituationDetails } from './SituationDetails';
 
 type Change = (action: InsightContinuityChange, revision?: number) => Promise<boolean>;
 type Props = {
@@ -20,10 +21,22 @@ type Props = {
   onChange: Change;
   busy: boolean;
   prefs: InsightPreferences;
-  settings: () => void;
+  settings: (section?: 'channels' | 'schedule') => void;
 };
 const tracker = /^(?:pr|release|npm|consumer)\s/;
 const describe = (v: string) => v.replaceAll('_', ' ');
+const actions: Record<string, string> = {
+  prefer_voice: 'Preferred speech',
+  prefer_push: 'Preferred push',
+  bad_timing: 'Poor timing',
+  missed: 'Missed opportunity',
+  useful: 'Useful',
+  already_done: 'Already handled',
+  behavior_dismissed: 'Dismissed',
+  behavior_snoozed: 'Snoozed',
+  behavior_investigated: 'Investigated within an hour',
+  behavior_resolved_early: 'Resolved before an alert',
+};
 
 function ItemLinks({ ids }: { ids: string[] }) {
   const [params] = useSearchParams();
@@ -142,11 +155,18 @@ function GoalEditor({
 }
 
 function GoalCard({
+  situation,
   goal,
   onChange,
   edit,
   busy,
-}: Readonly<{ goal: InsightGoal; onChange: Change; edit: () => void; busy: boolean }>) {
+}: Readonly<{
+  situation?: NonNullable<InsightContinuity['situations']>[number];
+  goal: InsightGoal;
+  onChange: Change;
+  edit: () => void;
+  busy: boolean;
+}>) {
   const [removing, setRemoving] = useState(false);
   const done = goal.steps.filter((s) => s.done).length;
   const save = (state: InsightGoal['state'], index = -1) =>
@@ -201,7 +221,11 @@ function GoalCard({
           </li>
         ))}
       </ul>
-      <ItemLinks ids={goal.matches} />
+      {situation ? (
+        <SituationDetails situation={situation} busy={busy} onChange={onChange} />
+      ) : (
+        <ItemLinks ids={goal.matches} />
+      )}
       {removing ? (
         <div role="group" aria-label="Delete goal">
           <p>Delete this goal and stop tracking its steps? Existing tasks stay in place.</p>
@@ -298,7 +322,31 @@ function Learning({ data, onChange, busy, prefs, settings }: Readonly<Props>) {
           />
         </div>
       ))}
-      <button disabled={busy} onClick={settings}>
+      {data.investigationLimit !== undefined && data.backgroundInvestigations && (
+        <label className="goal-limit">
+          <span>
+            GitHub comparison limit
+            <small>
+              Extra comparisons with passing checks across your account in 24 hours. Zero stops comparisons.
+              Milestone checks continue.
+            </small>
+          </span>
+          <select
+            value={data.investigationLimit}
+            disabled={busy}
+            onChange={(e) =>
+              void onChange({ action: 'settings', investigationLimit: Number(e.target.value) })
+            }
+          >
+            {Array.from({ length: 13 }, (_, i) => (
+              <option key={i} value={i}>
+                {i}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <button disabled={busy} onClick={() => settings()}>
         Manage permissions
       </button>
     </section>
@@ -345,6 +393,7 @@ export default function GoalsView(props: Readonly<Props>) {
             <GoalCard
               key={goal.id}
               goal={goal}
+              situation={data.situations?.find((s) => s.id === goal.id)}
               edit={() => setEditing({ goal, revision: data.revision })}
               busy={busy || !!editing}
               onChange={onChange}
@@ -366,7 +415,51 @@ export default function GoalsView(props: Readonly<Props>) {
       </div>
       <div className="goal-side">
         <Learning {...props} busy={busy || !!editing} />
-        {(data.rememberFeedback || data.reviewBehavior) && (
+        {data.suggestions?.map((s) => (
+          <section className="insight-panel" key={s.id}>
+            <h3>
+              {s.question
+                ? 'Check my understanding'
+                : s.effect
+                  ? 'Delivery suggestion'
+                  : 'Ranking suggestion'}
+            </h3>
+            {s.evidence && <small>{s.evidence}</small>}
+            <p>{s.text}</p>
+            <div className="insight-actions">
+              {s.effect === 'channels' ? (
+                <button disabled={busy || !!editing} onClick={() => props.settings('channels')}>
+                  Review delivery settings
+                </button>
+              ) : (
+                <button
+                  disabled={busy || !!editing}
+                  onClick={() => void onChange({ action: 'accept_suggestion', id: s.id })}
+                >
+                  {s.effect === 'briefing'
+                    ? s.undo
+                      ? 'Restore timing'
+                      : 'Use briefing'
+                    : s.undo
+                      ? 'Restore ranking'
+                      : 'Accept'}
+                </button>
+              )}
+              {!s.undo && (
+                <button
+                  disabled={busy || !!editing}
+                  onClick={() => void onChange({ action: 'dismiss_suggestion', id: s.id })}
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
+          </section>
+        ))}
+        {(data.rememberFeedback ||
+          data.reviewBehavior ||
+          props.prefs.reliability?.learnOutcomes ||
+          props.prefs.reliability?.learnBehavior) && (
           <section className="insight-panel">
             <h2>What GAIA learned here</h2>
             {data.reflections.map((text) => (
@@ -378,10 +471,18 @@ export default function GoalsView(props: Readonly<Props>) {
             {data.signals.map((signal) => (
               <div key={signal.id} className="goal-signal">
                 <div>
-                  {describe(signal.kind)} · {describe(signal.reason)}
+                  <strong>{describe(signal.kind).replace(/^./, (first) => first.toUpperCase())}</strong>
+                  {' · '}
+                  {actions[signal.reason] ?? describe(signal.reason)}
                   <small>Until {new Date(signal.expiresAt).toLocaleString()}</small>
                 </div>
                 <button
+                  aria-label={
+                    'Forget ' +
+                    describe(signal.kind) +
+                    ' feedback from this list, ' +
+                    (actions[signal.reason] ?? describe(signal.reason))
+                  }
                   disabled={busy || !!editing}
                   onClick={() => void onChange({ action: 'reset', id: signal.id })}
                 >
@@ -389,7 +490,7 @@ export default function GoalsView(props: Readonly<Props>) {
                 </button>
               </div>
             ))}
-            {data.signals.length > 1 && (
+            {data.signals.length > 0 && (
               <button disabled={busy || !!editing} onClick={() => void onChange({ action: 'reset' })}>
                 Reset feedback here
               </button>

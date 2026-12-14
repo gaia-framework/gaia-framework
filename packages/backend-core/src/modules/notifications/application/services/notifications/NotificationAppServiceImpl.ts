@@ -1,3 +1,4 @@
+import type { PushStatusReporter } from '../push/PushDeliveryService.js';
 import { inject, injectable } from "inversify";
 import { v4 as uuidv4 } from "uuid";
 import type { UserEventDispatcher } from "../../../../../core/domain/services/user-events/UserEventDispatcher.js";
@@ -67,6 +68,7 @@ export class NotificationAppServiceImpl implements NotificationAppService {
     id: string,
     input: CreateNotificationInput,
     canPush?: () => Promise<boolean>,
+    report?: PushStatusReporter,
   ): Promise<Notification> {
     const { notification, pending } = await this.notificationRepository.createOrGet(id, input);
     if (!pending) return notification;
@@ -81,7 +83,9 @@ export class NotificationAppServiceImpl implements NotificationAppService {
 
     // Authorization may have changed since event delivery or a previous attempt.
     if (!canPush || await canPush()) {
-      await this.pushDeliveryService.deliverNotification(notification);
+      await this.pushDeliveryService.deliverNotification(notification, report);
+    } else {
+      report?.('suppressed');
     }
     await this.notificationRepository.advanceCreationDelivery(notification.userId, id, "push", null);
 

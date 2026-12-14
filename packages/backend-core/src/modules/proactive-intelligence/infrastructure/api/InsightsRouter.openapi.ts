@@ -11,7 +11,9 @@ import {
 } from '../../../../shared/http/openapi/contractHelpers.js';
 import * as input from '../../application/Inputs.js';
 import { command, continuityResponse } from '../../application/continuity/Contract.js';
+import { reaction, alertFields } from '../../application/reliability/Contract.js';
 import { categories, defaults } from '../../domain/Insight.js';
+import { defaultPolicy } from '../../domain/reliability/Policy.js';
 const text = z.string(),
   flag = z.boolean(),
   count = z.number().int(),
@@ -28,6 +30,7 @@ const evidence = z.object({
 const item = z
   .object({
     id: z.uuid(),
+    ...alertFields,
     revision: count,
     kind: z.enum(categories),
     title: text,
@@ -96,6 +99,7 @@ const sampleItem = {
   actions: ['draft'],
 };
 const sampleContinuity = {
+  suggestions: [],
   revision: 1,
   rememberFeedback: false,
   smartCatchUp: false,
@@ -148,6 +152,7 @@ const examples: Record<string, unknown> = {
   },
   updateInsightPreferences: {
     ...defaults(),
+    reliability: defaultPolicy(),
     enabled: true,
     sources: ['learned'],
     clarifyDates: true,
@@ -160,6 +165,7 @@ const examples: Record<string, unknown> = {
   getInsight: sampleItem,
   getInsightEvidence: { evidence: [sampleEvidence] },
   recordInsightFeedback: { ...sampleItem, revision: 2, read: true },
+  respondToInsightAlert: { ...sampleItem, revision: 2 },
   previewInsightAction: {
     id: sampleId,
     title: sampleItem.title,
@@ -275,6 +281,8 @@ export const insightsHttpContract = {
           voiceEnabled: flag,
           reviewEnabled: flag,
           continuityEnabled: flag.optional(),
+          reliabilityEnabled: flag.optional(),
+          automaticRemindersEnabled: flag.optional(),
           serverTime: time,
         }),
       ),
@@ -318,7 +326,10 @@ export const insightsHttpContract = {
       ),
     },
     '/preferences': {
-      get: read('getInsightPreferences', 'Read preferences', input.preferences, defaults()),
+      get: read('getInsightPreferences', 'Read preferences', input.preferences, {
+        ...defaults(),
+        reliability: defaultPolicy(),
+      }),
       patch: write(
         'updateInsightPreferences',
         'Change preferences or source permissions',
@@ -364,6 +375,15 @@ export const insightsHttpContract = {
           'Recheck supporting evidence',
           z.object({ evidence: z.array(evidence) }),
         ),
+        parameters,
+      },
+    },
+    '/{id}/response': {
+      post: {
+        ...write('respondToInsightAlert', 'Acknowledge, protect or evaluate an insight', item, reaction, {
+          revision: 1,
+          action: 'acknowledge',
+        }),
         parameters,
       },
     },

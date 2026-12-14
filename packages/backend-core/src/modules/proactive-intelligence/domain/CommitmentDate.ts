@@ -71,8 +71,41 @@ function explicitClock(text: string, match: RegExpMatchArray) {
   return qualifiedClock(text, match);
 }
 
+const hours = 'one two three four five six seven eight nine ten eleven twelve'.split(' ');
+const spokenClock =
+  /\b(half|(?:a )?quarter) past (one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (this|in the) (morning|afternoon|evening)\b/gi;
+
+// Normalize only explicit clocks. Preserve the date, evidence, time zone and
+// prefix so the usual ambiguity, offset and daylight-saving checks still run.
+function normalizeClocks(quote: string) {
+  const text = quote.replace(/\b([ap])\.m\./gi, '$1m');
+  const normalized = text
+    .replace(/\b(at|by) (?:noon|midday)\b/gi, '$1 12:00 PM')
+    .replace(spokenClock, (match, fraction: string, word: string, when: string, part: string) => {
+      const hour = hours.indexOf(word.toLowerCase()) + 1;
+      const period = part.toLowerCase();
+      if (
+        (period === 'morning' && hour === 12) ||
+        (period === 'afternoon' && hour > 6 && hour !== 12) ||
+        (period === 'evening' && (hour < 5 || hour === 12))
+      )
+        return match;
+      const minutes = fraction.toLowerCase() === 'half' ? '30' : '15';
+      return hour + ':' + minutes + (period === 'morning' ? ' AM ' : ' PM ') + when + ' ' + part;
+    });
+  if (normalized !== text && /\b(?:midnight|noon|midday|(?:quarter|half) (?:past|to))\b/i.test(normalized))
+    return;
+  if (
+    normalized !== text &&
+    /\b(?:to|until|through|and) (?:[a-z]+ )?\d|\d (?:am|pm) (?:am|pm)\b/i.test(normalized)
+  )
+    return;
+  return normalized;
+}
+
 export function deadline(quote: string, observed: number, originalZone: string | null) {
-  const normalized = quote.replace(/\b([ap])\.m\./gi, '$1m');
+  const normalized = normalizeClocks(quote);
+  if (!normalized) return;
   const times = Array.from(normalized.matchAll(timePattern));
   if (times.length > 1) return;
   const requestedUtc = /\bUTC\b/i.test(quote);

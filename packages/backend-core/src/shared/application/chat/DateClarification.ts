@@ -7,6 +7,8 @@ export type DateContext = {
 
 export interface DateClarification {
   instruction(input: DateContext): Promise<string | undefined>;
+  /** Earliest attributable statement allowed by the current owner and destination grants. */
+  eligibleSince?(input: Extract<DateContext, { mode: 'chat' }>): Promise<number | undefined>;
 }
 
 export const dateClarification = Symbol.for('gaia.dateClarification');

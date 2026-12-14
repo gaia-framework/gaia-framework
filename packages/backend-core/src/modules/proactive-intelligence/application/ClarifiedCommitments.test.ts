@@ -81,6 +81,73 @@ describe('Owner-confirmed commitment dates', () => {
     );
     assert.equal((await candidates({ answer: 'Today.' }))[0].expiresAt, '2026-12-15T17:00:00.000Z');
   });
+  it('only uses a new grant’s own confirmed turns when two calls repeat a promise', async () => {
+    const prior: Statement = {
+      id: 'prior',
+      messageId: 's',
+      conversationId: 'c',
+      basis: 'prospective',
+      observed: start,
+      originalZone: 'UTC',
+      quote: original,
+    };
+    const current = {
+      ...prior,
+      id: 'new',
+      messageId: 'new-s',
+      conversationId: 'new-c',
+      observed: start + 300000,
+    };
+    const grant = { ...owner, grantedAt: { clarifyDates: start + 200000 } };
+    const answer = {
+      ...reply,
+      statementId: current.messageId,
+      conversationId: current.conversationId,
+      answerId: 'new-a',
+      observedAt: start + 310000,
+    };
+    const now = answer.observedAt;
+    const resolve = async (records: Statement[]) => {
+      await clarifyCommitments(grant, personal, records, now, async (ids) => {
+        assert.deepEqual(ids, ['new-s']);
+        return [reply, answer];
+      });
+      return memoryRules(records, personal, now, 'UTC');
+    };
+    // When extraction omitted the new promise, the earlier one does not regain consent.
+    assert.deepEqual(await resolve([prior]), []);
+    const result = await resolve([prior, current]);
+    assert.equal(result.length, 1);
+    assert.deepEqual(
+      result[0].evidence.map((e) => e.messageId),
+      ['new-s', 'new-a'],
+    );
+  });
+
+  it('loads more than 300 clock-only commitments without losing the first or last answer', async () => {
+    const records: Statement[] = Array.from({ length: 301 }, (_, i) => ({
+      id: 'm' + i,
+      messageId: 's' + i,
+      conversationId: 'c' + i,
+      basis: 'prospective',
+      observed: start,
+      originalZone: 'UTC',
+      quote: original,
+    }));
+    const sizes: number[] = [];
+    await clarifyCommitments(owner, personal, records, reply.observedAt, async (ids) => {
+      sizes.push(ids.length);
+      return ids.map((id) => ({
+        ...reply,
+        statementId: id,
+        conversationId: 'c' + id.slice(1),
+        answerId: 'a' + id.slice(1),
+      }));
+    });
+    assert.deepEqual(sizes, [300, 1]);
+    assert.ok(records.every((row, index) => row.dayAnswer?.messageId === 'a' + index));
+  });
+
   it('requires the same owner statement, conversation, question and immediate answer', async () => {
     for (const changes of [
       { statementId: 'b' },

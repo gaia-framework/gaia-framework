@@ -53,6 +53,10 @@ const withdrawn =
 const excluded = [closedOrNegated, uncertain, conditional, reported, amendment, withdrawn];
 const personalPromise =
   /^(?:i['’]ve got to|i promised (?:\p{L}+ ){1,3}i['’]d|i (?:gave my word|promise) (?:that )?i(?:['’]ll| will))\s/iu;
+// Keep informal assurances anchored to the owner. Never match "count on
+// someone", a quoted assurance, a tentative offer or a responsibility alone.
+const personalAssurance =
+  /^(?:(?:you can )?count on me to|i(?:['’]m| am) on the hook to) (?!be able to\b|possibly\b|maybe\b|hope\b|try\b|consider\b|think\b|decide whether\b)\p{L}+/iu;
 const explicitCommitment =
   /^(?:i (?:will|have agreed to|am committed to|have undertaken to|am obliged to|personally will|commit to|agreed to|plan to|need to|intend to|promise to|promised to|must|am going to|have to|have promised to|have committed to)|i['’]ll|i['’]ve (?:promised|committed) to|my (?:deadline|plan is) to)\s/i;
 const plannedActivity =
@@ -68,7 +72,12 @@ function afterSchedule(text: string) {
 }
 
 function ownerPledge(clause: string) {
-  return explicitCommitment.test(clause) || plannedActivity.test(clause) || personalPromise.test(clause);
+  return (
+    explicitCommitment.test(clause) ||
+    plannedActivity.test(clause) ||
+    personalPromise.test(clause) ||
+    personalAssurance.test(clause)
+  );
 }
 const unresolvedDate =
   /\b(?:tomorrow|today|tonight|this (?:morning|afternoon|evening)|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|by|before|due|january|february|march|april|may|june|july|august|september|october|november|december)\b|\d{1,4}[./-]\d/i;

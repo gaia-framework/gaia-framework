@@ -233,7 +233,17 @@ async function exercise(base: string, env: NodeJS.ProcessEnv, db: Knex) {
   assert.equal(next.items.length, 1);
   assert.notEqual(next.items[0].id, item.id);
   assert.ok(next.lastVisitAt);
-  assert.equal((await status()).oldestDueSeconds, 0);
+  // The workers are still polling. Sample the recovered queue after a sweep
+  // instead of assuming the preceding requests ended exactly on a timer tick.
+  await waitFor(
+    'scheduler to clear the overdue queue',
+    async () => {
+      const health = await status();
+      return health.running && health.oldestDueSeconds === 0;
+    },
+    workers,
+  );
+  assert.equal((await receipts()).length, 1);
   console.log(
     'PASS • stale heartbeat, safe lease recovery, two replacement workers and exactly one private preparation',
   );

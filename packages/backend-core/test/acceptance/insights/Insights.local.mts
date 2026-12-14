@@ -149,15 +149,18 @@ try {
     await sleep(500);
   }
   const worker = launch('startMemoryIndexingWorker');
-  const login = await fetch(base + '/api/v1/auth/login', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-gaia-client': 'gaia-web' },
-    body: JSON.stringify({ email, password }),
-  });
-  assert.equal(login.status, 200);
-  const cookie = login.headers.getSetCookie().find((value) => value.startsWith('gaia_access='));
-  assert.ok(cookie);
-  const token = decodeURIComponent(cookie.split(';')[0].slice('gaia_access='.length));
+  async function loginOwner() {
+    const login = await fetch(base + '/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gaia-client': 'gaia-web' },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.getSetCookie().find((value) => value.startsWith('gaia_access='));
+    assert.ok(cookie);
+    return decodeURIComponent(cookie.split(';')[0].slice('gaia_access='.length));
+  }
+  let token = await loginOwner();
   async function write(path: string, method: string, body: object) {
     const res = await fetch(base + '/api/v1/' + path, {
       method,
@@ -211,10 +214,27 @@ try {
   });
   await waitForCount(0);
   assert.equal((await read(insights + '?history=true')).items[0].id, item.id);
-  await write(insights + '/' + item.id + '/feedback', 'POST', { revision: dismissed.revision, action: 'undo' });
+  await write(insights + '/' + item.id + '/feedback', 'POST', {
+    revision: dismissed.revision,
+    action: 'undo',
+  });
   await waitForCount(1);
   console.log('PASS • memory to inbox, preview, draft, dismissal, history and undo');
   if (process.env.GAIA_INSIGHTS_FIXTURE_FILE) {
+    if (process.argv.includes('--situation')) {
+      const path = insights + '/continuity';
+      const current = await read(path);
+      await write(path, 'POST', {
+        action: 'save_goal',
+        title: 'Observatory briefing',
+        revision: current.revision,
+        state: 'active',
+        steps: [
+          { label: 'Review the solar map', done: false },
+          { label: 'Rehearse the briefing', done: false },
+        ],
+      });
+    }
     const file = process.env.GAIA_INSIGHTS_FIXTURE_FILE;
     await writeFile(
       file,
@@ -236,6 +256,9 @@ try {
       )
     )
       await sleep(2000);
+    // Native and multi-device sessions can outlive the initial access token.
+    // Use a fresh owner session to check evidence withdrawal at teardown.
+    token = await loginOwner();
   }
   await write('memories/' + (memory.id ?? memory.memory?.id), 'DELETE', {});
   assert.equal(

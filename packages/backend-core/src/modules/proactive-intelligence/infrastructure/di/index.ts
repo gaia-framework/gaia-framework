@@ -42,6 +42,11 @@ function settings(config: ConfigService): InsightSettings {
     memoryEnabled: config.getOptionalBoolean(prefix + 'memoryEnabled') ?? true,
     ...channelSettings(config),
     personalizationEnabled: config.getOptionalBoolean(prefix + 'personalizationEnabled') ?? true,
+    automaticRemindersEnabled:
+      config.getOptionalBoolean('scheduledTasks.enabled') !== false &&
+      (config.getOptionalBoolean('tools.capabilities.scheduledTasks.enabled') ??
+        config.getOptionalBoolean('tools.defaults.enabled') ??
+        true),
     actionsEnabled: config.getOptionalBoolean(prefix + 'actionsEnabled') ?? false,
     model: config.getOptionalString(prefix + 'model') ?? '',
     dailyModelLimit: config.getOptionalNumber(prefix + 'dailyModelLimit') ?? 100,

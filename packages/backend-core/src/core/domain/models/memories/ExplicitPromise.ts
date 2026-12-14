@@ -30,6 +30,53 @@ function continuation(e: MemoryEvidence) {
   };
 }
 
+// A separate, newly granted conversation can repeat a clock-only promise.
+// Keep only the current owner's exact statement. The Insights service separately
+// verifies the day question and answer before deriving any deadline.
+const clockStatement =
+  /^i(?: will|['’]ll) (?:deliver|rehearse|finish|prepare|review|send|submit|call|arrange|check|publish|file|book|schedule) [\p{L} -]{3,96} (?:at|by) [a-z0-9:. ]{2,24}[.!]?$/iu;
+const subject = (text: string) => commitmentSubject(text.replace(/ (?:at|by) [a-z0-9:. ]{2,24}[.!]?$/iu, ''));
+
+export async function recoverClockPromise(
+  e: MemoryEvidence,
+  claims: MemoryClaim[],
+  eligibleSince?: (e: MemoryEvidence) => Promise<number | undefined>,
+): Promise<MemoryClaim[]> {
+  if (!eligibleSince || claims.length || e.precedingCallerId || e.text.length > 180) return claims;
+  const quote = e.text.trim();
+  if (!clockStatement.test(quote) || uncertain.test(quote)) return claims;
+  if (
+    /\b(?:password|credentials?|secrets?|tokens?|diagnosis|medication|medical|bank|pin|passcode|credit card|private key)\b/iu.test(
+      quote,
+    )
+  )
+    return claims;
+  const key = subject(quote);
+  if (!key) return claims;
+  const since = await eligibleSince(e);
+  if (since === undefined || !(e.observedAt >= since)) return claims;
+  const repeated = e.prior.filter((c) => c.kind === 'prospective' && subject(c.quote) === key);
+  if (
+    repeated.some(
+      (c) =>
+        c.observedAt >= since ||
+        c.conversationId === e.conversationId ||
+        c.pinned ||
+        c.state !== 'open' ||
+        c.basis !== 'owner_statement',
+    )
+  )
+    return claims;
+
+  return validateClaims(
+    e.text,
+    {
+      items: [{ kind: 'prospective', state: 'open', quote, verification: '', previousId: null }],
+    },
+    e.sources,
+  );
+}
+
 export function includeExplicitPromise(e: MemoryEvidence, claims: MemoryClaim[]): MemoryClaim[] {
   if (claims.length >= 12 || claims.some((c) => c.kind === 'prospective')) return claims;
   const { quote, text, support } = continuation(e) ?? {

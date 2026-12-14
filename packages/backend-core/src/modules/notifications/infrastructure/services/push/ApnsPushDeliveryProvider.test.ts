@@ -174,6 +174,28 @@ describe('ApnsPushDeliveryProvider', () => {
     expect(client.close.calledOnce).to.equal(true);
   });
 
+  it('sends a private insight with an independent collapse ID through the APNs request', async () => {
+    const request = new FakeRequest({ ':status': '200' }, '');
+    const end = sinon.spy(request, 'end');
+    const client = { request: sinon.stub().returns(request), close: sinon.stub(), on: sinon.stub() };
+    const provider = new ApnsPushDeliveryProvider(
+      buildConfigService(), buildLoggerService(), sinon.stub().returns(client), () => 'test-jwt',
+    );
+    const result = await provider.deliver(buildEndpoint(), {
+      ...buildNotification(),
+      type: 'insight.available',
+      action: { type: 'open_insight', targetId: 'i-1', href: '/private' },
+      title: 'private title',
+      body: 'private body',
+    });
+
+    expect(result.outcome).to.equal('delivered');
+    expect(client.request.firstCall.args[0]['apns-collapse-id']).to.equal('notification-1');
+    const body = String(end.firstCall.args[0]);
+    expect(body).not.to.contain('private');
+    expect(JSON.parse(body).data.url).to.equal('/insights/i-1');
+  });
+
   it('logs APNs rejection details and returns a permanent failure for bad device tokens', async () => {
     const loggerService = buildLoggerService();
     const client = {

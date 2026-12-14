@@ -25,6 +25,7 @@ export interface Account {
   grantedAt?: Record<string, number>;
 }
 export interface Item extends Scope {
+  alert?: import('../domain/reliability/Policy.js').Alert;
   id: string;
   userId: string;
   fingerprint: string;
@@ -58,6 +59,7 @@ export type ReservationKeys = string | readonly [string, ...string[]];
 export type ChannelChanges = Partial<Pick<Preferences, 'toast' | 'push'>>;
 
 export interface Repository {
+  alerts: import('./reliability/Alerts.js').AlertStore;
   review: ReviewStore;
   changed?(userId: string, reason: ChangeReason): Promise<void>;
   operations?: OperationsStore;
@@ -91,6 +93,7 @@ export interface Repository {
     context?: import('./FeedbackReflection.js').FeedbackContext,
   ): Promise<boolean>;
   clear(userId: string, now?: number): Promise<number>;
+  investigated?(account: Account, row: Item, candidate: Candidate, now: number): Promise<void>;
   preview(input: Preview): Promise<void>;
   intent(userId: string, id: string): Promise<Preview | undefined>;
   consume(input: Preview, now: number): Promise<boolean>;
@@ -102,6 +105,7 @@ export interface Repository {
     limit: number,
     now: number,
     gap: number,
+    routineLimit?: number,
   ): Promise<boolean>;
   delivery(
     account: Account,
@@ -111,8 +115,9 @@ export interface Repository {
     id: string,
     limit: number,
     now: number,
+    plan?: import('./reliability/Alerts.js').Dispatch,
   ): Promise<string | undefined>;
-  notify(item: Item, now: number): Promise<boolean>;
+  notify(item: Item, now: number, receipt?: import('./reliability/Alerts.js').Receipt): Promise<boolean>;
   cleanup(now: number): Promise<void>;
 }
 export interface Initiative {
@@ -139,6 +144,7 @@ export interface Initiative {
   applyStanding(a: Account, c: Candidate, item: Item, now: number): Promise<void>;
 }
 export interface Sources {
+  scheduleReminder?(a: Account, c: Candidate, id: string, dueAt: string): Promise<void>;
   checkSteps?(account: Account, scope: Scope, goals: Goal[]): Promise<Checks>;
   reviewSources?(account: Account, scope: Scope, ids: string[]): Promise<string[]>;
   busy?(owner: Account, now: number, exceptSession?: string): Promise<boolean>;
@@ -155,7 +161,13 @@ export interface Sources {
   ): Promise<Candidate[]>;
   voiceAllowed(userId: string, conversationId: string, sessionId: string): Promise<boolean>;
   channels(userId: string): Promise<{ toast: boolean; push: boolean }>;
-  notify(userId: string, id: string, itemId: string | null, canPush: () => Promise<boolean>): Promise<void>;
+  notify(
+    userId: string,
+    id: string,
+    itemId: string | null,
+    canPush: () => Promise<boolean>,
+    report?: (status: import('./reliability/Alerts.js').PushStage) => void,
+  ): Promise<void>;
   investigate(account: Account, scope: Scope, candidate: Candidate): Promise<string>;
   rank(userId: string, candidates: Candidate[], model: string): Promise<number[]>;
 }

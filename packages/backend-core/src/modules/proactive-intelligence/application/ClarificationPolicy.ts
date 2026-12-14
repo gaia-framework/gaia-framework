@@ -13,6 +13,11 @@ export class ClarificationPolicy implements DateClarification {
   ) {}
 
   async instruction(input: DateContext) {
+    if ((await this.eligibleSince(input)) === undefined) return;
+    return input.mode === 'voice' ? voiceQuestion : chatQuestion;
+  }
+
+  async eligibleSince(input: DateContext) {
     const c = this.config;
     if (!c.enabled || c.shadow || !c.memoryEnabled || !visible(c, 'commitment')) return;
     if (input.mode === 'chat' && !undatedClock(input.text)) return;
@@ -31,8 +36,8 @@ export class ClarificationPolicy implements DateClarification {
         grants?.['project:' + scope.projectId] ?? 0,
         grants?.['assistant:' + scope.assistantId] ?? 0,
       );
-      if (!(input.requestedAt >= start)) return;
+      return input.requestedAt >= start ? start : undefined;
     }
-    return input.mode === 'voice' ? voiceQuestion : chatQuestion;
+    return current.since;
   }
 }

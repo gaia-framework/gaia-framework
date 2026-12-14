@@ -65,6 +65,7 @@ try {
     sources: [...new Set([...prefs.sources, 'identity', 'learned'])],
     personalize: true,
     reflectOnFeedback: true,
+    reliability: { ...prefs.reliability, learnOutcomes: true },
     investigate: true,
     push: false,
     toast: false,
@@ -109,6 +110,15 @@ try {
   }, 'periodic reflection');
   assert.match(review.reflections[0], /2 commitment/);
   assert.equal(review.signals.length, 3);
+  const proposal = review.suggestions.find((s: { evidence?: string }) =>
+    s.evidence?.includes('Adaptive Identity'),
+  );
+  assert.match(proposal?.evidence, /2 commitment/);
+  assert(!('supportIds' in proposal), 'Internal approval references leaked to the client');
+  const applied = await change({ action: 'accept_suggestion', id: proposal.id });
+  const revert = applied.suggestions.find((s: { undo?: boolean }) => s.undo);
+  assert(revert);
+  await change({ action: 'accept_suggestion', id: revert.id });
   await verifyDestinations(goal, created.goals[0].id);
   console.log(
     'PASS live goal matches, grouped catch-up, investigations, stale writes and consent-bounded feedback review',

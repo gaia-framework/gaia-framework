@@ -1,3 +1,7 @@
+import DeliveryRecord from './reliability/DeliveryRecord';
+import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
+import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
+import ScheduleOutlined from '@mui/icons-material/ScheduleOutlined';
 import { useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import type {
@@ -10,7 +14,13 @@ import type {
 import ReminderPicker, { type Schedule } from './ReminderPicker';
 import InsightDiscussion from './InsightDiscussion';
 import { labels } from './InsightSettings';
-type Props = { reminderZone?: string; item: Insight; api: InsightsClient; changed: () => void };
+type Props = {
+  learning?: boolean;
+  reminderZone?: string;
+  item: Insight;
+  api: InsightsClient;
+  changed: () => void;
+};
 const date = (time: string) =>
   new Date(time).toLocaleString(undefined, {
     month: 'short',
@@ -40,7 +50,9 @@ function Evidence({ item }: Readonly<{ item: Insight }>) {
   const { search } = useLocation();
   return (
     <details className="insight-evidence">
-      <summary>Evidence · {item.evidence.length}</summary>
+      <summary>
+        <FactCheckOutlined fontSize="small" /> Evidence · {item.evidence.length}
+      </summary>
       <ul>
         {item.evidence.map((e, i) => (
           <li key={e.source + e.observedAt + i}>
@@ -96,7 +108,7 @@ function Evidence({ item }: Readonly<{ item: Insight }>) {
     </details>
   );
 }
-export default function InsightCard({ item, api, changed, reminderZone }: Readonly<Props>) {
+export default function InsightCard({ item, api, changed, learning, reminderZone }: Readonly<Props>) {
   const [choosing, setChoosing] = useState(false);
   const [discuss, setDiscuss] = useState(false);
   const discussButton = useRef<HTMLButtonElement>(null);
@@ -152,8 +164,24 @@ export default function InsightCard({ item, api, changed, reminderZone }: Readon
         <strong>{labels[item.kind] ?? 'Update'}</strong>
         {item.historical && <span>Imported · Inbox only</span>}
         <span>{item.classification}</span>
-        {item.urgent && <strong>Time-sensitive</strong>}
-        <time dateTime={item.createdAt}>{date(item.createdAt)}</time>
+        {item.priority ? (
+          <strong
+            className="alert-priority"
+            data-priority={item.priority}
+            data-high={item.priority === 'critical' || item.priority === 'urgent'}
+          >
+            {item.priority}
+          </strong>
+        ) : (
+          item.urgent && <strong>Time-sensitive</strong>
+        )}
+        {live && item.confirmedDueAt ? (
+          <time className="insight-deadline" dateTime={item.confirmedDueAt}>
+            <ScheduleOutlined /> Due {date(item.confirmedDueAt)}
+          </time>
+        ) : (
+          <time dateTime={item.createdAt}>Added {date(item.createdAt)}</time>
+        )}
       </div>
       <h2 id={'title-' + item.id}>{item.title}</h2>
       <p>{item.summary}</p>
@@ -165,9 +193,22 @@ export default function InsightCard({ item, api, changed, reminderZone }: Readon
         </section>
       )}
       <Evidence item={item} />
+      <DeliveryRecord
+        item={item}
+        learning={learning}
+        disabled={busy || discuss || choosing || !!preview}
+        respond={(action) =>
+          void run(async () => {
+            await api.response(item.id, { revision: item.revision, action });
+            changed();
+          })
+        }
+      />
       {!!item.activity?.length && (
         <details className="insight-evidence">
-          <summary>Recent actions · {item.activity.length}</summary>
+          <summary>
+            <HistoryOutlined fontSize="small" /> Recent actions · {item.activity.length}
+          </summary>
           <ul>
             {item.activity.map((entry, i) => (
               <li key={entry.at + i}>

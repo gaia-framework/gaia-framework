@@ -1,3 +1,5 @@
+import CoreTypes from '../../../../core/infrastructure/di/types.js';
+import { investigator } from '../persistence/InvestigationStore.js';
 import type { ConfigService } from '@gaia-framework/config';
 import type { Goal } from '../../domain/continuity/Continuity.js';
 import { goalChecks } from './github/GoalChecks.js';
@@ -178,6 +180,7 @@ export class ConnectedSources {
           new GitHubDependencies(
             this.services.get(IntegrationTypes.IntegrationAppService),
             this.services.get(SharedTypes.GitHubInteractiveCredentialProvider),
+            (a, source, signal) => investigator(this.services.get(CoreTypes.KnexClient), a, source, signal),
           ),
       },
       {

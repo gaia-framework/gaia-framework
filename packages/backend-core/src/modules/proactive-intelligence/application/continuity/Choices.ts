@@ -1,3 +1,4 @@
+import { decide } from '../reliability/Suggestions.js';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../../../shared/types/errorTypes.js';
 import {
@@ -48,7 +49,9 @@ export function changeChoices(
   now: number,
 ): ContinuityUpdate {
   const next = structuredClone(a.continuity ?? emptyContinuity());
+  if (cmd.action === 'situation_link') throw invalid('Check the current link first.');
   if (cmd.action === 'settings') {
+    if (cmd.investigationLimit !== undefined) next.investigationLimit = cmd.investigationLimit;
     for (const k of [
       'rememberFeedback',
       'smartCatchUp',
@@ -69,12 +72,30 @@ export function changeChoices(
     if (next.rememberFeedback !== !!a.continuity?.rememberFeedback) next.rankingSince = now;
     return { next };
   }
-  if (cmd.action === 'reset') return { next, reset: { ...s, id: cmd.id } };
+  if (cmd.action === 'reset') {
+    if (!cmd.id) next.contextual = next.contextual?.filter((t) => !sameDestination(s, t));
+    if (!cmd.id) next.tuning = next.tuning?.filter((t) => !sameDestination(s, t));
+    if (!cmd.id) next.briefingTopics = next.briefingTopics?.filter((t) => !sameDestination(s, t));
+    return { next, reset: { ...s, id: cmd.id } };
+  }
+  if (cmd.action !== 'save_goal' && cmd.action !== 'delete_goal')
+    return decide(a, s, config, now, cmd.id, cmd.action === 'accept_suggestion');
   const existing = next.goals.find((g) => g.id === cmd.id && sameDestination(g, s));
   if (cmd.id && !existing) throw new AppError(404, 'Goal unavailable');
   if (cmd.action === 'delete_goal') next.goals = next.goals.filter((g) => g !== existing);
   else {
     const goal = editGoal(a, s, cmd, now);
+    const event = !existing
+      ? 'created'
+      : goal.state === existing.state
+        ? 'updated'
+        : goal.state === 'active'
+          ? 'resumed'
+          : goal.state;
+    goal.changes = [
+      ...(existing?.changes ?? []).slice(-19),
+      { event, at: now, done: goal.steps.filter((x) => x.done).length },
+    ];
     if (existing) Object.assign(existing, goal);
     else next.goals.push(goal);
   }

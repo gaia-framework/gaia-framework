@@ -131,6 +131,7 @@ function upcoming(ctx: ReadContext, selection: Selection, event: Event): Candida
     urgent: false,
     verifiedAt: iso(ctx.now),
     expiresAt: iso(starts),
+    meetingEnd: event.end.dateTime,
     actions: ['draft'],
     evidence: [
       {

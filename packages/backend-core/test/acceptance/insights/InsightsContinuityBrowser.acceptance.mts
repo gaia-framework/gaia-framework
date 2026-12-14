@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import puppeteer, { type Page } from 'puppeteer';
 import type { InsightContinuity, InsightLearning, InsightPreferences } from '@gaia-framework/core-sdk';
-import { api as apiOrigin, signIn, web } from './BrowserFixture.mjs';
+import { api as apiOrigin, logout, signIn, web } from './BrowserFixture.mjs';
 import { api, root } from './DisposableInsightsOwner.mts';
 
 const path = root + '/continuity';
@@ -37,6 +37,25 @@ async function controls(page: Page) {
     const result = await write(page, () => page.locator(selector).click());
     assert.equal(result[key], next);
     await page.waitForSelector(selector + (next ? ':checked' : ':not(:checked)'));
+  }
+}
+
+async function limits(page: Page) {
+  const current = await read();
+  assert(current.backgroundInvestigations);
+  assert.equal(current.investigationLimit, 6);
+  for (const value of [0, 12, 6]) {
+    const result = await write(page, async () => {
+      await page.select('.goal-limit select', String(value));
+    });
+    assert.equal(result.investigationLimit, value);
+    assert(result.backgroundInvestigations);
+    await page.reload();
+    await page.waitForSelector('.goal-limit select:enabled');
+    assert.equal(
+      await page.$eval('.goal-limit select', (el) => (el as HTMLSelectElement).value),
+      String(value),
+    );
   }
 }
 
@@ -142,22 +161,6 @@ async function layouts(page: Page) {
   }
 }
 
-async function logout(page: Page) {
-  const cookie = (await page.browserContext().cookies())
-    .map(({ name, value }) => name + '=' + value)
-    .join('; ');
-  const headers = { cookie, origin: web.origin, 'x-gaia-client': 'gaia-web' };
-  const session = await fetch(apiOrigin + '/auth/session', { headers, redirect: 'error' });
-  assert.ok(session.ok, 'Read disposable browser session');
-  const { csrfToken } = await session.json();
-  const result = await fetch(apiOrigin + '/auth/logout', {
-    method: 'POST',
-    headers: { ...headers, 'x-gaia-csrf': csrfToken },
-    redirect: 'error',
-  });
-  assert.ok(result.ok, 'Log out disposable browser session');
-}
-
 async function restore(initial: InsightContinuity, prefs: InsightPreferences) {
   let current = await read();
   const owned = current.goals.find((g) => [title, editedTitle].includes(g.title));
@@ -231,6 +234,7 @@ try {
     await page.goto(goalsUrl);
     await page.waitForSelector('.goal-settings input[id$="reviewBehavior"]:enabled');
     await controls(page);
+    await limits(page);
     await edit(page);
     await evidence(page);
     await layouts(page);
