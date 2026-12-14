@@ -3149,7 +3149,7 @@ __metadata:
     yazl: "npm:3.3.1"
     youtubei.js: "npm:^18.1.0"
     zod: "npm:4.6.6"
-    zod-openapi: "npm:^6.0.2"
+    zod-openapi: "npm:^6.0.3"
   peerDependencies:
     express: ^5.2.1
   dependenciesMeta:
@@ -25573,12 +25573,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"zod-openapi@npm:^6.0.2":
-  version: 6.0.2
-  resolution: "zod-openapi@npm:6.0.2"
+"zod-openapi@npm:^6.0.3":
+  version: 6.0.3
+  resolution: "zod-openapi@npm:6.0.3"
   peerDependencies:
     zod: ^4.0.0
-  checksum: 10c0/0fa8b6ee1022c9d3948362ffa6a2f2d2fe3bfd48c14e555be2d852a14970335b645088d242dee0ce6a0cdf2fc847b8f7fd2430f8a3f3b557de3bd5f1caae112a
+  checksum: 10c0/6ef8a114fa53bf88929fd2cd366c97c96627e6d1dbdf861fe45b858ff553f792881510afdeb9e17626e4fd6789e06de2fd7a86f65b773855a08eef6e635ac762
   languageName: node
   linkType: hard
 
