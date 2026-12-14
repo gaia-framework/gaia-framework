@@ -1,5 +1,33 @@
 # @gaia-framework/backend-core
 
+## 7.9.0
+
+### Minor Changes
+
+- 9f5fe51: Enable automatic renewal by default for supported user-session, Live and Realtime WebSockets. A capable client can refresh GAIA authorization without reconnecting the call. Set `auth.websocketRenewal.enabled` to `false` to restore authenticated reconnect for new connections. Older clients keep their existing behavior.
+  
+  Reuse a freshly renewed browser session across tabs, including when the access token lifetime is five minutes.
+- 9f5fe51: Use `runs.decideCompanion` to request an optional presentation cue for an owned Run without a voice call. Activity requests send no chat text to the configured model. Explicit dialogue requests can use a limited excerpt of the triggering message and optional communication preferences. These requests share the voice companion model and rate limits.
+- 9f5fe51: Add authenticated AI direction for the optional voice companion. Configure the direction model with `voiceMedia.companionModel`. The default uses GPT-6 Luna. Each decision can direct a short sequence, respond to a task status or draw on eligible preferences and identity traits with the caller's consent.
+
+### Patch Changes
+
+- fa6e230: Report voice connection health and recovery automatically through normal logging and telemetry. Detailed request timings and provider WebRTC samples now use the existing debug log level. The separate latency diagnostics switch has been removed.
+
+## 7.9.0-rc.0
+
+### Minor Changes
+
+- 9f5fe51: Enable automatic renewal by default for supported user-session, Live and Realtime WebSockets. A capable client can refresh GAIA authorization without reconnecting the call. Set `auth.websocketRenewal.enabled` to `false` to restore authenticated reconnect for new connections. Older clients keep their existing behavior.
+  
+  Reuse a freshly renewed browser session across tabs, including when the access token lifetime is five minutes.
+- 9f5fe51: Use `runs.decideCompanion` to request an optional presentation cue for an owned Run without a voice call. Activity requests send no chat text to the configured model. Explicit dialogue requests can use a limited excerpt of the triggering message and optional communication preferences. These requests share the voice companion model and rate limits.
+- 9f5fe51: Add authenticated AI direction for the optional voice companion. Configure the direction model with `voiceMedia.companionModel`. The default uses GPT-6 Luna. Each decision can direct a short sequence, respond to a task status or draw on eligible preferences and identity traits with the caller's consent.
+
+### Patch Changes
+
+- fa6e230: Report voice connection health and recovery automatically through normal logging and telemetry. Detailed request timings and provider WebRTC samples now use the existing debug log level. The separate latency diagnostics switch has been removed.
+
 ## 7.8.0
 
 ### Minor Changes
