@@ -126,8 +126,10 @@ export default function InsightHistory({ api, query, destination, changed }: Rea
           <fieldset className="insight-past" disabled={busy}>
             <legend>{preview.items.length ? 'Choose commitments' : 'No eligible commitments found'}</legend>
             {preview.items.map((item) => (
-              <label key={item.id}>
+              <label key={item.id} htmlFor={'insight-commitment-' + item.id}>
+                <span className="visually-hidden">Include commitment</span>
                 <input
+                  id={'insight-commitment-' + item.id}
                   type="checkbox"
                   checked={preview.selected.includes(item.id)}
                   onChange={() => toggle(item.id)}

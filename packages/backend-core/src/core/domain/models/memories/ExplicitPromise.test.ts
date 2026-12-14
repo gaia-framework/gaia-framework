@@ -24,6 +24,14 @@ describe('Direct time-bound owner promises', () => {
     assert.equal(items.length, 1);
     assert.equal(items[0].quote, line);
   });
+
+  it('keeps the evidence span with a confirmation and rejects an unrelated long suffix', () => {
+    const line = 'I will review the report today.';
+    const confirmation = line + ' That is a firm commitment';
+    assert.equal(check(confirmation + ' . Please just acknowledge this.')[0]?.quote, line);
+    assert.deepEqual(check(confirmation + ' '.repeat(20_000) + 'or maybe later.'), []);
+  });
+
   it('abstains for hypothetical, quoted, cancelled, conditional and multi-statement changes', () => {
     for (const line of [
       'Maybe I will deliver the report tomorrow.',
@@ -33,6 +41,9 @@ describe('Direct time-bound owner promises', () => {
       'I will never review the telescope tomorrow.',
       'Suppose I will deliver the report tomorrow.',
       'I will check if it rains tomorrow.',
+      'I will send today or tomorrow.',
+      'I will send the report tomorrow today.',
+      'I will send the report today tomorrow.',
     ]) {
       assert.deepEqual(check(line), [], line);
     }

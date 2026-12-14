@@ -8,9 +8,13 @@ import {
 // Recover only an unambiguous first-person promise when extraction omitted it.
 // Never infer intent from a question, a quoted example, a conditional or a correction.
 const direct =
-  /^(I (?:will |promise to )(?:deliver|rehearse|finish|prepare|review|send|submit|call|arrange|check|publish|file|book|schedule) [\p{L}\p{N} -]{3,96} (?:tomorrow|today)[.!]?)(?:\s+that is (?:a|the|my) (?:firm )?commitment\s*[.!]?)?(?:\s+(?:Please )?just acknowledge (?:this|that)(?: in one sentence)?[.!]?)?$/iu;
-const uncertain =
-  /\b(?:if|unless|except|assuming|whether|or|possibly|maybe|attempt|probably|never|not|instead|hypothetical|said|says|example|quote|cancel|cancelled|actually|hope|might|could|would|should|but|today .*tomorrow|tomorrow .*today)\b/iu;
+  /^(I (?:will |promise to )(?:deliver|rehearse|finish|prepare|review|send|submit|call|arrange|check|publish|file|book|schedule) [\p{L}\p{N} -]{3,96} (?:tomorrow|today)[.!]?)(?:\s+that is (?:a|the|my) (?:firm )?commitment(?:\s*[.!])?)?(?:\s+(?:Please )?just acknowledge (?:this|that)(?: in one sentence)?[.!]?)?$/iu;
+const uncertainLanguage =
+  /\b(?:if|unless|except|assuming|whether|or|possibly|maybe|attempt|probably|never|not|instead|hypothetical|said|says|example|quote|cancel|cancelled|actually|hope|might|could|would|should|but)\b/iu;
+
+function uncertain(quote: string) {
+  return uncertainLanguage.test(quote) || (/\btoday\b/iu.test(quote) && /\btomorrow\b/iu.test(quote));
+}
 
 // A provider may finalize a caller mid-sentence. Continue only a visibly
 // unfinished clause. Preserve both message IDs for revocation and evidence.
@@ -22,7 +26,7 @@ function continuation(e: MemoryEvidence) {
   if (gap < 0 || gap > 5000 || !/\b(?:a|an|the|our|my)$/iu.test(prior.text)) return;
   const text = prior.text + ' ' + e.text;
   const quote = direct.exec(text)?.[1];
-  if (!quote || uncertain.test(quote)) return;
+  if (!quote || uncertain(quote)) return;
   return {
     text,
     quote,
@@ -44,7 +48,7 @@ export async function recoverClockPromise(
 ): Promise<MemoryClaim[]> {
   if (!eligibleSince || claims.length || e.precedingCallerId || e.text.length > 180) return claims;
   const quote = e.text.trim();
-  if (!clockStatement.test(quote) || uncertain.test(quote)) return claims;
+  if (!clockStatement.test(quote) || uncertain(quote)) return claims;
   if (
     /\b(?:password|credentials?|secrets?|tokens?|diagnosis|medication|medical|bank|pin|passcode|credit card|private key)\b/iu.test(
       quote,
@@ -84,7 +88,7 @@ export function includeExplicitPromise(e: MemoryEvidence, claims: MemoryClaim[])
     quote: direct.exec(e.text.trim())?.[1],
     support: undefined,
   };
-  if (!quote || uncertain.test(quote)) return claims;
+  if (!quote || uncertain(quote)) return claims;
   const key = commitmentSubject(quote);
   if (!key || e.prior.some((c) => c.kind === 'prospective' && commitmentSubject(c.quote) === key))
     return claims;

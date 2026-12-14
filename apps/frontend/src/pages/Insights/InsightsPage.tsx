@@ -36,6 +36,7 @@ const views = {
   settings: 'Settings',
 };
 type Data = {
+  settingsOffline?: boolean;
   continuity?: InsightContinuity;
   status: InsightStatus;
   prefs: InsightPreferences;
@@ -209,9 +210,17 @@ function OwnedInsights({
         setData({ status, prefs, sources: catalog.sources, page, catchUp, quiet, continuity });
       }
     }
-    void load().catch(() => {
+    void load().catch((reason: unknown) => {
       if (!controller.signal.aborted) {
+        // Keep this owner's in-progress form mounted on a failed background
+        // refresh. A new successful read must reconcile its revision before save.
+        if (view === 'settings' && reason instanceof TypeError) {
+          setData((previous) => previous && { ...previous, settingsOffline: true });
+          setError('Could not refresh settings. Reconnect and reload before saving.');
+          return;
+        }
         setData(undefined);
+        setEditingRevision(undefined);
         setError(
           id
             ? 'This item is no longer available.'
@@ -392,7 +401,7 @@ function OwnedInsights({
                 key={editingRevision ?? data.prefs.revision}
                 onEdit={setEditingRevision}
                 initial={data.prefs}
-                busy={busy}
+                busy={busy || !!data.settingsOffline}
                 sources={data.sources}
                 status={data.status}
                 save={(settings) =>

@@ -325,7 +325,10 @@ async function exerciseRollback(db: Knex, legacy: Preview, now: number) {
   );
   assert.equal(await db('insight_action_bindings').where({ id: timed.id }).first(), undefined);
   const disabled = await db('insight_accounts').where({ enabled: false }).orderBy('userId');
-  assert.deepEqual(disabled.map((row) => row.userId).sort(), [...held, previousOwner].sort());
+  assert.deepEqual(
+    disabled.map((row): string => row.userId).sort((a, b) => a.localeCompare(b)),
+    [...held, previousOwner].sort((a, b) => a.localeCompare(b)),
+  );
   for (const row of disabled.filter((account) => account.userId !== previousOwner)) {
     assert.equal(row.lease, null);
     assert.equal(row.leaseUntil, null);
@@ -453,7 +456,10 @@ async function runWorkers(db: Knex, recovering: boolean) {
     return new InsightWorker(repo, sources, workerConfig, clock);
   });
   await drain(workers, primary, clock);
-  assert.deepEqual([...commits.keys()].sort(), [...expected].sort());
+  assert.deepEqual(
+    [...commits.keys()].sort((a, b) => a.localeCompare(b)),
+    [...expected].sort((a, b) => a.localeCompare(b)),
+  );
   await Promise.all(workers.map((worker) => worker.sweep()));
   assert.deepEqual(unexpected, []);
   assert.equal(calls.size, expected.length);

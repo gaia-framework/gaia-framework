@@ -488,6 +488,24 @@ describe('Proactive insights', () => {
     await waitFor(() => expect(client.update).toHaveBeenCalledWith(expect.objectContaining({ sources: [] })));
   });
 
+  it('preserves a settings draft on a dropped connection and rechecks access before saving', async () => {
+    open('/insights?view=settings');
+    fireEvent.click(await screen.findByLabelText(/Push notifications/));
+    client.preferences.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fireEvent(window, new Event('online'));
+    await screen.findByText(/Could not refresh settings/);
+    expect(screen.getByLabelText(/Push notifications/)).toBeChecked();
+    expect(screen.getByText('Save settings')).toBeDisabled();
+    fireEvent.click(screen.getByText('Reload'));
+    await waitFor(() => expect(screen.getByText('Save settings')).toBeEnabled());
+    expect(screen.getByLabelText(/Push notifications/)).toBeChecked();
+    client.preferences.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }));
+    fireEvent(window, new Event('online'));
+    await screen.findByText(/Insights could not be loaded/);
+    expect(screen.queryByLabelText(/Push notifications/)).toBeNull();
+    expect(client.update).not.toHaveBeenCalled();
+  });
+
   it('keeps a dirty settings draft across refreshes and cannot overwrite another device', async () => {
     open('/insights?view=settings');
     const push = await screen.findByLabelText(/Push notifications/);

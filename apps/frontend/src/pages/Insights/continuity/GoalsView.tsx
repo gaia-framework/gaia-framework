@@ -143,7 +143,11 @@ function GoalEditor({
         </p>
       )}
       <div className="insight-actions">
-        <button className="insight-primary" disabled={busy || invalid || !title.trim() || !steps.length}>
+        <button
+          type="submit"
+          className="insight-primary"
+          disabled={busy || invalid || !title.trim() || !steps.length}
+        >
           Save goal
         </button>
         <button type="button" disabled={busy} onClick={close}>

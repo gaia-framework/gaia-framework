@@ -95,7 +95,9 @@ export class InsightService {
       };
     }
     const visible = new Set(sources.map((s) => s.id));
-    const missing = settings.sources.map(unavailableGrant).filter((s) => !visible.has(s.id));
+    const missing = settings.sources
+      .map((id, position) => unavailableGrant(id, position))
+      .filter((s) => !visible.has(s.id));
     return { sources: [...sources, ...missing] };
   }
   async settings(userId: string) {

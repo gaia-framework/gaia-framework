@@ -3,13 +3,22 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
 const fixture = JSON.parse(await readFile(process.env.GAIA_INSIGHTS_FIXTURE_FILE!, 'utf8'));
-const base = fixture.GAIA_INSIGHTS_FIXTURE_API;
-assert.equal(new URL(base).hostname, '127.0.0.1');
+const { port } = new URL(fixture.GAIA_INSIGHTS_FIXTURE_API);
+const base = 'http://127.0.0.1:' + port + '/api/v1';
+assert.ok(port);
+assert.equal(fixture.GAIA_INSIGHTS_FIXTURE_API, base);
+
+function identifier(value: unknown): string {
+  assert.ok(typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value), 'Invalid fixture ID');
+  return encodeURIComponent(value);
+}
+
 const model = 'openai/gpt-5.4-mini';
 const root = '/me/insights';
 async function api(path: string, body?: object, method = body ? 'POST' : 'GET') {
   const result = await fetch(base + path, {
     method,
+    redirect: 'error',
     headers: {
       authorization: 'Bearer ' + fixture.GAIA_INSIGHTS_FIXTURE_TOKEN,
       'content-type': 'application/json',
@@ -35,7 +44,7 @@ async function statement(text: string, options: object) {
     tools: [],
   });
   await poll(async () => {
-    const r = await api('/runs/' + run.runId);
+    const r = await api('/runs/' + identifier(run.runId));
     const status = r.status ?? r.run?.status;
     assert.ok(!['failed', 'cancelled'].includes(status), 'Synthetic conversation failed');
     return status === 'completed';
@@ -58,7 +67,7 @@ await poll(async () => Boolean(await from(personal)), 'Missing commitment from o
 assert.equal(await from(excluded), undefined);
 const card = await from(personal);
 assert.equal(card?.kind, 'commitment');
-await api('/conversations/' + personal, { fresh: true }, 'PUT');
+await api('/conversations/' + identifier(personal), { fresh: true }, 'PUT');
 assert.equal(await from(personal), undefined);
 console.log('PASS • live Run, finalized commitment, Fresh exclusion, immediate withdrawal');
 if (process.argv.includes('--chat-only')) process.exit(0);
@@ -78,8 +87,8 @@ const settings = await api(
   'PATCH',
 );
 try {
-  const projectQuery = '?projectId=' + project.id;
-  const assistantQuery = '?assistantId=' + assistant.id;
+  const projectQuery = '?projectId=' + identifier(project.id);
+  const assistantQuery = '?assistantId=' + identifier(assistant.id);
   const privateChat = await statement('I will arrange the project spectrometer calibration tomorrow.', {
     projectId: project.id,
   });
@@ -105,6 +114,6 @@ try {
 } finally {
   await api(root + '/preferences', { revision: settings.revision, sources: preferences.sources }, 'PATCH');
 }
-assert.deepEqual(await feed('?projectId=' + project.id), []);
-assert.deepEqual(await feed('?assistantId=' + assistant.id), []);
+assert.deepEqual(await feed('?projectId=' + identifier(project.id)), []);
+assert.deepEqual(await feed('?assistantId=' + identifier(assistant.id)), []);
 console.log('PASS • revoked grants immediately hide both private destinations');
