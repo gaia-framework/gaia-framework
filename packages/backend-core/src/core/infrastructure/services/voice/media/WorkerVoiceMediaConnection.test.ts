@@ -93,15 +93,11 @@ describe('Worker media ownership and recording clocks', () => {
   }
 
   it('summarizes reflected ingress and malformed reflection independently of source commits', async () => {
-    const previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
-
     const logs: Array<Record<string, unknown>> = [];
     const clock = sandbox.stub(performance, 'now').returns(0);
     const f = fixture();
     const connection = new WorkerVoiceMediaConnection(record, f.input, f.bundle, f.factory, f.receive, undefined,
-      { info: (_message, fields) => logs.push(fields as Record<string, unknown>) });
+      { isDebugEnabled: () => true, debug: (_message, fields) => logs.push(fields as Record<string, unknown>) });
 
     try {
       f.emit({
@@ -150,28 +146,20 @@ describe('Worker media ownership and recording clocks', () => {
       assert(f.receive.args.some(([event]) => event.type === 'archive_state'));
     }
     finally {
-      if (previous === undefined)
-        delete process.env.GAIA_LATENCY_DIAGNOSTICS;
-      else
-        process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
+      await connection.close();
     }
   });
 
-  it('keeps forwarding, mute and archival outcomes identical with diagnostics enabled or disabled', async () => {
-    const previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
+  it('keeps forwarding, mute and archival outcomes identical with debug logging enabled or disabled', async () => {
     const results = [];
 
-    try {
-      for (const enabled of [false, true]) {
-        process.env.GAIA_LATENCY_DIAGNOSTICS = String(enabled);
-        const f = fixture();
-        const pcm = Uint8Array.of(100, 0);
-        const connection = new WorkerVoiceMediaConnection(record, f.input, f.bundle, f.factory, f.receive, undefined,
-          {
-            info: () => {
-              throw new Error('diagnostic sink unavailable');
-            }
-          });
+    for (const enabled of [false, true]) {
+      const f = fixture();
+      const pcm = Uint8Array.of(100, 0);
+      const debug = sandbox.stub().throws(new Error('diagnostic sink unavailable'));
+      const connection = new WorkerVoiceMediaConnection(record, f.input, f.bundle, f.factory, f.receive, undefined,
+        { isDebugEnabled: () => enabled, debug });
+      try {
         f.emit(ready);
 
         for (let frame = 0; frame < 1000; frame++) {
@@ -187,32 +175,28 @@ describe('Worker media ownership and recording clocks', () => {
         await connection.close();
 
         flushLatencyDiagnostics();
+        assert.equal(debug.called, enabled);
         results.push({
           forwarded: (f.provider.appendAudio as sinon.SinonStub).callCount,
           output: f.receive.args.filter(([event]) => event.type === 'audio').length,
           archive: f.fullCall.append.callCount,
           unchangedBytes: (f.provider.appendAudio as sinon.SinonStub).args.every(([data]) => data === pcm)
         });
+      } finally {
+        await connection.close();
       }
-
-      assert.deepEqual(results[0], results[1]);
-      assert.equal(results[0].forwarded, 700);
-      assert.equal(results[0].output, 700);
-
-      assert(results[0].unchangedBytes);
-    } finally {
-      if (previous === undefined)
-        delete process.env.GAIA_LATENCY_DIAGNOSTICS; else
-        process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
     }
+
+    assert.deepEqual(results[0], results[1]);
+    assert.equal(results[0].forwarded, 700);
+    assert.equal(results[0].output, 700);
+    assert(results[0].unchangedBytes);
   });
 
   it('attributes provider close, archive drain and clip finalization without overlapping their durations', async () => {
-    const previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
     const clock = sandbox.useFakeTimers();
     const f = fixture();
-    const info = sandbox.spy();
+    const debug = sandbox.spy();
 
     const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
@@ -222,7 +206,8 @@ describe('Worker media ownership and recording clocks', () => {
     f.clips.close.callsFake(() => delay(40));
 
     try {
-      const connection = new WorkerVoiceMediaConnection(record, f.input, f.bundle, f.factory, f.receive, undefined, { info });
+      const connection = new WorkerVoiceMediaConnection(record, f.input, f.bundle, f.factory, f.receive, undefined,
+        { isDebugEnabled: () => true, debug });
       f.emit(ready);
       const closing = connection.close();
 
@@ -230,7 +215,7 @@ describe('Worker media ownership and recording clocks', () => {
       await closing;
 
       flushLatencyDiagnostics();
-      const stages = info.args.map(([, fields]) => fields).filter(fields => fields.stage.startsWith('voice.media.finalize.')
+      const stages = debug.args.map(([, fields]) => fields).filter(fields => fields.stage.startsWith('voice.media.finalize.')
         && fields.phase === 'finished');
 
       assert.deepEqual(
@@ -263,9 +248,7 @@ describe('Worker media ownership and recording clocks', () => {
         f.fullCall.close
       );
     } finally {
-      if (previous === undefined)
-        delete process.env.GAIA_LATENCY_DIAGNOSTICS; else
-        process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
+      flushLatencyDiagnostics();
     }
   });
 
@@ -494,14 +477,10 @@ describe('Worker media ownership and recording clocks', () => {
 
   for (const throwingLogger of [false, true])
     it('keeps room state independent of bounded diagnostic logging; throwing=' + throwingLogger, async () => {
-      const previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-
-      process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
-
       const f = fixture();
       const r = roomFixture(f);
-      const info = throwingLogger ? sandbox.stub().throws(new Error('PRIVATE_LOGGER_ERROR')) : sandbox.spy();
-      const connection = r.create({ info });
+      const debug = throwingLogger ? sandbox.stub().throws(new Error('PRIVATE_LOGGER_ERROR')) : sandbox.spy();
+      const connection = r.create({ isDebugEnabled: () => true, debug });
       const diagnostic: VoiceRoomDiagnostic = {
         reason: 'transport_reconnecting',
         status: 'transport',
@@ -548,7 +527,7 @@ describe('Worker media ownership and recording clocks', () => {
 
         flushLatencyDiagnostics();
 
-        const observations = info.args.map(([, fields]) => fields).filter(fields => fields.stage === 'voice.media.room_state');
+        const observations = debug.args.map(([, fields]) => fields).filter(fields => fields.stage === 'voice.media.room_state');
 
         assert.equal(observations.length, 64);
 
@@ -570,22 +549,14 @@ describe('Worker media ownership and recording clocks', () => {
       } finally {
         await connection.close();
         flushLatencyDiagnostics();
-
-        if (previous === undefined)
-          delete process.env.GAIA_LATENCY_DIAGNOSTICS; else
-          process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
       }
     });
 
   it('rejects malformed room diagnostics without changing provider or room readiness', async () => {
-    const previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
-
     const f = fixture();
     const r = roomFixture(f);
-    const info = sandbox.spy();
-    const connection = r.create({ info });
+    const debug = sandbox.spy();
+    const connection = r.create({ isDebugEnabled: () => true, debug });
     const diagnostic: VoiceRoomDiagnostic = {
       reason: 'input_readiness',
       status: 'subscription',
@@ -621,7 +592,7 @@ describe('Worker media ownership and recording clocks', () => {
       connection.media.ready(4);
       flushLatencyDiagnostics();
 
-      const observations = info.args.map(([, fields]) => fields).filter(fields => fields.stage === 'voice.media.room_state');
+      const observations = debug.args.map(([, fields]) => fields).filter(fields => fields.stage === 'voice.media.room_state');
 
       assert.equal(observations.length, 1);
       assert.equal(observations[0].disconnectCode, undefined);
@@ -635,10 +606,6 @@ describe('Worker media ownership and recording clocks', () => {
     } finally {
       await connection.close();
       flushLatencyDiagnostics();
-
-      if (previous === undefined)
-        delete process.env.GAIA_LATENCY_DIAGNOSTICS; else
-        process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
     }
   });
 

@@ -22,6 +22,10 @@ export class WinstonLoggerService implements LoggerService {
     this.logger = factory.createLogger();
   }
 
+  public isDebugEnabled(): boolean {
+    return this.logger.isDebugEnabled();
+  }
+
   public info(message: string, ...meta: any[]) {
     this.logger.info(message, ...meta);
   }

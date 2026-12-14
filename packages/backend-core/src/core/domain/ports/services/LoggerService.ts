@@ -2,6 +2,9 @@
  * Represents a logger service that provides methods for logging different types of messages.
  */
 export interface LoggerService {
+  /** Lets expensive trace producers use the sink's effective level, including configuration overrides. */
+  isDebugEnabled?(): boolean;
+
   /**
    * Logs an informational message.
    * @param message - The message to be logged.

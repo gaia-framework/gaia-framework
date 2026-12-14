@@ -18,7 +18,7 @@ export function observeOpenAIApprovalContinuationContext(
   input: unknown,
   context: LatencyContext & { continuationIndex: number },
 ): void {
-  if (!logger || !latencyEnabled() || expected === undefined)
+  if (!logger || !latencyEnabled(logger) || expected === undefined)
     return;
 
   try {

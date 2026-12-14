@@ -2,11 +2,13 @@ import OpenAI from 'openai';
 import { OpenAILiveResponsesDelegation } from './OpenAILiveResponsesDelegation.js';
 import { OpenAILiveReceiptPlayback, parseCommittedReceipt, renderOpenAIReceipt, type synthesizeOpenAIReceipt } from './OpenAILiveReceiptPlayback.js';
 import { assertLiveContextBudget, liveReadbackInstructions } from './OpenAILiveTextEncoding.js';
-import type { VoiceMediaPeer, VoiceMediaPeerFactory } from '../../../../../../domain/ports/speech/VoiceMediaPeer.js';
+import type { VoiceMediaPeer, VoiceMediaPeerFactory, VoiceMediaPeerState } from '../../../../../../domain/ports/speech/VoiceMediaPeer.js';
 import type { VoiceContextKind, VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart } from '../../../../../../domain/ports/speech/VoiceProvider.js';
 import { mapLiveRtcEvent } from './OpenAILiveRtcEventMapper.js';
 import { OpenAILiveSideband } from './OpenAILiveSideband.js';
 import { liveStartupFailure, type LiveStartupStage } from './OpenAILiveStartupFailure.js';
+import type { VoiceConnectionObserver } from '../../../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
+import { OpenAILiveRtcDiagnostics } from './OpenAILiveRtcDiagnostics.js';
 
 /** Runs in the media worker. HTTP creates the session; no primary-WebSocket startup commands. */
 export class OpenAILiveRtcConnection implements VoiceProviderConnection {
@@ -14,6 +16,7 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
   private readonly receive: (event: VoiceProviderEvent) => void;
   private readonly responses?: OpenAILiveResponsesDelegation;
   private readonly peer: VoiceMediaPeer;
+  private readonly diagnostics?: OpenAILiveRtcDiagnostics;
   private readonly abort = new AbortController();
   private readonly detachAbort: () => void;
   private readonly startupTimer: ReturnType<typeof setTimeout>;
@@ -37,6 +40,7 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
     sink: (event: VoiceProviderEvent) => void,
     private readonly options: {
       standbyTimeoutSeconds?: number;
+      observe?: VoiceConnectionObserver;
       synthesizeReceipt?: typeof synthesizeOpenAIReceipt;
       /** The local comparison fixture can measure native speech. Deployed workers use verified playback. */
       receiptReadback?: 'active_call';
@@ -67,6 +71,9 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
         reason: reason ?? 'microphone_queue_limit'
       })
     });
+
+    if (options.observe)
+      this.diagnostics = new OpenAILiveRtcDiagnostics(options.observe, this.peer);
 
     const abort = () => {
       void this.close().catch(() => undefined);
@@ -158,8 +165,10 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
 
     this.receive(event);
 
-    if (event.type === 'closed')
+    if (event.type === 'closed') {
+      this.options.observe?.('voice.provider.rtc.closed', { closeRequested: !!this.closing });
       this.finish();
+    }
   }
 
   private onAcknowledgment(value: unknown): void {
@@ -176,7 +185,7 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
     } catch { /* Malformed observer events cannot corrupt canonical primary state. */ }
   }
 
-  private onState(state: string): void {
+  private onState(state: VoiceMediaPeerState): void {
     if (this.finished || this.closing)
       return;
 
@@ -187,6 +196,7 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
 
     if (state === 'disconnected' && !this.disconnectTimer)
       this.disconnectTimer = setTimeout(() => this.fail('live_media_disconnected'), 8000);
+    this.diagnostics?.state(state);
     if (state === 'failed' || state === 'closed')
       this.fail('live_media_failed');
   }
@@ -290,6 +300,7 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
   }
 
   private async stop(): Promise<void> {
+    this.diagnostics?.stop();
     clearTimeout(this.startupTimer);
     this.receipts.close();
     this.responses?.close();
@@ -342,6 +353,7 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
       return;
 
     this.finished = true;
+    this.diagnostics?.stop();
     this.receipts.close();
     this.responses?.close();
     clearTimeout(this.startupTimer);

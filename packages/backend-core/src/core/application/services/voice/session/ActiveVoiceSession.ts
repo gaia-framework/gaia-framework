@@ -1,4 +1,5 @@
 import { monitorLiveMemory } from '../../../../domain/ports/services/RunMemoryContext.js';
+import { voiceConnectionObserver, type VoiceConnectionObserver, type VoiceMetrics } from './VoiceConnectionDiagnostics.js';
 import { observeLatency, latencyEnabled, measureLatency } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { randomUUID } from 'node:crypto';
 import { VoiceStateConflictError } from '../../../../domain/errors/VoiceStateConflictError.js';
@@ -29,6 +30,7 @@ export interface ActiveVoiceSessionDependencies {
   delegations: VoiceDelegationCoordinator;
   inputs: VoiceInputService;
   logger?: LoggerService;
+  metrics?: VoiceMetrics;
 }
 
 /** One accepting instance owns audio. Durable work runs independently of this connection. */
@@ -36,6 +38,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
   readonly identity: VoiceSessionRecord;
   private readonly receiptTelemetry: VoiceReceiptTelemetry;
   private readonly provider: VoiceProviderConnection;
+  private readonly observeConnection?: VoiceConnectionObserver;
   private readonly recorder: VoiceRecorder;
   private readonly projection: VoiceTranscriptProjection;
   private readonly durable: BoundedVoiceQueue;
@@ -91,6 +94,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     private readonly ended: () => void
   ) {
     this.identity = record;
+    this.observeConnection = voiceConnectionObserver(dependencies.logger, record, dependencies.metrics);
     if (record.epoch === 1 && model.capabilities.delegatedWork)
       this.initialSpokenHandoff = {};
 
@@ -110,7 +114,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         frames: error instanceof Error ? error.stack?.split('\n').filter(line => line.trimStart().startsWith('at ')) : undefined
       });
       this.fail('voice_persistence_failed');
-    }, latencyEnabled() ? timing => observeLatency(dependencies.logger, 'voice.persistence.queue', { sessionId: record.sessionId, epoch: record.epoch, ...timing }) : undefined);
+    }, latencyEnabled(dependencies.logger) ? timing => observeLatency(dependencies.logger, 'voice.persistence.queue', { sessionId: record.sessionId, epoch: record.epoch, ...timing }) : undefined);
     this.provider = dependencies.provider.connect({
       model: model.providerModel,
       voice: record.voice,
@@ -450,13 +454,10 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         });
         break;
       case 'error':
-        this.dependencies.logger?.warn('Voice provider error', {
-          sessionId: this.identity.sessionId,
-          epoch: this.identity.epoch,
-          code: event.code,
-          fatal: event.fatal,
-          recoverable: event.recoverable === true,
-          stage: event.diagnostic?.stage,
+        this.observeConnection?.('voice.provider.error', {
+          reason: event.code,
+          fatal: event.fatal, recoverable: event.recoverable === true,
+          providerStage: event.diagnostic?.stage,
           httpStatus: event.diagnostic?.httpStatus
         });
         this.emit('voice.error', {
@@ -494,6 +495,11 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       if (this.closing)
         return;
 
+      this.observeConnection?.('voice.connection.ready', {
+        recovered: this.identity.epoch > 1,
+        elapsedMs: this.elapsed(),
+        transport: this.identity.clientTransport ?? 'websocket'
+      });
       this.emit('voice.session.ready', {
         model: this.model,
         voice: this.identity.voice,
@@ -776,6 +782,16 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     if (this.closing)
       return this.closing;
 
+    const closeStarted = this.observeConnection ? performance.now() : 0;
+    if (disconnected && !this.readyAt && this.identity.epoch > 1)
+      this.observeConnection?.('voice.connection.recovery_failed', { reason });
+
+    this.observeConnection?.('voice.connection.closing', {
+      reason,
+      disconnected, elapsedMs: this.elapsed(),
+      leaseRemainingMs: this.identity.leaseExpiresAt - Date.now(),
+      lastInputAgeMs: this.identity.clientTransport === 'webrtc' ? undefined : closeStarted - this.lastInputAt
+    });
     this.identity.status = 'closing';
     this.receiptTelemetry.close(reason);
     this.stopMemoryMonitor?.();
@@ -817,6 +833,12 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
           fatal: false
         });
 
+      this.observeConnection?.('voice.connection.closed', {
+        reason, disconnected,
+        elapsedMs: performance.now() - closeStarted, finalizationComplete: !incomplete,
+        usageComplete: this.identity.usageComplete,
+        epochUsageComplete: this.identity.usageByEpoch?.[this.identity.epoch]?.complete
+      });
       this.emit('voice.session.closed', {
         reason,
         state: this.identity.status,

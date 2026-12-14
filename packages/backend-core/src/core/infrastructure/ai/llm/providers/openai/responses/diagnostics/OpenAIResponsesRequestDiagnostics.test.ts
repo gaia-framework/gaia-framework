@@ -5,9 +5,11 @@ import { flushLatencyDiagnostics } from '../../../../../../../../shared/utils/di
 import { observeOpenAIResponsesRequestShape } from './OpenAIResponsesRequestDiagnostics.js';
 
 describe('Responses request shape diagnostics', () => {
-  let previous: string | undefined;
   const observations: Array<Record<string, unknown>> = [];
-  const logger = { info: (_message: string, fields: object) => observations.push(fields as Record<string, unknown>) };
+  const logger = {
+    isDebugEnabled: () => true,
+    debug: (_message: string, fields: object) => observations.push(fields as Record<string, unknown>)
+  };
   const request: Responses.ResponseCreateParamsNonStreaming = {
     model: 'test',
     input: 'PRIVATE_INPUT',
@@ -23,17 +25,9 @@ describe('Responses request shape diagnostics', () => {
   const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
   beforeEach(() => {
-    previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
     observations.length = 0;
   });
-  afterEach(() => {
-    flushLatencyDiagnostics();
-
-    if (previous === undefined)
-      delete process.env.GAIA_LATENCY_DIAGNOSTICS;
-    else process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
-  });
+  afterEach(flushLatencyDiagnostics);
 
   it('hashes the final tool shape without retaining payloads or mutating the request', () => {
     const before = JSON.stringify(request);
@@ -60,21 +54,22 @@ describe('Responses request shape diagnostics', () => {
     assert.equal(observations[0].toolSchemaHash, hash([]));
   });
 
-  it('does not hash or log when disabled', () => {
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'false';
-
+  it('does not hash or log when debug logging is disabled', () => {
+    let reads = 0;
     const unsafe = {
       ...request,
       tools: new Proxy([], {
         get: () => {
+          reads++;
           throw Error('must not read');
         }
       })
     };
 
-    observeOpenAIResponsesRequestShape(logger, unsafe);
+    observeOpenAIResponsesRequestShape({ ...logger, isDebugEnabled: () => false }, unsafe);
     flushLatencyDiagnostics();
 
+    assert.equal(reads, 0);
     assert.equal(observations.length, 0);
   });
 
@@ -110,7 +105,8 @@ describe('Responses request shape diagnostics', () => {
 
     assert.doesNotThrow(() => observeOpenAIResponsesRequestShape(logger, malformed));
     assert.doesNotThrow(() => observeOpenAIResponsesRequestShape({
-      info: () => {
+      isDebugEnabled: () => true,
+      debug: () => {
         throw Error('sink');
       }
     }, request));

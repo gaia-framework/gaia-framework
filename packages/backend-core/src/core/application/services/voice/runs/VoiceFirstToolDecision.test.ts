@@ -229,20 +229,15 @@ describe('Voice intent and first tool selection', () => {
     assert.equal(resumedVoiceAnswer(ctx, checkpoint, [{ ...update, status: 'failed' }], service), undefined);
     assert.equal(resumedVoiceAnswer(ctx, checkpoint, [update], {}), undefined);
 
-    const env = sinon.stub(process, 'env').value({ ...process.env, GAIA_LATENCY_DIAGNOSTICS: 'true' });
-    const logger = { info: sinon.spy() };
-    try {
-      const differentCall = { ...call, toolArguments: { city: 'Detroit' } };
-      assert.equal(resumedVoiceAnswer(ctx, { ...checkpoint, toolCalls: [differentCall] }, [update], service, logger), undefined);
-      assert.equal(resumedVoiceAnswer(ctx, checkpoint, [update], service, logger), 'Clear.');
-      flushLatencyDiagnostics();
-      const records = logger.info.getCalls().map(event => event.args[1]);
-      assert.deepEqual(records.map(record => record.reason), ['approved_arguments_mismatch', 'used_saved_answer']);
-      assert(records.every(record => record.stage === 'voice.corrected_result.resume' && record.runId === ctx.runId));
-      assert.doesNotMatch(JSON.stringify(records), /Detroit|Monroe|Clear\.|city|sourceHash|argumentsHash/);
-    } finally {
-      env.restore();
-    }
+    const logger = { debug: sinon.spy(), isDebugEnabled: () => true };
+    const differentCall = { ...call, toolArguments: { city: 'Detroit' } };
+    assert.equal(resumedVoiceAnswer(ctx, { ...checkpoint, toolCalls: [differentCall] }, [update], service, logger), undefined);
+    assert.equal(resumedVoiceAnswer(ctx, checkpoint, [update], service, logger), 'Clear.');
+    flushLatencyDiagnostics();
+    const records = logger.debug.getCalls().map(event => event.args[1]);
+    assert.deepEqual(records.map(record => record.reason), ['approved_arguments_mismatch', 'used_saved_answer']);
+    assert(records.every(record => record.stage === 'voice.corrected_result.resume' && record.runId === ctx.runId));
+    assert.doesNotMatch(JSON.stringify(records), /Detroit|Monroe|Clear\.|city|sourceHash|argumentsHash/);
   });
 
   it('keeps an earlier identical request and sends the canonical trigger only once', async () => {

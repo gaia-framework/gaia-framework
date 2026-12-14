@@ -6,26 +6,20 @@ import { observeOpenAIApprovalContinuationContext } from './OpenAIApprovalContin
 const note: ResponseInputItem = { role: 'developer', content: 'private expected note' };
 
 describe('OpenAI approval continuation diagnostics', () => {
-  let previous: string | undefined;
   let rows: Record<string, unknown>[];
-  const logger = { info: (_message: string, fields: object) => rows.push(fields as Record<string, unknown>) };
+  const logger = {
+    isDebugEnabled: () => true,
+    debug: (_message: string, fields: object) => rows.push(fields as Record<string, unknown>)
+  };
   const observe = (input: unknown, expected: ResponseInputItem[] | undefined = [note]) => {
     observeOpenAIApprovalContinuationContext(logger, expected, input, { runId: 'run', continuationIndex: 0 });
     flushLatencyDiagnostics();
   };
 
   beforeEach(() => {
-    previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
     rows = [];
   });
-  afterEach(() => {
-    flushLatencyDiagnostics();
-
-    if (previous === undefined)
-      delete process.env.GAIA_LATENCY_DIAGNOSTICS;
-    else process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
-  });
+  afterEach(flushLatencyDiagnostics);
 
   it('checks exact equality without mutation or retaining content', () => {
     const input = Object.freeze([Object.freeze({ role: 'user', content: 'private arguments results tokens' }), Object.freeze(note)]);
@@ -60,18 +54,19 @@ describe('OpenAI approval continuation diagnostics', () => {
   });
 
   it('leaves disabled and ordinary requests inert', () => {
+    let reads = 0;
     const input = new Proxy([], {
       get: () => {
+        reads++;
         throw new Error('must not inspect');
       }
     });
 
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'false';
-    observe(input);
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
+    observeOpenAIApprovalContinuationContext({ ...logger, isDebugEnabled: () => false }, [note], input, { continuationIndex: 0 });
     observeOpenAIApprovalContinuationContext(logger, undefined, input, { continuationIndex: 0 });
     flushLatencyDiagnostics();
 
+    expect(reads).to.equal(0);
     expect(rows).to.deep.equal([]);
   });
 
@@ -86,7 +81,8 @@ describe('OpenAI approval continuation diagnostics', () => {
     expect(rows).to.deep.equal([]);
     expect(() => {
       observeOpenAIApprovalContinuationContext({
-        info: () => {
+        isDebugEnabled: () => true,
+        debug: () => {
           throw new Error('logger');
         }
       }, [note], [note], { continuationIndex: 0 });

@@ -1,4 +1,5 @@
 import type WebSocket from 'ws';
+import type { VoiceConnectionObserver } from '../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
 import { voiceContextKinds, type VoiceProviderConnection, type VoiceProviderEvent, type VoiceProviderStart } from '../../../../domain/ports/speech/VoiceProvider.js';
 import { decodeVoiceMediaFrame, encodeVoiceMediaFrame } from '../../../../../shared/utils/voice/VoiceMediaFrame.js';
 import { z } from 'zod';
@@ -97,7 +98,8 @@ export class VoiceMediaWorkerSession {
     private readonly audio: WebSocket,
     private readonly authorize: (admission: MediaAdmission) => Promise<boolean>,
     private readonly retired: () => void,
-    private readonly failed?: (code: string) => void
+    private readonly failed?: (code: string) => void,
+    private readonly observe?: VoiceConnectionObserver
   ) {
     this.leaseTimer = setInterval(() => this.checkLease(), 1000);
   }
@@ -216,6 +218,7 @@ export class VoiceMediaWorkerSession {
     const now = performance.now();
 
     if (now - this.leaseAt > 6000) {
+      this.observe?.('voice.worker.lease', { status: 'timeout', leaseAgeMs: now - this.leaseAt });
       void this.close();
 
       return;
@@ -227,10 +230,17 @@ export class VoiceMediaWorkerSession {
     this.checking = true;
     this.lastCheck = now;
     void this.authorize(this.admission).then(allowed => {
-      if (!allowed)
+      if (!allowed && !this.closed && !this.closing) {
+        this.observe?.('voice.worker.lease', { status: 'denied', elapsedMs: performance.now() - now });
         void this.close();
+      }
     })
-      .catch(() => this.close()).finally(() => {
+      .catch(() => {
+        if (!this.closed && !this.closing)
+          this.observe?.('voice.worker.lease', { status: 'error', elapsedMs: performance.now() - now });
+
+        return this.close();
+      }).finally(() => {
         this.checking = false;
       });
   }
