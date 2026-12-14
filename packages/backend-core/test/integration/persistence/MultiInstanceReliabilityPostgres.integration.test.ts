@@ -1051,6 +1051,13 @@ describePostgres("multi-instance PostgreSQL reliability", function () {
     expect(new Date(apiKey.updatedAt).getTime()).to.equal(later.getTime());
   });
 
+  it("treats malformed and missing Run IDs alike on PostgreSQL", async () => {
+    await first.raw("ALTER TABLE runs ALTER COLUMN id TYPE uuid USING id::uuid");
+    const runs = new KnexRunDao(logger, first, noOpMediaReferenceRecorder);
+    expect(await runs.getById("missing")).to.equal(null);
+    expect(await runs.getById(randomUUID())).to.equal(null);
+  });
+
   it("prevents Run lifecycle regression and preserves independent notification state", async () => {
     const now = new Date("2026-08-03T12:00:00.000Z");
     const run: Run = {

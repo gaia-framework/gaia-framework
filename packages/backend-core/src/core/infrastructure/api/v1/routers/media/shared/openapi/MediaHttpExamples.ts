@@ -200,6 +200,7 @@ export const mediaSuccessExamples: Record<string, unknown> = {
   },
   exportVoiceRecordings: 'PK ZIP archive bytes',
   uploadVoiceImage: { mediaId: 'media-shared-example' },
+  decideVoiceCompanion: { gesture: 'compare', face: 'Scanning', mood: 'curious', delivery: 'natural', style: 'balanced' },
   answerVoiceTaskClarification: { status: 'accepted' },
   answerVoiceRequestClarification: {
     status: 'accepted',

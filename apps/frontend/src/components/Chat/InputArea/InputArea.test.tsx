@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import InputArea from './InputArea';
+import { RunConsent } from '../Companion/RunDock';
 import { MemoryRouter } from 'react-router-dom';
 import { ComposerDraftProvider, useComposerDraft } from '../../../contexts/ComposerDrafts';
 import { voiceCallCoordinator } from '../../../services/voice/VoiceCallCoordinator';
@@ -59,10 +60,6 @@ vi.mock('../../../hooks/useModels', () => ({
   default: function useModels() {
     return useModelsMock();
   },
-}));
-
-vi.mock('../../Modals/VoiceCallModal', () => ({
-  default: () => null,
 }));
 
 vi.mock('../../PhotoGallery/PhotoGallery', () => ({
@@ -501,6 +498,26 @@ describe('InputArea', () => {
 
     expect(second).toHaveBeenCalledOnce(); expect(first).not.toHaveBeenCalled();
     view.unmount();
+  });
+
+  it.each([false, true])('captures companion permission at Send before new chat setup finishes (enabled=%s)', async enabled => {
+    const created = Promise.withResolvers<string>();
+    const addConversation = vi.fn(() => created.promise);
+    useConversationMock.mockReturnValue({ ...useConversationMock(), activeConversationId: null,
+      currentConversation: null, conversations: [], addConversation });
+    const permission = { owner: 'owner-a', personalize: true };
+    const input = (allowed: boolean) =>
+      <RunConsent.Provider value={allowed ? permission : undefined}><InputArea /></RunConsent.Provider>;
+    const send = useServicesMock().runChatService.sendMessageWithRunStream;
+    send.mockResolvedValue({ text: 'ok', finalStatus: 'completed' });
+    const view = render(input(enabled));
+    fireEvent.change(screen.getByPlaceholderText('Type your message'), { target: { value: 'Test turn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(addConversation).toHaveBeenCalled());
+    view.rerender(input(true));
+    created.resolve('new-conversation');
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0][2].companion).toBe(enabled ? permission : undefined);
   });
 
   it('saves the new-chat subagent choice before starting its first Run', async () => {

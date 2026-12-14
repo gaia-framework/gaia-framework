@@ -24,7 +24,7 @@ export default defineConfig([
       ecmaVersion: 2024,
       globals: globals.browser,
       parserOptions: {
-        project: [join(tsconfigRootDir, "tsconfig.app.json")],
+        project: [join(tsconfigRootDir, "tsconfig.app.json"), join(tsconfigRootDir, "native-companion/tsconfig.json")],
         tsconfigRootDir,
       },
     },

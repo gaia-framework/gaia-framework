@@ -96,6 +96,16 @@ export interface Image {
 
 export type SetLoading = (loading: boolean) => void;
 
+export interface CompanionPreferences {
+  enabled?: boolean;
+  text: 'off' | 'activity' | 'expressive';
+  background: 'off' | 'important' | 'all';
+  style: 'calm' | 'balanced' | 'lively';
+  still: boolean;
+  auto: boolean;
+  personalize: boolean;
+}
+
 export interface Settings {
   theme: Theme;
   currentVoice: string;
@@ -112,6 +122,12 @@ export interface Settings {
   realtimeProvider?: string;
   realtimeVoice?: string;
   realtimeCallDisplayMode: 'modal' | 'inline';
+  companionByUser?: Record<string, CompanionPreferences>;
+  // Preferences saved before the dedicated companion panel.
+  voiceCompanionStyle?: CompanionPreferences['style'];
+  voiceCompanionAutoFor?: string;
+  voiceCompanionPersonalizeFor?: string;
+  voiceCompanionStill?: boolean;
 }
 
 export interface Tool {

@@ -4,6 +4,7 @@ export * from "./models";
 export * from "./models/Transcription";
 export type { TranslationCapabilities, TranslationProviderCapability } from "./models/Translation";
 export * from './voice/VoiceModels';
+export type * from './voice/VoiceCompanion';
 export * from './voice/VoiceAudioFrame';
 export * from './voice/LiveVoiceSession';
 export * from './voice/VoiceConnectionRecovery';

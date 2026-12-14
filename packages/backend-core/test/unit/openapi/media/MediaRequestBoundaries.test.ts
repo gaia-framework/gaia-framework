@@ -43,7 +43,7 @@ describe('Media request contracts preserve HTTP boundary checks', () => {
       const service = sandbox.createStubInstance(VoiceSessionAppService);
       service.answerTaskClarification.resolves();
       service.requestCommand.resolves({ status: 'accepted', request: { id: 'request-1', revision: 2, state: 'collecting', summary: 'A request' } });
-      const router = new VoiceSessionRouter(unused(), service, unused());
+      const router = new VoiceSessionRouter(unused(), service, unused(), unused());
       const api = express().use(express.json(), (req, _res, next) => { (req as Request & { userId: string }).userId = 'owner'; next(); }, router.router);
       const validate = requestValidator(voiceSessionHttpContract, fixture.path);
       for (const text of ['', ' ', '\t\n', '\u00a0', '  answer  ', 'line one\nline two']) {

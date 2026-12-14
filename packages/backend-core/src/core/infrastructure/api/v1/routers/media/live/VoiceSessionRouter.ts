@@ -4,12 +4,15 @@ import { inject, injectable } from 'inversify';
 import CoreTypes from '../../../../../di/types.js';
 import { VoiceModelCatalogService } from '../../../../../../application/services/voice/session/VoiceModelCatalogService.js';
 import { VoiceSessionAppService } from '../../../../../../application/services/voice/session/VoiceSessionAppService.js';
+import { VoiceCompanionService } from '../../../../../../application/services/voice/companion/VoiceCompanionService.js';
 import { AppError } from '../../../../../../../shared/types/errorTypes.js';
 import { pipeline } from 'node:stream/promises';
+import { respondWithDirection } from '../../../controllers/CompanionDecisionHttp.js';
 import { VoiceRecordingExportService } from '../../../../../../application/services/voice/recordings/VoiceRecordingExportService.js';
 import { createVoiceRecordingZip } from '../../../../../services/voice/recordings/VoiceRecordingZip.js';
 import { VoiceRequestConflictError } from '../../../../../../domain/errors/VoiceRequestConflictError.js';
 import {
+  VoiceCompanionRequestSchema,
   VoiceRequestCancelRequestSchema,
   VoiceRequestClarificationRequestSchema,
   VoiceSessionListRequestSchema,
@@ -23,7 +26,8 @@ export class VoiceSessionRouter {
   constructor(
     @inject(CoreTypes.VoiceModelCatalogService) catalog: VoiceModelCatalogService,
     @inject(CoreTypes.VoiceSessionAppService) private readonly sessions: VoiceSessionAppService,
-    @inject(CoreTypes.VoiceRecordingExportService) private readonly exports: VoiceRecordingExportService
+    @inject(CoreTypes.VoiceRecordingExportService) private readonly exports: VoiceRecordingExportService,
+    @inject(CoreTypes.VoiceCompanionService) private readonly companion: VoiceCompanionService
   ) {
     this.router.get('/models', (_req, res) => {
       res.json({ protocolVersions: [1], models: catalog.list() });
@@ -45,6 +49,10 @@ export class VoiceSessionRouter {
     });
     this.router.post('/sessions/:sessionId/images', (req, res) => {
       void this.uploadImage(req, res);
+    });
+    this.router.post('/sessions/:sessionId/companion-direction', (req, res) => {
+      void respondWithDirection(req, res, VoiceCompanionRequestSchema, 'voice',
+        (userId, input, signal) => this.companion.decide(req.params.sessionId, userId, input, signal));
     });
     this.router.post('/sessions/:sessionId/tasks/:taskId/clarifications', (req, res) => {
       void this.clarify(req, res);

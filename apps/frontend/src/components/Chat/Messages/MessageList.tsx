@@ -3,6 +3,8 @@ import Message, { type MessageContentAnnotation } from './Message';
 import { SubagentsPanel, type SubagentPanelNavigation } from '../Subagents/SubagentsPanel';
 import UseImageForEditButton from './UseImageForEditButton';
 import PaintedSelectionOverlay from './PaintedSelectionOverlay';
+import { RunDock } from '../Companion/RunDock';
+import { collapseMs } from '../Companion/activity';
 import TypingIndicator from './TypingIndicator';
 import ToolApprovalMessage from '../Tools/ToolApprovalMessage';
 import type {
@@ -459,7 +461,9 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
   const parkedRuns = [...new Map(runs.filter(run => run.status === 'running' && ['waiting_for_recovery', 'waiting_for_budget'].includes(run.statusDetail ?? ''))
     .map(run => [run.id, run])).values()];
   const pendingRunParked = pendingRun ? parkedRuns.some(run => run.id === pendingRun.runId) : parkedRuns.length > 0;
-  const displayTypingIndicator = showTypingIndicator && !pendingRunParked;
+  const dock = React.useContext(RunDock);
+  const companion = dock && dock.conversationId === conversationId && !pendingRunParked && !beforeMessage ? dock : null;
+  const displayTypingIndicator = showTypingIndicator && !pendingRunParked && !companion;
   const statusAnchors = runStatusAnchors(messages, runs, message => (
     !isWaitingForRealtimePredecessor(message, realtimeMessagesByTimelineItemId, showReasoningText)
     && (Boolean(message.isStreaming) || hasVisibleMessageContent(message, showReasoningText, showToolInvocations))
@@ -471,12 +475,22 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
     : undefined;
   const typingMessageIndex = displayTypingIndicator && !typingStatus ? messages.findIndex(message =>
     message.role === 'assistant' && message.isStreaming && !hasVisibleMessageContent(message, showReasoningText, showToolInvocations)) : -1;
-  const renderRunStatus = (run?: RunDto) => showRunStatusAndDuration && run && (
+  const anchored = companion && [...statusAnchors.rows.values()].find(run => run.id === companion.runId);
+  const history = companion?.closing && showRunStatusAndDuration && anchored;
+  const companionSlot = companion && (
+    <div className="run-companion-slot" key={companion.runId} data-closing={companion.closing}
+      data-status={showRunStatusAndDuration}
+      style={{ '--collapse-time': collapseMs + 'ms' } as React.CSSProperties}>
+      <div className="run-companion-mount" ref={companion.mount} inert={companion.closing} />
+      {history && <RunStatusRow run={history} />}
+    </div>
+  );
+  const renderRunStatus = (run?: RunDto) => run && (run.id === companion?.runId ? companionSlot : showRunStatusAndDuration && (
     <React.Fragment key={run.id}>
       <RunStatusRow run={run} pending={pendingRun?.runId === run.id ? pendingRun : undefined} />
       {run === typingStatus && <TypingIndicator />}
     </React.Fragment>
-  );
+  ));
   const anchoredFailures = new Map<number, RunFailureNoticeModel[]>();
   const unanchoredFailures: RunFailureNoticeModel[] = [];
 
@@ -642,6 +656,7 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
         {renderSubagents(run.id)}
       </div>)}
       {renderRunStatus(pendingStatus)}
+      {!anchored && companion && pendingStatus?.id !== companion.runId && companionSlot}
       {renderFailures(unanchoredFailures)}
       {parkedRuns.map(run => <RunExecutionRecoveryNotice key={run.id} run={run} />)}
       {renderQuestions()}

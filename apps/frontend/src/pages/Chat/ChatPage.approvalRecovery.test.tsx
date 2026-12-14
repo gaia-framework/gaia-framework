@@ -19,7 +19,7 @@ vi.mock('../../components/Chat/Subagents/ConversationSubagents', () => ({
 }));
 
 vi.mock('../../components/Chat/InputArea/InputArea', () => ({ default: () => null }));
-vi.mock('../../components/Chat/Voice/VoiceCallInlinePanel', () => ({ default: () => null }));
+vi.mock('../../components/Chat/Voice/ConversationVoiceCall', () => ({ ConversationVoiceCall: () => null }));
 vi.mock('../../components/Chat/Subagents/SubagentsPanel', () => ({ SubagentsPanel: () => null }));
 vi.mock('../../components/Chat/Messages/Message', () => ({
   default: ({ message }: { message: ChatMessage }) => message.content.map(item => item.type === 'tool_invocation'

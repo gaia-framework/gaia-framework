@@ -113,6 +113,15 @@ export class AdaptiveIdentityService {
     return { owner, scope, settings };
   }
 
+  /** Only active profile traits for this participant and scope, never journal evidence. */
+  async companionTraits(userId: string, conversationId: string, scope: ContextScope): Promise<string[]> {
+    const active = await this.runtime(userId, conversationId, scope);
+    if (!active || active.settings.shadow || !active.settings.historyEnabled) return [];
+    const entries = await this.scopedProfile(active.owner, active.scope);
+    this.telemetry.checkProjectScope(entries, active.scope);
+    return entries.filter(entry => !entry.retired && entry.kind !== 'experience').map(entry => entry.content);
+  }
+
   async context(
     userId: string,
     conversationId: string,

@@ -30,6 +30,7 @@ RTC/TURN media networking separately from HTTPS signaling.
 
 | YAML setting | Environment mapping | Purpose |
 | --- | --- | --- |
+| `auth.websocketRenewal.enabled` | `AUTH_WEBSOCKET_RENEWAL_ENABLED` | Defaults to `true`. Supported clients renew GAIA credentials on the existing control socket. Set to `false` to restore authenticated reconnect for new connections. |
 | `ai.speech.live.clientTransport` | `GPT_LIVE_CLIENT_TRANSPORT` | `websocket` or `webrtc` |
 | `ai.speech.live.websocketFallbackEnabled` | `GPT_LIVE_WEBSOCKET_FALLBACK_ENABLED` | Explicit app-RTC fallback permission; disable while qualifying RTC |
 | `voiceMedia.singleDecisionTools` | `VOICE_MEDIA_SINGLE_DECISION_TOOLS` | Select the first registered function during intent review for eligible calls. Defaults to `true`. Set to `false` to use ordinary review and tool selection for every call. |
@@ -40,6 +41,8 @@ RTC/TURN media networking separately from HTTPS signaling.
 | `voiceMedia.livekit.connectionSource` | `VOICE_MEDIA_LIVEKIT_CONNECTION_SOURCE` | `realtimeMedia` or `explicit` |
 | `voiceMedia.livekit.connection` | `GAIA_CONFIG_voiceMedia_livekit_connection` | Explicit connection object |
 | `voiceMedia.primaryWebSocketRollback` | `VOICE_MEDIA_PRIMARY_WEBSOCKET_ROLLBACK` | Explicit development rollback with limited recording capabilities; default off |
+
+[WebSocket renewal](../../core-concepts/auth.md#renewable-human-websocket-authorization) applies across Live and Realtime models. During a long call, check that the control socket receives `connection.auth.renewed` after credential refresh and retains its connection ID. Check media connectivity separately. A successful GAIA renewal does not repair a disconnected WebRTC peer.
 
 The realtime model hands off the spoken request. The backend intent model reviews the transcript, Run instructions, conversation history and available function schemas. It can propose one function and its arguments, leave planning to the Run, or defer to ordinary intent review.
 

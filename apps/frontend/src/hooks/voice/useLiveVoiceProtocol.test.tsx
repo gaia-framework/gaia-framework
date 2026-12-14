@@ -2,10 +2,12 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { VoiceModel } from '@gaia-framework/browser-sdk';
 import { BrowserVoiceMediaSession } from '@gaia-framework/browser-sdk';
+import { VoiceDirector } from '../../utils/voice/VoiceDirector';
 import { useLiveVoiceProtocol } from './useLiveVoiceProtocol';
 import * as voiceDiagnostics from '../../utils/voice/voiceTiming';
 
 const service = vi.hoisted(() => ({
+  decideCompanion: vi.fn().mockResolvedValue({ gesture: 'acknowledge', mood: 'warm', face: 'Engaged', style: 'balanced', delivery: 'light' }),
   takeVoiceImagePreview: vi.fn(), getVoiceSession: vi.fn().mockResolvedValue({
     session: { conversationId: 'conversation' }, entries: [], tasks: [],
   })
@@ -72,6 +74,7 @@ it.each(['snapshot', 'absent', 'unreadable', 'failed-sink'])('preserves terminal
     })));
 
     expect(view.result.current.error).toBe(error.message);
+    expect(view.result.current.endNotice).toBe('failure');
     expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
     expect(options.stopMicrophone).toHaveBeenCalled();
     expect(closeTransport).toHaveBeenCalledOnce();
@@ -223,6 +226,7 @@ it('keeps terminal startup failures disconnected through late close events until
     expect(connect).toHaveBeenCalledTimes(1);
     expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
     expect(view.result.current.error).toBe('OpenAI API credits are exhausted.');
+    expect(view.result.current.endNotice).toBe('failure');
     expect(options.startMicrophone).not.toHaveBeenCalled();
     await act(async () => {
       view.result.current.begin(connect);
@@ -230,6 +234,7 @@ it('keeps terminal startup failures disconnected through late close events until
     });
     expect(connect).toHaveBeenCalledTimes(2);
     expect(options.onStatus).toHaveBeenLastCalledWith('Ready');
+    expect(view.result.current.endNotice).toBeUndefined();
     expect(view.result.current.error).toBeUndefined();
   } finally { view.unmount(); prepare.mockRestore(); }
 });
@@ -258,6 +263,46 @@ it('uses pushed captions and tasks between snapshots and reconciles on return an
   });
   expect(options.onCaption).toHaveBeenCalledOnce();
   expect(view.result.current.taskIds).toEqual(['task']);
+  expect(service.decideCompanion).not.toHaveBeenCalled();
+  const show = vi.fn();
+  const detach = view.result.current.presence.attach(new VoiceDirector(view.result.current.decideCompanion, show));
+  const turn = { id: 'spoken', index: 2, speaker: 'user', sessionId: 'call', text: 'I finally did it' };
+  const publish = (revision: number, partial: boolean) => act(() => {
+    view.result.current.accept(event('conversation.entry.updated', { entry: { ...turn, revision, partial } }));
+  });
+  publish(1, true);
+  expect(service.decideCompanion).not.toHaveBeenCalled();
+  publish(2, false);
+  publish(3, false);
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  expect(service.decideCompanion).toHaveBeenCalledWith('call', expect.objectContaining({
+    lines: [{ speaker: 'user', text: turn.text }],
+  }), expect.any(AbortSignal));
+  expect(show).toHaveBeenCalledOnce();
+  const fragment = (revision: number, text: string, index = 3) => act(() => {
+    view.result.current.accept(event('conversation.entry.updated', { entry: {
+      ...turn, id: 'stream-' + index, index, revision, text, partial: true,
+    } }));
+  });
+  fragment(1, 'I finally');
+  await act(async () => vi.advanceTimersByTimeAsync(730));
+  expect(service.decideCompanion).toHaveBeenCalledOnce();
+  fragment(2, 'I finally got the job');
+  await act(async () => vi.advanceTimersByTimeAsync(380));
+  expect(service.decideCompanion).toHaveBeenCalledOnce();
+  await act(async () => vi.advanceTimersByTimeAsync(320));
+  expect(service.decideCompanion).toHaveBeenCalledOnce();
+  fragment(1, 'Thanks', 4);
+  act(() => view.result.current.accept(event('conversation.entry.added', {
+    entry: { id: 'answer', index: 5, speaker: 'assistant', revision: 1, partial: true, text: 'Sure!' }
+  })));
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(service.decideCompanion).toHaveBeenCalledTimes(2);
+  expect(service.decideCompanion.mock.calls[1][1].lines.slice(-3)).toEqual([
+    { speaker: 'user', text: 'I finally got the job' },
+    { speaker: 'user', text: 'Thanks' },
+    { speaker: 'assistant', text: 'Sure!' },
+  ]);
   act(() => {
     for (const revision of [2, 1, 2]) view.result.current.accept(event('voice.tool.committed', {
       resourceId: 'cart', revision, confirmation: revision === 2 ? 'One taco.' : 'Two tacos.'
@@ -268,6 +313,22 @@ it('uses pushed captions and tasks between snapshots and reconciles on return an
   expect(service.getVoiceSession).toHaveBeenCalledTimes(2);
   await act(async () => window.dispatchEvent(new Event('focus')));
   expect(service.getVoiceSession).toHaveBeenCalledTimes(3);
+  fragment(1, 'I just won!', 6);
+  act(() => view.result.current.setMicrophoneMuted(true));
+  fragment(2, 'I just won again!', 6);
+  await act(async () => vi.advanceTimersByTimeAsync(750));
+  expect(service.decideCompanion).toHaveBeenCalledTimes(2);
+  act(() => view.result.current.accept(event('voice.task.event', {
+    runId: 'task', event: { type: 'message.tool_invocation.updated', payload: {
+      toolInvocation: { functionName: 'web_search', status: 'executing', displayArguments: 'sensitive' },
+    } },
+  })));
+  await act(async () => vi.advanceTimersByTimeAsync(1200));
+  expect(service.decideCompanion).toHaveBeenCalledTimes(3);
+  expect(service.decideCompanion.mock.calls[2][1]).toMatchObject({ activity: 'researching', lines: [] });
+  expect(JSON.stringify(service.decideCompanion.mock.calls[2][1])).not.toMatch(/sensitive|web_search/);
+  detach();
+  expect(view.result.current.entries.at(-1)?.text).toBe('I just won again!');
   await act(async () => view.result.current.close());
   expect(service.getVoiceSession).toHaveBeenCalledTimes(4);
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
@@ -384,7 +445,7 @@ it.each([false, true])('reports socket readiness only for a microphone that fini
   view.unmount();
 });
 
-it.each(['closed', 'disconnected', 'timeout'])('ends on one click despite delayed %s events', async state => {
+async function openVoiceForCloseTest() {
   vi.useFakeTimers();
   const options = { onCaption: vi.fn(), onStatus: vi.fn(), onModel: vi.fn(), startMicrophone: vi.fn().mockResolvedValue(true),
     stopMicrophone: vi.fn(), purgeMicrophone: vi.fn(), muteMicrophone: vi.fn() };
@@ -400,15 +461,38 @@ it.each(['closed', 'disconnected', 'timeout'])('ends on one click despite delaye
     view.result.current.open(model, 'conversation', 'marin', send, () => 0, closeTransport);
     view.result.current.accept(event('voice.session.ready', { voice: 'marin', model }));
   });
+  return { view, options, model, event, send, closeTransport };
+}
+
+it('treats a server time limit as a final close until the user starts another call', async () => {
+  const { view, options, event, closeTransport } = await openVoiceForCloseTest();
+  act(() => {
+    view.result.current.accept(event('voice.session.closed', { state: 'closed', reason: 'duration_limit' }));
+    view.result.current.transportClosed();
+    view.result.current.accept(event('voice.session.ready', {}));
+  });
+  expect(closeTransport).toHaveBeenCalledOnce();
+  expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
+  expect(options.startMicrophone).toHaveBeenCalledOnce();
+  expect(view.result.current.endNotice).toBe('duration_limit');
+  act(() => view.result.current.begin(vi.fn()));
+  expect(view.result.current.endNotice).toBeUndefined();
+  view.unmount();
+});
+
+it.each(['closed', 'disconnected', 'timeout'])('ends on one click despite delayed %s events', async state => {
+  const { view, options, model, event, send, closeTransport } = await openVoiceForCloseTest();
   act(() => view.result.current.close());
   expect(options.onStatus).toHaveBeenLastCalledWith('Disconnected');
+  expect(view.result.current.endNotice).toBeUndefined();
   options.onStatus.mockClear();
   act(() => {
     view.result.current.accept(event('voice.session.state', { state: 'closing' }));
     view.result.current.accept(event('voice.session.ready', { voice: 'marin', model }));
     view.result.current.close();
-    if (state !== 'timeout') view.result.current.accept(event('voice.session.closed', { state }));
+    if (state !== 'timeout') view.result.current.accept(event('voice.session.closed', { state, reason: 'duration_limit' }));
   });
+  expect(view.result.current.endNotice).toBeUndefined();
   await act(async () => vi.advanceTimersByTimeAsync(5000));
   if (state === 'timeout') {
     expect(closeTransport).not.toHaveBeenCalled();

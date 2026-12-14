@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { BrowserVoiceMediaSession } from '@gaia-framework/browser-sdk';
 import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import VoiceCallInlinePanel from '../components/Chat/Voice/VoiceCallInlinePanel';
-import VoiceCallModal from '../components/Modals/VoiceCallModal';
+import { ConversationVoiceCall } from '../components/Chat/Voice/ConversationVoiceCall';
+import { VoiceCallShell } from '../components/Chat/Voice/VoiceCallShell';
 import { ConversationProvider } from '../contexts/ConversationProvider';
 import { MessagesProvider } from '../contexts/MessagesProvider';
 import { useConversation } from './useConversation';
@@ -17,6 +18,7 @@ const liveCaptures: Array<{ phase: string; conversationId: string; events: any[]
   ? JSON.parse(readFileSync(process.env.GAIA_VOICE_EVENTS, 'utf8')) : [];
 
 const addConversation = vi.fn();
+const startRecording = vi.fn();
 const stopRecording = vi.fn();
 const settings = { realtimeProvider: 'openai', realtimeVoice: 'marin', enabledTools: {}, streamingEnabled: true, realtimeCallDisplayMode: 'inline' };
 const summary = (id: string) => ({ id, title: 'Voice Call', model: 'openai/gpt-6-astra', createdAt: '2026-09-06T12:00:00Z' });
@@ -28,7 +30,7 @@ const services = { conversationService: {
 }, messageService: { getMessagesByConversationId: vi.fn(async (): Promise<ChatMessage[]> => []), getSignedMediaUrl: vi.fn() } };
 const runActivity = { pendingRuns: new Map(), isConversationWaiting: () => false };
 vi.mock('./useRunActivity', () => ({ useRunActivity: () => runActivity }));
-vi.mock('../components/Chat/InputArea/InputArea', () => ({ default: ({ onInlineVoiceCallRequest }: { onInlineVoiceCallRequest: () => void }) => <button onClick={onInlineVoiceCallRequest}>Open call</button> }));
+vi.mock('../components/Chat/InputArea/InputArea', () => ({ default: ({ onVoiceCallRequest }: { onVoiceCallRequest: () => void }) => <button onClick={onVoiceCallRequest}>Open call</button> }));
 vi.mock('./useVoices', () => ({ default: () => ({ currentVoice: undefined }) }));
 vi.mock('./audio/useAudio', () => ({ useAudio: () => ({ volume: 1, handleAudioPlay: vi.fn(), handleAudioEnd: vi.fn() }) }));
 const subscribe = () => () => undefined;
@@ -42,16 +44,24 @@ vi.mock('./index', () => ({
 const voiceModel = { id: 'openai:gpt-realtime', provider: 'openai', providerModel: 'gpt-realtime',
   displayName: 'GPT Realtime', runtime: 'realtime', protocolVersion: 0, websocketRoute: '/realtime',
   defaultVoice: 'marin', voices: [{ id: 'marin', displayName: 'Marin' }] };
+const liveModel = { ...voiceModel, id: 'live', runtime: 'live', providerModel: 'gpt-live-1.1', displayName: 'Live',
+  capabilities: { textContext: true }, websocketRoute: '/live', protocolVersion: 1 };
+let initialModel = voiceModel;
 const refreshVoiceModels = vi.fn();
 vi.mock('./useSettings', () => ({ useSettings: () => ({ settings, setSettings: vi.fn() }) }));
 vi.mock('./useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
-vi.mock('./voice/useVoiceSelection', () => ({ useVoiceSelection: () => ({ models: [voiceModel], model: voiceModel,
-    voice: voiceModel.voices[0], loading: false, refresh: refreshVoiceModels, selectModel: vi.fn(), selectVoice: vi.fn()
-  })
+vi.mock('./voice/useVoiceSelection', () => ({
+  useVoiceSelection: () => {
+    const [model, select] = useState(initialModel);
+    return { models: [voiceModel, liveModel], model,
+      voice: model.voices[0], loading: false, refresh: refreshVoiceModels,
+      selectModel: (id: string) => select(id === liveModel.id ? liveModel : voiceModel), selectVoice: vi.fn()
+    };
+  }
 }));
 vi.mock('./useModels', () => ({ default: () => ({ selectedModel: 'openai/gpt-6-astra' }) }));
 vi.mock('./audio/useAudioSession', () => ({ useAudioSession: () => ({
-  startRecording: vi.fn(), stopRecording, playAudioFromBase64: vi.fn(),
+  startRecording, stopRecording, playAudioFromBase64: vi.fn(),
   clearPlayer: vi.fn(), waitForPlaybackCompletion: vi.fn(),
 }) }));
 
@@ -85,9 +95,9 @@ function Page({ surface }: { surface: 'inline' | 'modal' | 'chat' }) {
     <button data-testid="settings" onClick={() => navigate(`${location.pathname}#settings`)}>Settings</button>
     <div data-testid="path">{location.pathname}</div>
     <output data-testid="messages">{JSON.stringify(messages.get(conversationId ?? '') ?? [])}</output>
-    {surface === 'chat' ? visible && <ChatPage /> : surface === 'inline'
-      ? visible && <VoiceCallInlinePanel backendUrl="ws://localhost:3001/realtime" conversationId={conversationId} onClose={() => setVisible(false)} />
-      : <VoiceCallModal backendUrl="ws://localhost:3001/realtime" conversationId={conversationId} show={visible} onHide={() => setVisible(false)} />}
+    {surface === 'chat' ? visible && <VoiceCallShell><ChatPage /></VoiceCallShell> : surface === 'inline'
+      ? visible && <ConversationVoiceCall display="inline" backendUrl="ws://localhost:3001/realtime" conversationId={conversationId} onClose={() => setVisible(false)} />
+      : <ConversationVoiceCall display="modal" backendUrl="ws://localhost:3001/realtime" conversationId={conversationId} show={visible} onClose={() => setVisible(false)} />}
   </>;
 }
 
@@ -101,12 +111,13 @@ function deferred() {
 describe.each(['inline', 'modal', 'chat'] as const)('%s voice conversation ownership', (surface) => {
   beforeEach(() => {
     vi.clearAllMocks();
+    initialModel = voiceModel;
     TestSocket.sockets = [];
     vi.stubGlobal('WebSocket', TestSocket);
     addConversation.mockResolvedValue('created');
     services.messageService.getMessagesByConversationId.mockResolvedValue([]);
   });
-  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
   const setup = (path = '/') => {
     const view = render(<MemoryRouter initialEntries={[path]}><ConversationProvider><MessagesProvider><Routes>
     <Route path="/" element={<Page surface={surface} />} />
@@ -121,6 +132,115 @@ describe.each(['inline', 'modal', 'chat'] as const)('%s voice conversation owner
     await waitFor(() => expect(new URL(lastSocket().url).searchParams.get('conversationId')).toBe(id));
     act(() => lastSocket().open());
   };
+
+  const enterGuidance = () => {
+    if (surface !== 'modal') fireEvent.click(screen.getAllByText('Voice guidance')[0]);
+    fireEvent.change(screen.getByPlaceholderText('Set the greeting or speaking style for this call.'), {
+      target: { value: 'Private guidance for this call' },
+    });
+  };
+
+  if (surface === 'chat') {
+    it('disconnects a configuring Live session before another chat receives its captions or recordings', async () => {
+      initialModel = liveModel;
+      vi.spyOn(BrowserVoiceMediaSession.prototype, 'prepare').mockResolvedValue();
+      const permission = Promise.withResolvers<boolean>();
+      startRecording.mockReturnValueOnce(permission.promise);
+      setup('/conversations/first');
+      clickConnect();
+      await expectSocket('first');
+      const socket = lastSocket();
+      const emit = (type: string, payload: unknown, sequence: number) => act(() => socket.onmessage?.({ data: JSON.stringify({
+        version: 1, sessionId: 'call-a', conversationId: 'first', epoch: 1, generation: 1, type, payload, sequence,
+      }) }));
+      emit('voice.session.ready', { voice: 'marin', model: { ...liveModel,
+        audio: { encoding: 'pcm16le', sampleRate: 24000, channels: 1 } } }, 1);
+      await waitFor(() => expect(startRecording).toHaveBeenCalledOnce());
+      expect(screen.getByText('Configuring')).toBeVisible();
+      fireEvent.click(screen.getByTestId('existing'));
+      expect(screen.getByTestId('path')).toHaveTextContent('/conversations/existing');
+      emit('conversation.entry.added', { entry: { id: 'entry-a', messageId: 'message-a', speaker: 'user',
+        sessionId: 'call-a', text: 'Private caption', revision: 1, index: 1 } }, 2);
+      await act(async () => permission.resolve(true));
+      expect(screen.getByTestId('messages')).not.toHaveTextContent('Private caption');
+      expect(screen.queryByRole('button', { name: 'Call recordings and export' })).toBeNull();
+      expect(screen.queryByText('Ready')).toBeNull();
+      expect(socket.close).toHaveBeenCalled();
+      expect(voiceCallCoordinator.getInput()).toBeUndefined();
+    });
+
+    it('closes a pending Live transport on navigation even before the socket opens', async () => {
+      initialModel = liveModel;
+      vi.spyOn(BrowserVoiceMediaSession.prototype, 'prepare').mockResolvedValue();
+      setup('/conversations/first');
+      clickConnect();
+      const socket = lastSocket();
+      fireEvent.click(screen.getByTestId('existing'));
+      expect(socket.close).toHaveBeenCalled();
+      act(() => socket.open());
+      expect(socket.send).not.toHaveBeenCalled();
+    });
+
+    it('retains Live guidance only when activating the conversation created by Connect', async () => {
+      initialModel = liveModel;
+      vi.spyOn(BrowserVoiceMediaSession.prototype, 'prepare').mockResolvedValue();
+      setup();
+      enterGuidance();
+      clickConnect();
+      await expectSocket('created');
+      expect(JSON.parse(lastSocket().send.mock.calls[0][0])).toMatchObject({
+        type: 'voice.session.configure',
+        payload: { conversationId: 'created', voiceInstructions: 'Private guidance for this call' },
+      });
+      expect(TestSocket.sockets).toHaveLength(1);
+    });
+
+    it('never sends hidden inline Live guidance to Realtime, even without changing chat', async () => {
+      initialModel = liveModel;
+      setup('/conversations/first');
+      enterGuidance();
+      fireEvent.change(screen.getByRole('combobox', { name: 'Voice model' }), { target: { value: voiceModel.id } });
+      expect(screen.queryByText('Voice guidance')).toBeNull();
+      clickConnect();
+      await expectSocket('first');
+      expect(JSON.parse(lastSocket().send.mock.calls[0][0]).payload).not.toHaveProperty('instructions');
+    });
+
+    it('clears the unsent Live draft when New Chat replaces the blank page', () => {
+      initialModel = liveModel;
+      setup();
+      enterGuidance();
+      fireEvent.click(screen.getByTestId('new'));
+      expect(screen.getByPlaceholderText('Set the greeting or speaking style for this call.')).toHaveValue('');
+    });
+  }
+
+  it('resets Live guidance for a different conversation', async () => {
+    initialModel = liveModel;
+    vi.spyOn(BrowserVoiceMediaSession.prototype, 'prepare').mockResolvedValue();
+    setup('/conversations/first');
+    enterGuidance();
+    fireEvent.click(screen.getByTestId('existing'));
+    expect(screen.getByPlaceholderText('Set the greeting or speaking style for this call.')).toHaveValue('');
+    clickConnect();
+    await expectSocket('existing');
+    expect(JSON.parse(lastSocket().send.mock.calls[0][0]).payload).not.toHaveProperty('voiceInstructions');
+  });
+
+  if (surface === 'modal') it('keeps explicit Realtime instructions separate when switching runtimes', async () => {
+    setup('/conversations/first');
+    const model = screen.getByRole('combobox', { name: 'Voice model' });
+    fireEvent.change(screen.getByPlaceholderText('Leave blank to use your existing settings.'), {
+      target: { value: 'Realtime only' },
+    });
+    fireEvent.change(model, { target: { value: liveModel.id } });
+    expect(screen.getByPlaceholderText('Set the greeting or speaking style for this call.')).toHaveValue('');
+    enterGuidance();
+    fireEvent.change(model, { target: { value: voiceModel.id } });
+    clickConnect();
+    await expectSocket('first');
+    expect(JSON.parse(lastSocket().send.mock.calls[0][0]).payload.instructions).toBe('Realtime only');
+  });
 
   it('creates on first Connect, creates again after New Chat, and reuses the selected sidebar conversation', async () => {
     setup();

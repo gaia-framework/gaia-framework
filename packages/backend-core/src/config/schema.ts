@@ -556,7 +556,7 @@ const AndroidClientSchema = z.object({
 }).loose();
 
 const AuthSchema = z.object({
-  websocketRenewal: z.object({ enabled: zBool.default(false) }).optional(),
+  websocketRenewal: z.object({ enabled: zBool.default(true) }).prefault({}),
   jwtIssuer: z.string().optional(),
   accessTokens: z.object({
     audience: z.string().default('gaia-api'),

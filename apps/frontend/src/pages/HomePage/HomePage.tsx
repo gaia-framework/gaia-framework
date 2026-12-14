@@ -4,6 +4,8 @@ import { Sidebar } from '../../components/Sidebar/Sidebar';
 import { useTheme } from '../../hooks/useTheme';
 import { useSidebar } from '../../hooks/useSidebar';
 import { Outlet } from 'react-router-dom';
+import { VoiceCallShell } from '../../components/Chat/Voice/VoiceCallShell';
+import { RunCompanionShell } from '../../components/Chat/Companion/RunCompanionShell';
 import SettingsController from '../../components/Modals/Settings/SettingsController';
 
 interface HomePageProps {
@@ -18,11 +20,15 @@ const HomePage: React.FC<HomePageProps> = () => {
       <Sidebar />
       <div className="app-shell__main">
         <Header />
-        <div className="app-shell__content">
-          <Outlet />
-        </div>
+        <VoiceCallShell>
+          <RunCompanionShell>
+            <div className="app-shell__content">
+              <React.Suspense fallback={null}><Outlet /></React.Suspense>
+            </div>
+          </RunCompanionShell>
+          <SettingsController />
+        </VoiceCallShell>
       </div>
-      <SettingsController />
     </div>
   );
 };

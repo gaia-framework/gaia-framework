@@ -7,7 +7,7 @@ export interface VoiceCallInput {
 
 /** One call (including startup) owns capture, playback and composer routing in this window. */
 class VoiceCallCoordinator {
-  private current?: { owner: object; stop: () => void };
+  private current?: { owner: object; stop: () => void; conversationId?: string };
   private replay?: { owner: object; stop: () => void };
   private input?: VoiceCallInput;
   private readonly listeners = new Set<() => void>();
@@ -20,12 +20,19 @@ class VoiceCallCoordinator {
     };
   };
 
-  setInput(owner: object, input?: VoiceCallInput): void {
+  setInput(owner: object, input?: VoiceCallInput, conversationId = input?.conversationId): void {
     if (this.current?.owner !== owner)
       return;
 
+    this.current.conversationId = conversationId;
     this.input = input;
     this.publish();
+  }
+
+  // An admitted voice-only call can belong to a conversation even if it
+  // doesn't accept text. A deletion revokes ownership in either case.
+  conversationDeleted(conversationId: string): void {
+    if (this.current?.conversationId === conversationId) this.current.stop();
   }
 
   private publish(): void {

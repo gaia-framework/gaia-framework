@@ -3,6 +3,7 @@ export const SETTINGS_TABS = [
   { key: 'general', label: 'General', keywords: ['appearance', 'theme', 'streaming', 'reasoning', 'status'] },
   { key: 'notifications', label: 'Notifications', keywords: ['alerts', 'email', 'push'] },
   { key: 'personalization', label: 'Personalization', keywords: ['preferences', 'customize', 'model', 'instructions'] },
+  { key: 'companion', label: 'AI Companion', keywords: ['animation', 'reactions', 'motion', 'voice', 'chat', 'tasks', 'mascot'] },
   { key: 'memory', label: 'Memory', keywords: ['remember', 'context', 'history'] },
   { key: 'identity', label: 'GAIA Identity', keywords: ['journal', 'reflection', 'personality', 'experience'] },
   { key: 'speech', label: 'Speech', keywords: ['voice', 'audio'] },

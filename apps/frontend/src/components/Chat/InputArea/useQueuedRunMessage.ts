@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import type { RunChatService } from '../../../services/RunChatService';
+import type { RunChatService, SendRunChatMessageOptions } from '../../../services/RunChatService';
 
 interface Options {
   scope: string;
@@ -9,11 +9,12 @@ interface Options {
   eligible: boolean;
   text: string;
   service: Pick<RunChatService, 'recoverRun'>;
-  send: () => Promise<void>;
+  companion?: SendRunChatMessageOptions['companion'];
+  send: (companion: SendRunChatMessageOptions['companion']) => Promise<void>;
 }
 
-export function useQueuedRunMessage({ scope, conversationId, runId, waiting, eligible, text, service, send }: Options) {
-  const [queued, setQueued] = useState<{ scope: string; text: string; runId: string }>();
+export function useQueuedRunMessage({ scope, conversationId, runId, waiting, eligible, text, service, companion, send }: Options) {
+  const [queued, setQueued] = useState<Pick<Options, 'scope' | 'text' | 'companion'> & { runId: string }>();
   const pending = useRef(queued);
   const cancel = () => {
     pending.current = undefined;
@@ -22,7 +23,7 @@ export function useQueuedRunMessage({ scope, conversationId, runId, waiting, eli
   const deliver = useEffectEvent(async () => {
     if (!queued || pending.current !== queued || waiting || !eligible || scope !== queued.scope || text !== queued.text) return;
     cancel();
-    await send();
+    await send(queued.companion);
   });
   const matches = !!queued && eligible && queued.scope === scope && queued.text === text && (!runId || queued.runId === runId);
 
@@ -49,7 +50,7 @@ export function useQueuedRunMessage({ scope, conversationId, runId, waiting, eli
   return {
     queued: matches, canQueue, cancel, enqueue: () => {
       if (!canQueue || !runId || pending.current) return;
-      const next = { scope, text, runId };
+      const next = { scope, text, runId, companion };
       pending.current = next;
       setQueued(next);
     }

@@ -546,7 +546,7 @@ export class WSAdapter implements WebSocketAdapter {
           : await this.authenticateWebSocketUser(req);
         const userId = authResult.userId;
         const renewalRequested = route !== 'local-agent' && this.socketRenewal
-          && this.configService.getOptionalBoolean('auth.websocketRenewal.enabled') === true
+          && this.configService.getOptionalBoolean('auth.websocketRenewal.enabled') !== false
           && getWebSocketQueryParam(requestUrl, 'authRenewal') === '1';
         const authority = renewalRequested ? this.webSocketAuthService.humanAuthority(req.headers.authorization, req.headers.cookie) : undefined;
         const authorization = authority && this.socketRenewal ? new WebSocketConnectionAuthorization(connectionId, route, authority,

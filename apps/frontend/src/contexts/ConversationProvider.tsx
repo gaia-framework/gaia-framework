@@ -4,6 +4,7 @@ import { useServices } from '../hooks/useServices';
 import type { Conversation, ConversationActivityType, UpdateConversationParams } from "@gaia-framework/browser-sdk";
 import { useAuth, useUserEvents } from '../hooks';
 import type { UserEvent } from '../services/UserService';
+import { voiceCallCoordinator } from '../services/voice/VoiceCallCoordinator';
 import logger from '../utils/logger';
 import { sortConversationsByActivity } from '../utils/conversationUtils';
 import { ConversationContext } from './ConversationContext';
@@ -199,6 +200,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   };
 
   const removeConversationFromState = (conversationId: string, reason = 'unknown') => {
+    voiceCallCoordinator.conversationDeleted(conversationId);
     setConversations((prevConversations) => prevConversations.filter((conversation) => conversation.id !== conversationId));
 
     if (currentConversation?.id === conversationId) {
@@ -628,6 +630,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   const removeConversation = async (id: string) => {
     try {
       await conversationService.deleteConversation(id);
+      voiceCallCoordinator.conversationDeleted(id);
 
       if (id === activeConversationId) {
         resetConversation();

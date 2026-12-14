@@ -5,7 +5,8 @@ interface SessionBootstrap {
   expiresIn?: number
 }
 
-const PROACTIVE_REFRESH_WINDOW_SECONDS = 300;
+// A socket may request proof up to one minute before its authority expires.
+const SOCKET_RENEWAL_LEAD_SECONDS = 60;
 
 export class BrowserSessionBootstrapError extends Error {
   constructor(public readonly status: number) {
@@ -21,6 +22,7 @@ export class BrowserSessionManager {
   private refreshPromise?: Promise<boolean>;
   private readonly channel?: BroadcastChannel;
   private refreshTimer?: ReturnType<typeof setTimeout>;
+  private refreshWindowSeconds = SOCKET_RENEWAL_LEAD_SECONDS;
 
   constructor(private readonly endpoint: string, private readonly options: GaiaSessionOptions) {
     if (typeof BroadcastChannel !== 'undefined') {
@@ -93,7 +95,7 @@ export class BrowserSessionManager {
         if (generation !== this.generation)
           return false;
 
-        if ((body.expiresIn ?? 0) > PROACTIVE_REFRESH_WINDOW_SECONDS) {
+        if ((body.expiresIn ?? 0) > this.refreshWindowSeconds) {
           this.csrfToken = body.csrfToken;
           this.scheduleRefresh(body.expiresIn);
 
@@ -161,6 +163,7 @@ export class BrowserSessionManager {
       clearTimeout(this.refreshTimer);
 
     this.refreshTimer = undefined;
+    this.refreshWindowSeconds = SOCKET_RENEWAL_LEAD_SECONDS;
   }
 
   private assertCurrentGeneration(generation: number): void {
@@ -201,6 +204,9 @@ export class BrowserSessionManager {
       clearTimeout(this.refreshTimer);
 
     const leadSeconds = Math.min(300, Math.max(30, Math.floor(expiresIn * 0.2)));
+    // Compare the locked session read against the window we scheduled. A fixed
+    // five-minute window would rotate a fresh five-minute cookie in every tab.
+    this.refreshWindowSeconds = Math.max(SOCKET_RENEWAL_LEAD_SECONDS, leadSeconds);
     const delayMs = Math.max(1_000, (expiresIn - leadSeconds) * 1_000);
     this.refreshTimer = setTimeout(() => {
       void this.refresh();

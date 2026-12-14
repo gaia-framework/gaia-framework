@@ -1,3 +1,6 @@
+import type { DecideMotion } from '../../utils/voice/companionDirection';
+import { VoicePresence } from '../../utils/voice/VoicePresence';
+import { companionActivity } from '../../utils/voice/companionActivity';
 import { voiceTiming } from '../../utils/voice/voiceTiming';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserVoiceMediaSession, LiveVoiceSession, VoiceConnectionRecovery, RecoverableVoiceMediaError } from '@gaia-framework/browser-sdk';
@@ -9,6 +12,7 @@ import { mergeVoiceRequests } from '../../utils/voice/voiceRequests';
 import { voiceRequestPresentation } from '../../services/voice/VoiceRequestPresentation';
 
 type ReceiptBoard = ReadonlyMap<string, Pick<VoiceToolReceipt, 'revision' | 'confirmation'>>;
+export type VoiceEndNotice = 'failure' | 'duration_limit';
 
 function mergeReceipts(previous: ReceiptBoard, receipts: VoiceToolReceipt[]): ReceiptBoard {
   let updated: Map<string, Pick<VoiceToolReceipt, 'revision' | 'confirmation'>> | undefined;
@@ -87,6 +91,10 @@ export function useLiveVoiceProtocol(options: Options) {
   const service = useRef(realtimeService);
   service.current = realtimeService;
   const [sessionId, setSessionId] = useState<string>();
+  const decideCompanion = useCallback<DecideMotion>(async (request, signal) => {
+    if (!sessionId || closeRequested.current || signal.aborted) return;
+    return service.current.decideCompanion(sessionId, request, signal);
+  }, [sessionId]);
   const [recording, setRecording] = useState(false);
   const [recordingStatus, setRecordingStatus] = useState('off');
   const [microphoneMuted, setMicrophoneMuted] = useState(false);
@@ -95,7 +103,9 @@ export function useLiveVoiceProtocol(options: Options) {
   const [taskIds, setTaskIds] = useState<string[]>([]);
   const [pendingRequests, setPendingRequests] = useState<VoicePendingRequest[]>([]);
   const [error, setError] = useState<string>();
+  const [endNotice, setEndNotice] = useState<VoiceEndNotice>();
   const [entries, setEntries] = useState<VoiceTranscriptEntry[]>([]);
+  const [presence] = useState(() => new VoicePresence());
   const [pendingText, setPendingText] = useState(false);
   const [running, setRunning] = useState(false);
   const [finalSnapshot, setFinalSnapshot] = useState(0);
@@ -110,6 +120,8 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [sessionId, pendingRequests]);
 
   const stopMedia = useCallback(() => {
+
+    presence.clear();
     rtcReadiness.current = { browser: false, worker: false };
     callbacks.current.stopMicrophone();
     player.current?.clear();
@@ -126,7 +138,7 @@ export function useLiveVoiceProtocol(options: Options) {
     const media = player.current;
     player.current = undefined;
     void media?.close();
-  }, []);
+  }, [presence]);
 
   const [recovery] = useState(() => new VoiceConnectionRecovery({
     prepare: async (id, signal) => {
@@ -163,6 +175,7 @@ export function useLiveVoiceProtocol(options: Options) {
       // Terminal failure has the same lifecycle fence as End Call. Late state
       // events cannot revive it; only another explicit Connect clears the fence.
       closeRequested.current = true;
+      setEndNotice('failure');
       setError(message);
       callbacks.current.onStatus('Disconnected');
     },
@@ -203,7 +216,7 @@ export function useLiveVoiceProtocol(options: Options) {
       callbacks.current.onCaptionPersisted?.(previous.entry, sequence);
   }, []);
 
-  const caption = useCallback((entry: VoiceTranscriptEntry) => {
+  const caption = useCallback((entry: VoiceTranscriptEntry, source: 'snapshot' | 'live') => {
     if (!entry.id)
       return;
 
@@ -213,6 +226,9 @@ export function useLiveVoiceProtocol(options: Options) {
       captions.current.set(key, { ...previous, entry });
       setEntries(rows => [...rows.filter(row => row.id !== entry.id), entry].sort((a, b) => a.index - b.index));
       callbacks.current.onCaption(entry);
+      if (source === 'live' && !closeRequested.current && typeof entry.text === 'string' && (!previous?.entry || previous.entry.partial)
+        && !(entry.speaker === 'assistant' ? outputMutedRef.current : microphoneMutedRef.current))
+        presence.caption(entry.speaker, entry.text, entry.partial, !!player.current?.isRtc, key, Boolean(previous?.entry?.text?.trim()));
 
       if (!previous?.entry && previous?.sequence !== undefined)
         callbacks.current.onCaptionPersisted?.(entry, previous.sequence);
@@ -220,7 +236,7 @@ export function useLiveVoiceProtocol(options: Options) {
 
     if (typeof entry.messageSequence === 'number')
       captionPersisted(key, entry.messageSequence);
-  }, [captionPersisted]);
+  }, [captionPersisted, presence]);
 
   const receive = useCallback((event: VoiceSessionEvent) => {
     const payload = event.payload;
@@ -344,8 +360,11 @@ export function useLiveVoiceProtocol(options: Options) {
         break;
       case 'voice.audio.delta':
         player.current?.enqueue(String(payload.audio), Number(payload.audioSequence), outputMutedRef.current);
+        if (!outputMutedRef.current)
+          presence.output(String(payload.audio), Number(payload.audioSequence), () => player.current?.report());
         break;
       case 'voice.playback.clear':
+        presence.clear(true);
         player.current?.clear();
         break;
       case 'voice.session.state':
@@ -400,7 +419,7 @@ export function useLiveVoiceProtocol(options: Options) {
       case 'conversation.entry.updated':
         {
           const entry = payload.entry as unknown as VoiceTranscriptEntry;
-          caption(entry);
+          caption(entry, 'live');
 
           if (typeof payload.entry === 'object' && payload.entry && 'voiceClip' in payload.entry) {
             window.dispatchEvent(new CustomEvent('gaia:voice-clip-updated', { detail: { sessionId: event.sessionId, entryId: entry.id } }));
@@ -423,11 +442,14 @@ export function useLiveVoiceProtocol(options: Options) {
       case 'voice.task.associated':
       case 'voice.task.event':
       case 'voice.task.result':
+        if (event.type !== 'voice.task.event') presence.task(event.type === 'voice.task.associated');
         if (typeof payload.runId === 'string')
           setTaskIds(previous => previous.includes(payload.runId as string)
             ? previous : [...previous, payload.runId as string]);
 
         if (typeof payload.runId === 'string') {
+          const activity = companionActivity(event.type, payload);
+          if (activity) presence.activity(payload.runId, activity);
           const taskEvent = payload.event as { type?: string } | undefined;
 
           if (event.type !== 'voice.task.event'
@@ -460,6 +482,11 @@ export function useLiveVoiceProtocol(options: Options) {
         if (payload.state === 'disconnected' && !closeRequested.current)
           recovery.lost();
         else {
+          // Expiry is a clean server close. Notify an absent caller, but never
+          // turn a delayed close after End Call into an unsolicited notice.
+          if (!closeRequested.current && payload.reason === 'duration_limit')
+            setEndNotice('duration_limit');
+          closeRequested.current = true;
           recovery.stop();
           callbacks.current.onStatus('Disconnected');
           closeTransport.current();
@@ -482,7 +509,7 @@ export function useLiveVoiceProtocol(options: Options) {
 
         break;
     }
-  }, [stopMedia, caption, captionPersisted, recovery, mediaService, restoreRtcReadiness, suspendRtcReadiness]);
+  }, [presence, stopMedia, caption, captionPersisted, recovery, mediaService, restoreRtcReadiness, suspendRtcReadiness]);
 
   const preparePlayback = useCallback((model?: VoiceModel) => {
     if (model)
@@ -551,6 +578,7 @@ export function useLiveVoiceProtocol(options: Options) {
     if (!player.current && (recoverySessionId.current || model.appTransports?.preferred === 'webrtc'))
       preparePlayback(model);
 
+    presence.clear();
     player.current?.reset();
 
     if (!recoverySessionId.current) {
@@ -592,7 +620,7 @@ export function useLiveVoiceProtocol(options: Options) {
       },
       voiceInstructions: recoverySessionId.current ? undefined : voiceInstructions
     });
-  }, [receive, preparePlayback]);
+  }, [presence, receive, preparePlayback]);
 
   const accept = useCallback((data: string) => {
     try {
@@ -606,6 +634,7 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [recovery]);
 
   const capture = useCallback((pcm: Uint8Array) => {
+    if (!microphoneMutedRef.current) presence.input(pcm);
     voiceTiming('capture.callback', { bytes: pcm.byteLength }, 1000);
 
     try {
@@ -614,7 +643,7 @@ export function useLiveVoiceProtocol(options: Options) {
     catch {
       recovery.lost();
     }
-  }, [recovery]);
+  }, [recovery, presence]);
 
   const close = useCallback(() => {
     if (closeRequested.current)
@@ -692,7 +721,7 @@ export function useLiveVoiceProtocol(options: Options) {
           || state.session.conversationId !== conversation.current)
           return;
 
-        state.entries.forEach(caption);
+        state.entries.forEach(entry => caption(entry, 'snapshot'));
         const receipts = state.receipts ?? [];
         if (receipts.length)
           setReceipts(previous => mergeReceipts(previous, receipts));
@@ -752,6 +781,7 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [recovery, stopMedia]);
 
   const begin = useCallback((connect: () => void) => {
+    setEndNotice(undefined);
     generation.current++;
     clearTimeout(closeTimer.current);
     callbacks.current.stopMicrophone();
@@ -775,7 +805,10 @@ export function useLiveVoiceProtocol(options: Options) {
     taskIds,
     pendingRequests,
     entries,
+    decideCompanion,
+    presence,
     error,
+    endNotice,
     pendingText,
     restoredContext,
     refreshRequests: () => setFinalSnapshot(value => value + 1),
@@ -798,6 +831,10 @@ export function useLiveVoiceProtocol(options: Options) {
     },
     setMicrophoneMuted: (muted: boolean) => {
       microphoneMutedRef.current = muted;
+      if (muted) {
+
+        presence.clear();
+      }
       callbacks.current.purgeMicrophone();
       setMicrophoneMuted(muted);
       callbacks.current.muteMicrophone(muted);
@@ -812,8 +849,10 @@ export function useLiveVoiceProtocol(options: Options) {
     setOutputMuted: (muted: boolean) => {
       outputMutedRef.current = muted;
 
-      if (muted)
+      if (muted) {
+        presence.clear();
         player.current?.clear();
+      }
 
       player.current?.setOutputMuted(muted);
       setOutputMuted(muted);

@@ -84,6 +84,8 @@ observability:
 
 auth:
   jwtIssuer: ${JWT_ISSUER:-""}
+  websocketRenewal:
+    enabled: ${AUTH_WEBSOCKET_RENEWAL_ENABLED:-true}
   accessTokens:
     audience: ${AUTH_ACCESS_TOKEN_AUDIENCE:-gaia-api}
     activeKid: ${AUTH_ACCESS_TOKEN_ACTIVE_KID:-""}
@@ -424,6 +426,8 @@ connectedDevices:
     maxUploadsPerMinute: ${CONNECTED_DEVICE_MEDIA_MAX_UPLOADS_PER_MINUTE:-10}
 
 voiceMedia:
+  # The optional animated companion uses this model for reactions.
+  companionModel: ${VOICE_MEDIA_COMPANION_MODEL:-openai/gpt-6-luna}
   delegationMode: ${GPT_LIVE_DELEGATION_MODE:-client}
   responsesModel: ${GPT_LIVE_RESPONSES_MODEL:-gpt-6.2-sol}
   standbyTimeoutSeconds: ${GPT_LIVE_STANDBY_TIMEOUT_SECONDS:-""}

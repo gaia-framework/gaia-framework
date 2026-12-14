@@ -1,0 +1,162 @@
+/* The inline slot takes the place of the active status and typing dots.
+   The same WebGL surface moves into a compact, dismissible background dock. */
+.run-companion-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+}
+.run-companion-mount {
+  grid-area: 1 / 1;
+  min-height: 0;
+  padding-inline: 1rem;
+  overflow: clip;
+}
+.run-companion-mount > div { padding-block: .2rem; }
+.run-companion-slot[data-status="true"] + .message-container.assistant > .message { padding-top: .25rem; }
+/* The actual transcript row sets the minimum track height, including
+   wrapped durations. With status disabled the track closes all the way. */
+.run-companion-slot[data-closing="true"] { grid-template-rows: 0fr; }
+.run-companion-slot > .run-status-row {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+.run-companion-mount[inert] { opacity: 0; }
+.run-companion-dock {
+  flex: none;
+  align-self: flex-end;
+  width: min(22rem, calc(100% - 1rem));
+  margin: .15rem .65rem .55rem;
+}
+.run-companion {
+  --run-accent: #006f82;
+  --run-stage: 5.75rem;
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  color: var(--shell-text);
+  line-height: 1.35;
+  text-align: start;
+}
+.App.dark .run-companion { --run-accent: #65e3f0; }
+.run-companion[data-state="approval"] { --run-accent: #985000; }
+.App.dark .run-companion[data-state="approval"] { --run-accent: #ffd18c; }
+.run-companion[data-state="failed"] { --run-accent: var(--shell-danger); }
+.run-companion[data-place="chat"] {
+  width: fit-content;
+  max-width: 100%;
+  gap: .2rem;
+  padding-inline-end: .25rem;
+  border-radius: 1rem;
+  background: linear-gradient(95deg, color-mix(in srgb, var(--run-accent) 7%, transparent), transparent);
+}
+.run-companion[data-place="floating"] {
+  --run-stage: 6.1rem;
+  padding: .25rem .5rem .25rem .15rem;
+  border-radius: 1.1rem;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--run-accent) 10%, transparent), transparent 66%), var(--shell-elevated);
+  border: 1px solid var(--shell-border-strong);
+  box-shadow: 0 .15rem .45rem #0001;
+  max-height: 35dvh;
+  overflow: auto;
+}
+.run-companion-stage {
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  width: var(--run-stage);
+  height: var(--run-stage);
+  flex: none;
+  background: radial-gradient(ellipse 40% 7% at 50% 88%, #11cadd50, transparent),
+    radial-gradient(ellipse closest-side, #41c2ee21, transparent);
+}
+.run-companion-stage > * { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; object-fit: contain; }
+.run-companion-stage canvas:not([data-phase]),
+.run-companion-stage:has(canvas[data-phase]) img { visibility: hidden; }
+.run-companion-info { min-width: 0; flex: 1; }
+.run-companion[data-compact="true"] {
+  padding-inline-start: 1rem;
+  border-inline-start: .2rem solid var(--run-accent);
+}
+.run-companion[data-compact="true"] .run-companion-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 .75rem;
+}
+.run-companion[data-compact="true"] .run-companion-links { margin-top: 0; }
+.run-companion-title, .run-companion-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .55rem;
+}
+.run-companion-title { font-size: .9rem; font-weight: 600; }
+.run-companion-title span { overflow-wrap: anywhere; }
+.run-companion time {
+  font-variant-numeric: tabular-nums;
+  color: var(--shell-muted);
+  font-size: .76rem;
+  font-weight: 500;
+}
+.run-companion button, .run-companion a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .2rem;
+  border: none;
+  border-radius: .6rem;
+  background: transparent;
+  color: var(--shell-muted);
+  text-decoration: none;
+  padding: 0;
+  min-height: 2.15rem;
+}
+.run-companion a { color: var(--run-accent); font-size: .85rem; font-weight: 600; }
+.run-companion a:hover { text-decoration: underline; }
+.run-companion button:hover { background: var(--shell-hover); color: var(--shell-text); }
+.run-companion :is(a,button):focus-visible { outline: 2px solid var(--shell-focus); outline-offset: 2px; }
+.run-companion-links { margin-top: .15rem; font-size: .8rem; }
+.run-companion-actions { display: flex; flex-direction: column-reverse; }
+.run-companion-actions button { width: 2.15rem; font-size: 1rem; }
+.run-companion .run-companion-pin { display: none; }
+@media (hover: hover) {
+  .run-companion[data-place="chat"]:not(:hover,:focus-within) .run-companion-actions { opacity: 0; }
+}
+@media (width > 78rem) and (height > 32rem) {
+  .run-companion-dock:not(:has(+ .app-shell__content .chat-desktop-layout)) .run-companion-pin { display: inline-flex; }
+  .run-companion-dock:has([data-docked="false"]):not(:has(+ .app-shell__content .chat-desktop-layout)) {
+    position: fixed;
+    z-index: 32;
+    inset-block-end: calc(1.25rem + env(safe-area-inset-bottom));
+    inset-inline-end: 1.25rem;
+    margin: 0;
+  }
+  .run-companion-dock .run-companion[data-docked="false"] {
+    box-shadow: 0 .8rem 2rem #0002, 0 .1rem .2rem #0001;
+  }
+}
+@media (max-width: 36rem), (max-height: 32rem) {
+  .run-companion-dock { margin-inline: auto; }
+  .run-companion[data-place] { --run-stage: clamp(3.5rem, 21vw, 5rem); }
+  .run-companion-actions button, .run-companion-links > * { min-height: 2.5rem; }
+  .run-companion-actions button { width: 2.5rem; }
+  .run-companion-title { font-size: .84rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .run-companion { animation: gaia-run-arrive .24s ease-out; }
+  @keyframes gaia-run-arrive { from { opacity: 0; transform: translateY(3px); } }
+  .run-companion-slot[data-closing="true"] {
+    transition: grid-template-rows var(--collapse-time) cubic-bezier(.42,0,.24,1);
+  }
+  .run-companion-mount[inert] {
+    transition: opacity calc(var(--collapse-time) * .38) ease-out;
+  }
+  .run-companion-slot > .run-status-row {
+    animation: gaia-status-arrive var(--collapse-time) ease-out;
+  }
+  @keyframes gaia-status-arrive {
+    0%, 43% { opacity: 0; transform: translateY(4px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+}

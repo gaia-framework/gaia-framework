@@ -1,5 +1,5 @@
 import { hasViewableWebSources } from '../utils/messageWebSources';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react';
 import { useAudioSession } from './audio/useAudioSession';
 import { useWebSocket } from './useWebSocket';
 import logger from '../utils/logger';
@@ -888,17 +888,19 @@ export function useVoiceChat({
     onError,
   });
 
-  useEffect(() => {
+  // New-chat activation can start Live in the caller's layout effect.
+  // Install this conversation's transport before the first connection.
+  useLayoutEffect(() => {
     sendJsonMessageRef.current = sendJsonMessage;
     sendBinaryMessageRef.current = sendBinaryMessage;
     bufferedAmountRef.current = getBufferedAmount;
     rawSendRef.current = sendRawMessage;
     connectRef.current = connect;
-  }, [sendJsonMessage, sendBinaryMessage, sendRawMessage, getBufferedAmount, connect]);
-
-  useEffect(() => {
     closeRef.current = close;
-  }, [close]);
+  }, [sendJsonMessage, sendBinaryMessage, sendRawMessage, getBufferedAmount, connect, close]);
+
+  // During startup a socket can be connecting before Live owns its close callback.
+  useEffect(() => () => closeRef.current(), []);
 
   const sendTextMessage = useCallback((text: string) => {
     if (!text.trim())

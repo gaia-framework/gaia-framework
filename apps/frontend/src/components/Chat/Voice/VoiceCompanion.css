@@ -1,0 +1,96 @@
+.voice-call-media-controls .voice-companion-toggle {
+  display: inline-flex;
+  gap: .35rem;
+  align-items: center;
+  white-space: nowrap;
+}
+.voice-call-media-controls .voice-companion-toggle[aria-pressed="true"] {
+  background: rgba(51, 192, 225, .13);
+  color: inherit;
+  border-color: #269eae;
+}
+.voice-companion-stage {
+  display: grid;
+  order: -1;
+  flex: 0 0 100%;
+  height: clamp(8rem, 28dvh, 16rem);
+  place-items: center;
+  background: radial-gradient(ellipse 7rem 1rem at 50% 88%, #11cadd42, transparent),
+              radial-gradient(ellipse 13rem 80% at center, #41c2ee1c, transparent 72%);
+  pointer-events: none;
+}
+/* The modal gives the companion its own stage. In chat, dock it beside
+   the controls and leave vertical room for the conversation. */
+.voice-call-inline-panel .voice-call-inline-main:has(.voice-companion-stage) {
+  --companion-size: clamp(7rem, 17dvh, 9.75rem);
+  position: relative;
+  min-height: var(--companion-size);
+  padding-inline-start: calc(var(--companion-size) + .75rem);
+  justify-content: center;
+}
+.voice-call-inline-panel .voice-call-media-controls { position: static; }
+.voice-call-inline-panel .voice-companion-stage {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 0;
+  margin-block: auto;
+  width: var(--companion-size);
+  height: var(--companion-size);
+  background: radial-gradient(ellipse 40% 6% at 50% 88%, #11cadd50, transparent),
+              radial-gradient(ellipse closest-side, #41c2ee21, transparent);
+}
+@container chat-column (max-width: 45rem) {
+  .voice-call-inline-panel .voice-call-inline-main:has(.voice-companion-stage) {
+    --companion-size: clamp(5rem, 26cqi, 7rem);
+    padding-inline-start: 0;
+  }
+  .voice-call-inline-panel .voice-call-media-controls:has(.voice-companion-stage) {
+    position: relative;
+    padding-inline-start: calc(var(--companion-size) + .5rem);
+    min-height: var(--companion-size);
+    align-content: center;
+    gap: .4rem;
+  }
+  .voice-call-inline-panel .voice-call-secondary-actions { margin-inline-start: 0; }
+}
+@container chat-column (max-width: 31rem) {
+  .voice-call-inline-panel .voice-call-inline-status.ready { display: none; }
+  .voice-call-inline-panel .voice-call-media-controls {
+    gap: .4rem;
+    align-content: center;
+  }
+  .voice-call-inline-panel .voice-call-media-controls .form-check {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+@container chat-column (max-width: 23rem) {
+  .voice-call-inline-title-row:has(.voice-call-end) .voice-call-inline-title { display: none; }
+}
+@container chat-column (max-width: 26rem) {
+  .voice-call-inline-panel .voice-call-media-controls:has(.voice-companion-stage) .voice-companion-label {
+    display: none;
+  }
+}
+@container chat-column (max-width: 21rem) {
+  .voice-call-inline-panel .voice-companion-label { display: none; }
+  .voice-call-inline-title-row:has(.voice-call-end) { gap: .25rem; }
+}
+.voice-call-modal .voice-call-live:has(.voice-companion-stage) .messages-box {
+  height: clamp(8rem, 72dvh - 25rem, 21rem);
+}
+.voice-call-modal .modal-header .btn-outline-secondary {
+  --bs-btn-color: var(--voice-call-text);
+  --bs-btn-border-color: var(--voice-call-border);
+}
+.voice-companion-stage > * {
+  grid-area: 1 / 1;
+  height: inherit;
+  width: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+.voice-companion-stage canvas:not([data-phase]),
+.voice-companion-stage canvas[data-phase] + img {
+  visibility: hidden;
+}

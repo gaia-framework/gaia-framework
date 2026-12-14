@@ -26,7 +26,7 @@ describe('Voice HTTP request contracts preserve existing admission boundaries', 
     const api = express().use(express.json(), (req, _res, next) => {
       if (authenticated) Object.assign(req, { userId: 'owner' });
       next();
-    }, new VoiceSessionRouter(unused(), service, unused()).router);
+    }, new VoiceSessionRouter(unused(), service, unused(), unused()).router);
     return { service, api };
   }
 

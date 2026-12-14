@@ -1,4 +1,7 @@
 import { SubagentsController } from '../../controllers/subagents/SubagentsController.js';
+import { respondWithDirection } from '../../controllers/CompanionDecisionHttp.js';
+import { RunCompanionRequestSchema } from '../../requests/runs/RunCompanionRequestSchema.js';
+import { RunCompanionService } from '../../../../../application/services/runs/RunCompanionService.js';
 import express from "express";
 import { inject, injectable } from "inversify";
 import CoreTypes from "../../../../di/types.js";
@@ -10,12 +13,17 @@ export class RunsRouter {
 
   constructor(
     @inject(CoreTypes.RunsController) private readonly runsController: RunsController,
-    @inject(CoreTypes.SubagentsController) private readonly subagents: SubagentsController
+    @inject(CoreTypes.SubagentsController) private readonly subagents: SubagentsController,
+    @inject(RunCompanionService) private readonly companion: RunCompanionService,
   ) {
     this.initializeRoutes();
   }
 
   private initializeRoutes() {
+    this.router.post('/:runId/companion/decisions', (req, res) => {
+      void respondWithDirection(req, res, RunCompanionRequestSchema, 'run',
+        (userId, input, signal) => this.companion.decide(req.params.runId, userId, input, signal));
+    });
     this.router.post('/:runId/subagents', (req, res, next) => this.subagents.handle('spawn', req, res, next));
     this.router.get('/:runId/subagents', (req, res, next) => this.subagents.handle('list', req, res, next));
 

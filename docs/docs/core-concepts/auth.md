@@ -605,7 +605,15 @@ Account-management consumers upgrading their HTTP clients should follow the
 
 ## Renewable human WebSocket authorization
 
-When `auth.websocketRenewal.enabled` is enabled, a capable client opts in with the non-secret `authRenewal=1` socket parameter. Existing clients keep authenticated reconnect behavior. Human Live control, user-session and legacy Realtime sockets may negotiate renewal; runner, bot and local-agent credentials retain their established paths.
+GAIA enables `auth.websocketRenewal.enabled` by default. Supported clients automatically request renewal with the non-secret `authRenewal=1` socket parameter on human Live control, user-session and legacy Realtime connections. The selected model and the companion setting have no effect on renewal. Clients without this capability continue to reconnect with fresh credentials. Runner, bot and local-agent credentials retain their existing authorization flows.
+
+To roll back new connections to authenticated reconnect, set `AUTH_WEBSOCKET_RENEWAL_ENABLED=false` in the bundled backend or set the following in a custom configuration and restart the backend. If an older configuration explicitly sets `false`, remove that override or set it to `true` to enable renewal.
+
+```yaml
+auth:
+  websocketRenewal:
+    enabled: false
+```
 
 The server sends `connection.auth.challenge` with connection ID, authority revision, authorization deadline and a signed challenge. After its normal credential refresh, the client exchanges that challenge at `POST /api/v1/auth/websocket/renewal` using the existing authenticated HTTP path. Browser cookie requests retain CSRF protection; native bearer authentication retains its existing validation. The response is non-cacheable and contains a short-lived purpose-specific grant, not a reusable API credential. The renewal flag gates new socket offers. Turning it off does not invalidate an existing signed challenge: its authenticated exchange remains available until expiry, subject to binding, session authority and revocation checks.
 
