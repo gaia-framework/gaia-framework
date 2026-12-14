@@ -3,7 +3,8 @@ import sinon from 'sinon';
 import OpenAI from 'openai';
 import { OpenAILiveRtcConnection } from './OpenAILiveRtcConnection.js';
 import { OpenAILiveSideband } from './OpenAILiveSideband.js';
-import type { VoiceMediaPeer, VoiceMediaPeerEvents } from '../../../../../../domain/ports/speech/VoiceMediaPeer.js';
+import type { VoiceMediaPeer, VoiceMediaPeerEvents, VoiceMediaPeerState } from '../../../../../../domain/ports/speech/VoiceMediaPeer.js';
+import type { VoiceConnectionObserver } from '../../../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
 import type { VoiceProviderEvent, VoiceResponsesBackend } from '../../../../../../domain/ports/speech/VoiceProvider.js';
 
 describe('OpenAI RTC startup and command ownership', () => {
@@ -20,7 +21,7 @@ describe('OpenAI RTC startup and command ownership', () => {
   };
   const response = { session, transport: { type: 'webrtc' as const, sdp: 'answer' } };
 
-  function fixture(standbyTimeoutSeconds?: number, receiptReadback?: 'active_call') {
+  function fixture(standbyTimeoutSeconds?: number, receiptReadback?: 'active_call', observe?: VoiceConnectionObserver) {
     const client = new OpenAI({ apiKey: 'test-fixture', maxRetries: 0 });
     const create = sandbox.stub(client.live, 'create').resolves(response);
     const hangup = sandbox.stub(client.live.sessions, 'hangup').resolves();
@@ -52,7 +53,7 @@ describe('OpenAI RTC startup and command ownership', () => {
         engine = sink;
 
         return peer;
-      }, event => events.push(event), { standbyTimeoutSeconds, receiptReadback });
+      }, event => events.push(event), { standbyTimeoutSeconds, receiptReadback, observe });
 
     return {
       create,
@@ -65,12 +66,129 @@ describe('OpenAI RTC startup and command ownership', () => {
       abort,
       start,
       control: (event: unknown) => engine.control(event),
-      state: (state: 'failed') => engine.state(state),
+      state: (state: VoiceMediaPeerState) => engine.state(state),
       discard: (samples: number, reason?: string) => engine.dropped(samples, reason)
     };
   }
 
   const settled = () => new Promise<void>(resolve => setImmediate(resolve));
+
+  it('does not read any WebRTC stats without an observer', async () => {
+    const f = fixture();
+    const read = f.peer.readNetworkStats = sandbox.stub().resolves({});
+    const connection = f.start();
+    await settled();
+    f.state('connected');
+    f.state('disconnected');
+    f.state('connected');
+    await settled();
+    f.control({ type: 'session.closed', usage: { seconds: 1 } });
+    await connection.close();
+    sinon.assert.notCalled(read);
+  });
+
+  it('observes a temporary disconnect and recovery without touching audio or expiring the grace timer early', async () => {
+    const clock = sandbox.useFakeTimers();
+    const observe = sandbox.stub();
+    const f = fixture(undefined, undefined, observe);
+    const read = f.peer.readNetworkStats = sandbox.stub().resolves({
+      packetsLost: 2, packetsReceived: 36, roundTripTimeMs: 41, jitterMs: 3.4,
+      remotePacketsLost: 1, remoteJitterMs: 6, address: 'private-network', id: 'secret'
+    });
+    const connection = f.start();
+    await clock.tickAsync(1);
+    f.state('connected');
+    f.control({ type: 'session.started', session });
+    await clock.tickAsync(15_001);
+    f.state('disconnected');
+    f.state('disconnected');
+    await clock.tickAsync(7999);
+    f.state('connected');
+    await clock.tickAsync(5);
+
+    assert.deepEqual(f.events.map(event => event.type), ['ready']);
+    assert.equal(read.callCount, 4);
+    const samples = observe.args.filter(([name]) => name === 'voice.provider.rtc.sample');
+    assert.equal(samples.length, 4);
+    assert.equal(samples[1][1].timerLagMs, 0);
+    assert.equal(samples[2][1].status, 'disconnected');
+    assert.equal(samples[2][1].packetsLost, 2);
+    assert.equal(samples[2][1].roundTripTimeMs, 41);
+    assert.equal(samples[2][1].remoteJitterMs, 6);
+    assert.doesNotMatch(JSON.stringify(observe.args), /private-network|secret/);
+    sinon.assert.calledWith(observe, 'voice.provider.rtc.state', sinon.match({ status: 'connected', recovered: true, elapsedMs: 7999 }));
+    f.control({ type: 'session.closed', usage: { seconds: 23 } });
+    await connection.close();
+    await clock.tickAsync(45_000);
+    assert.equal(read.callCount, 4);
+    assert.equal(clock.countTimers(), 0);
+  });
+
+  it('stops diagnostic sampling on excessive flapping without stopping the connection', async () => {
+    const clock = sandbox.useFakeTimers();
+    const observe = sandbox.stub();
+    const f = fixture(undefined, undefined, observe);
+    const read = f.peer.readNetworkStats = sandbox.stub().resolves({});
+    const connection = f.start();
+    await clock.tickAsync(1);
+    f.control({ type: 'session.started', session });
+    for (let i = 0; i < 65; i++)
+      f.state(i % 2 ? 'disconnected' : 'connected');
+    await clock.tickAsync(30_000);
+    sinon.assert.notCalled(read);
+    assert.equal(observe.callCount, 64);
+    assert.deepEqual(f.events.map(event => event.type), ['ready']);
+    assert.equal(clock.countTimers(), 0);
+    await connection.close();
+  });
+
+  it('keeps the eight second disconnect deadline even with a stalled native stats request', async () => {
+    const clock = sandbox.useFakeTimers();
+    const observe = sandbox.stub();
+    const f = fixture(undefined, undefined, observe);
+    let complete!: (value: { packetsLost: number }) => void;
+    const stats = new Promise<{ packetsLost: number }>(resolve => { complete = resolve; });
+    const read = f.peer.readNetworkStats = sandbox.stub().returns(stats);
+    const connection = f.start();
+    await clock.tickAsync(1);
+    f.state('connected');
+    f.control({ type: 'session.started', session });
+    await clock.tickAsync(30_100);
+    f.state('disconnected');
+    await clock.tickAsync(7999);
+    assert(!f.events.some(event => event.type === 'error'));
+    await clock.tickAsync(1);
+    assert.deepEqual(f.events.filter(event => event.type === 'error').map(event => event.code), ['live_media_disconnected']);
+    await connection.close();
+    complete({ packetsLost: 123 });
+    await clock.tickAsync(30_000);
+    sinon.assert.calledOnce(read);
+    sinon.assert.calledOnce(f.hangup);
+    assert(!observe.args.some(([name]) => name === 'voice.provider.rtc.sample'));
+    assert.equal(clock.countTimers(), 0);
+  });
+
+  it('isolates rejected and unavailable stats and ignores late state changes after local close', async () => {
+    const clock = sandbox.useFakeTimers();
+    const observe = sandbox.stub();
+    const f = fixture(undefined, undefined, observe);
+    const read = f.peer.readNetworkStats = sandbox.stub();
+    read.onFirstCall().rejects(new Error('private failure'));
+    read.onSecondCall().throws(new Error('private failure'));
+    read.onThirdCall().resolves({ jitterMs: -1, roundTripTimeMs: Infinity, packetsReceived: 4 });
+    const connection = f.start();
+    await clock.tickAsync(1);
+    f.state('connected');
+    f.control({ type: 'session.started', session });
+    await clock.tickAsync(30_001);
+    await connection.close();
+    f.state('failed');
+    assert.deepEqual(f.events.map(event => event.type), ['ready']);
+    assert.equal(observe.args.filter(([, data]) => data.available === false).length, 2);
+    sinon.assert.calledWith(observe, 'voice.provider.rtc.sample', sinon.match({ packetsReceived: 4, jitterMs: undefined, roundTripTimeMs: undefined }));
+    assert.doesNotMatch(JSON.stringify(observe.args), /private failure/);
+    assert.equal(clock.countTimers(), 0);
+  });
 
   for (const stage of ['offer', 'create', 'sideband', 'answer', 'provider_ready'] as const)
     it('identifies a startup timeout waiting for ' + stage, async () => {

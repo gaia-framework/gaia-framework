@@ -139,7 +139,7 @@ export class VoiceSourceDiagnostics {
   }
 
   private enabled(): boolean {
-    return !this.finalized && Boolean(this.logger) && latencyEnabled();
+    return !this.finalized && Boolean(this.logger) && latencyEnabled(this.logger);
   }
 
   private emit(final: boolean): void {

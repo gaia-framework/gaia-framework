@@ -33,6 +33,8 @@ import { VoiceMessageClipCoordinator } from '../../../core/application/services/
 import { WorkerVoiceMediaConnection } from '../../../core/infrastructure/services/voice/media/WorkerVoiceMediaConnection.js';
 import { LiveKitVoiceGrants } from '../../../core/infrastructure/services/voice/media/LiveKitVoiceGrants.js';
 import { KnexVoiceMediaLease } from '../../../core/infrastructure/persistence/repositories/voice/KnexVoiceMediaLease.js';
+import type { MetricsService } from '../../../core/domain/ports/metrics/MetricsService.js';
+import { voiceConnectionObserver } from '../../../core/application/services/voice/session/VoiceConnectionDiagnostics.js';
 
 import type { Container } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
@@ -56,6 +58,7 @@ export async function startVoiceMediaHostFromContainer(
 ): Promise<{ endpoint: string; stop(): Promise<void> }> {
   const db = container.get<Knex>(SharedTypes.KnexClient);
   const logger = container.get<LoggerService>(CoreTypes.LoggerService);
+  const metrics = container.isBound(CoreTypes.MetricsService) ? container.get<MetricsService>(CoreTypes.MetricsService) : undefined;
   const sessions = container.get<VoiceSessionRepository>(CoreTypes.VoiceSessionRepository);
 
   // Schema changes belong to the migration owner. A media-only process must never migrate.
@@ -85,7 +88,9 @@ export async function startVoiceMediaHostFromContainer(
       return FamiliarLiveConnection.connect(familiarUrl, familiarKey, input, peer, sink);
 
     if (input.model !== FAMILIAR_LIVE_MODEL && client)
-      return new OpenAILiveRtcConnection(client, input, peer, sink, { standbyTimeoutSeconds });
+      return new OpenAILiveRtcConnection(client, input, peer, sink, {
+        standbyTimeoutSeconds, observe: voiceConnectionObserver(logger, input.session, metrics)
+      });
 
     throw new Error('The selected voice provider is unavailable.');
   });
@@ -121,6 +126,8 @@ export async function startVoiceMediaHostFromContainer(
     })
   };
   const host = await startVoiceMediaHost({
+    logger,
+    metrics,
     sharedSecret: secret,
     maxSessions: config.getNumber('voiceMedia.worker.maxSessions'),
     port: listener.port ?? 0,

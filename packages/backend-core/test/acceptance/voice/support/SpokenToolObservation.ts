@@ -29,6 +29,10 @@ export function observeSpokenTools(resolver: VoiceTaskIntentResolver, demo: Appr
     const info = timing.logger.info.bind(timing.logger);
     timing.logger.info = (message, ...fields) => {
       if (message === 'Voice provider delegation received') mark('provider-handoff', fields[0]?.delegationId);
+      info(message, ...fields);
+    };
+    const debug = timing.logger.debug.bind(timing.logger);
+    timing.logger.debug = (message, ...fields) => {
       const observation = fields[0];
       if (message === 'Latency observation' && typeof observation?.stage === 'string' && (observation.stage.startsWith('voice.corrected_result.') || observation.stage === 'voice.ordinary_receipt'))
         mark(observation.stage, observation.reason, observation.runId, undefined, observation.observedAt);
@@ -36,7 +40,7 @@ export function observeSpokenTools(resolver: VoiceTaskIntentResolver, demo: Appr
         mark('model-request-' + observation.phase, String(observation.continuationIndex), observation.runId, undefined, observation.observedAt);
       if (message === 'Latency observation' && observation?.stage === 'voice.review.schedule')
         mark('review-timer', String(Math.round(observation.requestedDelayMs)), undefined, undefined, observation.observedAt);
-      info(message, ...fields);
+      debug(message, ...fields);
     };
     const claim = timing.sessions.claimDelegation.bind(timing.sessions);
     timing.sessions.claimDelegation = (...args) => {

@@ -412,29 +412,15 @@ describe("OpenAIResponsesApiService", () => {
     }
   });
 
-  let previousDiagnostics: string | undefined;
+  afterEach(flushLatencyDiagnostics);
 
-  beforeEach(() => {
-    previousDiagnostics = process.env.GAIA_LATENCY_DIAGNOSTICS;
-    process.env.GAIA_LATENCY_DIAGNOSTICS = "true";
-  });
-
-  afterEach(() => {
-    flushLatencyDiagnostics();
-
-    if (previousDiagnostics === undefined)
-      delete process.env.GAIA_LATENCY_DIAGNOSTICS;
-    else process.env.GAIA_LATENCY_DIAGNOSTICS = previousDiagnostics;
-  });
-
-  for (const diagnosticsEnabled of [true, false]) {
-    it(`observes only the final submitted request shape with diagnostics ${diagnosticsEnabled}`, async () => {
+  for (const debugEnabled of [true, false]) {
+    it(`observes only the final submitted request shape with debug logging ${debugEnabled ? 'enabled' : 'disabled'}`, async () => {
       const sandbox = sinon.createSandbox();
-
-      process.env.GAIA_LATENCY_DIAGNOSTICS = String(diagnosticsEnabled);
 
       try {
         const logger = sandbox.createStubInstance(WinstonLoggerService);
+        logger.isDebugEnabled.returns(debugEnabled);
         const processor = sandbox.createStubInstance(ToolProcessor);
 
         processor.toTools.returns([]);
@@ -481,11 +467,12 @@ describe("OpenAIResponsesApiService", () => {
         expect(submitted?.tools).to.deep.equal(finalTools);
         expect(received).to.have.length(1);
 
-        const shapes = logger.info.args.map(([, fields]) => fields).filter(fields => fields?.stage === 'model.request.shape');
+        const shapes = logger.debug.args.map(([, fields]) => fields).filter(fields => fields?.stage === 'model.request.shape');
 
-        expect(shapes).to.have.length(diagnosticsEnabled ? 1 : 0);
+        expect(shapes).to.have.length(debugEnabled ? 1 : 0);
+        sinon.assert.neverCalledWith(logger.info, 'Latency observation');
 
-        if (diagnosticsEnabled) {
+        if (debugEnabled) {
           expect(shapes[0]).to.include({
             runId: 'request-owner',
             toolCount: 1,
@@ -2889,6 +2876,7 @@ describe("OpenAIResponsesApiService", () => {
 
   it("resumes from a batch checkpoint by reusing stored safe outputs and executing pending gated calls", async () => {
     const loggerService = sinon.createStubInstance(WinstonLoggerService);
+    loggerService.isDebugEnabled.returns(true);
     const execute = sinon.stub();
 
     execute.resolves({ created: true });
@@ -2988,7 +2976,7 @@ describe("OpenAIResponsesApiService", () => {
 
     flushLatencyDiagnostics();
 
-    const observation = loggerService.info.getCalls().find(call => call.args[1]?.stage === "model.approval_context");
+    const observation = loggerService.debug.getCalls().find(call => call.args[1]?.stage === "model.approval_context");
 
     expect(observation?.args[1]).to.include({
       approvalContextExpectedCount: 1,
@@ -3019,6 +3007,7 @@ describe("OpenAIResponsesApiService", () => {
 
   it("resumes a rejected checkpoint by reusing safe outputs and sending rejected gated outputs", async () => {
     const loggerService = sinon.createStubInstance(WinstonLoggerService);
+    loggerService.isDebugEnabled.returns(true);
     const execute = sinon.stub();
     const responsesCreate = sinon.stub().resolves({ output: [], output_text: "done" });
     const client = {
@@ -3108,7 +3097,7 @@ describe("OpenAIResponsesApiService", () => {
 
     flushLatencyDiagnostics();
 
-    const observation = loggerService.info.getCalls().find(call => call.args[1]?.stage === "model.approval_context");
+    const observation = loggerService.debug.getCalls().find(call => call.args[1]?.stage === "model.approval_context");
 
     expect(observation?.args[1]).to.include({
       approvalContextExpectedCount: 1,
@@ -3147,6 +3136,7 @@ describe("OpenAIResponsesApiService", () => {
 
   it("resumes an approved checkpoint with a failed safe call and approved gated call", async () => {
     const loggerService = sinon.createStubInstance(WinstonLoggerService);
+    loggerService.isDebugEnabled.returns(true);
     const execute = sinon.stub().resolves({ created: true });
     const responsesCreate = sinon.stub().resolves({ output: [], output_text: "done" });
     const client = {
@@ -3236,7 +3226,7 @@ describe("OpenAIResponsesApiService", () => {
 
     flushLatencyDiagnostics();
 
-    const observation = loggerService.info.getCalls().find(call => call.args[1]?.stage === "model.approval_context");
+    const observation = loggerService.debug.getCalls().find(call => call.args[1]?.stage === "model.approval_context");
 
     expect(observation?.args[1]).to.include({
       approvalContextExpectedCount: 1,

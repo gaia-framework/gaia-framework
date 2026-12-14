@@ -203,7 +203,7 @@ export async function startSubagentBackendFixture(options: SubagentBackendFixtur
         env.GAIA_CONFIG_voiceMedia_singleDecisionTools = String(options.singleDecisionTools);
       if (options.spokenReceiptWord) env.GAIA_SPOKEN_TOOL_RECEIPT_WORD = options.spokenReceiptWord;
       env.GAIA_SPOKEN_TOOL_TRACE = join(directory, 'spoken-tools.jsonl');
-      if (process.env.GAIA_LATENCY_DIAGNOSTICS === 'true') env.GAIA_LATENCY_DIAGNOSTICS = 'true';
+      if (process.env.LOG_LEVEL === 'debug' || process.env.LOG_LEVEL === 'silly') env.LOG_LEVEL = process.env.LOG_LEVEL;
       if (options.driveThroughCart) env.GAIA_TEST_DRIVE_THROUGH = 'true';
       if (options.suppressCartCorrectionHandoff) env.GAIA_TEST_SUPPRESS_CART_HANDOFF = 'true';
     }

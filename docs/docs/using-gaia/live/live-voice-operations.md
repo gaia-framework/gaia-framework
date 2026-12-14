@@ -92,13 +92,18 @@ End Call stops media while accepted work and pending approvals remain recoverabl
 Measure a single request using its session, epoch, delegation, Run and operation identities.
 Do not compare unrelated captions or sum nested/overlapping spans.
 
-Enable existing optional backend observations on participating API and media processes:
+Connection summaries and failure warnings use normal logging. For detailed request timings,
+set the existing `logging.level` to `debug` on the participating API and media processes.
+The standard configuration reads this setting from the environment.
 
 ```dotenv
-GAIA_LATENCY_DIAGNOSTICS=true
+LOG_LEVEL=debug
 ```
 
-Allow info-level `Latency observation` logs. For browser timing, set local storage
+Check environment-specific overrides. The bundled `config.production.yaml` sets `logging.level`
+to `info` explicitly, so change that setting in the deployment configuration for a debug trial.
+
+Look for debug-level `Latency observation` logs. For browser timing, set local storage
 `gaia.voiceTiming` to `true` before reloading; remove the key and reload to disable it.
 For a local Vite launch, `VITE_DEBUG_VOICE_TIMING=true yarn workspace @gaia-framework/frontend start:proxy`
 also enables content-free `[VoiceTiming]` console records. In PowerShell, set
@@ -150,7 +155,7 @@ Compare the time from the consent model’s response to Run dispatch, tool compl
 to voice. Measure the caller’s wait separately, from the end of the approval utterance to the start
 of the reply that gives the result.
 
-With latency diagnostics enabled, follow the replacement Run ID through
+With debug logging enabled, follow the replacement Run ID through
 `voice.corrected_result.review`, `voice.corrected_result.admission` and `voice.corrected_result.resume`.
 Review records whether the revised arguments were available for a single pending call.
 Admission reports a mismatch with the saved request, earlier work or registered tool schema.
@@ -195,6 +200,55 @@ Run was admitted before diagnosing execution.
 Maintainer verification is documented in the repository guide at `packages/backend-core/test/README.md`.
 Use the maintained typed suites and their explicit setup rather than standalone diagnostic campaigns.
 Operational diagnostic records must exclude transcripts, audio, credentials and tool payloads.
+
+### Investigating a Live interruption
+
+The API and voice media worker observe connections automatically, including in supervised mode.
+A WebSocket client can still have a WebRTC connection between the worker and OpenAI.
+
+- **Info** records readiness, ownership replacement, successful peer recovery and clean closure.
+- **Warn** records media loss, provider errors, worker lease problems, unexpected disconnects and
+  incomplete usage. Peer warnings include the last available network measurements and their age
+  in `sampleAgeMs` when available.
+- **Error** records failed recovery after ownership was claimed and incomplete finalization.
+- **Debug** adds individual network samples, routine state changes and detailed latency observations.
+
+The existing OpenTelemetry configuration controls metric export independently of log verbosity.
+The counters `voice_connection_events_total` and `voice_rtc_packets_total` track lifecycle events
+and packet deltas. Histograms track connection readiness, brief peer recovery, round trip time,
+jitter and worker scheduling delay in milliseconds. Metric labels exclude call identifiers.
+
+Group the following observations by `sessionHash` and `epoch`. The hash is a SHA-256 digest
+of the server's random session identifier. Use `observedAt` for ordering across processes
+with synchronized clocks. Log flush order can differ across workers.
+
+| Stage | How to interpret it |
+| --- | --- |
+| `voice.provider.rtc.state` | The OpenAI provider peer changed state. A connected state with `recovered=true` means the same peer returned after a disconnect. `elapsedMs` measures time since the preceding state observation or initialization. |
+| `voice.provider.rtc.sample` | Cumulative inbound audio `packetsReceived` and `packetsLost`, audio `jitterMs`, provider-reported `remotePacketsLost` and `remoteJitterMs`, and selected candidate pair `roundTripTimeMs`. `elapsedMs` is the stats read time. Periodic samples include `timerLagMs` for worker scheduling delay. |
+| `voice.provider.rtc.closed` | A provider session closure event was received. `closeRequested` indicates whether local teardown was already in progress. |
+| `voice.provider.error` | A classified error with fatal and recovery flags. Unknown codes become `other`. |
+| `voice.worker.lease` | The worker missed a heartbeat, authorization was denied, or the lease check failed. Compare with `socket.authorization.renewed` for client credential renewals. |
+| `voice.connection.closing` and `voice.connection.closed` | The close reason, remaining session lease, age of the last WebSocket audio input, teardown duration and usage completeness. An earlier incomplete epoch can leave aggregate usage incomplete after a successful recovery. |
+| `voice.connection.replaced` and `voice.connection.ready` | A successful ownership replacement and subsequent readiness. A higher epoch with the same session hash indicates a new connection for the same logical call. |
+| `voice.connection.recovery_failed` | The replacement failed during startup or disconnected before reaching readiness. |
+
+The native worker requests a sample on connection, on disconnection and every 15 seconds
+until the peer stops. Sampling stops after 64 state transitions to bound repeated flapping.
+Each peer has at most one request in flight. Missing fields mean unavailable
+measurements. Compare counter differences only within the same epoch. A failed read, a
+stalled request, a saturated diagnostic queue or a peer closing can leave gaps. No call
+operation waits for these samples.
+
+For example, `disconnected` followed by `live_media_disconnected` after the eight-second
+grace period points to the provider-facing media path. A later client WebSocket close
+can be a consequence of that shutdown. These observations alone cannot attribute a fault
+to the provider, host or network. Compare packet trends, worker scheduling delay and
+lease events before drawing conclusions.
+
+The new observations omit audio, transcripts, addresses, provider payloads and raw session
+identifiers. The broader latency trace still contains operational identifiers. Keep it
+private, share only sanitized summaries and restore the normal log level after the test.
 
 ## Spoken tool results
 

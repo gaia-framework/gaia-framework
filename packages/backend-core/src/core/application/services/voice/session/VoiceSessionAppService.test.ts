@@ -1,4 +1,6 @@
 import { ActiveVoiceSession } from './ActiveVoiceSession.js';
+import { WinstonLoggerService } from '../../../../infrastructure/services/logging/WinstonLoggerService.js';
+import { flushLatencyDiagnostics } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import type { VoiceSessionRecord } from '../../../../domain/models/voice/VoiceSession.js';
 import type { VoiceRecordingSegment } from '../../../../domain/models/voice/VoiceSession.js';
 import assert from 'node:assert/strict';
@@ -42,6 +44,7 @@ describe('Voice service process drain', () => {
     recordings.drain.resolves();
     const clips = sandbox.createStubInstance(KnexVoiceClipRepository);
     const media = sandbox.createStubInstance(DefaultContentMediaService);
+    const logger = sandbox.createStubInstance(WinstonLoggerService);
     const service = new VoiceSessionAppService(
       config,
       catalog,
@@ -53,11 +56,13 @@ describe('Voice service process drain', () => {
       media,
       sandbox.createStubInstance(VoiceInputService),
       sandbox.createStubInstance(VoiceToolSelection),
-      clips
+      clips,
+      logger
     );
 
     return {
       service,
+      logger,
       context,
       provider,
       repository,
@@ -167,6 +172,11 @@ describe('Voice service process drain', () => {
     assert(f.repository.replace.firstCall.args[3] >= beforeRelease);
 
     assert.equal(f.repository.find.callCount, 2, 'Reread authoritative identity after retirement');
+    flushLatencyDiagnostics();
+    const replaced = f.logger.info.args.find(([, data]) => data?.stage === 'voice.connection.replaced');
+    assert.equal(replaced?.[1].epoch, 2);
+    assert.equal(replaced?.[1].elapsedMs, 750);
+    assert.equal(replaced?.[1].previousLeaseReleased, true);
   });
 
   it('closing recovery preserves one CAS claimant when two replacements wait on retirement', async () => {

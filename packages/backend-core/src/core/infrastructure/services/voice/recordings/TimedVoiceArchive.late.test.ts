@@ -115,26 +115,13 @@ describe('Late reflected audio persistence', () => {
 
       assert.equal(result.clip.status, 'available');
       assert.deepEqual(result.pcm, original);
-    }, 100);
+    }, { segmentMs: 100 });
     // This case writes hundreds of real spool files; Windows filesystem latency
     // can exceed Mocha's default even when deduplication and extraction succeed.
   }).timeout(10_000);
 });
 
 describe('Persisted source diagnostics', () => {
-  let previous: string | undefined;
-
-  beforeEach(() => {
-    previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
-  });
-  afterEach(() => {
-    if (previous === undefined)
-      delete process.env.GAIA_LATENCY_DIAGNOSTICS;
-    else
-      process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
-  });
-
   it('summarizes actual missing samples and a partial late fill after successful persistence', async () => {
     await withArchive(async ({ archive, diagnosticLogs }) => {
       archive.append(samples(1, 100), 1000, 1100);
@@ -152,7 +139,7 @@ describe('Persisted source diagnostics', () => {
       assert.equal(summary?.trackedGapSamples, 2400);
       assert.equal(summary?.lateFrames, 1);
       assert.equal(summary?.phase, 'final');
-    });
+    }, { debug: true });
   });
 
   it('keeps committed conflicts separate from available ranges', async () => {
@@ -170,7 +157,7 @@ describe('Persisted source diagnostics', () => {
 
       assert.equal(summary?.conflictingRanges, 1);
       assert.equal(summary?.samples, 4800);
-    });
+    }, { debug: true });
   });
 
   it('counts malformed frames without claiming committed audio', async () => {
@@ -184,7 +171,7 @@ describe('Persisted source diagnostics', () => {
 
       assert.equal(summary?.invalidArchiveAudio, 1);
       assert.equal(summary?.frames, 0);
-    });
+    }, { debug: true });
   });
 
   it('records a failed source save without claiming that its ranges committed', async () => {
@@ -199,7 +186,7 @@ describe('Persisted source diagnostics', () => {
 
       assert.equal(summary?.commitFailed, 1);
       assert.equal(summary?.frames, 0);
-    });
+    }, { debug: true });
   });
 });
 
@@ -212,7 +199,7 @@ function samples(value: number, milliseconds: number): Buffer {
   return bytes;
 }
 
-async function createFixture(segmentMs: number) {
+async function createFixture({ segmentMs = 60000, debug = false }: { segmentMs?: number; debug?: boolean }) {
   const root = await fs.mkdtemp(path.join(tmpdir(), 'gaia-late-archive-test-'));
   const sandbox = sinon.createSandbox();
   const session: VoiceSessionRecord = {
@@ -263,7 +250,10 @@ async function createFixture(segmentMs: number) {
   const archive = new TimedVoiceArchive(session, clips, content, sessions, {
     assistantEnabled: true, fullCallAllowed: false, maxPendingBytes: 8_000_000,
     segmentMs, spoolDirectory: root, spoolBudget: spool,
-    logger: { info: (_message, fields) => diagnosticLogs.push(fields as Record<string, unknown>) }
+    logger: {
+      isDebugEnabled: () => debug,
+      debug: (_message, fields) => diagnosticLogs.push(fields as Record<string, unknown>)
+    }
   }, () => undefined);
   const extractor = new VoiceMessageClipExtractor(sessions, media, storage, content, spool);
 
@@ -304,9 +294,9 @@ async function createFixture(segmentMs: number) {
 
 async function withArchive(
   run: (fixture: Awaited<ReturnType<typeof createFixture>>) => Promise<void>,
-  segmentMs = 60000
+  options: Parameters<typeof createFixture>[0] = {}
 ): Promise<void> {
-  const fixture = await createFixture(segmentMs);
+  const fixture = await createFixture(options);
 
   try {
     await run(fixture);

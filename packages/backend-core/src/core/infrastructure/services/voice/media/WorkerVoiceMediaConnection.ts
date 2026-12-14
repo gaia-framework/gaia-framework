@@ -147,7 +147,7 @@ export class WorkerVoiceMediaConnection implements VoiceProviderConnection {
   private roomDiagnosticCount = 0;
 
   private observeRoom(value: VoiceRoomDiagnostic): void {
-    if (this.closing || this.finished || this.roomDiagnosticCount >= 64 || !this.logger || !latencyEnabled())
+    if (this.closing || this.finished || this.roomDiagnosticCount >= 64 || !this.logger || !latencyEnabled(this.logger))
       return;
 
     this.roomDiagnosticCount++;
@@ -256,7 +256,7 @@ export class WorkerVoiceMediaConnection implements VoiceProviderConnection {
   };
 
   private observeMedia(field: 'outputBytes' | 'forwardedBytes' | 'gatedInputBytes', bytes: number, force = false): void {
-    if (!latencyEnabled())
+    if (!latencyEnabled(this.logger))
       return;
 
     this.diagnosticMedia[field] += bytes;

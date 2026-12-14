@@ -44,7 +44,7 @@ export class TimedVoiceArchive {
       options.failed?.(error);
       this.fail();
     },
-      latencyEnabled() ? timing => observeLatency(options.logger, 'voice.archive.queue', { sessionId: session.sessionId, epoch: session.epoch, ...timing }) : undefined);
+      latencyEnabled(options.logger) ? timing => observeLatency(options.logger, 'voice.archive.queue', { sessionId: session.sessionId, epoch: session.epoch, ...timing }) : undefined);
     this.writer = new VoiceRecordingWriter(session, {
       ...options,
       assistantEnabled: true,

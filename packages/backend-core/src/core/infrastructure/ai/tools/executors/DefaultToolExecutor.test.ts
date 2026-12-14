@@ -14,7 +14,6 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from "sinon";
 import { DefaultToolExecutor } from "./DefaultToolExecutor.js";
 import { ToolExecutor } from "../base/ToolExecutor.js";
-import { LoggerService } from "../../../../domain/ports/services/LoggerService.js";
 import { FunctionToolExecutor } from "./FunctionToolExecutor.js";
 import { WinstonLoggerService } from "../../../services/logging/WinstonLoggerService.js";
 import { ToolExecutionFailure } from "./ToolExecutionFailure.js";
@@ -34,13 +33,13 @@ use(chaiAsPromised);
 describe("DefaultToolExecutor", () => {
   let sandbox: sinon.SinonSandbox;
   let functionToolExecutorStub: sinon.SinonStubbedInstance<ToolExecutor>;
-  let loggerServiceStub: sinon.SinonStubbedInstance<LoggerService>;
+  let loggerServiceStub: sinon.SinonStubbedInstance<WinstonLoggerService>;
   let executor: DefaultToolExecutor;
 
   beforeEach(() => {
     sandbox = sinon.createSandbox();
     functionToolExecutorStub = sandbox.createStubInstance<ToolExecutor>(FunctionToolExecutor);
-    loggerServiceStub = sandbox.createStubInstance<LoggerService>(WinstonLoggerService);
+    loggerServiceStub = sandbox.createStubInstance(WinstonLoggerService);
     executor = new DefaultToolExecutor(functionToolExecutorStub, loggerServiceStub);
   });
 
@@ -630,9 +629,7 @@ describe("DefaultToolExecutor", () => {
   }
 
   it('measures operation admission and completion separately without exposing arguments or results', async () => {
-    const previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
+    loggerServiceStub.isDebugEnabled.returns(true);
 
     const clock = sandbox.useFakeTimers();
 
@@ -667,7 +664,7 @@ describe("DefaultToolExecutor", () => {
 
       flushLatencyDiagnostics();
 
-      const observations = loggerServiceStub.info.args.filter(([message]) => message === 'Latency observation')
+      const observations = loggerServiceStub.debug.args.filter(([message]) => message === 'Latency observation')
         .map(([, fields]) => fields as Record<string, unknown>).filter(fields => fields.phase === 'finished');
 
       for (const [stage, elapsedMs] of [['tool.operation.admit', 40], ['tool.invoke', 20], ['tool.operation.complete', 30]]) {
@@ -685,9 +682,7 @@ describe("DefaultToolExecutor", () => {
       expect(JSON.stringify(observations)).not.to.contain('private-result');
       sinon.assert.callOrder(operations.begin, functionToolExecutorStub.execute, operations.finish);
     } finally {
-      if (previous === undefined)
-        delete process.env.GAIA_LATENCY_DIAGNOSTICS; else
-        process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
+      flushLatencyDiagnostics();
     }
   });
 

@@ -16,7 +16,7 @@ export function observeOpenAIResponsesRequestShape(
   request: Responses.ResponseCreateParamsNonStreaming | Responses.ResponseCreateParamsStreaming,
   context: LatencyContext & { continuationIndex?: number } = {},
 ): void {
-  if (!logger || !latencyEnabled())
+  if (!logger || !latencyEnabled(logger))
     return;
 
   try {

@@ -1,6 +1,7 @@
 import { observeMediaGenerationTransport, withMediaGenerationRun } from '../../../../acceptance/runs/media/RunMediaTransportObservation.ts';
 import type { SubagentRunCoordinator } from '../../../../../src/core/domain/ports/services/runs/SubagentRunCoordinator.js';
 import type { ToolProcessor } from '../../../../../src/core/infrastructure/ai/tools/processing/ToolProcessor.js';
+import type { LoggerService } from '../../../../../src/core/domain/ports/services/LoggerService.js';
 import type { ToolRegistry } from '../../../../../src/core/infrastructure/ai/tools/registry/ToolRegistry.js';
 import { observeRunCompactionCalibration } from '../../../../acceptance/runs/RunCompactionCalibration.ts';
 import { observeRunResultBudget } from '../../../../acceptance/runs/RunResultBudgetObservation.ts';
@@ -229,11 +230,13 @@ if (process.env.GAIA_SPOKEN_TOOL_TRACE && !hostedCart) {
     omitCartCorrectionHandoff(getActiveContainer().get(types.VoiceDelegationCoordinator), cartQuantities, process.env.GAIA_SPOKEN_TOOL_TRACE);
   }
   const { observeSpokenTools } = await import('../../../../acceptance/voice/support/SpokenToolObservation.ts');
+  const { latencyEnabled } = await import('../../../../../src/shared/utils/diagnostics/LatencyDiagnostics.ts');
+  const logger = getActiveContainer().get(types.LoggerService) as LoggerService;
   observeSpokenTools(getActiveContainer().get(types.VoiceTaskIntentResolver),
     getActiveContainer().get(types.ApprovalDemoToolService), getActiveContainer().get(types.ToolInvocationService), process.env.GAIA_SPOKEN_TOOL_TRACE,
-    process.env.GAIA_TEST_DRIVE_THROUGH === 'true' || process.env.GAIA_LATENCY_DIAGNOSTICS === 'true' ? {
+    process.env.GAIA_TEST_DRIVE_THROUGH === 'true' || latencyEnabled(logger) ? {
       expectedDecisionCatalog,
-      logger: getActiveContainer().get(types.LoggerService),
+      logger,
       sessions: getActiveContainer().get(types.VoiceSessionRepository),
       provider: await (getActiveContainer().get(types.LLMProviderRegistry) as LLMProviderRegistry)
         .getLlmProviderForModel(process.env.DEFAULT_MODEL!)

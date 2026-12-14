@@ -22,6 +22,16 @@ interface GaugeValueEntry {
   value: number;
 }
 
+const VOICE_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
+  voice_connection_events_total: { description: 'Voice connection lifecycle events and recovery outcomes' },
+  voice_connection_ready_ms: { description: 'Time to reach voice readiness for each connection', unit: 'ms' },
+  voice_rtc_packets_total: { description: 'Audio packets received or reported lost by the provider peer' },
+  voice_rtc_round_trip_ms: { description: 'Provider WebRTC round trip time', unit: 'ms' },
+  voice_rtc_jitter_ms: { description: 'Audio jitter at each end of the provider connection', unit: 'ms' },
+  voice_rtc_recovery_ms: { description: 'Duration of transient provider WebRTC disconnections', unit: 'ms' },
+  voice_worker_timer_lag_ms: { description: 'Delay of the voice media worker sampling timer', unit: 'ms' },
+};
+
 const IDENTITY_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
   adaptive_identity_context_duration_ms: { description: 'Time to resolve identity context for a Run or voice session', unit: 'ms' },
   adaptive_identity_scope_blocked_total: { description: 'Project-only retrievals blocked by the identity scope check' },
@@ -451,7 +461,7 @@ export class TelemetryMetricsService implements MetricsService {
   }
 
   private getMetricDefinition(name: string): MetricDefinition {
-    return IDENTITY_METRIC_DEFINITIONS[name] ?? RUN_METRIC_DEFINITIONS[name] ?? AUTH_METRIC_DEFINITIONS[name] ?? SHELL_METRIC_DEFINITIONS[name] ?? {
+    return VOICE_METRIC_DEFINITIONS[name] ?? IDENTITY_METRIC_DEFINITIONS[name] ?? RUN_METRIC_DEFINITIONS[name] ?? AUTH_METRIC_DEFINITIONS[name] ?? SHELL_METRIC_DEFINITIONS[name] ?? {
       description: `Custom metric ${name}`,
     };
   }

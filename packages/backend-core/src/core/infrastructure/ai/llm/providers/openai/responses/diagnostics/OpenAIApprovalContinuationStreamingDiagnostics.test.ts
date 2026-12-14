@@ -55,6 +55,7 @@ async function* emptyProviderStream(): AsyncGenerator<OpenAI.Responses.ResponseS
 
 function makeFixture(checkpoint?: RunApprovalCheckpoint) {
   const logger = sinon.createStubInstance(WinstonLoggerService);
+  logger.isDebugEnabled.returns(true);
   const config = sinon.createStubInstance(ConfigService);
 
   config.getNumber.returns(3);
@@ -122,7 +123,7 @@ function assertCheckpointRequest(fixture: ReturnType<typeof makeFixture>, checkp
   expect(input.at(-1)).to.deep.equal(buildOpenAIApprovalContinuationContext(checkpoint)[0]);
   expect(Object.keys(request)).not.to.include('diagnosticContext');
 
-  const observed = fixture.logger.info.getCalls().find(call => call.args[1]?.stage === 'model.approval_context');
+  const observed = fixture.logger.debug.getCalls().find(call => call.args[1]?.stage === 'model.approval_context');
 
   expect(observed?.args[1]).to.include({ approvalContextExpectedCount: 1, approvalContextMatches: true });
   expect(JSON.stringify(observed?.args[1])).not.to.include('private');
@@ -137,19 +138,7 @@ function policyInput(scenario: Scenario, note: ResponseInputItem): ResponseInput
 }
 
 describe('streaming SDK approval-context boundary', () => {
-  let previous: string | undefined;
-
-  beforeEach(() => {
-    previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
-  });
-  afterEach(() => {
-    flushLatencyDiagnostics();
-
-    if (previous === undefined)
-      delete process.env.GAIA_LATENCY_DIAGNOSTICS;
-    else process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
-  });
+  afterEach(flushLatencyDiagnostics);
 
   for (const decisions of [['approved'], ['rejected'], ['approved', 'rejected']] as const) {
     it(`observes actual streaming create input for ${decisions.join('/')} without changing it`, async () => {
@@ -167,9 +156,9 @@ describe('streaming SDK approval-context boundary', () => {
       const fixture = makeFixture();
 
       if (scenario === 'logger-throw')
-        fixture.logger.info.throws(new Error('diagnostic failure'));
+        fixture.logger.debug.withArgs('Latency observation').throws(new Error('diagnostic failure'));
       if (scenario === 'disabled')
-        process.env.GAIA_LATENCY_DIAGNOSTICS = 'false';
+        fixture.logger.isDebugEnabled.returns(false);
 
       const input = policyInput(scenario, note);
       const result = await fixture.api.getResponseStream(
@@ -190,9 +179,9 @@ describe('streaming SDK approval-context boundary', () => {
       expect(fixture.create.firstCall.args[0]).not.to.have.property('expected');
 
       if (scenario === 'disabled')
-        sinon.assert.notCalled(fixture.logger.info);
+        sinon.assert.neverCalledWith(fixture.logger.debug, 'Latency observation');
       if (scenario === 'missing' || scenario === 'changed') {
-        const observed = fixture.logger.info.getCalls()
+        const observed = fixture.logger.debug.getCalls()
           .find(call => call.args[1]?.stage === 'model.approval_context');
 
         expect(observed?.args[1]).to.include({ approvalContextMatches: false, approvalContextPresent: false });
