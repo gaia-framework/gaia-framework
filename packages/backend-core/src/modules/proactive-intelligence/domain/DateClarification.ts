@@ -11,6 +11,7 @@ export const voiceQuestion =
 export function mayClarify(p: Preferences, scope: Scope) {
   return !!(
     p.enabled &&
+    !p.shadow &&
     !p.paused &&
     p.clarifyDates &&
     p.sources.includes('learned') &&

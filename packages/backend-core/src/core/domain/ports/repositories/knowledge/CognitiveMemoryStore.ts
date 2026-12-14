@@ -56,6 +56,13 @@ export interface CognitiveMemoryStore {
     fingerprint: string,
   ): Promise<MemoryActionLink>;
   confirmAction(resourceId: string): Promise<void>;
+  hasCreatedAction?(
+    userId: string,
+    projectId: string | null,
+    memoryId: string,
+    kind: MemoryActionKind,
+    fingerprint: string,
+  ): Promise<boolean>;
   privateChat?(userId: string, conversationId: string): Promise<boolean>;
   learning(userId: string): Promise<boolean>;
   chatDefault(userId: string): Promise<boolean>;

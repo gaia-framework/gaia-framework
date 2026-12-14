@@ -1,3 +1,4 @@
+import {scheduleChange,scheduledSubject} from '../../../../domain/models/memories/CommitmentChange.js';
 import { mayCaptureIdentity } from '../identity/IdentityCapturePolicy.js';
 import { authorizedMemoryConversation, sourceText, openRealtimeSpeech, captureRealtimeSpeech } from './MemorySourceAdmission.js';
 import { computeMemoryContentHash } from '../../../../domain/services/memory/MemoryPolicy.js';
@@ -164,6 +165,36 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
       }
       if (!enabled) await tx('memory_sources').where({ userId }).whereNotNull('availableAt').delete();
     });
+  }
+
+  // Check the entire live open set in the same project and assistant. A
+  // cancellation or move never follows a fuzzy match, a hidden chat, or an
+  // earlier match if another candidate appeared while extraction was running.
+  private async changeTarget(
+    tx: Knex,
+    owner: { userId: string; projectId: string | null; conversationId: string },
+    text: string,
+  ) {
+    const change = scheduleChange(text);
+    if (!change) return;
+    const chat = await tx('conversations')
+      .where({ id: owner.conversationId, userId: owner.userId })
+      .first('assistantId');
+    if (!chat) return;
+    const open = await this.sources(tx)
+      .join('learned_memories as l', 'l.messageId', 's.messageId')
+      .where({
+        's.userId': owner.userId,
+        's.projectId': owner.projectId,
+        'c.assistantId': chat.assistantId,
+        'l.kind': 'prospective',
+        'l.state': 'open',
+      })
+      .whereNull('l.supersededAt')
+      .modify((q) => this.withAccessibleSupport(q, tx, owner.userId))
+      .select('l.id', 'l.quote');
+    const matching = open.filter((row: { quote: string }) => scheduledSubject(row.quote) === change.subject);
+    return matching.length === 1 ? (matching[0].id as string) : undefined;
   }
 
   private sources(tx: Knex) {
@@ -353,6 +384,7 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
             ...neighbors,
           ]);
       };
+      const target = await this.changeTarget(tx, row, text);
       const outcomeKeys = [...new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(text)]
         .map((s) => s.segment.trim())
         .filter((s) => explicitOutcome(s))
@@ -368,6 +400,7 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
         .where('s.observedAt', '<=', Number(row.observedAt))
         .modify((q) => this.withAccessibleSupport(q, tx, row.userId))
         .modify((q) => {
+          if (target) q.orderByRaw('CASE WHEN ?? = ? THEN 0 ELSE 1 END', ['l.id', target]);
           if (outcomeKeys.length)
             q.orderByRaw(
               'CASE WHEN ?? = ? AND ?? IN (' + outcomeKeys.map(() => '?').join(',') + ') THEN 0 ELSE 1 END',
@@ -460,7 +493,14 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
         });
         return true;
       }
+      const amendment = scheduleChange(e.text);
+      const target = amendment ? await this.changeTarget(tx, e, e.text) : undefined;
       for (const item of items) {
+        if (
+          amendment &&
+          item.kind === 'prospective' &&
+          (!target || item.previousId !== target || item.state !== amendment.state || item.quote !== e.text.trim())
+        ) continue;
         const { support = [], replaceSavedId: proposedSavedId, ...claim } = item;
         let replaceSavedId = proposedSavedId;
         let remaining: string | null = null;
@@ -595,7 +635,7 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
           }
         }
         const subject = item.kind === 'prospective' ? commitmentSubject(item.quote) : null;
-        if (subject && item.previousId && explicitOutcome(item.quote)) {
+        if (!amendment && subject && item.previousId && explicitOutcome(item.quote)) {
           const candidates = await this.sources(tx)
             .join('learned_memories as l', 'l.messageId', 's.messageId')
             .where({
@@ -972,6 +1012,42 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
     }));
   }
 
+  private eligibleAction(
+    tx: Knex,
+    userId: string,
+    projectId: string | null,
+    memoryId: string,
+    kind: MemoryActionKind,
+  ) {
+    return this.sources(tx)
+      .join('learned_memories as l', 'l.messageId', 's.messageId')
+      .where({
+        's.userId': userId,
+        's.projectId': projectId,
+        'l.id': memoryId,
+        'l.kind': kind === 'workflow_draft' ? 'procedural' : 'prospective',
+        'l.state': kind === 'workflow_draft' ? 'verified' : 'open',
+      })
+      .modify((q) => this.withAccessibleSupport(q, tx, userId))
+      .whereNull('l.supersededAt');
+  }
+
+  async hasCreatedAction(
+    userId: string,
+    projectId: string | null,
+    memoryId: string,
+    kind: MemoryActionKind,
+    fingerprint: string,
+  ): Promise<boolean> {
+    // Do not reserve a new action, recover a task or disclose another resource to prove creation.
+    const proof = await this.eligibleAction(this.db, userId, projectId, memoryId, kind)
+      .join('memory_actions as action', 'action.memoryId', 'l.id')
+      .whereExists(this.db('memory_learning').where({ userId, enabled: true }))
+      .where({ 'action.kind': kind, 'action.fingerprint': fingerprint, 'action.status': 'created' })
+      .first('action.memoryId');
+    return !!proof;
+  }
+
   async reserveAction(
     userId: string,
     projectId: string | null,
@@ -980,17 +1056,7 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
     fingerprint: string,
   ): Promise<MemoryActionLink> {
     return this.db.transaction(async (tx) => {
-      const eligible = this.sources(tx)
-        .join('learned_memories as l', 'l.messageId', 's.messageId')
-        .where({
-          's.userId': userId,
-          's.projectId': projectId,
-          'l.id': memoryId,
-          'l.kind': kind === 'workflow_draft' ? 'procedural' : 'prospective',
-          'l.state': kind === 'workflow_draft' ? 'verified' : 'open',
-        })
-        .modify((q) => this.withAccessibleSupport(q, tx, userId))
-        .whereNull('l.supersededAt');
+      const eligible = this.eligibleAction(tx, userId, projectId, memoryId, kind);
       if (tx.client.config.client === 'pg') eligible.forUpdate('l');
       if (!(await eligible.first('l.id'))) throw new Error('No eligible memory in this destination');
       await tx('memory_actions')

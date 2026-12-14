@@ -12,7 +12,10 @@ interface Entry {
 const labels = {
   off: 'Insights is turned off.',
   paused: 'Checks are paused.',
-  shadow: 'This server is evaluating Insights privately.',
+  shadow: 'Preview only is on. Checks continue privately.',
+  focus: 'You paused interruptions for a focus period.',
+  busy: 'Waiting for an active call, meeting or busy device to clear.',
+  unknown: 'Waiting until your availability can be verified.',
   access: 'No sources are selected.',
   private: 'Project and assistant updates stay in their own inbox.',
   operator: 'Alerts are paused by the server.',
@@ -57,7 +60,7 @@ export function allowsSpeech(c: Candidate, p: Preferences) {
 function deployment(c: InsightSettings, p: Preferences, s: Scope): Code | undefined {
   if (!c.enabled || !p.enabled) return 'off';
   if (p.paused) return 'paused';
-  if (c.shadow) return 'shadow';
+  if (c.shadow || p.shadow) return 'shadow';
   if (!sameDestination(s, personal)) return 'private';
   if (!p.sources.length) return 'access';
   if (!deliveryOpen(c)) return 'operator';
@@ -115,10 +118,12 @@ export function explain(
   allowed: Set<string>,
   log: Interruptions,
   now: number,
+  hold?: 'focus' | 'busy' | 'unknown',
 ) {
   const counts = new Map<Code, number>();
   const blocked = deployment(c, p, s);
   const global = blocked ? [blocked] : policy(c, p, log, now);
+  if (!blocked && hold) global.push(hold);
   for (const reason of global) counts.set(reason, 0);
   let eligible = 0;
   for (const entry of blocked ? [] : entries) {

@@ -7,9 +7,10 @@ import type {
   InsightResult,
   InsightsClient,
 } from '@gaia-framework/browser-sdk';
+import ReminderPicker, { type Schedule } from './ReminderPicker';
 import InsightDiscussion from './InsightDiscussion';
 import { labels } from './InsightSettings';
-type Props = { item: Insight; api: InsightsClient; changed: () => void };
+type Props = { reminderZone?: string; item: Insight; api: InsightsClient; changed: () => void };
 const date = (time: string) =>
   new Date(time).toLocaleString(undefined, {
     month: 'short',
@@ -95,7 +96,8 @@ function Evidence({ item }: Readonly<{ item: Insight }>) {
     </details>
   );
 }
-export default function InsightCard({ item, api, changed }: Readonly<Props>) {
+export default function InsightCard({ item, api, changed, reminderZone }: Readonly<Props>) {
+  const [choosing, setChoosing] = useState(false);
   const [discuss, setDiscuss] = useState(false);
   const discussButton = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<InsightPreview>();
@@ -118,11 +120,17 @@ export default function InsightCard({ item, api, changed }: Readonly<Props>) {
       await api.feedback(item.id, { revision: item.revision, action, until });
       changed();
     });
-  function prepare(action: Insight['actions'][number]) {
+  function prepare(action: Insight['actions'][number], schedule?: Schedule) {
+    if (action === 'create_reminder' && reminderZone && !schedule) {
+      setResult(undefined);
+      setChoosing(true);
+      return;
+    }
     void run(async () => {
       setPreview(undefined);
       setResult(undefined);
-      setPreview(await api.preview(item.id, { revision: item.revision, action }));
+      setPreview(await api.preview(item.id, { revision: item.revision, action, ...schedule }));
+      setChoosing(false);
     });
   }
   function confirm() {
@@ -171,7 +179,7 @@ export default function InsightCard({ item, api, changed }: Readonly<Props>) {
           </ul>
         </details>
       )}
-      <fieldset disabled={busy || discuss || !!preview} className="insight-actions">
+      <fieldset disabled={busy || discuss || choosing || !!preview} className="insight-actions">
         <legend className="visually-hidden">Actions</legend>
         {live ? (
           <>
@@ -224,7 +232,13 @@ export default function InsightCard({ item, api, changed }: Readonly<Props>) {
           </>
         )}
       </fieldset>
-      {live && <AdditionalActions item={item} disabled={busy || discuss || !!preview} prepare={prepare} />}
+      {live && (
+        <AdditionalActions
+          item={item}
+          disabled={busy || discuss || choosing || !!preview}
+          prepare={prepare}
+        />
+      )}
       {live && discuss && (
         <InsightDiscussion
           item={item}
@@ -233,6 +247,15 @@ export default function InsightCard({ item, api, changed }: Readonly<Props>) {
             setDiscuss(false);
             requestAnimationFrame(() => discussButton.current?.focus());
           }}
+        />
+      )}
+      {choosing && reminderZone && (
+        <ReminderPicker
+          zone={reminderZone}
+          deadline={item.confirmedDueAt}
+          busy={busy}
+          cancel={() => setChoosing(false)}
+          choose={(value) => prepare('create_reminder', value)}
         />
       )}
       {preview && (

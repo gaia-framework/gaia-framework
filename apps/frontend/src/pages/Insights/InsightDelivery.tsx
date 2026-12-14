@@ -20,7 +20,11 @@ function available(key: Channel, status: InsightStatus) {
 }
 
 function explanation(draft: InsightPreferences, status: InsightStatus) {
-  if (!status.available || status.shadow) return 'The server is not delivering updates.';
+  if (!status.available || (status.serverShadow ?? status.shadow))
+    return 'The server is not delivering updates.';
+  if (draft.shadow) return 'Preview only keeps these choices for when you resume delivery.';
+  if (Date.parse(draft.focusUntil ?? '') > Date.now())
+    return 'Alerts are paused while you focus. Inbox updates continue.';
   if (draft.paused) return 'Checks and alerts are paused. Your choices are kept.';
   if (!draft.sources.length || !draft.categories.length)
     return 'Select a source and a topic to receive updates.';

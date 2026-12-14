@@ -40,6 +40,7 @@ const item = z
     createdAt: time,
     verifiedAt: time,
     expiresAt: time,
+    confirmedDueAt: time.optional(),
     snoozedUntil: time.nullable(),
     projectId: text.nullable(),
     assistantId: text.nullable(),
@@ -59,7 +60,10 @@ const item = z
       .optional(),
   })
   .meta({ id: 'ProactiveInsight' });
-const decision = z.object({ eligible: count, reasons: z.array(z.object({ label: text, code: text, count })) });
+const decision = z.object({
+  eligible: count,
+  reasons: z.array(z.object({ label: text, code: text, count })),
+});
 const feed = z.object({ items: z.array(item), nextCursor: text.nullable() });
 const sampleTime = '2026-12-13T16:00:00.000Z';
 const sampleId = 'd130b865-7083-4567-9a9c-6959c3105b76';
@@ -127,7 +131,14 @@ const examples: Record<string, unknown> = {
     reviewEnabled: true,
     serverTime: sampleTime,
   },
-  updateInsightPreferences: { ...defaults(), enabled: true, sources: ['learned'], clarifyDates: true, dailyModelLimit: 2, revision: 1 },
+  updateInsightPreferences: {
+    ...defaults(),
+    enabled: true,
+    sources: ['learned'],
+    clarifyDates: true,
+    dailyModelLimit: 2,
+    revision: 1,
+  },
   refreshInsights: { queued: 1 },
   requestInsightOffer: { announcement: null },
   clearInsightHistory: { cleared: 1 },
@@ -156,7 +167,13 @@ const read = (operationId: string, summary: string, schema: z.ZodType, example?:
   security: ownerRead,
   responses: { 200: jsonResponse(schema, summary, example ?? examples[operationId]), ...errors },
 });
-const write = (operationId: string, summary: string, schema: z.ZodType, body: z.ZodType, example: unknown) => ({
+const write = (
+  operationId: string,
+  summary: string,
+  schema: z.ZodType,
+  body: z.ZodType,
+  example: unknown,
+) => ({
   ...read(operationId, summary, schema),
   security: ownerWrite,
   requestBody: jsonBody(body, example),
@@ -218,6 +235,9 @@ export const insightsHttpContract = {
         z.object({
           available: flag,
           shadow: flag,
+          serverShadow: flag.optional(),
+          notificationCeiling: z.number().int().min(0).max(100).optional(),
+          timedReminders: flag.optional(),
           running: flag,
           oldestDueSeconds: count.nullable(),
           modelEnabled: flag,
@@ -240,7 +260,9 @@ export const insightsHttpContract = {
           staleLease: flag,
           modelRequests: count,
           interruptions: count,
-          sources: z.array(z.object({ source: text, status: text, checkedAt: time, retryAt: time.nullable() })),
+          sources: z.array(
+            z.object({ source: text, status: text, checkedAt: time, retryAt: time.nullable() }),
+          ),
         }),
       ),
     },
@@ -308,7 +330,11 @@ export const insightsHttpContract = {
     '/{id}': { get: { ...read('getInsight', 'Recheck a suggestion', item), parameters } },
     '/{id}/evidence': {
       get: {
-        ...read('getInsightEvidence', 'Recheck supporting evidence', z.object({ evidence: z.array(evidence) })),
+        ...read(
+          'getInsightEvidence',
+          'Recheck supporting evidence',
+          z.object({ evidence: z.array(evidence) }),
+        ),
         parameters,
       },
     },

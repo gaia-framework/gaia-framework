@@ -1,11 +1,23 @@
 import type { Preferences } from './Insight.js';
 
-const optIns = ['voice', 'toast', 'push', 'investigate', 'semantic', 'model', 'personalize', 'clarifyDates'] as const;
+const optIns = [
+  'voice',
+  'toast',
+  'push',
+  'investigate',
+  'semantic',
+  'model',
+  'personalize',
+  'clarifyDates',
+  'reflectOnFeedback',
+  'respectAvailability',
+] as const;
 
 // An operator pause must never lock the owner into an existing grant.
 // Compare against effective notification preferences, which have a separate store.
 export function reducesAccess(current: Preferences, next: Preferences) {
   if (!next.enabled) return true;
+  if (current.shadow && !next.shadow) return false;
   if (!current.enabled || (current.paused && !next.paused)) return false;
   if (next.sources.some((id) => !current.sources.includes(id))) return false;
   if (next.categories.some((kind) => !current.categories.includes(kind))) return false;

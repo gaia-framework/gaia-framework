@@ -17,7 +17,7 @@ export class ClarificationPolicy implements DateClarification {
     if (!c.enabled || c.shadow || !c.memoryEnabled || !visible(c, 'commitment')) return;
     if (input.mode === 'chat' && !undatedClock(input.text)) return;
     const { settings, revision } = await this.read(input.userId);
-    if (!settings.clarifyDates || settings.paused) return;
+    if (!settings.clarifyDates || settings.paused || settings.shadow) return;
     const scope = await this.resolve(input);
     if (!scope || !mayClarify(settings, scope)) return;
     const current = await this.read(input.userId);

@@ -26,6 +26,24 @@ Snooze an item until a time before it expires, dismiss it, resolve it or provide
 
 When you make a change in one browser tab, other tabs for the same account receive a refresh signal without item details. They request fresh data from the server. The inbox also refreshes when you return to the tab, reconnect or leave it visible for 45 seconds.
 
+### Choose how much initiative GAIA takes
+
+In **Insights → Settings**, each person controls their own account across devices. The server can disable a capability or set a lower maximum. A connection to GAIA alone does not authorize background checks.
+
+| Choice | What happens |
+| --- | --- |
+| Pause checks | Stop checks and delivery. Keep existing history and permissions. |
+| Preview only | Evaluate selected sources privately. Hide cards, actions, date questions and delivery until preview ends. Existing approved tasks continue independently. |
+| Daily alert limit | Start at 3. Set zero for inbox only. Voice and notifications share the allowance. |
+| Daily model requests | Start at 10. Set zero for deterministic checks only. This does not cap ordinary chats or other GAIA subsystems. |
+| Wait until I’m free | With this opt-in, hold interruptions during active GAIA calls, busy periods on selected calendars and recent busy signals from selected devices. A voice offer checks for *other* active calls. A failed availability check defers delivery. |
+| Pause alerts | Use a temporary focus period. GAIA continues checking and filling the inbox. Quiet hours still apply after the pause. |
+| Reflect on my feedback | With feedback adaptation and Adaptive Identity selected, allow new explicit feedback on an eligible learned-memory item to support a journal reflection. The original conversation must also qualify for identity learning. |
+
+After a hold, checks reconsider current, unread items. An expired deadline does not trigger a late reminder. A missed briefing window does not cause an immediate interrupt. Use **Since my last visit** to catch up or **Why was GAIA quiet?** to check the current delivery constraints.
+
+For feedback reflections, both conversation learning and identity learning must be on for the corresponding GAIA or named Assistant. The journal uses the original evidence, project and identity. Undo removes the automatic reflection while it is still unedited. Review, retire or forget retained entries in **GAIA Identity**. Disabling future reflection leaves previously accepted entries intact. Feedback never grants a permission. Negative ranking adjustments fade and apply only while the supporting decision remains accessible. An urgent item stays ahead of ordinary updates.
+
 ## Discuss an item in a chat
 
 Choose **Discuss with GAIA** on an active item. Check the proposed question and quoted summary before sharing. The draft omits the list of evidence. Discussions use a new regular chat in the original destination, even when your usual default is Fresh. Cancel the review to leave your chats unchanged. If the item changed or its destination is unavailable, refresh the inbox.
@@ -71,12 +89,18 @@ GAIA rechecks evidence when displaying an item. Editing a memory, withdrawing ac
 ### What counts as evidence
 
 - A clock time without a day cannot establish an alert date. Say “by 3 PM tomorrow” and make sure the original time zone is available. The usual review window includes today and tomorrow. An ambiguous daylight-saving time stays unscheduled.
-- A conflict requires two recent independent statements about the same setting or amount. GAIA skips corrections, incompatible units and unrecognized comparisons.
+- A conflict about a setting or amount requires two recent independent statements. GAIA skips corrections, incompatible units and unrecognized comparisons. A linked reminder can also conflict with a later explicit schedule change.
 - A possible routine needs three comparable reports from different conversations at least 24 hours apart. GAIA checks the order of recognized steps and offers a draft. A procedure with its own recorded success check can also qualify separately.
 - Three independent scheduled Watcher failures may be worth reviewing. A retry cannot establish a pattern. GAIA reports a common cause only when all three checks share the same recognized reason and Watcher revision.
 - An explicit preference for meeting briefs can add a preparation suggestion to an upcoming verified calendar item. This requires personalization, learned-memory access, recommendations and the calendar grant. It creates no extra alert.
 
-The current sweep checks up to 300 records per memory source. **Background activity** distinguishes unavailable, incomplete and blocked reads. One failed source leaves healthy sources available. A partial scan cannot prove that older history is empty.
+General context uses the newest 300 records per memory source. On larger sources, GAIA also pages through indexed open learned commitments and potential first-person pledges in saved memory. The database updates these indexes as the source rows change. Reads use the same owner, time, project, assistant, Fresh and grant checks. The extra pass does not turn on historical imports. A source may still report incomplete general context. **Background activity** distinguishes unavailable, incomplete and blocked reads. One failed source leaves healthy sources available. A partial scan cannot prove that older history is empty.
+
+### Linked accounts and dependency checks
+
+Once Insights is enabled, return to **Sources and access** and select each eligible repository, mailbox, calendar, linked document source or device. Only supported adapters appear. An unavailable grant can be removed without reconnecting. The owner can revoke a grant independently of signing out from the integration. A single account can select up to 100 sources, including projects and assistants.
+
+For a commitment that explicitly names a blocking pull request, GAIA checks the current head and available required checks, review decision and merge conflicts. Partial results and changed heads cannot establish readiness. A verified merge establishes that the PR merged. It cannot establish that packages were published or downstream applications were upgraded. Signed GitHub events can prompt a fresh check for an exact opted-in repository. Periodic checks cover missed hints.
 
 ## Review earlier commitments
 
@@ -122,7 +146,17 @@ Review the preview before confirming. A changed item or expired preview requires
 
 Automatic checklists and read-only evidence reports have separate grants. Each applies to one exact insight for up to 24 hours and allows four local refreshes at least six hours apart. Reports summarize the authorized records and their ages. Neither grant uses a model or writes to a connected service. Revoke either on the item. A change to the item revision, evidence or owner preferences ends the permission.
 
-With learning, investigations, model access and the relevant tools enabled, an open learned commitment can start a reminder or Watcher review. A verified learned procedure can become an editable workflow draft. Confirm the preview, then open the new regular chat in the same destination to approve the exact operation. Normal chat context applies. The Run reserves two model requests and cannot publish a workflow. Reminders go to that chat in about an hour. Watchers check every six hours and notify once if the commitment remains open after a day. Manage created resources separately in Tasks, Watchers or Workflows. Named assistants and imported history are excluded.
+With learning, investigations, model access and the relevant tools enabled, an open learned commitment can start a reminder or Watcher review. A verified learned procedure can become an editable workflow draft. Confirm the preview, then open the new regular chat in the same destination to approve the exact operation. Normal chat context applies. The Run reserves two model requests and cannot publish a workflow. The reminder goes to that chat at the reviewed time. Watchers check every six hours and notify once if the commitment remains open after a day. Manage created resources separately in Tasks, Watchers or Workflows. Named assistants and imported history are excluded.
+
+### Choose a reminder time
+
+When GAIA knows an exact deadline, choose the deadline, 15 minutes before it, one hour before it, 9 AM on the same day in your Insights time zone, or a custom time. Without a confirmed instant, choose one hour from now or a custom time. Custom times are submitted with an explicit offset. The server rejects past times, times over 365 days away and times later than a known deadline. Check the timestamp before approval. The selected instant is bound to the preview and rechecked before creation.
+
+A clear change in another eligible chat can update a unique, unpinned open learned commitment. For example, “I will send the observatory report today at 4 PM”, then “I rescheduled sending the observatory report to tomorrow at 5 PM”, then “I cancelled sending the observatory report”. Ambiguous matches cannot authorize a change.
+
+**A separately approved reminder keeps its original time.** With Learned memory, Tasks and Watchers, commitments and conflicts enabled, Insights can flag a still-active reminder for review after a reschedule or cancellation. Both conversations must remain eligible. Adjust or cancel the reminder in **Tasks**. Once the reminder has been edited, completed or cancelled, GAIA stops showing the old conflict.
+
+A failed response after dispatch does not authorize a retry. GAIA checks the exact authorized creation record and leaves unverified outcomes for review.
 
 ## Operator configuration
 
@@ -170,20 +204,22 @@ The table shows the defaults in `apps/backend/config.yaml`. Prefix each name wit
 | Variable suffix | Default | Effect |
 | --- | --- | --- |
 | `ENABLED` | `false` | Start the scheduler host and allow account enrollment. |
-| `SHADOW` | `true` | Evaluate authorized sources without showing cards, speaking, notifying or executing actions. |
+| `SHADOW` | `false` | Evaluate authorized sources without showing cards, speaking, notifying or executing actions. |
 | `VISIBLE_CATEGORIES` | `all` | Limit which categories can appear in the inbox. Other authorized categories are evaluated in shadow. |
-| `INTERRUPTION_CATEGORIES` | `none` | Limit which visible categories may prompt notifications or speech, including scheduled briefing alerts. |
+| `INTERRUPTION_CATEGORIES` | `commitment` | Limit which visible categories may prompt notifications or speech, including scheduled briefing alerts. |
 | `MEMORY_ENABLED` | `true` | Offer saved and learned memory sources. |
-| `PERSONALIZATION_ENABLED` | `true` | Offer lessons when Adaptive Identity is also enabled. |
+| `PERSONALIZATION_ENABLED` | `true` | Allow feedback ranking, model-assisted prioritization, identity lessons and new feedback reflections with the corresponding owner permissions. Disabling this takes effect on existing settings. Undo remains available. |
 | `DELIVERY_ENABLED` | `true` | Master switch for notifications and voice. Turning it off suppresses both channels. |
 | `NOTIFICATIONS_ENABLED` | `true` | Allow opted-in Insights push notifications and in-app alerts. |
 | `VOICE_ENABLED` | `true` | Allow opted-in voice offers during eligible calls. |
 | `ACTIONS_ENABLED` | `false` | Allow preview and confirmation of supported actions. |
-| `GITHUB_ENABLED`, `CALENDAR_ENABLED`, `MAIL_ENABLED`, `DEVICE_ENABLED` | `false` each | Offer connected sources with the necessary account, integration and resource permissions. |
+| `GITHUB_ENABLED`, `CALENDAR_ENABLED`, `MAIL_ENABLED`, `DEVICE_ENABLED` | `true` each | Offer connected sources with the necessary account, integration and resource permissions. |
 | `MODEL` | Empty | Select an optional model for ordering eligible items and approved checklist Runs. |
-| `DAILY_MODEL_LIMIT` | `10` | Cap model requests per account per local day. |
-| `DAILY_NOTIFICATION_LIMIT` | `3` | Cap interruptions across channels. The lower of this and the owner limit applies. |
+| `DAILY_MODEL_LIMIT` | `100` | Cap model requests per account per local day. |
+| `DAILY_NOTIFICATION_LIMIT` | `25` | Cap interruptions across channels. The lower of this and the owner limit applies. |
 | `RECONCILE_INTERVAL_MS` | `60000` | Delay between periodic account checks in milliseconds. |
+
+The operator chooses the model, total per-account ceilings and allowed features. To prevent use of a connector throughout the deployment, set its switch to `false`. A forced server preview (`SHADOW=true`) takes precedence over a personal choice. Keep it explicit when upgrading a silent pilot. Review operator limits and allowed interruption categories before enabling the new template.
 
 The scheduler runs inline unless Redis is enabled and the default queue provider is BullMQ. With both enabled, run the existing dedicated scheduler worker alongside the API. For a built source checkout, use `yarn workspace @gaia-framework/backend worker:scheduler`. Model-assisted Runs also need the normal Run execution infrastructure. Memory changes can request an earlier check. SQL leases coordinate workers and periodic sweeps recover missed requests. The worker heartbeat and oldest due time describe scheduling health. Individual provider reads can still fail.
 
@@ -191,7 +227,7 @@ For Helm, supply these values to the API and scheduler through the shared `envSe
 
 ### Roll out or pause delivery
 
-Category lists accept `all`, `none` or a comma-separated list of `commitment`, `dependency`, `meeting`, `follow_up`, `failure`, `trend`, `automation`, `conflict`, `device` and `recommendation`. Unknown names fail configuration validation. The global shadow switch takes priority. No category may interrupt by default.
+Category lists accept `all`, `none` or a comma-separated list of `commitment`, `dependency`, `meeting`, `follow_up`, `failure`, `trend`, `automation`, `conflict`, `device` and `recommendation`. Unknown names fail configuration validation. The global shadow switch takes priority. Only commitments are eligible for interruptions in the stock template. Each owner must first enable Insights, grant a source and allow a delivery channel. Explicit overrides in existing deployments still apply.
 
 For example, set `PROACTIVE_INTELLIGENCE_VISIBLE_CATEGORIES=commitment,meeting` with shadow off to show just those two categories. When testing alerts on a disposable account, set `PROACTIVE_INTELLIGENCE_INTERRUPTION_CATEGORIES=commitment`. Meetings remain in the inbox. Only time-sensitive commitments can trigger a voice offer. Suggestions and historical imports always stay quiet. None of these switches grants access on behalf of an owner.
 
@@ -219,13 +255,15 @@ Use a signed-in owner session at `/api/v1/me/insights`. API keys and service act
 | Explain alerts | `POST /quiet` takes the same destination and an optional `preview` object with any of `level`, `quietStart`, `quietEnd`, `dailyLimit`, `toast`, `push` and `voice`. Compare `eligible` and `reasons` with the returned preview. A count of zero denotes a general rule. |
 | Diagnose | `GET /diagnostics` returns the signed-in owner's recent scheduler, source and budget information. |
 | Import | `POST /history/preview` takes the settings `revision` and optional `projectId` and `assistantId`. Submit the same values with `previewId` and selected `ids` to `POST /history/import` once. A 409 requires a new review. |
-| Configure | `GET /sources` returns eligible source IDs. For destination navigation use `GET /sources?destinationsOnly=true` to avoid requesting connected provider catalogs. Read `GET /preferences`, then `PATCH /preferences` with the current `revision` and intended changes. When status exposes `modelRequestCeiling`, the optional integer `dailyModelLimit` can lower the server maximum. Omit it to keep the existing choice. |
+| Configure | `GET /sources` returns eligible source IDs. For destination navigation use `GET /sources?destinationsOnly=true` to avoid requesting connected provider catalogs. Read `GET /preferences`, then `PATCH /preferences` with the current `revision` and intended changes. When status exposes `modelRequestCeiling`, the optional integer `dailyModelLimit` can lower the server maximum. Omit it to keep the existing choice. Use `dailyLimit` up to `notificationCeiling` for alerts. Optional account fields include `shadow`, `respectAvailability`, `focusUntil` (ISO instant or null), and `reflectOnFeedback`. Status returns effective `shadow` and forced `serverShadow` separately. |
 | Browse | `GET /` and `GET /briefing` accept `projectId` and `assistantId`. The inbox also supports `history=true`, `limit` and `after`. Use `GET /{id}` for detail and `GET /{id}/evidence` for supporting records. |
 | Update | `POST /refresh` requests a check. `POST /{id}/feedback` includes the revision, action and a future `until` for snooze. `DELETE /history` clears past items. |
 | Review | `POST /{id}/actions/preview` accepts the current revision and an offered action. After explicit confirmation, send `previewId` and the same revision to `POST /{id}/actions` once. Refresh on 409. |
 | Offer voice | `POST /voice` takes an active `conversationId` and `sessionId`. A null announcement means stay silent. |
 
 The separate flag `INSIGHTS_TOOL_ENABLED` defaults to `false`. Enabling the `insights` capability allows eligible chats to use `list_insights`, `get_insight_briefing`, `show_insight`, `record_insight_feedback` and `preview_insight_action` subject to tool selection and policy. Feedback requires approval. The owner confirms actions in Insights. The chat tools cannot grant standing permission or execute a preview.
+
+If status contains `timedReminders: true`, a `create_reminder` preview can include `reminderTiming` set to `deadline`, `before_15m`, `before_1h`, `morning`, `custom` or `in_1h`. Only custom timing takes `remindAt`. Only use deadline-relative values when the card supplies `confirmedDueAt`. Always render the returned preview and request approval separately.
 
 ### Synchronization and storage
 

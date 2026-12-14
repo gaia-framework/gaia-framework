@@ -3,6 +3,7 @@ import type { ContextScope } from '../../../domain/models/projects/ContextScope.
 import { MemoryDto } from "../../dtos/index.js";
 
 export interface ListMemoriesOptions {
+  readonly commitmentCandidates?: boolean;
   readonly projectId?: string | null;
   readonly query?: string;
   readonly limit?: number;

@@ -30,10 +30,11 @@ const now = new Date();
 const local = now.toISOString().slice(11, 16);
 try {
   await request('/memories', { memory: title });
-  const settings = await request(
+  const held = await request(
     preference,
     {
       revision: prefs.revision,
+      focusUntil: new Date(Date.now() + 3600000).toISOString(),
       level: 'minimal',
       timeZone: 'UTC',
       toast: true,
@@ -48,6 +49,11 @@ try {
     toast: true,
     push: false,
   });
+  await sleep(4200);
+  assert.equal((await alerts()).length, baseline);
+  const quiet = await request(root + '/quiet', {});
+  assert.ok(quiet.reasons.some((reason: { code: string }) => reason.code === 'focus'));
+  const settings = await request(preference, { revision: held.revision, focusUntil: null }, 'PATCH');
   for (let i = 0; i < 25 && (await alerts()).length === baseline; i++) await sleep(1000);
   const current = await alerts();
   assert.equal(current.length, baseline + 1);
@@ -62,7 +68,9 @@ try {
   assert.equal((await alerts()).length, baseline + 1);
   await request(preference, { revision: settings.revision, paused: true }, 'PATCH');
   assert.equal((await request(root)).items.length, 0);
-  console.log('PASS private scheduled briefing, notification preferences, deduplication, pause');
+  console.log(
+    'PASS focus hold and resume, private scheduled briefing, notification preferences, deduplication, pause',
+  );
 } finally {
   const latest = await request(preference);
   await request(preference, { ...prefs, revision: latest.revision }, 'PATCH');

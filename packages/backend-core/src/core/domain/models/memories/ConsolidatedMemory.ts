@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 // Working memory is the Run's checkpointed context. Only the other five types outlive it.
+import { scheduleChange, scheduledSubject } from './CommitmentChange.js';
 export const durableKinds = ['episodic', 'semantic', 'procedural', 'prospective', 'user_model'] as const;
 export const claimStates = [
   'reported',
@@ -97,20 +98,26 @@ function unconfirmedOutcome(text: string) {
 }
 
 const responseCommand = /^(?:please\s+)?(?:just\s+)?(?:say|acknowledge|reply|answer|repeat|respond)\b/iu;
-const replyClause = /(?:[.,!;]\s*|\bplease\s+)(?:please\s+)?(?:just\s+)?(?:say|acknowledge|reply|answer|repeat|respond)\b/iu;
+const replyClause =
+  /(?:[.,!;]\s*|\bplease\s+)(?:please\s+)?(?:just\s+)?(?:say|acknowledge|reply|answer|repeat|respond)\b/iu;
 const promise = /^(?:I (?:will|promise to|am going to)|I['’]ll)\s/iu;
-const durablePreference = /\b(?:prefer(?:ence|s)?|usually|always|generally|typically|every time|from now on|by default|my favorite|I (?:like|love|dislike|hate|favor|avoid))\b/iu;
+const durablePreference =
+  /\b(?:prefer(?:ence|s)?|usually|always|generally|typically|every time|from now on|by default|my favorite|I (?:like|love|dislike|hate|favor|avoid))\b/iu;
 
 function singleReplyInstruction(text: string, item: MemoryClaim): boolean {
   if (item.kind === 'prospective') {
-    return responseCommand.test(item.quote) ||
-      (item.state === 'open' && /\b(?:a|an|the|my|our|your|to|for|with|and|of)$/iu.test(item.quote));
+    return (
+      responseCommand.test(item.quote) ||
+      (item.state === 'open' && /\b(?:a|an|the|my|our|your|to|for|with|and|of)$/iu.test(item.quote))
+    );
   }
   if (item.kind !== 'user_model') return false;
   // A model may quote only the affirmation between the promise and reply request.
   // Validate that fragment in context and allow a distinct durable preference.
   if (durablePreference.test(item.quote)) return false;
-  if (/^(?:this|that)(?: is|['’]s) (?:a |the |my )?(?:firm )?(?:promise|commitment)[.! ]*$/iu.test(item.quote))
+  if (
+    /^(?:this|that)(?: is|['’]s) (?:a |the |my )?(?:firm )?(?:promise|commitment)[.! ]*$/iu.test(item.quote)
+  )
     return true;
   if (promise.test(text.trim()) && replyClause.test(text)) return true;
   const scoped = /\b(?:just|this|that|once|now|one sentence)\b/iu.test(item.quote);
@@ -120,11 +127,15 @@ function singleReplyInstruction(text: string, item: MemoryClaim): boolean {
 // A day by itself can support a preceding commitment. It cannot stand alone
 // as a new memory, or replace a prior memory, even if extraction proposes one.
 const dayOnly = /^(?:today|tomorrow|\d{4}-\d\d-\d\d)$/iu;
-const monthName = /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b/iu;
+const monthName =
+  /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b/iu;
 const writtenDay = /^(?:\d{1,2}(?:st|nd|rd|th)? [a-z]+|[a-z]+ \d{1,2}(?:st|nd|rd|th)?),? \d{4}$/iu;
 
 function standaloneDay(quote: string) {
-  const text = quote.trim().replace(/^(?:i mean |on |it['’]s )/iu, '').replace(/[.!]$/u, '');
+  const text = quote
+    .trim()
+    .replace(/^(?:i mean |on |it['’]s )/iu, '')
+    .replace(/[.!]$/u, '');
   return dayOnly.test(text) || (monthName.test(text) && writtenDay.test(text));
 }
 
@@ -351,6 +362,26 @@ export function explicitOutcome(quote: string): 'completed' | 'cancelled' | null
   return !verb ? null : verb.startsWith('cancel') ? 'cancelled' : 'completed';
 }
 export function includeExplicitOutcomes(e: MemoryEvidence, claims: MemoryClaim[]): MemoryClaim[] {
+  const change = scheduleChange(e.text);
+  if (change) {
+    const keep = claims.filter((c) => c.kind !== 'prospective');
+    const matches = e.prior.filter(
+      (p) =>
+        p.kind === 'prospective' &&
+        p.state === 'open' &&
+        p.supersededAt === null &&
+        scheduledSubject(p.quote) === change.subject,
+    );
+    if (matches.length !== 1) return keep;
+    const claim: MemoryClaim = {
+      kind: 'prospective',
+      state: change.state,
+      quote: e.text.trim(),
+      verification: '',
+      previousId: matches[0].id,
+    };
+    return mayReplace(matches[0], claim, e.observedAt) ? [claim, ...keep].slice(0, 12) : keep;
+  }
   let result = claims;
   for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(e.text)) {
     const quote = segment.trim(),

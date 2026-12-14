@@ -19,6 +19,8 @@ export function evidenceReport(candidate: Candidate, now: number) {
     'Evidence report · checked ' + iso(now),
     'Classification · ' + candidate.classification,
     'Sources · ' + sources + '   Records · ' + total + '   In the previous day · ' + recent,
+    ...(recent < total ? [`${total - recent} older records. Check for changes before acting.`] : []),
+    ...(total > timeline.length ? [`Showing the ${timeline.length} most recent records.`] : []),
     ...timeline,
     'Valid through ' + candidate.expiresAt + ' or until the evidence changes.',
   ].join('\n');

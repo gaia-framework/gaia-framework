@@ -3,6 +3,7 @@ import type { GitHubInteractiveCredentialProvider } from '../../../../../shared/
 import type { IntegrationAppService } from '../../../../integrations/application/services/integrations/IntegrationAppService.js';
 import { iso, type Candidate } from '../../../domain/Insight.js';
 import { responseError, SourceError } from '../SourceChecks.js';
+import { pullReadiness, type Reading } from './GitHubReadiness.js';
 import {
   commitments,
   collectBounded,
@@ -23,7 +24,17 @@ const pullRequest = z.object({
   merged: z.boolean(),
   merged_at: z.string().nullable(),
   head: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/i) }),
-  base: z.object({ repo: repository }),
+  base: z.object({
+    repo: repository,
+    sha: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/i)
+      .optional(),
+  }),
+  updated_at: z.string().datetime().optional(),
+  draft: z.boolean().optional(),
+  mergeable: z.boolean().nullable().optional(),
+  mergeable_state: z.string().optional(),
 });
 const checks = z.object({
   total_count: z.number().int().nonnegative(),
@@ -41,7 +52,6 @@ const checks = z.object({
 type Repo = z.infer<typeof repository>;
 type Pull = z.infer<typeof pullRequest>;
 type Linked = Awaited<ReturnType<IntegrationAppService['listConnectedIntegrations']>>['integrations'][number];
-type Reading = { title: string; observed: number; excerpt: string };
 
 interface Selection {
   account: Linked;
@@ -86,6 +96,8 @@ async function github<T>(path: string, token: string, schema: z.ZodType<T>, sign
     },
   });
   if (!response.ok) throw responseError(response);
+  if (path.includes('/check-runs?') && response.headers.get('link')?.includes('rel="next"'))
+    throw new SourceError('incomplete');
   return schema.parse(await response.json());
 }
 
@@ -138,13 +150,28 @@ async function readEvidence(
       excerpt: 'Merged · Head ' + head,
     };
   }
-  if (pr.state !== 'open') return;
-  return failedCheck(repo, pr, token, signal);
+  if (pr.state !== 'open' || pr.merged || pr.merged_at) return;
+  const reading = await openEvidence(repo, pr, token, signal);
+  if (!reading) return;
+  const current = await github(path, token, pullRequest, signal);
+  if (
+    !matches(current, repo, number) ||
+    current.head.sha !== head ||
+    current.state !== 'open' ||
+    current.merged ||
+    current.merged_at ||
+    current.base.sha !== pr.base.sha ||
+    current.updated_at !== pr.updated_at ||
+    current.draft !== pr.draft ||
+    current.mergeable !== pr.mergeable ||
+    current.mergeable_state !== pr.mergeable_state
+  )
+    return;
+  return reading;
 }
 
-async function failedCheck(repo: Repo, pr: Pull, token: string, signal: AbortSignal) {
+async function openEvidence(repo: Repo, pr: Pull, token: string, signal: AbortSignal) {
   const root = '/repos/' + repo.full_name;
-  const path = root + '/pulls/' + pr.number;
   const head = pr.head.sha;
   const runs = await github(
     root + '/commits/' + head + '/check-runs?filter=latest&per_page=100',
@@ -152,7 +179,12 @@ async function failedCheck(repo: Repo, pr: Pull, token: string, signal: AbortSig
     checks,
     signal,
   );
-  if (runs.total_count !== runs.check_runs.length) throw new SourceError('incomplete');
+  if (
+    runs.total_count !== runs.check_runs.length ||
+    runs.total_count > 100 ||
+    runs.check_runs.some((check) => check.head_sha !== head)
+  )
+    throw new SourceError('incomplete');
   const failure = runs.check_runs.find(
     (check) =>
       check.head_sha === head &&
@@ -160,14 +192,31 @@ async function failedCheck(repo: Repo, pr: Pull, token: string, signal: AbortSig
       check.conclusion === 'failure' &&
       check.completed_at,
   );
-  if (!failure?.completed_at) return;
-  const current = await github(path, token, pullRequest, signal);
-  if (!matches(current, repo, pr.number) || current.head.sha !== head || current.state !== 'open') return;
-  return {
-    title: 'Dependency check failed',
-    observed: Date.parse(failure.completed_at),
-    excerpt: failure.name + ' failed · Head ' + head,
-  };
+  if (failure?.completed_at) {
+    return {
+      title: 'Dependency check failed',
+      observed: Date.parse(failure.completed_at),
+      excerpt: failure.name + ' failed · Head ' + head,
+    };
+  }
+  if (!pr.base.sha) throw new SourceError('incomplete');
+  return pullReadiness(
+    {
+      ...repo,
+      number: pr.number,
+      head,
+      base: pr.base.sha,
+      checksPassed:
+        pr.draft === false &&
+        pr.mergeable === true &&
+        pr.mergeable_state === 'clean' &&
+        runs.check_runs.every(
+          (check) => check.status === 'completed' && check.conclusion === 'success' && !!check.completed_at,
+        ),
+    },
+    token,
+    signal,
+  );
 }
 
 async function primary(service: Pick<IntegrationAppService, 'listConnectedIntegrations'>, userId: string) {
@@ -180,8 +229,14 @@ async function primary(service: Pick<IntegrationAppService, 'listConnectedIntegr
   );
 }
 
-function bindingKey(account: Linked) {
+type Link = Pick<Linked, 'providerAccountId' | 'authType' | 'createdAt'>;
+
+function bindingKey(account: Link) {
   return key(account.providerAccountId, account.authType, String(new Date(account.createdAt).getTime()));
+}
+
+export function gitHubGrant(account: Link, identityId: string, repositoryId: string, name: string) {
+  return 'github:' + bindingKey(account) + ':' + key(identityId, repositoryId, name);
 }
 
 export class GitHubDependencies implements Connector {
@@ -195,15 +250,21 @@ export class GitHubDependencies implements Connector {
     if (!account) return [];
     const prefix = 'github:' + bindingKey(account) + ':';
     if (grants && !grants.some((id) => id.startsWith(prefix))) return [];
-    const access = await this.credentials.resolve({ userId, operation: 'list', includeIdentity: true });
+    const access = await this.credentials.resolve({
+      userId,
+      operation: 'list',
+      includeIdentity: true,
+      ...(account.authType === 'app_installation' ? { installation: { id: account.providerAccountId } } : {}),
+    });
     const identity = access.identity;
     if (!identity || !this.validIdentity(account, access.strategy, identity.id)) return [];
     const repos = await repositories(account, access.token, signal);
     return repos.map((repo) => {
-      const id = prefix + key(identity.id, String(repo.id), repo.full_name);
+      const id = gitHubGrant(account, identity.id, String(repo.id), repo.full_name);
       const label = identity.login + ' · ' + repo.full_name;
-      const description = 'Verify PR references in commitments, including merged state and failed head checks.';
-      const selection = { account, identityId: identity.id, repo, id };
+      const description =
+        'Check pull requests linked to your commitments for merges, required checks, reviews and conflicts.';
+      const selection = { account: { ...account }, identityId: identity.id, repo, id };
       return {
         source: { id, kind: 'github', label, description },
         read: (context, abort) => this.read(selection, context, abort),
@@ -219,27 +280,44 @@ export class GitHubDependencies implements Connector {
   private async read(selection: Selection, context: ReadContext, signal: AbortSignal) {
     const { account, repo, identityId } = selection;
     const userId = context.account.userId;
-    const linked = commitments(context).flatMap((item) => {
+    if (!context.account.settings.sources.includes(selection.id)) return [];
+    const linked = new Map<number, Candidate[]>();
+    for (const item of commitments(context)) {
+      if (!(Date.parse(item.expiresAt) > context.now)) continue;
       const number = dependencyNumber(item.summary, repo.full_name);
-      return number ? [{ number, item }] : [];
-    });
-    if (!linked.length) return [];
-    if (linked.length > 5) context.failed?.(selection.id, new SourceError('incomplete'));
+      if (
+        !number ||
+        !item.evidence.some(
+          (e) =>
+            (e.source === 'memory' || e.source === 'learned') &&
+            dependencyNumber(e.excerpt, repo.full_name) === number,
+        )
+      )
+        continue;
+      const waiting = linked.get(number) ?? [];
+      waiting.push(item);
+      linked.set(number, waiting);
+    }
+    if (!linked.size) return [];
+    if (linked.size > 5) context.failed?.(selection.id, new SourceError('incomplete'));
     const [owner, name] = repo.full_name.split('/');
     const access = await this.credentials.resolve({
       userId,
       operation: 'read',
       repository: { owner, name },
+      ...(account.authType === 'app_installation'
+        ? { installation: { id: account.providerAccountId, repositoryId: String(repo.id) } }
+        : {}),
       includeIdentity: true,
     });
     if (access.identity?.id !== identityId || !this.validIdentity(account, access.strategy, identityId))
       throw new SourceError('blocked');
     const rows = await collectBounded(
-      linked.slice(0, 5),
-      async ({ number, item }) => {
+      [...linked].slice(0, 5),
+      async ([number, items]) => {
         const reading = await readEvidence(repo, number, access.token, signal);
         if (!reading) return [];
-        return dependency(context, selection, number, item, reading);
+        return items.flatMap((item) => dependency(context, selection, number, item, reading));
       },
       signal,
       (error) => context.failed?.(selection.id, error),

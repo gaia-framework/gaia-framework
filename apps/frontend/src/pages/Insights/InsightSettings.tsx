@@ -52,6 +52,7 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
     if (next.semantic && (!next.enabled || !next.investigate || !next.sources.includes('recall'))) {
       next.semantic = false;
     }
+    if (!next.personalize || !next.sources.includes('identity')) next.reflectOnFeedback = false;
     set(next);
   };
   function submit(e: FormEvent) {
@@ -66,7 +67,16 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
     save(draft);
   }
   function setting(
-    key: 'enabled' | 'paused' | 'personalize' | 'investigate' | 'model' | 'semantic',
+    key:
+      | 'enabled'
+      | 'paused'
+      | 'personalize'
+      | 'investigate'
+      | 'model'
+      | 'semantic'
+      | 'shadow'
+      | 'respectAvailability'
+      | 'reflectOnFeedback',
     title: string,
     help: string,
   ) {
@@ -103,7 +113,19 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
           )}
           {draft.enabled &&
             setting('paused', 'Pause checks', 'Keep your history and settings while checks and alerts stop.')}
+          {draft.enabled &&
+            status.serverShadow !== undefined &&
+            setting(
+              'shadow',
+              'Preview only',
+              'Keep checking privately. Hide updates and stop alerts, actions and date questions.',
+            )}
         </div>
+        {status.serverShadow && (
+          <p className="insight-muted">
+            The server requires preview mode. Your choice applies when that restriction ends.
+          </p>
+        )}
         {disabling && (
           <section className="insight-review" aria-label="Confirm turning off Insights">
             <h3>Turn off Insights and clear its history?</h3>
@@ -208,6 +230,14 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
                 'Adapt to my feedback',
                 'Use recent feedback to change how suggestions are ordered.',
               )}
+              {draft.personalize &&
+                draft.sources.includes('identity') &&
+                status.serverShadow !== undefined &&
+                setting(
+                  'reflectOnFeedback',
+                  'Reflect on my feedback',
+                  'Let GAIA reflect on new feedback in Adaptive Identity when learning is on. You can review and remove reflections there.',
+                )}
               {(status.modelEnabled || initial.model) &&
                 setting(
                   'model',
@@ -242,6 +272,18 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
           </fieldset>
           <fieldset className="insight-panel">
             <legend>Schedule and limits</legend>
+            {status.serverShadow !== undefined && (
+              <>
+                <div className="insight-options">
+                  {setting(
+                    'respectAvailability',
+                    'Wait until I’m free',
+                    'Hold interruptions during active calls and busy periods on calendars and devices you select. Inbox updates continue.',
+                  )}
+                </div>
+                <FocusPeriod until={draft.focusUntil} change={(focusUntil) => patch({ focusUntil })} />
+              </>
+            )}
             <div className="insight-choices insight-schedule">
               <label>
                 Alert level
@@ -261,11 +303,15 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
                 <input
                   type="number"
                   min="0"
-                  max={status.available ? 100 : initial.dailyLimit}
+                  max={status.available ? (status.notificationCeiling ?? 100) : initial.dailyLimit}
                   required
+                  aria-describedby="insight-alert-budget"
                   value={draft.dailyLimit}
                   onChange={(e) => patch({ dailyLimit: Number(e.target.value) })}
                 />
+                <small id="insight-alert-budget">
+                  Up to {status.notificationCeiling ?? 100} alerts per day. Zero keeps updates in your inbox.
+                </small>
               </label>
               <label>
                 Time zone
@@ -382,6 +428,37 @@ function ModelLimit({
         Server maximum of {ceiling} per day. Zero stops model requests for ranking, investigations and
         actions. Keyword search and your regular chats still work.
       </small>
+    </div>
+  );
+}
+
+function FocusPeriod({
+  until,
+  change,
+}: Readonly<{ until?: string | null; change: (value: string | null) => void }>) {
+  const active = until && Date.parse(until) > Date.now();
+  return (
+    <div className="insight-focus">
+      <strong>Pause alerts</strong>
+      <small role="status">
+        {active ? 'Paused until ' + new Date(until).toLocaleString() : 'Keep checking while you focus.'}
+      </small>
+      <div className="insight-actions">
+        {[1, 4, 24].map((hours) => (
+          <button
+            type="button"
+            key={hours}
+            onClick={() => change(new Date(Date.now() + hours * 3600000).toISOString())}
+          >
+            {hours === 1 ? '1 hour' : hours + ' hours'}
+          </button>
+        ))}
+        {active && (
+          <button type="button" onClick={() => change(null)}>
+            Resume alerts
+          </button>
+        )}
+      </div>
     </div>
   );
 }

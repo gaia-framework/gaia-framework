@@ -38,6 +38,7 @@ export const hash = (c: Candidate) =>
     c.summary,
     c.classification,
     c.urgent,
+    ...(c.confirmedDueAt ? [c.confirmedDueAt] : []),
     c.evidence.map((e) => (e.source.startsWith('calendar:') ? { ...e, observedAt: undefined } : e)),
     c.actions,
   ]);
@@ -150,25 +151,32 @@ export function match(rows: Item[], candidates: Candidate[], now: number): Match
       : [];
   });
 }
-export function prioritize(entries: Match[], a: Account, now: number) {
+export function prioritize(entries: Match[], a: Account, now: number, personalizationEnabled = true) {
+  const personalize = personalizationEnabled && a.settings.personalize;
   const scores = new Map<string, number>();
   const muted = new Set<string>();
   for (const { row, candidate: c } of entries) {
     if (row.response === 'mute') muted.add(c.kind);
-    if (a.settings.personalize && ['fewer', 'inaccurate', 'wrong_timing'].includes(row.response ?? '')) {
-      const decay = Math.exp((row.updatedAt - now) / (14 * 86400000));
-      scores.set(c.kind, (scores.get(c.kind) ?? 0) - decay);
+    if (personalize && ['fewer', 'inaccurate', 'wrong_timing'].includes(row.response ?? '')) {
+      // Wrong timing is a short-lived scheduling signal. Do not turn one
+      // bad interruption into an indefinite veto on an entire category.
+      const days = row.response === 'wrong_timing' ? 1 : 7;
+      const decay = Math.exp(-Math.max(0, now - row.updatedAt) / (days * 86400000));
+      if (decay >= 0.1) scores.set(c.kind, (scores.get(c.kind) ?? 0) - decay);
     }
   }
   const score = ({ row, candidate: c }: Match) =>
-    (c.urgent ? 5 : 0) +
     (c.classification === 'verified' ? 2 : 0) +
     (row.seen ? 0 : 1) +
-    (a.settings.personalize && c.evidence.some((e) => e.label === 'Stated priority') ? 1 : 0) +
-    (scores.get(c.kind) ?? 0);
+    (personalize && c.evidence.some((e) => e.label === 'Stated priority') ? 3 : 0) +
+    Math.max(-2, scores.get(c.kind) ?? 0);
   return entries
     .filter(({ row, candidate: c }) => awake(row, now) && !muted.has(c.kind))
     .sort(
-      (a, b) => score(b) - score(a) || b.row.createdAt - a.row.createdAt || a.row.id.localeCompare(b.row.id),
+      (a, b) =>
+        Number(b.candidate.urgent) - Number(a.candidate.urgent) ||
+        score(b) - score(a) ||
+        b.row.createdAt - a.row.createdAt ||
+        a.row.id.localeCompare(b.row.id),
     );
 }

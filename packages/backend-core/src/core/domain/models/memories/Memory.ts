@@ -31,6 +31,7 @@ export interface MemoryManagementCursor {
 }
 
 export interface ListMemoriesInput {
+  readonly commitmentCandidates?: boolean;
   readonly projectId?: string | null;
   readonly contextScope?: ContextScope;
   readonly userId: string;

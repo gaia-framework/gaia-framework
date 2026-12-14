@@ -1,11 +1,13 @@
 import { day, iso, type Evidence, type Candidate, type Scope } from './Insight.js';
 import { deadline, inWindow } from './CommitmentDate.js';
+import { scheduleChange } from '../../../core/domain/models/memories/CommitmentChange.js';
 import { normalizeSchedule, scheduledEvent } from './ScheduledEvent.js';
 import { routinePatterns } from './RoutinePattern.js';
 import { conflictingFacts } from './ComparableFacts.js';
 import { clockOnly } from './DateClarification.js';
 
 export interface Statement {
+  revised?: boolean;
   id: string;
   quote: string;
   observed: number;
@@ -40,19 +42,25 @@ const amendment =
   /\b(?:scratch that|instead|no longer|changed my mind|rescheduled|disregard|ignore|was wrong|actually|took over|called off|put on hold)\b/i;
 const imprecise =
   /\b(?:days?|weeks?|months?|years?) (?:from|after|before)\b|\b(?:give or take|some time|around|roughly|approximately|tentative)\b/i;
+
+function unsuitableTiming(quote: string) {
+  // Only the fixed idiom has a defined calendar offset. Keep relative
+  // arithmetic such as "two days after tomorrow" out of automatic timing.
+  return imprecise.test(quote.replace(/\bthe day after tomorrow\b/gi, 'tomorrow'));
+}
 const withdrawn =
   /\b(?:postponed|delayed|moved|reassigned|unconfirmed|in doubt|tentatively|tentative|ruled out|off the calendar|is off|no need|scrapped|skipped|can['’]t|won['’]t|haven['’]t|isn['’]t|wasn['’]t|fell through|may be|might be|whether|usually)\b/i;
-const excluded = [closedOrNegated, uncertain, conditional, reported, amendment, imprecise, withdrawn];
+const excluded = [closedOrNegated, uncertain, conditional, reported, amendment, withdrawn];
 const personalPromise =
   /^(?:i['’]ve got to|i promised (?:\p{L}+ ){1,3}i['’]d|i (?:gave my word|promise) (?:that )?i(?:['’]ll| will))\s/iu;
 const explicitCommitment =
-  /^(?:i (?:will|personally will|commit to|agreed to|plan to|need to|intend to|promise to|promised to|must|am going to|have to|have promised to|have committed to)|i['’]ll|i['’]ve (?:promised|committed) to|my (?:deadline|plan is) to)\s/i;
+  /^(?:i (?:will|have agreed to|am committed to|have undertaken to|am obliged to|personally will|commit to|agreed to|plan to|need to|intend to|promise to|promised to|must|am going to|have to|have promised to|have committed to)|i['’]ll|i['’]ve (?:promised|committed) to|my (?:deadline|plan is) to)\s/i;
 const plannedActivity =
   /^i(?:['’]m| am) (?:booked to|scheduled to|required to|due to|responsible for|going to|taking|dropping|returning|bringing|making|meeting|delivering|sending|collecting|picking up)\s/i;
 // Strip only a leading schedule when identifying the owner. The deadline
 // parser still validates the original date, time, zone and any conflict.
 const leadingDay =
-  /^(?:today|tomorrow|on (?:\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th)? [a-z]+,? \d{4}|[a-z]+ \d{1,2}(?:st|nd|rd|th)?,? \d{4}))[, ]+/i;
+  /^(?:today|(?:the )?day after tomorrow|tomorrow|on (?:\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th)? [a-z]+,? \d{4}|[a-z]+ \d{1,2}(?:st|nd|rd|th)?,? \d{4}))[, ]+/i;
 const leadingClock = /^(?:at|by) \d{1,2}(?::\d\d)?(?:\s*[ap]m)?(?:\s*UTC)?[, ]+/i;
 
 function afterSchedule(text: string) {
@@ -96,13 +104,20 @@ function singlePledge(quote: string) {
 
 function pledgeSpan(s: Statement) {
   if (s.basis !== 'prospective' && s.basis !== 'saved') return;
+  if (s.revised && s.basis === 'prospective' && scheduleChange(s.quote)?.state === 'open')
+    return { pledge: s.quote, datedOnly: true };
   const quote = s.quote
     .replace(/\s+/g, ' ')
     .replace(/\b([ap])\.m\./gi, '$1m')
     .replace(/\b(Dr|Mr|Mrs|Ms|Prof)\. (?=\p{L})/giu, '$1 ')
     .trim();
   const original = singlePledge(quote);
-  if (!original || excluded.some((pattern) => pattern.test(pattern === reported ? original : quote))) return;
+  if (
+    !original ||
+    unsuitableTiming(quote) ||
+    excluded.some((pattern) => pattern.test(pattern === reported ? original : quote))
+  )
+    return;
   const pledge = normalizeSchedule(
     original.replace(/^(?:ok(?:ay)?|yes|sure|as promised|as agreed),\s+/i, ''),
   );
@@ -157,6 +172,7 @@ function commitment(s: Statement, scope: Scope, now: number, zone: string): Cand
     key: 'memory:' + s.id,
     kind: 'commitment',
     title,
+    ...(instant !== undefined ? { confirmedDueAt: iso(instant) } : {}),
     summary: s.dayAnswer
       ? s.quote + ' You confirmed ' + s.dayAnswer.date + ' (' + timing.zone + ').'
       : s.quote,

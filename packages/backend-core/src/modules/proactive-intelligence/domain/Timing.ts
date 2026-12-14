@@ -47,7 +47,7 @@ const dayBeforeMonth = new RegExp(
   'gi',
 );
 const dateWords = new RegExp(
-  '\\b(?:\\d{4}-\\d\\d-\\d\\d|tomorrow|today|tonight|this (?:morning|afternoon|evening)|(?:' +
+  '\\b(?:\\d{4}-\\d\\d-\\d\\d|(?:the )?day after tomorrow|tomorrow|today|tonight|this (?:morning|afternoon|evening)|(?:' +
     months.join('|') +
     ') \\d{1,2}(?:st|nd|rd|th)?,? \\d{4})\\b',
   'gi',
@@ -84,11 +84,11 @@ export function targetDay(quote: string, observedAt: number, zone: string): stri
     return;
   const token = matches[0].toLowerCase();
   if (sameDay.test(token)) return localTime(observedAt, zone).date;
-  const when = asCalendarDate(token);
-  if (when === 'tomorrow') {
+  if (token.endsWith('tomorrow')) {
     const origin = localTime(observedAt, zone).date;
-    return new Date(Date.parse(origin) + day).toISOString().slice(0, 10);
+    return new Date(Date.parse(origin) + (token === 'tomorrow' ? day : 2 * day)).toISOString().slice(0, 10);
   }
+  const when = asCalendarDate(token);
   const time = Date.parse(when);
   if (Number.isFinite(time) && new Date(time).toISOString().startsWith(when)) return when;
 }

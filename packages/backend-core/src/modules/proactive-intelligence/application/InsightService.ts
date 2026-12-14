@@ -1,3 +1,4 @@
+import { interruptionHold } from './Availability.js';
 import { reducesAccess, unavailableGrant } from '../domain/Consent.js';
 import { visible as categoryVisible, canInterrupt, deliveryOpen } from '../domain/CategoryPolicy.js';
 import { InsightOperations } from './Operations.js';
@@ -5,6 +6,7 @@ import { InsightReview } from './Review.js';
 import { allowsSpeech } from '../domain/Interruption.js';
 import type { ToolExecutionContext } from '../../../core/domain/models/tools/ToolExecutionContext.js';
 import { isLinked } from './initiative/LinkedPlan.js';
+import { assertUpcoming, reminderSchedule, type ActionRequest } from './initiative/ReminderSchedule.js';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../../shared/types/errorTypes.js';
 import {
@@ -49,11 +51,15 @@ export class InsightService {
     const now = this.clock();
     const { heartbeat, due, failed } = await this.db.health(userId);
     const c = this.config;
+    const { settings } = await this.db.account(userId);
     const delivery = c.enabled && !c.shadow && deliveryOpen(c);
     return {
       available: c.enabled,
       reviewEnabled: true,
-      shadow: c.shadow,
+      shadow: c.shadow || !!settings.shadow,
+      serverShadow: c.shadow,
+      notificationCeiling: Math.min(c.dailyNotificationLimit, 100),
+      timedReminders: true,
       running:
         c.enabled && !failed && !!heartbeat && now - heartbeat < Math.max(120000, c.reconcileIntervalMs * 3),
       oldestDueSeconds: due === null ? null : Math.max(0, Math.floor((now - due) / 1000)),
@@ -83,7 +89,14 @@ export class InsightService {
   }
   async settings(userId: string) {
     const a = await this.db.account(userId);
-    return { ...a.settings, ...(await this.sources.channels(userId)) };
+    const effective = {
+      ...a.settings,
+      dailyLimit: Math.min(a.settings.dailyLimit, this.config.dailyNotificationLimit),
+      dailyModelLimit: modelBudget(a.settings, this.config.dailyModelLimit),
+      ...(await this.sources.channels(userId)),
+    };
+    this.applyDeploymentPolicy(effective);
+    return effective;
   }
   async save(userId: string, changes: Partial<Preferences> & { revision: number }) {
     const a = await this.db.account(userId);
@@ -93,13 +106,23 @@ export class InsightService {
     if (!this.config.enabled && !reducesAccess(current, settings)) throw missing();
     this.validateChannels(current, settings);
     this.applyDeploymentPolicy(settings);
+    if (changes.dailyLimit !== undefined)
+      settings.dailyLimit = Math.min(settings.dailyLimit, this.config.dailyNotificationLimit);
+    if (changes.focusUntil && changes.focusUntil !== current.focusUntil) {
+      const value = Date.parse(changes.focusUntil);
+      if (!(value > this.clock() && value <= this.clock() + day * 31))
+        throw new AppError(400, 'Choose a focus period of up to 31 days.');
+      settings.focusUntil = iso(value);
+    }
     if (changes.dailyModelLimit !== undefined) {
       settings.dailyModelLimit = modelBudget(settings, this.config.dailyModelLimit);
     }
     if (changes.sources && settings.enabled) await this.checkSources(a, settings);
     this.normalizeConsent(settings);
-    if (!(await this.db.save(a, settings, this.clock()))) throw stale();
-    await this.saveChannels(userId, settings.enabled ? changes : { toast: false, push: false });
+    const channels = settings.enabled
+      ? { toast: changes.toast, push: changes.push }
+      : { toast: false, push: false };
+    if (!(await this.db.save(a, settings, this.clock(), channels))) throw stale();
     await this.db.changed?.(userId, 'preferences');
     return this.settings(userId);
   }
@@ -107,6 +130,7 @@ export class InsightService {
   private applyDeploymentPolicy(settings: Preferences) {
     if (this.config.personalizationEnabled === false) {
       settings.personalize = false;
+      settings.reflectOnFeedback = false;
       settings.model = false;
     }
     if (this.config.deliveryEnabled === false) {
@@ -140,11 +164,20 @@ export class InsightService {
   }
 
   private normalizeConsent(settings: Preferences) {
-    if (!settings.enabled || !settings.sources.includes('learned') || !settings.categories.includes('commitment'))
+    if (!settings.enabled || !settings.sources.includes('identity') || !settings.personalize)
+      settings.reflectOnFeedback = false;
+    if (
+      !settings.enabled ||
+      !settings.sources.includes('learned') ||
+      !settings.categories.includes('commitment')
+    )
       settings.clarifyDates = false;
     if (!settings.enabled || !settings.sources.includes('recall') || !settings.investigate)
       settings.semantic = false;
     if (!settings.enabled) {
+      settings.focusUntil = null;
+      settings.respectAvailability = false;
+      settings.shadow = false;
       settings.sources = [];
       settings.toast = false;
       settings.push = false;
@@ -156,14 +189,6 @@ export class InsightService {
     }
   }
 
-  private async saveChannels(userId: string, changes: Partial<Preferences>) {
-    if (changes.toast === undefined && changes.push === undefined) return;
-    const current = await this.sources.channels(userId);
-    await this.sources.updateChannels(userId, {
-      toast: changes.toast ?? current.toast,
-      push: changes.push ?? current.push,
-    });
-  }
   async refresh(userId: string, target: Partial<Scope>) {
     const a = await this.db.account(userId);
     if (!this.config.enabled || a.settings.paused || !a.settings.enabled) return { queued: 0 };
@@ -185,7 +210,14 @@ export class InsightService {
     return { queued: 1 };
   }
   async current(a: Account, s: Scope, now: number) {
-    if (this.config.shadow || !this.config.enabled || a.settings.paused || !a.settings.enabled) return [];
+    if (
+      this.config.shadow ||
+      a.settings.shadow ||
+      !this.config.enabled ||
+      a.settings.paused ||
+      !a.settings.enabled
+    )
+      return [];
     const candidates = await collect(this.sources, a, s, now, this.config);
     if (!candidates.length) return [];
     const live = candidates.filter((c) => categoryVisible(this.config, c.kind));
@@ -218,7 +250,9 @@ export class InsightService {
     const matches = await this.current(a, destination(page), now);
     const rows = brief ? matches.filter((x) => !x.candidate.historical) : matches;
     const selected =
-      page.history === 'true' && !brief ? rows.filter((x) => !awake(x.row, now)) : prioritize(rows, a, now);
+      page.history === 'true' && !brief
+        ? rows.filter((x) => !awake(x.row, now))
+        : prioritize(rows, a, now, this.config.personalizationEnabled);
     const start = this.pageStart(selected, page.after);
     const items = await Promise.all(
       selected.slice(start, start + (brief ? 5 : (page.limit ?? 30))).map((x) => this.display(a, x, now)),
@@ -233,7 +267,9 @@ export class InsightService {
     const record = await this.db.item(userId, id);
     if (!record) throw missing();
     const account = await this.db.account(userId);
-    const found = (await this.current(account, destination(record), this.clock())).find((x) => x.row.id === id);
+    const found = (await this.current(account, destination(record), this.clock())).find(
+      (x) => x.row.id === id,
+    );
     if (!found) throw missing();
     if (revision !== undefined && revision !== found.row.revision) throw stale();
     return { ...found, account };
@@ -248,6 +284,7 @@ export class InsightService {
     if (!initiative || !intent?.used || intent.action !== action || !isLinked(action)) throw stale();
     const { account, candidate } = await this.find(userId, intent.itemId, intent.revision);
     if (intent.epoch !== account.revision || Number(intent.expires) <= this.clock()) throw stale();
+    assertUpcoming(intent.remindAt, this.clock());
     return { initiative, account, candidate, intent };
   }
 
@@ -300,7 +337,10 @@ export class InsightService {
     const updated = respond(row, f, now);
     if (f.action === 'snooze' && (!updated.snooze || updated.snooze <= now || updated.snooze >= row.expires))
       throw new AppError(400, 'Choose a future time before this insight expires.');
-    if (!(await this.db.feedback(updated, row.revision))) throw stale();
+    const settings = { ...account.settings };
+    this.applyDeploymentPolicy(settings);
+    const context = { account: { ...account, settings }, candidate, action: f.action };
+    if (!(await this.db.feedback(updated, row.revision, context))) throw stale();
     await this.db.changed?.(userId, 'items');
     const result = await this.display(account, { row: updated, candidate }, now);
     if ((await this.db.account(userId)).revision !== account.revision) throw stale();
@@ -318,12 +358,20 @@ export class InsightService {
     const extra = await this.sources.initiative?.actions(item.account, item.candidate);
     if (!extra?.includes(action)) throw missing();
   }
-  async preview(userId: string, itemId: string, { revision, action }: { revision: number; action: string }) {
+  async preview(userId: string, itemId: string, request: ActionRequest) {
+    const { revision, action } = request;
     const found = await this.find(userId, itemId, revision);
     await this.checkAction(found, action);
+    const now = this.clock();
+    const schedule = reminderSchedule(request, found.candidate, found.account.settings.timeZone, now);
     const id = randomUUID(),
-      expires = Math.min(this.clock() + 300000, found.row.expires);
+      expires = Math.min(
+        now + 300000,
+        found.row.expires,
+        schedule.remindAt ? Date.parse(schedule.remindAt) : Infinity,
+      );
     await this.db.preview({
+      ...schedule,
       id,
       userId,
       itemId,
@@ -357,6 +405,7 @@ export class InsightService {
   ) {
     const intent = await this.db.intent(userId, previewId);
     if (!intent || intent.used || intent.itemId !== itemId || intent.revision !== revision) throw stale();
+    assertUpcoming(intent.remindAt, this.clock());
     const found = await this.find(userId, itemId, revision);
     await this.checkAction(found, intent.action);
     if (intent.epoch !== found.account.revision || !(await this.db.consume(intent, this.clock())))
@@ -382,18 +431,18 @@ export class InsightService {
     const limit = modelBudget(a.settings, this.config.dailyModelLimit);
     const semantic = Boolean(
       a.settings.semantic &&
-        a.settings.sources.includes('recall') &&
-        a.settings.investigate &&
-        limit > 0 &&
-        (await this.db.reserve(
-          a.userId,
-          a.revision,
-          'query:' + id,
-          'model:' + localTime(now, a.settings.timeZone).date,
-          limit,
-          now,
-          0,
-        )),
+      a.settings.sources.includes('recall') &&
+      a.settings.investigate &&
+      limit > 0 &&
+      (await this.db.reserve(
+        a.userId,
+        a.revision,
+        'query:' + id,
+        'model:' + localTime(now, a.settings.timeZone).date,
+        limit,
+        now,
+        0,
+      )),
     );
     if ((await this.db.account(a.userId)).revision !== a.revision) throw stale();
     return this.sources.investigate(
@@ -406,6 +455,7 @@ export class InsightService {
     return (
       this.config.enabled &&
       !this.config.shadow &&
+      !p.shadow &&
       canInterrupt(this.config, 'commitment') &&
       this.config.deliveryEnabled !== false &&
       this.config.voiceEnabled !== false &&
@@ -424,11 +474,14 @@ export class InsightService {
     const none = { announcement: null };
     if (!this.canOffer(p, now)) return none;
     if (!(await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId))) return none;
-    const primary = prioritize(await this.current(a, personal, now), a, now).find(
-      ({ row, candidate }) => !row.seen && !row.notified && allowsSpeech(candidate, p),
-    );
-    if (!primary || !(await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId)))
-      return none;
+    const primary = prioritize(
+      await this.current(a, personal, now),
+      a,
+      now,
+      this.config.personalizationEnabled,
+    ).find(({ row, candidate }) => !row.seen && !row.notified && allowsSpeech(candidate, p));
+    if (!primary || (await interruptionHold(this.sources, a, this.clock(), request.sessionId))) return none;
+    if (!(await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId))) return none;
     const dispatch = this.clock();
     if (
       quiet(p, dispatch) ||

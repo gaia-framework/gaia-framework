@@ -1,3 +1,4 @@
+import { interruptionHold } from './Availability.js';
 import { AppError } from '../../../shared/types/errorTypes.js';
 import { iso, type InsightSettings, type Preferences, type Scope } from '../domain/Insight.js';
 import type { Account, Item, Repository, Sources } from './Ports.js';
@@ -32,7 +33,14 @@ export class InsightReview {
   ) {}
 
   private async permitted(a: Account, scope: Scope) {
-    if (!this.config.enabled || this.config.shadow || !a.settings.enabled || a.settings.paused) return false;
+    if (
+      !this.config.enabled ||
+      this.config.shadow ||
+      a.settings.shadow ||
+      !a.settings.enabled ||
+      a.settings.paused
+    )
+      return false;
     if (scope.projectId && !a.settings.sources.includes('project:' + scope.projectId)) return false;
     if (scope.assistantId && !a.settings.sources.includes('assistant:' + scope.assistantId)) return false;
     return this.sources.valid(a.userId, scope);
@@ -48,10 +56,16 @@ export class InsightReview {
     const a = await this.db.account(userId);
     const now = this.clock();
     const permitted = await this.permitted(a, scope);
-    const entries = prioritize(permitted ? await this.current(a, scope, now) : [], a, now)
+    const entries = prioritize(
+      permitted ? await this.current(a, scope, now) : [],
+      a,
+      now,
+      this.config.personalizationEnabled,
+    )
       .filter(({ row }) => row.reviewedDigest !== row.digest)
       .sort(
-        (a, b) => group(a) - group(b) || b.row.updatedAt - a.row.updatedAt || a.row.id.localeCompare(b.row.id),
+        (a, b) =>
+          group(a) - group(b) || b.row.updatedAt - a.row.updatedAt || a.row.id.localeCompare(b.row.id),
       );
     const page = entries.slice(0, 30);
     const previous = permitted ? await this.db.review.visit(userId, scope) : null;
@@ -98,8 +112,14 @@ export class InsightReview {
       now,
       entries.map((e) => e.row.id),
     );
-    const allowed = new Set(prioritize(entries, a, now).map(({ row }) => row.id));
-    const run = (p: Preferences) => explain(this.config, p, scope, entries, allowed, log, now);
+    const allowed = new Set(
+      prioritize(entries, a, now, this.config.personalizationEnabled).map(({ row }) => row.id),
+    );
+    const hold =
+      this.config.enabled && !this.config.shadow && !scope.projectId && !scope.assistantId
+        ? await interruptionHold(this.sources, a, now)
+        : undefined;
+    const run = (p: Preferences) => explain(this.config, p, scope, entries, allowed, log, now, hold);
     if (entries.length) await this.assertCurrent(a, scope);
     else if ((await this.db.account(userId)).revision !== a.revision) throw stale();
     return {

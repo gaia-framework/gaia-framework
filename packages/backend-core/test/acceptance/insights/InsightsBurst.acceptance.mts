@@ -46,9 +46,6 @@ const input: Sources = {
   },
   voiceAllowed: async () => false,
   channels: async () => ({ push: false, toast: false }),
-  updateChannels: async () => {
-    unexpected++;
-  },
   notify: async () => {
     unexpected++;
   },

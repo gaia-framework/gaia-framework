@@ -1,10 +1,17 @@
+import { interruptionHold } from './Availability.js';
 import type { MetricAttributes, MetricsService } from '../../../core/domain/ports/metrics/MetricsService.js';
 import { allowsNotification } from '../domain/Interruption.js';
 import { randomUUID } from 'node:crypto';
 import { canInterrupt, visible } from '../domain/CategoryPolicy.js';
 import type { Account, Repository, Sources, SourceDiagnostic } from './Ports.js';
 import { isBriefingSlot, localTime, quiet } from '../domain/Timing.js';
-import { modelBudget, personal, sameDestination, type Scope, type InsightSettings } from '../domain/Insight.js';
+import {
+  modelBudget,
+  personal,
+  sameDestination,
+  type Scope,
+  type InsightSettings,
+} from '../domain/Insight.js';
 import { collect, reference, prioritize, digest, hash, match, type Match } from './Selection.js';
 
 export class InsightWorker {
@@ -101,11 +108,15 @@ export class InsightWorker {
       diagnostics.push(event),
     );
     const live = candidates.filter((c) => visible(this.config, c.kind));
-    this.countCandidates(live.length, candidates.length - live.length);
+    this.countCandidates(
+      live.length,
+      candidates.length - live.length,
+      this.config.shadow || !!a.settings.shadow,
+    );
     const entries = live.map((c) => reference(a, c, this.clock()));
     const inputs = new Map(live.map((c) => [hash(c), c]));
     if (!(await this.db.sync(a, s, entries, this.clock(), token, inputs))) return false;
-    if (this.config.shadow || !entries.length || signal?.aborted) return true;
+    if (this.config.shadow || a.settings.shadow || !entries.length || signal?.aborted) return true;
     const eligible = prioritize(
       match(
         await this.db.items(a.userId, s),
@@ -114,6 +125,7 @@ export class InsightWorker {
       ),
       a,
       this.clock(),
+      this.config.personalizationEnabled,
     );
     if (sameDestination(s, personal)) await this.deliver(a, eligible);
     if (this.config.actionsEnabled && this.sources.initiative) {
@@ -125,8 +137,8 @@ export class InsightWorker {
     return true;
   }
 
-  private countCandidates(live: number, withheld: number) {
-    this.count('insights_candidates_total', live, { shadow: this.config.shadow });
+  private countCandidates(live: number, withheld: number, shadow: boolean) {
+    this.count('insights_candidates_total', live, { shadow });
     if (withheld) this.count('insights_candidates_total', withheld, { shadow: true });
   }
 
@@ -136,11 +148,25 @@ export class InsightWorker {
     // A model may break ties within the highest urgency tier only.
     const urgent = choices.filter(({ candidate }) => candidate.urgent);
     const top = (urgent.length ? urgent : choices).slice(0, 8);
-    if (!dailyModelLimit || this.config.personalizationEnabled === false || !a.settings.model || !model || top.length < 2)
+    if (
+      !dailyModelLimit ||
+      this.config.personalizationEnabled === false ||
+      !a.settings.model ||
+      !model ||
+      top.length < 2
+    )
       return top[0];
     const key = 'rank:' + digest([date, top.map((x) => x.row.digest)]);
     if (
-      !(await this.db.reserve(a.userId, a.revision, key, 'model:' + date, dailyModelLimit, this.clock(), 60000))
+      !(await this.db.reserve(
+        a.userId,
+        a.revision,
+        key,
+        'model:' + date,
+        dailyModelLimit,
+        this.clock(),
+        60000,
+      ))
     )
       return top[0];
     try {
@@ -170,6 +196,7 @@ export class InsightWorker {
     if (!options.length) return;
     const channels = await this.sources.channels(userId);
     if (!channels.push && !channels.toast) return;
+    if (await interruptionHold(this.sources, a, now)) return;
     const { date } = localTime(now, p.timeZone);
     const selected = await this.choose(a, options, date);
     await this.dispatch(a, selected, options, briefing, date, limit);
@@ -188,7 +215,8 @@ export class InsightWorker {
     const rows = await this.db.items(a.userId, personal);
     const now = this.clock();
     if (quiet(a.settings, now) || (briefing && !isBriefingSlot(a.settings, now))) return false;
-    const eligible = prioritize(match(rows, candidates, now), a, now);
+    if (await interruptionHold(this.sources, a, now)) return false;
+    const eligible = prioritize(match(rows, candidates, now), a, now, this.config.personalizationEnabled);
     const current = eligible.some(
       ({ row, candidate }) =>
         !candidate.covered &&
@@ -211,12 +239,21 @@ export class InsightWorker {
     const { settings: p, userId } = a;
     const latest = await collect(this.sources, a, personal, this.clock(), this.config);
     const valid = match(await this.db.items(userId, personal), latest, this.clock());
-    const current = prioritize(valid, a, this.clock()).find(
+    const current = prioritize(valid, a, this.clock(), this.config.personalizationEnabled).find(
       (x) => x.row.id === selected.row.id && x.row.revision === selected.row.revision,
     );
     if (!current || current.candidate.covered || current.row.notified || quiet(p, this.clock())) return;
     if (briefing && !isBriefingSlot(p, this.clock())) return;
-    const delivery = await this.db.delivery(a, current.row, briefing, date, randomUUID(), limit, this.clock());
+    if (await interruptionHold(this.sources, a, this.clock())) return;
+    const delivery = await this.db.delivery(
+      a,
+      current.row,
+      briefing,
+      date,
+      randomUUID(),
+      limit,
+      this.clock(),
+    );
     if (!delivery) {
       this.count('insights_suppressed_total', 1, { reason: 'budget_or_duplicate' });
       return;

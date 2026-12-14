@@ -156,11 +156,13 @@ export function QuietView({
   api,
   scope,
   prefs,
+  ceiling = 100,
   current,
   settings,
 }: Readonly<
   ViewProps & {
     prefs: InsightPreferences;
+    ceiling?: number;
     current: InsightQuiet;
     settings: () => void;
   }
@@ -246,7 +248,14 @@ export function QuietView({
             </label>
             <label>
               Daily limit
-              <input required name="limit" type="number" min="0" max="100" defaultValue={prefs.dailyLimit} />
+              <input
+                required
+                name="limit"
+                type="number"
+                min="0"
+                max={ceiling}
+                defaultValue={prefs.dailyLimit}
+              />
             </label>
           </div>
           <div className="insight-actions">

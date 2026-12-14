@@ -102,6 +102,144 @@ describe('Proactive Intelligence connected sources', () => {
     assert.equal(provider.listAccounts.callCount, 0);
   });
 
+  it('checks only granted Google calendar intervals after opt-in, including focus blocks without attendees', async () => {
+    const { account, container, sources, grant } = fixture(['calendar']);
+    const listAccounts = sinon.stub().resolves({ accounts: [workspace()] });
+    const execute = sinon.stub().rejects();
+    const read = sinon.stub();
+    read.withArgs(owner, 'calendars').resolves({
+      providerAccountId,
+      calendars: [
+        { id: calendarId, name: 'Work' },
+        { id: 'other', name: 'Private' },
+      ],
+    });
+    const availability = read.withArgs(owner, 'availability');
+    const interval = { start: iso(now), end: iso(now + 60_000) };
+    const result = {
+      providerAccountId,
+      calendarId,
+      availability: { busy: [interval], errors: [], incomplete: false },
+    };
+    availability.resolves(result);
+    container.bind(SharedTypes.GoogleIntegrationService).toConstantValue({ listAccounts, execute });
+    container.bind(SharedTypes.GoogleCalendarService).toConstantValue({ read });
+    await grant('calendar', 'document');
+    const [memory, work, , documents] = account.settings.sources;
+    account.settings.sources = [memory, work, documents];
+    account.settings.categories = [];
+    listAccounts.resetHistory();
+    assert.equal(await sources.busy(account, now), false);
+    account.settings.respectAvailability = true;
+    account.settings.paused = true;
+    assert.equal(await sources.busy(account, now), false);
+    account.settings.paused = false;
+    account.settings.shadow = true;
+    assert.equal(await sources.busy(account, now), false);
+    account.settings.shadow = false;
+    assert.equal(listAccounts.callCount, 0);
+    assert.equal(await sources.busy(account, now), true);
+    assert.equal(availability.callCount, 1);
+    assert.deepEqual(availability.firstCall.args[2], {
+      providerAccountId,
+      calendarId,
+      timeMin: iso(now),
+      timeMax: iso(now + 1000),
+    });
+    assert.equal(await sources.busy(account, now + 60_000), false);
+    result.availability.incomplete = true;
+    await assert.rejects(sources.busy(account, now), /incomplete/);
+    result.availability.incomplete = false;
+    listAccounts.resolves({ accounts: [] });
+    await assert.rejects(sources.busy(account, now), /incomplete/);
+    assert.equal(availability.callCount, 3);
+    assert.equal(execute.callCount, 0);
+  });
+
+  it('limits Microsoft busy checks to the selected calendar view, never the whole mailbox schedule', async () => {
+    const { account, container, sources, grant } = fixture(['calendar']);
+    const listAccounts = sinon.stub().resolves({ accounts: [workspace('microsoft')] });
+    const read = sinon.stub();
+    read.withArgs(owner, 'calendars').resolves({
+      providerAccountId,
+      calendars: [{ id: calendarId, name: 'Work' }],
+    });
+    const item = { calendarId, start: { dateTime: iso(now - 5000) }, end: { dateTime: iso(now + 5000) } };
+    const events = read.withArgs(owner, 'events');
+    const respond = (changes: object) =>
+      events.resolves({
+        calendarId,
+        providerAccountId,
+        events: [{ ...item, ...changes }],
+      });
+    container.bind(SharedTypes.MicrosoftIntegrationService).toConstantValue({ listAccounts });
+    container.bind(SharedTypes.MicrosoftCalendarService).toConstantValue({ read });
+    await grant('calendar');
+    account.settings.respectAvailability = true;
+    respond({ status: 'organizer' });
+    assert.equal(await sources.busy(account, now), true);
+    for (const status of ['cancelled', 'declined']) {
+      respond({ status });
+      assert.equal(await sources.busy(account, now), false);
+    }
+    respond({ status: 'accepted', showAs: 'free' });
+    assert.equal(await sources.busy(account, now), false);
+    respond({ calendarId: 'other' });
+    await assert.rejects(sources.busy(account, now), /incomplete/);
+    assert.equal(read.withArgs(owner, 'availability').callCount, 0);
+  });
+
+  it('honors only fresh device availability telemetry from the exact stream and owner', async () => {
+    const { account, container, sources, grant } = fixture(['device']);
+    const device = {
+      userId: owner,
+      id: 'device1',
+      trusted: true,
+      status: 'online',
+      supportedEvents: ['metric.sample', 'device.activity', 'focus.changed'],
+    };
+    const sample = {
+      userId: owner,
+      deviceId: device.id,
+      sessionId: 'session',
+      eventType: 'device.activity',
+      id: 'event1',
+      occurredAt: new Date(now - 1000),
+      receivedAt: new Date(now - 500),
+    };
+    const listEvents = sinon.stub();
+    container.bind(DeviceTypes.ConnectedDeviceAppService).toConstantValue({
+      listDevices: sinon.stub().resolves([device]),
+      getDevice: sinon.stub().resolves(device),
+      listEvents,
+    });
+    await grant('device');
+    account.settings.respectAvailability = true;
+    const [memory, metric, activity] = account.settings.sources;
+    account.settings.sources = [memory, metric];
+    assert.equal(await sources.busy(account, now), false);
+    assert.equal(listEvents.callCount, 0);
+    account.settings.sources.push(activity);
+    for (const payload of [{ busy: true }, { active: true }, { state: 'focused' }, { inCall: true }]) {
+      listEvents.resolves([{ ...sample, payload }]);
+      assert.equal(await sources.busy(account, now), true);
+    }
+    assert.equal(listEvents.firstCall.args[2].eventType, sample.eventType);
+    listEvents.resolves([{ ...sample, payload: { state: 'idle' } }]);
+    assert.equal(await sources.busy(account, now), false);
+    await assert.rejects(sources.busy(account, now + 300_000), /incomplete/);
+    account.grantedAt = { [activity]: now };
+    await assert.rejects(sources.busy(account, now), /incomplete/);
+    account.grantedAt = {};
+    listEvents.resolves([{ ...sample, userId: 'other', payload: { state: 'idle' } }]);
+    await assert.rejects(sources.busy(account, now), /incomplete/);
+    listEvents.rejects(Object.assign(new Error('private'), { statusCode: 429 }));
+    await assert.rejects(sources.busy(account, now), /incomplete/);
+    const attempts = listEvents.callCount;
+    await assert.rejects(sources.busy(account, now + 1000), /incomplete/);
+    assert.equal(listEvents.callCount, attempts);
+  });
+
   it('requires one explicit blocker and an exact repository name in any supported PR notation', () => {
     const bound = [
       'My release depends on pull request #19 of owner/repo.',
@@ -437,7 +575,12 @@ describe('Proactive Intelligence connected sources', () => {
       listAccounts: sinon.stub().resolves({ accounts: [workspace('microsoft')] }),
     });
     container.bind(IntegrationTypes.MicrosoftIntegrationAppService).toConstantValue({
-      withAccess: async (_user: string, id: string, scope: string, action: (...args: unknown[]) => unknown) => {
+      withAccess: async (
+        _user: string,
+        id: string,
+        scope: string,
+        action: (...args: unknown[]) => unknown,
+      ) => {
         assert.equal(scope, 'outlook.read');
         return action('test', { providerAccountId: id }, async () => {});
       },
@@ -450,7 +593,9 @@ describe('Proactive Intelligence connected sources', () => {
     const items = [commitment('I will follow up on Outlook conversation thread777')];
     const reports: SourceDiagnostic[] = [];
     const capture = (event: SourceDiagnostic) => reports.push(event);
-    listAll.onFirstCall().rejects(new ExternalProviderRejection(400, 'private', 'microsoft_provider_rejected'));
+    listAll
+      .onFirstCall()
+      .rejects(new ExternalProviderRejection(400, 'private', 'microsoft_provider_rejected'));
     assert.deepEqual(await sources.collect(account, personal, now, items, capture), []);
     assert.equal(reports[0].status, 'incomplete');
     assert.equal(reports[0].retryAt, undefined);

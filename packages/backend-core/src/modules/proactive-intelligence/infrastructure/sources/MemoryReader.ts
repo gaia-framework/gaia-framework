@@ -1,3 +1,5 @@
+import { linkedReminderReviews } from './LinkedReminderReviews.js';
+import type { ContextScope } from '../../../../core/domain/models/projects/ContextScope.js';
 import type { TaskDefinition } from '../../../../core/domain/models/tasks/TaskDefinition.js';
 import type { Watcher } from '../../../watchers/domain/Watcher.js';
 import { checkWatcherHistory, watcherFailure } from '../../domain/WatcherFailures.js';
@@ -19,7 +21,13 @@ import { day, iso, type Candidate, type Scope } from '../../domain/Insight.js';
 import { memoryRules, type Statement } from '../../domain/MemoryRules.js';
 import { clarifyCommitments } from '../../application/ClarifiedCommitments.js';
 import { sameContextScope } from '../../../../core/domain/models/projects/ContextScope.js';
-import { learnedPages, savedPages, type MemoryBatch } from './MemoryPages.js';
+import {
+  learnedPages,
+  recentContextSize,
+  withOutstanding,
+  savedPages,
+  type MemoryBatch,
+} from './MemoryPages.js';
 import { SourceError } from '../connected/SourceChecks.js';
 
 type MemoryHealth = Map<string, SourceDiagnostic['status']>;
@@ -74,23 +82,37 @@ export class MemoryReader {
     }
   }
 
-  async read(a: Account, s: Scope, now: number) {
+  async read(a: Account, s: Scope, now: number, allowReminderReview = true) {
     const { userId, settings: p } = a;
     const context = await this.scopes.forProject(userId, s.projectId);
     if (context.fresh || context.projectId !== s.projectId) throw new Error('Memory scope unavailable');
     const jobs: Promise<Statement[]>[] = [];
     const health: MemoryHealth = new Map();
+    const reviews: Candidate[] = [];
     if (p.sources.includes('learned')) {
       jobs.push(
-        readSource('learned', health, learnedPages(this.store, userId, context), (rows, incomplete) =>
-          this.learnedStatements(a, s, rows, incomplete),
+        readSource(
+          'learned',
+          health,
+          withOutstanding((open) => learnedPages(this.store, userId, context, open)),
+          async (rows, incomplete) => {
+            const statements = await this.learnedStatements(a, s, rows, incomplete);
+            if (allowReminderReview) {
+              const pending = await this.reviewChanges(a, s, now, context, rows, incomplete);
+              reviews.push(...pending);
+            }
+            return statements;
+          },
         ),
       );
     }
     if (p.sources.includes('memory')) {
       jobs.push(
-        readSource('memory', health, savedPages(this.memories, userId, s.projectId), (rows, incomplete) =>
-          this.savedStatements(a, s, rows, incomplete),
+        readSource(
+          'memory',
+          health,
+          withOutstanding((open) => savedPages(this.memories, userId, s.projectId, open)),
+          (rows, incomplete) => this.savedStatements(a, s, rows, incomplete),
         ),
       );
     }
@@ -110,10 +132,56 @@ export class MemoryReader {
         if (health.get('learned') === 'ok') health.set('learned', 'incomplete');
       }
     }
-    return { records, candidates: memoryRules(records, s, now, p.timeZone), health, available };
+    return {
+      records,
+      candidates: [...memoryRules(records, s, now, p.timeZone), ...reviews],
+      health,
+      available,
+    };
   }
 
-  private async verificationSource(userId: string, scope: Scope, row: LearnedMemory, since: number, incomplete: () => void) {
+  private async reviewChanges(
+    account: Account,
+    scope: Scope,
+    now: number,
+    context: ContextScope,
+    rows: LearnedMemory[],
+    incomplete: () => void,
+  ): Promise<Candidate[]> {
+    const { userId, settings } = account;
+    if (
+      !settings.sources.includes('activity') ||
+      !settings.categories.includes('conflict') ||
+      !settings.categories.includes('commitment')
+    )
+      return [];
+    try {
+      let linked = rows;
+      if (rows.length >= recentContextSize) {
+        linked = (await learnedPages(this.store, userId, context, 'linked')).rows;
+      }
+      const changes = await linkedReminderReviews(
+        account,
+        scope,
+        now,
+        linked,
+        (id) => this.tasks.getById(id),
+        (id) => this.authorized(userId, scope, id, incomplete),
+      );
+      return changes.length && (await this.store.learning(userId)) ? changes : [];
+    } catch {
+      incomplete();
+      return [];
+    }
+  }
+
+  private async verificationSource(
+    userId: string,
+    scope: Scope,
+    row: LearnedMemory,
+    since: number,
+    incomplete: () => void,
+  ) {
     const source = row.support?.find(
       (link) => link.role === 'success_check' && link.quote === row.verification,
     );
@@ -166,6 +234,7 @@ export class MemoryReader {
       const precedingSpeech = this.precedingSpeech(r, since);
       if (checkSource === null || precedingSpeech === null) continue;
       records.push({
+        revised: !!r.previousId,
         precedingSpeech,
         check: r.verification,
         checkSource,
@@ -181,7 +250,12 @@ export class MemoryReader {
     return records;
   }
 
-  private async savedStatements(a: Account, s: Scope, memories: MemoryPageDto['memories'], incomplete: () => void) {
+  private async savedStatements(
+    a: Account,
+    s: Scope,
+    memories: MemoryPageDto['memories'],
+    incomplete: () => void,
+  ) {
     const since = Math.max(a.since, a.grantedAt?.memory ?? 0);
     const records: Statement[] = [];
     for (const r of memories) {

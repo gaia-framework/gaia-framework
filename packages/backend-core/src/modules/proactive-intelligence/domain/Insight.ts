@@ -17,6 +17,10 @@ export interface Preferences {
   revision: number;
   enabled: boolean;
   paused: boolean;
+  shadow?: boolean;
+  respectAvailability?: boolean;
+  focusUntil?: string | null;
+  reflectOnFeedback?: boolean;
   level: 'minimal' | 'balanced' | 'proactive' | 'custom';
   categories: Category[];
   sources: string[];
@@ -43,6 +47,10 @@ export const defaults = (): Preferences => ({
   revision: 0,
   enabled: false,
   paused: false,
+  shadow: false,
+  respectAvailability: false,
+  focusUntil: null,
+  reflectOnFeedback: false,
   level: 'balanced',
   categories: [...categories],
   sources: [],
@@ -50,6 +58,7 @@ export const defaults = (): Preferences => ({
   quietStart: '22:00',
   quietEnd: '08:00',
   dailyLimit: 3,
+  dailyModelLimit: 10,
   briefingTime: null,
   voice: false,
   personalize: false,
@@ -91,6 +100,7 @@ export interface Candidate extends Scope {
   urgent: boolean;
   verifiedAt: string;
   expiresAt: string;
+  confirmedDueAt?: string;
   evidence: Evidence[];
   actions: string[];
 }

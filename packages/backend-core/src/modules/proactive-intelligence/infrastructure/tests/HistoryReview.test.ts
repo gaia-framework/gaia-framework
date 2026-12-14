@@ -1,4 +1,6 @@
 import * as visits from '../persistence/db/knex/migrations/insights/20261213000500_insight_reviews.js';
+import * as initiative from '../persistence/db/knex/migrations/insights/20261213000200_initiative.js';
+import * as controls from '../persistence/db/knex/migrations/insights/20261214000100_insight_controls.js';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { Container } from 'inversify';
@@ -109,7 +111,6 @@ function fixture(db: Knex, config: InsightSettings) {
         description: id,
       })),
     channels: async () => ({ toast: true, push: true }),
-    updateChannels: async () => undefined,
     voiceAllowed: async () => true,
     notify: async (_, id) => {
       delivered.push(id);
@@ -151,6 +152,8 @@ describe('Explicit historical review and scoped investigation', () => {
     await base.up(db);
     await operations.up(db);
     await visits.up(db);
+    await initiative.up(db);
+    await controls.up(db);
     now = start;
     config = settings();
     repository = new KnexInsightRepository(db);
@@ -320,8 +323,8 @@ describe('Explicit historical review and scoped investigation', () => {
     const zero = await api.save(owner, { revision, semantic: true, dailyModelLimit: 0 });
     assert.equal((await investigate()).summary, 'permitted filing memo excerpt');
     assert.equal((await api.operations.diagnostics(owner)).modelRequests, 0);
-    const capped=await api.save(owner, { revision: zero.revision, dailyModelLimit: 20 });
-    assert.equal(capped.dailyModelLimit,1);
+    const capped = await api.save(owner, { revision: zero.revision, dailyModelLimit: 20 });
+    assert.equal(capped.dailyModelLimit, 1);
     assert.equal((await investigate()).summary, 'permitted filing memo excerpt');
     harness.state.fresh = true;
     const response = await investigate();

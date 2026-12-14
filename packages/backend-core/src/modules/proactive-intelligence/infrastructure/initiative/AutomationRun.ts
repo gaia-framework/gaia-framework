@@ -20,6 +20,8 @@ import { digest } from '../../application/Selection.js';
 import { localTime } from '../../domain/Timing.js';
 import type { Candidate } from '../../domain/Insight.js';
 import { stale, type Receipt } from './KnexChecklistStore.js';
+import { confirmedCreation, creationFingerprint } from './CreationProof.js';
+import { assertUpcoming } from '../../application/initiative/ReminderSchedule.js';
 
 const registration = {
   create_reminder: 'scheduledTasks',
@@ -35,6 +37,18 @@ const instructions = [
 
 const receipts = 'insight_initiative_receipts';
 
+interface DispatchReceipt {
+  id: string;
+  userId: string;
+  itemId: string;
+  status: string;
+  at: number;
+  action: string;
+  effectFingerprint: string | null;
+  runId: string | null;
+  conversationId: string | null;
+}
+
 export class AutomationRun {
   constructor(
     private readonly container: Container,
@@ -47,26 +61,25 @@ export class AutomationRun {
     return linkedChoices(owner, c, policy).filter((action) => this.registered(action));
   }
 
-  async canStart(userId: string, itemId: string): Promise<boolean> {
-    const pending = await this.db(receipts)
+  async canStart(userId: string, itemId: string, candidate: Candidate): Promise<boolean> {
+    const pending: DispatchReceipt | undefined = await this.db(receipts)
       .where({ userId, itemId })
       .whereNotNull('dispatchHash')
       .whereIn('status', ['pending', 'review_requested', 'dispatching', 'uncertain', 'created'])
       .first();
     if (!pending) return true;
-    if (pending.status === 'uncertain' || pending.status === 'created') return false;
+    if (pending.status === 'created') return false;
     if (pending.status !== 'review_requested') {
-      if (Number(pending.at) + 300000 <= this.clock()) {
-        await this.db(receipts)
-          .where({ userId, id: pending.id, status: pending.status })
-          .update({ status: 'uncertain' });
-      }
+      await this.reconcile(pending, candidate);
       return false;
     }
 
+    if (!pending.runId || !pending.conversationId) return false;
     const runs = this.container.get<RunAppService>(CoreTypes.RunAppService);
     const run = await runs.getRun(pending.runId, userId).catch(() => null);
-    if (!run || !['cancelled', 'failed', 'completed'].includes(run.status)) return false;
+    if (run?.id !== pending.runId || run.userId !== userId || run.conversationId !== pending.conversationId)
+      return false;
+    if (!['cancelled', 'failed', 'completed'].includes(run.status)) return false;
     // Only a successful claim can enter the native handler. A terminal Run that
     // never claimed cannot have created anything, including after rejection.
     const status = run.status === 'completed' ? 'not_created' : run.status;
@@ -74,6 +87,22 @@ export class AutomationRun {
       .where({ userId, id: pending.id, status: 'review_requested' })
       .update({ status });
     return Boolean(changed);
+  }
+
+  private async reconcile(receipt: DispatchReceipt, candidate: Candidate) {
+    const { id, userId, itemId, status, action, effectFingerprint } = receipt;
+    if (status !== 'uncertain' && Number(receipt.at) + 300000 > this.clock()) return;
+    const target = this.db(receipts).where({ id, userId, itemId, action, status });
+    // A Run alone proves neither creation nor failure after dispatch. Positive proof
+    // must come from the original memory reservation for exactly this payload.
+    if (effectFingerprint && isLinked(action)) {
+      const created = await confirmedCreation(this.container, userId, candidate, action, effectFingerprint);
+      if (created) {
+        await target.where({ effectFingerprint }).update({ status: 'created' });
+        return;
+      }
+    }
+    if (status !== 'uncertain') await target.update({ status: 'uncertain' });
   }
 
   private registered(action: LinkedAction) {
@@ -141,8 +170,13 @@ export class AutomationRun {
       workspaceIds: [],
       content: [{ type: 'text', text: JSON.stringify({ intentId: intent.id, action: intent.action }) }],
       settings: { maxTokens: 600 },
-      execution: { maxDurationMs: 240000, maxToolCallRounds: 1, budget: { maxRequests: 2, maxAdmissions: 0 } },
+      execution: {
+        maxDurationMs: 240000,
+        maxToolCallRounds: 1,
+        budget: { maxRequests: 2, maxAdmissions: 0 },
+      },
     });
+    if (!result.runId || result.conversationId !== chat.id) throw stale();
     return {
       status: 'review_requested',
       runId: result.runId,
@@ -183,6 +217,7 @@ export class AutomationRun {
     ctx: ToolExecutionContext,
     policy: Authority,
     payload: object,
+    effectFingerprint: string,
   ) {
     const receipt = {
       id: intent.id,
@@ -204,12 +239,20 @@ export class AutomationRun {
         .where({ id: intent.itemId, userId: owner.userId, revision: intent.revision })
         .where('expires', '>', now)
         .update({ revision: intent.revision });
+      assertUpcoming(intent.remindAt, now);
       if (!current || Number(intent.expires) <= now) throw stale();
-      if (!(await tx(receipts).where(receipt).update({ status: 'dispatching' }))) throw stale();
+      if (!(await tx(receipts).where(receipt).update({ status: 'dispatching', effectFingerprint })))
+        throw stale();
     });
   }
 
-  async dispatch(owner: Account, c: Candidate, intent: Preview, policy: Authority, ctx: ToolExecutionContext) {
+  async dispatch(
+    owner: Account,
+    c: Candidate,
+    intent: Preview,
+    policy: Authority,
+    ctx: ToolExecutionContext,
+  ) {
     const { userId } = owner;
     if (
       !isLinked(intent.action) ||
@@ -224,18 +267,26 @@ export class AutomationRun {
     const target = this.registered(action);
     if (!target) throw stale();
     const registry = this.container.get<ToolRegistry>(CoreTypes.ToolRegistry);
-    const available = await registry.resolveForUser(userId, [{ name }], ctx.conversation.id, ctx.contextScope);
+    const available = await registry.resolveForUser(
+      userId,
+      [{ name }],
+      ctx.conversation.id,
+      ctx.contextScope,
+    );
     if (!available.some((entry) => entry.name === name)) throw stale();
     const plan = automationPlan(c, intent, policy.model);
+    const fingerprint = creationFingerprint(c.projectId, plan);
     await ctx.authorizeDispatch();
-    await this.claim(owner, intent, ctx, policy, plan);
+    await this.claim(owner, intent, ctx, policy, plan, fingerprint);
     const key = { id: intent.id, userId, status: 'dispatching' };
     try {
       ctx.abortSignal?.throwIfAborted();
       // Call the registered native handler, which reserves exactly one resource via MemoryActionService.
       await target.handle(name, plan, userId, ctx.conversation.id, ctx);
-      await this.db(receipts).where(key).update({ status: 'created' });
-      return { action, status: 'created' };
+      const created = await confirmedCreation(this.container, userId, c, action, fingerprint);
+      const status = created ? 'created' : 'uncertain';
+      await this.db(receipts).where(key).update({ status });
+      return { action, status };
     } catch (error) {
       await this.db(receipts).where(key).update({ status: 'uncertain' });
       throw error;

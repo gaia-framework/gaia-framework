@@ -1,4 +1,6 @@
 import * as visits from '../persistence/db/knex/migrations/insights/20261213000500_insight_reviews.js';
+import * as initiative from '../persistence/db/knex/migrations/insights/20261213000200_initiative.js';
+import * as controls from '../persistence/db/knex/migrations/insights/20261214000100_insight_controls.js';
 import * as operations from '../persistence/db/knex/migrations/insights/20261213000300_insight_operations.js';
 import { recordingZone } from '../../domain/CommitmentDate.js';
 import { strict as assert } from 'node:assert';
@@ -11,12 +13,28 @@ import { day, iso, defaults, personal, type Candidate, type InsightSettings } fr
 import { parseCategories } from '../../domain/CategoryPolicy.js';
 import type { Sources } from '../../application/Ports.js';
 import { KnexInsightRepository } from '../persistence/KnexInsightRepository.js';
+import { writeInsightChannels } from '../persistence/InsightChannels.js';
 import { up, down } from '../persistence/db/knex/migrations/insights/20261213000100_create_insights.js';
 
 const owner = 'test-owner';
 const start = Date.parse('2026-03-08T12:00:00Z');
 const commitment = (quote: string): Statement => ({ id: '1', quote, observed: start, basis: 'saved' });
 describe('Insights evidence and local scheduling', () => {
+  it('retains the day after tomorrow, waits for the briefing window and preserves the local clock across DST', () => {
+    const observed = Date.parse('2026-03-07T16:05:00Z');
+    const nextDay = Date.parse('2026-03-08T16:05:00Z');
+    const record = {
+      ...commitment('I will renew the aquarium pass the day after tomorrow at 5 PM.'),
+      observed,
+    };
+    const check = (quote: string, at = nextDay) =>
+      memoryRules([{ ...record, quote }], personal, at, 'America/New_York');
+    assert.deepEqual(check(record.quote, observed), []);
+    assert.equal(check(record.quote)[0]?.confirmedDueAt, '2026-03-09T21:00:00.000Z');
+    assert.deepEqual(check(record.quote.replace('the day', 'two days')), []);
+    assert.deepEqual(check(record.quote.replace('the day', 'one day')), []);
+    assert.deepEqual(check(record.quote.replace('the day', 'the week')), []);
+  });
   it('preserves the calendar day across a short night and repeated hour', () => {
     assert.equal(targetDay('Tomorrow', Date.parse('2026-03-08T04:30Z'), 'America/New_York'), '2026-03-08');
     const p = { ...defaults(), timeZone: 'America/New_York', briefingTime: '01:30' };
@@ -79,7 +97,10 @@ describe('Insights lifecycle with a real SQL lease', () => {
     worker: InsightWorker,
     config: InsightSettings,
     sources: Sources;
-  let candidates: Candidate[], reads: number, deliveries: string[], channels: { toast: boolean; push: boolean };
+  let candidates: Candidate[],
+    reads: number,
+    deliveries: string[],
+    channels: { toast: boolean; push: boolean };
   const page = () => api.list(owner, {});
   const tick = async (ms = 60001) => {
     now += ms;
@@ -93,7 +114,11 @@ describe('Insights lifecycle with a real SQL lease', () => {
     await up(db);
     await operations.up(db);
     await visits.up(db);
-    repo = new KnexInsightRepository(db);
+    await initiative.up(db);
+    await controls.up(db);
+    repo = new KnexInsightRepository(db, undefined, undefined, async (_, _owner, patch) => {
+      channels = { toast: patch.toast ?? channels.toast, push: patch.push ?? channels.push };
+    });
     now = start;
     reads = 0;
     deliveries = [];
@@ -135,9 +160,6 @@ describe('Insights lifecycle with a real SQL lease', () => {
         return candidates;
       },
       channels: async () => channels,
-      updateChannels: async (_, p) => {
-        channels = p;
-      },
       notify: async (_, id) => {
         deliveries.push(id);
       },
@@ -149,12 +171,74 @@ describe('Insights lifecycle with a real SQL lease', () => {
     worker = new InsightWorker(repo, sources, config, () => now);
   });
   afterEach(async () => {
+    await controls.down(db);
+    await initiative.down(db);
     await visits.down(db);
     await operations.down(db);
     await down(db);
     await db.destroy();
   });
   const enable = () => api.save(owner, { revision: 0, enabled: true, sources: ['memory'], voice: true });
+  it('rolls preferences back with a failed channel write and rejects stale delivery grants', async () => {
+    const atomic = new KnexInsightRepository(db, undefined, undefined, writeInsightChannels);
+    const service = new InsightService(atomic, sources, config, () => now);
+    const first = { revision: 0, enabled: true, sources: ['memory'], push: true };
+    await assert.rejects(service.save(owner, first), /user_preferences/);
+    assert.equal((await atomic.account(owner)).revision, 0);
+    await db.schema.createTable('user_preferences', (t) => {
+      t.string('userId').primary();
+      t.text('preferences');
+      t.string('customInstructionsId');
+      t.timestamp('createdAt');
+      t.timestamp('updatedAt');
+    });
+    sources.channels = async (userId) => {
+      const row = await db('user_preferences').where({ userId }).first();
+      return row ? JSON.parse(row.preferences).notifications.insights : { toast: false, push: false };
+    };
+    assert.equal((await service.save(owner, first)).push, true);
+    await service.save(owner, { revision: 1, toast: true, push: false });
+    await assert.rejects(service.save(owner, { revision: 1, push: true }));
+    assert.deepEqual(await sources.channels(owner), { toast: true, push: false });
+    await db.raw(
+      "CREATE TRIGGER block_updates BEFORE UPDATE ON user_preferences BEGIN SELECT RAISE(ABORT, 'blocked write'); END",
+    );
+    await assert.rejects(service.save(owner, { revision: 2, push: true }), /blocked write/);
+    assert.equal((await atomic.account(owner)).revision, 2);
+    assert.deepEqual(await sources.channels(owner), { toast: true, push: false });
+  });
+
+  it('respects an operator personalization stop immediately but preserves journal undo', async () => {
+    const events: string[] = [];
+    const store = new KnexInsightRepository(db, undefined, async (_, event) => {
+      events.push(event.record ? 'write' : 'undo');
+    });
+    const service = new InsightService(store, sources, config, () => now);
+    sources.catalog = async () =>
+      ['learned', 'identity'].map((id) => ({ id, kind: id, label: id, description: id }));
+    candidates[0].evidence = [
+      { ...candidates[0].evidence[0], source: 'learned', conversationId: 'chat', messageId: 'm' },
+    ];
+    await service.save(owner, {
+      revision: 0,
+      enabled: true,
+      sources: ['learned', 'identity'],
+      personalize: true,
+      reflectOnFeedback: true,
+    });
+    await tick();
+    const [entry] = (await service.list(owner, {})).items;
+    const reviewed = await service.feedback(owner, entry.id, {
+      revision: entry.revision,
+      action: 'inaccurate',
+    });
+    assert.deepEqual(events, ['write']);
+    config.personalizationEnabled = false;
+    assert.equal((await service.settings(owner)).reflectOnFeedback, false);
+    const restored = await service.feedback(owner, entry.id, { revision: reviewed.revision, action: 'undo' });
+    await service.feedback(owner, entry.id, { revision: restored.revision, action: 'inaccurate' });
+    assert.deepEqual(events, ['write', 'undo']);
+  });
   it('marks only the reviewed page, once, without touching reads or other destinations', async () => {
     await enable();
     candidates = Array.from({ length: 31 }, (_, i) => ({
@@ -170,7 +254,9 @@ describe('Insights lifecycle with a real SQL lease', () => {
     const checkpoint = first.checkpoint!;
     await assert.rejects(api.review.acknowledge('other', { checkpoint }));
     await assert.rejects(api.review.acknowledge(owner, { checkpoint, projectId: 'other' }));
-    const attempts = await Promise.allSettled([1, 2].map(() => api.review.acknowledge(owner, { checkpoint })));
+    const attempts = await Promise.allSettled(
+      [1, 2].map(() => api.review.acknowledge(owner, { checkpoint })),
+    );
     assert.equal(attempts.filter((r) => r.status === 'fulfilled').length, 1);
     assert.equal((await db('insight_items').whereNotNull('reviewedDigest')).length, 30);
     assert.equal((await db('insight_items').where({ seen: true })).length, 0);
@@ -323,18 +409,28 @@ describe('Insights lifecycle with a real SQL lease', () => {
   it('preserves a zero owner budget across partial updates and delivers by rule without calling a model', async () => {
     config.model = 'test-model';
     assert.equal((await api.status(owner)).modelRequestCeiling, 1);
-    await api.save(owner, { revision: 0, enabled: true, model: true, push: true, sources: ['memory'], dailyModelLimit: 0 });
+    await api.save(owner, {
+      revision: 0,
+      enabled: true,
+      model: true,
+      push: true,
+      sources: ['memory'],
+      dailyModelLimit: 0,
+    });
     await api.save(owner, { revision: 1, personalize: true });
     assert.equal((await api.settings(owner)).dailyModelLimit, 0);
     candidates.push({ ...candidates[0], key: 'another', summary: 'A second urgent item' });
     let calls = 0;
-    sources.rank = async () => { calls++; return [1, 0]; };
+    sources.rank = async () => {
+      calls++;
+      return [1, 0];
+    };
     await tick();
     assert.equal(deliveries.length, 1);
     assert.equal(calls, 0);
     assert.equal((await api.operations.diagnostics(owner)).modelRequests, 0);
     config.enabled = false;
-    await assert.rejects(api.save(owner, {revision:2, dailyModelLimit: 1}));
+    await assert.rejects(api.save(owner, { revision: 2, dailyModelLimit: 1 }));
   });
 
   it('does not let personalization demote a time-sensitive item behind a routine one', async () => {
@@ -593,6 +689,82 @@ describe('Insights lifecycle with a real SQL lease', () => {
     assert.throws(() => parseCategories('commitment,typo'));
   });
 
+  it('keeps account preview independent of the deployment hold and enforces ceilings', async () => {
+    await enable();
+    const saved = await api.save(owner, {
+      revision: 1,
+      shadow: true,
+      push: true,
+      dailyLimit: 80,
+      dailyModelLimit: 200,
+    });
+    assert.equal(saved.dailyLimit, 3);
+    assert.equal(saved.dailyModelLimit, 1);
+    await tick();
+    assert.ok(reads);
+    assert.equal((await page()).items.length, 0);
+    assert.equal((await api.status(owner)).serverShadow, false);
+    assert.equal((await api.status(owner)).shadow, true);
+    config.shadow = true;
+    await api.save(owner, { revision: 2, shadow: false });
+    await tick();
+    assert.equal((await api.status(owner)).shadow, true);
+    assert.equal((await page()).items.length, 0);
+    assert.deepEqual(deliveries, []);
+    config.shadow = false;
+    await tick();
+    assert.equal((await page()).items.length, 1);
+    assert.equal(deliveries.length, 1);
+  });
+
+  it('holds interruptions through focus, an outage and a busy interval without using the budget', async () => {
+    await enable();
+    await api.save(owner, {
+      revision: 1,
+      push: true,
+      respectAvailability: true,
+      focusUntil: iso(now + 120000),
+    });
+    await tick();
+    assert.equal((await page()).items.length, 1);
+    assert.ok((await api.review.quiet(owner, {})).reasons.some((r) => r.code === 'focus'));
+    sources.busy = async () => {
+      throw new Error('unavailable');
+    };
+    await tick();
+    assert.ok((await api.review.quiet(owner, {})).reasons.some((r) => r.code === 'unknown'));
+    sources.busy = async () => true;
+    await tick();
+    assert.ok((await api.review.quiet(owner, {})).reasons.some((r) => r.code === 'busy'));
+    assert.equal(
+      (await api.voice(owner, { conversationId: 'regular', sessionId: 'active' })).announcement,
+      null,
+    );
+    assert.deepEqual(deliveries, []);
+    sources.busy = async () => false;
+    await tick();
+    await tick();
+    assert.equal(deliveries.length, 1);
+  });
+
+  it('excludes only the current voice session and rechecks its lease after a slow probe', async () => {
+    await enable();
+    await api.save(owner, { revision: 1, respectAvailability: true });
+    await tick();
+    let active = true;
+    sources.voiceAllowed = async () => active;
+    sources.busy = async (_account, _time, session) => {
+      assert.equal(session, 'active');
+      active = false;
+      return false;
+    };
+    assert.equal(
+      (await api.voice(owner, { conversationId: 'regular', sessionId: 'active' })).announcement,
+      null,
+    );
+    assert.equal(active, false);
+  });
+
   it('keeps voice and the inbox available during a notification outage', async () => {
     await enable();
     channels.push = true;
@@ -671,7 +843,13 @@ describe('Insights lifecycle with a real SQL lease', () => {
   });
   it('blocks repeated fall-back briefings and enforces a single daily budget across modes', async () => {
     await enable();
-    await api.save(owner, { revision: 1, level: 'minimal', briefingTime: '12:01', dailyLimit: 1, toast: true });
+    await api.save(owner, {
+      revision: 1,
+      level: 'minimal',
+      briefingTime: '12:01',
+      dailyLimit: 1,
+      toast: true,
+    });
     await tick();
     assert.equal(deliveries.length, 1);
     candidates.push({ ...candidates[0], key: 'another' });
@@ -697,7 +875,12 @@ describe('Insights lifecycle with a real SQL lease', () => {
     await enable();
     assert.ok(await repo.reserve(owner, 1, 'first', 'model:2026-03-08', 1, now, 0));
     await api.save(owner, { revision: 1, enabled: false });
-    await api.save(owner, { revision: 2, enabled: true, timeZone: 'Pacific/Kiritimati', sources: ['memory'] });
+    await api.save(owner, {
+      revision: 2,
+      enabled: true,
+      timeZone: 'Pacific/Kiritimati',
+      sources: ['memory'],
+    });
     assert.equal(await repo.reserve(owner, 3, 'second', 'model:2026-03-09', 1, now + 60000, 0), false);
     assert.ok(await repo.reserve(owner, 3, 'third', 'model:2026-03-10', 1, now + day + 1000, 0));
   });

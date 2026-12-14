@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { GitHubRepositoryChange } from '../../../../shared/integrations/github/GitHubRepositoryChange.js';
 
 export interface GitHubPullRequestSource {
   installationId: string;
@@ -32,6 +33,27 @@ function identity(body: Record<string, unknown>) {
   if (!installationId || !repositoryId || typeof name !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(name)) return;
   return { installationId, repositoryId, name };
 }
+/** Extract only the installed repository from a signed delivery relevant to PR state. */
+export function githubRepositoryChange(event: string, value: unknown): GitHubRepositoryChange | undefined {
+  const body = object(value);
+  const source = identity(body);
+  if (!source || !/^[\w-]{1,100}\/[\w.-]{1,140}$/.test(source.name)) return;
+  let revision: unknown;
+  if (event === 'pull_request' || event === 'pull_request_review') {
+    const pull = object(body.pull_request);
+    if (identifier(object(object(pull.base).repo).id) !== source.repositoryId || !identifier(pull.number)) return;
+    revision = object(pull.head).sha;
+  } else if (event === 'check_run' || event === 'check_suite') {
+    revision = object(body[event]).head_sha;
+  } else if (event === 'status') {
+    revision = body.sha;
+  } else if (event === 'push') {
+    revision = body.after;
+  }
+  if (typeof revision !== 'string' || !/^[a-f0-9]{40}$/i.test(revision)) return;
+  return { installationId: source.installationId, repositoryId: source.repositoryId, repository: source.name };
+}
+
 /** Derive only from the verified signed body. Delivery headers do not authenticate GAIA users. */
 export function githubObservation(event: string, value: unknown): GitHubPullRequestObservation | undefined {
   if (event !== 'pull_request') return;

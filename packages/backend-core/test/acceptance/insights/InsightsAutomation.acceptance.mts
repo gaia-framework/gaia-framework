@@ -18,7 +18,7 @@ const operations = {
   },
   create_reminder: {
     kind: 'reminder',
-    quote: 'I will check the fern collection tomorrow.',
+    quote: 'I will check the fern collection tomorrow at 5 PM.',
     table: 'task_definitions',
   },
   create_watcher: {
@@ -32,6 +32,7 @@ interface Card {
   id: string;
   revision: number;
   actions: string[];
+  confirmedDueAt?: string;
   evidence: { conversationId?: string }[];
 }
 
@@ -77,6 +78,52 @@ async function seed(userId: string, action: Action) {
   return { conversationId, memoryId };
 }
 
+async function changeInNewChat(
+  userId: string,
+  previousId: string,
+  text: string,
+  state: 'open' | 'cancelled',
+) {
+  const model = process.env.GAIA_MEMORY_ACCEPTANCE_MODEL ?? 'openai/gpt-5.4-mini';
+  const { id: conversationId } = await api('/conversations', {
+    title: 'Change a prior commitment',
+    model,
+    fresh: false,
+  });
+  const { runId } = await api('/runs', {
+    model,
+    conversationId,
+    content: [{ type: 'text', text }],
+    tools: [],
+  });
+  await waitFor(async () => {
+    const run = await api('/runs/' + runId);
+    assert.ok(!['failed', 'cancelled'].includes(run.status), 'Expected a normal conversation');
+    return run.status === 'completed' ? true : undefined;
+  }, 'commitment update');
+  const next = await waitFor(
+    async () =>
+      db('learned_memories as l')
+        .join('memory_sources as s', 'l.messageId', 's.messageId')
+        .where({ 's.userId': userId, 's.conversationId': conversationId, 'l.previousId': previousId })
+        .first('l.id', 'l.state'),
+    'cross-chat memory update',
+  );
+  assert.equal(next.state, state);
+  const title =
+    state === 'cancelled'
+      ? 'Check a reminder for a cancelled commitment'
+      : 'Check a reminder after a schedule change';
+  await waitFor(async () => {
+    const { items } = await api(root);
+    return items.find(
+      (item: Card & { title: string }) =>
+        item.title === title && item.evidence.some((ref) => ref.conversationId === conversationId),
+    );
+  }, 'reminder review after ' + state);
+  return next.id;
+}
+
 async function check(userId: string, action: Action, reject = false) {
   const { conversationId, memoryId } = await seed(userId, action);
   const item = await waitFor<Card>(async () => {
@@ -86,7 +133,11 @@ async function check(userId: string, action: Action, reject = false) {
   assert.ok(item.actions.includes(action), 'Missing ' + action + ' among ' + item.actions.join(', '));
   const endpoint = root + '/' + item.id + '/actions';
   const { revision } = item;
-  const preview = await api(endpoint + '/preview', { revision, action });
+  const preview = await api(endpoint + '/preview', {
+    revision,
+    action,
+    ...(action === 'create_reminder' && { reminderTiming: 'before_15m' }),
+  });
   assert.equal(preview.requiresApproval, true);
   assert.ok(preview.description.includes(memoryId));
   const request = { previewId: preview.id, revision };
@@ -148,9 +199,44 @@ async function check(userId: string, action: Action, reject = false) {
     assert.ok(resource.draft);
     assert.equal(resource.publishedVersion, null);
   }
-  if (action === 'create_reminder') assert.equal(resource.executionMode, 'message');
+  if (action === 'create_reminder') {
+    assert.equal(resource.executionMode, 'message');
+    assert.ok(item.confirmedDueAt);
+    const schedule =
+      typeof resource.schedule === 'string' ? JSON.parse(resource.schedule) : resource.schedule;
+    assert.equal(Date.parse(schedule.dueAt), Date.parse(item.confirmedDueAt) - 900000);
+    if (process.argv.includes('--reschedule')) {
+      const moved = await changeInNewChat(
+        userId,
+        memoryId,
+        'I rescheduled checking the fern collection to tomorrow at 6 PM.',
+        'open',
+      );
+      const cancelled = await changeInNewChat(
+        userId,
+        moved,
+        'I cancelled checking the fern collection.',
+        'cancelled',
+      );
+      const linked = await db('memory_actions').where({ memoryId: cancelled, kind: 'reminder' });
+      assert.deepEqual(
+        linked.map((row) => row.resourceId),
+        [resource.id],
+      );
+      const tasks = await db('task_definitions').where({ userId });
+      assert.equal(tasks.length, 1);
+      assert.deepEqual(tasks[0].schedule, resource.schedule);
+      assert.equal(tasks[0].status, 'active');
+      console.log(
+        'PASS • reschedule and cancellation in separate chats surfaced the unchanged approved task for review',
+      );
+    }
+  }
   if (action === 'create_watcher') assert.equal(resource.status, 'active');
-  assert.equal((await db('insight_initiative_receipts').where({ userId, runId, status: 'created' })).length, 1);
+  assert.equal(
+    (await db('insight_initiative_receipts').where({ userId, runId, status: 'created' })).length,
+    1,
+  );
 }
 
 async function exercise() {

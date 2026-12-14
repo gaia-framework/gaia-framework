@@ -556,3 +556,21 @@
     margin-block: 1rem;
   }
 }
+.insight-focus,
+.insight-reminder,
+.insight-reminder label {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.insight-focus {
+  margin-block: 1rem;
+}
+.insight-reminder legend {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.insight-reminder :is(select, input) {
+  max-width: 100%;
+  min-width: 0;
+}

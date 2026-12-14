@@ -73,6 +73,7 @@ export class InsightOperations {
     return (
       this.config.enabled &&
       !this.config.shadow &&
+      !a.settings.shadow &&
       this.config.memoryEnabled &&
       visible(this.config, 'commitment') &&
       a.settings.enabled &&

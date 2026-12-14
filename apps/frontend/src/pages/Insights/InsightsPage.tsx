@@ -55,7 +55,13 @@ function historicalDestination(data: Data, project?: string, assistant?: string)
 function Health({ data }: { data: Data }) {
   const { status, prefs } = data;
   if (!status.available) return <p>Insights are unavailable on this server.</p>;
-  if (status.shadow) return <p>Evaluation mode is on. No suggestions or alerts are delivered.</p>;
+  if (status.shadow)
+    return (
+      <p>
+        {status.serverShadow === false ? 'Preview only is on.' : 'Evaluation mode is on.'} No suggestions or
+        alerts are delivered.
+      </p>
+    );
   if (!prefs.enabled) return <p>Insights are off. Choose the sources you want GAIA to check in Settings.</p>;
   if (prefs.paused) return <p>Checks are paused. You can resume them in Settings.</p>;
   if (!status.running) return <p role="status">Waiting for the background worker. Updates may be delayed.</p>;
@@ -71,39 +77,63 @@ export default function InsightsPage() {
   const { id } = useParams();
   const [query] = useSearchParams();
   const back = useRef<ReturnPoint | null>(null);
-  return <OwnedInsights key={[currentUser?.id, id, query.toString()].join('/')} id={id} params={query} back={back}/>;
+  return (
+    <OwnedInsights
+      key={[currentUser?.id, id, query.toString()].join('/')}
+      id={id}
+      params={query}
+      back={back}
+    />
+  );
 }
 
-type ReturnPoint = {owner?:string;query:string;item:string;offset:number};
+type ReturnPoint = { owner?: string; query: string; item: string; offset: number };
 
-function useEvidenceReturn(back:RefObject<ReturnPoint|null>,loaded:boolean,owner:string|undefined,query:string,id?:string) {
-  const container=useRef<HTMLElement>(null);
-  useLayoutEffect(()=>{
-    if(id || !loaded) return;
-    const saved=back.current;
-    back.current=null;
-    const page=container.current;
-    if(!page || !saved || saved.owner!==owner || saved.query!==query) return;
-    const link=Array.from(page.querySelectorAll<HTMLAnchorElement>('a[data-insight-detail]'))
-      .find(node=>node.dataset.insightDetail===saved.item);
-    if(!link) return;
-    const evidence=link.closest('details');
-    if(evidence)evidence.open=true;
-    page.scrollTop=saved.offset;
-    link.focus({preventScroll:true});
-    const rect=link.getBoundingClientRect();
-    const viewport=page.getBoundingClientRect();
-    if(rect.top<viewport.top || rect.bottom>viewport.bottom)link.scrollIntoView({block:'center'});
-  },[back,loaded,owner,query,id]);
-  function remember(e:React.MouseEvent<HTMLElement>){
-    if(e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const item=e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[data-insight-detail]')?.dataset.insightDetail;
-    if(item) back.current={owner,query,item,offset:e.currentTarget.scrollTop};
+function useEvidenceReturn(
+  back: RefObject<ReturnPoint | null>,
+  loaded: boolean,
+  owner: string | undefined,
+  query: string,
+  id?: string,
+) {
+  const container = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (id || !loaded) return;
+    const saved = back.current;
+    back.current = null;
+    const page = container.current;
+    if (!page || !saved || saved.owner !== owner || saved.query !== query) return;
+    const link = Array.from(page.querySelectorAll<HTMLAnchorElement>('a[data-insight-detail]')).find(
+      (node) => node.dataset.insightDetail === saved.item,
+    );
+    if (!link) return;
+    const evidence = link.closest('details');
+    if (evidence) evidence.open = true;
+    page.scrollTop = saved.offset;
+    link.focus({ preventScroll: true });
+    const rect = link.getBoundingClientRect();
+    const viewport = page.getBoundingClientRect();
+    if (rect.top < viewport.top || rect.bottom > viewport.bottom) link.scrollIntoView({ block: 'center' });
+  }, [back, loaded, owner, query, id]);
+  function remember(e: React.MouseEvent<HTMLElement>) {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const item =
+      e.target instanceof Element &&
+      e.target.closest<HTMLAnchorElement>('a[data-insight-detail]')?.dataset.insightDetail;
+    if (item) back.current = { owner, query, item, offset: e.currentTarget.scrollTop };
   }
-  return {ref:container,onClickCapture:remember};
+  return { ref: container, onClickCapture: remember };
 }
 
-function OwnedInsights({ id, params,back }: { id?: string; params: URLSearchParams;back:RefObject<ReturnPoint|null> }) {
+function OwnedInsights({
+  id,
+  params,
+  back,
+}: {
+  id?: string;
+  params: URLSearchParams;
+  back: RefObject<ReturnPoint | null>;
+}) {
   const { insightsService: api } = useServices();
   const { theme } = useTheme();
   const [data, setData] = useState<Data>();
@@ -112,7 +142,7 @@ function OwnedInsights({ id, params,back }: { id?: string; params: URLSearchPara
   const [message, notify] = useState('');
   const [busy, setBusy] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const returnPoint=useEvidenceReturn(back,!!data,currentUser?.id,params.toString(),id);
+  const returnPoint = useEvidenceReturn(back, !!data, currentUser?.id, params.toString(), id);
   const [, navigate] = useSearchParams();
   const view = id ? 'detail' : (params.get('view') ?? 'inbox');
   const projectId = params.get('projectId') || undefined,
@@ -310,6 +340,7 @@ function OwnedInsights({ id, params,back }: { id?: string; params: URLSearchPara
                 api={api}
                 scope={scope}
                 prefs={data.prefs}
+                ceiling={data.status.notificationCeiling}
                 current={data.quiet}
                 settings={() => filter('view', 'settings')}
               />
@@ -336,7 +367,13 @@ function OwnedInsights({ id, params,back }: { id?: string; params: URLSearchPara
                   />
                 )}
                 {data.page.items.map((item) => (
-                  <InsightCard key={item.id + ':' + item.revision} api={api} item={item} changed={changed} />
+                  <InsightCard
+                    key={item.id + ':' + item.revision}
+                    api={api}
+                    item={item}
+                    changed={changed}
+                    reminderZone={data.status.timedReminders ? data.prefs.timeZone : undefined}
+                  />
                 ))}
                 {!ungranted && !data.page.items.length && (
                   <section className="insight-empty">
@@ -344,7 +381,10 @@ function OwnedInsights({ id, params,back }: { id?: string; params: URLSearchPara
                     <h2>
                       {view === 'history'
                         ? 'No past items'
-                        : canCheck && data.status.running && data.prefs.sources.length && data.prefs.categories.length
+                        : canCheck &&
+                            data.status.running &&
+                            data.prefs.sources.length &&
+                            data.prefs.categories.length
                           ? 'Nothing needs your attention'
                           : 'Choose your updates'}
                     </h2>

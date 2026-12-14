@@ -54,6 +54,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       });
       await db.schema.createTable('conversations', (t) => {
         t.string('id').primary();
+        t.string('assistantId');
         t.string('userId');
         t.string('projectId');
         t.string('purpose');
@@ -943,6 +944,36 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       expect(after[0].id).to.equal(rows[0].id);
       expect(after[0].support).to.be.empty;
     });
+    it('reschedules a unique commitment across chats and accepts cancellation without a model guess', async () => {
+      await store.setLearning('owner', true);
+      await db('conversations').insert({ id: 'other-chat', userId: 'owner', purpose: 'chat' });
+      await db('conversation_participants').insert({
+        conversationId: 'other-chat',
+        userId: 'owner',
+        participantType: 'user',
+      });
+      async function step(quote: string, chat: string, first = false) {
+        time += 1000;
+        await turn(quote, 'interactive', chat);
+        const engine = new MemoryConsolidation(
+          store,
+          { propose: async () => ({ items: first ? [{ ...claims[3], quote }] : [] }) },
+          () => time,
+        );
+        await engine.runCycle(new AbortController().signal);
+        return (await store.list('owner', personal, 'prospective')).map((r) => [r.state, r.quote]);
+      }
+      const first = 'I will send the observatory report today at 4 PM.';
+      const moved = 'I rescheduled sending the observatory report to tomorrow at 5 PM.';
+      const closed = 'I cancelled sending the observatory report.';
+      expect(await step(first, 'chat', true)).to.deep.equal([['open', first]]);
+      expect(
+        await step('I rescheduled sending the observatory report to tomorrow at 5 PM?', 'other-chat'),
+      ).to.deep.equal([['open', first]]);
+      expect(await step(moved, 'other-chat')).to.deep.equal([['open', moved]]);
+      expect(await step(closed, 'chat')).to.deep.equal([['cancelled', closed]]);
+    });
+
     for (const number of [1, 2])
       it(
         'requires a unique open commitment for an explicit completion omitted by the model (' +

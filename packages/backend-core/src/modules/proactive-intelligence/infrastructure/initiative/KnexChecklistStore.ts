@@ -49,6 +49,7 @@ function proof(
   context: Context,
   policy: Authority,
   action: string,
+  remindAt?: string | null,
 ): string {
   return digest([
     owner.userId,
@@ -57,6 +58,7 @@ function proof(
     context.item.revision,
     hash(candidate),
     action,
+    remindAt ?? null,
     version,
     context[operationFor(action)]?.grantId,
     context[operationFor(action)]?.prepared,
@@ -141,7 +143,12 @@ export class KnexChecklistStore {
     action: string,
     id: string,
   ): Promise<void> {
-    await this.db(bindings).insert({ id, binding: proof(owner, candidate, context, policy, action) });
+    const intent = await this.db('insight_intents').where({ id, userId: owner.userId }).first();
+    if (!intent) throw stale();
+    await this.db(bindings).insert({
+      id,
+      binding: proof(owner, candidate, context, policy, action, intent.remindAt),
+    });
   }
 
   async admit(
@@ -166,7 +173,7 @@ export class KnexChecklistStore {
     await this.db.transaction(async (tx) => {
       if (!(await lock(tx, owner, item, now))) throw stale();
       const latest = await this.context(tx, owner, item, now);
-      const frozen = proof(owner, candidate, latest, policy, intent.action);
+      const frozen = proof(owner, candidate, latest, policy, intent.action, intent.remindAt);
       const consumed = await tx('insight_intents')
         .where({
           id: intent.id,
@@ -178,7 +185,12 @@ export class KnexChecklistStore {
         })
         .where('expires', '>', now)
         .first();
-      if (!consumed || !(await tx(bindings).where({ id: intent.id, binding: frozen }).del())) throw stale();
+      if (
+        !consumed ||
+        (consumed.remindAt ?? null) !== (intent.remindAt ?? null) ||
+        !(await tx(bindings).where({ id: intent.id, binding: frozen }).del())
+      )
+        throw stale();
 
       const status = await this.apply(tx, owner, latest, intent, now);
       await tx(receipts).insert({
@@ -241,6 +253,20 @@ export class KnexChecklistStore {
     }
   }
 
+  async recordConversation(intent: Preview, conversationId: string) {
+    const updated = await this.db(receipts)
+      .where({
+        id: intent.id,
+        itemId: intent.itemId,
+        userId: intent.userId,
+        action: intent.action,
+        status: 'pending',
+      })
+      .whereNull('conversationId')
+      .update({ conversationId });
+    if (!updated) throw stale();
+  }
+
   async finish(intent: Preview, { status, runId, conversationId }: Receipt): Promise<void> {
     await this.db(receipts)
       .where({ id: intent.id, userId: intent.userId, status: 'pending' })
@@ -267,7 +293,9 @@ export class KnexChecklistStore {
             uses: grant.uses + 1,
             prepared: now,
             plan:
-              grant.operation === 'report' ? evidenceCounts(candidate, now) : prepareChecklist(candidate, now),
+              grant.operation === 'report'
+                ? evidenceCounts(candidate, now)
+                : prepareChecklist(candidate, now),
           });
         if (!updated) return;
         await tx(receipts).insert({
@@ -281,9 +309,27 @@ export class KnexChecklistStore {
     }
   }
 
-  async activity(owner: Account, item: Item) {
+  async activity(
+    owner: Account,
+    item: Item,
+    readRun: (runId: string, conversationId: string) => Promise<string | undefined>,
+  ) {
     if (item.userId !== owner.userId) return [];
     const rows = await this.db(receipts).where(target(owner, item)).orderBy('at', 'desc').limit(20);
+    // Only track terminal status for the approved tool-free checklist Run. Never infer
+    // creation of a linked external resource from a completed model response.
+    const queued = rows.filter(
+      (r) => r.action === 'delegate_checklist' && ['queued', 'running'].includes(r.status),
+    );
+    for (const row of queued.slice(0, 3)) {
+      if (!row.runId || !row.conversationId) continue;
+      const status = await readRun(row.runId, row.conversationId);
+      if (!status) continue;
+      const changed = await this.db(receipts)
+        .where({ ...target(owner, item), id: row.id, runId: row.runId, status: row.status })
+        .update({ status });
+      if (changed) row.status = status;
+    }
     return rows.map(({ action, status, at, runId, conversationId }) => ({
       action: String(action),
       status: String(status),

@@ -52,6 +52,7 @@ export class MemoryAppServiceImpl implements MemoryAppService {
     const query = options.query?.normalize("NFC").trim() || undefined;
     const limit = Math.min(Math.max(options.limit ?? DEFAULT_MEMORY_PAGE_SIZE, 1), MAX_MEMORY_PAGE_SIZE);
     const page = await this.memoryService.listMemories({
+      ...(options.commitmentCandidates && { commitmentCandidates: true }),
       userId,
       projectId: options.projectId,
       query,

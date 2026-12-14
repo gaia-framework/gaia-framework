@@ -13,6 +13,7 @@ import type {
   InsightPage,
   InsightPreferences,
   InsightPreview,
+  ReminderTiming,
   InsightResult,
   InsightSource,
   InsightStatus,
@@ -115,8 +116,17 @@ export class InsightsClient {
     return this.request<{ cleared: number }>('/me/insights/history', 'DELETE', options);
   }
 
-  preview(id: string, input: { revision: number; action: InsightAction }, options?: RequestOptions) {
-    return this.request<InsightPreview>(`/me/insights/${segment(id)}/actions/preview`, 'POST', options, input);
+  preview(
+    id: string,
+    input: { revision: number; action: InsightAction; reminderTiming?: ReminderTiming; remindAt?: string },
+    options?: RequestOptions,
+  ) {
+    return this.request<InsightPreview>(
+      `/me/insights/${segment(id)}/actions/preview`,
+      'POST',
+      options,
+      input,
+    );
   }
 
   confirm(id: string, input: { revision: number; previewId: string }, options?: RequestOptions) {

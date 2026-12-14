@@ -1,3 +1,10 @@
+import {
+  gitHubRepositoryChange,
+  gitHubInstallationOwners,
+} from '../../../../shared/integrations/github/GitHubRepositoryChange.js';
+import { GitHubInsightRefresh } from '../connected/github/GitHubInsightRefresh.js';
+import { recordFeedbackReflection } from '../../../../core/infrastructure/persistence/repositories/identity/RecordFeedbackReflection.js';
+import { writeInsightChannels } from '../persistence/InsightChannels.js';
 import { randomUUID } from 'node:crypto';
 import { dateClarification } from '../../../../shared/application/chat/DateClarification.js';
 import { ClarificationPolicy } from '../../application/ClarificationPolicy.js';
@@ -20,7 +27,7 @@ function channelSettings(config: ConfigService) {
   return {
     visibleCategories: parseCategories(config.getOptionalString(prefix + 'visibleCategories') ?? 'all'),
     interruptionCategories: parseCategories(
-      config.getOptionalString(prefix + 'interruptionCategories') ?? 'none',
+      config.getOptionalString(prefix + 'interruptionCategories') ?? 'commitment',
     ),
     deliveryEnabled: config.getOptionalBoolean(prefix + 'deliveryEnabled') ?? true,
     notificationsEnabled: config.getOptionalBoolean(prefix + 'notificationsEnabled') ?? true,
@@ -31,19 +38,30 @@ function channelSettings(config: ConfigService) {
 function settings(config: ConfigService): InsightSettings {
   return {
     enabled: config.getOptionalBoolean(prefix + 'enabled') ?? false,
-    shadow: config.getOptionalBoolean(prefix + 'shadow') ?? true,
+    shadow: config.getOptionalBoolean(prefix + 'shadow') ?? false,
     memoryEnabled: config.getOptionalBoolean(prefix + 'memoryEnabled') ?? true,
     ...channelSettings(config),
     personalizationEnabled: config.getOptionalBoolean(prefix + 'personalizationEnabled') ?? true,
     actionsEnabled: config.getOptionalBoolean(prefix + 'actionsEnabled') ?? false,
     model: config.getOptionalString(prefix + 'model') ?? '',
-    dailyModelLimit: config.getOptionalNumber(prefix + 'dailyModelLimit') ?? 10,
-    dailyNotificationLimit: config.getOptionalNumber(prefix + 'dailyNotificationLimit') ?? 3,
+    dailyModelLimit: config.getOptionalNumber(prefix + 'dailyModelLimit') ?? 100,
+    dailyNotificationLimit: config.getOptionalNumber(prefix + 'dailyNotificationLimit') ?? 25,
     reconcileIntervalMs: config.getOptionalNumber(prefix + 'reconcileIntervalMs') ?? 60000,
   };
 }
 
 export function registerInsightsModule(container: Container) {
+  container
+    .bind(gitHubRepositoryChange)
+    .toDynamicValue(
+      (ctx) =>
+        new GitHubInsightRefresh(
+          ctx.get(CoreTypes.KnexClient),
+          ctx.get(CoreTypes.ConfigService),
+          ctx.get(gitHubInstallationOwners, { optional: true }),
+        ),
+    )
+    .inSingletonScope();
   container
     .bind(dateClarification)
     .toDynamicValue(
@@ -75,41 +93,46 @@ export function registerInsightsModule(container: Container) {
     .bind(KnexInsightRepository)
     .toDynamicValue(
       (ctx) =>
-        new KnexInsightRepository(ctx.get(CoreTypes.KnexClient), async (userId, reason) => {
-          const config = container.get<ConfigService>(CoreTypes.ConfigService);
-          if (
-            !config.getOptionalBoolean(prefix + 'enabled') ||
-            config.getOptionalBoolean(prefix + 'shadow') !== false
-          )
-            return;
-          const id = randomUUID();
-          const now = new Date();
-          // The SQL change is authoritative. Legacy clients skip this optional
-          // family, and a missed hint is recovered by foreground reconciliation.
-          try {
-            await container.get<UserEventDispatcher>(CoreTypes.UserEventDispatcher).dispatch(
-              {
-                userId,
-                id,
-                family: 'insight',
-                type: 'insight.changed',
-                aggregateType: 'insight',
-                aggregateId: id,
-                payloadVersion: 1,
-                payload: { reason },
-                createdAt: now,
-                occurredAt: now,
-              },
-              { awaitDelivery: false },
-            );
-          } catch {
-            container
-              .get<import('../../../../core/domain/ports/services/LoggerService.js').LoggerService>(
-                CoreTypes.LoggerService,
-              )
-              .warn('[Insights] Refresh hint was unavailable');
-          }
-        }),
+        new KnexInsightRepository(
+          ctx.get(CoreTypes.KnexClient),
+          async (userId, reason) => {
+            const config = container.get<ConfigService>(CoreTypes.ConfigService);
+            if (
+              !config.getOptionalBoolean(prefix + 'enabled') ||
+              config.getOptionalBoolean(prefix + 'shadow') !== false
+            )
+              return;
+            const id = randomUUID();
+            const now = new Date();
+            // The SQL change is authoritative. Legacy clients skip this optional
+            // family, and a missed hint is recovered by foreground reconciliation.
+            try {
+              await container.get<UserEventDispatcher>(CoreTypes.UserEventDispatcher).dispatch(
+                {
+                  userId,
+                  id,
+                  family: 'insight',
+                  type: 'insight.changed',
+                  aggregateType: 'insight',
+                  aggregateId: id,
+                  payloadVersion: 1,
+                  payload: { reason },
+                  createdAt: now,
+                  occurredAt: now,
+                },
+                { awaitDelivery: false },
+              );
+            } catch {
+              container
+                .get<import('../../../../core/domain/ports/services/LoggerService.js').LoggerService>(
+                  CoreTypes.LoggerService,
+                )
+                .warn('[Insights] Refresh hint was unavailable');
+            }
+          },
+          (tx, event) => recordFeedbackReflection(tx, event, container.get(CoreTypes.ConfigService)),
+          writeInsightChannels,
+        ),
     )
     .inSingletonScope();
   container

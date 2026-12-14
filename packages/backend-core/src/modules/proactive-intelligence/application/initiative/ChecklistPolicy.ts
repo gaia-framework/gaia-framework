@@ -29,7 +29,12 @@ export interface Grant {
 
 export function eligible(owner: Account, candidate: Candidate, policy: Authority, now: number): boolean {
   const settings = owner.settings;
-  if (!policy.enabled || !settings.enabled || settings.paused || !settings.categories.includes(candidate.kind))
+  if (
+    !policy.enabled ||
+    !settings.enabled ||
+    settings.paused ||
+    !settings.categories.includes(candidate.kind)
+  )
     return false;
   return (
     candidate.classification !== 'suggestion' &&
@@ -115,18 +120,37 @@ const steps = {
   status: 'Check whether anything has changed since the recorded result.',
   retry: 'Verify the last outcome before deciding whether to retry.',
   preparation: 'Collect the materials needed for the meeting.',
+  handoff: 'Check that the dependency cleared and identify who can take the next step.',
+  reply: 'Check for a reply or a more recent update before following up.',
+  deadline: 'Verify the confirmed deadline and check for a change of time.',
+  procedure: 'Compare the recorded steps with the success check before reusing this procedure.',
+  comparison: 'Compare the same period and units, and check for gaps or resets in the readings.',
+  discrepancy: 'Compare each original record and verify which one is current before correcting it.',
+  device: 'Check the device’s latest reading and connection before relying on its reported state.',
+  corroborate: 'Compare the sources and resolve any conflicting details.',
   resolve: 'Resolve the insight if no further follow-up is needed.',
 };
 
 type Step = keyof typeof steps;
 
+const byKind: Partial<Record<Candidate['kind'], Step[]>> = {
+  failure: ['retry'],
+  meeting: ['preparation'],
+  commitment: ['owner'],
+  dependency: ['handoff', 'owner'],
+  follow_up: ['reply', 'owner'],
+  automation: ['procedure'],
+  conflict: ['discrepancy'],
+  device: ['device'],
+  trend: ['comparison'],
+};
+
 function stepCodes(candidate: Candidate, now: number): Step[] {
   const result: Step[] = [];
   if (candidate.urgent || Date.parse(candidate.expiresAt) - now < day) result.push('timing');
-  if (candidate.kind === 'failure') result.push('retry');
-  else if (candidate.kind === 'meeting') result.push('preparation');
-  else if (['commitment', 'dependency', 'follow_up'].includes(candidate.kind)) result.push('owner');
-  else result.push('status');
+  if (candidate.confirmedDueAt) result.push('deadline');
+  if (new Set(candidate.evidence.map((e) => e.source)).size > 1) result.push('corroborate');
+  result.push(...(byKind[candidate.kind] ?? ['status']));
   result.push('resolve');
   return result;
 }
@@ -141,6 +165,7 @@ export function checklist(candidate: Candidate, prepared: number): string {
   return [
     'Private checklist · checked ' + iso(prepared),
     candidate.title,
+    ...(candidate.confirmedDueAt ? ['Confirmed deadline · ' + candidate.confirmedDueAt] : []),
     ...review,
     ...stepCodes(candidate, prepared).map((code) => '• ' + steps[code]),
   ].join('\n');

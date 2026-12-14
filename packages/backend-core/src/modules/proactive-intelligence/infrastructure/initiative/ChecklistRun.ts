@@ -8,7 +8,7 @@ import type { Account, Preview } from '../../application/Ports.js';
 import { localTime } from '../../domain/Timing.js';
 import type { Candidate } from '../../domain/Insight.js';
 import { KnexInsightRepository } from '../persistence/KnexInsightRepository.js';
-import { type Receipt, stale } from './KnexChecklistStore.js';
+import { type KnexChecklistStore, type Receipt, stale } from './KnexChecklistStore.js';
 
 const instructions = [
   'Draft a short private checklist for the owner using the supplied evidence.',
@@ -20,8 +20,17 @@ export class ChecklistRun {
   constructor(
     private readonly container: Container,
     private readonly repository: KnexInsightRepository,
+    private readonly store: KnexChecklistStore,
     private readonly clock: () => number,
   ) {}
+
+  async status(userId: string, runId: string, conversationId: string) {
+    const runs = this.container.get<RunAppService>(CoreTypes.RunAppService);
+    const run = await runs.getRun(runId, userId).catch(() => null);
+    if (run?.id !== runId || run.userId !== userId || run.conversationId !== conversationId) return;
+    if (run.projectId || run.parentRunId || run.subagentId) return;
+    if (['completed', 'cancelled', 'failed'].includes(run.status)) return run.status;
+  }
 
   async start(
     owner: Account,
@@ -71,6 +80,7 @@ export class ChecklistRun {
     // Fresh isolates the approved input from existing conversations and disables learning.
     // The Runs application service still enforces admission, placement and policy ceilings.
     await validate();
+    await this.store.recordConversation(intent, chat.id);
     const result = await runs.createRun({
       userId,
       model,
@@ -82,6 +92,7 @@ export class ChecklistRun {
       settings: { maxTokens: 600 },
       execution: this.execution(),
     });
+    if (!result.runId || result.conversationId !== chat.id) throw stale();
     return {
       status: result.status,
       conversationId: result.conversationId,

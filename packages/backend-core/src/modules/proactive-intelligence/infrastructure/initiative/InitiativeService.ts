@@ -17,6 +17,8 @@ import {
 } from '../../application/initiative/ChecklistPolicy.js';
 import type { Account, Item, Preview } from '../../application/Ports.js';
 import { iso, modelBudget, type Candidate } from '../../domain/Insight.js';
+import { awake, hash } from '../../application/Selection.js';
+import { assertUpcoming } from '../../application/initiative/ReminderSchedule.js';
 import { KnexInsightRepository } from '../persistence/KnexInsightRepository.js';
 import { ChecklistRun } from './ChecklistRun.js';
 import { KnexChecklistStore, stale, type Context, type Receipt } from './KnexChecklistStore.js';
@@ -51,6 +53,7 @@ function describe(
     case 'allow_checklist_refresh':
       return (
         'Let GAIA prepare a private checklist for this exact insight for up to 24 hours, or until it changes or expires. ' +
+        'Steps reflect its topic, confirmed deadline and available sources. ' +
         'At most four local checks, at least six hours apart. No model, tools, messages or additional source reads. ' +
         'Revoke on this insight. Changing settings also ends the permission.'
       );
@@ -87,7 +90,7 @@ export class InitiativeService {
     const db = container.get<Knex>(CoreTypes.KnexClient);
     this.store = new KnexChecklistStore(db);
     this.repository = new KnexInsightRepository(db);
-    this.runs = new ChecklistRun(container, this.repository, clock);
+    this.runs = new ChecklistRun(container, this.repository, this.store, clock);
     this.automation = new AutomationRun(container, db, this.repository, clock);
   }
 
@@ -97,13 +100,14 @@ export class InitiativeService {
     return {
       enabled:
         config.getOptionalBoolean(prefix + 'enabled') === true &&
-        config.getOptionalBoolean(prefix + 'shadow') === false &&
+        config.getOptionalBoolean(prefix + 'shadow') !== true &&
+        !owner.settings.shadow &&
         config.getOptionalBoolean(prefix + 'actionsEnabled') === true,
       model:
         config.getOptionalBoolean(prefix + 'personalizationEnabled') === false
           ? ''
           : (config.getOptionalString(prefix + 'model') ?? ''),
-      modelLimit: modelBudget(owner.settings, config.getOptionalNumber(prefix + 'dailyModelLimit') ?? 10),
+      modelLimit: modelBudget(owner.settings, config.getOptionalNumber(prefix + 'dailyModelLimit') ?? 100),
     };
   }
 
@@ -115,7 +119,7 @@ export class InitiativeService {
     if (!context) return [];
     const result = choices(owner, candidate, policy, context);
     const linked = this.automation.offered(owner, candidate, policy);
-    if (linked.length && (await this.automation.canStart(owner.userId, context.item.id)))
+    if (linked.length && (await this.automation.canStart(owner.userId, context.item.id, candidate)))
       result.push(...linked);
     return result;
   }
@@ -145,6 +149,7 @@ export class InitiativeService {
   }
 
   async execute(owner: Account, candidate: Candidate, intent: Preview): Promise<Receipt> {
+    assertUpcoming(intent.remindAt, this.clock());
     const { context, policy } = await this.current(owner, candidate, intent.action);
     await this.store.admit(owner, candidate, context, policy, intent, this.clock());
 
@@ -182,6 +187,7 @@ export class InitiativeService {
     policy: Authority,
   ): Promise<Receipt> {
     const validate = async () => {
+      assertUpcoming(intent.remindAt, this.clock());
       const latest = await this.repository.account(owner.userId);
       if (latest.revision !== owner.revision || this.clock() >= Number(intent.expires)) throw stale();
       const current = await this.current(latest, candidate, intent.action);
@@ -236,10 +242,16 @@ export class InitiativeService {
 
   async applyStanding(owner: Account, candidate: Candidate, item: Item, now: number): Promise<void> {
     const policy = this.policy(owner);
-    if (eligible(owner, candidate, policy, now)) await this.store.prepare(owner, candidate, item, policy, now);
+    if (owner.userId !== item.userId || item.digest !== hash(candidate) || !awake(item, now)) return;
+    if (item.projectId !== candidate.projectId || item.assistantId !== candidate.assistantId) return;
+    if (!eligible(owner, candidate, policy, now)) return;
+    await this.store.prepare(owner, candidate, item, policy, now);
+    if (this.automation.offered(owner, candidate, policy).length) {
+      await this.automation.canStart(owner.userId, item.id, candidate);
+    }
   }
 
   async activity(owner: Account, item: Item) {
-    return this.store.activity(owner, item);
+    return this.store.activity(owner, item, (runId, chatId) => this.runs.status(owner.userId, runId, chatId));
   }
 }

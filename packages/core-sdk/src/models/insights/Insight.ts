@@ -32,6 +32,10 @@ export interface InsightPreferences {
   revision: number;
   enabled: boolean;
   paused: boolean;
+  shadow?: boolean;
+  respectAvailability?: boolean;
+  focusUntil?: string | null;
+  reflectOnFeedback?: boolean;
   level: 'minimal' | 'balanced' | 'proactive' | 'custom';
   categories: InsightCategory[];
   sources: string[];
@@ -82,6 +86,7 @@ export interface InsightCandidate extends InsightScope {
   urgent: boolean;
   verifiedAt: string;
   expiresAt: string;
+  confirmedDueAt?: string;
   evidence: InsightEvidence[];
   actions: InsightAction[];
 }
@@ -121,6 +126,9 @@ export interface InsightStatus {
   modelEnabled: boolean;
   /** Absent on servers that do not implement per-owner model limits. */
   modelRequestCeiling?: number;
+  notificationCeiling?: number;
+  serverShadow?: boolean;
+  timedReminders?: boolean;
   actionsEnabled: boolean;
   notificationsEnabled?: boolean;
   voiceEnabled?: boolean;
@@ -138,6 +146,7 @@ export interface InsightPage {
   items: Insight[];
   nextCursor: string | null;
 }
+export type ReminderTiming = 'deadline' | 'before_15m' | 'before_1h' | 'morning' | 'custom' | 'in_1h';
 export interface InsightPreview {
   id: string;
   title: string;

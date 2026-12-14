@@ -78,9 +78,10 @@ Use a **new disposable fixture for each command** below. The default case approv
 node --import tsx "$tests/InsightsAutomation.acceptance.mts" --disposable-owner
 node --import tsx "$tests/InsightsAutomation.acceptance.mts" --disposable-owner --reject
 node --import tsx "$tests/InsightsAutomation.acceptance.mts" --disposable-owner --withdraw
+node --import tsx "$tests/InsightsAutomation.acceptance.mts" --disposable-owner --single create_reminder --reschedule
 ```
 
-To isolate an operation, append `--single create_watcher`, `--single create_reminder` or `--single create_workflow_draft`. Run browser and managed voice on separate fresh fixtures to give each one a free interruption slot.
+To isolate an operation, append `--single create_watcher`, `--single create_reminder` or `--single create_workflow_draft`. The reschedule case approves a reminder 15 minutes before a deadline, then uses two additional regular chats to move and cancel the commitment. It checks both review cards and verifies that exactly one task remains at its approved time. Run browser and managed voice on separate fresh fixtures to give each one a free interruption slot.
 
 Use a newly started fixture for `InsightsDelivery.acceptance.mts` to avoid sharing an interruption budget. Use another new fixture for `InsightsDelegation.acceptance.mts --disposable-owner`. The latter seeds one isolated task failure and requests a real model Run.
 
@@ -104,6 +105,23 @@ The tests check separate evidence, an expiry derived from the caller's or writer
 Run `node --import tsx "$tests/InsightsVisits.acceptance.mts"` against a fresh loopback fixture and React. It needs an unreviewed item. This test checks header alignment against Knowledge, a narrow viewport, a read-only alert simulation, a review from another session, immediate WebSocket refresh, stale checkpoint rejection, preserved read state and detail revisions. Set `GAIA_INSIGHTS_SHOTS` to an existing private directory to save optional screenshots of the synthetic owner. Use a separate clean owner for voice so an earlier reservation cannot mask the result.
 
 The PostgreSQL scheduler exercise submits concurrent acknowledgements. It expects exactly one success and a conflict, then verifies the next update survives worker replacement. During recovery it pauses and resumes a future local task while listing Watchers and reading catch-up, detail and alert previews. It deletes the test task at the end.
+
+## Account controls, longevity and recovery
+
+Run these against separate, newly started local fixtures with the memory worker running. The controls case needs Adaptive Identity and model-backed action previews. The browser case also needs the React fixture. Long-term tracking changes the synthetic enrollment date and seeds two large memory histories.
+
+```powershell
+node --import tsx "$tests/InsightsControls.acceptance.mts" --disposable-owner
+node --import tsx "$tests/InsightsControlsBrowser.acceptance.mts" --disposable-owner
+node --import tsx "$tests/InsightsLongTerm.acceptance.mts" --disposable-owner
+```
+
+Run the following independently from the repository root. The first compares ranking policies using synthetic preferences. The second needs Docker and uses disposable SQLite and PostgreSQL databases for migrations, worker concurrency and recovery. These measure controlled workloads. They cannot predict production throughput or confirm individual satisfaction.
+
+```powershell
+node --import tsx "$tests/InsightsPersonalization.acceptance.mts"
+node --import tsx "$tests/InsightsUpgrade.acceptance.mts"
+```
 
 ## Interpreting results
 

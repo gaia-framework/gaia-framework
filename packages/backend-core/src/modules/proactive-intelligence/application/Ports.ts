@@ -37,6 +37,7 @@ export interface Item extends Scope {
   notified: number | null;
 }
 export interface Preview {
+  remindAt?: string | null;
   id: string;
   userId: string;
   itemId: string;
@@ -50,12 +51,14 @@ export interface Preview {
 /** Reserve every effect for one operation together, or leave the budget unchanged. */
 export type ReservationKeys = string | readonly [string, ...string[]];
 
+export type ChannelChanges = Partial<Pick<Preferences, 'toast' | 'push'>>;
+
 export interface Repository {
   review: ReviewStore;
   changed?(userId: string, reason: ChangeReason): Promise<void>;
   operations?: OperationsStore;
   account(userId: string): Promise<Account>;
-  save(account: Account, prefs: Preferences, now: number): Promise<boolean>;
+  save(account: Account, prefs: Preferences, now: number, channels?: ChannelChanges): Promise<boolean>;
   request(userId: string, now: number): Promise<void>;
   due(now: number): Promise<string[]>;
   claim(userId: string, token: string, now: number): Promise<boolean>;
@@ -72,7 +75,11 @@ export interface Repository {
     token: string,
     inputs?: Map<string, Candidate>,
   ): Promise<boolean>;
-  feedback(row: Item, previousRevision: number): Promise<boolean>;
+  feedback(
+    row: Item,
+    previousRevision: number,
+    context?: import('./FeedbackReflection.js').FeedbackContext,
+  ): Promise<boolean>;
   clear(userId: string, now?: number): Promise<number>;
   preview(input: Preview): Promise<void>;
   intent(userId: string, id: string): Promise<Preview | undefined>;
@@ -122,6 +129,7 @@ export interface Initiative {
   applyStanding(a: Account, c: Candidate, item: Item, now: number): Promise<void>;
 }
 export interface Sources {
+  busy?(owner: Account, now: number, exceptSession?: string): Promise<boolean>;
   history?(a: Account, scope: Scope, now: number): Promise<Candidate[]>;
   initiative?: Initiative;
   catalog(userId: string, discover?: boolean): Promise<Source[]>;
@@ -135,7 +143,6 @@ export interface Sources {
   ): Promise<Candidate[]>;
   voiceAllowed(userId: string, conversationId: string, sessionId: string): Promise<boolean>;
   channels(userId: string): Promise<{ toast: boolean; push: boolean }>;
-  updateChannels(userId: string, channels: { toast: boolean; push: boolean }): Promise<void>;
   notify(userId: string, id: string, itemId: string | null, canPush: () => Promise<boolean>): Promise<void>;
   investigate(account: Account, scope: Scope, candidate: Candidate): Promise<string>;
   rank(userId: string, candidates: Candidate[], model: string): Promise<number[]>;

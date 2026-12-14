@@ -14,6 +14,10 @@ export const preferences = z.strictObject({
   revision,
   enabled: z.boolean(),
   paused: z.boolean(),
+  shadow: z.boolean().optional(),
+  respectAvailability: z.boolean().optional(),
+  focusUntil: z.iso.datetime({ offset: true }).nullable().optional(),
+  reflectOnFeedback: z.boolean().optional(),
   level: z.enum(['minimal', 'balanced', 'proactive', 'custom']),
   categories: z.array(z.enum(categories)).max(categories.length),
   sources: z.array(identifier).max(100),
@@ -63,7 +67,12 @@ export const insightActions = [
   'create_watcher',
   'create_workflow_draft',
 ] as const;
-export const preview = z.strictObject({ revision, action: z.enum(insightActions) });
+export const preview = z.strictObject({
+  revision,
+  action: z.enum(insightActions),
+  reminderTiming: z.enum(['deadline', 'before_15m', 'before_1h', 'morning', 'custom', 'in_1h']).optional(),
+  remindAt: z.iso.datetime({ offset: true }).optional(),
+});
 export const confirm = z.strictObject({ revision, previewId: z.uuid() });
 export const voice = z.strictObject({ conversationId: identifier, sessionId: identifier });
 export type Page = z.infer<typeof page>;

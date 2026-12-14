@@ -15,6 +15,8 @@ export interface ReadContext {
 export interface Binding {
   source: Source;
   read(context: ReadContext, signal: AbortSignal): Promise<Candidate[]>;
+  /** Optional interruption signal for this exact grant. Never creates inbox evidence. */
+  busy?(context: ReadContext, signal: AbortSignal): Promise<boolean>;
 }
 
 export interface Connector {

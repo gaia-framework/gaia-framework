@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ConnectedDeviceAppService } from '../../../../devices/application/services/ConnectedDeviceAppService.js';
 import { iso, personal, type Candidate } from '../../../domain/Insight.js';
 import { consentSince, key, type Binding, type Connector, type ReadContext } from '../Binding.js';
+import { SourceError } from '../SourceChecks.js';
 
 type Devices = Pick<ConnectedDeviceAppService, 'listDevices' | 'getDevice' | 'listEvents'>;
 type Device = Awaited<ReturnType<Devices['getDevice']>>;
@@ -21,6 +22,39 @@ const sample = z
   })
   .refine((record) => record.value <= record.capacity);
 const metricTypes = new Set(['metric.sample', 'telemetry.metric', 'resource.usage']);
+// Only explicit activity streams count. An online device, an error, or CPU usage alone
+// says nothing about whether its owner is available.
+const activityTypes = new Set([
+  'device.activity',
+  'user.activity',
+  'telemetry.activity',
+  'device.busy',
+  'device.focus',
+  'focus.changed',
+  'focus.mode',
+  'device.availability',
+  'availability.changed',
+  'presence.changed',
+]);
+const activity = z.object({
+  busy: z.boolean().optional(),
+  active: z.boolean().optional(),
+  inCall: z.boolean().optional(),
+  focus: z.boolean().optional(),
+  doNotDisturb: z.boolean().optional(),
+  state: z.enum(['active', 'busy', 'focused', 'in_call', 'do_not_disturb', 'idle', 'available']).optional(),
+});
+
+function busyNow(events: Event[]) {
+  const latest = events.at(-1);
+  if (!latest || latest.occurredAt.getTime() === events.at(-2)?.occurredAt.getTime())
+    throw new SourceError('incomplete');
+  const { state, ...values } = activity.parse(latest.payload);
+  if (Object.values(values).includes(true)) return true;
+  if (state) return state !== 'idle' && state !== 'available';
+  if (!Object.values(values).includes(false)) throw new SourceError('incomplete');
+  return false;
+}
 
 function eligible(device: Device, owner: string): boolean {
   return device.userId === owner && device.trusted && !device.revokedAt && device.status !== 'revoked';
@@ -51,7 +85,9 @@ function series(events: Event[], now: number) {
   if (!current.success) return;
   const { metric, unit, capacity } = current.data[0];
   if (
-    current.data.some((point) => point.metric !== metric || point.unit !== unit || point.capacity !== capacity)
+    current.data.some(
+      (point) => point.metric !== metric || point.unit !== unit || point.capacity !== capacity,
+    )
   )
     return;
   return { metric, unit, capacity, points: current.data };
@@ -162,13 +198,19 @@ export class DeviceInsights implements Connector {
 
   private binding(device: Device, type: string): Binding {
     const metric = metricTypes.has(type);
+    const availability = activityTypes.has(type);
     const id = 'device:' + key(device.userId, device.id, type);
     const label = (device.label || device.deviceName || device.id) + ' · ' + type;
     const description = metric
       ? 'Check for 15 minutes at or above 90% capacity after a reading below 80%.'
-      : 'Check recent errors on this stream. No commands or media access.';
+      : availability
+        ? 'Check errors and, with availability enabled, recent busy or focus signals. No commands or media access.'
+        : 'Check recent errors on this stream. No commands or media access.';
     return {
       source: { id, kind: 'device', label, description },
+      busy: availability
+        ? async (ctx, signal) => busyNow(await this.events(ctx, device.id, type, signal, 5 * minute))
+        : undefined,
       read: async (context, signal) => {
         if (!context.account.settings.categories.includes(metric ? 'trend' : 'device')) return [];
         const events = await this.events(context, device.id, type, signal);
@@ -177,9 +219,15 @@ export class DeviceInsights implements Connector {
     };
   }
 
-  private async events({ account, now }: ReadContext, id: string, type: string, signal: AbortSignal) {
+  private async events(
+    { account, now }: ReadContext,
+    id: string,
+    type: string,
+    signal: AbortSignal,
+    window = 60 * minute,
+  ) {
     const owner = account.userId;
-    const from = Math.max(consentSince(account, 'device:' + key(owner, id, type)), now - 60 * minute);
+    const from = Math.max(consentSince(account, 'device:' + key(owner, id, type)), now - window);
     const result: Event[] = [];
     for (let page = 0; page < 3; page++) {
       signal.throwIfAborted();
@@ -194,8 +242,9 @@ export class DeviceInsights implements Connector {
       if (batch.length < 100) break;
       if (page === 2) return [];
     }
+    signal.throwIfAborted();
     const device = await this.devices.getDevice(owner, id);
-    if (!eligible(device, owner) || !eventTypes(device).includes(type)) return [];
+    if (device.id !== id || !eligible(device, owner) || !eventTypes(device).includes(type)) return [];
     if (result.some((event) => !visible(event, device, type, from, now))) return [];
     // Multiple streams, reconnects or pagination races cannot support a single continuous history.
     if (new Set(result.map((e) => JSON.stringify([e.streamKey, e.sessionId]))).size > 1) return [];

@@ -225,7 +225,9 @@ export class GaiaSources implements Sources {
     const jobs: Promise<Candidate[]>[] = [];
     const memory =
       (p.includes('memory') || p.includes('learned')) && this.config.memoryEnabled
-        ? this.reader.read(a, s, now).catch(() => undefined)
+        ? this.reader
+            .read(a, s, now, visible(this.config, 'commitment') && visible(this.config, 'conflict'))
+            .catch(() => undefined)
         : undefined;
     const coverage = new CommitmentCoverage(now, Math.max(a.since, a.grantedAt?.activity ?? 0));
     if (p.includes('activity')) jobs.push(this.reader.activity(a, s, now, coverage));
@@ -265,6 +267,13 @@ export class GaiaSources implements Sources {
     });
   }
 
+  async busy(owner: Account, now: number, exceptSession?: string) {
+    const calls = this.services.get<VoiceSessionRepository>(CoreTypes.VoiceSessionRepository);
+    if (!calls.hasActiveCall) throw new Error('Call status unavailable');
+    if (await calls.hasActiveCall(owner.userId, now, exceptSession)) return true;
+    return this.connected.busy(owner, now);
+  }
+
   async voiceAllowed(userId: string, conversationId: string, sessionId: string) {
     const session = await this.services
       .get<VoiceSessionRepository>(CoreTypes.VoiceSessionRepository)
@@ -280,9 +289,6 @@ export class GaiaSources implements Sources {
     return (
       (await this.preferences.getPreferences(userId)).categories.insights ?? { toast: false, push: false }
     );
-  }
-  async updateChannels(userId: string, channels: { toast: boolean; push: boolean }) {
-    await this.preferences.updatePreferences(userId, { categories: { insights: channels } });
   }
   async notify(userId: string, id: string, itemId: string | null, canPush: () => Promise<boolean>) {
     const notifications = this.services.get<NotificationAppService>(NotificationTypes.NotificationAppService);

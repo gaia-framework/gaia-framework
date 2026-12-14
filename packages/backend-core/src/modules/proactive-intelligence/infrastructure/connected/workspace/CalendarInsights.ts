@@ -20,6 +20,37 @@ import {
 import { SourceError } from '../SourceChecks.js';
 
 const calendar = z.object({ id: z.string().min(1), name: z.string() });
+const instant = z.iso.datetime({ offset: true });
+const freeBusy = z.object({
+  busy: z.array(z.object({ start: instant, end: instant })),
+  errors: z.array(z.unknown()).max(0),
+  incomplete: z.literal(false),
+});
+const scheduleItem = z.object({
+  calendarId: z.string(),
+  status: z.string().optional(),
+  showAs: z.string().optional(),
+  incomplete: z.literal(false).optional(),
+  start: z.object({ dateTime: instant.optional(), date: z.iso.date().optional() }),
+  end: z.object({ dateTime: instant.optional(), date: z.iso.date().optional() }),
+});
+
+function overlaps(start: string, end: string, now: number) {
+  if (Date.parse(start) >= Date.parse(end)) throw new SourceError('incomplete');
+  return Date.parse(start) <= now && now < Date.parse(end);
+}
+
+function occupied(raw: unknown, calendarId: string, now: number) {
+  const event = scheduleItem.parse(raw);
+  if (event.calendarId !== calendarId) throw new SourceError('blocked');
+  if (event.status === 'cancelled' || event.status === 'declined' || event.showAs === 'free') return false;
+  if (event.start.dateTime && event.end.dateTime)
+    return overlaps(event.start.dateTime, event.end.dateTime, now);
+  // The provider already intersected all-day occurrences with the requested interval.
+  if (event.start.date && event.end.date && event.start.date < event.end.date) return true;
+  throw new SourceError('incomplete');
+}
+
 const meeting = z.object({
   id: z.string().min(1),
   calendarId: z.string(),
@@ -225,7 +256,9 @@ export class CalendarInsights implements Connector {
         const capabilities: readonly string[] = account.enabledCapabilities;
         const granted: readonly string[] = account.grantedCapabilities;
         const documents =
-          capabilities.includes(docs) && granted.includes(docs) ? 'document:' + accountKey(account) : undefined;
+          capabilities.includes(docs) && granted.includes(docs)
+            ? 'document:' + accountKey(account)
+            : undefined;
         const bindings = calendars.map((value) => {
           const item = calendar.parse(value);
           return this.binding({
@@ -259,6 +292,34 @@ export class CalendarInsights implements Connector {
     );
   }
 
+  private async busy(selection: Selection, ctx: ReadContext, signal: AbortSignal) {
+    const { account, calendarId } = selection;
+    const { userId } = ctx.account;
+    const window = { calendarId, timeMin: iso(ctx.now), timeMax: iso(ctx.now + 1000) };
+    let busy: boolean;
+    if (this.office.provider === 'google') {
+      const providerAccountId = account.providerAccountId;
+      const result = await this.service.read(
+        userId,
+        'availability',
+        { providerAccountId, ...window },
+        signal,
+      );
+      if (result.providerAccountId !== providerAccountId || result.calendarId !== calendarId)
+        throw new SourceError('blocked');
+      const intervals = freeBusy.parse(result.availability).busy;
+      busy = intervals.some(({ start, end }) => overlaps(start, end, ctx.now));
+    } else {
+      // Organization getSchedule covers a mailbox, including calendars the owner never selected.
+      // Only read this calendar's view and ignore titles, links and descriptions.
+      const events = await pages(this.service, userId, account, signal, window);
+      busy = events.some((raw) => occupied(raw, calendarId, ctx.now));
+    }
+    signal.throwIfAborted();
+    await verifyAccount(this.office, userId, account, 'calendar.read');
+    return busy;
+  }
+
   private binding(selection: Selection): Binding {
     const label = selection.calendarName + ' · ' + selection.account.providerAccountUsername;
     return {
@@ -266,8 +327,9 @@ export class CalendarInsights implements Connector {
         id: selection.source,
         kind: 'calendar',
         label,
-        description: 'Check accepted meetings in the next 24 hours.',
+        description: 'Check upcoming meetings. With availability enabled, defer alerts during busy time.',
       },
+      busy: (ctx, signal) => this.busy(selection, ctx, signal),
       read: async (ctx, signal) => {
         const events = await pages(this.service, ctx.account.userId, selection.account, signal, {
           calendarId: selection.calendarId,
@@ -282,10 +344,12 @@ export class CalendarInsights implements Connector {
             if (!parsed.success) return [];
             const item = upcoming(ctx, selection, parsed.data);
             if (!item) return [];
-            const files = await linkedFile(this.office, ctx, selection, parsed.data, signal).catch((error) => {
-              if (selection.documents) ctx.failed?.(selection.documents, error);
-              return [];
-            });
+            const files = await linkedFile(this.office, ctx, selection, parsed.data, signal).catch(
+              (error) => {
+                if (selection.documents) ctx.failed?.(selection.documents, error);
+                return [];
+              },
+            );
             item.evidence.push(...files);
             return [item];
           },

@@ -1,4 +1,7 @@
 import * as visits from '../persistence/db/knex/migrations/insights/20261213000500_insight_reviews.js';
+import * as controls from '../persistence/db/knex/migrations/insights/20261214000100_insight_controls.js';
+import { memoryActionFingerprint } from '../../../../core/application/services/memory/MemoryActionService.js';
+import { creationFingerprint } from './CreationProof.js';
 import * as operations from '../persistence/db/knex/migrations/insights/20261213000300_insight_operations.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -89,6 +92,7 @@ describe('Private initiative controls', () => {
   const createRun = sinon.stub();
   const getRun = sinon.stub();
   const handle = sinon.stub();
+  const hasCreatedAction = sinon.stub();
 
   beforeEach(async () => {
     db = knex({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
@@ -100,6 +104,7 @@ describe('Private initiative controls', () => {
     await visits.up(db);
     await up(db);
     await createReports(db);
+    await controls.up(db);
     repository = new KnexInsightRepository(db);
     now = Date.parse('2030-03-01T10:00:00Z');
     model = 'test-model';
@@ -124,6 +129,9 @@ describe('Private initiative controls', () => {
     getRun.resolves({ status: 'running' });
     handle.reset();
     handle.resolves({ id: 'temporary' });
+    hasCreatedAction.reset();
+    hasCreatedAction.resolves(true);
+    container.bind(CoreTypes.CognitiveMemoryStore).toConstantValue({ hasCreatedAction });
     container.bind(CoreTypes.RunAppService).toConstantValue({ createRun, getRun });
     container.bind(CoreTypes.ToolRegistry).toConstantValue({
       findToolForFunction: (name: string) => ({
@@ -165,6 +173,7 @@ describe('Private initiative controls', () => {
   });
 
   afterEach(async () => {
+    await controls.down(db);
     await dropReports(db);
     await visits.down(db);
     await operations.down(db);
@@ -212,11 +221,11 @@ describe('Private initiative controls', () => {
   it('respects lower owner budgets when offering delegation and linked approvals', async () => {
     modelLimit = 10;
     owner.settings.dailyModelLimit = 0;
-    assert.ok(!(await service.actions(owner,candidate)).includes('delegate_checklist'));
+    assert.ok(!(await service.actions(owner, candidate)).includes('delegate_checklist'));
     owner.settings.dailyModelLimit = 1;
-    assert.ok((await service.actions(owner,candidate)).includes('delegate_checklist'));
+    assert.ok((await service.actions(owner, candidate)).includes('delegate_checklist'));
     await assert.rejects(learnedCommitment());
-    assert.ok(!(await service.actions(owner,candidate)).includes('create_reminder'));
+    assert.ok(!(await service.actions(owner, candidate)).includes('create_reminder'));
   });
 
   it('leaves the last model slot available when a two-request automation cannot start', async () => {
@@ -279,7 +288,10 @@ describe('Private initiative controls', () => {
       false,
     );
     now += day;
-    assert.equal(await repository.reserve(userId, owner.revision, pair, 'model:2030-03-03', 3, now, 0), false);
+    assert.equal(
+      await repository.reserve(userId, owner.revision, pair, 'model:2030-03-03', 3, now, 0),
+      false,
+    );
     const keys = await db('insight_reservations').where({ userId }).orderBy('effect').pluck('effect');
     assert.deepEqual(keys, ['prior', 'proposal', 'result']);
   });
@@ -289,8 +301,8 @@ describe('Private initiative controls', () => {
     const second = await preview('create_reminder');
     const receipt = await service.execute(owner, candidate, intent);
     assert.equal(receipt.status, 'review_requested');
-    assert.equal(createConversation.firstCall.args[0].assistantId,null);
-    assert.equal(createConversation.firstCall.args[0].fresh,false);
+    assert.equal(createConversation.firstCall.args[0].assistantId, null);
+    assert.equal(createConversation.firstCall.args[0].fresh, false);
     assert.equal((await service.actions(owner, candidate)).includes('create_reminder'), false);
     await assert.rejects(service.execute(owner, candidate, second.intent));
     assert.equal(createRun.callCount, 1);
@@ -308,10 +320,116 @@ describe('Private initiative controls', () => {
   it('allows a new review only when the original Run is known to have ended without dispatch', async () => {
     const { intent } = await learnedCommitment();
     await service.execute(owner, candidate, intent);
-    getRun.resolves({ status: 'completed' });
+    getRun.resolves({ id: 'run', userId, conversationId: 'other', status: 'completed' });
+    assert.ok(!(await service.actions(owner, candidate)).includes('create_reminder'));
+    getRun.resolves({ id: 'run', userId, conversationId: 'private', status: 'completed' });
     assert.ok((await service.actions(owner, candidate)).includes('create_reminder'));
     assert.equal((await service.activity(owner, item))[0].status, 'not_created');
     assert.equal(handle.callCount, 0);
+  });
+
+  it('reconciles an uncertain dispatch only against the exact native reservation after the intent expires', async () => {
+    const { intent } = await learnedCommitment();
+    await service.execute(owner, candidate, intent);
+    const input = await service.prepared(owner, candidate, intent);
+    const ctx = { userId, runId: 'run', conversation: { id: 'private' }, authorizeDispatch: async () => {} };
+    handle.rejects(new Error('Lost completion'));
+    await assert.rejects(service.dispatch(owner, candidate, intent, input, ctx));
+    const { commitmentMemoryId, ...payload } = handle.firstCall.args[1];
+    const fingerprint = memoryActionFingerprint(payload);
+    const row = await db('insight_initiative_receipts').where({ id: intent.id }).first();
+    assert.equal(row.effectFingerprint, fingerprint);
+    assert.equal(row.status, 'uncertain');
+    assert.doesNotMatch(JSON.stringify(row), /Sensitive source text/);
+    now += 300001;
+    await db('insight_intents').where({ id: intent.id }).del();
+    hasCreatedAction.rejects(new Error('Unavailable'));
+    await apply();
+    assert.equal((await service.activity(owner, item))[0].status, 'uncertain');
+    hasCreatedAction.resolves(false);
+    assert.ok(!(await service.actions(owner, candidate)).includes('create_reminder'));
+    assert.equal((await service.activity(owner, item))[0].status, 'uncertain');
+    hasCreatedAction.withArgs(userId, null, commitmentMemoryId, 'reminder', fingerprint).resolves(true);
+    await Promise.all([apply(), apply()]);
+    assert.equal((await service.activity(owner, item))[0].status, 'created');
+    assert.ok(!(await service.actions(owner, candidate)).includes('create_reminder'));
+    assert.equal(createRun.callCount, 1);
+    assert.equal(handle.callCount, 1);
+  });
+
+  it('does not treat handler responses or completed runs as proof after dispatch', async () => {
+    const { intent } = await learnedCommitment();
+    await service.execute(owner, candidate, intent);
+    const input = await service.prepared(owner, candidate, intent);
+    const ctx = { userId, runId: 'run', conversation: { id: 'private' }, authorizeDispatch: async () => {} };
+    hasCreatedAction.resolves(false);
+    const result = await service.dispatch(owner, candidate, intent, input, ctx);
+    assert.equal(result.status, 'uncertain');
+    getRun.resolves({ id: 'run', userId, conversationId: 'private', status: 'completed' });
+    assert.ok(!(await service.actions(owner, candidate)).includes('create_reminder'));
+    await assert.rejects(service.dispatch(owner, candidate, intent, input, ctx));
+    assert.equal((await service.activity(owner, item))[0].status, 'uncertain');
+    assert.equal(handle.callCount, 1);
+  });
+
+  it('binds watcher and workflow proofs to native arguments including the project', () => {
+    const draft = { name: 'Draft', draft: { schemaVersion: 1 } };
+    assert.equal(
+      creationFingerprint('p', { procedureMemoryId: 'id', ...draft }),
+      memoryActionFingerprint({ ...draft, projectId: 'p' }),
+    );
+    assert.equal(
+      creationFingerprint(null, { commitmentMemoryId: 'id', name: 'Watch' }),
+      memoryActionFingerprint({ name: 'Watch' }),
+    );
+  });
+
+  it('rechecks a crashed dispatch only for its original target, never on a missing or revoked source', async () => {
+    const { intent } = await learnedCommitment();
+    await service.execute(owner, candidate, intent);
+    const input = await service.prepared(owner, candidate, intent);
+    const ctx = { userId, runId: 'run', conversation: { id: 'private' }, authorizeDispatch: async () => {} };
+    hasCreatedAction.resolves(false);
+    await service.dispatch(owner, candidate, intent, input, ctx);
+    const receipts = 'insight_initiative_receipts';
+    await db(receipts).where({ id: intent.id }).update({ status: 'dispatching' });
+    hasCreatedAction.resetHistory();
+    hasCreatedAction.resolves(true);
+    await apply();
+    assert.equal(hasCreatedAction.callCount, 0);
+    now += 300001;
+    await service.applyStanding(owner, { ...candidate, key: 'memory:' + randomUUID() }, item, now);
+    await service.applyStanding(owner, candidate, { ...item, userId: 'other' }, now);
+    await service.applyStanding(
+      { ...owner, settings: { ...owner.settings, sources: [] } },
+      candidate,
+      item,
+      now,
+    );
+    assert.equal(hasCreatedAction.callCount, 0);
+    await apply();
+    assert.equal((await service.activity(owner, item))[0].status, 'created');
+    assert.equal(hasCreatedAction.callCount, 1);
+    assert.equal(handle.callCount, 1);
+  });
+
+  it('prepares topic-specific checks and corroboration using only finite codes from the existing grant', async () => {
+    candidate.kind = 'dependency';
+    candidate.confirmedDueAt = iso(now + 2 * day);
+    candidate.evidence.push({ ...candidate.evidence[0], source: 'memory', label: 'Second source' });
+    await repository.save(owner, { ...owner.settings, revision: 2, sources: ['activity', 'memory'] }, now);
+    owner = await repository.account(userId);
+    item = reference(owner, candidate, now);
+    await db('insight_items').insert(item);
+    await execute('allow_checklist_refresh');
+    await apply();
+    const prepared = await db('insight_checklists').where({ userId, itemId: item.id }).first();
+    assert.deepEqual(JSON.parse(prepared.plan), ['deadline', 'corroborate', 'handoff', 'owner', 'resolve']);
+    const receipt = await execute('review_checklist');
+    assert.match(receipt.summary, /Compare the sources/);
+    assert.match(receipt.summary, /dependency cleared/);
+    assert.ok(receipt.summary.includes(candidate.confirmedDueAt));
+    assert.equal(handle.callCount + createRun.callCount, 0);
   });
 
   it('keeps report and checklist grants independent and stores only aggregate report data', async () => {
@@ -327,7 +445,7 @@ describe('Private initiative controls', () => {
     await assert.rejects(execute('review_report'));
   });
 
-  it('exercises the owner preview, worker sweep, review and changed-evidence path through the inbox', async () => {
+  function reviewServices() {
     const sources: Sources = {
       initiative: service,
       collect: async () => [candidate],
@@ -338,7 +456,6 @@ describe('Private initiative controls', () => {
       notify: async () => {
         throw new Error('Unexpected delivery');
       },
-      updateChannels: async () => {},
       voiceAllowed: async () => false,
       investigate: async () => '',
       rank: async () => [],
@@ -354,6 +471,132 @@ describe('Private initiative controls', () => {
     };
     const inbox = new InsightService(repository, sources, policy, () => now);
     const worker = new InsightWorker(repository, sources, policy, () => now);
+    return { inbox, worker };
+  }
+
+  const choices = [
+    ['deadline', 1800],
+    ['before_15m', 1785],
+    ['before_1h', 1740],
+    ['morning', 1380],
+    ['custom', 25],
+    ['in_1h', 60],
+  ] as const;
+
+  for (const [reminderTiming, minutes] of choices) {
+    it('binds the preview and approval to the same ' + reminderTiming + ' reminder instant', async () => {
+      candidate.confirmedDueAt = iso(now + 1800 * 60000);
+      await learnedCommitment();
+      const { inbox } = reviewServices();
+      const action = 'create_reminder';
+      const revision = item.revision;
+      const expected = iso(now + minutes * 60000);
+      const request = {
+        action,
+        revision,
+        reminderTiming,
+        ...(reminderTiming === 'custom' ? { remindAt: expected } : {}),
+      };
+      const view = await inbox.preview(userId, item.id, request);
+      assert.ok(view.description.includes(expected));
+      assert.equal((await repository.intent(userId, view.id))?.remindAt, expected);
+      assert.equal(createRun.callCount + handle.callCount, 0);
+      now += 3000;
+      await inbox.confirm(userId, item.id, { revision, previewId: view.id });
+      const input = await inbox.approvedAutomation(userId, view.id, action);
+      const intent = await repository.intent(userId, view.id);
+      assert.ok(intent);
+      const ctx = {
+        userId,
+        runId: 'run',
+        conversation: { id: 'private' },
+        authorizeDispatch: async () => {},
+      };
+      const result = await service.dispatch(owner, candidate, intent, input, ctx);
+      assert.equal(result.status, 'created');
+      assert.equal(handle.firstCall.args[1].schedule.dueAt, expected);
+    });
+  }
+
+  it('rejects tampered times and changed deadlines between preview and confirmation', async () => {
+    candidate.confirmedDueAt = iso(now + day);
+    await learnedCommitment();
+    const { inbox } = reviewServices();
+    const request = {
+      action: 'create_reminder',
+      revision: item.revision,
+      reminderTiming: 'deadline' as const,
+    };
+    const first = await inbox.preview(userId, item.id, request);
+    await db('insight_intents')
+      .where({ id: first.id })
+      .update({ remindAt: iso(now + day / 2) });
+    const confirm = (previewId: string) =>
+      inbox.confirm(userId, item.id, { revision: item.revision, previewId });
+    await assert.rejects(confirm(first.id));
+    const second = await inbox.preview(userId, item.id, request);
+    candidate.confirmedDueAt = iso(now + 120000);
+    await assert.rejects(confirm(second.id));
+    assert.equal(createRun.callCount + handle.callCount, 0);
+  });
+
+  it('keeps the legacy one-hour choice and withholds deadline choices without a confirmed date', async () => {
+    await learnedCommitment();
+    const { inbox } = reviewServices();
+    const request = { action: 'create_reminder', revision: item.revision };
+    for (const reminderTiming of ['deadline', 'before_15m', 'before_1h', 'morning'] as const) {
+      await assert.rejects(inbox.preview(userId, item.id, { ...request, reminderTiming }));
+    }
+    const legacy = await inbox.preview(userId, item.id, request);
+    assert.ok(legacy.description.includes(iso(now + 3600000)));
+    const at = (time: number) =>
+      inbox.preview(userId, item.id, {
+        ...request,
+        reminderTiming: 'custom',
+        remindAt: iso(time),
+      });
+    await assert.rejects(at(now + 365 * day + 1));
+    assert.ok((await at(now + 365 * day)).description.includes(iso(now + 365 * day)));
+    const passing = await at(now + 1000);
+    now += 1000;
+    await assert.rejects(inbox.confirm(userId, item.id, { revision: item.revision, previewId: passing.id }));
+    assert.equal(createRun.callCount + handle.callCount, 0);
+  });
+
+  it('rejects past and late reminders and rechecks time when the claim begins', async () => {
+    candidate.confirmedDueAt = iso(now + 120000);
+    await learnedCommitment();
+    const { inbox } = reviewServices();
+    const request = { action: 'create_reminder', revision: item.revision };
+    await assert.rejects(inbox.preview(userId, item.id, request));
+    for (const offset of [-1, 0, 120001, 366 * day]) {
+      await assert.rejects(
+        inbox.preview(userId, item.id, {
+          ...request,
+          reminderTiming: 'custom',
+          remindAt: iso(now + offset),
+        }),
+      );
+    }
+    const view = await inbox.preview(userId, item.id, { ...request, reminderTiming: 'deadline' });
+    await inbox.confirm(userId, item.id, { revision: item.revision, previewId: view.id });
+    const intent = await repository.intent(userId, view.id);
+    assert.ok(intent);
+    const input = await service.prepared(owner, candidate, intent);
+    const ctx = {
+      userId,
+      runId: 'run',
+      conversation: { id: 'private' },
+      authorizeDispatch: async () => {
+        now += 120000;
+      },
+    };
+    await assert.rejects(service.dispatch(owner, candidate, intent, input, ctx), /time has passed/);
+    assert.equal(handle.callCount, 0);
+  });
+
+  it('exercises the owner preview, worker sweep, review and changed-evidence path through the inbox', async () => {
+    const { inbox, worker } = reviewServices();
     async function confirm(action: string) {
       const revision = item.revision;
       const preview = await inbox.preview(userId, item.id, { action, revision });
@@ -462,6 +705,20 @@ describe('Private initiative controls', () => {
     assert.equal(createRun.callCount, 1);
   });
 
+  it('only reconciles terminal checklist status from the exact approved private Run', async () => {
+    const receipt = await execute('delegate_checklist');
+    assert.equal(receipt.status, 'queued');
+    const run = { id: 'run', userId, conversationId: 'private', status: 'completed' };
+    getRun.resolves({ ...run, userId: 'other' });
+    assert.equal((await service.activity(owner, item))[0].status, 'queued');
+    getRun.resolves(run);
+    assert.equal((await service.activity(owner, item))[0].status, 'completed');
+    getRun.resetHistory();
+    assert.equal((await service.activity(owner, item))[0].status, 'completed');
+    assert.equal(getRun.callCount, 0);
+    assert.equal(createRun.callCount, 1);
+  });
+
   it('denies changes after preview and keeps uncertainty visible without a retry', async () => {
     const { intent } = await preview('delegate_checklist');
     await db('insight_accounts').where({ userId }).update({ enabled: false });
@@ -471,6 +728,7 @@ describe('Private initiative controls', () => {
     createRun.rejects(new Error('Unknown admission'));
     assert.equal((await execute('delegate_checklist')).status, 'uncertain');
     assert.equal(createRun.callCount, 1);
+    assert.equal((await service.activity(owner, item))[0].conversationId, 'private');
     assert.equal((await service.activity(owner, item))[0].status, 'uncertain');
   });
 });

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { savedPledgePredicate } from './CommitmentIndex.js';
 import type { MemorySaveResult } from '../../../../domain/models/memories/Memory.js';
 import { DuplicateMemoryError } from '../../../../domain/errors/MemoryManagementErrors.js';
 import { applyContextScope } from './ContextScopeQuery.js';
@@ -134,6 +135,8 @@ export class KnexMemoryDao implements MemoryDao {
 
   async listMemories(input: ListMemoriesInput): Promise<MemoryPage> {
     const baseQuery = this.knexClient<MemoryRow>('eligible_memories as memories').where({ userId: input.userId });
+    if (input.commitmentCandidates)
+      baseQuery.whereRaw(savedPledgePredicate(this.knexClient.client.dialect === 'postgresql'));
 
     applyContextScope(baseQuery, 'memories.projectId', input.userId, input.contextScope);
     if (input.projectId !== undefined) baseQuery.where({ projectId: input.projectId });

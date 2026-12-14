@@ -15,7 +15,7 @@ export function trackZone(periods: ZonePeriod[], zone: string, now: number) {
   return [...periods.slice(-31), { since: now, zone }];
 }
 
-function uniqueInstant(date: string, hour: number, minute: number, zone: string) {
+export function uniqueInstant(date: string, hour: number, minute: number, zone: string) {
   const rules = moment.tz.zone(zone);
   if (!rules) return;
   const wall = Date.parse(date) + (hour * 60 + minute) * 60_000;

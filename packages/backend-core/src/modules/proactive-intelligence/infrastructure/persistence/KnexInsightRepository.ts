@@ -1,3 +1,5 @@
+import { feedbackReflection, type FeedbackContext } from '../../application/FeedbackReflection.js';
+import type { FeedbackReflection } from '../../../../core/infrastructure/persistence/repositories/identity/RecordFeedbackReflection.js';
 import { KnexInsightReview } from './KnexInsightReview.js';
 import { indexDecision, recordRevision, revokeDecisions } from './DecisionIndex.js';
 import type { ChangeReason } from '../../application/Review.js';
@@ -6,7 +8,14 @@ import { KnexOperations } from './KnexOperations.js';
 import { trackZone } from '../../domain/CommitmentDate.js';
 import type { Knex } from 'knex';
 import { day, defaults, type Preferences, type Scope } from '../../domain/Insight.js';
-import type { Account, Item, Preview, Repository, ReservationKeys } from '../../application/Ports.js';
+import type {
+  Account,
+  ChannelChanges,
+  Item,
+  Preview,
+  Repository,
+  ReservationKeys,
+} from '../../application/Ports.js';
 
 const users = 'insight_accounts',
   items = 'insight_items',
@@ -50,6 +59,12 @@ export class KnexInsightRepository implements Repository {
   constructor(
     private readonly db: Knex,
     readonly changed?: (userId: string, reason: ChangeReason) => Promise<void>,
+    private readonly reflect?: (tx: Knex.Transaction, event: FeedbackReflection) => Promise<void>,
+    private readonly channelWriter?: (
+      tx: Knex.Transaction,
+      userId: string,
+      patch: ChannelChanges,
+    ) => Promise<void>,
   ) {
     this.review = new KnexInsightReview(db);
     this.operations = new KnexOperations(db);
@@ -59,7 +74,7 @@ export class KnexInsightRepository implements Repository {
     if (!row) return { userId, settings: defaults(), since: 0, revision: 0, due: 0 };
     return {
       userId,
-      settings: { semantic: false, clarifyDates: false, ...JSON.parse(row.settings) },
+      settings: { ...defaults(), ...JSON.parse(row.settings) },
       imports: row.enabled ? await this.operations.grants(userId) : [],
       since: Number(row.since),
       revision: row.revision,
@@ -68,12 +83,19 @@ export class KnexInsightRepository implements Repository {
       grantedAt: JSON.parse(row.grantedAt),
     };
   }
-  async save(a: Account, p: Preferences, now: number) {
+  private async writeChannels(tx: Knex.Transaction, userId: string, patch: ChannelChanges) {
+    if (patch.push === undefined && patch.toast === undefined) return;
+    if (!this.channelWriter) throw new Error('No Insights channel writer is configured');
+    await this.channelWriter(tx, userId, patch);
+  }
+  async save(a: Account, p: Preferences, now: number, channels?: ChannelChanges) {
     return this.db.transaction(async (tx) => {
       const { userId } = a;
       const changed = a.settings.enabled !== p.enabled;
       const grants = Object.fromEntries(p.sources.map((s) => [s, changed ? now : (a.grantedAt?.[s] ?? now)]));
-      if (p.clarifyDates) grants.clarifyDates = a.grantedAt?.clarifyDates ?? now;
+      if (p.clarifyDates && !p.shadow && !p.paused) grants.clarifyDates = a.grantedAt?.clarifyDates ?? now;
+      if (p.reflectOnFeedback && !p.shadow && !p.paused)
+        grants.reflectOnFeedback = a.grantedAt?.reflectOnFeedback ?? now;
       const update = {
         settings: JSON.stringify(p),
         revision: p.revision,
@@ -92,10 +114,13 @@ export class KnexInsightRepository implements Repository {
           .onConflict('userId')
           .ignore()
           .returning('userId');
-        return inserted.length === 1;
+        if (!inserted.length) return false;
+        if (channels) await this.writeChannels(tx, userId, channels);
+        return true;
       }
       const ok = await tx(users).where({ userId, revision: a.revision }).update(update);
       if (!ok) return false;
+      if (channels) await this.writeChannels(tx, userId, channels);
       await revokeDecisions(tx, a, p);
       await this.operations.invalidate(tx, userId, p);
       await tx(intents).where({ userId }).del();
@@ -230,12 +255,20 @@ export class KnexInsightRepository implements Repository {
         .update({ state: 'withdrawn', updatedAt: now, revision: tx.raw('?? + 1', ['revision']) });
       return true;
     });
-    if (result && (updated || withdrawn))
+    if (result && !account.settings.shadow && (updated || withdrawn))
       await this.changed?.(account.userId, withdrawn ? 'withdrawal' : 'items');
     return result;
   }
-  async feedback(row: Item, previousRevision: number) {
+  async feedback(row: Item, previousRevision: number, context?: FeedbackContext) {
     return this.db.transaction(async (tx) => {
+      if (
+        context &&
+        !(await tx(users)
+          .where({ userId: row.userId, revision: context.account.revision, enabled: true })
+          .forUpdate()
+          .first('userId'))
+      )
+        return false;
       const changed = await tx(items)
         .where({ id: row.id, userId: row.userId, revision: previousRevision })
         .update({
@@ -254,6 +287,10 @@ export class KnexInsightRepository implements Repository {
           row.updatedAt,
           row.response ?? (row.seen ? 'read' : 'undo'),
         );
+      if (changed && context && this.reflect) {
+        const event = feedbackReflection(row, context);
+        if (event) await this.reflect(tx, event);
+      }
       return !!changed;
     });
   }
@@ -318,7 +355,8 @@ export class KnexInsightRepository implements Repository {
         );
       } else recent.andWhere({ bucket });
       const rows = await recent.orderBy('at', 'desc').limit(limit);
-      if (rows.length + effects.length > limit || (rows.length && now - Number(rows[0].at) < gap)) return false;
+      if (rows.length + effects.length > limit || (rows.length && now - Number(rows[0].at) < gap))
+        return false;
       return insertReservations(tx, userId, effects, bucket, now);
     });
   }

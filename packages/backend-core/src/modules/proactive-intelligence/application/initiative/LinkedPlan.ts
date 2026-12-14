@@ -5,7 +5,8 @@ import type { Authority } from './ChecklistPolicy.js';
 
 export const linkedActions = ['create_reminder', 'create_watcher', 'create_workflow_draft'] as const;
 export type LinkedAction = (typeof linkedActions)[number];
-export const isLinked = (name: string): name is LinkedAction => linkedActions.some((action) => action === name);
+export const isLinked = (name: string): name is LinkedAction =>
+  linkedActions.some((action) => action === name);
 export const targetFunction = {
   create_reminder: 'create_scheduled_task',
   create_watcher: 'create_watcher',
@@ -15,7 +16,8 @@ export const applyName = 'apply_insight_automation';
 export const readName = 'read_linked_commitment';
 
 export function linkedChoices(owner: Account, c: Candidate, policy: Authority): LinkedAction[] {
-  if (!owner.settings.model || !owner.settings.investigate || !policy.model || policy.modelLimit < 2) return [];
+  if (!owner.settings.model || !owner.settings.investigate || !policy.model || policy.modelLimit < 2)
+    return [];
   return memoryChoices(c);
 }
 
@@ -37,7 +39,7 @@ export function automationPlan(c: Candidate, intent: Preview, model: string) {
       executionMode: 'message',
       conversationRoutingPolicy: 'reply_to_origin',
       deliveryChannels: ['conversation'],
-      schedule: { dueAt: iso(at + day / 24), timezone: 'UTC' },
+      schedule: { dueAt: intent.remindAt ?? iso(at + day / 24), timezone: 'UTC' },
       payload: { kind: 'message', content: [{ text: 'Review this commitment. ' + c.summary }] },
     };
   }
@@ -79,7 +81,9 @@ export function describePlan(c: Candidate, intent: Preview, policy: Authority) {
     intent.action === 'create_workflow_draft'
       ? 'Create an editable workflow draft containing the procedure and success check. Nothing will run or publish.'
       : intent.action === 'create_reminder'
-        ? 'Create one reminder in this new conversation in about one hour. No email will be sent.'
+        ? 'Create one reminder in the new conversation for ' +
+          plan.schedule?.dueAt +
+          '. No email will be sent.'
         : 'Create a Watcher that checks this commitment every six hours and notifies once if it is still open after one day. No model is used for those checks.';
   return [
     details,
