@@ -1,5 +1,12 @@
 # @gaia-framework/core-sdk
 
+## 2.20.0
+
+### Minor Changes
+
+- 9f5fe51: Use `runs.decideCompanion` to request an optional presentation cue for an owned Run without a voice call. Activity requests send no chat text to the configured model. Explicit dialogue requests can use a limited excerpt of the triggering message and optional communication preferences. These requests share the voice companion model and rate limits.
+- 9f5fe51: Add `voiceSessions.decideCompanion` and typed requests and responses for AI-directed gestures during an active voice call. Support multi-step responses, activity-only requests and opt-in personalization.
+
 ## 2.20.0-rc.0
 
 ### Minor Changes
