@@ -10,6 +10,7 @@ import {
   writeSecurity,
 } from '../../../../shared/http/openapi/contractHelpers.js';
 import * as input from '../../application/Inputs.js';
+import { command, continuityResponse } from '../../application/continuity/Contract.js';
 import { categories, defaults } from '../../domain/Insight.js';
 const text = z.string(),
   flag = z.boolean(),
@@ -41,6 +42,7 @@ const item = z
     verifiedAt: time,
     expiresAt: time,
     confirmedDueAt: time.optional(),
+    investigation: text.optional(),
     snoozedUntil: time.nullable(),
     projectId: text.nullable(),
     assistantId: text.nullable(),
@@ -93,7 +95,20 @@ const sampleItem = {
   evidence: [sampleEvidence],
   actions: ['draft'],
 };
+const sampleContinuity = {
+  revision: 1,
+  rememberFeedback: false,
+  smartCatchUp: false,
+  backgroundInvestigations: false,
+  reviewBehavior: false,
+  groups: [],
+  goals: [],
+  signals: [],
+  reflections: [],
+};
 const examples: Record<string, unknown> = {
+  getInsightContinuity: sampleContinuity,
+  updateInsightContinuity: { ...sampleContinuity, revision: 2, smartCatchUp: true },
   getInsightCatchUp: {
     items: [sampleItem],
     remaining: 0,
@@ -188,6 +203,19 @@ export const insightsHttpContract = {
         parameters: paging,
       },
     },
+    '/continuity': {
+      get: {
+        ...read('getInsightContinuity', 'Review goals, grouped updates and learning', continuityResponse),
+        parameters: Object.entries(input.scope.shape).map(([key, schema]) => queryParameter(key, schema)),
+      },
+      post: write(
+        'updateInsightContinuity',
+        'Change goals and learning choices',
+        continuityResponse,
+        command,
+        { revision: 1, action: 'settings', smartCatchUp: true },
+      ),
+    },
     '/catch-up': {
       get: {
         ...read(
@@ -246,6 +274,7 @@ export const insightsHttpContract = {
           notificationsEnabled: flag,
           voiceEnabled: flag,
           reviewEnabled: flag,
+          continuityEnabled: flag.optional(),
           serverTime: time,
         }),
       ),

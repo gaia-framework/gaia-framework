@@ -17,6 +17,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import InsightSettings from './InsightSettings';
+import GoalsView from './continuity/GoalsView';
+import type { InsightContinuity, InsightContinuityChange } from '@gaia-framework/browser-sdk';
 import InsightCard from './InsightCard';
 import { CatchUp, QuietView } from './VisitViews';
 import InsightHistory from './InsightHistory';
@@ -27,10 +29,12 @@ const views = {
   inbox: 'Inbox',
   'catch-up': 'Since my last visit',
   briefing: 'Briefing',
+  goals: 'Goals & learning',
   history: 'History',
   settings: 'Settings',
 };
 type Data = {
+  continuity?: InsightContinuity;
   status: InsightStatus;
   prefs: InsightPreferences;
   sources: InsightSource[];
@@ -170,12 +174,22 @@ function OwnedInsights({
       const catchUp =
         view === 'catch-up' && status.reviewEnabled ? await api.catchUp(destination, opts) : undefined;
       const quiet = view === 'quiet' && status.reviewEnabled ? await api.quiet(destination, opts) : undefined;
+      const continuity =
+        view === 'goals' &&
+        status.continuityEnabled &&
+        status.available &&
+        prefs.enabled &&
+        !prefs.paused &&
+        !status.shadow
+          ? await api.continuity(destination, opts)
+          : undefined;
       if (id) page.items = [await api.get(id, opts)];
       else if (view === 'briefing') page = await api.briefing(filter, opts);
-      else if (!['settings', 'catch-up', 'quiet'].includes(view)) page = await api.list(filter, opts);
+      else if (!['goals', 'settings', 'catch-up', 'quiet'].includes(view))
+        page = await api.list(filter, opts);
       if (!controller.signal.aborted) {
         setError('');
-        setData({ status, prefs, sources: catalog.sources, page, catchUp, quiet });
+        setData({ status, prefs, sources: catalog.sources, page, catchUp, quiet, continuity });
       }
     }
     void load().catch(() => {
@@ -198,6 +212,25 @@ function OwnedInsights({
       changed();
     } catch {
       setError('Unable to save this change. Reload to review the current settings.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveContinuity(action: InsightContinuityChange, revision = data?.continuity?.revision) {
+    if (busy || revision === undefined) return false;
+    setBusy(true);
+    setError('');
+    try {
+      const current = await api.updateContinuity({ ...scope, ...action, revision });
+      setData((previous) => previous && { ...previous, continuity: current });
+      changed();
+      return true;
+    } catch {
+      setError(
+        'Unable to save. Check the tracking format and permissions. Reload before retrying if another device made changes.',
+      );
+      reload();
+      return false;
     } finally {
       setBusy(false);
     }
@@ -283,6 +316,7 @@ function OwnedInsights({
           <div className="insight-toolbar">
             <nav className="tasks-filters" aria-label="Insight views">
               {Object.entries(views)
+                .filter(([key]) => key !== 'goals' || (canCheck && data?.status.continuityEnabled))
                 .filter(([key]) => key !== 'catch-up' || data?.status.reviewEnabled)
                 .map(([key, v]) => (
                   <button
@@ -319,7 +353,19 @@ function OwnedInsights({
                 <button onClick={() => filter('view', 'settings')}>Review source access</button>
               </p>
             )}
-            {view === 'settings' ? (
+            {view === 'goals' ? (
+              data.continuity && !ungranted ? (
+                <GoalsView
+                  data={data.continuity}
+                  prefs={data.prefs}
+                  onChange={saveContinuity}
+                  busy={busy}
+                  settings={() => filter('view', 'settings')}
+                />
+              ) : (
+                <p>Enable Insights for this destination to manage goals.</p>
+              )
+            ) : view === 'settings' ? (
               <InsightSettings
                 api={api}
                 key={data.prefs.revision}

@@ -1,4 +1,5 @@
 import { interruptionHold } from './Availability.js';
+import { ContinuityService } from './continuity/ContinuityService.js';
 import { reducesAccess, unavailableGrant } from '../domain/Consent.js';
 import { visible as categoryVisible, canInterrupt, deliveryOpen } from '../domain/CategoryPolicy.js';
 import { InsightOperations } from './Operations.js';
@@ -28,6 +29,9 @@ import type { Page } from './Inputs.js';
 const missing = () => new AppError(404, 'Insight unavailable');
 const stale = () => new AppError(409, 'This changed. Refresh and try again.');
 export class InsightService {
+  get continuity() {
+    return new ContinuityService(this.db, this.sources, this.config, this.clock);
+  }
   get review() {
     return new InsightReview(
       this.db,
@@ -56,6 +60,7 @@ export class InsightService {
     return {
       available: c.enabled,
       reviewEnabled: true,
+      continuityEnabled: true,
       shadow: c.shadow || !!settings.shadow,
       serverShadow: c.shadow,
       notificationCeiling: Math.min(c.dailyNotificationLimit, 100),
@@ -479,7 +484,13 @@ export class InsightService {
       a,
       now,
       this.config.personalizationEnabled,
-    ).find(({ row, candidate }) => !row.seen && !row.notified && allowsSpeech(candidate, p));
+    ).find(
+      ({ row, candidate }) =>
+        !row.seen &&
+        !row.notified &&
+        (!a.continuity?.smartCatchUp || row.reviewedDigest !== row.digest) &&
+        allowsSpeech(candidate, p),
+    );
     if (!primary || (await interruptionHold(this.sources, a, this.clock(), request.sessionId))) return none;
     if (!(await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId))) return none;
     const dispatch = this.clock();

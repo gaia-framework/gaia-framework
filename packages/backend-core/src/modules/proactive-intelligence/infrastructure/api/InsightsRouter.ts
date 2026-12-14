@@ -4,6 +4,7 @@ import type { AuthenticatedRequest } from '../../../../shared/types/authTypes.js
 import { AppError } from '../../../../shared/types/errorTypes.js';
 import type { InsightService } from '../../application/InsightService.js';
 import * as inputs from '../../application/Inputs.js';
+import { command } from '../../application/continuity/Contract.js';
 
 function owner(req: AuthenticatedRequest) {
   if (!req.userId) throw new AppError(401, 'Unauthorized');
@@ -26,6 +27,12 @@ export class InsightsRouter {
     });
     this.router.get('/status', async (req, res) => {
       res.json(await service.status(owner(req)));
+    });
+    this.router.get('/continuity', async (req, res) => {
+      res.json(await service.continuity.read(owner(req), parse(inputs.scope, req.query)));
+    });
+    this.router.post('/continuity', async (req, res) => {
+      res.json(await service.continuity.update(owner(req), parse(command, req.body)));
     });
     this.router.get('/catch-up', async (req, res) => {
       res.json(await service.review.catchUp(owner(req), parse(inputs.scope, req.query)));

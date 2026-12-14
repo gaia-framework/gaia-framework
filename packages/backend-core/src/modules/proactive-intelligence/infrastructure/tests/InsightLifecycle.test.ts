@@ -1,6 +1,7 @@
 import * as visits from '../persistence/db/knex/migrations/insights/20261213000500_insight_reviews.js';
 import * as initiative from '../persistence/db/knex/migrations/insights/20261213000200_initiative.js';
 import * as controls from '../persistence/db/knex/migrations/insights/20261214000100_insight_controls.js';
+import * as continuity from '../persistence/db/knex/migrations/insights/20261214000300_insight_continuity.js';
 import * as operations from '../persistence/db/knex/migrations/insights/20261213000300_insight_operations.js';
 import { recordingZone } from '../../domain/CommitmentDate.js';
 import { strict as assert } from 'node:assert';
@@ -116,6 +117,7 @@ describe('Insights lifecycle with a real SQL lease', () => {
     await visits.up(db);
     await initiative.up(db);
     await controls.up(db);
+    await continuity.up(db);
     repo = new KnexInsightRepository(db, undefined, undefined, async (_, _owner, patch) => {
       channels = { toast: patch.toast ?? channels.toast, push: patch.push ?? channels.push };
     });
@@ -171,6 +173,7 @@ describe('Insights lifecycle with a real SQL lease', () => {
     worker = new InsightWorker(repo, sources, config, () => now);
   });
   afterEach(async () => {
+    await continuity.down(db);
     await controls.down(db);
     await initiative.down(db);
     await visits.down(db);
@@ -179,6 +182,201 @@ describe('Insights lifecycle with a real SQL lease', () => {
     await db.destroy();
   });
   const enable = () => api.save(owner, { revision: 0, enabled: true, sources: ['memory'], voice: true });
+
+  it('surfaces the next verified milestone after a previous update expired without repeating unchanged evidence', async () => {
+    sources.checkSteps = async () => new Map([['npm example@1.0.0', { done: true, detail: 'Published' }]]);
+    candidates = [];
+    await api.save(owner, { revision: 0, enabled: true, sources: ['memory'], investigate: true });
+    const opts = await api.continuity.update(owner, {
+      revision: 1,
+      action: 'settings',
+      smartCatchUp: true,
+      backgroundInvestigations: true,
+    });
+    const goal = {
+      title: 'Publish app',
+      action: 'save_goal',
+      state: 'active',
+      steps: [
+        { label: 'npm example@1.0.0', done: false },
+        { label: 'Check build', done: false },
+      ],
+    } as const;
+    const saved = await api.continuity.update(owner, {
+      ...goal,
+      steps: [...goal.steps],
+      revision: opts.revision,
+    });
+    await tick();
+    const first = (await page()).items[0];
+    await api.feedback(owner, first.id, { action: 'read', revision: first.revision });
+    await tick(day + 1);
+    await tick();
+    assert.deepEqual((await api.continuity.read(owner, {})).groups, []);
+    await api.continuity.update(owner, {
+      ...goal,
+      steps: [goal.steps[0], { ...goal.steps[1], done: true }],
+      id: saved.goals[0].id,
+      revision: saved.revision,
+    });
+    await tick();
+    const latest = await api.continuity.read(owner, {});
+    assert.equal(latest.groups.length, 1);
+    assert.match(latest.groups[0].summary, /All tracked steps/);
+    assert.deepEqual(latest.groups[0].itemIds, [first.id]);
+  });
+
+  it('expires ranking signals even for a paused account and never revives them on resuming', async () => {
+    await api.save(owner, { revision: 0, enabled: true, sources: ['memory'], personalize: true });
+    const opts = await api.continuity.update(owner, {
+      revision: 1,
+      action: 'settings',
+      rememberFeedback: true,
+    });
+    await tick();
+    const item = (await page()).items[0];
+    await api.feedback(owner, item.id, { action: 'fewer', revision: item.revision });
+    assert.equal((await api.continuity.read(owner, {})).signals.length, 1);
+    const paused = await api.save(owner, { revision: opts.revision, paused: true });
+    await tick(8 * day);
+    assert.equal((await db('insight_learning')).length, 0);
+    await api.save(owner, { revision: paused.revision, paused: false });
+    assert.deepEqual((await api.continuity.read(owner, {})).signals, []);
+  });
+
+  describe('smart catch-up delivery', () => {
+    let held: boolean;
+    let targets: (string | null)[];
+
+    const routine = (key: string): Candidate => ({ ...candidates[0], key, summary: key, urgent: false });
+    const sent = async () => (await repo.items(owner, personal)).filter((item) => item.notified !== null);
+    const acknowledge = async () => {
+      const review = await api.review.catchUp(owner, {});
+      assert.ok(review.checkpoint);
+      await api.review.acknowledge(owner, { checkpoint: review.checkpoint });
+    };
+
+    beforeEach(async () => {
+      held = true;
+      targets = [];
+      sources.busy = async () => held;
+      sources.notify = async (_, id, target, canPush) => {
+        deliveries.push(id);
+        if (await canPush()) targets.push(target);
+      };
+      await api.save(owner, {
+        revision: 0,
+        enabled: true,
+        sources: ['memory'],
+        level: 'proactive',
+        push: true,
+        voice: true,
+        respectAvailability: true,
+      });
+      await api.continuity.update(owner, { revision: 1, action: 'settings', smartCatchUp: true });
+    });
+
+    it('releases held routine updates in batches of five with one interruption per batch', async () => {
+      candidates = Array.from({ length: 7 }, (_, i) => routine('Report ' + i));
+      await tick();
+      const { groups } = await api.continuity.read(owner, {});
+      assert.equal(groups.length, 1);
+      assert.equal(groups[0].itemIds.length, 7);
+      assert.deepEqual(deliveries, []);
+      assert.equal((await api.operations.diagnostics(owner)).interruptions, 0);
+
+      held = false;
+      await tick();
+      assert.deepEqual(targets, [null]);
+      assert.equal((await sent()).length, 5);
+      assert.equal((await api.operations.diagnostics(owner)).interruptions, 1);
+      await tick();
+      assert.equal(deliveries.length, 1);
+      await tick(3600000);
+      assert.deepEqual(targets, [null, null]);
+      assert.equal((await sent()).length, 7);
+      assert.ok((await page()).items.every((item) => !item.read));
+      await tick(3600000);
+      assert.equal(deliveries.length, 2);
+      assert.equal((await api.operations.diagnostics(owner)).interruptions, 2);
+    });
+
+    it('keeps a held urgent item separate and leaves routine updates for the next interruption', async () => {
+      candidates.push(routine('First report'), routine('Second report'));
+      await tick();
+      const { groups } = await api.continuity.read(owner, {});
+      const urgent = groups.find((group) => group.urgent);
+      assert.equal(urgent?.itemIds.length, 1);
+      assert.equal(groups.find((group) => !group.urgent)?.itemIds.length, 2);
+      assert.deepEqual(deliveries, []);
+      held = false;
+      await tick();
+      assert.deepEqual(targets, urgent?.itemIds);
+      assert.deepEqual(
+        (await sent()).map((item) => item.id),
+        urgent?.itemIds,
+      );
+      await tick(3600000);
+      assert.deepEqual(targets, [urgent?.itemIds[0], null]);
+      assert.equal((await sent()).length, 3);
+    });
+
+    it('skips seen and acknowledged alerts across push and voice, reopening a changed digest', async () => {
+      await tick();
+      const original = (await page()).items[0];
+      await acknowledge();
+      candidates.push({ ...candidates[0], key: 'seen', summary: 'Already seen' });
+      await tick();
+      const seen = (await page()).items.find((item) => item.id !== original.id)!;
+      await api.feedback(owner, seen.id, { action: 'read', revision: seen.revision });
+      held = false;
+      await tick();
+      assert.deepEqual((await api.continuity.read(owner, {})).groups, []);
+      assert.equal((await api.get(owner, original.id)).read, false);
+      assert.equal((await api.review.quiet(owner, {})).eligible, 0);
+      assert.equal(
+        (await api.voice(owner, { conversationId: 'regular', sessionId: 'active' })).announcement,
+        null,
+      );
+      assert.deepEqual(deliveries, []);
+      assert.equal((await api.operations.diagnostics(owner)).interruptions, 0);
+
+      candidates[0].summary = 'A revised forecast is due sooner';
+      await tick();
+      assert.deepEqual(targets, [original.id]);
+      assert.deepEqual(
+        (await sent()).map((item) => item.id),
+        [original.id],
+      );
+    });
+
+    it('rechecks acknowledgements after the bell event and before provider delivery', async () => {
+      held = false;
+      const allowed: boolean[] = [];
+      sources.notify = async (_, _id, _target, canPush) => {
+        allowed.push(await canPush());
+        await acknowledge();
+        allowed.push(await canPush());
+      };
+      await tick();
+      assert.deepEqual(allowed, [true, false]);
+    });
+
+    it('respects opting out during a hold and restores individual notifications', async () => {
+      candidates = [routine('First report'), routine('Second report')];
+      await tick();
+      await api.continuity.update(owner, { revision: 2, action: 'settings', smartCatchUp: false });
+      held = false;
+      await tick();
+      assert.equal(targets.length, 1);
+      assert.ok(targets[0]);
+      assert.deepEqual(
+        (await sent()).map((item) => item.id),
+        targets,
+      );
+    });
+  });
+
   it('rolls preferences back with a failed channel write and rejects stale delivery grants', async () => {
     const atomic = new KnexInsightRepository(db, undefined, undefined, writeInsightChannels);
     const service = new InsightService(atomic, sources, config, () => now);

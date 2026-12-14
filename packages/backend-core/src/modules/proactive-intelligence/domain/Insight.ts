@@ -89,6 +89,7 @@ export interface Evidence {
   url?: string;
 }
 export interface Candidate extends Scope {
+  investigation?: string;
   covered?: true | 'unknown';
   historical?: boolean;
   key: string;

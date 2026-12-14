@@ -158,6 +158,12 @@ export default function InsightCard({ item, api, changed, reminderZone }: Readon
       <h2 id={'title-' + item.id}>{item.title}</h2>
       <p>{item.summary}</p>
       <p className="insight-muted">{item.why}</p>
+      {item.investigation && (
+        <section className="insight-investigation">
+          <strong>Background investigation</strong>
+          <div>{item.investigation}</div>
+        </section>
+      )}
       <Evidence item={item} />
       {!!item.activity?.length && (
         <details className="insight-evidence">

@@ -1,4 +1,6 @@
 import { feedbackReflection, type FeedbackContext } from '../../application/FeedbackReflection.js';
+import { signals, persistChoices, rememberDecision, reviewPatterns } from './ContinuityStore.js';
+import type { ContinuityUpdate } from '../../domain/continuity/Continuity.js';
 import type { FeedbackReflection } from '../../../../core/infrastructure/persistence/repositories/identity/RecordFeedbackReflection.js';
 import { KnexInsightReview } from './KnexInsightReview.js';
 import { indexDecision, recordRevision, revokeDecisions } from './DecisionIndex.js';
@@ -75,6 +77,10 @@ export class KnexInsightRepository implements Repository {
     return {
       userId,
       settings: { ...defaults(), ...JSON.parse(row.settings) },
+      ...(row.continuity && {
+        continuity: JSON.parse(row.continuity),
+        signals: await signals(this.db, userId),
+      }),
       imports: row.enabled ? await this.operations.grants(userId) : [],
       since: Number(row.since),
       revision: row.revision,
@@ -88,7 +94,13 @@ export class KnexInsightRepository implements Repository {
     if (!this.channelWriter) throw new Error('No Insights channel writer is configured');
     await this.channelWriter(tx, userId, patch);
   }
-  async save(a: Account, p: Preferences, now: number, channels?: ChannelChanges) {
+  async save(
+    a: Account,
+    p: Preferences,
+    now: number,
+    channels?: ChannelChanges,
+    continuity?: ContinuityUpdate,
+  ) {
     return this.db.transaction(async (tx) => {
       const { userId } = a;
       const changed = a.settings.enabled !== p.enabled;
@@ -120,6 +132,7 @@ export class KnexInsightRepository implements Repository {
       }
       const ok = await tx(users).where({ userId, revision: a.revision }).update(update);
       if (!ok) return false;
+      await persistChoices(tx, a, p, now, continuity);
       if (channels) await this.writeChannels(tx, userId, channels);
       await revokeDecisions(tx, a, p);
       await this.operations.invalidate(tx, userId, p);
@@ -194,7 +207,7 @@ export class KnexInsightRepository implements Repository {
     return rows.map(fromDb);
   }
   private stateAfterUpdate(previous: Item, now: number) {
-    if (previous.state !== 'withdrawn') return previous.state;
+    if (previous.state !== 'withdrawn' && previous.state !== 'expired') return previous.state;
     return Number(previous.snooze) > now ? 'snoozed' : 'active';
   }
 
@@ -215,6 +228,7 @@ export class KnexInsightRepository implements Repository {
         .where('leaseUntil', '>', now)
         .update({ failed: false });
       if (!locked) return false;
+      await reviewPatterns(tx, account, scope, now);
       for (const row of rows) {
         const previous = await tx(items).where({ userId, fingerprint: row.fingerprint }).forUpdate().first();
         if (
@@ -232,6 +246,8 @@ export class KnexInsightRepository implements Repository {
           updated = true;
           await indexDecision(tx, row, inputs?.get(row.digest), previous);
           const muted = ['resolved', 'dismissed'].includes(previous.state);
+          const milestoneChanged =
+            !muted && previous.digest !== row.digest && inputs?.get(row.digest)?.key.startsWith('goal:');
           await tx(items)
             .where({ id: previous.id, revision: previous.revision })
             .update({
@@ -241,7 +257,8 @@ export class KnexInsightRepository implements Repository {
               updatedAt: now,
               state: this.stateAfterUpdate(previous, now),
               reviewedDigest: null,
-              seen: muted || Boolean(previous.seen),
+              seen: !milestoneChanged && (muted || Boolean(previous.seen)),
+              ...(milestoneChanged && { notified: null }),
             });
         }
       }
@@ -287,6 +304,7 @@ export class KnexInsightRepository implements Repository {
           row.updatedAt,
           row.response ?? (row.seen ? 'read' : 'undo'),
         );
+      if (changed && context) await rememberDecision(tx, row, context);
       if (changed && context && this.reflect) {
         const event = feedbackReflection(row, context);
         if (event) await this.reflect(tx, event);
@@ -381,7 +399,12 @@ export class KnexInsightRepository implements Repository {
         .whereNull('notified')
         .where('expires', '>', now)
         .first();
-      if (!current) return;
+      if (
+        !current ||
+        current.seen ||
+        (account.continuity?.smartCatchUp && current.reviewedDigest === current.digest)
+      )
+        return;
       const pending = await tx('insight_deliveries').where(binding).first();
       if (pending) return now - Number(pending.created) < 900000 ? String(pending.id) : undefined;
       const key = briefing ? 'digest:' + date : 'alert:' + item.id;
@@ -409,6 +432,7 @@ export class KnexInsightRepository implements Repository {
   }
   async cleanup(now: number) {
     await this.operations.cleanup(now);
+    await this.db('insight_learning').where('expires', '<=', now).del();
     await this.db(intents).where('expires', '<=', now).del();
     await this.db('insight_deliveries')
       .where('created', '<', now - 900000)

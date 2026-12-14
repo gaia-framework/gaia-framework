@@ -130,8 +130,8 @@ export default function InsightSettings({ api, initial, sources, status, busy, s
           <section className="insight-review" aria-label="Confirm turning off Insights">
             <h3>Turn off Insights and clear its history?</h3>
             <p>
-              This removes your insights, feedback, permissions and alert choices. Your memories, tasks,
-              Watchers and workflow drafts stay in place.
+              This removes your insights, goals, feedback, permissions and alert choices. Your memories,
+              tasks, Watchers and workflow drafts stay in place.
             </p>
             <div className="insight-actions">
               <button type="button" disabled={busy} onClick={() => set(baseline)}>

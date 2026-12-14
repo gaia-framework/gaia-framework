@@ -1,4 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { checkGoals, goalCandidates, investigating } from './continuity/GoalProgress.js';
+import { investigation } from './continuity/Briefing.js';
+import { visible } from '../domain/CategoryPolicy.js';
+import type { Checks } from '../domain/continuity/Tracking.js';
+import { currentGoals, matchesGoal, weight } from '../domain/continuity/Continuity.js';
 import type { Account, Item, Sources, SourceDiagnostic } from './Ports.js';
 import {
   iso,
@@ -105,14 +110,20 @@ export async function collect(
   now: number,
   config: InsightSettings,
   report?: (event: SourceDiagnostic) => void,
+  checked?: Checks,
 ) {
   const p = a.settings;
   if (!config.enabled || !p.enabled || p.paused || !p.sources.length || !(await sources.valid(a.userId, s)))
     return [];
   const grant = (key: string) => a.grantedAt?.[key] ?? a.since;
   const since = Math.max(a.since, grant('project:' + s.projectId), grant('assistant:' + s.assistantId));
-  const candidates = await sources.collect({ ...a, since }, s, now, report);
-  return candidates
+  const account = { ...a, since };
+  const candidates = await sources.collect(account, s, now, report);
+  const background = !config.shadow && investigating(a);
+  const steps =
+    background && visible(config, 'dependency') ? (checked ?? (await checkGoals(a, s, sources))) : new Map();
+  const goals = goalCandidates(a, s, now, steps);
+  const accepted = [...candidates, ...goals]
     .filter(
       (c) =>
         sameDestination(c, s) &&
@@ -123,19 +134,23 @@ export async function collect(
         (!c.historical || (config.memoryEnabled && approvedImport(a, c, now))) &&
         c.evidence.every(
           (e) =>
-            p.sources.includes(e.source) &&
+            (p.sources.includes(e.source) || (goals.includes(c) && e.source === c.key)) &&
             (c.historical || Date.parse(e.observedAt) >= Math.max(since, grant(e.source))) &&
             Date.parse(e.observedAt) <= now,
         ),
     )
     .map((c) => ({
       ...c,
+      ...(!background && c.investigation && { investigation: undefined }),
       ...(c.historical && { urgent: false }),
       actions:
         !c.historical && config.actionsEnabled
           ? c.actions.filter((x) => x !== 'investigate' || (p.investigate && p.sources.includes('recall')))
           : [],
     }));
+  if (!background) return accepted;
+  const permitted = accepted.filter((c) => visible(config, c.kind));
+  return accepted.map((c) => (visible(config, c.kind) ? investigation(c, permitted) : c));
 }
 
 export interface Match {
@@ -157,7 +172,12 @@ export function prioritize(entries: Match[], a: Account, now: number, personaliz
   const muted = new Set<string>();
   for (const { row, candidate: c } of entries) {
     if (row.response === 'mute') muted.add(c.kind);
-    if (personalize && ['fewer', 'inaccurate', 'wrong_timing'].includes(row.response ?? '')) {
+    if (
+      personalize &&
+      !a.continuity?.rememberFeedback &&
+      row.updatedAt >= (a.continuity?.rankingSince ?? 0) &&
+      ['fewer', 'inaccurate', 'wrong_timing'].includes(row.response ?? '')
+    ) {
       // Wrong timing is a short-lived scheduling signal. Do not turn one
       // bad interruption into an indefinite veto on an entire category.
       const days = row.response === 'wrong_timing' ? 1 : 7;
@@ -165,11 +185,18 @@ export function prioritize(entries: Match[], a: Account, now: number, personaliz
       if (decay >= 0.1) scores.set(c.kind, (scores.get(c.kind) ?? 0) - decay);
     }
   }
+  const learned = (c: Candidate) =>
+    personalize && a.continuity?.rememberFeedback
+      ? (a.signals ?? []).reduce((sum, s) => sum + weight(s, c, now), 0)
+      : 0;
   const score = ({ row, candidate: c }: Match) =>
     (c.classification === 'verified' ? 2 : 0) +
     (row.seen ? 0 : 1) +
+    (currentGoals(a.continuity, c).some((g) => matchesGoal(g, c)) ? 2 : 0) +
     (personalize && c.evidence.some((e) => e.label === 'Stated priority') ? 3 : 0) +
-    Math.max(-2, scores.get(c.kind) ?? 0);
+    // Repeated, scoped feedback can outweigh the verified-source bonus (+2),
+    // but never the stated priority bonus (+3) or the urgency tier.
+    Math.max(a.continuity?.rememberFeedback ? -2.5 : -2, (scores.get(c.kind) ?? 0) - learned(c));
   return entries
     .filter(({ row, candidate: c }) => awake(row, now) && !muted.has(c.kind))
     .sort(

@@ -63,6 +63,41 @@ Open **Since my last visit** to see new or changed insights in the selected dest
 
 Choose **Mark updates reviewed** when you finish the displayed page. GAIA remembers the review for your account and destination across devices. Opening the screen alone leaves the review unchanged. Reviewed items keep their read status and stay in the inbox. If another device changes an item or reviews the same page first, reload to check the latest updates. A material change can bring an item back.
 
+## Goals and learning
+
+Open **Insights → Goals & learning**. Select Personal, a project or an assistant. Goals and feedback are private to this destination. The four switches apply across your account and start off. A deployment restriction always takes precedence.
+
+| Option | What changes |
+| --- | --- |
+| Group updates | Group current unread items by goal or topic. Urgent items appear first. After a hold, up to five eligible routine updates can share one generic notification. The normal channel, timing and budget rules still apply. Marking updates reviewed suppresses those versions across devices, including voice offers. |
+| Remember feedback | Requires personalization. Keep a bounded record of explicit feedback after the original item expires. Fewer and inaccurate fade over seven days. Wrong timing has a shorter effect. Ranking applies only to the same category, primary source and destination. You can remove individual signals or reset the destination. |
+| Background investigations | Requires investigation permission. Cross-check related evidence in the same destination and verify active tracking steps. A failing GitHub check can be compared with up to 100 changed files and 50 annotations. GAIA indicates uncertainty, suggests a next check and omits raw diagnostic messages. It never edits repositories or installs packages. |
+| Review my feedback | Requires personalization, learned memory, Adaptive Identity and **Reflect on my feedback**. On a scheduled sweep, GAIA can review feedback given after you opt in. A summary requires two or more still-eligible, unedited journal reflections for the same topic and feedback type. Undo, retirement and loss of access can remove a summary. |
+
+The review runs at most once per day while reviewed signals remain available. It describes patterns in your explicit feedback. Resolving an item alone does not prove it was useful. A review never creates a permission, new personality rule or extra journal entry. Turning off review removes the review history. You can still manage the original journal entries in GAIA Identity.
+
+### Track a goal
+
+Use **New goal**, enter a title and add one milestone per line. Check manual steps yourself. GAIA can associate current items with an active goal when the title or an unfinished step has at least two distinct significant terms and they all occur in the item's summary or primary evidence. This association can raise its priority. It cannot mark a step done. You decide when to complete or reopen the goal.
+
+For automatic verification, enable background investigations and the dependency topic. Select the relevant GitHub repositories in Settings. Each of the following lines uses a reserved format.
+
+```text
+pr owner/framework#123
+release owner/framework v1.2.3
+npm @scope/package@1.2.3
+consumer owner/app @scope/package@1.2.3
+```
+
+1. A pull request clears the step when merged. Successful checks and review alone leave it open.
+2. A release needs a published GitHub release matching the tag. Creating a tag or saving a draft is insufficient.
+3. The npm step sends **only a public package name and version** to the public npm registry without credentials. Never enter a private package on this line. GAIA checks matching publication metadata, integrity information and the tarball origin. It does not download the package.
+4. The consumer step checks direct declarations in the root `package.json` on the repository's default branch. Ranges and mismatched pins need review. It cannot establish workspace coverage, lockfile resolution, installation or compatibility.
+
+Checks can run in parallel. The suggested next step always stops at the first incomplete milestone. A missing grant, provider timeout or incomplete result leaves the check unverified. Paused and completed goals stop checking. Limits are 10 steps per goal, 12 goals and 12 active automated checks per destination, 100 goals and 48 active automated checks across the account.
+
+Pause Insights to keep goals while stopping checks. Turning Insights off clears goals and learning controls. Removing access to a project or assistant removes its goals. Deleting a goal leaves existing tasks alone.
+
 ## Check why GAIA stayed quiet
 
 Open **Why was GAIA quiet?** to inspect the current alert rules. GAIA checks access, deployment switches, channels, local quiet hours, recent reservations, snoozes and eligibility. A reason with a count applies to that many items. Other reasons apply across the destination. Project and assistant updates stay in their own inbox. An eligible item can still require an active call, a running worker or device permission.
@@ -250,6 +285,7 @@ Use a signed-in owner session at `/api/v1/me/insights`. API keys and service act
 
 | Operation | Contract |
 | --- | --- |
+| Goals and learning | When `GET /status` returns `continuityEnabled: true`, use `GET /continuity` for the selected destination. Send `POST /continuity` with optional `projectId` and `assistantId`, the returned `revision` and a `settings`, `save_goal`, `delete_goal` or `reset` action. The revision is shared with preferences. On 409 reload both before applying an edit. |
 | Check availability | `GET /status` returns deployment mode, heartbeat status, oldest due time, server time and model and action availability. `notificationsEnabled` and `voiceEnabled` report effective deployment switches. Each channel also requires owner consent and client support. Older servers may return 404. |
 | Review changes | When `GET /status` returns `reviewEnabled: true`, request `GET /catch-up` with optional `projectId` and `assistantId`. Send those same fields and the exact non-null `checkpoint` to `POST /catch-up/acknowledge` after explicit review. Refetch for the next page of up to 30 or on 409. |
 | Explain alerts | `POST /quiet` takes the same destination and an optional `preview` object with any of `level`, `quietStart`, `quietEnd`, `dailyLimit`, `toast`, `push` and `voice`. Compare `eligible` and `reasons` with the returned preview. A count of zero denotes a general rule. |
@@ -270,6 +306,8 @@ If status contains `timedReminders: true`, a `create_reminder` preview can inclu
 Include an `insight` cursor in the authenticated user session subscription to receive version 1 `insight.changed` events. The reason is one of `items`, `preferences`, `review` or `withdrawal`. Treat these as refetch hints. Never use replay to issue another toast or speech offer. Refresh on foreground and reconnect as a fallback. Older clients can omit this family. A saved-memory change requests a sweep, and periodic SQL reconciliation covers missed hints and sources without event support.
 
 Run the Insights migrations on the shared database before starting API and scheduler processes. `insight_visits` holds the server review timestamp per owner and destination. `insight_items.reviewedDigest` tracks which decision was reviewed. `insight_dependencies` indexes opaque evidence bindings and `insight_revisions` retains bounded change metadata. Revoking source or category access purges affected decisions and resets visit timestamps. Unindexed items from earlier builds are conservatively cleared on revocation. A review is bound to the owner, destination, settings revision, previous visit and the exact rows shown.
+
+The continuity migration adds owner-authored goals and opt-ins to `insight_accounts.continuity`. The `insight_learning` table stores up to 128 scoped feedback records per account with separate ranking and review consent. It holds references, categories, reasons and timestamps. It omits conversation text, diagnostic logs and provider tokens. Expired records no longer contribute and the scheduler removes them even for paused owners. Deleting a decision cascades to its feedback record. Rollback removes both additions, so preserve the database before downgrading.
 
 ### Read an inbox with the SDK
 

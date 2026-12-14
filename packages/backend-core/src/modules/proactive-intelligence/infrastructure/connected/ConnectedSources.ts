@@ -1,4 +1,6 @@
 import type { ConfigService } from '@gaia-framework/config';
+import type { Goal } from '../../domain/continuity/Continuity.js';
+import { goalChecks } from './github/GoalChecks.js';
 import type { Container } from 'inversify';
 import { SharedTypes } from '../../../../shared/di/types.js';
 import { DeviceTypes } from '../../../devices/infrastructure/di/types.js';
@@ -45,6 +47,17 @@ export class ConnectedSources {
   private readonly cooldowns = new Cooldowns();
 
   constructor(private readonly services: Container) {}
+  async checkSteps(account: Account, goals: Goal[]) {
+    const github = this.adapters().find((a) => a.feature === 'github');
+    const selected = account.settings.sources.some((s) => s.startsWith('github:'));
+    const connector =
+      selected && github
+        ? await Promise.resolve()
+            .then(() => github.create())
+            .catch(() => undefined)
+        : undefined;
+    return goalChecks(account, goals, connector);
+  }
 
   async catalog(userId: string): Promise<Source[]> {
     const groups = await Promise.all(

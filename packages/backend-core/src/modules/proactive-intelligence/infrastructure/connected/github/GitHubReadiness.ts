@@ -98,7 +98,7 @@ const result = z.object({
 });
 type Check = z.infer<typeof check>;
 type Pull = z.infer<typeof pull>;
-export type Reading = { title: string; observed: number; excerpt: string };
+export type Reading = { title: string; observed: number; excerpt: string; investigation?: string };
 
 interface Target {
   id: number;

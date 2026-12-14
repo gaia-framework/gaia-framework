@@ -1,4 +1,6 @@
 import type { ImportGrant, OperationsStore } from './Operations.js';
+import type { Continuity, ContinuityUpdate, Signal, Goal } from '../domain/continuity/Continuity.js';
+import type { Checks } from '../domain/continuity/Tracking.js';
 import type { ChangeReason, ReviewStore } from './Review.js';
 import type { ToolExecutionContext } from '../../../core/domain/models/tools/ToolExecutionContext.js';
 import type { ZonePeriod } from '../domain/CommitmentDate.js';
@@ -11,6 +13,8 @@ export interface SourceDiagnostic {
   retryAt?: number;
 }
 export interface Account {
+  continuity?: Continuity;
+  signals?: Signal[];
   userId: string;
   settings: Preferences;
   since: number;
@@ -58,7 +62,13 @@ export interface Repository {
   changed?(userId: string, reason: ChangeReason): Promise<void>;
   operations?: OperationsStore;
   account(userId: string): Promise<Account>;
-  save(account: Account, prefs: Preferences, now: number, channels?: ChannelChanges): Promise<boolean>;
+  save(
+    account: Account,
+    prefs: Preferences,
+    now: number,
+    channels?: ChannelChanges,
+    continuity?: ContinuityUpdate,
+  ): Promise<boolean>;
   request(userId: string, now: number): Promise<void>;
   due(now: number): Promise<string[]>;
   claim(userId: string, token: string, now: number): Promise<boolean>;
@@ -129,6 +139,8 @@ export interface Initiative {
   applyStanding(a: Account, c: Candidate, item: Item, now: number): Promise<void>;
 }
 export interface Sources {
+  checkSteps?(account: Account, scope: Scope, goals: Goal[]): Promise<Checks>;
+  reviewSources?(account: Account, scope: Scope, ids: string[]): Promise<string[]>;
   busy?(owner: Account, now: number, exceptSession?: string): Promise<boolean>;
   history?(a: Account, scope: Scope, now: number): Promise<Candidate[]>;
   initiative?: Initiative;

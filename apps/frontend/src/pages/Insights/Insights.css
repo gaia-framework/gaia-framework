@@ -549,11 +549,20 @@
     font-size: 0.865rem;
     padding-inline: 0.2rem;
   }
-  .insight-toolbar .tasks-filters button.insight-view-catch-up {
+  .insight-toolbar .tasks-filters:not(:has(:nth-child(6))) button.insight-view-catch-up {
     grid-column: span 2;
   }
   .insight-toolbar {
     margin-block: 1rem;
+  }
+}
+@media (max-width: 27rem) {
+  .insight-toolbar .tasks-filters:has(:nth-child(6)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .goal-card > .insight-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .insight-focus,

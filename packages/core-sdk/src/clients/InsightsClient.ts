@@ -3,6 +3,8 @@ import type { RequestOptions } from '../types';
 import type {
   Insight,
   InsightCatchUp,
+  InsightContinuity,
+  InsightContinuityChange,
   InsightDestination,
   InsightSimulation,
   InsightQuiet,
@@ -40,6 +42,15 @@ function segment(id: string) {
 
 export class InsightsClient {
   constructor(private readonly transport: Transport) {}
+  continuity(scope: InsightDestination = {}, options?: RequestOptions) {
+    return this.request<InsightContinuity>('/me/insights/continuity' + params(scope), 'GET', options);
+  }
+  updateContinuity(
+    input: InsightDestination & { revision: number } & InsightContinuityChange,
+    options?: RequestOptions,
+  ) {
+    return this.request<InsightContinuity>('/me/insights/continuity', 'POST', options, input);
+  }
 
   status(options?: RequestOptions) {
     return this.request<InsightStatus>('/me/insights/status', 'GET', options);

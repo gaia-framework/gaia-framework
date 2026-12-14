@@ -1,4 +1,6 @@
 import { CommitmentCoverage } from '../../domain/CommitmentCoverage.js';
+import type { Goal } from '../../domain/continuity/Continuity.js';
+import { feedbackSources } from '../../../../core/infrastructure/persistence/repositories/identity/RecordFeedbackReflection.js';
 import type { DateContext } from '../../../../shared/application/chat/DateClarification.js';
 import type { CognitiveMemoryStore } from '../../../../core/domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import type { ConversationRepository } from '../../../../core/domain/ports/repositories/conversations/ConversationRepository.js';
@@ -57,6 +59,24 @@ export class GaiaSources implements Sources {
   }
   private get projects() {
     return this.services.get<ProjectRepository>(CoreTypes.ProjectRepository);
+  }
+  async checkSteps(account: Account, scope: Scope, goals: Goal[]) {
+    if (
+      !this.hasDestinationAccess(account.settings.sources, scope) ||
+      !(await this.valid(account.userId, scope))
+    )
+      return new Map();
+    return this.connected.checkSteps(account, goals);
+  }
+  async reviewSources(account: Account, s: Scope, ids: string[]) {
+    if (!this.adaptive || !(await this.valid(account.userId, s))) return [];
+    return feedbackSources(
+      this.services.get(CoreTypes.KnexClient),
+      this.services.get(CoreTypes.ConfigService),
+      account.userId,
+      s,
+      ids,
+    );
   }
   private get assistants() {
     return this.services.get<AssistantService>(CoreTypes.AssistantService);
@@ -241,7 +261,9 @@ export class GaiaSources implements Sources {
     ];
     // A shadow commitment must not reappear as evidence in a visible linked item.
     const linked = base.filter((candidate) => visible(this.config, candidate.kind));
-    const extra = await this.connected.collect(a, s, now, linked, report).catch(() => []);
+    const authorized =
+      this.config.shadow || !visible(this.config, 'dependency') ? { ...a, continuity: undefined } : a;
+    const extra = await this.connected.collect(authorized, s, now, linked, report).catch(() => []);
     const live = [...base, ...extra].map((item) =>
       contextualize(
         context?.records ?? [],

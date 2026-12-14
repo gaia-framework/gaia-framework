@@ -115,7 +115,11 @@ export class InsightWorker {
     );
     const entries = live.map((c) => reference(a, c, this.clock()));
     const inputs = new Map(live.map((c) => [hash(c), c]));
-    if (!(await this.db.sync(a, s, entries, this.clock(), token, inputs))) return false;
+    const account =
+      this.config.shadow || this.config.personalizationEnabled === false
+        ? { ...a, settings: { ...a.settings, personalize: false } }
+        : a;
+    if (!(await this.db.sync(account, s, entries, this.clock(), token, inputs))) return false;
     if (this.config.shadow || a.settings.shadow || !entries.length || signal?.aborted) return true;
     const eligible = prioritize(
       match(
@@ -191,7 +195,11 @@ export class InsightWorker {
     const briefing = isBriefingSlot(p, now);
     const options = eligible.filter(
       ({ row, candidate: c }) =>
-        !row.seen && !row.notified && canInterrupt(this.config, c.kind) && allowsNotification(c, p, briefing),
+        !row.seen &&
+        !row.notified &&
+        (!a.continuity?.smartCatchUp || row.reviewedDigest !== row.digest) &&
+        canInterrupt(this.config, c.kind) &&
+        allowsNotification(c, p, briefing),
     );
     if (!options.length) return;
     const channels = await this.sources.channels(userId);
@@ -220,6 +228,7 @@ export class InsightWorker {
     const current = eligible.some(
       ({ row, candidate }) =>
         !candidate.covered &&
+        (!a.continuity?.smartCatchUp || row.reviewedDigest !== row.digest) &&
         row.id === item.row.id &&
         row.revision === item.row.revision &&
         !row.seen &&
@@ -239,10 +248,20 @@ export class InsightWorker {
     const { settings: p, userId } = a;
     const latest = await collect(this.sources, a, personal, this.clock(), this.config);
     const valid = match(await this.db.items(userId, personal), latest, this.clock());
-    const current = prioritize(valid, a, this.clock(), this.config.personalizationEnabled).find(
+    const ordered = prioritize(valid, a, this.clock(), this.config.personalizationEnabled);
+    const current = ordered.find(
       (x) => x.row.id === selected.row.id && x.row.revision === selected.row.revision,
     );
-    if (!current || current.candidate.covered || current.row.notified || quiet(p, this.clock())) return;
+    if (
+      !current ||
+      current.candidate.covered ||
+      current.row.notified ||
+      current.row.seen ||
+      quiet(p, this.clock())
+    )
+      return;
+    if (a.continuity?.smartCatchUp && current.row.reviewedDigest === current.row.digest) return;
+    const batch = deliveryBatch(ordered, options, current, briefing, !!a.continuity?.smartCatchUp);
     if (briefing && !isBriefingSlot(p, this.clock())) return;
     if (await interruptionHold(this.sources, a, this.clock())) return;
     const delivery = await this.db.delivery(
@@ -260,11 +279,34 @@ export class InsightWorker {
     }
     if (!(await this.canDispatch(a))) return;
     // A worker crash after dispatch reuses the same id through createNotificationOnce.
-    await this.sources.notify(userId, delivery, briefing ? null : current.row.id, () =>
+    await this.sources.notify(userId, delivery, briefing || batch.length > 1 ? null : current.row.id, () =>
       this.canPush(a, current, briefing),
     );
     this.count('insights_dispatch_total', 1, { briefing });
-    await this.db.notify(current.row, this.clock());
-    if (briefing) for (const item of options.slice(0, 5)) await this.db.notify(item.row, this.clock());
+    for (const item of batch) await this.db.notify(item.row, this.clock());
   }
+}
+
+// The generic notification opens the briefing. Revalidate all included items
+// and never absorb an urgent alert into a routine catch-up.
+function deliveryBatch(
+  ordered: Match[],
+  options: Match[],
+  current: Match,
+  briefing: boolean,
+  smart: boolean,
+) {
+  if (!briefing && (!smart || current.candidate.urgent)) return [current];
+  const allowed = new Map(options.map((x) => [x.row.id, x.row.revision]));
+  const others = ordered.filter(
+    ({ row, candidate }) =>
+      row.id !== current.row.id &&
+      allowed.get(row.id) === row.revision &&
+      !row.seen &&
+      !row.notified &&
+      !candidate.covered &&
+      (!smart || row.reviewedDigest !== row.digest) &&
+      (briefing || !candidate.urgent),
+  );
+  return [current, ...others.slice(0, 4)];
 }

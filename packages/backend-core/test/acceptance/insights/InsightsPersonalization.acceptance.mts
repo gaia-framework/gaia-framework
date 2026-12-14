@@ -1,7 +1,7 @@
 // node --import tsx packages/backend-core/test/acceptance/insights/InsightsPersonalization.acceptance.mts
 // Synthetic paired replay, not a measurement of real-world user satisfaction. No network, model,
 // provider accounts or push. Each profile gets the same events, order, true utility and busy periods
-// in four independent histories. Feedback depends on what that history actually delivered.
+// in five independent histories. Feedback depends on what that history actually delivered.
 import assert from 'node:assert/strict';
 import knex from 'knex';
 import { InsightWorker } from '../../../src/modules/proactive-intelligence/application/InsightWorker.js';
@@ -14,12 +14,14 @@ import { KnexInsightRepository } from '../../../src/modules/proactive-intelligen
 import { up as insights } from '../../../src/modules/proactive-intelligence/infrastructure/persistence/db/knex/migrations/insights/20261213000100_create_insights.js';
 import { up as operations } from '../../../src/modules/proactive-intelligence/infrastructure/persistence/db/knex/migrations/insights/20261213000300_insight_operations.js';
 import { up as reviews } from '../../../src/modules/proactive-intelligence/infrastructure/persistence/db/knex/migrations/insights/20261213000500_insight_reviews.js';
+import { up as continuity } from '../../../src/modules/proactive-intelligence/infrastructure/persistence/db/knex/migrations/insights/20261214000300_insight_continuity.js';
+import { emptyContinuity } from '../../../src/modules/proactive-intelligence/domain/continuity/Continuity.js';
 
 const start = Date.parse('2027-01-01T14:00:00Z');
 const days = 180;
 const hour = 3_600_000;
 const profiles = ['meetings', 'failures', 'switches', 'deadlines'] as const;
-const modes = ['fixed', 'feedback', 'stated', 'noHold'] as const;
+const modes = ['fixed', 'feedback', 'persistent', 'stated', 'noHold'] as const;
 type Profile = typeof profiles[number];
 type Mode = typeof modes[number];
 type Kind = 'meeting' | 'failure' | 'commitment';
@@ -55,7 +57,7 @@ function desired(profile: Profile, index: number): Kind {
 }
 
 function preference(profile: Profile, mode: Mode): Statement[] {
-  if (mode === 'feedback' || mode === 'fixed') return [];
+  if (mode === 'feedback' || mode === 'persistent' || mode === 'fixed') return [];
   const quotes = {
     meeting: 'I prefer meeting preparation.',
     failure: 'I prioritize failed tasks.',
@@ -126,7 +128,7 @@ const sources: Sources = {
 
 async function initialize() {
   await db.schema.createTable('users', (table) => table.string('id').primary());
-  for (const migrate of [insights, operations, reviews]) await migrate(db);
+  for (const migrate of [insights, operations, reviews, continuity]) await migrate(db);
   await db('users').insert(histories.map(({ userId }) => ({ id: userId })));
   for (const { userId, mode } of histories) {
     const settings = {
@@ -135,6 +137,11 @@ async function initialize() {
       respectAvailability: mode !== 'noHold', personalize: mode !== 'fixed',
     };
     assert(await repo.save(await repo.account(userId), settings, start - day));
+    if (mode === 'persistent') {
+      const account = await repo.account(userId);
+      const changes = { next: { ...emptyContinuity(), rememberFeedback: true } };
+      assert(await repo.save(account, { ...settings, revision: 2 }, start - day, undefined, changes));
+    }
   }
 }
 
@@ -156,10 +163,11 @@ async function review(history: History) {
       useful = item.urgent || item.kind === target;
     }
     // A daily inbox reader sees the rest. For two out of three dates they explicitly flag an
-    // unwanted interruption. Prior feedback remains usable only while its evidence still matches.
+    // unwanted interruption. Only the persistent opt-in outlives an expired item.
     const action = selected && !useful && tick % 3 !== 1 ? 'fewer' : 'read';
     const next = respond(row, { action, revision: row.revision }, clock() + 60_000);
-    assert(await repo.feedback(next, row.revision));
+    const context = mode === 'persistent' ? { account: await repo.account(userId), candidate: item, action } : undefined;
+    assert(await repo.feedback(next, row.revision, context));
   }
   history.outcomes.push({ useful, sent: !!choice, busy: busy(), urgent: urgent() });
 }
@@ -167,7 +175,7 @@ async function review(history: History) {
 function report(profile: Profile) {
   const outcomes = (mode: Mode) => histories.find((h) => h.profile === profile && h.mode === mode)!.outcomes;
   const baseline = outcomes('fixed');
-  const scores = (['fixed', 'feedback', 'stated'] as const).map((mode) => {
+  const scores = (['fixed', 'feedback','persistent', 'stated'] as const).map((mode) => {
     const results = outcomes(mode);
     const afterChange = results.filter((r, i) => i >= 60 && i % 60 < 7 && r.sent && !r.urgent);
     const correct = results.filter((r) => r.useful).length;
@@ -184,6 +192,11 @@ function report(profile: Profile) {
       usefulPer60Days: [0, 60, 120].map((d) => results.slice(d, d + 60).filter((r) => r.useful).length),
     };
   });
+  const persistent = scores.find((s) => s.mode === 'persistent')!;
+  for (const baseline of scores.filter((s) => s.mode === 'fixed' || s.mode === 'feedback')) {
+    assert.equal(persistent.delivered, baseline.delivered);
+    assert(persistent.useful >= baseline.useful, profile + ': feedback ranking regressed');
+  }
   const suppressed = outcomes('noHold').filter((r) => r.busy);
   const prevented = suppressed.filter((r) => !r.useful).length;
   const usefulHeld = suppressed.length - prevented;

@@ -87,6 +87,7 @@ export interface InsightCandidate extends InsightScope {
   verifiedAt: string;
   expiresAt: string;
   confirmedDueAt?: string;
+  investigation?: string;
   evidence: InsightEvidence[];
   actions: InsightAction[];
 }
@@ -119,6 +120,7 @@ export type InsightFeedback = {
 };
 
 export interface InsightStatus {
+  continuityEnabled?: boolean;
   available: boolean;
   shadow: boolean;
   running: boolean;
@@ -175,6 +177,36 @@ export interface InsightDiagnostics {
   sources: { source: string; status: string; checkedAt: string; retryAt: string | null }[];
 }
 export type InsightDestination = Pick<InsightFilter, 'projectId' | 'assistantId'>;
+export interface InsightLearning {
+  rememberFeedback: boolean;
+  smartCatchUp: boolean;
+  backgroundInvestigations: boolean;
+  reviewBehavior: boolean;
+}
+export interface InsightMilestone {
+  label: string;
+  done: boolean;
+}
+export type InsightGoalState = 'active' | 'paused' | 'completed';
+export interface InsightGoal {
+  id: string;
+  title: string;
+  state: InsightGoalState;
+  steps: (InsightMilestone & { detail: string })[];
+  matches: string[];
+}
+export interface InsightContinuity extends InsightLearning {
+  revision: number;
+  goals: InsightGoal[];
+  signals: { id: string; kind: string; reason: string; expiresAt: string }[];
+  groups: { title: string; summary: string; itemIds: string[]; urgent: boolean }[];
+  reflections: string[];
+}
+export type InsightContinuityChange =
+  | ({ action: 'settings' } & Partial<InsightLearning>)
+  | { action: 'save_goal'; id?: string; title: string; state: InsightGoalState; steps: InsightMilestone[] }
+  | { action: 'delete_goal'; id: string }
+  | { action: 'reset'; id?: string };
 export interface InsightCatchUp {
   items: Insight[];
   remaining: number;

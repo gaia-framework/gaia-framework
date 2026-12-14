@@ -1,4 +1,5 @@
 import * as visits from '../persistence/db/knex/migrations/insights/20261213000500_insight_reviews.js';
+import * as continuity from '../persistence/db/knex/migrations/insights/20261214000300_insight_continuity.js';
 import * as controls from '../persistence/db/knex/migrations/insights/20261214000100_insight_controls.js';
 import { memoryActionFingerprint } from '../../../../core/application/services/memory/MemoryActionService.js';
 import { creationFingerprint } from './CreationProof.js';
@@ -102,6 +103,7 @@ describe('Private initiative controls', () => {
     await createInsights(db);
     await operations.up(db);
     await visits.up(db);
+    await continuity.up(db);
     await up(db);
     await createReports(db);
     await controls.up(db);
@@ -175,6 +177,7 @@ describe('Private initiative controls', () => {
   afterEach(async () => {
     await controls.down(db);
     await dropReports(db);
+    await continuity.down(db);
     await visits.down(db);
     await operations.down(db);
     await down(db);

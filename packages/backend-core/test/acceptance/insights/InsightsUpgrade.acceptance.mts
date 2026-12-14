@@ -18,7 +18,11 @@ import { memoryRules } from '../../../src/modules/proactive-intelligence/domain/
 import { KnexInsightRepository } from '../../../src/modules/proactive-intelligence/infrastructure/persistence/KnexInsightRepository.js';
 import { startAutonomousSoakInfrastructure } from '../runs/AutonomousSoakInfrastructure.js';
 
-const upgrade = ['20261214000100_insight_controls.ts', '20261214000200_open_commitment_indexes.ts'];
+const upgrade = [
+  '20261214000100_insight_controls.ts',
+  '20261214000200_open_commitment_indexes.ts',
+  '20261214000300_insight_continuity.ts',
+];
 const migrations = fg.sync([
   'core/infrastructure/persistence/db/knex/migrations/*/*.ts',
   'modules/*/infrastructure/persistence/db/knex/migrations/*/*.ts',
@@ -40,6 +44,8 @@ function history(upgraded: boolean) {
 
 async function schema(db: Knex, upgraded: boolean) {
   assert.equal(await db.schema.hasColumn('insight_intents', 'remindAt'), upgraded);
+  assert.equal(await db.schema.hasColumn('insight_accounts', 'continuity'), upgraded);
+  assert.equal(await db.schema.hasTable('insight_learning'), upgraded);
   assert.equal(await db.schema.hasColumn('insight_initiative_receipts', 'effectFingerprint'), upgraded);
   const indexes = ['learned_open_commitments', 'memory_pledge_candidates'];
   const present = db.client.dialect === 'postgresql'

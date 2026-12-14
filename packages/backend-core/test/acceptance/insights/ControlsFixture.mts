@@ -9,8 +9,11 @@ export const db = knex({
   connection: { filename: fixture.filename },
   useNullAsDefault: true,
 });
-export async function seed(userId: string, identity = false) {
-  const quote = 'I will check the fern collection tomorrow at 5 PM.';
+export async function seed(
+  userId: string,
+  identity = false,
+  quote = 'I will check the fern collection tomorrow at 5 PM.',
+) {
   const verification = '';
   const text = quote;
 

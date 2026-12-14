@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Tracker, Proof } from '../../domain/continuity/Tracking.js';
 import type { Account } from '../../application/Ports.js';
 import type { Candidate, Scope, Source } from '../../domain/Insight.js';
 import { sameDestination } from '../../domain/Insight.js';
@@ -13,6 +14,8 @@ export interface ReadContext {
 }
 
 export interface Binding {
+  repository?: string;
+  verify?(step: Tracker, signal: AbortSignal): Promise<Proof>;
   source: Source;
   read(context: ReadContext, signal: AbortSignal): Promise<Candidate[]>;
   /** Optional interruption signal for this exact grant. Never creates inbox evidence. */

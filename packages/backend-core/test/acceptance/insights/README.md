@@ -123,6 +123,17 @@ node --import tsx "$tests/InsightsPersonalization.acceptance.mts"
 node --import tsx "$tests/InsightsUpgrade.acceptance.mts"
 ```
 
+## Goals, investigations and feedback
+
+Start a separate disposable owner for each run. The first exercise seeds synthetic learned commitments and eligible source records in the loopback database. It checks worker delivery to the inbox, goal matches, stale saves, grouped updates, consent boundaries, undo, reset and revocation. The browser exercise requires the matching React preview and a new owner. It checks both themes and narrow and desktop layouts. No private provider credentials are required for either.
+
+```powershell
+node --import tsx "$tests/InsightsContinuity.acceptance.mts" --disposable-owner
+node --import tsx "$tests/InsightsContinuityBrowser.acceptance.mts" --disposable-owner
+```
+
+The 180-day personalization replay compares fixed ordering, short-lived feedback, remembered feedback, stated priorities and a no-hold control. It asserts that urgent choices survive and remembered feedback never reduces useful deliveries versus the two baseline modes in each synthetic profile. This is a regression check. Measure real owner satisfaction separately.
+
 ## Interpreting results
 
 The managed voice exercise checks the caller transcript, response audio and memory attribution. The browser exercise checks one generic announcement, playback events and Fresh suppression in a muted browser. Neither proves physical speaker output. Use separate native device checks for audible speech, accessibility, background handling, deep links and OS push. Provider sandboxes, signed push delivery, simultaneous device testing and independent held-out incident sets are separate release checks.

@@ -6,6 +6,7 @@ import { quiet, isBriefingSlot } from './Timing.js';
 export type Interruptions = { count: number; last: number | null; briefed: boolean; reserved: Set<string> };
 interface Entry {
   candidate: Candidate;
+  reviewed?: boolean;
   row: { id: string; state: string; seen: boolean; notified: number | null; snooze: number | null };
 }
 
@@ -27,6 +28,7 @@ const labels = {
   snoozed: 'Snoozed until later',
   muted: 'Category muted',
   read: 'Already read',
+  reviewed: 'Already reviewed on one of your devices',
   sent: 'Already offered or reserved',
   imported: 'Earlier commitments stay in the inbox',
   suggestion: 'Suggestions stay in the inbox',
@@ -90,6 +92,7 @@ function withheld(
   if (row.notified !== null) return 'sent';
   if (log.reserved.has('alert:' + row.id) && !isBriefingSlot(p, now)) return 'sent';
   if (row.seen) return 'read';
+  if (entry.reviewed) return 'reviewed';
   if (item.historical) return 'imported';
   if (item.classification === 'suggestion') return 'suggestion';
   if (item.covered === 'unknown') return 'unavailable';

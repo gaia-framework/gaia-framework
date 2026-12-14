@@ -1,0 +1,128 @@
+.goal-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(19rem, 1fr);
+  align-items: start;
+  gap: 1.3rem;
+}
+.goal-main,
+.goal-side {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.goal-heading,
+.goal-progress,
+.goal-auto,
+.goal-switch,
+.goal-signal,
+.goal-links {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+.goal-heading,
+.goal-switch,
+.goal-signal {
+  justify-content: space-between;
+}
+.goal-links {
+  flex-wrap: wrap;
+  margin-block: 0.6rem;
+}
+.goal-heading h2,
+.goal-heading h3 {
+  margin-bottom: 0 !important;
+}
+.goal-heading > span {
+  font-size: 0.85rem;
+  border: 1px solid var(--task-border);
+  border-radius: 2rem;
+  padding: 0.2rem 0.75rem;
+  text-transform: capitalize;
+}
+.goal-progress {
+  margin-block: 0.9rem;
+}
+.goal-progress progress {
+  accent-color: var(--task-accent);
+  width: 0;
+  flex: 1;
+  height: 0.65rem;
+}
+.goal-card ul {
+  padding: 0;
+  list-style: none;
+}
+.goal-card li {
+  padding: 0.5rem 0;
+}
+.goal-auto {
+  align-items: flex-start;
+}
+.goal-auto svg {
+  color: var(--task-accent);
+  font-size: 1.15rem;
+  margin-top: 0.2rem;
+}
+.goal-layout small {
+  color: var(--task-muted);
+  display: block;
+  line-height: 1.5;
+}
+.goal-editor {
+  display: grid;
+  gap: 0.85rem;
+}
+.goal-editor label {
+  display: grid;
+  gap: 0.45rem;
+}
+.goal-editor pre {
+  background: var(--task-field);
+  border-radius: 0.65rem;
+  padding: 0.9rem;
+  white-space: pre-wrap;
+}
+.goal-editor summary {
+  cursor: pointer;
+  color: var(--task-accent);
+  margin-bottom: 0.8rem;
+}
+.goal-switch,
+.goal-signal,
+.goal-group {
+  padding-block: 0.95rem;
+  border-top: 1px solid var(--task-border);
+}
+.goal-switch label {
+  font-weight: 600;
+  cursor: pointer;
+}
+.goal-switch .form-check {
+  margin: 0;
+  flex-shrink: 0;
+}
+.goal-switch small {
+  margin-top: 0.3rem;
+}
+.goal-layout .insight-empty {
+  padding: 2.4rem 1.25rem;
+}
+.goal-layout .insight-empty p {
+  max-width: 44ch;
+  margin-inline: auto;
+}
+.insight-investigation {
+  white-space: pre-line;
+  border-inline-start: 3px solid var(--task-accent);
+  padding: 0.35rem 0.95rem;
+  margin-block: 1rem;
+}
+@media (max-width: 990px) {
+  .goal-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .goal-heading {
+    flex-wrap: wrap;
+  }
+}

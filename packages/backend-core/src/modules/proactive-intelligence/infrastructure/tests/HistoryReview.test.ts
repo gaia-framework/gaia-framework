@@ -1,4 +1,5 @@
 import * as visits from '../persistence/db/knex/migrations/insights/20261213000500_insight_reviews.js';
+import * as continuity from '../persistence/db/knex/migrations/insights/20261214000300_insight_continuity.js';
 import * as initiative from '../persistence/db/knex/migrations/insights/20261213000200_initiative.js';
 import * as controls from '../persistence/db/knex/migrations/insights/20261214000100_insight_controls.js';
 import { strict as assert } from 'node:assert';
@@ -154,6 +155,7 @@ describe('Explicit historical review and scoped investigation', () => {
     await visits.up(db);
     await initiative.up(db);
     await controls.up(db);
+    await continuity.up(db);
     now = start;
     config = settings();
     repository = new KnexInsightRepository(db);

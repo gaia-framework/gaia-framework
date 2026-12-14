@@ -119,7 +119,11 @@ export class InsightReview {
       this.config.enabled && !this.config.shadow && !scope.projectId && !scope.assistantId
         ? await interruptionHold(this.sources, a, now)
         : undefined;
-    const run = (p: Preferences) => explain(this.config, p, scope, entries, allowed, log, now, hold);
+    const reviewed = entries.map((entry) => ({
+      ...entry,
+      reviewed: !!a.continuity?.smartCatchUp && entry.row.reviewedDigest === entry.row.digest,
+    }));
+    const run = (p: Preferences) => explain(this.config, p, scope, reviewed, allowed, log, now, hold);
     if (entries.length) await this.assertCurrent(a, scope);
     else if ((await this.db.account(userId)).revision !== a.revision) throw stale();
     return {
