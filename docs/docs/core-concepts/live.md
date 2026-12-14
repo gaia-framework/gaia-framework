@@ -58,6 +58,8 @@ animation only.
 The bundled Nginx configuration allows WebAssembly for the fingerprinted renderer worker so it
 can decode the model. If you serve the frontend behind a custom content security policy, allow
 `'wasm-unsafe-eval'` in `script-src` for that worker response only. Keep the document policy intact.
+See the [custom NGINX example](./nginx.md#ai-companion-webassembly-for-custom-proxies)
+for the worker rule and steps to verify it in your browser.
 
 Voice and expressive chat reactions use the same AI configuration. Configure the backend separately from the voice model.
 
