@@ -1,60 +1,38 @@
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Modal, Button, Form } from 'react-bootstrap';
 import { useTheme } from '../../hooks/useTheme';
-import { useConversationVoiceCall } from '../../hooks/useConversationVoiceCall';
-import { useVoiceSelection } from '../../hooks/voice/useVoiceSelection';
+import CloseFullscreenIcon from '@mui/icons-material/CloseFullscreen';
+import type { VoiceCallView } from '../Chat/Voice/ConversationVoiceCall';
+import { MinimizeCall } from '../Chat/Voice/FloatingVoiceCall';
 import { VoiceToolHandling } from '../Chat/Voice/VoiceToolHandling';
 import RealtimeVoiceApprovals from '../Chat/Voice/RealtimeVoiceApprovals';
 import { VoiceModelPicker } from '../Chat/Voice/VoiceModelPicker';
-import { LiveVoiceControls } from '../Chat/Voice/LiveVoiceControls';
 import Message from '../Chat/Messages/Message';
 import './VoiceCallModal.css';
 
-interface VoiceCallModalProps {
-  show: boolean; onHide: () => void; backendUrl: string; conversationId?: string | null;
-  onRealtimeMessagePersisted?: (role: 'user' | 'assistant', sequence?: number | null) => void;
+interface VoiceCallModalProps extends VoiceCallView {
+  conversationId?: string | null;
 }
 
-const VoiceCallModal: React.FC<VoiceCallModalProps> = ({ show, onHide, backendUrl, conversationId, onRealtimeMessagePersisted }) => {
+const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
+  conversationId, call, selection, onClose, onSwitch, onMinimize, controls, sessionInstructions, setSessionInstructions,
+}) => {
   const { theme } = useTheme();
-  const selection = useVoiceSelection();
   const [textInput, setTextInput] = useState('');
   const [textError, setTextError] = useState<string>();
-  const [sessionInstructions, setSessionInstructions] = useState('');
   const guidanceId = useId();
   const titleId = useId();
   const captions = useRef<HTMLElement>(null);
   const followCaptions = useRef(true);
-  const call = useConversationVoiceCall({
-    backendUrl, conversationId, assistantId: selection.assistantId, visible: show, sessionInstructions,
-    initialPlatform: selection.model?.provider, sessionModel: selection.model,
-    sessionVoice: selection.voice?.id, onRealtimeMessagePersisted
-  });
-  const { setPlatform } = call;
   const isLive = selection.model?.runtime === 'live';
   const supportsText = selection.model?.capabilities?.textContext !== false;
   const idle = call.connectionStatus === 'Disconnected';
-  const { refresh } = selection;
-  const showLivePanel = isLive && (!idle || call.live.entries.length > 0 || !!call.live.error || !!call.live.sessionId);
 
   useLayoutEffect(() => {
     if (followCaptions.current && captions.current) captions.current.scrollTop = captions.current.scrollHeight;
   }, [call.live.entries]);
 
-  useEffect(() => {
-    if (show && idle)
-      return refresh();
-  }, [show, idle, refresh]);
-
   const statusClass = call.connectionStatus === 'Ready' ? 'ready' : idle ? 'disconnected' : 'configuring';
-  useEffect(() => { if (selection.model) setPlatform(selection.model.provider); }, [selection.model, setPlatform]);
-  const close = () => {
-    call.disconnect();
-    setTextInput('');
-    setSessionInstructions('');
-    followCaptions.current = true;
-    onHide();
-  };
   const send = async () => {
     if (call.connectionStatus !== 'Ready' || !textInput.trim() || call.live.pendingText) return;
 
@@ -68,7 +46,7 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({ show, onHide, backendUr
     } catch { setTextError('Delivery was not confirmed. Check the conversation before sending again.'); }
   };
 
-  return <Modal show={show} onHide={close} centered size="lg"
+  return <Modal show onHide={onClose} centered size="lg"
     dialogClassName={`custom-modal voice-call-modal ${theme}`} backdropClassName="custom-backdrop"
     data-bs-theme={theme} aria-labelledby={titleId}>
     <Modal.Header closeButton closeVariant={theme === 'dark' ? 'white' : undefined}>
@@ -76,6 +54,11 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({ show, onHide, backendUr
         <Modal.Title id={titleId}>Voice Call</Modal.Title>
         <output className={`voice-call-status-pill ${statusClass}`}>{call.connectionStatus}</output>
       </div>
+      {onMinimize && <MinimizeCall onClick={onMinimize} />}
+      {onSwitch && <Button size="sm" variant="outline-secondary" aria-label="Move call to conversation header"
+        title="Move call to conversation header" onClick={onSwitch}>
+        <CloseFullscreenIcon fontSize="small" />
+      </Button>}
     </Modal.Header>
     <Modal.Body className="voice-call-body">
       {(selection.error || call.connectError) && <div className="voice-call-alert" role="alert">{selection.error || call.connectError}</div>}
@@ -108,12 +91,11 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({ show, onHide, backendUr
         </div>
         {textError && <div className="voice-call-alert" role="alert">{textError}</div>}
       </section>}
-      {showLivePanel && <section className="voice-call-section voice-call-live">
+      {controls && <section className="voice-call-section voice-call-live">
         {call.live.restoredContext && <div className="voice-call-status-note" role="status">Reconnected with context restored from GAIA. Full-call recording starts off.</div>}
         {Array.from(call.live.receipts ?? [], ([id, receipt]) =>
           <output key={id} data-resource={id} data-revision={receipt.revision}>{receipt.confirmation}</output>)}
-        <LiveVoiceControls compact showInput={supportsText} live={call.live} ready={call.connectionStatus === 'Ready'}
-          recordingAllowed={selection.model?.capabilities.fullCallRecording === true} />
+        {controls}
         {supportsText && <><h3>Live captions</h3>
         <section className="messages-box" aria-label="Live captions" ref={captions}
           onScroll={({ currentTarget: box }) => {

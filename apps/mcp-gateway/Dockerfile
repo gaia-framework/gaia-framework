@@ -17,8 +17,10 @@ FROM node:24.23.0-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=deps /app/node_modules node_modules
-COPY --from=deps /app/packages/mcp-runtime packages/mcp-runtime
-COPY --from=deps /app/apps/mcp-gateway apps/mcp-gateway
+COPY --from=deps --chmod=u=rwX,go=rX /app/packages/mcp-runtime packages/mcp-runtime
+COPY --from=deps --chmod=u=rwX,go=rX /app/apps/mcp-gateway apps/mcp-gateway
 USER node
+RUN --network=none node --check apps/mcp-gateway/server.js && \
+    node --input-type=module -e "await import('@gaia-framework/mcp-runtime')"
 EXPOSE 8443
 CMD ["node", "apps/mcp-gateway/server.js"]

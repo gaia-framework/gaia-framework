@@ -12,6 +12,148 @@ bootstrap through `startVoiceMediaWorker()`; supervised applications need no wor
 
 See [operations and troubleshooting](../using-gaia/live/live-voice-operations.md) for health checks, recording recovery and client diagnostics.
 
+## Continue a call while navigating
+
+After a GPT Live call connects, you can open another GAIA page or select **Minimize voice call**.
+The web app keeps the original microphone, audio, call timer and optional companion running. The call
+appears in the lower corner on wide pages. Select **Dock below navigation** to free that corner and
+**Float call** to move it back. In chats and on narrow screens the panel automatically sits below
+the navigation bar so the message composer stays clear. The microphone
+remains live until you mute it or end the call. Recording continues if you enabled it.
+
+Select **Return to voice call** to reopen the original conversation. The headset in another chat also
+takes you back to that call. Typing in the other chat stays separate. To review a request for approval,
+return to the call. The small panel keeps captions and request details out of the page you are viewing.
+
+This works inside one authenticated web app tab. Refreshing or closing the tab, signing out, changing
+accounts or deleting the original conversation releases the call. The legacy Realtime transport keeps
+its previous page-scoped behavior.
+
+Wait for **Ready** before leaving the conversation. Switching chats during setup cancels that attempt.
+Voice guidance stays with the conversation and the selected runtime. Starting a call from New Chat
+keeps the setup when GAIA creates the conversation.
+
+## AI Companion
+
+In the web app, turn off **Settings → AI Companion → Enable AI Companion** to hide the preview,
+in-call control, chat character and background window. This stops new companion requests and keeps
+your other choices for this account on this browser. Calls and tasks continue. Turning it back on
+restores the in-call button. Automatic display applies when you start a new call.
+Changes to companion preferences apply across open tabs for the same account in this browser.
+Turning on Expressive mode applies to future sends. A message already queued or submitted while
+it was off remains ineligible for dialogue interpretation.
+
+When enabled, select **AI Companion** in a voice call to show or hide the character.
+Under **Settings → AI Companion**, choose **Calm**, **Balanced** (default) or
+**Lively**, or enable automatic display for your account on this browser. Automatic display is off by
+default. **Always show a still image** and the system reduced-motion preference both suppress animated
+reactions and their AI requests.
+
+The animated view needs a browser that supports transferring a canvas to a worker and running
+WebGL 2 there. When the renderer cannot start, the web app shows a still character. On a slow
+device, try **Always show a still image** to keep the status without loading the 3D model.
+Use the preview in Settings to check motion on the current device. The preview uses local
+animation only.
+
+The bundled Nginx configuration allows WebAssembly for the fingerprinted renderer worker so it
+can decode the model. If you serve the frontend behind a custom content security policy, allow
+`'wasm-unsafe-eval'` in `script-src` for that worker response only. Keep the document policy intact.
+See the [custom NGINX example](./nginx.md#ai-companion-webassembly-for-custom-proxies)
+for the worker rule and steps to verify it in your browser.
+
+Voice and expressive chat reactions use the same AI configuration. Configure the backend separately from the voice model.
+
+```yaml
+voiceMedia:
+  companionModel: openai/gpt-6-luna
+```
+
+The bundled YAML reads `VOICE_MEDIA_COMPANION_MODEL`. To use the default Luna Decisions
+integration, provide `OPENAI_API_KEY` through the server's secret configuration and set
+these backend environment variables.
+
+```dotenv
+OPENAI_LLM_PROVIDER_ENABLED=true
+VOICE_MEDIA_COMPANION_MODEL=openai/gpt-6-luna
+```
+
+These settings configure the reaction model. Each user chooses where the character appears.
+**Activity** and the local preview require no reaction provider. To use another model,
+specify its registered `provider/model` name. The provider must declare support for tool-free
+completion and enforced structured output for that model. Choose a model that can respond within the
+2.4-second decision deadline. Missing credentials, invalid results and timeouts leave the call running
+without a new reaction. GAIA never switches to a keyword classifier or a different model.
+
+A single decision can select a main gesture and an optional reaction sequence. The web renderer plays
+the lead and bridge before the main pose, then waits for a break in speech to settle. When you start
+speaking again, the renderer drops any remaining gestures. The voice transport handles audio interruption
+separately. Moving between the header, modal and minimized panel keeps the same animated character.
+
+While the animated companion is visible, each new caller turn can incur an additional model request.
+The provider receives up to four recent captions (up to 480 characters each), the current style, the
+last direction and up to four recent gesture and expression pairs. The director receives no audio
+and has no tools. Hiding the companion or ending the call clears its temporary conversation context.
+The call's normal transcript and recording settings still apply.
+
+**Personalize AI reactions** is an optional setting for the current account
+on this browser. When enabled, GAIA can send the configured reaction model up to two eligible preference
+excerpts and two active identity traits, each at most 180 characters. GAIA checks the conversation and
+project scope again for each turn. Fresh chats skip the lookup. This option creates no separate memory
+store. A spoken change to expressiveness applies to the current call.
+
+Work on a voice task can also trigger a decision. These requests carry an activity label, presentation
+state and an empty caption list. They exclude tool arguments, results and memory excerpts. The web app
+combines rapid status changes. The companion cannot approve a tool or perform work, and the task card
+remains the source of truth for its outcome.
+
+The SDK method `voiceSessions.decideCompanion(sessionId, request, signal?)` uses
+`POST /voice/sessions/{sessionId}/companion-direction` on the v1 API. It requires an authenticated
+caller with an active, unexpired session they own. Each backend process permits eight simultaneous
+decisions, one per user, with at least 400 ms between starts and up to 30 requests per user per minute.
+
+### Text chats and background tasks
+
+Under **Settings → AI Companion**, try a sample motion without opening the microphone or calling a
+model. Each account on this browser starts with text and background modes off. The new chat screen
+keeps the GAIA logo. When text mode is on, the active reply shows a single companion status from
+the start, in place of the running row and typing dots. It stays with a pending approval. Dismissing
+it restores the standard status for that task and leaves the approval pending. The usual status and
+duration return to the transcript after the reaction settles. Existing messages never acquire
+permanent animated avatars.
+
+On success, the companion lets the current gesture finish and briefly relaxes its eyes before
+the card fades out. With run status hidden, the card closes completely. Failed and cancelled
+runs skip the success expression. A reaction timeout never approves a tool or ends a run.
+
+| Setting | Behavior |
+| --- | --- |
+| **Text chats → Activity** | Show local progress and quiet movement. No additional AI request. |
+| **Text chats → Expressive (AI)** | Let the configured model direct a reaction to an eligible new message when the character is visible. |
+| **Background tasks → Key updates** | Show approval requests and outcomes of longer chat tasks while on another page. |
+| **Background tasks → All activity** | Also show work in progress. Select **Open chat** to return. |
+
+The window follows chat runs tracked by this browser, including work that needs approval. It is not
+a monitor for every scheduled job. It stays clear of chat inputs and docks below the header on narrow
+screens. Dismissing the companion leaves the run active. **Review request** returns to the conversation
+for approval. A voice call takes precedence. Closing a browser tab does not keep the renderer alive.
+
+When another chat is answering, background updates use a compact panel with a link back to the task.
+The inline chat keeps the animated character. Computer runs waiting for budget or recovery show a
+paused status until work resumes. Select **Open chat** to review the next step.
+
+Expressive mode can make one dialogue decision per eligible new turn plus at most one longer tool
+activity decision and one approval decision. The server reads up to 480 UTF-16 units from the end of
+the triggering user text. It excludes conversation history, attachments, reasoning, tool arguments
+and results. Optional personalization follows the same scope rules as voice. Activity decisions
+carry status and presentation labels only. Composing, navigation, restoring old turns, and streaming
+individual tokens do not initiate extra model calls. A late or unavailable reaction never blocks the answer.
+
+The SDK method `runs.decideCompanion(runId, input, { signal })` uses
+`POST /runs/{runId}/companion/decisions` on the v1 API. It requires access to the authenticated user's
+own run and conversation. Choose either `{ dialogue: true }` with explicit user consent or an activity
+such as `{ activity: 'researching' }`. Both use the shared voice and chat decision budget.
+No microphone, voice session or tool permission is required to request a presentation cue.
+
 ## Reading guide
 
 | Guide | What belongs there |

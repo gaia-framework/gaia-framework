@@ -14,6 +14,20 @@ const AUTHORIZATION_SESSION_CONFIG = {
 };
 
 describe("BackendConfigSchema", () => {
+  it('defaults to WebSocket renewal and honors an explicit rollback in YAML or the environment', () => {
+    const parse = (websocketRenewal?: { enabled?: unknown }) => BackendConfigSchema.parse({
+      database: { type: 'sqlite', sqlite: { filename: ':memory:' } },
+      auth: { ...AUTHORIZATION_SESSION_CONFIG, websocketRenewal },
+    }).auth?.websocketRenewal.enabled;
+
+    expect(parse()).to.equal(true);
+    expect(parse({})).to.equal(true);
+    expect(parse({ enabled: 'true' })).to.equal(true);
+    expect(parse({ enabled: false })).to.equal(false);
+    expect(parse({ enabled: 'false' })).to.equal(false);
+    expect(() => parse({ enabled: 'invalid' })).to.throw(ZodError);
+  });
+
   describe('MiniMax provider settings', () => {
     const database = { type: 'sqlite', sqlite: { filename: ':memory:' } };
 

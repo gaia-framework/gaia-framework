@@ -53,7 +53,7 @@ export class VoiceRecordingWriter implements VoiceRecorder {
     this.queue = new BoundedVoiceQueue(options.maxPendingBytes, error => {
       options.failed?.(error);
       this.degrade('recording_storage_failed');
-    }, latencyEnabled() ? timing => observeLatency(options.logger, 'voice.recording.queue', { sessionId: session.sessionId, epoch: session.epoch, ...timing }) : undefined);
+    }, latencyEnabled(options.logger) ? timing => observeLatency(options.logger, 'voice.recording.queue', { sessionId: session.sessionId, epoch: session.epoch, ...timing }) : undefined);
   }
 
   setFullCallEnabled(enabled: boolean, atMs: number): void {

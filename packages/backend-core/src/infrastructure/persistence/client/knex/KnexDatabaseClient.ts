@@ -44,7 +44,7 @@ export class KnexDatabaseClient implements DatabaseClient {
       this.configService.getOptional<ApplicationMigrations>("database.migrations.application"),
     );
 
-    if (latencyEnabled() && !this.observingQueries) {
+    if (latencyEnabled(this.loggerService) && !this.observingQueries) {
       this.knexClient.on('query', observeLatencyQuery);
       this.observingQueries = true;
     }

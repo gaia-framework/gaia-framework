@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import WebSocket, { WebSocketServer } from 'ws';
+import { voiceConnectionObserver, type VoiceMetrics } from '../../../core/application/services/voice/session/VoiceConnectionDiagnostics.js';
+import type { LatencyLogger } from '../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { MediaAdmissionSchema, VoiceMediaWorkerSession, type MediaAdmission, type MediaProviderFactory } from '../../../core/infrastructure/services/voice/media/VoiceMediaWorkerSession.js';
 
 interface Channels {
@@ -14,6 +16,8 @@ interface Channels {
 
 /** Thin authenticated direct-channel host, composed without API listeners, schedulers or Run workers. */
 export async function startVoiceMediaHost(options: {
+  logger?: LatencyLogger;
+  metrics?: VoiceMetrics;
   sharedSecret: string;
   maxSessions: number;
   port?: number;
@@ -200,6 +204,7 @@ export async function startVoiceMediaHost(options: {
       return;
     }
 
+    const observe = voiceConnectionObserver(options.logger, admission, options.metrics);
     const session = new VoiceMediaWorkerSession(admission, entry.control, entry.audio, options.authorize, () => {
       clearTimeout(entry.deadline);
       channels.delete(id);
@@ -208,7 +213,7 @@ export async function startVoiceMediaHost(options: {
     }, code => {
       finalizationFailures++;
       options.failed?.(code);
-    });
+    }, observe);
     entry.session = session;
     clearTimeout(entry.deadline);
 

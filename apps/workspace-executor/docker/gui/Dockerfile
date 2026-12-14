@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Only manifest bytes cross this stage boundary. Source-only changes may rerun
 # this cheap collection, but do not invalidate dependency installation layers.
 FROM node:24.23.0-bookworm-slim AS workspace-manifests
@@ -152,10 +153,14 @@ RUN set -eux; \
     chmod 0755 /home/myuser/Desktop/code.desktop || true
 
 # Install nvm and Node.js 24, set as default for all users
+# nvm v0.40.4. Verify the archive before sourcing any of its scripts.
+ADD --checksum=sha256:f215c2f08c30bcc7fc64b3eaec7136a3ac90994a91524f1f74517186025419d1 \
+    https://codeload.github.com/nvm-sh/nvm/tar.gz/62387b8f92aa012d48202747fd75c40850e5e261 /tmp/nvm.tar.gz
 RUN bash -c ' \
   set -eux; \
-  curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.4/install.sh | bash; \
-  export NVM_DIR="/root/.nvm"; \
+  export NVM_DIR="/opt/nvm"; \
+  mkdir -p "$NVM_DIR"; \
+  tar -xzf /tmp/nvm.tar.gz -C "$NVM_DIR" --strip-components=1; \
   [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"; \
   nvm install 24; \
   nvm alias default 24; \
@@ -199,6 +204,8 @@ RUN set -eu; \
     mkdir -p /workspace/artifacts /workspace-state; \
     chown -R myuser:myuser /workspace /workspace-state; \
     chmod 0750 /workspace /workspace/artifacts
+
+RUN runuser -u myuser -- /usr/local/bin/node --check /app/apps/workspace-executor/dist/index.js
 
 EXPOSE 5900 3000 3001
 

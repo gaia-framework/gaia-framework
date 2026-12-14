@@ -112,6 +112,19 @@
   background: color-mix(in srgb, var(--personalization-surface) 70%, transparent);
 }
 
+.realtime-settings-header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .5rem;
+}
+
+.realtime-settings-header a {
+  color: var(--personalization-accent);
+  font-size: .875rem;
+}
+
 .realtime-settings-header h3 {
   margin: 0;
   font-size: 1.05rem;

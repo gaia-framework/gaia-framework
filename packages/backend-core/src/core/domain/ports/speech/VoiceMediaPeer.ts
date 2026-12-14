@@ -6,13 +6,24 @@ export interface VoiceMediaPeer {
   sendControl(event: object): void;
   appendAudio(pcm: Uint8Array): void;
   setMicrophoneMuted(muted: boolean): void;
+  /** Optional provider-side counters. Never return native reports, candidates or addresses. */
+  readNetworkStats?(): Promise<{
+    packetsReceived?: number;
+    packetsLost?: number;
+    jitterMs?: number;
+    roundTripTimeMs?: number;
+    remotePacketsLost?: number;
+    remoteJitterMs?: number;
+  } | undefined>;
   close(): void;
 }
+
+export type VoiceMediaPeerState = 'connected' | 'disconnected' | 'failed' | 'closed';
 
 export interface VoiceMediaPeerEvents {
   control(event: unknown): void;
   audio(pcm: Uint8Array): void;
-  state(state: 'connected' | 'disconnected' | 'failed' | 'closed'): void;
+  state(state: VoiceMediaPeerState): void;
   /** Discarded input at the canonical 24 kHz sample clock. */
   dropped(samples: number, reason?: string): void;
 }

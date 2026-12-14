@@ -1,6 +1,7 @@
 import { hasViewableWebSources } from '../../utils/messageWebSources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { ReviewCompanionRun } from '../../components/Chat/Companion/RunDock';
 import { FiBookOpen, FiCalendar, FiFileText, FiFolder } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import MessageList from '../../components/Chat/Messages/MessageList';
@@ -19,9 +20,9 @@ import { useConversationRuns } from '../../hooks/useConversationRuns';
 import { useSettings } from '../../hooks/useSettings';
 import './ChatPage.css';
 import InputArea from '../../components/Chat/InputArea/InputArea';
-import VoiceCallInlinePanel from '../../components/Chat/Voice/VoiceCallInlinePanel';
+import { useVoiceCallDock } from '../../components/Chat/Voice/VoiceCallShell';
 import logger from '../../utils/logger';
-import type { ChatContentItem as MessageContentItem, ChatMessage, RealtimeApprovalSession } from '../../types';
+import type { ChatContentItem as MessageContentItem, ChatMessage } from '../../types';
 import type { PendingConversationRun } from '../../contexts/RunActivityContext';
 import {
   buildRecoveredRunMessageContent,
@@ -34,7 +35,6 @@ import {
   getTextContent,
   retainIntermediateContent,
 } from '../../utils/runMessageUtils';
-import { getWebSocketUrl } from '../../utils/websocketUtils';
 import { retainToolContent } from '../../utils/toolPresentation';
 import { applyAcknowledgedToolApproval, getApprovalToolInvocationIds, mergeToolInvocation } from '../../utils/toolInvocationState';
 
@@ -568,6 +568,7 @@ const needsPersistedRefresh = (
 
 const Chat: React.FC = () => {
   const { conversationId } = useParams();
+  const reviewRunId = React.useContext(ReviewCompanionRun);
   const [desktopMount, setDesktopMount] = useState<HTMLDivElement | null>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const loadedConversationIdsRef = useRef<Set<string>>(new Set());
@@ -631,8 +632,7 @@ const Chat: React.FC = () => {
     };
   }, [activeConversationId, runChatService]);
 
-  const [showInlineVoiceCall, setShowInlineVoiceCall] = useState(false);
-  const [realtimeApprovalSession, setRealtimeApprovalSession] = useState<RealtimeApprovalSession | null>(null);
+  const voice = useVoiceCallDock();
   const activeMessages = useMemo(() => (
     activeConversationId
       ? filterDisplayContent(messages.get(activeConversationId) || [], settings)
@@ -1187,20 +1187,19 @@ const Chat: React.FC = () => {
     updateStreamingAssistantReasoning,
   ]);
 
-  const handleRealtimeMessagePersisted = useCallback((role: 'user' | 'assistant', sequence?: number | null) => {
-    if (!activeConversationId) {
-      return;
-    }
-
-    markConversationActivity(
-      activeConversationId,
-      role === 'user' ? 'user_message' : 'assistant_message',
-      undefined,
-      sequence,
-    );
-  }, [activeConversationId, markConversationActivity]);
-
   const handleRefreshMediaUrl = useConversationImageRecovery(activeConversationId);
+
+  // Only the explicit Review link targets the request. Never focus an
+  // approval button or move the viewport on ordinary history visits.
+  const reviewing = !!activePendingRun && reviewRunId === activePendingRun.runId;
+  useEffect(() => {
+    if (!reviewing || !pendingApprovalForDisplay || sourceId) return;
+    const frame = requestAnimationFrame(() => {
+      const card = chatContainerRef.current?.querySelector('.approval-message-container');
+      card?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [reviewing, pendingApprovalForDisplay, sourceId]);
 
   useEffect(() => {
     const container = chatContainerRef.current;
@@ -1399,7 +1398,7 @@ const Chat: React.FC = () => {
     void recoverApprovalLink();
   }, [activeConversationId, approvalLinkSearch, runChatService, setPendingRunApproval]);
 
-  const showWelcome = !activeConversationId && !conversationId && !showInlineVoiceCall;
+  const showWelcome = !activeConversationId && !conversationId && !voice?.showing;
 
   return (
     <ConversationSubagents conversationId={activeConversationId ?? undefined} parents={subagentHistory.parentRuns}
@@ -1407,15 +1406,7 @@ const Chat: React.FC = () => {
       onRetryHistory={subagentHistory.retry} onInspectionChange={setSubagentInspectorOpen}>
     <div className="chat-desktop-layout">
       <div className={showWelcome ? 'main-wrapper chat-start' : 'main-wrapper'}>
-        {settings.realtimeCallDisplayMode === 'inline' && showInlineVoiceCall && (
-          <VoiceCallInlinePanel
-            backendUrl={getWebSocketUrl()}
-            conversationId={activeConversationId}
-            onRealtimeMessagePersisted={handleRealtimeMessagePersisted}
-            onApprovalSessionChange={setRealtimeApprovalSession}
-            onClose={() => setShowInlineVoiceCall(false)}
-          />
-        )}
+        {voice && <div style={{ display: 'contents' }} ref={voice.setSlot} />}
         <div className="chat-container" ref={chatContainerRef}>
           <div className="chat-content">
             {showWelcome && (
@@ -1453,7 +1444,7 @@ const Chat: React.FC = () => {
                 showToolInvocations={settings.showToolInvocations !== false}
                 showRunStatusAndDuration={settings.showRunStatusAndDuration !== false}
                 onApprovalDecision={handleApprovalDecision}
-                realtimeApprovalSession={realtimeApprovalSession}
+                realtimeApprovalSession={voice?.approvalSession ?? null}
                 onRefreshMediaUrl={handleRefreshMediaUrl}
               />
             )}
@@ -1464,7 +1455,7 @@ const Chat: React.FC = () => {
           </div>
         </div>
 
-        <InputArea routeConversationId={conversationId ?? null} onInlineVoiceCallRequest={() => setShowInlineVoiceCall(true)}
+        <InputArea routeConversationId={conversationId ?? null} onVoiceCallRequest={voice?.requestCall} voiceCallActive={voice?.active}
           desktopActions={activeConversationId && <ChatWorkspaceDesktop key={activeConversationId} conversationId={activeConversationId}
             messages={activeMessages} runs={conversationRuns} mount={desktopMount} />} />
         {showWelcome && (

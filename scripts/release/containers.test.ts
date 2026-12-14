@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { bakePlan, imageReceipt, releaseImages, repository, type Image, type ImageRelease } from '../ci-images.ts';
-import { publicationEnabled, publishContainers, skopeoRegistry, workspaceInventory, type Registry } from './containers.ts';
+import { assembleRelease, publicationEnabled, publishContainers, skopeoRegistry, stageIndex, workspaceInventory, type Registry } from './containers.ts';
 
 const groups = [...new Set(Object.values(releaseImages).map(image => image.group))];
 const names = Object.keys(releaseImages) as Image[];
@@ -92,6 +92,88 @@ test('one Bake plan covers exactly 12 release images and uses the local base bui
         assert(target.output[0].includes(repository(beta, key as Image) + ',push-by-digest=true'));
     }
     assert.equal(bakePlan('jupyter-runtime', beta).target['jupyter-runtime'].context, 'runtimes/jupyter');
+});
+
+test('platforms use separate caches, tested digests and run-bound receipts for all twelve images', () => {
+    const builds = [
+        { architecture: 'amd64', digest: digestFor('1') },
+        { architecture: 'arm64', digest: digestFor('2') },
+    ] as const;
+    const inputs = builds.flatMap(({ architecture, digest }) => receipts({ ...beta, architecture }, digest));
+    const scopes = new Set<string>();
+    for (const { release, digests } of inputs) {
+        const name = Object.keys(digests)[0] as Image;
+        const plan = bakePlan(releaseImages[name].group, release);
+        for (const target of Object.values(plan.target)) {
+            assert.deepEqual(target.platforms, [`linux/${release.architecture}`]);
+            scopes.add(target['cache-from'][0]);
+        }
+    }
+    assert.equal(scopes.size, 24);
+    assert.throws(() => bakePlan('backend', { ...beta, architecture: 'unknown' }));
+
+    const evidence = builds.flatMap(({ architecture, digest }) => names.flatMap(name => {
+        const definition = releaseImages[name];
+        if (!('runtime' in definition)) return [];
+        return [{
+            architecture, runtime: definition.runtime, reference: `${repository(beta, name)}@${digest}`,
+            engine: 'runtime version', base: `base@${digestFor('3')}`,
+        }];
+    }));
+    const staged: string[] = [];
+    const stage = (repo: string, sources: string[]) => {
+        staged.push(repo);
+        assert.deepEqual(sources, builds.map(build => `${repo}@${build.digest}`));
+        return digestFor('4');
+    };
+    assert.throws(() => assembleRelease(beta, inputs.slice(1), evidence, stage), /Incomplete/);
+    assert.throws(() => assembleRelease(beta, inputs, evidence.slice(1), stage), /Missing amd64/);
+    assert.throws(() => assembleRelease(beta, inputs, evidence.slice(0, -1), stage), /Missing arm64/);
+    assert.deepEqual(staged, []);
+    const { receipt, runtimes } = assembleRelease(beta, inputs, evidence, stage);
+    assert.equal(staged.length, 12);
+    assert.deepEqual(Object.keys(receipt.digests), names);
+    assert.equal(runtimes.length, 5);
+    for (const runtime of runtimes) {
+        assert(runtime.reference.endsWith(digestFor('4')));
+        assert.deepEqual(runtime.platforms.map(item => item.architecture), ['amd64', 'arm64']);
+    }
+});
+
+test('index staging preserves provenance and refuses missing, duplicate and foreign platforms', () => {
+    const repo = repository(beta, 'backend');
+    const sources = [`${repo}@${digestFor('1')}`, `${repo}@${digestFor('2')}`];
+    const amd = { platform: { os: 'linux', architecture: 'amd64' } };
+    const arm = { platform: { os: 'linux', architecture: 'arm64' } };
+    const attestation = { annotations: { 'vnd.docker.reference.type': 'attestation-manifest' } };
+    let writes = 0;
+    const stage = (manifests: unknown[]) => stageIndex(repo, sources, args => {
+        if (args.includes('--tag')) {
+            assert.match(args[4], /backend@sha256:[a-f0-9]{64}$/);
+            writes++;
+        }
+        return Buffer.from(JSON.stringify({ manifests }) + '\n');
+    });
+    assert.throws(() => stage([amd, attestation]), /Invalid platform/);
+    assert.throws(() => stage([amd, amd]), /Invalid platform/);
+    assert.throws(() => stage([amd, arm, { platform: { os: 'windows', architecture: 'amd64' } }]), /Invalid platform/);
+    assert.equal(writes, 0);
+    stage([amd, attestation, arm, attestation]);
+    assert.equal(writes, 1);
+});
+
+test('platform labels must agree while an older single-platform latest stays readable', () => {
+    const registry = skopeoRegistry(args => {
+        const architecture = args[args.indexOf('--override-arch') + 1];
+        return Buffer.from(JSON.stringify({
+            architecture, os: 'linux', config: { Labels: {
+                'org.opencontainers.image.version': stable.version,
+                'org.opencontainers.image.revision': architecture === 'amd64' ? stable.revision : beta.revision,
+            } },
+        }));
+    });
+    assert.equal(registry.labels('old').version, stable.version);
+    assert.throws(() => registry.labels('candidate', true), /Platform labels differ/);
 });
 
 test('workspace inventory reports the exact source versions used as image inputs', () => {
@@ -189,7 +271,7 @@ test('rehearse candidate, stable and retries against two disposable registries',
         writeFileSync(join(directory, 'Dockerfile'), 'FROM scratch\nCOPY payload /payload\n');
         const stage = (release: ImageRelease) => {
             const archive = join(directory, 'fixture.tar');
-            docker(['buildx', 'build', '--platform', 'linux/amd64', '--provenance=mode=min',
+            docker(['buildx', 'build', '--platform', 'linux/amd64,linux/arm64', '--provenance=mode=min',
                 '--label', `org.opencontainers.image.version=${release.version}`,
                 '--label', `org.opencontainers.image.revision=${release.revision}`,
                 '--output', `type=oci,dest=${archive}`, '.']);

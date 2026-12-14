@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { VoiceDelegationMode } from '@gaia-framework/browser-sdk';
 import { useLocation } from 'react-router-dom';
 import { useConversation } from './useConversation';
@@ -9,11 +9,16 @@ import { voiceCallCoordinator } from '../services/voice/VoiceCallCoordinator';
 type Options = Omit<Parameters<typeof useVoiceChat>[0], 'isActive' | 'conversationId'> & {
   conversationId?: string | null;
   visible?: boolean;
+  pinned?: boolean;
   assistantId?: string;
+  onConversationCreated?: (id: string) => void;
+  onNewChat?: () => void;
 };
 
-/** A call belongs to the current page, never a remembered conversation ID. */
-export function useConversationVoiceCall({ conversationId, assistantId, visible = true, ...options }: Options) {
+/** Live may continue in the app shell only after admission pins its original conversation. */
+export function useConversationVoiceCall({
+  conversationId, assistantId, visible = true, pinned = false, onConversationCreated, onNewChat, ...options
+}: Options) {
   const location = useLocation();
   const { addConversation, setActiveConversation } = useConversation();
   const { selectedModel } = useModels();
@@ -28,8 +33,12 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
   const endSession = useRef(voice.endSession);
   endSession.current = voice.endSession;
 
-  useEffect(() => {
-    if (voice.connectionStatus === 'Disconnected') setDelegationMode(undefined);
+  useLayoutEffect(() => {
+    if (voice.connectionStatus !== 'Disconnected') return;
+    // Expiry and terminal errors can leave the inline history open without
+    // running the End Call handler. Let that history play saved audio.
+    voiceCallCoordinator.release(owner.current);
+    setDelegationMode(undefined);
   }, [voice.connectionStatus]);
 
   const disconnect = useCallback(() => {
@@ -51,7 +60,8 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
         sessionId: voice.live.sessionId,
         ready: voice.connectionStatus === 'Ready',
         sendText: voice.live.sendText
-      } : undefined
+      } : undefined,
+      conversationId ?? undefined
     );
   }, [
     visible,
@@ -70,7 +80,10 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
     const targetId = attempt.current?.targetId;
     const activatingCreatedConversation = targetId && location.pathname === `/conversations/${targetId}`;
 
-    if (!visible || (changed && !activatingCreatedConversation)) {
+    const retained = pinned && options.sessionModel?.runtime === 'live' && !!conversationId;
+    if (!visible || (changed && !activatingCreatedConversation && !retained)) {
+      // New Chat from the blank page starts a fresh draft without changing IDs.
+      if (changed && !conversationId) onNewChat?.();
       disconnect();
 
       return;
@@ -81,9 +94,10 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
       setPreparing(false);
       startSession();
     }
-  }, [location.key, location.pathname, location.hash, conversationId, visible, preparing, disconnect, startSession]);
+  }, [location.key, location.pathname, location.hash, conversationId, visible, pinned, options.sessionModel?.runtime,
+    preparing, disconnect, startSession, onNewChat]);
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     voiceCallCoordinator.release(owner.current);
     attempt.current = null;
     endSession.current();
@@ -118,6 +132,7 @@ export function useConversationVoiceCall({ conversationId, assistantId, visible 
         return;
 
       request.targetId = id;
+      onConversationCreated?.(id);
 
       await setActiveConversation(id);
     } catch {

@@ -1,6 +1,7 @@
 import wrtc from '@roamhq/wrtc';
 import { AudioFrame, AudioResampler } from '@livekit/rtc-node';
 import { AudioPacer } from './AudioPacer.js';
+import { voiceNetworkStats, type VoiceNetworkStats } from './VoiceNetworkStats.js';
 
 export interface VoicePeerCallbacks {
   control: (event: unknown) => void;
@@ -152,6 +153,20 @@ export class NativeVoicePeer {
 
   get controlReady(): boolean {
     return !this.closed && this.channel.readyState === 'open';
+  }
+
+  /** Best-effort snapshot. Closing a peer never waits for diagnostics. */
+  async readNetworkStats(): Promise<VoiceNetworkStats | undefined> {
+    if (this.closed)
+      return;
+
+    try {
+      const report = await this.peer.getStats();
+
+      return this.closed ? undefined : voiceNetworkStats(report);
+    } catch {
+      return undefined;
+    }
   }
 
   sendControl(event: object): void {

@@ -9,6 +9,7 @@ import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import { toast } from 'react-toastify';
 import { useMessages } from '../../../hooks/useMessages';
 import { useSettings } from '../../../hooks/useSettings';
+import { RunConsent } from '../Companion/RunDock';
 import { useComposerDraft } from '../../../contexts/ComposerDrafts';
 import AudioAttachmentRecorder from './AudioAttachmentRecorder';
 import { attachmentCapacity, chatAttachmentIssue, chatAttachmentTypes } from '../../../utils/chatAttachments';
@@ -19,13 +20,11 @@ import { useServices } from '../../../hooks/useServices';
 import { useAuth } from '../../../hooks/useAuth';
 import { useSelectedComputer } from '../../../hooks/computers/useChatComputer';
 import useModels from '../../../hooks/useModels';
-import VoiceCallModal from '../../Modals/VoiceCallModal';
 import { useConversation } from '../../../hooks/useConversation';
 import { useAssistant } from '../../../hooks/useAssistant';
 import { useRunToolNames } from '../../../hooks/useRunToolNames';
 import { allowsResolvedTool } from '../../../utils/runTools';
 import { useRunActivity } from '../../../hooks/useRunActivity';
-import { getWebSocketUrl } from '../../../utils/websocketUtils';
 import { createConversationTitle } from '../../../utils/stringUtils';
 import logger from '../../../utils/logger';
 import { usePromptInstructions } from '../../../hooks/usePromptInstructions';
@@ -50,7 +49,8 @@ import { blockedComputerStates } from '../../../hooks/computers/computerAvailabi
 
 interface InputAreaProps {
   routeConversationId?: string | null;
-  onInlineVoiceCallRequest?: () => void;
+  onVoiceCallRequest?: () => void;
+  voiceCallActive?: boolean;
   desktopActions?: React.ReactNode;
 }
 
@@ -63,7 +63,7 @@ const computerStatusMessages = {
   unavailable: 'The selected Computer is unavailable. Choose another Computer to send a new message.',
 };
 
-const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeConversationId, desktopActions }) => {
+const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActive, routeConversationId, desktopActions }) => {
   const {
     activeConversationId,
     addConversation,
@@ -135,7 +135,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
   const voiceInput = useVoiceComposerInput(activeConversationId);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [showVoiceCallModal, setShowVoiceCallModal] = useState(false);
   const [isStoppingRun, setIsStoppingRun] = useState(false);
   const visibleDraft = useRef<typeof entry | null>(null);
   useLayoutEffect(() => {
@@ -159,7 +158,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     isConversationWaiting,
   } = useRunActivity();
 
-  const wsUrl = getWebSocketUrl();
 
   useEffect(() => {
     logger.log(`ActiveConvoId updated in inputarea: ${activeConversationId}`);
@@ -215,7 +213,11 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     inputConversation?.model === selectedInputModel ? inputConversation?.settings?.reasoningEffort : undefined,
   );
 
-  const getChatResponse = async (input: string, convoId: string, accepted: () => void, images?: SendRunChatMessageOptions['images'],
+  // Snapshot permission on Send or Queue, before file uploads and chat setup.
+  const companionConsent = React.useContext(RunConsent);
+
+  const getChatResponse = async (input: string, convoId: string, accepted: () => void,
+    companion: SendRunChatMessageOptions['companion'], images?: SendRunChatMessageOptions['images'],
     imageMediaIds?: string[], imageEditSelection?: SendRunChatMessageOptions['imageEditSelection']): Promise<void> => {
     logger.log(`ConvoId when sending message: ${convoId}`);
 
@@ -272,6 +274,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
         ...(imageEditSelection ? { imageEditSelection } : {}),
         tools: chatTools,
         providerStreamingEnabled: settings.streamingEnabled,
+        ...(companion && { companion }),
       },
       {
         onRunCreated: async (runId, _conversationId, triggerMessageId) => {
@@ -421,23 +424,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     reconcileRunChatResponse(response, getResponseState(), responseActions, getDisplayContent);
   };
 
-  const handleCloseVoiceCallModal = () => {
-    setShowVoiceCallModal(false);
-  }
-
-  const handleRealtimeMessagePersisted = (role: 'user' | 'assistant', sequence?: number | null) => {
-    if (!activeConversationId) {
-      return;
-    }
-
-    markConversationActivity(
-      activeConversationId,
-      role === 'user' ? 'user_message' : 'assistant_message',
-      undefined,
-      sequence,
-    );
-  };
-
   const createConversationForDraft = async (submitted: typeof draft) => {
     const title = createConversationTitle(submitted.text, 20);
     const assistant = currentAssistant ?? assistants.find(item => item.id === activeAssistantId);
@@ -459,7 +445,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     return { id, target, snapshot };
   };
 
-  const handleSendMessage = async () => {
+  const handleSendMessage = async (companion: SendRunChatMessageOptions['companion']) => {
     const submitted = entry.get();
     if (attachmentIssue || switchingChats || submitted.submitting || submitted.reading) return;
     if (!voiceInput.active && (isWaitingForResponse || isUpdatingConversationModel || computerUnavailable || !input.trim())) return;
@@ -555,7 +541,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
         accepted = true;
         target.removeSubmitted(targetSubmission);
         target.update({ submitting: false });
-      }, images, mediaIds, painted?.selection);
+      }, companion, images, mediaIds, painted?.selection);
     } catch (error) {
       if (!store.active) return;
       logger.error('Error sending message:', error);
@@ -574,7 +560,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
     conversationId: activeConversationId, runId: activePendingRun?.runId, waiting: isWaitingForResponse,
     eligible: !!computerOwner && !!activeConversationId && !switchingChats && !draft.submitting && !draft.reading && !computerUnavailable && !isUpdatingConversationModel
       && !isActiveRunCancelling && !voiceInput.active && !selectedFiles.length && !imageReferences.length,
-    text: input, service: runChatService, send: handleSendMessage,
+    text: input, service: runChatService, companion: companionConsent, send: handleSendMessage,
   });
 
   const handleStopRun = async () => {
@@ -714,7 +700,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                void handleSendMessage();
+                void handleSendMessage(companionConsent);
               }
             }}
             onPaste={handlePaste}
@@ -757,17 +743,9 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
 
           <button
             className="icon-button"
-            onClick={() => {
-              if (settings.realtimeCallDisplayMode === 'inline') {
-                onInlineVoiceCallRequest?.();
-
-                return;
-              }
-
-              setShowVoiceCallModal(true);
-            }}
-            title="Start voice call"
-            aria-label="Start voice call"
+            onClick={onVoiceCallRequest}
+            title={voiceCallActive ? 'Return to active call' : 'Start voice call'}
+            aria-label={voiceCallActive ? 'Return to active call' : 'Start voice call'}
           >
             <HeadsetMicIcon />
           </button>
@@ -811,7 +789,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
               isUpdatingConversationModel={isUpdatingConversationModel || computerUnavailable || Boolean(followUp.queued)}
               draftBusy={Boolean(attachmentIssue) || switchingChats || draft.submitting || draft.reading > 0} hasText={Boolean(input.trim())}
               hasAttachments={selectedFiles.length > 0 || imageReferences.length > 0}
-              onSend={handleSendMessage} onStop={handleStopRun} />
+              onSend={() => handleSendMessage(companionConsent)} onStop={handleStopRun} />
           </div>
 
         </div>
@@ -828,14 +806,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onInlineVoiceCallRequest, routeCo
       {voiceInput.error && <div className="voice-composer-feedback voice-composer-error" role="alert">{voiceInput.error}</div>}
       <div className="response-warning">GAIA can make mistakes. Please double-check responses.</div>
 
-      {settings.realtimeCallDisplayMode !== 'inline' && (
-        <VoiceCallModal
-          show={showVoiceCallModal}
-          onHide={handleCloseVoiceCallModal}
-          backendUrl={wsUrl}
-          conversationId={activeConversationId}
-          onRealtimeMessagePersisted={handleRealtimeMessagePersisted} />
-      )}
     </div>
   );
 };

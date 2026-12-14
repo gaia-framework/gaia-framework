@@ -23,11 +23,18 @@ export interface LatencyContext {
   spanId?: string;
 }
 
-type Fields = LatencyContext & Record<string, string | number | boolean | undefined>;
+export type Fields = LatencyContext & Record<string, string | number | boolean | undefined>;
 
-export type LatencyLogger = { info(message: string, fields: object): void };
+export interface LatencyLogger {
+  debug(message: string, fields: object): void;
+  isDebugEnabled?(): boolean;
+  info?(message: string, fields: object): void;
+  warn?(message: string, fields: object): void;
+  error?(message: string, fields: object): void;
+}
 
 type Logger = LatencyLogger;
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 type Outcome = 'completed' | 'failed' | 'cancelled' | 'observed';
 
@@ -60,6 +67,7 @@ const identifierKeys = new Set([
   'spanId',
   'entryId',
   'clipId',
+  'providerStage',
   'status',
   'parentSpanId',
   'responseId',
@@ -72,6 +80,7 @@ const identifierKeys = new Set([
 ]);
 
 const hashKeys = new Set([
+  'sessionHash',
   'toolNamesHash',
   'toolSchemaHash',
   'expectedRoomHash',
@@ -106,14 +115,14 @@ export function latencyFields(fields: Fields): Fields {
 
 /** Bounded, deferred logging follows the existing stream recorder's failure isolation. */
 export class LatencyRecorder {
-  private pending: Array<{ logger: Logger; fields: Fields }> = [];
+  private pending: Array<{ logger: Logger; level: LogLevel; fields: Fields }> = [];
   private dropped = 0;
   private scheduledAt = 0;
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly limit = 1024) {}
 
-  observe(logger: Logger, stage: string, fields: Fields): void {
+  observe(logger: Logger, stage: string, fields: Fields, level: LogLevel = 'debug'): void {
     if (this.pending.length >= this.limit) {
       this.dropped++;
 
@@ -121,7 +130,7 @@ export class LatencyRecorder {
     }
 
     this.pending.push({
-      logger,
+      logger, level,
       fields: {
         ...latencyFields(fields),
         stage,
@@ -153,9 +162,11 @@ export class LatencyRecorder {
     const droppedObservations = this.dropped;
     this.dropped = 0;
 
-    for (const [index, { logger, fields }] of entries.entries()) {
+    for (const [index, { logger, fields, level }] of entries.entries()) {
       try {
-        logger.info('Latency observation', { ...fields, ...(index === 0 ? { droppedObservations, deferredFlushLagMs } : {}) });
+        logger[level]?.(level === 'debug' ? 'Latency observation' : 'Voice connection', {
+          ...fields, ...(index === 0 ? { droppedObservations, deferredFlushLagMs } : {})
+        });
       }
       catch { /* Diagnostics cannot fail an application operation. */ }
     }
@@ -164,12 +175,33 @@ export class LatencyRecorder {
 
 const recorder = new LatencyRecorder();
 
-export const flushLatencyDiagnostics = (): void => recorder.flush();
+// High-volume debug traces must not crowd out connection failures or summaries.
+const healthRecorder = new LatencyRecorder(256);
 
-export const latencyEnabled = (): boolean => process.env.GAIA_LATENCY_DIAGNOSTICS === 'true';
+export function flushLatencyDiagnostics(): void {
+  healthRecorder.flush();
+  recorder.flush();
+}
+
+/** Custom loggers without a level query can use the normal process log level. */
+export function latencyEnabled(logger: Logger | undefined): boolean {
+  try {
+    return !!logger?.debug && (logger.isDebugEnabled?.() ?? (process.env.LOG_LEVEL === 'debug' || process.env.LOG_LEVEL === 'silly'));
+  } catch {
+    return false;
+  }
+}
+
+export function recordConnectionLog(logger: Logger, level: LogLevel, stage: string, fields: Fields): void {
+  if (level === 'debug' && !latencyEnabled(logger))
+    return;
+
+  const queue = level === 'debug' ? recorder : healthRecorder;
+  queue.observe(logger, stage, fields, level);
+}
 
 export function observeLatency(logger: Logger | undefined, stage: string, fields: Fields = {}): void {
-  if (!logger || !latencyEnabled())
+  if (!logger || !latencyEnabled(logger))
     return;
 
   const { queries: _queries, ...parent } = context.getStore() ?? {};
@@ -183,7 +215,7 @@ export function observeLatency(logger: Logger | undefined, stage: string, fields
 }
 
 export function startLatencySpan(logger: Logger | undefined, stage: string, fields: Fields = {}) {
-  const enabled = !!logger && latencyEnabled();
+  const enabled = !!logger && latencyEnabled(logger);
   const started = performance.now();
   const { queries: _queries, ...parent } = context.getStore() ?? {};
   const spanId = enabled ? randomUUID() : undefined;
@@ -232,7 +264,7 @@ export async function measureLatency<T>(
   fields: Fields,
   work: () => T | Promise<T>
 ): Promise<T> {
-  if (!logger || !latencyEnabled())
+  if (!logger || !latencyEnabled(logger))
     return work();
 
   const span = startLatencySpan(logger, stage, fields);
@@ -299,7 +331,7 @@ export function responseUsage(response: unknown): Fields {
 
 
 export async function observeResponse<T>(logger: Logger, fields: Fields, work: () => PromiseLike<T>): Promise<T> {
-  if (!latencyEnabled())
+  if (!latencyEnabled(logger))
     return work();
 
   const span = startLatencySpan(logger, 'model.request', fields);
@@ -324,7 +356,7 @@ export async function observeResponseStream<T>(
   fields: Fields,
   work: () => PromiseLike<AsyncIterable<T>>
 ): Promise<AsyncIterable<T>> {
-  if (!latencyEnabled())
+  if (!latencyEnabled(logger))
     return work();
 
   const startedAt = performance.now();

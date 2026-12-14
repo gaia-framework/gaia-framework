@@ -311,7 +311,7 @@ describe('Media application results match HTTP contracts', () => {
       startMs: 0, endMs: 1000, sampleRate: 24000, channels: 1, timing: 'gaia_monotonic', outputProvenance: 'generated', gaps: [],
     };
     const exports = new VoiceRecordingExportService(sessions, unused(), unused());
-    const api = express().use((req, _res, next) => { Object.assign(req, { userId: 'owner' }); next(); }, new VoiceSessionRouter(unused(), unused(), exports).router);
+    const api = express().use((req, _res, next) => { Object.assign(req, { userId: 'owner' }); next(); }, new VoiceSessionRouter(unused(), unused(), exports, unused()).router);
     const path = '/sessions/{sessionId}/recordings/export';
     const check = (status: number, body: unknown) => {
       const validate = validator(voiceSessionHttpContract, path, `responses/${status}/content/application~1json/schema`, 'get');

@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 ARG BASE_IMAGE=ghcr.io/gaia-framework/base:1.0.0
 ARG NODE_IMAGE=node:24.23.0-bookworm-slim
 
@@ -24,7 +25,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV YARN_NODE_LINKER=node-modules
 COPY package.json yarn.lock ./
 COPY .yarn/releases ./.yarn/releases
-COPY --from=workspace-manifests /manifests/ ./
+# cp --parents preserves the checkout's directory modes. Both runtimes need to
+# traverse the workspace tree and read each manifest without root privileges.
+COPY --from=workspace-manifests --chmod=u=rwX,go=rX /manifests/ ./
 COPY packages/backend-core/bin ./packages/backend-core/bin
 
 FROM workspace AS builder
@@ -57,28 +60,32 @@ RUN node .yarn/releases/yarn-4.12.0.cjs workspaces focus --production @gaia-fram
 
 # Both runtimes receive the same Debian-built application and production dependencies.
 FROM scratch AS application
-COPY LICENSE /app/LICENSE
+COPY --chmod=444 LICENSE /app/LICENSE
 # Yarn may also place production dependencies in individual workspaces.
 COPY --from=prod-deps /app/node_modules /app/node_modules
-COPY package.json yarn.lock /app/
-COPY .yarn/releases /app/.yarn/releases
+COPY --chmod=444 package.json yarn.lock /app/
+COPY --chmod=u=rwX,go=rX .yarn/releases /app/.yarn/releases
 COPY --from=prod-deps /app/packages/connected-device-protocol /app/packages/connected-device-protocol
-COPY --from=backend-build-output /packages/connected-device-protocol/dist /app/packages/connected-device-protocol/dist
+COPY --from=backend-build-output --chmod=u=rwX,go=rX /packages/connected-device-protocol/dist /app/packages/connected-device-protocol/dist
 COPY --from=prod-deps /app/packages/mcp-runtime /app/packages/mcp-runtime
-COPY packages/mcp-runtime/*.js /app/packages/mcp-runtime/
+COPY --chmod=444 packages/mcp-runtime/*.js /app/packages/mcp-runtime/
 COPY --from=prod-deps /app/packages/workspace-machine-protocol /app/packages/workspace-machine-protocol
-COPY --from=backend-build-output /packages/workspace-machine-protocol/dist /app/packages/workspace-machine-protocol/dist
+COPY --from=backend-build-output --chmod=u=rwX,go=rX /packages/workspace-machine-protocol/dist /app/packages/workspace-machine-protocol/dist
 COPY --from=prod-deps /app/packages/backend-core /app/packages/backend-core
-COPY --from=backend-build-output /packages/backend-core/build /app/packages/backend-core/build
+COPY --from=backend-build-output --chmod=u=rwX,go=rX /packages/backend-core/build /app/packages/backend-core/build
 COPY --chmod=755 packages/backend-core/bin /app/packages/backend-core/bin
 COPY --chmod=755 packages/backend-core/bin/gaia-workflow-canary.mjs /app/workflows/canary.mjs
-COPY packages/backend-core/resources /app/packages/backend-core/resources
+COPY --chmod=u=rwX,go=rX packages/backend-core/resources /app/packages/backend-core/resources
 COPY --from=prod-deps /app/packages/voice-media-runtime /app/packages/voice-media-runtime
-COPY --from=backend-build-output /packages/voice-media-runtime/dist /app/packages/voice-media-runtime/dist
-COPY packages/voice-media-runtime/NOTICE.md /app/packages/voice-media-runtime/NOTICE.md
+COPY --from=backend-build-output --chmod=u=rwX,go=rX /packages/voice-media-runtime/dist /app/packages/voice-media-runtime/dist
+COPY --chmod=444 packages/voice-media-runtime/NOTICE.md /app/packages/voice-media-runtime/NOTICE.md
 COPY --from=prod-deps /app/apps/backend /app/apps/backend
-COPY --from=backend-build-output /apps/backend/build /app/apps/backend/build
+COPY --from=backend-build-output --chmod=u=rwX,go=rX /apps/backend/build /app/apps/backend/build
 COPY --chmod=444 apps/backend/config.yaml apps/backend/config.production.yaml /app/apps/backend/
+
+# Keep the check readable under a restrictive checkout without shipping it.
+FROM scratch AS runtime-check
+COPY --chmod=444 apps/backend/scripts/check-runtime-image.mjs /check-runtime-image.mjs
 
 FROM ${NODE_IMAGE} AS voice-media
 ENV NODE_ENV=production \
@@ -93,8 +100,11 @@ RUN printf 'nodeLinker: node-modules\nyarnPath: .yarn/releases/yarn-4.12.0.cjs\n
     && chown node:node /var/lib/gaia-voice /app/apps/backend/logs /app/apps/backend/data /app/apps/backend/tmp
 USER node
 WORKDIR /app/apps/backend
-RUN --network=none --mount=type=bind,source=apps/backend/scripts/check-runtime-image.mjs,target=/app/check-runtime-image.mjs \
-    timeout 60s node --expose-gc /app/check-runtime-image.mjs voice-media
+ARG BUILDARCH
+ARG TARGETARCH
+RUN --network=none --mount=type=bind,from=runtime-check,source=/check-runtime-image.mjs,target=/app/check-runtime-image.mjs \
+    limit=60s; if [ "$BUILDARCH" != "$TARGETARCH" ]; then limit=300s; fi; \
+    timeout "$limit" node --expose-gc /app/check-runtime-image.mjs voice-media
 EXPOSE 9010
 HEALTHCHECK --interval=10s --timeout=3s --start-period=40s CMD node -e "fetch('http://127.0.0.1:9010/health/live').then(r=>{process.exitCode=r.ok?0:1}).catch(()=>{process.exitCode=1})"
 CMD ["node", "--expose-gc", "build/workers/voice-media.js"]
@@ -115,7 +125,10 @@ RUN ln -s /app/packages/backend-core/bin/gaia-backend.js /usr/local/bin/gaia-bac
 RUN node --input-type=module -e "await import('@gaia-framework/connected-device-protocol'); await import('@gaia-framework/workspace-machine-protocol')"
 USER 10001:10001
 WORKDIR /app/apps/backend
-RUN --network=none --mount=type=bind,source=apps/backend/scripts/check-runtime-image.mjs,target=/app/check-runtime-image.mjs \
-    gaia-backend --help && timeout 60s node --expose-gc /app/check-runtime-image.mjs backend
+ARG BUILDARCH
+ARG TARGETARCH
+RUN --network=none --mount=type=bind,from=runtime-check,source=/check-runtime-image.mjs,target=/app/check-runtime-image.mjs \
+    limit=60s; if [ "$BUILDARCH" != "$TARGETARCH" ]; then limit=300s; fi; \
+    gaia-backend --help && timeout "$limit" node --expose-gc /app/check-runtime-image.mjs backend
 EXPOSE 3001
 CMD ["node", "--expose-gc", "build/start.js"]

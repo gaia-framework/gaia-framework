@@ -67,8 +67,16 @@ export class KnexRunDao implements RunDao {
   }
 
   async getById(runId: string): Promise<Run | null> {
-    const row = await this.knexClient('runs').where({ id: runId }).first();
-    return row ? this.toDomain(row) : null;
+    try {
+      const row = await this.knexClient('runs').where({ id: runId }).first();
+      return row ? this.toDomain(row) : null;
+    } catch (error) {
+      // Only the Run ID is bound here. PostgreSQL rejects a malformed UUID
+      // before matching any row. Text-backed stores may use non-UUID IDs.
+      if (error instanceof Error && 'code' in error && error.code === '22P02'
+        && 'routine' in error && error.routine === 'string_to_uuid') return null;
+      throw error;
+    }
   }
 
   async getRunState(runId: string, userId: string): Promise<OwnedRunState | null> {

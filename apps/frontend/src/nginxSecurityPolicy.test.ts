@@ -22,6 +22,21 @@ function readContentSecurityPolicy(): Map<string, string[]> {
 }
 
 describe('frontend nginx Content-Security-Policy', () => {
+  it('permits WebAssembly only on the fingerprinted companion worker', () => {
+    const template = readNginxTemplate();
+    const map = template.match(/map \$uri \$companion_worker_wasm\s*\{\s*default "";\s*~(\S+) " 'wasm-unsafe-eval'";\s*\}/);
+    expect(map).toBeTruthy();
+    const worker = new RegExp(map![1]);
+    expect(worker.test('/assets/renderer.worker-CEsZlj_V-1.js')).toBe(true);
+    for (const path of ['/', '/index.html', '/assets/main.js', '/assets/renderer.worker.js',
+      '/assets/renderer.worker-abc.js.map', '/assets/rendererXworker-abc.js', '/other/renderer.worker-abc.js']) {
+      expect(worker.test(path)).toBe(false);
+    }
+    expect(template.match(/'wasm-unsafe-eval'/g)).toHaveLength(1);
+    expect(template).not.toContain("'unsafe-eval'");
+    expect(readContentSecurityPolicy().get('script-src')).toContain("'self'$companion_worker_wasm");
+  });
+
   it('allows Cloudflare Turnstile scripts and challenge frames', () => {
     const directives = readContentSecurityPolicy();
 

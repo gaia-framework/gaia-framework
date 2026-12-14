@@ -419,16 +419,18 @@ jobs:
   # Backend/base/voice share a solve; independent image families run in parallel.
   # Keep all images selected: SDK and shared-package inputs cross app boundaries.
   image-build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     needs: [build, build-sdks, version]
     strategy:
       fail-fast: false
       matrix:
+        arch: [amd64, arm64]
         group: [backend, frontend, admin-frontend, workspace, workspace-gui]
     env:
       PUBLISH_IMAGES: 'false'
       IMAGE_VERSION: ${{ needs.version.outputs.version }}
       IMAGE_CHANNEL: ${{ needs.version.outputs.channel }}
+      IMAGE_ARCH: ${{ matrix.arch }}
       # Build records can be several GB; retain only the small digest receipts.
       DOCKER_BUILD_RECORD_UPLOAD: 'false'
 
@@ -464,6 +466,20 @@ jobs:
           mkdir -p out/ci-backend-build
           tar -xzf "$RUNNER_TEMP/backend-build.tar.gz" -C out/ci-backend-build
 
+      # Exercise the real non-root image checks without a second set of builds.
+      - name: Simulate a checkout with umask 077
+        if: matrix.group == 'backend' || matrix.group == 'frontend' || matrix.group == 'admin-frontend'
+        run: |
+          chmod -R go-rwx apps packages .yarn/releases docker package.json yarn.lock LICENSE
+          if [ -d out/ci-backend-build ]; then
+            chmod -R go-rwx out/ci-backend-build
+          fi
+          test "$(stat -c %a package.json)" = 600
+
+      - name: Verify the non-root MCP gateway with restricted inputs
+        if: matrix.group == 'backend'
+        run: docker buildx build --output=type=cacheonly -f apps/mcp-gateway/Dockerfile .
+
       - name: Prepare image build plan
         env:
           IMAGE_GROUP: ${{ matrix.group }}
@@ -484,13 +500,13 @@ jobs:
         env:
           IMAGE_GROUP: ${{ matrix.group }}
           BAKE_METADATA: ${{ steps.bake.outputs.metadata }}
-        run: node scripts/ci-images.ts record "$IMAGE_GROUP" "$RUNNER_TEMP/$IMAGE_GROUP-$GITHUB_RUN_ATTEMPT.json"
+        run: node scripts/ci-images.ts record "$IMAGE_GROUP" "$RUNNER_TEMP/$IMAGE_ARCH-$IMAGE_GROUP-$GITHUB_RUN_ATTEMPT.json"
 
       - name: Upload digest receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: image-digests-${{ github.run_attempt }}-${{ matrix.group }}
-          path: ${{ runner.temp }}/${{ matrix.group }}-${{ github.run_attempt }}.json
+          name: image-digests-${{ matrix.arch }}-${{ github.run_attempt }}-${{ matrix.group }}
+          path: ${{ runner.temp }}/${{ matrix.arch }}-${{ matrix.group }}-${{ github.run_attempt }}.json
           retention-days: 1
           if-no-files-found: error
 
@@ -518,7 +534,10 @@ jobs:
           merge-multiple: true
 
       - name: Validate the complete image set
-        run: node scripts/ci-images.ts publish "$RUNNER_TEMP/image-digests"
+        run: |
+          for arch in amd64 arm64; do
+            IMAGE_ARCH="$arch" node scripts/ci-images.ts publish "$RUNNER_TEMP/image-digests"
+          done
 
   build-helm-chart:
     runs-on: ubuntu-latest

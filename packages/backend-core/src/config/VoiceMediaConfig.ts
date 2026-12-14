@@ -4,6 +4,8 @@ import { LiveKitConnectionConfig } from './LiveKitConnectionConfig.js';
 const reasoningEffort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 export const VoiceMediaConfig = z.object({
+  companionModel: z.string().trim().max(200).regex(/^[^\s/]+\/[^\s]+$/).default('openai/gpt-6-luna')
+    .describe('Model for optional voice companion reactions. Use a provider/model ID. OpenAI GPT-6 Luna uses Decisions. Other models must support structured JSON.'),
   delegationMode: z.enum(['client', 'responses']).default('client'),
   responsesModel: z.string().trim().min(1).default('gpt-6.2-sol'),
   standbyTimeoutSeconds: z.preprocess(value => {

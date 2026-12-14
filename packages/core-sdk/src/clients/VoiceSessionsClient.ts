@@ -3,6 +3,7 @@ import type { RequestOptions } from '../types';
 import type { GetRealtimeProvidersResponse } from '../models/realtime';
 import type { VoiceCatalog, VoiceModel, VoiceRecordingSegment, VoiceSessionRecovery, VoiceSessionPage, VoiceEntryReplay } from '../voice/VoiceModels';
 import type { VoiceRequestAnswer, VoiceRequestDecision, VoiceRequestReceipt } from '../voice/VoiceModels';
+import type { VoiceCompanionDirection, VoiceCompanionDirectionRequest } from '../voice/VoiceCompanion';
 import { createApiClientError } from './AuthClient';
 
 export interface VoiceRequestOptions extends RequestOptions { signal?: AbortSignal }
@@ -35,6 +36,34 @@ export class VoiceSessionsClient {
 
   async getSession(sessionId: string, options?: VoiceRequestOptions): Promise<VoiceSessionRecovery> {
     return this.read(`/voice/sessions/${encodeURIComponent(sessionId)}`, options);
+  }
+
+  /** Ask the configured AI to direct one turn of the caller's active voice session. */
+  async decideCompanion(
+    sessionId: string,
+    input: VoiceCompanionDirectionRequest,
+    signal?: AbortSignal
+  ): Promise<VoiceCompanionDirection> {
+    const path = `/voice/sessions/${encodeURIComponent(sessionId)}/companion-direction`;
+    const body = {
+      ...input,
+      recent: input.recent?.map(({ gesture, face }) => ({ gesture, face })),
+    };
+    if (input.previous) {
+      const { gesture, face, mood, style, delivery } = input.previous;
+      body.previous = { gesture, face, mood, style, delivery };
+    }
+    const response = await this.transport.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+
+    if (!response.ok)
+      throw new VoiceSessionRequestError(response.status);
+
+    return response.json();
   }
 
   async answerRequest(

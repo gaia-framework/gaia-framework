@@ -23,6 +23,8 @@ The initializer enables email sign-in and writes a randomly generated password t
 
 ### 2. Start the published containers
 
+If your checkout uses a restrictive umask such as `077`, [check the two files mounted from the checkout](../deployment/self-hosted.md#restrictive-checkouts) before starting PostgreSQL and Nginx.
+
 The first two commands save the image selection for future starts. The last two load the `dc` Compose shortcut and start the backend, chat web app, PostgreSQL and Redis.
 
 ```sh

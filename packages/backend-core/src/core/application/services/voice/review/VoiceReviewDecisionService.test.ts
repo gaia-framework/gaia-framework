@@ -107,7 +107,7 @@ describe('Voice review decision ordering', () => {
   for (const variant of ['exact', 'further work', 'prior multi-step', 'invalid arguments', 'partial task', 'multiple calls', 'second correction'] as const)
     it('stages the correction without authorizing its execution: ' + variant, async () => {
       const f = fixture();
-      sandbox.stub(process, 'env').value({ ...process.env, GAIA_LATENCY_DIAGNOSTICS: 'true' });
+      f.logger.isDebugEnabled.returns(true);
       const review = f.context.review;
       review.record.reviewScope = 'existing_work';
       review.taskRecords = [{ ...review.record, id: 'prior', runId: 'prior-run', taskId: 'task', taskRevision: 1,
@@ -132,7 +132,7 @@ describe('Voice review decision ordering', () => {
         'prior multi-step': 'prior_receipt_ineligible', 'invalid arguments': 'invalid_revised_arguments',
         'partial task': 'incomplete_task_context', 'multiple calls': 'not_one_unexecuted_call'
       };
-      sinon.assert.calledWithMatch(f.logger.info, 'Latency observation', {
+      sinon.assert.calledWithMatch(f.logger.debug, 'Latency observation', {
         stage: 'voice.corrected_result.review', runId: review.record.runId, reason: reasons[variant]
       });
       assert.equal(review.record.transition?.action, 'correct');

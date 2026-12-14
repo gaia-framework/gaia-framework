@@ -27,6 +27,7 @@ export const releaseImages = {
 export type Image = keyof typeof releaseImages;
 export interface ImageRelease {
     registry: string;
+    architecture?: string;
     namespace?: string;
     includeRuntimes?: boolean;
     revision: string;
@@ -51,6 +52,7 @@ function imageNames(release: ImageRelease, group?: string): Image[] {
 }
 
 function validateRelease(release: ImageRelease): void {
+    if (release.architecture !== undefined) assert.match(release.architecture, /^(amd64|arm64)$/);
     if (release.publish) {
         assert.match(release.registry, /^[a-zA-Z0-9.-]+(?::\d+)?$/);
         if (release.namespace !== undefined) assert.match(release.namespace, /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/);
@@ -73,7 +75,8 @@ export function bakePlan(group: string, release: ImageRelease, sourcemap = '') {
         // Publish builds still compile from source and can refresh the shared builder cache.
         // Routine validation restores any existing cache without exporting it again.
         const mode = ['backend', 'frontend', 'admin-frontend'].includes(name) ? 'max' : 'min';
-        const cache = `type=gha,version=2,scope=gaia-image-v1-${name}`;
+        const architecture = release.architecture ?? 'amd64';
+        const cache = `type=gha,version=2,scope=gaia-image-v1-${name}-${architecture}`;
         const usesBackendBuild = !release.publish && (name === 'backend' || name === 'voice-media');
         const contexts = {
             ...(name === 'backend' ? { 'gaia-ci-base': 'target:base' } : {}),
@@ -83,7 +86,7 @@ export function bakePlan(group: string, release: ImageRelease, sourcemap = '') {
         return [name, {
             context: 'runtime' in image ? `runtimes/${image.runtime}` : '.',
             dockerfile: 'runtime' in image ? 'Dockerfile' : image.file,
-            platforms: ['linux/amd64'],
+            platforms: [`linux/${architecture}`],
             labels: {
                 'org.opencontainers.image.version': release.version,
                 'org.opencontainers.image.revision': release.revision,
@@ -189,6 +192,7 @@ export function promoteImages(release: ImageRelease, receipts: ImageReceipt[], d
 export function releaseFromEnvironment(): ImageRelease {
     assert(['true', 'false'].includes(process.env.PUBLISH_IMAGES ?? ''), 'Missing publish policy');
     return {
+        ...(process.env.IMAGE_ARCH ? { architecture: process.env.IMAGE_ARCH } : {}),
         registry: process.env.REGISTRY ?? '',
         ...(process.env.IMAGE_NAMESPACE ? { namespace: process.env.IMAGE_NAMESPACE } : {}),
         ...(process.env.INCLUDE_RUNTIME_IMAGES === 'true' ? { includeRuntimes: true } : {}),
@@ -210,7 +214,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         const references = Object.fromEntries(imageNames(release).map(name => [name, `${repository(release, name)}@${digests[name]}`]));
         writeFileSync(destination, JSON.stringify(references));
     } else if (command === 'publish') {
-        const receipts = readImageReceipts(groupOrDirectory);
+        const receipts = readImageReceipts(groupOrDirectory).filter(item => item.release.architecture === release.architecture);
         collectImages(release, receipts);
         if (release.publish) {
             // Publication runs on GitHub's Ubuntu image. Do not search PATH for

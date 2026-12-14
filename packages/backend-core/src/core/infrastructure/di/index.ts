@@ -41,6 +41,7 @@ import { OpenAILiveMediaProvider } from '../ai/llm/providers/openai/live/OpenAIL
 import { VoiceMediaWorkerDirectory } from '../services/voice/media/VoiceMediaWorkerDirectory.js';
 import { KnexVoiceClipRepository } from '../persistence/repositories/voice/KnexVoiceClipRepository.js';
 import { OpenAILiveTextPolicy } from '../ai/llm/providers/openai/live/OpenAILiveTextPolicy.js';
+import { CompanionModelAdapter } from '../ai/companion/CompanionModelAdapter.js';
 import { VoiceModelCatalogService } from '../../application/services/voice/session/VoiceModelCatalogService.js';
 import { VoiceContextService } from '../../application/services/voice/session/VoiceContextService.js';
 import { VoiceInputService } from '../../application/services/voice/intake/VoiceInputService.js';
@@ -50,6 +51,11 @@ import { VoiceDelegationCoordinator } from '../../application/services/voice/tas
 import { VoiceTaskDispatchService } from '../../application/services/voice/tasks/VoiceTaskDispatchService.js';
 import { KnexVoiceTaskDispatchRepository } from '../persistence/repositories/voice/KnexVoiceTaskDispatchRepository.js';
 import { VoiceSessionAppService } from '../../application/services/voice/session/VoiceSessionAppService.js';
+import { VoiceCompanionService } from '../../application/services/voice/companion/VoiceCompanionService.js';
+import { CompanionDirector } from '../../application/services/voice/companion/CompanionDirector.js';
+import { CompanionDecisions } from '../../application/services/voice/companion/CompanionDecisions.js';
+import { RunCompanionService } from '../../application/services/runs/RunCompanionService.js';
+import { CompanionPersonality } from '../../application/services/voice/companion/CompanionPersonality.js';
 import { VoiceRecordingExportService } from '../../application/services/voice/recordings/VoiceRecordingExportService.js';
 import { GaiaVoiceRecordingService } from '../services/voice/recordings/GaiaVoiceRecordingService.js';
 import { KnexVoiceSessionRepository } from '../persistence/repositories/voice/KnexVoiceSessionRepository.js';
@@ -1044,6 +1050,7 @@ export function registerCore(container: Container) {
   container.bind(CoreTypes.VoiceClipRepository).toDynamicValue(context => new KnexVoiceClipRepository(
     context.get(CoreTypes.KnexClient), context.get(CoreTypes.MediaReferenceRecorder))).inSingletonScope();
   container.bind(CoreTypes.VoiceTextPolicy).to(OpenAILiveTextPolicy).inSingletonScope();
+  container.bind(CoreTypes.CompanionModel).to(CompanionModelAdapter).inSingletonScope();
   container.bind(CoreTypes.VoiceModelCatalogService).to(VoiceModelCatalogService).inSingletonScope();
   container.bind(CoreTypes.ToolSelectionCatalog).to(RegisteredToolSelectionCatalog).inSingletonScope();
   container.bind(CoreTypes.VoiceToolSelection).to(VoiceToolSelection).inSingletonScope();
@@ -1066,6 +1073,11 @@ export function registerCore(container: Container) {
   container.bind(CoreTypes.VoiceReviewPreparation).to(VoiceReviewPreparation).inSingletonScope();
   container.bind(CoreTypes.VoiceDelegationCoordinator).to(VoiceDelegationCoordinator).inSingletonScope();
   container.bind(CoreTypes.VoiceSessionAppService).to(VoiceSessionAppService).inSingletonScope();
+  container.bind(CoreTypes.VoiceCompanionService).to(VoiceCompanionService).inSingletonScope();
+  container.bind(CompanionPersonality).toSelf().inSingletonScope();
+  container.bind(CompanionDecisions).toSelf().inSingletonScope();
+  container.bind(RunCompanionService).toSelf().inSingletonScope();
+  container.bind(CoreTypes.CompanionDirector).to(CompanionDirector).inSingletonScope();
   container.bind(CoreTypes.VoiceRecordingExportService).to(VoiceRecordingExportService).inSingletonScope();
   container.bind<() => VoiceSessionAppService>(CoreTypes.VoiceSessionAppServiceFactory)
     .toFactory(context => () => context.get<VoiceSessionAppService>(CoreTypes.VoiceSessionAppService));

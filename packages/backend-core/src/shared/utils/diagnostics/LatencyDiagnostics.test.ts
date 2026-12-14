@@ -5,22 +5,16 @@ import { LatencyRecorder, latencyFields, measureLatency, observeLatency, observe
 import { BoundedVoiceQueue } from '../voice/BoundedVoiceQueue.js';
 
 describe('Latency diagnostics', () => {
-  let previous: string | undefined;
   const observations: Array<Record<string, unknown>> = [];
-  const logger = { info: (_message: string, fields: object) => observations.push(fields as Record<string, unknown>) };
+  const logger = { debug: (_message: string, fields: object) => observations.push(fields as Record<string, unknown>) };
 
   beforeEach(() => {
-    previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
+    sinon.stub(process, 'env').value({ ...process.env, LOG_LEVEL: 'debug' });
     observations.length = 0;
   });
 
   afterEach(() => {
     flushLatencyDiagnostics();
-
-    if (previous === undefined)
-      delete process.env.GAIA_LATENCY_DIAGNOSTICS; else
-      process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
 
     sinon.restore();
   });
@@ -63,7 +57,7 @@ describe('Latency diagnostics', () => {
   it('bounds the buffer, reports overflow, redacts payloads and tolerates a broken sink', () => {
     const recorder = new LatencyRecorder(2);
     recorder.observe({
-      info: () => {
+      debug: () => {
         throw Error('sink');
       }
     }, 'first', {});
@@ -88,7 +82,7 @@ describe('Latency diagnostics', () => {
 
     try {
       await measureLatency({
-        info: () => {
+        debug: () => {
           throw Error('logger');
         }
       }, 'failure', {}, async () => {
@@ -103,8 +97,17 @@ describe('Latency diagnostics', () => {
     expect(() => flushLatencyDiagnostics()).not.to.throw();
   });
 
+  it('honors the effective logger level and skips a failed level check', () => {
+    observeLatency({ ...logger, isDebugEnabled: () => false }, 'filtered');
+    observeLatency({ ...logger, isDebugEnabled: () => { throw Error('unavailable'); } }, 'broken');
+    process.env.LOG_LEVEL = 'info';
+    observeLatency({ ...logger, isDebugEnabled: () => true }, 'allowed');
+    flushLatencyDiagnostics();
+    expect(observations.map(row => row.stage)).to.deep.equal(['allowed']);
+  });
+
   it('does not emit when disabled', async () => {
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'false';
+    process.env.LOG_LEVEL = 'info';
 
     expect(await measureLatency(logger, 'off', {}, async () => 42)).to.equal(42);
 
@@ -301,7 +304,7 @@ describe('Latency diagnostics', () => {
   });
 
   it('returns the original stream without wrapping or consuming it while disabled', async () => {
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'false';
+    process.env.LOG_LEVEL = 'info';
     const stream = (async function*() {
       yield { type: 'response.created' };
     })();
@@ -403,8 +406,8 @@ describe('Latency diagnostics', () => {
     });
   });
 
-  it('retains only valid room tuple digests and rejects raw identifiers', () => {
-    const names = ['expectedRoomHash', 'actualRoomHash', 'expectedMicrophoneIdentityHash', 'microphoneTrackHash',
+  it('retains only valid session and room digests and rejects raw identifiers', () => {
+    const names = ['sessionHash', 'expectedRoomHash', 'actualRoomHash', 'expectedMicrophoneIdentityHash', 'microphoneTrackHash',
       'expectedLocalParticipantIdentityHash', 'actualLocalParticipantIdentityHash'];
     const valid = Object.fromEntries(names.map(name => [name, 'b'.repeat(64)]));
 

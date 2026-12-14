@@ -54,7 +54,7 @@ describe('Voice session recovery HTTP contract', () => {
       const service = new VoiceSessionAppService(unused(), unused(), unused(), repository,
         unused(), unused(), delegations, unused(), unused(), unused(), undefined, undefined, invocations);
       const api = express().use((req, _res, next) => { Object.assign(req, { userId: 'owner' }); next(); },
-        new VoiceSessionRouter(unused(), service, unused()).router);
+        new VoiceSessionRouter(unused(), service, unused(), unused()).router);
 
       const response = await request(api).get('/sessions/voice-session').expect(200);
       assert.equal(response.headers['cache-control'], 'no-store');

@@ -103,6 +103,32 @@ On Linux or macOS with an existing service, run `nginx -t` with its normal permi
 
 The example sets the forwarded scheme to `https` because ngrok terminates TLS. Using NGINX's `$scheme` here would tell GAIA the request used HTTP. The `/admin` redirect is relative and preserves the query string. The proxy forwards WebSocket upgrade headers, preserves the incoming URI and disables response buffering for API streams. It allows 25 MiB JSON requests under `/api/` and a 210-second upstream timeout for image operations.
 
+### AI Companion WebAssembly for custom proxies
+
+If **Settings → AI Companion** shows “3D preview unavailable on this device” and the browser console reports that Content Security Policy (CSP) blocked WebAssembly, check the response for `renderer.worker` in the Network panel. The worker uses WebAssembly to decode the 3D model.
+
+The supplied `gaia-ngrok.conf` applies its CSP only to HTML. The packaged frontend already allows WebAssembly on the renderer worker. Both work as shipped. Follow these steps if your own reverse proxy also sends a restrictive CSP on JavaScript responses.
+
+1. Add this `map` once inside `http {}`, before the GAIA `server {}` block. The first rule matches compiled builds and the second covers Vite development. Checking the upstream content type keeps the HTML fallback on the normal policy even when a worker file is missing.
+
+   ```nginx
+   map "$uri:$upstream_http_content_type" $gaia_companion_worker_wasm {
+       default "";
+       "~^/assets/renderer\.worker-[A-Za-z0-9_-]+\.js:(?:application|text)/javascript(?:;.*)?$" " 'wasm-unsafe-eval'";
+       "~^/src/components/Chat/Voice/rig/renderer\.worker\.ts:(?:application|text)/javascript(?:;.*)?$" " 'wasm-unsafe-eval'";
+   }
+   ```
+
+2. Edit the chat frontend's **existing** `add_header Content-Security-Policy` value. Change `script-src 'self'` to `script-src 'self'$gaia_companion_worker_wasm` and keep all other sources and directives. This example shows the change for a minimal policy with only two directives.
+
+   ```nginx
+   add_header Content-Security-Policy "default-src 'self'; script-src 'self'$gaia_companion_worker_wasm" always;
+   ```
+
+   The variable supplies the leading space. Leave the document and Admin policies unchanged. Avoid global `'unsafe-eval'`. Browsers [enforce every CSP header](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy#multiple_content_security_policies), so adding a second header cannot relax a restriction set by another proxy.
+
+3. Run `nginx -t` and reload the same instance after the check passes. Refresh GAIA and open **Settings → AI Companion**. In the Network panel, confirm the worker returns JavaScript with `'wasm-unsafe-eval'` in `script-src` and the page at `/` keeps its original policy. The [companion preview](./live.md#ai-companion) works without starting a call.
+
 ## 4. Start the tunnel and verify the public routes
 
 Run the agent on the NGINX host. Use your assigned domain and the port from the NGINX listener. Disabling local request inspection keeps login payloads, signed links and signaling credentials out of the agent's local request viewer.

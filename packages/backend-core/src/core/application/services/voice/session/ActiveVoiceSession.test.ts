@@ -22,6 +22,61 @@ describe('Active Live session teardown', () => {
 
   const tick = () => new Promise(resolve => setImmediate(resolve));
 
+  it('records recoverable media loss and a second epoch without exposing content or declaring partial usage complete', async () => {
+    const first = await fixture();
+    first.emit({ type: 'usage', seconds: 14, final: false });
+    first.emit({ type: 'error', code: 'live_media_disconnected', fatal: true, recoverable: true, message: 'private-message' });
+    await first.session.closingCompletion;
+    const next = await fixture(true, 'websocket', 2);
+    next.session.identity.usageByEpoch = first.session.identity.usageByEpoch;
+    next.emit({ type: 'usage', seconds: 4, final: true });
+    await next.session.close(false, 'end_call');
+    flushLatencyDiagnostics();
+
+    const observations = [first, next].flatMap(f => [...f.logger.info.args, ...f.logger.warn.args].map(([, data]) => data))
+      .filter(row => row?.stage?.startsWith('voice.connection.'));
+    assert.deepEqual(observations.map(row => row.stage), [
+      'voice.connection.ready', 'voice.connection.closing', 'voice.connection.closed',
+      'voice.connection.ready', 'voice.connection.closed'
+    ]);
+    assert.equal(observations[1].reason, 'live_media_disconnected');
+    const error = first.logger.warn.args.find(([, data]) => data?.stage === 'voice.provider.error');
+    assert.equal(error?.[1].reason, 'live_media_disconnected');
+    assert.equal(error?.[1].recoverable, true);
+    assert.doesNotMatch(JSON.stringify(error), /private-message|sessionId|providerSessionId/);
+    assert(observations[1].leaseRemainingMs > 0);
+    assert.equal(observations[2].epochUsageComplete, false);
+    assert.equal(observations[3].recovered, true);
+    assert.equal(observations[3].epoch, 2);
+    assert.equal(observations[4].epochUsageComplete, true);
+    assert.equal(observations[4].usageComplete, false);
+    assert.equal(observations[4].finalizationComplete, true);
+    assert.match(observations[0].sessionHash, /^[a-f0-9]{64}$/);
+    assert.equal(new Set(observations.map(row => row.sessionHash)).size, 1);
+    assert.doesNotMatch(JSON.stringify(observations), /private-message|sessionId|conversationId|userId|providerSessionId/);
+  });
+
+  it('keeps unrecognized close reasons out of diagnostics and completes teardown when the logger fails', async () => {
+    const f = await fixture();
+    f.logger.warn.throws(new Error('logging unavailable'));
+    await f.session.close(true, 'secret command content');
+    flushLatencyDiagnostics();
+    const closing = f.logger.warn.args.find(([, data]) => data?.stage === 'voice.connection.closing');
+    assert.equal(closing?.[1].reason, 'other');
+    sinon.assert.calledOnce(f.ended);
+    assert.equal(f.session.identity.leaseExpiresAt, 0);
+  });
+
+  it('records only the lifecycle summaries of healthy calls at info level', async () => {
+    const f = await fixture();
+    f.emit({ type: 'usage', seconds: 12, final: true });
+    await f.session.close(false, 'end_call');
+    flushLatencyDiagnostics();
+    sinon.assert.notCalled(f.logger.debug);
+    sinon.assert.notCalled(f.logger.warn);
+    assert.deepEqual(f.logger.info.args.map(([, data]) => data.stage), ['voice.connection.ready', 'voice.connection.closed']);
+  });
+
   async function fixture(autoReady = true, transport?: VoiceSessionRecord['clientTransport'], epoch = 1,
     delegationMode?: VoiceSessionRecord['delegationMode']) {
     const config = sandbox.createStubInstance(ConfigService);
@@ -70,6 +125,7 @@ describe('Active Live session teardown', () => {
     };
     const ended = sandbox.stub();
     const logger = sandbox.createStubInstance(WinstonLoggerService);
+    logger.isDebugEnabled.returns(false);
     const session = new ActiveVoiceSession(identity, 'connection', new OpenAILiveProvider(config).model(),
       {
         instructions: '',
@@ -569,10 +625,9 @@ describe('Active Live session teardown', () => {
   });
 
   it('measures only application queue waiting for the matching handoff', async () => {
-    const previous = process.env.GAIA_LATENCY_DIAGNOSTICS;
-    process.env.GAIA_LATENCY_DIAGNOSTICS = 'true';
     const clock = sandbox.useFakeTimers({ toFake: ['performance', 'Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const s = await fixture();
+    s.logger.isDebugEnabled.returns(true);
     let release!: () => void;
     s.transcripts.persistBatch.returns(new Promise<void>(resolve => {
       release = resolve;
@@ -604,7 +659,7 @@ describe('Active Live session teardown', () => {
 
       sinon.assert.calledOnceWithExactly(s.delegations.created, s.session, 'handoff', 100);
 
-      const fields = s.logger.info.args.filter(([message]) => message === 'Latency observation')
+      const fields = s.logger.debug.args.filter(([message]) => message === 'Latency observation')
         .map(([, value]) => value as Record<string, unknown>).find(value => value.stage === 'voice.handoff.queue');
 
       assert.equal(fields?.queueMs, 75);
@@ -616,10 +671,6 @@ describe('Active Live session teardown', () => {
       await s.session.close(false, 'end_call');
 
       flushLatencyDiagnostics();
-
-      if (previous === undefined)
-        delete process.env.GAIA_LATENCY_DIAGNOSTICS; else
-        process.env.GAIA_LATENCY_DIAGNOSTICS = previous;
     }
   });
 

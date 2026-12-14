@@ -2,6 +2,8 @@ import type AssistantRepository from '../../../../domain/ports/repositories/assi
 import type { Assistant } from '../../../../domain/models/assistants/Assistant.js';
 import type { InstructionResolver } from '../../instructions/InstructionResolver.js';
 import { voiceClipBoundaryKey } from '../../../../domain/services/voice/VoiceClipCoverage.js';
+import type { MetricsService } from '../../../../domain/ports/metrics/MetricsService.js';
+import { voiceConnectionObserver } from './VoiceConnectionDiagnostics.js';
 import { measureLatency } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { inject, injectable, optional } from 'inversify';
 import type { VoiceClipRepository } from '../../../../domain/ports/repositories/voice/VoiceClipRepository.js';
@@ -51,7 +53,8 @@ export class VoiceSessionAppService {
     @inject(CoreTypes.LoggerService) @optional() private readonly logger?: LoggerService,
     @inject(CoreTypes.ToolInvocationService) @optional() private readonly invocations?: ToolInvocationService,
     @inject(CoreTypes.AssistantRepository) @optional() private readonly assistants?: AssistantRepository,
-    @inject(CoreTypes.InstructionResolver) @optional() private readonly instructions?: InstructionResolver
+    @inject(CoreTypes.InstructionResolver) @optional() private readonly instructions?: InstructionResolver,
+    @inject(CoreTypes.MetricsService) @optional() private readonly metrics?: MetricsService
   ) { }
 
   configure(
@@ -154,7 +157,8 @@ export class VoiceSessionAppService {
           recordings: this.recordings,
           delegations: this.delegations,
           inputs: this.inputs,
-          logger: this.logger
+          logger: this.logger,
+          metrics: this.metrics
         }, sink, () => {
           const finalization = session.recordingsFinalized();
           this.finalizations.add(finalization);
@@ -165,6 +169,9 @@ export class VoiceSessionAppService {
         });
         this.active.set(connectionId, session);
       } catch (error) {
+        if (record && record.epoch > 1)
+          voiceConnectionObserver(this.logger, record, this.metrics)?.('voice.connection.recovery_failed', { reason: 'startup' });
+
         if (record)
           await this.repository.update({
             ...record,
@@ -225,6 +232,10 @@ export class VoiceSessionAppService {
       if (!replaced)
         throw this.recoveryConflict();
 
+      voiceConnectionObserver(this.logger, replaced, this.metrics)?.('voice.connection.replaced', {
+        elapsedMs: Date.now() - now,
+        previousLeaseReleased: previous.leaseExpiresAt === 0
+      });
       return replaced;
     }
 

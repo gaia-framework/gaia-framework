@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import { VoiceMediaConfig } from './VoiceMediaConfig.js';
 
 describe('Conversational delegation configuration', () => {
+  it('defaults companion direction to Luna and accepts qualified model overrides independently of voice', () => {
+    assert.equal(VoiceMediaConfig.parse({}).companionModel, 'openai/gpt-6-luna');
+    assert.equal(VoiceMediaConfig.parse({ companionModel: 'azure/custom' }).companionModel, 'azure/custom');
+    for (const companionModel of ['', 'luna', 'openai/', 'openai/has spaces'])
+      assert.equal(VoiceMediaConfig.safeParse({ companionModel }).success, false);
+  });
+
   it('defaults to client delegation and accepts an explicit hosted model', () => {
     assert.equal(VoiceMediaConfig.parse({}).delegationMode, 'client');
     assert.equal(VoiceMediaConfig.parse({ delegationMode: 'responses', responsesModel: 'example' }).responsesModel, 'example');

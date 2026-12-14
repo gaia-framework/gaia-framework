@@ -95,8 +95,8 @@ records the order in the fixture. For the confirmed order, the fixture suppresse
 provider handoff during the correction and checks that the backend recovers it exactly once.
 The refusal case qualifies consent on the price before declining checkout. The test reports
 consent interpretation, handler entry, result delivery and receipt caption timing separately.
-Set `GAIA_LATENCY_DIAGNOSTICS=true` to include corrected-result reason codes and their Run IDs
-in the spoken-tool fixture trace.
+Set `LOG_LEVEL=debug` for the spoken-tool fixture to include corrected-result reason codes
+and their Run IDs in the trace. Keep debug logs and trace artifacts private.
 
 Warm edit timings start at the browser's last injected speech sample. The provider handoff
 timestamp is when the backend receives the delegation, so the first interval includes audio

@@ -13,7 +13,7 @@
 .voice-input-form .form-label { margin: 0; font-size: .86rem; }
 .voice-input-form textarea { resize: vertical; min-height: 5rem; }
 .voice-input-actions { display: flex; justify-content: space-between; gap: .5rem; }
-.voice-call-media-controls { position: relative; flex-wrap: wrap; margin-top: .25rem; }
+.voice-call-media-controls { position: relative; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .25rem; }
 .voice-call-media-controls .form-check { margin: 0; font-size: .88rem; }
 .voice-recordings-button { padding-inline: .25rem; color: inherit; }
 .voice-call-secondary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-inline-start: auto; }

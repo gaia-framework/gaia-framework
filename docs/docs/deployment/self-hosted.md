@@ -14,6 +14,16 @@ This is the single-host Compose path in [Choose how to run GAIA](./run-gaia.md).
 
 Use the [standalone recipe](#run-from-a-copy-with-prebuilt-images) if you have only the Compose files. To run the backend and web app in development terminals, follow [Develop from source with Yarn](../getting-started/setup.md).
 
+### Restrictive checkouts
+
+The images set their own permissions for packaged application files. Compose also mounts two public files directly from the checkout. A restrictive umask such as `077` can leave those files readable only by your host account. On systems that preserve Linux file ownership, PostgreSQL and Nginx need read access **before the first start**. If you use a restrictive umask, run this from the repository root and repeat it when Git replaces either file.
+
+```sh
+chmod a+r infra/compose/self-hosted/initialize-db.sql infra/compose/self-hosted/backend-upstream.conf
+```
+
+For a standalone copy, run the command on the same two filenames in the recipe directory. Keep the installation directory, environment files and keys private.
+
 ### Build from source
 
 To build your own container images, install Git, Node.js 24 and Docker with the Compose plugin. Check out the revision you want to run and allow enough free disk and memory for a backend build. From the checkout root, in Bash or Zsh:

@@ -1,6 +1,6 @@
 {
   "name": "@gaia-framework/voice-media-runtime",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Optional native media worker runtime for GAIA voice",
   "author": "GAIA Framework",
   "keywords": [

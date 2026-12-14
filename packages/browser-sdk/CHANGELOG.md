@@ -1,5 +1,27 @@
 # @gaia-framework/browser-sdk
 
+## 2.12.2
+
+### Patch Changes
+
+- 9f5fe51: Enable automatic renewal by default for supported user-session, Live and Realtime WebSockets. A capable client can refresh GAIA authorization without reconnecting the call. Set `auth.websocketRenewal.enabled` to `false` to restore authenticated reconnect for new connections. Older clients keep their existing behavior.
+  
+  Reuse a freshly renewed browser session across tabs, including when the access token lifetime is five minutes.
+- Updated dependencies [9f5fe51]
+- Updated dependencies [9f5fe51]
+  - @gaia-framework/core-sdk@2.20.0
+
+## 2.12.2-rc.0
+
+### Patch Changes
+
+- 9f5fe51: Enable automatic renewal by default for supported user-session, Live and Realtime WebSockets. A capable client can refresh GAIA authorization without reconnecting the call. Set `auth.websocketRenewal.enabled` to `false` to restore authenticated reconnect for new connections. Older clients keep their existing behavior.
+  
+  Reuse a freshly renewed browser session across tabs, including when the access token lifetime is five minutes.
+- Updated dependencies [9f5fe51]
+- Updated dependencies [9f5fe51]
+  - @gaia-framework/core-sdk@2.20.0-rc.0
+
 ## 2.12.1
 
 ### Patch Changes

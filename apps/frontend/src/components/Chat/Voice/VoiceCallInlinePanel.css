@@ -1,5 +1,9 @@
 .voice-call-inline-panel {
   width: min(770px, calc(100% - 2rem));
+  flex-shrink: 0;
+  max-height: 48dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
   margin: 0.75rem auto 0;
   display: flex;
   align-items: flex-start;
@@ -39,11 +43,65 @@
   flex-wrap: wrap;
 }
 
+.voice-call-inline-title-row .btn,
+.voice-call-media-controls > .btn,
+.voice-call-modal .modal-header .btn[aria-label] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .voice-call-inline-title {
   font-weight: 700;
 }
 
-.voice-call-end { margin-inline-start: auto; }
+.voice-inline-guidance { font-size: .9rem; }
+.voice-inline-guidance textarea {
+  color: inherit;
+  background: transparent;
+  border-color: #8d969f;
+}
+.voice-inline-guidance textarea::placeholder { color: inherit; opacity: .7; }
+.voice-call-settings-guidance { margin-block: .75rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.App.dark .voice-call-inline-title-row .btn-outline-secondary {
+  --bs-btn-color: #d5d9de;
+  --bs-btn-border-color: #8d969f;
+}
+
+/* The header uses the chat composer. Keep any unfinished modal draft intact. */
+.voice-call-inline-panel .voice-input-disclosure { display: none; }
+.voice-call-inline-close { flex-shrink: 0; }
+
+@container chat-column (max-width: 38rem) {
+  .voice-call-inline-panel {
+    gap: .35rem;
+    padding: .55rem;
+    margin-top: .5rem;
+    width: calc(100% - 1rem);
+  }
+  .voice-call-inline-title-row { gap: .35rem; }
+  .voice-call-inline-title-row > svg { display: none; }
+  .voice-call-inline-title-row .btn,
+  .voice-call-inline-panel .voice-call-media-controls .btn {
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+    padding: .3rem .4rem;
+  }
+  .voice-call-inline-panel .voice-recordings-label { display: none; }
+}
+
+.voice-call-inline-title-row:has(.voice-call-end) .voice-call-inline-duration { margin-inline-end: auto; }
+.voice-call-end { margin-inline-start: .4rem; white-space: nowrap; }
+.voice-call-inline-panel .voice-call-media-controls > .btn,
+.voice-call-inline-title-row .btn {
+  min-height: 2.25rem;
+  border-radius: .5rem;
+}
+.voice-call-inline-panel .voice-call-media-controls > .btn[aria-pressed=true]:not(.voice-companion-toggle) {
+  color: var(--shell-danger);
+  background: color-mix(in srgb, var(--shell-danger) 12%, transparent);
+  border-color: currentColor;
+}
 .voice-call-media-controls .form-check { margin-bottom: 0; }
 .voice-call-media-controls .voice-recordings-button { white-space: nowrap; }
 
@@ -94,6 +152,7 @@
   justify-content: center;
   width: 32px;
   height: 32px;
+  border: 0;
   padding: 0;
   border-radius: 999px;
   background: transparent;

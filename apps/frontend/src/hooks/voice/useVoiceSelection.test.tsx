@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '../../types';
 import type { PendingRunApproval, VoiceCatalog, VoiceModel } from '@gaia-framework/browser-sdk';
 import { useVoiceSelection } from './useVoiceSelection';
-import VoiceCallModal from '../../components/Modals/VoiceCallModal';
-import VoiceCallInlinePanel from '../../components/Chat/Voice/VoiceCallInlinePanel';
+import { ConversationVoiceCall } from '../../components/Chat/Voice/ConversationVoiceCall';
 
 const fixture = vi.hoisted(() => ({
   provider: 'openai',
@@ -80,7 +79,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-const modal = (show = true) => <VoiceCallModal show={show} onHide={() => undefined} backendUrl="ws://localhost/realtime" />;
+const modal = (show = true) => <ConversationVoiceCall display="modal" show={show} onClose={() => undefined} backendUrl="ws://localhost/realtime" />;
 const connect = () => screen.getByRole('button', { name: 'Connect' });
 const picker = () => screen.getByRole('combobox', { name: 'Voice model' });
 
@@ -112,7 +111,7 @@ it.each([undefined, 'assistant'])('uses the saved provider and voice for a new c
 
 it.each(['modal', 'inline'])('offers the inherited mode and a per-call choice in the %s layout', async layout => {
   fixture.listModels.mockResolvedValue(catalog());
-  const panel = () => layout === 'modal' ? modal() : <VoiceCallInlinePanel backendUrl="ws://localhost" onClose={() => undefined} />;
+  const panel = () => layout === 'modal' ? modal() : <ConversationVoiceCall display="inline" backendUrl="ws://localhost" onClose={() => undefined} />;
   const view = render(panel());
   await waitFor(() => expect(connect()).toBeEnabled());
   expect(screen.queryByText('Advanced')).toBeNull();
@@ -138,7 +137,7 @@ it.each(['modal', 'inline'])('describes the Familiar call limits in the %s picke
     capabilities: { ...live.capabilities, textContext: false },
   };
   fixture.listModels.mockResolvedValue({ protocolVersions: [0, 1], models: [fallback, familiar] });
-  render(layout === 'modal' ? modal() : <VoiceCallInlinePanel backendUrl="ws://localhost" onClose={() => undefined} />);
+  render(layout === 'modal' ? modal() : <ConversationVoiceCall display="inline" backendUrl="ws://localhost" onClose={() => undefined} />);
   await waitFor(() => expect(connect()).toBeEnabled());
 
   fireEvent.change(picker(), { target: { value: familiar.id } });
@@ -177,7 +176,7 @@ it('shows only the current native call’s pending approval inside the modal and
   fixture.chatMessages.set('chat', [
     { ...record, realtime: { source: { sessionId: 'previous-call' } } }, record,
   ]);
-  const panel = () => <VoiceCallModal show onHide={() => undefined} backendUrl="ws://localhost/realtime" conversationId="chat" />;
+  const panel = () => <ConversationVoiceCall display="modal" show onClose={() => undefined} backendUrl="ws://localhost/realtime" conversationId="chat" />;
   const view = render(panel());
   await waitFor(() => expect(connect()).toBeEnabled());
 
@@ -194,7 +193,7 @@ it('shows only the current native call’s pending approval inside the modal and
 
 it('binds inline approvals only while the native call is ready', async () => {
   const onSession = vi.fn();
-  const panel = () => <VoiceCallInlinePanel backendUrl="ws://localhost/realtime" onClose={() => undefined}
+  const panel = () => <ConversationVoiceCall display="inline" backendUrl="ws://localhost/realtime" onClose={() => undefined}
     conversationId="chat" onApprovalSessionChange={onSession} />;
   const view = render(panel());
   await waitFor(() => expect(connect()).toBeEnabled());
@@ -298,7 +297,7 @@ it('retains the latest catalog when StrictMode supersedes its first request and 
 
 describe.each(['modal', 'inline'] as const)('%s call lifecycle', surface => {
   const content = () => surface === 'modal' ? modal()
-    : <VoiceCallInlinePanel backendUrl="ws://localhost/realtime" onClose={() => undefined} />;
+    : <ConversationVoiceCall display="inline" backendUrl="ws://localhost/realtime" onClose={() => undefined} />;
 
   it('uses the available Live model when Realtime is unavailable', async () => {
     fixture.listModels.mockResolvedValue({
@@ -444,7 +443,7 @@ it('keeps elapsed call time through reconnects and starts a fresh clock for the 
   fixture.listModels.mockResolvedValue(catalog());
   vi.useFakeTimers();
   try {
-    const panel = () => <VoiceCallInlinePanel backendUrl="ws://localhost/realtime" onClose={() => undefined} />;
+    const panel = () => <ConversationVoiceCall display="inline" backendUrl="ws://localhost/realtime" onClose={() => undefined} />;
     fixture.status = 'Ready';
     const view = render(panel());
     await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
