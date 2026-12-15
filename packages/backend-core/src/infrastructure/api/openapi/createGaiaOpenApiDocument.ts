@@ -53,6 +53,7 @@ export const gaiaRouterMounts: Readonly<Record<string, string>> = {
   RunsRouter: '/runs',
   SubagentsRouter: '/subagents',
   TaskDefinitionsRouter: '/tasks',
+  InsightsRouter: '/me/insights',
   WatchersRouter: '/watchers',
   WorkflowsRouter: '/workflows',
   WorkflowExecutionsRouter: '/workflow-executions',

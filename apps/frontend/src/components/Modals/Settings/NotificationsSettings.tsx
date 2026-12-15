@@ -110,7 +110,9 @@ const NotificationsSettings: React.FC = () => {
     );
   }
 
-  const categories = NOTIFICATION_PREFERENCE_CATEGORY_ORDER.filter(category => notificationPreferences?.categories?.[category]);
+  const categories = NOTIFICATION_PREFERENCE_CATEGORY_ORDER.filter(
+    category => category !== 'insights' && notificationPreferences?.categories?.[category],
+  );
   if (!notificationPreferences || categories.length === 0) {
     return (
       <div className={`notifications-settings notifications-settings--${theme}`}>
@@ -130,6 +132,12 @@ const NotificationsSettings: React.FC = () => {
           Notifications always appear in the notification center. Enable Toast for alerts while this tab is visible, or Push for alerts on registered devices.
         </p>
       </div>
+
+      {notificationPreferences.categories.insights && (
+        <a className="btn btn-outline-secondary align-self-start" href="/insights?view=settings">
+          Manage proactive insights
+        </a>
+      )}
 
       {browserPushStatus && (
         <Alert variant="secondary">

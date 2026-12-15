@@ -1,4 +1,5 @@
 import { prepareMemoryRange } from '../../../domain/ports/services/RunMemoryContext.js';
+import { sourceText } from '../../../domain/services/memory/MemorySourceText.js';
 import { projectPendingRunApprovalForDelivery } from '../../../domain/services/runs/RunApprovalDeliveryProjection.js';
 import { projectMessageContentForDelivery } from '../../../domain/services/messages/MessageContentDeliveryProjection.js';
 import { projectRunEventForDelivery, projectRunRecoveryForDelivery } from '../../../domain/services/runs/RunEventDeliveryProjection.js';
@@ -446,7 +447,7 @@ export class RunAppServiceImpl implements RunAppService {
         contextScope,
       } = await timeStep(
         "prepareRunExecutionContext",
-        () => this.prepareRunExecutionContext(dto, conversation, runId, voice, execution, automation),
+        () => this.prepareRunExecutionContext(dto, conversation, runId, voice, execution, automation, captureOwnerTurn),
       );
 
       this.metricsService.incrementModelRequest(model);
@@ -1454,6 +1455,7 @@ export class RunAppServiceImpl implements RunAppService {
     voice?: { admission: CreateVoiceRunRequest; trigger: Message; preview?: boolean },
     execution?: ResolvedRunExecutionSettings,
     watcher?: { trigger?: Message; contextScope?: ContextScope },
+    captureOwnerTurn?: true,
   ) {
     return measureLatency(this.loggerService, 'run.context', { runId, conversationId: dto.conversationId, model: dto.model }, async () => {
       const existingTrigger = watcher?.trigger ?? voice?.trigger;
@@ -1489,13 +1491,19 @@ export class RunAppServiceImpl implements RunAppService {
       const identityQuery = identityConversationId
         ? requestMessage.content.flatMap(item => item.type === 'text' ? [item.text] : []).join(' ').slice(0, 512)
         : undefined;
+      const dateQuestionAt = captureOwnerTurn && !voice && identityConversationId &&
+        !contextScope.fresh && identityQuery && identityQuery.length <= 420 &&
+        sourceText(requestMessage.content) === identityQuery.trim() ? startedAt : undefined;
       let memoryBase = '';
       const includeLearned = !watcher && conversation.purpose !== 'subagent';
       const instructionsPromise = this.resolveRunInstructions(dto, conversation, assistant, timeStep)
         .then(instructions => {
           memoryBase = instructions ?? '';
           return timeStep('composeMemoryInstructions', () => includeLearned
-            ? this.memoryContextAppService.composeInstructions(dto.userId, instructions, contextScope, { includeLearned, conversationId: identityConversationId, identityQuery })
+            ? this.memoryContextAppService.composeInstructions(dto.userId, instructions, contextScope, {
+              includeLearned, conversationId: identityConversationId, identityQuery,
+              ...(dateQuestionAt ? { dateQuestionAt } : {}),
+            })
             : this.memoryContextAppService.composeInstructions(dto.userId,instructions,contextScope,{includeLearned:false}));
         });
       const voiceHistoryArgs: [trigger?: Message, includeEarlierRecordings?: boolean] = voice
@@ -1658,7 +1666,7 @@ export class RunAppServiceImpl implements RunAppService {
         contextScope,
         instructions: instructions || "",
         storedMemory: prepareMemoryRange(
-          instructions || "", resolvedInstructions, memoryBase, includeLearned, identityConversationId, identityQuery,
+          instructions || "", resolvedInstructions, memoryBase, includeLearned, identityConversationId, identityQuery, dateQuestionAt,
         ),
         subagentCoordination: delegationEnabled ? true as const : undefined,
         delegationTools,

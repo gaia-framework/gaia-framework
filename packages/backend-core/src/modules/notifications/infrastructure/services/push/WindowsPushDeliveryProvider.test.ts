@@ -106,6 +106,70 @@ describe('WindowsPushDeliveryProvider', () => {
     fetchStub.restore();
   });
 
+  it('routes only opted-in WinUI Insights through client verification even with a toast default', async () => {
+    const send = sinon.stub(globalThis, 'fetch');
+    try {
+      send.onFirstCall().resolves(new Response(JSON.stringify({ access_token: 'test', expires_in: 3600 })));
+      send.resolves(new Response('', { headers: { 'X-WNS-Status': 'received' } }));
+      const provider = new WindowsPushDeliveryProvider(buildConfigService(), buildLoggerService());
+      const metadata = { notificationType: 'toast', platform: 'winui', insightNotificationType: 'raw' };
+      const endpoint = { ...buildEndpoint(), metadata };
+      const notification = {
+        ...buildNotification(),
+        id: '2ac41485-9cdf-4d41-958b-c726972f209a',
+        type: 'insight.available',
+        title: 'private evidence',
+        body: 'private statement',
+      };
+      expect((await provider.deliver(endpoint, notification)).outcome).to.equal('delivered');
+      const raw = send.secondCall.args[1];
+      expect(raw?.headers).to.deep.include({
+        'Content-Type': 'application/octet-stream',
+        'X-WNS-Type': 'wns/raw',
+        'X-WNS-Cache-Policy': 'no-cache',
+      });
+      expect(JSON.parse(String(raw?.body)).data).to.deep.include({
+        notificationId: notification.id,
+        notificationType: notification.type,
+      });
+      expect(String(raw?.body)).not.to.contain('private');
+
+      await provider.deliver(endpoint, buildNotification());
+      await provider.deliver({ ...endpoint, metadata: { ...metadata, platform: 'other' } }, notification);
+      const legacy = { ...endpoint, metadata: { platform: 'winui', notificationType: 'toast' } };
+      await provider.deliver(legacy, notification);
+      expect(send.callCount).to.equal(5);
+      for (const call of send.getCalls().slice(2)) {
+        expect(call.args[1]?.headers).to.deep.include({ 'X-WNS-Type': 'wns/toast' });
+      }
+    } finally {
+      send.restore();
+    }
+  });
+
+  it('sends only an opaque launch target and generic content in an Insights toast', async () => {
+    const send = sinon.stub(globalThis, 'fetch');
+    try {
+      send.onFirstCall().resolves(new Response(JSON.stringify({ access_token: 'test', expires_in: 3600 })));
+      send.onSecondCall().resolves(new Response('', { headers: { 'X-WNS-Status': 'received' } }));
+      const provider = new WindowsPushDeliveryProvider(buildConfigService(), buildLoggerService());
+      const result = await provider.deliver(buildEndpoint(), {
+        ...buildNotification(),
+        type: 'insight.available',
+        title: 'private title',
+        body: 'private body',
+        action: { type: 'open_insight', targetId: 'i-1', href: '/private' },
+      });
+      expect(result.outcome).to.equal('delivered');
+      const toast = String(send.secondCall.args[1]?.body);
+      expect(toast).to.contain('/insights/i-1');
+      expect(toast).to.contain('GAIA Insights');
+      expect(toast).not.to.contain('private');
+    } finally {
+      send.restore();
+    }
+  });
+
   it('sends raw notifications when the endpoint requests raw delivery and marks expired channels as permanent failures', async () => {
     const fetchStub = sinon.stub(globalThis, 'fetch');
     fetchStub.onFirstCall().resolves(new Response(JSON.stringify({ access_token: 'access-token', expires_in: 3600 }), {

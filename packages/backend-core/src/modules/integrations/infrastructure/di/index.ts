@@ -63,6 +63,8 @@ import type { GitHubUserAccessGateway } from '../../application/ports/providers/
 import { GitHubUserAccessGatewayImpl } from '../services/github/GitHubUserAccessGatewayImpl.js';
 import { GitHubAppUserAuthorizationService } from '../../application/services/providers/GitHubAppUserAuthorizationService.js';
 import type { GitHubInteractiveCredentialProvider } from '../../../../shared/integrations/github/GitHubInteractiveCredentialProvider.js';
+import { gitHubInstallationOwners, type GitHubInstallationOwners } from '../../../../shared/integrations/github/GitHubRepositoryChange.js';
+import { listGitHubInstallationOwners } from '../persistence/dao/knex/GitHubInstallationOwners.js';
 import { GitHubInteractiveCredentialProviderImpl } from '../services/github/GitHubInteractiveCredentialProviderImpl.js';
 import type { GitHubCommitIdentityProvider } from '../../../../shared/integrations/github/GitHubCommitIdentityProvider.js';
 import { GitHubCommitIdentityProviderImpl } from '../services/github/GitHubCommitIdentityProviderImpl.js';
@@ -112,6 +114,10 @@ export function registerIntegrationsModule(container: Container) {
   container.bind<GitHubUserAccessGateway>(IntegrationTypes.GitHubUserAccessGateway).to(GitHubUserAccessGatewayImpl).inSingletonScope();
   container.bind<GitHubAppUserAuthorizationService>(IntegrationTypes.GitHubAppUserAuthorizationService).to(GitHubAppUserAuthorizationService).inSingletonScope();
   container.bind<GitHubInteractiveCredentialProvider>(IntegrationTypes.GitHubInteractiveCredentialProvider).to(GitHubInteractiveCredentialProviderImpl).inSingletonScope();
+  container.bind<GitHubInstallationOwners>(gitHubInstallationOwners).toDynamicValue((ctx) => {
+    const db = ctx.get<import('knex').Knex>(CoreTypes.KnexClient);
+    return (installationId) => listGitHubInstallationOwners(db, installationId);
+  }).inSingletonScope();
   container.bind<GitHubCommitIdentityProvider>(IntegrationTypes.GitHubCommitIdentityProvider).to(GitHubCommitIdentityProviderImpl).inSingletonScope();
 
   if (configService.getString('database.type') === 'pg' || configService.getString('database.type') === 'sqlite') {

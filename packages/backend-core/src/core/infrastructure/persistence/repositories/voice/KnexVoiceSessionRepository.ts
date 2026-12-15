@@ -204,6 +204,12 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
     return Boolean(await this.db('voice_session_deletions').where({ sessionId }).first('sessionId'));
   }
 
+  async hasActiveCall(userId: string, now: number, exceptSession?: string) {
+    const active = this.db('voice_sessions').where({ userId, status: 'active' }).where('leaseExpiresAt', '>', now);
+    if (exceptSession) active.whereNot('sessionId', exceptSession);
+    return Boolean(await active.first('sessionId'));
+  }
+
   async listByConversation(conversationId: string, userId: string, before?: string): Promise<VoiceSessionRecord[]> {
     const query = this.db('voice_sessions as voice').join('realtime_sessions as call', 'call.id', 'voice.sessionId')
       .where({ 'voice.conversationId': conversationId, 'voice.userId': userId });

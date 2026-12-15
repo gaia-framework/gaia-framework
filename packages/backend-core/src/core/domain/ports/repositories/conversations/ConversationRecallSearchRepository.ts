@@ -8,6 +8,7 @@ import type { EmbeddingMetric } from "../../../models/embeddings/EmbeddingProfil
 export interface ConversationRecallCandidateSearchInput {
     /** Internal identity binding; absent for ordinary conversation recall. */
     readonly identityAssistantId?: string | null;
+  readonly conversationAssistantId?: string | null;
   readonly contextScope?: ContextScope;
   readonly userId: string;
   readonly defaultEnabled: boolean;

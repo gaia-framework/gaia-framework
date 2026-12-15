@@ -1,4 +1,6 @@
+import { dateClarification, type DateClarification } from '../../../shared/application/chat/DateClarification.js';
 import { startIdentityReflectionHost } from './startIdentityReflectionHost.js';
+import type { MemoryChangeListener } from '../../../core/domain/ports/services/MemoryChangeListener.js';
 import type { Knex } from 'knex';
 import { subscribeMemoryWork } from '../../../core/infrastructure/persistence/repositories/memory/MemoryWorkNotification.js';
 import type { ConfigService } from '@gaia-framework/config';
@@ -29,11 +31,21 @@ async function startOwnerMemoryHost(mode: 'inline' | 'dedicated-worker') {
   const model = config.getOptional<string>('memory.consolidation.model');
   if (!config.getOptionalBoolean('memory.consolidation.enabled') || !model) return null;
   const log = container.get<LoggerService>(CoreTypes.LoggerService);
+  const dates = config.getOptionalBoolean('proactiveIntelligence.enabled')
+    ? container.get<DateClarification>(dateClarification, { optional: true }) : undefined;
+  const eligibleSince = dates?.eligibleSince?.bind(dates);
   const service = new MemoryConsolidation(
     container.get<CognitiveMemoryStore>(CoreTypes.CognitiveMemoryStore),
     new MemoryExtractionProvider(container.get<LLMProviderRegistry>(CoreTypes.LLMProviderRegistry), model),
     Date.now,
     {
+      clockGrant: eligibleSince && (e => eligibleSince({
+        mode: 'chat', userId: e.userId, conversationId: e.conversationId,
+        projectId: e.projectId, text: e.text, requestedAt: e.observedAt,
+      })),
+      onCommit: config.getOptionalBoolean('proactiveIntelligence.enabled')
+        ? userId => container.get<MemoryChangeListener>(CoreTypes.MemoryChangeListener).changed(userId)
+        : undefined,
       onRequest: (lag) => {
         metrics.incrementCounter('memory_consolidation_requests_total', 1);
         metrics.recordHistogram('memory_consolidation_queue_lag_ms', lag);

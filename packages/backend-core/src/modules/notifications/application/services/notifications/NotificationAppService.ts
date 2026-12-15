@@ -1,3 +1,4 @@
+import type { PushStatusReporter } from '../push/PushDeliveryService.js';
 import type { NotificationAppService as SharedNotificationAppService } from '../../../../../shared/application/services/notifications/NotificationAppService.js';
 import type {
   CreateNotificationInput,
@@ -10,7 +11,12 @@ import type {
 
 export interface NotificationAppService extends SharedNotificationAppService {
   createNotification(input: CreateNotificationInput): Promise<Notification>;
-  createNotificationOnce(id: string, input: CreateNotificationInput): Promise<Notification>;
+  createNotificationOnce(
+    id: string,
+    input: CreateNotificationInput,
+    canPush?: () => Promise<boolean>,
+    report?: PushStatusReporter,
+  ): Promise<Notification>;
   listNotifications(userId: string, options?: ListNotificationsOptions): Promise<ListNotificationsResult>;
   getNotification(userId: string, notificationId: string): Promise<Notification | null>;
   updateNotification(userId: string, notificationId: string, input: UpdateNotificationInput): Promise<Notification | null>;

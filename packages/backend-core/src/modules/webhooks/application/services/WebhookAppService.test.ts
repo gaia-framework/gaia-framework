@@ -41,6 +41,37 @@ describe("WebhookAppService", () => {
   });
 
   describe("processGithubWebhook", () => {
+    it("notifies the installed repository once without forwarding the delivery or disrupting the queue", async () => {
+      const changed = sinon.stub().rejects(new Error("Listener unavailable"));
+      service = new WebhookAppService(
+        configService, webhookJobQueue, webhookDeliveryAppService, executionRunAppService,
+        blobStorageService, undefined, { changed },
+      );
+      let accepted: WebhookDelivery | undefined;
+      webhookDeliveryAppService.upsertDelivery.callsFake(async (delivery) => {
+        accepted ??= delivery;
+        return accepted;
+      });
+      executionRunAppService.createOrGetRun.resolves({
+        run: { id: "run", type: "webhook.process", status: "queued", attempts: 0, createdAt: new Date(), updatedAt: new Date() },
+        created: true,
+      });
+      webhookJobQueue.addJob.resolves("queued");
+      const request = {
+        event: "pull_request_review",
+        externalId: "one",
+        payload: {
+          installation: { id: 42 }, repository: { id: 9, full_name: "org/repo" },
+          pull_request: { number: 8, head: { sha: "c".repeat(40) }, base: { repo: { id: 9 } } },
+          review: { body: "Private comment" }, sender: { id: 123 },
+        },
+      };
+      await service.processGithubWebhook(request);
+      await service.processGithubWebhook(request);
+      sinon.assert.calledOnceWithExactly(changed, { installationId: "42", repositoryId: "9", repository: "org/repo" });
+      sinon.assert.calledTwice(webhookJobQueue.addJob);
+    });
+
     it("should store payload in blob storage if enabled and queue the job", async () => {
       configService.getBoolean.withArgs("objectStorage.enabled").returns(true);
       blobStorageService.uploadWebhookPayload.resolves("payload-ref");

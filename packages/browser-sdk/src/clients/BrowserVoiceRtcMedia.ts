@@ -217,6 +217,15 @@ export class BrowserVoiceRtcMedia {
     }
   }
 
+  /** Only a connected, audible room with no active speaker has an idle turn. */
+  get isQuiet(): boolean {
+    const room = this.room;
+
+    return Boolean(room && this.ready && !this.microphoneMuted && !this.outputMuted
+      && this.assistant && this.audio && !this.audio.paused && !this.audio.muted
+      && !room.localParticipant.isSpeaking && room.activeSpeakers.length === 0);
+  }
+
   async stats(): Promise<VoiceRtcPlaybackReport | undefined> {
     const grant = this.granted;
 

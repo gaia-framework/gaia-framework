@@ -18,6 +18,11 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
+/** Exact identity shared by native action reservation and read-only receipt verification. */
+export function memoryActionFingerprint(payload: unknown): string {
+  return createHash('sha256').update(JSON.stringify(canonical(payload))).digest('hex');
+}
+
 @injectable()
 export class MemoryActionService {
   constructor(
@@ -48,9 +53,7 @@ export class MemoryActionService {
     }
     const scope = await this.scopes.resolve(userId, conversationId, context.contextScope);
     requireChatMemory(scope);
-    const key = createHash('sha256')
-      .update(JSON.stringify(canonical(input.payload)))
-      .digest('hex');
+    const key = memoryActionFingerprint(input.payload);
     const link = await this.store.reserveAction(userId, scope.projectId, input.memoryId, input.kind, key);
     context.abortSignal?.throwIfAborted();
     const existing = await input.read(link.resourceId);

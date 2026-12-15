@@ -5,26 +5,9 @@ import type { VoiceIdentity, VoiceTranscriptEntry, VoiceTranscriptUpdate } from 
 import type { RealtimeSpeechPermit, FinalCallerTranscript } from '../../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import type { Knex } from 'knex';
 import { readDatabaseTimestamp } from '../../dao/knex/DatabaseTimestamp.js';
-import { extractConversationRecallText, hashConversationRecallText, containsSensitiveConversationRecallText } from '../../../../domain/services/conversation-recall/ConversationRecallPolicy.js';
-
-export function sourceText(content: unknown, includeSpoken = false): string | null {
-  const all = typeof content === 'string' ? JSON.parse(content) : content;
-  const parts = includeSpoken && Array.isArray(all) ? all.filter(p => p?.type !== 'audio') : all;
-  if (!Array.isArray(parts) || !parts.every((p) => p?.type === 'text' && typeof p.text === 'string'))
-    return null;
-  const text = extractConversationRecallText(parts);
-  // A tool command and its serialized arguments or quoted payload are not an owner's new assertion.
-  if (
-    text &&
-    /^(?:please\s+)?(?:call|use|invoke|create|schedule|activate|export|publish)\b/iu.test(text) &&
-    /\b(?:create_scheduled_task|create_workflow|create_watcher|commitmentMemoryId|procedureMemoryId)\b/u.test(
-      text,
-    ) &&
-    /[{}]/u.test(text)
-  )
-    return null;
-  return text && text.length <= 8000 && !containsSensitiveConversationRecallText(text) ? text : null;
-}
+import { hashConversationRecallText } from '../../../../domain/services/conversation-recall/ConversationRecallPolicy.js';
+import { sourceText } from '../../../../domain/services/memory/MemorySourceText.js';
+export { sourceText } from '../../../../domain/services/memory/MemorySourceText.js';
 
 export async function recordAuthorizedMemoryTurn(
   tx: Knex.Transaction,

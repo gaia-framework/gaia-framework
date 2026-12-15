@@ -1,5 +1,6 @@
 import { PERSONAL_CONTEXT_SCOPE } from '../../../domain/models/projects/ContextScope.js';
-import { expect } from "chai";
+import { expect, use } from "chai";
+import chaiAsPromised from "chai-as-promised";
 import sinon from "sinon";
 import { ConfigService } from "@gaia-framework/config";
 import { MemorySearchRepository } from "../../../domain/ports/repositories/knowledge/MemorySearchRepository.js";
@@ -11,6 +12,8 @@ import { WinstonLoggerService } from "../../../infrastructure/services/logging/W
 import { TelemetryMetricsService } from "../../../infrastructure/services/telemetry/TelemetryMetricsService.js";
 import { MetricsService } from "../../../domain/ports/metrics/MetricsService.js";
 import { MemorySearchAppServiceImpl } from "./MemorySearchAppServiceImpl.js";
+
+use(chaiAsPromised);
 
 describe("MemorySearchAppServiceImpl", () => {
   let sandbox: sinon.SinonSandbox;

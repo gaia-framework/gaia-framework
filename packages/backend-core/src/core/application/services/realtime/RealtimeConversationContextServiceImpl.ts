@@ -33,10 +33,16 @@ export class RealtimeConversationContextServiceImpl implements RealtimeConversat
   async prepareContext(input: RealtimeConversationContextInput): Promise<RealtimeConversationContext> {
     const scope = await this.scopes!.resolve(input.userId, input.conversationId);
     const voiceStartedAt = Date.now();
-    const instructions = await this.getFinalInstructions(input, scope, voiceStartedAt);
+    const datePolicy = async () => input.conversationId
+      ? (await this.memoryContextAppService.voiceDateQuestion?.(input.userId, input.conversationId, scope)) ?? ''
+      : '';
+    const question = await datePolicy();
+    const instructions = await this.getFinalInstructions(input, scope, voiceStartedAt) +
+      (question ? '\n\n' + question : '');
 
     const checkMemory=liveMemoryCheck(instructions,()=>this.getFinalInstructions(input, scope, voiceStartedAt),
-      async () => sameContextScope(await this.scopes!.resolve(input.userId, input.conversationId), scope));
+      async () => sameContextScope(await this.scopes!.resolve(input.userId, input.conversationId), scope)
+        && (!question || await datePolicy() === question));
     const monitor=checkMemory ? {checkMemory} : {};
     if (!input.conversationId) {
       return {

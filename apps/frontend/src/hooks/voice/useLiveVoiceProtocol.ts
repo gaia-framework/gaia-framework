@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserVoiceMediaSession, LiveVoiceSession, VoiceConnectionRecovery, RecoverableVoiceMediaError } from '@gaia-framework/browser-sdk';
 import type { VoiceDelegationMode, VoiceModel, VoiceSessionEvent, VoiceTranscriptEntry, VoiceMediaGrant } from '@gaia-framework/browser-sdk';
 import type { VoicePendingRequest, VoiceToolReceipt } from '@gaia-framework/browser-sdk';
+import { useInsightVoiceOffer } from './useInsightVoiceOffer';
 import { useServices } from '../useServices';
 import type { Image } from '../../types';
 import { mergeVoiceRequests } from '../../utils/voice/voiceRequests';
@@ -68,7 +69,7 @@ function observePlaybackOverload(error: unknown): void {
 }
 
 export function useLiveVoiceProtocol(options: Options) {
-  const { realtimeService, mediaService } = useServices();
+  const { realtimeService, mediaService, insightsService } = useServices();
   const callbacks = useRef(options);
   callbacks.current = options;
   const session = useRef<LiveVoiceSession | undefined>(undefined);
@@ -111,6 +112,18 @@ export function useLiveVoiceProtocol(options: Options) {
   const [finalSnapshot, setFinalSnapshot] = useState(0);
   const [restoredContext, setRestoredContext] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const available = running && !error && !pendingText && !recording && !autoplayBlocked
+    && !microphoneMuted && !outputMuted && !pendingRequests.length;
+  const isIdle = useCallback(() => Boolean(session.current?.ready && !closeRequested.current
+    && !microphoneMutedRef.current && !outputMutedRef.current && player.current?.playbackIdle), []);
+  const observeInput = useInsightVoiceOffer({
+    service: insightsService,
+    conversationId: conversation.current,
+    sessionId,
+    last: entries.at(-1),
+    available,
+    isIdle,
+  });
   useEffect(() => {
     voiceTiming('react.voice.state_committed', { sessionId, tasks: taskIds.length, captions: entries.length }, 250);
   }, [sessionId, taskIds, entries]);
@@ -634,6 +647,7 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [recovery]);
 
   const capture = useCallback((pcm: Uint8Array) => {
+    observeInput(pcm);
     if (!microphoneMutedRef.current) presence.input(pcm);
     voiceTiming('capture.callback', { bytes: pcm.byteLength }, 1000);
 
@@ -643,7 +657,7 @@ export function useLiveVoiceProtocol(options: Options) {
     catch {
       recovery.lost();
     }
-  }, [recovery, presence]);
+  }, [recovery, observeInput, presence]);
 
   const close = useCallback(() => {
     if (closeRequested.current)

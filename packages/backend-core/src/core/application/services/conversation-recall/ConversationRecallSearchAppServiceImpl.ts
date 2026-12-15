@@ -50,6 +50,7 @@ export class ConversationRecallSearchAppServiceImpl implements ConversationRecal
     const maxResults = Math.min(this.positiveInteger("conversationRecall.search.maxResults", 10), Math.max(1, Math.floor(input.maxResults ?? this.positiveInteger("conversationRecall.search.defaultResults", 5))));
     const common = {
       contextScope: input.contextScope,
+      ...(input.conversationAssistantId !== undefined && { conversationAssistantId: input.conversationAssistantId }),
       ...(input.identityAssistantId !== undefined && { identityAssistantId: input.identityAssistantId }),
       userId: input.userId,
       defaultEnabled: this.defaultEnabled(),
@@ -58,7 +59,7 @@ export class ConversationRecallSearchAppServiceImpl implements ConversationRecal
       ...(dateRange ?? {}),
     };
 
-    const semanticMode = this.semanticMode();
+    const semanticMode = input.lexicalOnly ? "disabled" : this.semanticMode();
     const lexicalPromise = this.searchRepository.searchLexical({ ...common, query, limit: this.positiveInteger("conversationRecall.search.lexicalCandidates", 24) });
     const semanticPromise = semanticMode === "disabled" ? Promise.resolve<readonly RankedConversationRecallChunk[]>([]) : this.searchSemantic(common, query);
     const [lexicalResult, semanticResult] = await Promise.allSettled([lexicalPromise, semanticPromise]);

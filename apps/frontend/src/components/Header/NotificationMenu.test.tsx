@@ -48,6 +48,7 @@ describe('NotificationMenu', () => {
 
   it.each([
     ['open_conversation', 'Open conversation', '/conversations/target-42'],
+    ['open_insight', 'View Insights', '/insights/target-42'],
     ['open_workflow_run', 'View workflow run', '/workflow-executions/target-42'],
   ])('opens %s from its target ID and marks the notification as read', async (type, label, path) => {
     const markNotificationRead = vi.fn().mockResolvedValue(undefined);

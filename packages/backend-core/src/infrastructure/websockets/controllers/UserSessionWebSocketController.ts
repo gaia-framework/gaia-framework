@@ -17,7 +17,7 @@ import type { UserEvent, UserEventFamily } from '../../../core/domain/models/eve
 import type { MetricsService } from '../../../core/domain/ports/metrics/MetricsService.js';
 import { hashTelemetryIdentifier, resolveSocketClientClass, type TelemetryClientClass } from '../../../core/infrastructure/services/telemetry/TelemetryContextUtils.js';
 
-type UserEventCursorMap = Record<UserEventFamily, number>;
+type UserEventCursorMap = Record<Exclude<UserEventFamily, 'insight'>, number> & { insight?: number };
 
 @injectable()
 export class UserSessionWebSocketController {
@@ -347,7 +347,11 @@ export class UserSessionWebSocketController {
       payload: {
         cursors: subscriptionState.cursors,
         replayedCount,
-        lastSequence: Math.max(subscriptionState.cursors.conversation, subscriptionState.cursors.notification),
+        lastSequence: Math.max(
+          subscriptionState.cursors.conversation,
+          subscriptionState.cursors.notification,
+          subscriptionState.cursors.insight ?? 0,
+        ),
         completed: true,
         serverTime: new Date().toISOString(),
       },
@@ -376,15 +380,17 @@ export class UserSessionWebSocketController {
     return {
       conversation: cursors?.conversation ?? afterSequence,
       notification: cursors?.notification ?? afterSequence,
+      ...(cursors?.insight !== undefined && { insight: cursors.insight }),
     };
   }
 
   private getReplayAfterSequence(cursors: UserEventCursorMap): number {
-    return Math.min(cursors.conversation, cursors.notification);
+    return Math.min(cursors.conversation, cursors.notification, cursors.insight ?? Infinity);
   }
 
   private shouldDeliverEvent(event: UserEvent, cursors: UserEventCursorMap): boolean {
-    return event.sequence > cursors[event.family];
+    const cursor = cursors[event.family];
+    return cursor !== undefined && event.sequence > cursor;
   }
 
   private async unsubscribeUserEvents(connectionId: string): Promise<void> {

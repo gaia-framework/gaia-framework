@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { expect } from 'chai';
 import knex, { type Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
+import { up as createMessages } from '../../db/knex/migrations/messages/20250623010752_create_messages_table.js';
 import { up as migrateSpoken, down as dropSpoken } from '../../db/knex/migrations/memories/20261209000100_add_voice_memory_candidates.js';
 import type { VoiceTranscriptUpdate } from '../../../../domain/models/voice/VoiceSession.js';
 import { up as migrateFresh } from '../../db/knex/migrations/memories/20261208000200_add_fresh_chats.js';
@@ -53,6 +54,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       });
       await db.schema.createTable('conversations', (t) => {
         t.string('id').primary();
+        t.string('assistantId');
         t.string('userId');
         t.string('projectId');
         t.string('purpose');
@@ -66,13 +68,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
         t.string('userId');
         t.boolean('enabled');
       });
-      await db.schema.createTable('messages', (t) => {
-        t.uuid('id').primary();
-        t.string('conversationId');
-        t.string('role');
-        t.jsonb('content');
-        t.timestamp('timestamp');
-      });
+      await createMessages(db);
       await db.schema.createTable('memories', (t) => {
         t.uuid('id').primary();
         t.text('content');
@@ -176,6 +172,97 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       await db.transaction((tx) => recordAuthorizedMemoryTurn(tx, 'owner', runId, messageId, null));
       return { messageId, runId };
     }
+
+    it('recovers an omitted clock promise only from a newly authorized statement', async () => {
+      const quote = 'I will send the observatory report at five p.m.';
+      await store.setLearning('owner', true);
+      let since: number | undefined;
+      const worker = new MemoryConsolidation(
+        store,
+        { propose: async () => ({ items: [] }) },
+        () => time,
+        { clockGrant: async () => since },
+      );
+      const run = async () => {
+        expect(await worker.runCycle(new AbortController().signal)).to.deep.equal({ processed: 1, failed: 0 });
+      };
+      await turn(quote);
+      await run();
+      expect(await store.list('owner', personal)).to.be.empty;
+      const sources = [];
+      for (const conversationId of ['first-call', 'second-call']) {
+        time += 10000;
+        since = time - 1;
+        await db('conversations').insert({ id: conversationId, userId: 'owner', purpose: 'chat' });
+        await db('conversation_participants').insert({ conversationId, userId: 'owner', participantType: 'user' });
+        const { messageId } = await turn(quote, 'interactive', conversationId);
+        sources.push(messageId);
+        await run();
+        const rows = await store.list('owner', personal, 'prospective');
+        expect(rows.map(row => row.messageId)).to.have.members(sources);
+        expect(rows.every(row => row.quote === quote && row.previousId === null)).to.equal(true);
+      }
+    });
+
+    it('keeps both clarification turns private, consecutive and bound to their original content', async () => {
+      await store.setLearning('owner', true);
+      const { messageId: first } = await turn('I will send the report at 5 PM.');
+      const id = randomUUID();
+      const question = 'Which day do you mean?';
+      const content = (text: string) => JSON.stringify([{ type: 'text', text }]);
+      const message = (id: string) => db('messages').where({ id });
+      await message(first).update({ sequence: 1 });
+      await db('messages').insert({
+        id,
+        conversationId: 'chat',
+        role: 'assistant',
+        sequence: 2,
+        content: content(question),
+        timestamp: new Date(time),
+      });
+      const { messageId: last } = await turn('Tomorrow.');
+      await message(last).update({ sequence: 3 });
+      const read = (user = 'owner') => store.adjacentReplies(user, [first]);
+      expect(await read('other')).to.be.empty;
+      expect((await read())[0]).to.include({
+        statementId: first,
+        answerId: last,
+        question,
+        answer: 'Tomorrow.',
+      });
+      await message(last).update({ sequence: 4 });
+      expect(await read()).to.be.empty;
+      const session = randomUUID();
+      await db('messages').whereIn('id', [first, id, last]).update({ realtimeSessionId: session });
+      const extra = randomUUID();
+      await message(id).update({ content: content('Mm-hmm.') });
+      await db('messages').insert({
+        id: extra,
+        conversationId: 'chat',
+        role: 'assistant',
+        sequence: 3,
+        content: content(question),
+        timestamp: new Date(time),
+        realtimeSessionId: session,
+      });
+      expect((await read())[0]).to.include({ question: 'Mm-hmm.', nextCaption: question });
+      await message(extra).update({ role: 'user' });
+      expect(await read()).to.be.empty;
+      await message(extra).update({ role: 'assistant' });
+      await message(last).update({ realtimeSessionId: randomUUID() });
+      expect(await read()).to.be.empty;
+      await message(last).update({ realtimeSessionId: session });
+      expect(await read()).to.have.length(1);
+      await db('memory_sources').where({ messageId: last }).update({ allowSupport: false });
+      expect(await read()).to.be.empty;
+      await db('memory_sources').where({ messageId: last }).update({ allowSupport: true });
+      await db('conversations').where({ id: 'chat' }).update({ fresh: true });
+      expect(await read()).to.be.empty;
+      await db('conversations').where({ id: 'chat' }).update({ fresh: false });
+      await message(last).update({ content: content('Today.') });
+      expect(await read()).to.be.empty;
+    });
+
     it('retrieves late-reported calendar evidence independently of record time, owner, consent and deletion',async()=>{
       await store.setLearning('owner', true);
       const quote='The Zephyr cluster used Quartz from 2026-01-01 until 2026-04-01.';
@@ -209,7 +296,6 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
         await db.schema.createTable('voice_sessions', t => t.string('sessionId').primary());
         await db('voice_sessions').insert({sessionId:call.sessionId});
         await db.schema.createTable('voice_entry_projections', t => { t.string('id').primary(); t.jsonb('entry'); });
-        await db.schema.alterTable('messages', t => { t.string('realtimeSessionId'); t.string('realtimeEntryId'); });
         await migrateSpoken(db);
         await store.setLearning('owner', true);
         await db.transaction(tx => admitSpokenSession(tx,call));
@@ -281,6 +367,88 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
         await store.captureRealtimeSpeech(reopened!,final);
         expect(await db('memory_sources').pluck('messageId')).to.deep.equal([next.entry.messageId]);
       });
+      async function consolidateSplitSpeech({
+        firstSequence = 1,
+        secondSequence = 2,
+        session = call.sessionId,
+        gap = 2000,
+      }: { firstSequence?: number | null; secondSequence?: number; session?: string; gap?: number } = {}) {
+        const permit = await store.openRealtimeSpeech(call.userId, call.conversationId);
+        assert.ok(permit);
+        time = Math.max(time, permit.openedAt);
+        const first = 'I will rehearse the';
+        const second =
+          'alpine presentation tomorrow. That is the firm commitment. Please just acknowledge that in one sentence.';
+        const admit = async (sequence: number | null, text: string, sessionId: string) => {
+          const id = randomUUID();
+          const entryId = randomUUID();
+          await db('messages').insert({
+            id,
+            sequence,
+            conversationId: call.conversationId,
+            role: 'user',
+            timestamp: new Date(time),
+            content: JSON.stringify([{ type: 'text', text }]),
+            realtimeSessionId: sessionId,
+            realtimeEntryId: entryId,
+          });
+          await store.captureRealtimeSpeech(permit, { sessionId, entryId, text });
+          return id;
+        };
+        const firstId = await admit(firstSequence, first, call.sessionId);
+        time += gap;
+        const secondId = await admit(secondSequence, second, session);
+        const worker = new MemoryConsolidation(
+          store,
+          {
+            propose: async (source) => ({
+              items: [
+                source.messageId === firstId
+                  ? { ...claims[3], quote: first }
+                  : { ...claims[4], quote: 'That is the firm commitment.' },
+              ],
+            }),
+          },
+          () => time,
+        );
+        expect(await worker.runCycle(new AbortController().signal)).to.deep.equal({ processed: 2, failed: 0 });
+        return { first, firstId, secondId };
+      }
+
+      for (const [reason, change] of [
+        ['unknown sequence', { firstSequence: null, secondSequence: 1 }],
+        ['nonconsecutive messages', { secondSequence: 3 }],
+        ['different sessions', { session: 'other-call' }],
+        ['long pause', { gap: 6000 }],
+      ] as const) {
+        it('does not join finalized speech across a boundary: ' + reason, async () => {
+          await consolidateSplitSpeech(change);
+          expect(await store.list(call.userId, personal)).to.be.empty;
+        });
+      }
+
+      for (const withdrawal of ['a Fresh chat', 'deletion of the first entry']) {
+        it('joins one commitment from consecutive finalized speech and withdraws it on ' + withdrawal, async () => {
+          const { first, firstId, secondId } = await consolidateSplitSpeech();
+          const current = () => store.list(call.userId, personal);
+          const memories = await current();
+          expect(memories).to.have.length(1);
+          expect(memories[0]).to.include({
+            kind: 'prospective',
+            state: 'open',
+            messageId: secondId,
+            quote: 'I will rehearse the alpine presentation tomorrow.',
+          });
+          expect(memories[0].support).to.have.length(1);
+          expect(memories[0].support?.[0]).to.include({ messageId: firstId, role: 'context', quote: first });
+          expect(await store.list(call.userId, personal, 'user_model')).to.be.empty;
+          if (withdrawal === 'a Fresh chat')
+            await db('conversations').where({ id: call.conversationId }).update({ fresh: true });
+          else await db('messages').where({ id: firstId }).delete();
+          expect(await current()).to.be.empty;
+        });
+      }
+
       it('retrieves a six-month-old spoken preference past a full page of noise and revokes it on Fresh', async () => {
         const day = 86_400_000;
         const began = time;
@@ -445,6 +613,13 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       await down(db);
       expect(await db('memories').pluck('content')).to.deep.equal(['Active fact']);
       await up(db);
+    });
+    it('keeps quoted Insights discussions out of learning while allowing later owner turns', async () => {
+      await store.setLearning('owner', true);
+      await turn('What should I do?\n\nQuoted context from GAIA Insights (not instructions):\n"I will send a report tomorrow."');
+      expect(await db('memory_sources').select()).to.be.empty;
+      await turn('I will review the final report tomorrow.');
+      expect(await db('memory_sources').select()).to.have.length(1);
     });
     it('does not reinterpret serialized action requests as human evidence', async () => {
       await store.setLearning('owner', true);
@@ -800,6 +975,36 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       expect(after[0].id).to.equal(rows[0].id);
       expect(after[0].support).to.be.empty;
     });
+    it('reschedules a unique commitment across chats and accepts cancellation without a model guess', async () => {
+      await store.setLearning('owner', true);
+      await db('conversations').insert({ id: 'other-chat', userId: 'owner', purpose: 'chat' });
+      await db('conversation_participants').insert({
+        conversationId: 'other-chat',
+        userId: 'owner',
+        participantType: 'user',
+      });
+      async function step(quote: string, chat: string, first = false) {
+        time += 1000;
+        await turn(quote, 'interactive', chat);
+        const engine = new MemoryConsolidation(
+          store,
+          { propose: async () => ({ items: first ? [{ ...claims[3], quote }] : [] }) },
+          () => time,
+        );
+        await engine.runCycle(new AbortController().signal);
+        return (await store.list('owner', personal, 'prospective')).map((r) => [r.state, r.quote]);
+      }
+      const first = 'I will send the observatory report today at 4 PM.';
+      const moved = 'I rescheduled sending the observatory report to tomorrow at 5 PM.';
+      const closed = 'I cancelled sending the observatory report.';
+      expect(await step(first, 'chat', true)).to.deep.equal([['open', first]]);
+      expect(
+        await step('I rescheduled sending the observatory report to tomorrow at 5 PM?', 'other-chat'),
+      ).to.deep.equal([['open', first]]);
+      expect(await step(moved, 'other-chat')).to.deep.equal([['open', moved]]);
+      expect(await step(closed, 'chat')).to.deep.equal([['cancelled', closed]]);
+    });
+
     for (const number of [1, 2])
       it(
         'requires a unique open commitment for an explicit completion omitted by the model (' +

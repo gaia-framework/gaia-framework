@@ -1,3 +1,4 @@
+import type { PushStatusReporter } from './PushDeliveryService.js';
 import { inject, injectable, multiInject, optional } from 'inversify';
 import type { LoggerService } from '../../../../../core/domain/ports/services/LoggerService.js';
 import CoreTypes from '../../../../../core/infrastructure/di/types.js';
@@ -31,10 +32,11 @@ export class PushDeliveryServiceImpl implements PushDeliveryService {
     private readonly pushDeliveryProviders: PushDeliveryProvider[] = [],
   ) {}
 
-  async deliverNotification(notification: Notification): Promise<void> {
+  async deliverNotification(notification: Notification, report?: PushStatusReporter): Promise<void> {
     const category = resolveNotificationPreferenceCategory(notification.type);
 
     if (!category) {
+      report?.('suppressed');
       this.loggerService.debug('[PushDeliveryService] Skipping push delivery because notification type has no push category', {
         notificationId: notification.id,
         notificationType: notification.type,
@@ -45,6 +47,7 @@ export class PushDeliveryServiceImpl implements PushDeliveryService {
 
     const preferences = await this.notificationPreferenceAppService.getPreferences(notification.userId);
     if (!preferences.categories[category].push) {
+      report?.('suppressed');
       this.loggerService.info('[PushDeliveryService] Skipping push delivery because the category push preference is disabled', {
         notificationId: notification.id,
         notificationType: notification.type,
@@ -74,6 +77,7 @@ export class PushDeliveryServiceImpl implements PushDeliveryService {
       }
 
       if (suppressionDecision.suppress) {
+        report?.('suppressed');
         this.metricsService.incrementCounter('notifications_presence_suppressed_total', 1, {
           flow: 'push_delivery',
           reason: 'strong_engagement',
@@ -96,6 +100,7 @@ export class PushDeliveryServiceImpl implements PushDeliveryService {
 
     const endpoints = await this.notificationPushEndpointRepository.listActiveForUser(notification.userId);
     if (endpoints.length === 0) {
+      report?.('unavailable');
       this.loggerService.info('[PushDeliveryService] No active push endpoints found for notification delivery', {
         notificationId: notification.id,
         notificationType: notification.type,
@@ -109,6 +114,7 @@ export class PushDeliveryServiceImpl implements PushDeliveryService {
       const provider = this.pushDeliveryProviders.find((candidate) => candidate.provider === endpoint.provider);
 
       if (!provider) {
+        report?.('unavailable');
         await this.notificationPushEndpointRepository.markDeliveryFailure(endpoint.id, new Date(), `No provider registered for ${endpoint.provider}`, PushDeliveryServiceImpl.TRANSIENT_FAILURE_DISABLE_THRESHOLD);
         this.loggerService.warn('[PushDeliveryService] No provider registered for endpoint', {
           endpointId: endpoint.id,
@@ -131,6 +137,7 @@ export class PushDeliveryServiceImpl implements PushDeliveryService {
         const result = await provider.deliver(endpoint, notification);
 
         if (result.outcome === 'delivered') {
+          report?.('accepted');
           await this.notificationPushEndpointRepository.markSuccessfulDelivery(endpoint.id, new Date());
           this.loggerService.info('[PushDeliveryService] Push delivery succeeded', {
             endpointId: endpoint.id,
@@ -141,6 +148,7 @@ export class PushDeliveryServiceImpl implements PushDeliveryService {
           continue;
         }
 
+        report?.('failed');
         if (result.outcome === 'permanent_failure') {
           await this.notificationPushEndpointRepository.markDeliveryFailure(endpoint.id, new Date(), result.reason ?? 'Permanent failure', 1);
           this.loggerService.warn('[PushDeliveryService] Push delivery failed permanently', {
@@ -173,6 +181,7 @@ export class PushDeliveryServiceImpl implements PushDeliveryService {
           reason: result.reason ?? 'Provider skipped delivery',
         });
       } catch (error) {
+        report?.('failed');
         await this.notificationPushEndpointRepository.markDeliveryFailure(
           endpoint.id,
           new Date(),

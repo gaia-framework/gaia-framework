@@ -1,5 +1,6 @@
 import { injectable, inject, optional } from "inversify";
-import { githubObservation } from "../../domain/models/GitHubPullRequestObservation.js";
+import { githubObservation, githubRepositoryChange } from "../../domain/models/GitHubPullRequestObservation.js";
+import { gitHubRepositoryChange, type GitHubRepositoryChangeListener } from "../../../../shared/integrations/github/GitHubRepositoryChange.js";
 import { v4 as uuidv4 } from "uuid";
 import { WebhookDeliveryAppService } from "./WebhookDeliveryAppService.js";
 import { ConfigService } from "@gaia-framework/config";
@@ -21,6 +22,8 @@ export class WebhookAppService {
     @inject(CoreTypes.BlobStorageService) private readonly blobStorageService: BlobStorageService,
     @inject(CoreTypes.MetricsService) @optional()
     private readonly metricsService?: MetricsService,
+    @inject(gitHubRepositoryChange) @optional()
+    private readonly repositoryChange?: GitHubRepositoryChangeListener,
   ) {}
 
   async processGithubWebhook({
@@ -42,8 +45,9 @@ export class WebhookAppService {
       payloadJson = payload;
     }
 
+    const intakeId = uuidv4();
     const delivery = await this.webhookDeliveryAppService.upsertDelivery({
-      id: uuidv4(),
+      id: intakeId,
       provider,
       externalId,
       event,
@@ -53,6 +57,17 @@ export class WebhookAppService {
       receivedAt: new Date(),
       attempts: 0,
     }, githubObservation(event, payload));
+
+    if (this.repositoryChange && delivery.id === intakeId) {
+      const hint = githubRepositoryChange(event, payload);
+      if (hint) {
+        try {
+          await this.repositoryChange.changed(hint);
+        } catch {
+          // Periodic reads recover missed hints. Keep the durable delivery and its job independent.
+        }
+      }
+    }
 
     const runId = uuidv4();
     const queueProvider = this.webhookJobQueue.provider;

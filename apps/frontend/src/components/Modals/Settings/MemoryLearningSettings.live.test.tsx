@@ -28,22 +28,27 @@ it.skipIf(!endpoint)(
       </ServicesContext.Provider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Review learned memories" }));
-    const verification = (await screen.findAllByText(original.verification))[0];
-    const row = verification.closest("article");
-    expect(row).toBeTruthy();
-    const control = within(row as HTMLElement);
+    // A verification quote can also appear on the episode supporting this procedure.
+    const matches = await screen.findAllByRole("article", { name: original.quote });
+    const row = matches.find((article) => within(article).queryByText("Procedure"));
+    if (!row) throw new Error("The learned procedure was missing from the review.");
+    const control = within(row);
+    expect(control.getByText("Verified")).toBeTruthy();
+    expect(control.getAllByText(original.verification).length).toBeGreaterThan(0);
     expect(control.getAllByRole("link", { name: /Open source message/ })[0].getAttribute("href")).toBe(
       "/conversations/" + original.conversationId + "?messageId=" + original.messageId,
     );
     const action = original.pinned ? "Unpin" : "Pin";
     try {
+      await waitFor(() => expect(control.getByRole("button", { name: action })).toBeEnabled());
       fireEvent.click(control.getByRole("button", { name: action }));
       await waitFor(async () =>
         expect((await memoryService.listLearned()).memories.find((r) => r.id === original.id)?.pinned).toBe(
           !original.pinned,
         ),
+        { timeout: 5000 },
       );
-      await screen.findAllByRole("button", { name: original.pinned ? "Pin" : "Unpin" });
+      await control.findByRole("button", { name: original.pinned ? "Pin" : "Unpin" });
     } finally {
       await memoryService.manageLearned(original.id, { pinned: original.pinned });
     }

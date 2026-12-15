@@ -215,6 +215,7 @@ describe('UserSessionWebSocketController', () => {
       getLatestSequence: sinon.stub().resolves(6),
       listAfter: sinon.stub()
         .onFirstCall().resolves([
+          buildUserEvent(3, 'insight'),
           buildUserEvent(4, 'notification'),
           buildUserEvent(5, 'notification'),
           buildUserEvent(6, 'conversation'),

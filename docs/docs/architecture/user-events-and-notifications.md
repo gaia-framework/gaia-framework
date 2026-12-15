@@ -1259,6 +1259,9 @@ Recommended additional metadata for operations and troubleshooting:
 - `packageFamilyName`
 - `azureAppId`
 - optional `notificationType = toast | raw` in `subscription` or `metadata`
+- optional `metadata.insightNotificationType = raw` on clients with `metadata.platform = winui` that can process raw Insights pushes
+
+For `insight.available` only, a WinUI endpoint advertising this capability receives a raw push even when its general notification type is `toast`. Both the live event and the raw push refer to the same notification ID. The app checks the current account, permissions and evidence before displaying an alert, then suppresses a second presentation of the same ID. Refresh the endpoint metadata when upgrading an existing channel. Older endpoints and all other notifications keep their original delivery policy.
 
 Delivery flow mirrors the other providers:
 

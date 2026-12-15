@@ -11,9 +11,11 @@ import type {
   NotificationPreferences,
 } from '../services/NotificationService';
 import type { UserEvent } from '../services/UserService';
+import { insightNotificationPath } from '../lib/notifications/insightNotificationPath';
 import { workflowNotificationPath } from '../lib/notifications/workflowNotificationPath';
 import { getNotificationPreferenceCategory, shouldDisplayNotificationToast } from '../lib/notifications/notificationPreferences';
 import { reconcileBrowserPushRegistration } from '../lib/notifications/browserPush';
+import { ConversationContext } from './ConversationContext';
 import { NotificationsContext } from './NotificationsContext';
 
 interface NotificationsProviderProps {
@@ -30,12 +32,13 @@ const hasEnabledPushCategory = (preferences: NotificationPreferences): boolean =
 );
 
 export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ children }) => {
-  const { accessToken, useCookies } = useAuth();
-  const { notificationsService } = useServices();
+  const { accessToken, useCookies, currentUser } = useAuth();
+  const { notificationsService, insightsService } = useServices();
   const { subscribe, setHydrationCursor } = useUserEvents();
   const location = useLocation();
   const navigate = useNavigate();
   const routeMatch = matchPath('/conversations/:conversationId', location.pathname);
+  const chat = React.useContext(ConversationContext);
   const routeConversationId = routeMatch?.params.conversationId ?? null;
   const [{ notifications, unreadCount }, setNotificationState] = useState<{
     notifications: Notification[];
@@ -115,6 +118,28 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
       setPreferencesLoading(false);
     }
   };
+
+  const reloadInsightChannels = useEffectEvent(() => {
+    void refreshNotificationPreferences().catch(() => {
+      // Avoid using an outdated opt-in after an unsuccessful refresh.
+      setNotificationPreferences(previous => {
+        if (!previous?.categories.insights) return previous;
+        return {
+          ...previous,
+          categories: { ...previous.categories, insights: { toast: false, push: false } },
+        };
+      });
+    });
+  });
+
+  useEffect(() => {
+    if (!currentUser?.id || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('gaia.insights.' + currentUser.id);
+    channel.onmessage = ({ data }) => {
+      if (data === 'preferences') reloadInsightChannels();
+    };
+    return () => channel.close();
+  }, [currentUser?.id]);
 
   const upsertNotification = (notification: Notification) => {
     setNotificationState((previous) => {
@@ -212,6 +237,30 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     const isVideo = notification.type === 'media.video_saved' || notification.type === 'media.video_failed';
     if (isVideo && location.pathname === '/library') return;
 
+    if (category === 'insights') {
+      const path = insightNotificationPath(notification.action);
+      if (location.pathname === '/') return;
+      if (routeConversationId) {
+        const active = chat?.conversations.find((c) => c.id === routeConversationId);
+        if (!active || active.fresh || active.projectId || active.assistantId) return;
+      }
+      if (!path || !document.hasFocus() || location.pathname.startsWith('/insights')) return;
+
+      displayedToastIdsRef.current.add(notification.id);
+      toast.info(
+        <div>
+          <strong>GAIA Insights</strong>
+          <div>An update is ready to review.</div>
+          <Link to={{ pathname: path, search: '?' + new URLSearchParams({ notificationId: notification.id }) }}>
+            View Insights
+          </Link>
+        </div>,
+        { toastId: `notification:${notification.id}` },
+      );
+
+      return;
+    }
+
     displayedToastIdsRef.current.add(notification.id);
     const executionPath = workflowNotificationPath(notification.action);
     toast.info(
@@ -237,11 +286,29 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     setPendingVideoToasts(previous => previous.filter(notification => !pendingVideoToasts.includes(notification)));
   }, [pendingVideoToasts]);
 
+  const reportInsightReceipt = async (notification: Notification) => {
+    const id = notification.action?.targetId;
+    if (!currentUser || !id || notification.type !== 'insight.available' ||
+        notification.action?.type !== 'open_insight' || !/^[a-f0-9-]{36}$/i.test(id)) return;
+
+    const item = await insightsService.get(id);
+    if (item.id === id && item.delivery?.notificationId === notification.id) {
+      await insightsService.response(id, {
+        revision: item.revision,
+        action: 'received',
+        notificationId: notification.id,
+      });
+    }
+  };
+
   const applyNotificationEvent = useEffectEvent((event: UserEvent, replayed: boolean) => {
     switch (event.type) {
       case 'notification.created':
         if (!replayed) {
-          maybeDisplayToast((event.payload as any).notification);
+          const notification = (event.payload as { notification: Notification }).notification;
+          maybeDisplayToast(notification);
+          // Only a live event can confirm receipt. History and inbox refreshes cannot.
+          void reportInsightReceipt(notification).catch(() => undefined);
         }
         upsertNotification((event.payload as any).notification);
         return;
@@ -342,6 +409,10 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     };
   }, [accessToken, useCookies, subscribe]);
 
+  const acceptRead = useEffectEvent((notification: Notification, owner: string | undefined) => {
+    if (currentUser?.id === owner && (accessToken || useCookies)) upsertNotification(notification);
+  });
+
   useEffect(() => {
     if (!accessToken && !useCookies) {
       return;
@@ -350,29 +421,28 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     const searchParams = new URLSearchParams(location.search);
     const notificationId = searchParams.get('notificationId');
 
-    if (!notificationId || handledRouteNotificationIdsRef.current.has(notificationId)) {
-      return;
-    }
+    if (!notificationId) return;
 
-    handledRouteNotificationIdsRef.current.add(notificationId);
+    // A withdrawn alert can fail to mark as read. Don't let a late response navigate
+    // away from a newer view or inject another account's notification.
+    searchParams.delete('notificationId');
+    navigate({
+      pathname: location.pathname,
+      search: searchParams.toString(),
+      hash: location.hash,
+    }, { replace: true });
 
-    void (async () => {
-      try {
-        const notification = await notificationsService.markNotificationRead(notificationId);
-        upsertNotification(notification);
-      } finally {
-        const nextSearchParams = new URLSearchParams(location.search);
-        nextSearchParams.delete('notificationId');
-        const nextSearch = nextSearchParams.toString();
-
-        navigate({
-          pathname: location.pathname,
-          search: nextSearch ? `?${nextSearch}` : '',
-          hash: location.hash,
-        }, { replace: true });
-      }
-    })();
-  }, [accessToken, useCookies, location.hash, location.pathname, location.search, navigate, notificationsService]);
+    const marker = currentUser?.id + '/' + notificationId;
+    const pending = handledRouteNotificationIdsRef.current;
+    if (pending.has(marker)) return;
+    pending.add(marker);
+    void notificationsService.markNotificationRead(notificationId)
+      .then(notification => acceptRead(notification, currentUser?.id))
+      .catch(() => {
+        // The next authenticated refresh reconciles read state.
+      })
+      .finally(() => pending.delete(marker));
+  }, [accessToken, useCookies, currentUser?.id, location.hash, location.pathname, location.search, navigate, notificationsService]);
 
   const createNotification = async (request: CreateNotificationRequest) => {
     const notification = await notificationsService.createNotification(request);

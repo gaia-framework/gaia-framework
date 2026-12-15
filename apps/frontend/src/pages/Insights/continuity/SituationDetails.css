@@ -1,0 +1,62 @@
+.situation-details {
+  margin-block: 1rem;
+  padding-block: 0.875rem 0.375rem;
+  border-block: 1px solid var(--task-border);
+  overflow-wrap: anywhere;
+}
+.situation-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+.situation-details p {
+  margin: 0.4rem 0;
+  white-space: pre-line;
+}
+.situation-details summary {
+  cursor: pointer;
+  padding: 0.55rem 0;
+  font-weight: 600;
+}
+.situation-details summary:hover,
+.situation-link a:hover {
+  color: var(--task-accent);
+}
+.situation-link a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.situation-link,
+.situation-details ol li,
+.situation-plan {
+  padding: 0.7rem 0.85rem;
+  border-inline-start: 3px solid var(--task-border);
+  margin-block: 0.5rem;
+}
+.situation-plan {
+  border-color: var(--task-accent);
+}
+.situation-details ol {
+  list-style: none;
+  padding-inline-start: 0;
+}
+.situation-details input,
+.goal-limit select {
+  color: inherit;
+  background: var(--task-surface, Canvas);
+  border: 1px solid var(--task-border);
+  border-radius: 0.55rem;
+  padding: 0.5rem;
+  max-width: 100%;
+}
+.situation-link .insight-actions {
+  margin-block-start: 0.5rem;
+}
+.goal-limit {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  justify-content: space-between;
+}

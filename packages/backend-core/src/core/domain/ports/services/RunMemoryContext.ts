@@ -3,12 +3,14 @@ import type { ContextScope } from '../../models/projects/ContextScope.js';
 
 export interface MemoryCompositionOptions {
   includeLearned: boolean;
+  dateQuestionAt?: number;
   conversationId?: string;
   identityQuery?: string;
   voiceStartedAt?: number;
 }
 
 export interface RunMemoryContext {
+  voiceDateQuestion?(userId: string, conversationId: string, scope: ContextScope): Promise<string>;
   validateIdentityClaims?(runId: string, userId: string, conversationId?: string, scope?: ContextScope): Promise<void>;
   composeInstructions(
     userId: string,
@@ -19,6 +21,7 @@ export interface RunMemoryContext {
 }
 
 export interface SavedMemoryContextRange {
+  dateQuestionAt?: number;
   start: number;
   length: number;
   claims: string[];
@@ -35,12 +38,19 @@ function claimDigests(composed: string) {
 }
 
 /** Save the original instruction text, and regenerate mutable memory when the Run actually dispatches. */
-export function prepareMemoryRange(full: string, composed: string, base: string, includeLearned: boolean, conversationId?: string, identityQuery?: string) {
+export function prepareMemoryRange(
+  full: string, composed: string, base: string, includeLearned: boolean,
+  conversationId?: string, identityQuery?: string, dateQuestionAt?: number,
+) {
   const start = full.indexOf(composed);
   if (!composed || composed === base || start < 0) return undefined;
   return {
     instructions: full.slice(0, start) + base + full.slice(start + composed.length),
-    range: { start, length: base.length, claims: claimDigests(composed), includeLearned, ...(conversationId ? { conversationId, identityQuery } : {}) },
+    range: {
+      start, length: base.length, claims: claimDigests(composed), includeLearned,
+      ...(conversationId ? { conversationId, identityQuery } : {}),
+      ...(dateQuestionAt ? { dateQuestionAt } : {}),
+    },
   };
 }
 
@@ -58,6 +68,7 @@ export async function restoreMemoryRange(
   const fresh = await port.composeInstructions(userId, input.slice(start, start + length), scope, {
     includeLearned: range.includeLearned,
     ...(range.conversationId ? { conversationId: range.conversationId, identityQuery: range.identityQuery } : {}),
+    ...(!continuing && range.dateQuestionAt ? { dateQuestionAt: range.dateQuestionAt } : {}),
   });
   const active = new Set(claimDigests(fresh));
   if (continuing && range.claims.some((hash) => !active.has(hash)))

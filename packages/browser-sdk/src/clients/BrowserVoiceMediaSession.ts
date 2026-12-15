@@ -85,6 +85,11 @@ export class BrowserVoiceMediaSession {
     this.rtc?.setOutputMuted(muted);
   }
 
+  /** PCM input activity is tracked separately at the microphone capture boundary. */
+  get playbackIdle(): boolean {
+    return this.isRtc ? this.rtc?.isQuiet === true : this.pcm?.isQuiet === true;
+  }
+
   async resumePlayback(): Promise<void> {
     await this.rtc?.resumePlayback();
   }

@@ -21,6 +21,7 @@ import { useSidebar } from '../../hooks/useSidebar';
 import { useAssistant } from '../../hooks/useAssistant';
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import TipsAndUpdatesOutlinedIcon from '@mui/icons-material/TipsAndUpdatesOutlined';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -215,6 +216,16 @@ export const Sidebar: React.FC = () => {
         />
 
         <SimpleSection
+          title="Insights"
+          icon={<TipsAndUpdatesOutlinedIcon className="section-icon" />}
+          isActive={location.pathname.startsWith('/insights')}
+          onClick={() => {
+            navigate('/insights');
+            finishNavigation();
+          }}
+        />
+
+        <SimpleSection
           title="Tasks"
           icon={<EventAvailableIcon className="section-icon" />}
           isActive={location.pathname === '/tasks'}
@@ -303,6 +314,10 @@ export const Sidebar: React.FC = () => {
             onSelect={handleAssistantSelect}
             onRemove={handleRemoveAssistant}
             onEdit={handleEditAssistant}
+            onOpenInsights={id => {
+              void navigate('/insights?assistantId=' + encodeURIComponent(id));
+              finishNavigation();
+            }}
             onOpenIdentity={id => { void navigate(identityPath(id), { state: { identityReturn: location.pathname + location.search } }); finishNavigation(); }}
             generateClassNames={generateClassNames}
             initialShowCount={5}

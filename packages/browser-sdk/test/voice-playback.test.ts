@@ -56,6 +56,24 @@ function audioEnvironment(t: TestContext) {
 
 const pcm = (samples = 2400) => Buffer.alloc(samples * 2, 1).toString('base64');
 
+test('idle output distinguishes silent keepalive PCM from queued speech', async (t) => {
+  const fixture = audioEnvironment(t);
+  const player = new BrowserVoiceAudioPlayer();
+  assert.equal(player.isQuiet, false);
+
+  await player.start();
+  player.enqueue(Buffer.alloc(4800).toString('base64'), 0);
+  assert.equal(player.isQuiet, true);
+  player.enqueue(Buffer.alloc(4800, 48).toString('base64'), 1);
+  assert.equal(player.isQuiet, false);
+  fixture.sources[1].onended?.();
+  assert.equal(player.isQuiet, true);
+  fixture.context().state = 'suspended';
+  assert.equal(player.isQuiet, false);
+
+  await player.close();
+});
+
 test('short output schedules at 150ms without a response-complete event', async (t) => {
   const fixture = audioEnvironment(t);
   const player = new BrowserVoiceAudioPlayer();

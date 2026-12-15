@@ -1,3 +1,4 @@
+import type { PushStatusReporter } from '../push/PushDeliveryService.js';
 import { inject, injectable } from "inversify";
 import { v4 as uuidv4 } from "uuid";
 import type { UserEventDispatcher } from "../../../../../core/domain/services/user-events/UserEventDispatcher.js";
@@ -63,7 +64,12 @@ export class NotificationAppServiceImpl implements NotificationAppService {
     return notification;
   }
 
-  async createNotificationOnce(id: string, input: CreateNotificationInput): Promise<Notification> {
+  async createNotificationOnce(
+    id: string,
+    input: CreateNotificationInput,
+    canPush?: () => Promise<boolean>,
+    report?: PushStatusReporter,
+  ): Promise<Notification> {
     const { notification, pending } = await this.notificationRepository.createOrGet(id, input);
     if (!pending) return notification;
 
@@ -75,10 +81,31 @@ export class NotificationAppServiceImpl implements NotificationAppService {
       if (!advanced) throw new Error("Notification creation delivery changed during dispatch");
     }
 
-    await this.pushDeliveryService.deliverNotification(notification);
-    await this.notificationRepository.advanceCreationDelivery(notification.userId, id, "push", null);
-
+    await this.deliverCreationPush(notification, canPush, report);
     return notification;
+  }
+
+  private async deliverCreationPush(
+    notification: Notification,
+    canPush?: () => Promise<boolean>,
+    report?: PushStatusReporter,
+  ): Promise<void> {
+    // A failed policy lookup must leave the push available for another attempt.
+    const allowed = !canPush || await canPush();
+    const consume = () => this.notificationRepository.advanceCreationDelivery(
+      notification.userId, notification.id, "push", null,
+    );
+    const insight = notification.type === "insight.available";
+    // Overlapping Insights leases may see the same pending push. Only the worker
+    // that consumes it can send. A crash between this claim and provider handoff
+    // can lose the push, but the inbox entry survives and an uncertain send is never replayed.
+    if (insight && !await consume()) return;
+    if (allowed) {
+      await this.pushDeliveryService.deliverNotification(notification, report);
+    } else {
+      report?.("suppressed");
+    }
+    if (!insight) await consume();
   }
 
   async listNotifications(userId: string, options?: ListNotificationsOptions): Promise<ListNotificationsResult> {

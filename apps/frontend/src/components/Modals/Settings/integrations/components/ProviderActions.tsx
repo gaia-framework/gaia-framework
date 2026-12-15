@@ -29,6 +29,7 @@ const ProviderActions: React.FC<Props> = ({
   onInstallApp,
   onEnableGithubDiscovery,
 }) => {
+  const both = provider === 'github' && showConnect && showAppAuthorization;
   return (
     <div className="provider-actions">
       {showConnect && (
@@ -37,7 +38,7 @@ const ProviderActions: React.FC<Props> = ({
           size="sm"
           disabled={connectLoading}
           onClick={() => onConnect(provider)}
-          aria-label={`Connect a new ${provider} account`}
+          aria-label={both ? 'Connect personal account with GitHub OAuth' : `Connect a new ${provider} account`}
         >
           {connectLoading ? (
             <>
@@ -47,7 +48,7 @@ const ProviderActions: React.FC<Props> = ({
           ) : (
             <>
               <FaPlus className="me-2" />
-              Connect account
+              {both ? 'Connect personal account' : 'Connect account'}
             </>
           )}
         </Button>
@@ -81,7 +82,7 @@ const ProviderActions: React.FC<Props> = ({
           size="sm"
           disabled={enableDiscoveryLoading}
           onClick={onEnableGithubDiscovery}
-          aria-label="Authorize GitHub for user-scoped App access"
+          aria-label={both ? 'Authorize GitHub App for existing installations' : 'Authorize GitHub for user-scoped App access'}
         >
           {enableDiscoveryLoading ? (
             <>
@@ -91,7 +92,7 @@ const ProviderActions: React.FC<Props> = ({
           ) : (
             <>
               <FaLink className="me-2" />
-              Authorize GitHub
+              {both ? 'Authorize GitHub App' : 'Authorize GitHub'}
             </>
           )}
         </Button>
