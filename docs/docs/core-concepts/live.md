@@ -50,7 +50,11 @@ default. **Always show a still image** and the system reduced-motion preference 
 reactions and their AI requests.
 
 The animated view needs a browser that supports transferring a canvas to a worker and running
-WebGL 2 there. When the renderer cannot start, the web app shows a still character. On a slow
+WebGL 2 there. The web call shows a still character during startup. On a visible stage the worker
+has 12 seconds to acknowledge startup. Once it responds, it has up to 30 seconds to load
+the model, compile shaders and draw the first frame. A failure or timeout gets one retry
+with a fresh canvas. AI reactions start only after the first frame appears.
+If animation remains unavailable, the call continues with a still character. On a slow
 device, try **Always show a still image** to keep the status without loading the 3D model.
 Use the preview in Settings to check motion on the current device. The preview uses local
 animation only.
@@ -84,6 +88,16 @@ completion and enforced structured output for that model. Choose a model that ca
 2.4-second decision deadline. Missing credentials, invalid results and timeouts leave the call running
 without a new reaction. GAIA never switches to a keyword classifier or a different model.
 
+**Lively** encourages more participation while leaving the performance to the model.
+On follow-up turns, recently used gestures and expressions are marked as familiar and stay
+available. Light delivery still allows visible gestures. Deliberate stillness keeps the hands
+at rest. Calm mode and emotionally sensitive moods continue to limit big movements.
+
+During startup, the web call can hold one opted-in caller caption locally (up to 480 characters).
+It can use that caption only after the first frame draws, while the tab is visible and the update
+is less than 2.4 seconds old. For an unfinished caller caption when a reply starts, the animation
+waits up to 250 ms for late words. Voice playback continues independently.
+
 A single decision can select a main gesture and an optional reaction sequence. The web renderer plays
 the lead and bridge before the main pose, then waits for a break in speech to settle. When you start
 speaking again, the renderer drops any remaining gestures. The voice transport handles audio interruption
@@ -94,6 +108,13 @@ The provider receives up to four recent captions (up to 480 characters each), th
 last direction and up to four recent gesture and expression pairs. The director receives no audio
 and has no tools. Hiding the companion or ending the call clears its temporary conversation context.
 The call's normal transcript and recording settings still apply.
+
+For troubleshooting, the backend's normal debug log records `Companion direction` with elapsed
+time, outcome and validated pose labels. These events omit captions, account and session IDs,
+audio, memory excerpts and provider error bodies. In the web app, the existing `gaia:voice-timing`
+events include `companion.renderer.*` for startup, `companion.direction.*` for requests and
+`companion.sequence.*` for main pose dispatch or interruption. A dispatched pose can still be
+interrupted before it is visible. These diagnostics do not require a companion-specific flag.
 
 **Personalize AI reactions** is an optional setting for the current account
 on this browser. When enabled, GAIA can send the configured reaction model up to two eligible preference

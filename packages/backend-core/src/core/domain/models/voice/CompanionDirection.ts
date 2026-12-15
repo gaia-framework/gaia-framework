@@ -7,7 +7,7 @@ export const gestures = {
   consider: 'Ponder a single idea or open question without comparing alternatives.',
   wonder: 'Open palms in genuine surprise or fascination.',
   wave: 'Greet someone or say goodbye.',
-  jump: 'Joyful leap only at the first announcement of a major personal triumph. Never for details added later.',
+  jump: 'An exuberant full-body leap for a peak of shared joy.',
   laugh: 'Share an unmistakable joke. Never laugh at distress.',
   shrug: 'Playful uncertainty or a lighthearted dilemma.',
   bow: 'A gracious response to sincere praise or thanks.',
@@ -21,7 +21,7 @@ export const gestures = {
   welcome: 'Open both arms to welcome a return or celebrate a warm reunion.',
   listen: 'Lean in with a questioning head tilt, inviting the person to continue.',
   present: 'Sweep one hand to the side when presenting a suggestion or explaining something.',
-  cheer: 'A small proud fist pump for progress or encouragement. If invited to high five, use highFive instead.',
+  cheer: 'A small proud fist pump for progress or encouragement.',
   breathe: 'Take one grounding breath, lift the shoulders and let them settle.',
   salute: 'A brisk, friendly acknowledgement of a request. No claim of completion.',
   thanks: 'Bring a hand to the chest in sincere appreciation.',
@@ -45,7 +45,7 @@ export const gestures = {
   pause: 'Hold up one open palm when the caller wants a moment or a pause.',
   approve: 'Thumbs up for a sound idea. Never imply authorization or completion of a task.',
   invite: 'Beckon gently when guiding the caller to a next step or inviting them to join in.',
-  highFive: 'Return an offered high five. Choose this whenever the caller invites a high five, including after a win.',
+  highFive: 'Raise an open palm to meet a high five.',
   trace: 'Trace a rising trend with a fingertip when discussing progress over time.',
   leanIn: 'Lean forward with hands low to hear an important detail. No nod or implied agreement.',
   acknowledge: 'One small chin dip for a routine acknowledgment, without implying agreement.',
@@ -169,8 +169,8 @@ export type PoseChoice = { gesture: keyof typeof gestures; face: Expression };
 // Delivery is per reply. The caller's preferred manner lasts until opt-out
 // or the end of the call, independently of changes in the subject or mood.
 export const deliveries = {
-  still: 'Stay with the caller. Rest the hands, let the eyes carry a pause, an acknowledgement or quiet support.',
-  light: 'A small response such as a nod or a listening tilt. No performance for a routine follow-up.',
+  still: 'No deliberate gesture. Rest the hands and body, let the eyes carry the response.',
+  light: 'A visible but gentle response, with restrained movement.',
   natural: 'One purposeful illustration or reaction when movement adds meaning.',
   emphatic: 'One clear peak for a milestone, invitation to play or delightful surprise. Use rarely.',
 } as const;
@@ -247,20 +247,23 @@ export function performDirection(input: Direction, previous?: Direction): Direct
   if (style) result.style = style;
   if (!input.delivery) return result;
   const delicate = reservedMood(result.mood);
-  const small = ['rest', 'listen', 'nod', 'pause', 'comfort', 'steady', 'reassure', 'breathe', 'farewell', 'leanIn', 'acknowledge', 'shift', 'lookUp', 'softShake', 'glance', 'straighten', 'release', 'shoulderLift',
-    'apologeticDip', 'hesitantReach', 'listeningAdjustment', 'returnAttention', 'friendlyBob', 'reconsider', 'realization',
-    'encouragingPush', 'quietCelebration'];
   const big = ['jump', 'dance', 'laugh', 'cheer', 'groove', 'highFive', 'flinch', 'bounce', 'suppressedLaugh', 'doubleTake', 'thoughtfulPacing'];
   const flashy = ['Spark', 'Amazed', 'Adoring', 'Wink', 'Startled', 'Excited'];
   if (result.delivery === 'emphatic' && (style === 'calm' || delicate || previous?.delivery === 'emphatic')) {
-    // Keep an invitation playable after a celebration without two emphatic peaks.
-    result.delivery = result.gesture === 'highFive' && style !== 'calm' && !delicate ? 'natural' : 'light';
+    result.delivery = style === 'calm' || delicate ? 'light' : 'natural';
   }
-  if (delicate && (big.includes(result.gesture) || flashy.includes(result.face))) result.delivery = 'still';
-  if (result.delivery === 'still' || (result.delivery === 'light' && !small.includes(result.gesture))
-    || (style === 'calm' && big.includes(result.gesture))) result.gesture = 'rest';
+  // Keep a quiet delivery expressive. Only suppress incompatible peaks, or
+  // honor an explicit choice of stillness. The rig handles light phrasing.
+  // A cautious surprise can still have a small second look. Never promote
+  // stillness, override calm mode, or permit a large startle in a tender beat.
+  if (delicate && big.includes(result.gesture)) {
+    const glance = result.gesture === 'doubleTake' && result.mood === 'cautious'
+      && style !== 'calm' && result.delivery !== 'still';
+    result.delivery = glance ? 'light' : 'still';
+  }
+  if (result.delivery === 'still' || (style === 'calm' && big.includes(result.gesture))) result.gesture = 'rest';
   if (delicate && [...flashy, 'Happy', 'Playful', 'Delighted', 'Proud', 'PleasantSurprise', 'Amused', 'Sheepish', 'Anticipating', 'SuppressedAmusement', 'KnowingSmile'].includes(result.face)) result.face = 'Soft';
-  if ((style === 'calm' || result.delivery === 'still' || result.delivery === 'light') && flashy.includes(result.face)) {
+  if ((style === 'calm' || result.delivery === 'still') && flashy.includes(result.face)) {
     result.face = 'Attentive';
   }
   if (result.gesture === 'rest' && (result.face === 'Scanning'

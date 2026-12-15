@@ -15,6 +15,8 @@ export class ReactionSequence {
   private generation = 0;
   private attending = false;
 
+  get hasPending() { return this.pending.length > 0; }
+
   begin(cue: Direction, now: number, generation: number) {
     this.pending = [];
     for (const step of cue.sequence ?? []) {

@@ -94,3 +94,22 @@
 .voice-companion-stage canvas[data-phase] + img {
   visibility: hidden;
 }
+
+/* Keep the still visible while a cold worker decodes the model. */
+@media (prefers-reduced-motion: no-preference) {
+  .voice-companion-stage:has(canvas:not([data-phase]))::after {
+    content: '';
+    grid-area: 1 / 1;
+    align-self: end;
+    width: 2.25rem;
+    height: 2px;
+    border-radius: 1rem;
+    background: linear-gradient(90deg, transparent, #61e5fa, transparent);
+    opacity: 0;
+    animation: companion-warming 1.25s .4s ease-in-out infinite;
+  }
+}
+@keyframes companion-warming {
+  0%, 100% { transform: scaleX(.4); opacity: .2; }
+  50% { transform: scaleX(1); opacity: .95; }
+}
