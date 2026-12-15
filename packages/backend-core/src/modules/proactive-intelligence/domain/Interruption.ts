@@ -90,7 +90,8 @@ export function allowsNotification(c: Candidate, p: Preferences, briefing: boole
     !c.covered &&
     !c.historical &&
     c.classification !== 'suggestion' &&
-    (briefing || (p.level !== 'minimal' && (c.urgent || p.level === 'proactive')))
+    (briefing ||
+      (c.planStart === undefined && p.level !== 'minimal' && (c.urgent || p.level === 'proactive')))
   );
 }
 export function allowsSpeech(c: Candidate, p: Preferences) {

@@ -90,6 +90,9 @@ export interface Evidence {
   url?: string;
 }
 export interface Candidate extends Scope {
+  planStart?: number;
+  originatingCommitment?: string;
+  proposedDeadline?: { date: string; receivedAt: number };
   planningNote?: string;
   effortHistory?: { minutes: number; samples: number };
   meetingEnd?: string;

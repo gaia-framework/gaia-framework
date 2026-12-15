@@ -1,0 +1,87 @@
+.planning-hours {
+  container-type: inline-size;
+}
+.planning-hours .goal-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.planning-hours p {
+  margin-block: 0.55rem;
+}
+.work-shift,
+.work-times,
+.work-shift label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.work-shift {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--task-border);
+  padding-block: 0.6rem;
+}
+.work-shift label {
+  cursor: pointer;
+  min-height: 2rem;
+}
+.insights-page .work-shift input[type='checkbox'] {
+  padding: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  accent-color: var(--task-accent);
+}
+.work-times {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  max-width: 100%;
+  min-width: 0;
+}
+.insights-page .work-times input {
+  min-width: 0;
+  width: 100%;
+  padding: 0.35rem;
+  font-variant-numeric: tabular-nums;
+  background: var(--task-field);
+}
+.insights-page.dark .work-times input {
+  color-scheme: dark;
+}
+.insights-page.light .work-times input {
+  color-scheme: light;
+}
+.work-times small {
+  grid-column: 1 / -1;
+  text-align: end;
+}
+.planning-hours [role='alert'] {
+  border-left: 3px solid var(--task-accent);
+  padding: 0.6rem 0.8rem;
+  background: var(--task-field);
+}
+@container (width >= 21.5rem) {
+  .work-shift {
+    display: grid;
+    grid-template-columns: 4.4rem minmax(0, 1fr);
+  }
+  .work-shift > small {
+    justify-self: end;
+  }
+  .work-day-suffix {
+    display: none;
+  }
+}
+@container (width >= 25rem) {
+  .work-shift {
+    grid-template-columns: 7rem minmax(0, 1fr);
+  }
+  .work-day-suffix {
+    display: inline;
+  }
+}
+@container (width < 21.5rem) {
+  .work-times {
+    width: 100%;
+  }
+}

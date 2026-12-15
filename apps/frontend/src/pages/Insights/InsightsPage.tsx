@@ -314,12 +314,26 @@ function OwnedInsights({
     setError('');
     try {
       const current = await api.updateContinuity({ ...scope, ...action, revision });
-      setData((previous) => previous && { ...previous, continuity: current });
-      changed();
+      setData(
+        (previous) =>
+          previous && {
+            ...previous,
+            continuity: current,
+            prefs: {
+              ...previous.prefs,
+              revision: current.revision,
+              timeZone: current.timeZone ?? previous.prefs.timeZone,
+            },
+          },
+      );
+      // Continuity saves also advance the account preferences revision.
+      changed(true);
       return true;
     } catch {
       setError(
-        'Unable to save. Check the tracking format and permissions. Reload before retrying if another device made changes.',
+        action.action === 'settings' && action.timeZone
+          ? 'Could not save working hours. Check the time zone or reload if another device made changes.'
+          : 'Unable to save. Check the tracking format and permissions. Reload before retrying if another device made changes.',
       );
       reload();
       return false;
@@ -505,7 +519,9 @@ function OwnedInsights({
                 status={data.status}
                 save={(settings) =>
                   void run(async () => {
-                    const saved = await api.update(settings);
+                    const saved = await api.update(
+                      settings.enabled ? settings : { revision: settings.revision, enabled: false },
+                    );
                     setEditingRevision(undefined);
                     if (saved) setData((current) => current && { ...current, prefs: saved });
                     return 'Settings saved.';

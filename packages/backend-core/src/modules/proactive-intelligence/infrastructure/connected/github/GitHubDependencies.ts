@@ -443,6 +443,7 @@ function dependency(
     {
       ...scope,
       key: key(item.key, selection.id, String(number)),
+      originatingCommitment: item.key,
       kind: 'dependency',
       title: reading.title + ' · ' + label,
       ...(reading.investigation && { investigation: reading.investigation }),

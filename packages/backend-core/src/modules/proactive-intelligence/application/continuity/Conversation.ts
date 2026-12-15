@@ -53,13 +53,19 @@ export async function briefing(service: InsightService, userId: string, s: Scope
     updatedAt: b.updatedAt,
     summary: b.summary,
     plan: b.plan,
+    outlook: b.outlook,
     findings: focus === 'blockers' ? b.investigation : undefined,
     links: b.links.filter(trusted).slice(0, 8),
     history: focus === 'changes' ? b.history.slice(0, 6) : undefined,
   }));
   const common = { revision: c.revision, situations };
   if (focus === 'learning')
-    return { revision: c.revision, suggestions: c.suggestions, reflections: c.reflections };
+    return {
+      revision: c.revision,
+      suggestions: c.suggestions,
+      reflections: c.reflections,
+      evaluation: c.evaluation,
+    };
   if (focus === 'quiet')
     return { ...common, destinationWideReasons: (await service.review.quiet(userId, scope)).reasons };
   if (focus === 'changes') {

@@ -50,7 +50,7 @@ export function predictive(config: InsightSettings, p: Preferences) {
     !config.shadow &&
     config.deliveryEnabled !== false &&
     config.notificationsEnabled !== false &&
-    canInterrupt(config, 'commitment')
+    (canInterrupt(config, 'commitment') || canInterrupt(config, 'recommendation'))
   );
 }
 
@@ -84,7 +84,7 @@ export function forecast(
   // Dismissing a meeting card does not cancel an accepted calendar event.
   // Recheck the bookings even if they are not eligible for interruptions.
   const items = entries
-    .filter((entry) => entry.candidate.kind === 'commitment')
+    .filter((entry) => entry.candidate.kind === 'commitment' && canInterrupt(config, 'commitment'))
     .map((entry) => entry.candidate);
   if (items.length && visible(config, 'meeting') && p.categories.includes('meeting'))
     items.push(...visibleItems.filter((item) => item.kind === 'meeting' && !item.historical));
@@ -93,6 +93,28 @@ export function forecast(
   const ordinary = new Set<string>();
   for (const entry of entries) {
     const { candidate, row } = entry;
+    if (
+      candidate.planStart !== undefined &&
+      candidate.kind === 'recommendation' &&
+      canInterrupt(config, 'recommendation')
+    ) {
+      if (
+        !projectAllowed(p, candidate) ||
+        row.alert?.acknowledged ||
+        row.seen ||
+        row.notified !== null ||
+        (smart && row.reviewedDigest === row.digest)
+      )
+        continue;
+      const at = candidate.planStart;
+      starts.set(row.id, at);
+      if (at > now && at < now + day) {
+        counted.add(candidate.key);
+        ordinary.add(candidate.key);
+        capacity.next = Math.min(capacity.next, at);
+      }
+      continue;
+    }
     const latest = windows.get(candidate);
     if (latest === undefined) continue;
     const start = nextAlert(entry, p, latest, smart);

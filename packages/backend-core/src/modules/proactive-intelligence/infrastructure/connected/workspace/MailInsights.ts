@@ -26,10 +26,39 @@ interface Message {
   at: number;
   from: string;
   sent: boolean;
+  hint?: string;
   url?: string;
 }
 
+// A named follow-up thread can flag a possible change, never change the
+// owner's commitment or feed mail content into an instruction or a voice prompt.
+export function deadlineHint(subject?: string, preview?: string) {
+  const original = subject && !/^(?:re|fw|fwd)\s*:/i.test(subject.trim()) ? subject : undefined;
+  const text = [original, preview]
+    .filter(Boolean)
+    .join('. ')
+    .split(/(?:\r?\n>|on .+ wrote:|-----original message-----)/i)[0];
+  const hits = [
+    ...text.matchAll(
+      /\b(?:delivery (?:date|deadline)|deadline|due date)\s+(?:(?:has been|is|was)\s+)?(?:moved|rescheduled|changed|brought forward|pushed back)\s+to\s+((?:mon|tues|wednes|thurs|fri|satur|sun)day|\d{4}-\d{2}-\d{2})(?=[.,!\s]|$)/gi,
+    ),
+  ];
+  if (
+    /\b(?:if|not|no|maybe|could|might|proposed|instead|cancelled|canceled|ignore|or|unchanged|mistake|incorrect|wrong|tentative|possibly)\b|\?/i.test(
+      text,
+    )
+  )
+    return;
+  const dates = new Set(hits.map((m) => m[1].toLowerCase()));
+  if (dates.size !== 1) return;
+  const [date] = dates;
+  if (/^\d/.test(date)) return z.iso.date().safeParse(date).success ? date : undefined;
+  return date[0].toUpperCase() + date.slice(1);
+}
+
 const gmailMessage = z.object({
+  subject: z.string().optional(),
+  snippet: z.string().optional(),
   id: z.string().min(1),
   threadId: z.string(),
   internalDate: z.string().regex(/^\d{12,14}$/),
@@ -39,6 +68,8 @@ const gmailMessage = z.object({
 });
 const mailbox = z.object({ emailAddress: z.object({ address: z.email() }) });
 const outlookMessage = z.object({
+  subject: z.string().optional(),
+  bodyPreview: z.string().optional(),
   id: z.string().min(1),
   conversationId: z.string(),
   from: mailbox,
@@ -64,7 +95,7 @@ function reference(text: string, provider: Office['provider']) {
   return hits[0][2];
 }
 
-function gmailRow(value: unknown, thread: string): Message {
+function gmailRow(value: unknown, thread: string, inspect: boolean): Message {
   const row = gmailMessage.parse(value);
   const email = /^(?:[^<>,]*<([^<>]+)>|([^<>,]+))$/.exec(row.from.trim());
   if (row.threadId !== thread || row.labelIds.includes('DRAFT')) throw new Error('Unverified Gmail thread');
@@ -72,6 +103,7 @@ function gmailRow(value: unknown, thread: string): Message {
     id: row.id,
     at: Number(row.internalDate),
     from: z.email().parse(email?.[1] ?? email?.[2]),
+    hint: inspect ? deadlineHint(row.subject, row.snippet) : undefined,
     sent: row.labelIds.includes('SENT'),
     url: allowedURL(row.url, ['mail.google.com']),
   };
@@ -94,6 +126,7 @@ async function gmail(
   providerAccountId: string,
   thread: string,
   signal: AbortSignal,
+  inspect: boolean,
 ) {
   const messages: Message[] = [];
   let size: number | undefined;
@@ -112,9 +145,10 @@ async function gmail(
     if (result.messageOffset !== messages.length) throw new SourceError('incomplete');
     size ??= result.totalMessages;
     if (result.totalMessages !== size) throw new SourceError('incomplete');
-    messages.push(...result.messages.map((value) => gmailRow(value, thread)));
+    messages.push(...result.messages.map((value) => gmailRow(value, thread, inspect)));
     if (!result.truncated && messages.length === size) return messages;
-    if (!result.truncated || result.nextMessageOffset !== messages.length) throw new SourceError('incomplete');
+    if (!result.truncated || result.nextMessageOffset !== messages.length)
+      throw new SourceError('incomplete');
   }
   throw new SourceError('incomplete');
 }
@@ -125,6 +159,7 @@ async function outlook(
   id: string,
   thread: string,
   signal: AbortSignal,
+  inspect: boolean,
 ): Promise<Message[]> {
   return accounts.withAccess(
     owner,
@@ -132,11 +167,19 @@ async function outlook(
     'outlook.read',
     async (token, account, verify) => {
       if (account.providerAccountId !== id) throw new SourceError('blocked');
-      const sent = await graph.request(token, 'GET', '/me/mailFolders/sentitems?$select=id', undefined, signal);
+      const sent = await graph.request(
+        token,
+        'GET',
+        '/me/mailFolders/sentitems?$select=id',
+        undefined,
+        signal,
+      );
       if (typeof sent.id !== 'string' || !sent.id) return [];
       const query = new URLSearchParams({
         $filter: "conversationId eq '" + thread + "'",
-        $select: 'id,conversationId,from,sender,isDraft,sentDateTime,receivedDateTime,parentFolderId,webLink',
+        $select:
+          'id,conversationId,from,sender,isDraft,sentDateTime,receivedDateTime,parentFolderId,webLink' +
+          (inspect ? ',subject,bodyPreview' : ''),
         $top: '50',
       });
       let complete = true;
@@ -153,6 +196,7 @@ async function outlook(
         return {
           id: row.id,
           from,
+          hint: inspect ? deadlineHint(row.subject, row.bodyPreview) : undefined,
           sent: row.parentFolderId === sent.id,
           at: Math.max(Date.parse(row.sentDateTime), Date.parse(row.receivedDateTime)),
           url: allowedURL(row.webLink, ['outlook.office.com', 'outlook.live.com']),
@@ -174,6 +218,51 @@ function lastOutbound(messages: Message[], owner: string) {
   return last;
 }
 
+function changedDate(
+  ctx: ReadContext,
+  messages: Message[],
+  mailbox: OfficeAccount,
+  source: string,
+  items: Candidate[],
+): Candidate[] {
+  const owner = (mailbox.email ?? mailbox.providerAccountUsername).toLowerCase();
+  const [last, prior] = [...messages].sort((a, b) => b.at - a.at);
+  if (
+    !last?.hint ||
+    last.sent ||
+    last.from.toLowerCase() === owner ||
+    last.at === prior?.at ||
+    last.at < consentSince(ctx.account, source) ||
+    last.at > ctx.now ||
+    new Set(messages.map((m) => m.id)).size !== messages.length
+  )
+    return [];
+  const summary =
+    'The latest reply mentions a deadline change to ' + last.hint + '. Confirm the date with the sender.';
+  const proposedDeadline = { date: last.hint, receivedAt: last.at };
+  return items
+    .filter((item) => item.evidence.some((e) => Date.parse(e.observedAt) <= last.at))
+    .map((item) => ({
+      ...ctx.scope,
+      originatingCommitment: item.key,
+      proposedDeadline,
+      key: 'mail-date:' + key(source, item.key, last.id),
+      kind: 'follow_up',
+      title: 'Check a possible deadline change',
+      summary,
+      why: 'This thread was linked from your follow-up commitment. Your saved deadline has not changed.',
+      classification: 'supported',
+      urgent: false,
+      verifiedAt: iso(ctx.now),
+      expiresAt: item.expiresAt,
+      actions: [],
+      evidence: [
+        ...item.evidence,
+        { source, label: 'Linked reply', excerpt: summary, observedAt: iso(last.at), url: last.url },
+      ],
+    }));
+}
+
 function followUps(
   ctx: ReadContext,
   messages: Message[],
@@ -187,6 +276,7 @@ function followUps(
   return items.map((item) => ({
     ...ctx.scope,
     key: key(source, item.key, last.id),
+    originatingCommitment: item.key,
     kind: 'follow_up',
     title: 'A thread to follow up on',
     summary: 'Your message was the last one visible in the selected thread when checked.',
@@ -257,7 +347,8 @@ export class MailInsights implements Connector {
           id,
           kind: 'mail',
           label,
-          description: 'Review only threads explicitly named by ID in follow-up commitments. No mail is sent.',
+          description:
+            'Review only threads explicitly named by ID in follow-up commitments. No mail is sent.',
         },
         read: async (ctx, signal) => {
           const linked = linkedThreads(ctx, account, accounts);
@@ -265,7 +356,15 @@ export class MailInsights implements Connector {
           const rows = await collectBounded(
             [...linked].slice(0, 5),
             async ([thread, items]) => {
-              const messages = await this.read(userId, account.providerAccountId, thread, signal);
+              const inspect =
+                !!ctx.account.continuity?.backgroundInvestigations &&
+                ctx.account.settings.investigate &&
+                !ctx.account.settings.shadow;
+              const messages = await this.read(userId, account.providerAccountId, thread, signal, inspect);
+              if (inspect) {
+                const dates = changedDate(ctx, messages, account, id, items);
+                if (dates.length) return dates;
+              }
               return followUps(ctx, messages, account, id, items);
             },
             signal,
@@ -278,9 +377,16 @@ export class MailInsights implements Connector {
     });
   }
 
-  private async read(owner: string, accountId: string, thread: string, signal: AbortSignal) {
-    if (this.office.provider === 'google') return gmail(this.office, owner, accountId, thread, signal);
+  private async read(
+    owner: string,
+    accountId: string,
+    thread: string,
+    signal: AbortSignal,
+    inspect: boolean,
+  ) {
+    if (this.office.provider === 'google')
+      return gmail(this.office, owner, accountId, thread, signal, inspect);
     if (!this.microsoft) return [];
-    return outlook(this.microsoft, owner, accountId, thread, signal);
+    return outlook(this.microsoft, owner, accountId, thread, signal, inspect);
   }
 }

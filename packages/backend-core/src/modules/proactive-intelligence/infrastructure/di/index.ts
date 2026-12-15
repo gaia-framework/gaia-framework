@@ -6,6 +6,10 @@ import { GitHubInsightRefresh } from '../connected/github/GitHubInsightRefresh.j
 import { recordFeedbackReflection } from '../../../../core/infrastructure/persistence/repositories/identity/RecordFeedbackReflection.js';
 import { writeInsightChannels } from '../persistence/InsightChannels.js';
 import { randomUUID } from 'node:crypto';
+import {
+  voiceBriefingPolicy,
+  type VoiceBriefingPolicy,
+} from '../../../../shared/application/chat/VoiceBriefingPolicy.js';
 import { dateClarification } from '../../../../shared/application/chat/DateClarification.js';
 import { ClarificationPolicy } from '../../application/ClarificationPolicy.js';
 import type { UserEventDispatcher } from '../../../../core/domain/services/user-events/UserEventDispatcher.js';
@@ -78,6 +82,9 @@ export function registerInsightsModule(container: Container) {
         ),
     )
     .inSingletonScope();
+  container.bind<VoiceBriefingPolicy>(voiceBriefingPolicy).toConstantValue({
+    enabled: (userId) => container.get(InsightService).briefingEnabled(userId),
+  });
   container.bind(CoreTypes.ToolSymbol).to(InsightsTool).inSingletonScope();
   container.bind(CoreTypes.MemoryChangeListener).toConstantValue({
     async changed(userId: string) {

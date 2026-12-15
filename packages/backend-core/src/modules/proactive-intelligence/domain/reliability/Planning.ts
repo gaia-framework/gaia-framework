@@ -1,6 +1,7 @@
 import { matchesGoal, type Goal } from '../continuity/Continuity.js';
 import { day, sameDestination, type Candidate, type Preferences, type Scope } from '../Insight.js';
 import type { Statement } from '../MemoryRules.js';
+import { typicalDay, type WorkShift } from './WorkSchedule.js';
 import { timed, type Policy } from './Policy.js';
 
 const minute = 60_000;
@@ -9,16 +10,19 @@ type Deadline = { item: Candidate; due: number; effort: number };
 
 // Only explicit, dated first-person accounts of the same activity can replace the default.
 // No inference from the gap between a promise and the time it was marked done.
-function completion(record: Statement, now: number, since: number) {
+function completion(record: Statement, now: number, since: number, extended: boolean, dayMinutes: number) {
   if (record.basis !== 'episode' || !record.messageId || !record.conversationId) return;
   if (!(record.observed < now && record.observed >= Math.max(since, now - 180 * day))) return;
-  const match = /^it took me (\d{1,3}) (minutes?|hours?) to ([\p{L}\p{N} '-]{5,100})[.!]?$/iu.exec(
-    record.quote.trim().toLowerCase(),
-  );
+  const match =
+    /^it took me (\d{1,3}) (minutes?|hours?|working days?) to ([\p{L}\p{N} '-]{5,100})[.!]?$/iu.exec(
+      record.quote.trim().toLowerCase(),
+    );
   if (!match) return;
-  const minutes = Number(match[1]) * (match[2].startsWith('hour') ? 60 : 1);
+  const minutes =
+    Number(match[1]) * (match[2].startsWith('working') ? dayMinutes : match[2].startsWith('hour') ? 60 : 1);
   const activity = match[3].trim();
-  if (minutes < 1 || minutes > 480 || activity.split(' ').length < 3) return;
+  if (!extended && match[2].startsWith('working')) return;
+  if (minutes < 1 || minutes > (extended ? 4800 : 480) || activity.split(' ').length < 3) return;
   return { minutes, activity, id: record.conversationId + '/' + record.messageId };
 }
 
@@ -32,23 +36,37 @@ function activityOf(item: Candidate) {
   if (when > 0) return phrase.slice(0, when);
 }
 
-export function estimateEffort(records: Statement[], now: number, scope: Scope, since: number) {
+export function durations(
+  records: Statement[],
+  now: number,
+  since: number,
+  extended = false,
+  shifts?: WorkShift[],
+) {
+  const dayMinutes = extended ? typicalDay(shifts) : 0;
   const samples = new Map<string, Map<string, number>>();
   for (const record of records) {
-    const result = completion(record, now, since);
+    const result = completion(record, now, since, extended, dayMinutes);
     if (!result) continue;
     const entries = samples.get(result.activity) ?? new Map<string, number>();
     entries.set(result.id, result.minutes);
     samples.set(result.activity, entries);
   }
-  return (item: Candidate): Candidate => {
-    if (!timed(item) || !sameDestination(item, scope)) return item;
-    const history = samples.get(activityOf(item) ?? '');
-    if (!history || history.size < 3) return item;
+  return (label: string) => {
+    const history = samples.get(label.trim().toLowerCase().replace(/[.!]$/, ''));
+    if (!history || history.size < 3) return;
     const values = [...history.values()].sort((a, b) => a - b);
     const mid = Math.floor(values.length / 2);
     const minutes = Math.ceil((values[mid] + values[Math.floor((values.length - 1) / 2)]) / 2);
-    return { ...item, effortHistory: { minutes, samples: history.size } };
+    return { minutes, samples: history.size };
+  };
+}
+export function estimateEffort(records: Statement[], now: number, scope: Scope, since: number) {
+  const lookup = durations(records, now, since);
+  return (item: Candidate): Candidate => {
+    if (!timed(item) || !sameDestination(item, scope)) return item;
+    const effortHistory = lookup(activityOf(item) ?? '');
+    return effortHistory ? { ...item, effortHistory } : item;
   };
 }
 

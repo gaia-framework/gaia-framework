@@ -99,6 +99,13 @@ const sampleItem = {
   actions: ['draft'],
 };
 const sampleContinuity = {
+  timeZone: 'America/New_York',
+  workSchedule: [
+    { day: 1, start: '08:30', end: '16:30' },
+    { day: 6, start: '22:00', end: '06:00' },
+  ],
+  spokenBriefings: false,
+  briefingLength: 'brief',
   suggestions: [],
   revision: 1,
   rememberFeedback: false,
@@ -216,10 +223,19 @@ export const insightsHttpContract = {
       },
       post: write(
         'updateInsightContinuity',
-        'Change goals and learning choices',
+        'Change goals, working hours, account time zone and learning choices',
         continuityResponse,
         command,
-        { revision: 1, action: 'settings', smartCatchUp: true },
+        {
+          revision: 1,
+          action: 'settings',
+          smartCatchUp: true,
+          timeZone: 'America/New_York',
+          workSchedule: [
+            { day: 1, start: '08:30', end: '16:30' },
+            { day: 6, start: '22:00', end: '06:00' },
+          ],
+        },
       ),
     },
     '/catch-up': {
@@ -355,8 +371,13 @@ export const insightsHttpContract = {
     '/voice': {
       post: write(
         'requestInsightOffer',
-        'Request one private spoken offer',
-        z.object({ announcement: text.nullable() }),
+        'Request a private voice offer or answer it in the same active call within one minute',
+        z.object({
+          announcement: text.nullable(),
+          offerId: z.uuid().optional(),
+          count: z.number().int().min(1).max(5).optional(),
+          briefing: z.string().max(1200).optional(),
+        }),
         input.voice,
         { conversationId: 'conversation', sessionId: 'session' },
       ),

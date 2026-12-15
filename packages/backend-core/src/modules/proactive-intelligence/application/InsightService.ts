@@ -1,3 +1,4 @@
+import { SpokenBriefing, type VoiceRequest } from './continuity/SpokenBriefing.js';
 import { interruptionHold } from './Availability.js';
 import { defaultPolicy, restrictPolicy } from '../domain/reliability/Policy.js';
 import { available, describe, dispatchPlan, validateResponse, reasonToHold } from './reliability/Alerts.js';
@@ -287,7 +288,9 @@ export class InsightService {
       !a.settings.enabled
     )
       return [];
-    const candidates = await collect(this.sources, a, s, now, this.config);
+    const candidates = await collect(this.sources, a, s, now, this.config, undefined, undefined, {
+      db: this.db,
+    });
     if (!candidates.length) return [];
     const live = candidates.filter((c) => categoryVisible(this.config, c.kind));
     const result = match(await this.db.items(a.userId, s), live, now);
@@ -553,12 +556,47 @@ export class InsightService {
     );
   }
 
-  async voice(userId: string, request: { sessionId: string; conversationId: string }) {
+  private canBrief(a: Account) {
+    const p = a.settings;
+    return !!(
+      a.continuity?.spokenBriefings &&
+      p.voice &&
+      p.enabled &&
+      !p.paused &&
+      !p.shadow &&
+      !this.config.shadow &&
+      this.config.enabled &&
+      this.config.voiceEnabled !== false &&
+      deliveryOpen(this.config) &&
+      p.level !== 'minimal'
+    );
+  }
+
+  async briefingEnabled(userId: string) {
+    if (
+      !this.config.enabled ||
+      this.config.shadow ||
+      this.config.voiceEnabled === false ||
+      !deliveryOpen(this.config)
+    )
+      return false;
+    return this.canBrief(await this.db.account(userId));
+  }
+
+  async voice(userId: string, request: VoiceRequest) {
     const a = await this.db.account(userId),
       p = a.settings,
       now = this.clock();
     const none = { announcement: null };
-    if (!this.canOffer(p)) return none;
+    if (('offerId' in request || request.briefing) && this.canBrief(a))
+      return new SpokenBriefing(
+        this.db,
+        this.sources,
+        this.config,
+        this.clock,
+        this.current.bind(this),
+      ).handle(a, request);
+    if ('offerId' in request || !this.canOffer(p)) return none;
     if (!(await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId))) return none;
     const primary = prioritize(
       await this.current(a, personal, now),

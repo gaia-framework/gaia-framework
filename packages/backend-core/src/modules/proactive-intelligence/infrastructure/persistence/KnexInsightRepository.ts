@@ -519,6 +519,33 @@ export class KnexInsightRepository implements Repository {
       return id;
     });
   }
+  async acceptBriefing(input: Preview, batch: { row: Item; urgent: boolean }[], now: number) {
+    if (!batch.length || !input.action.startsWith('voice:')) return false;
+    const conflict = new Error('Spoken briefing changed');
+    try {
+      return await this.db.transaction(async (tx) => {
+        const lock = await tx(users)
+          .where({ userId: input.userId, revision: input.epoch, enabled: true })
+          .update({ revision: input.epoch });
+        if (!lock) return false;
+        const store = new KnexInsightRepository(tx);
+        if (!(await store.consume(input, now))) return false;
+        // A conflicting revision or acknowledgement must roll back all receipts,
+        // including the one-time claim. Keep lock ordering consistent across calls.
+        for (const { row, urgent } of [...batch].sort((a, b) => a.row.id.localeCompare(b.row.id))) {
+          if (
+            row.userId !== input.userId ||
+            !(await store.notify(row, now, { voice: true, urgent, grouped: batch.length > 1 }))
+          )
+            throw conflict;
+        }
+        return true;
+      });
+    } catch (error) {
+      if (error === conflict) return false;
+      throw error;
+    }
+  }
   async notify(item: Item, now: number, receipt?: Receipt) {
     return this.db.transaction(async (tx) => {
       const q = () => tx(items).where({ id: item.id, userId: item.userId, revision: item.revision });

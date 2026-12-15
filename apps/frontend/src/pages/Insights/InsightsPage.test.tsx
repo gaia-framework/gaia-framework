@@ -592,6 +592,17 @@ describe('Proactive insights', () => {
     );
   });
 
+  it('lets the owner revoke a grant with a legacy zone during deployment shutdown', async () => {
+    client.preferences.mockResolvedValue({ ...preferences, timeZone: 'america/new_york' });
+    client.status.mockResolvedValue({ available: false });
+    open('/insights?view=settings');
+    await screen.findByText(/replace the unsupported zone/);
+    fireEvent.click(screen.getByLabelText(/Saved memory/));
+    fireEvent.click(screen.getByText('Save settings'));
+    await waitFor(() => expect(client.update).toHaveBeenCalledWith(expect.objectContaining({ sources: [] })));
+    expect(client.update.mock.calls[0][0]).not.toHaveProperty('timeZone');
+  });
+
   it('lets the owner revoke a grant during deployment shutdown', async () => {
     client.status.mockResolvedValue({ available: false });
     open('/insights?view=settings');

@@ -97,6 +97,7 @@ export interface Repository {
   preview(input: Preview): Promise<void>;
   intent(userId: string, id: string): Promise<Preview | undefined>;
   consume(input: Preview, now: number): Promise<boolean>;
+  acceptBriefing?(input: Preview, batch: { row: Item; urgent: boolean }[], now: number): Promise<boolean>;
   reserve(
     userId: string,
     epoch: number,
@@ -158,7 +159,13 @@ export interface Sources {
     scope: Scope,
     now: number,
     report?: (event: SourceDiagnostic) => void,
+    estimates?: Map<string, { minutes: number; samples: number }>,
   ): Promise<Candidate[]>;
+  calendarWindow?(
+    a: Account,
+    now: number,
+    until: number,
+  ): Promise<import('../domain/reliability/WorkCalendar.js').Availability>;
   voiceAllowed(userId: string, conversationId: string, sessionId: string): Promise<boolean>;
   channels(userId: string): Promise<{ toast: boolean; push: boolean }>;
   notify(

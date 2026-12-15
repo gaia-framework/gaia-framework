@@ -15,9 +15,14 @@ function eventFor(
   row: Item,
   window?: number,
   finding?: string,
+  schedule = false,
 ): Observation['event'] | undefined {
   if (!previous) return 'tracked';
-  if (previous.version !== row.digest) return 'changed';
+  // A replanned schedule also changes its summary. Prefer the more specific
+  // timing event when both versions have a comparable start.
+  const moved =
+    schedule && window !== undefined && previous.window !== undefined && previous.window !== window;
+  if (!moved && previous.version !== row.digest) return 'changed';
   if (window === undefined || previous.window === window)
     return finding && previous.finding !== finding ? 'findings' : undefined;
   if (window === 0) return 'blocked';
@@ -39,7 +44,7 @@ function record(goal: Goal, matches: Match[], starts: Map<Candidate, number>, no
     const previous = baseline.get(row.fingerprint);
     const window = starts.get(candidate);
     const finding = candidate.investigation ? digest(candidate.investigation) : undefined;
-    const event = eventFor(previous, row, window, finding);
+    const event = eventFor(previous, row, window, finding, candidate.planStart !== undefined);
     if (event) {
       events.push({ at: now, fingerprint: row.fingerprint, version: row.digest, finding, window, event });
     } else if (previous && previous.window !== window) {
@@ -85,6 +90,15 @@ export function observeSituations(
           0,
         )
       : new Map<Candidate, number>();
+  for (const { candidate } of matches) {
+    if (
+      policy?.planning &&
+      policy.predictiveAlerts &&
+      candidate.key.startsWith('goal:plan:') &&
+      candidate.planStart !== undefined
+    )
+      starts.set(candidate, candidate.planStart);
+  }
   let updated = false;
   for (const goal of goals) {
     if (

@@ -233,11 +233,13 @@ export interface InsightLearning {
   reviewBehavior: boolean;
 }
 export interface InsightMilestone {
+  minutes?: number | null;
   label: string;
   done: boolean;
 }
 export type InsightGoalState = 'active' | 'paused' | 'completed';
 export interface InsightGoal {
+  targetAt?: string;
   id: string;
   title: string;
   state: InsightGoalState;
@@ -246,6 +248,17 @@ export interface InsightGoal {
 }
 export type InsightRelationship = 'verified' | 'confirmed' | 'suggested' | 'excluded' | 'available';
 export interface InsightSituation {
+  outlook?: {
+    status: 'on_track' | 'at_risk' | 'behind' | 'uncertain';
+    summary: string;
+    targetAt?: string;
+    startBy?: string;
+    milestones: { label: string; minutes: number; startAt?: string; finishAt?: string }[];
+    facts: string[];
+    risks: string[];
+    next: string;
+    evidenceIds: string[];
+  };
   id: string;
   title: string;
   summary: string;
@@ -255,7 +268,32 @@ export interface InsightSituation {
   plan?: string;
   investigation?: string;
 }
+/** Local working hours in the account's Insights zone. Monday = 1, Sunday = 7. */
+export interface InsightWorkShift {
+  day: number;
+  start: string;
+  end: string;
+}
+
 export interface InsightContinuity extends InsightLearning {
+  /** The account zone. Its presence permits editing the zone and working hours together. */
+  timeZone?: string;
+  workSchedule?: InsightWorkShift[];
+  spokenBriefings?: boolean;
+  briefingLength?: 'brief' | 'detailed';
+  evaluation?: {
+    days: number;
+    helpful: number;
+    inaccurate: number;
+    mistimed: number;
+    missed: number;
+    dismissed: number;
+    previousHelpful: number;
+    previousRated: number;
+    rated: number;
+    summary: string;
+    advice: string;
+  };
   situations?: InsightSituation[];
   investigationLimit?: number;
   suggestions?: {
@@ -274,9 +312,24 @@ export interface InsightContinuity extends InsightLearning {
 }
 export type InsightContinuityChange =
   | { action: 'accept_suggestion' | 'dismiss_suggestion'; id: string }
-  | ({ action: 'settings'; investigationLimit?: number } & Partial<InsightLearning>)
+  | ({
+      action: 'settings';
+      /** Named IANA time zone, UTC or GMT. Applies across destinations. */
+      timeZone?: string;
+      workSchedule?: InsightWorkShift[];
+      investigationLimit?: number;
+      spokenBriefings?: boolean;
+      briefingLength?: 'brief' | 'detailed';
+    } & Partial<InsightLearning>)
   | { action: 'situation_link'; id: string; itemId: string; decision: 'confirm' | 'exclude' | 'restore' }
-  | { action: 'save_goal'; id?: string; title: string; state: InsightGoalState; steps: InsightMilestone[] }
+  | {
+      action: 'save_goal';
+      targetAt?: string | null;
+      id?: string;
+      title: string;
+      state: InsightGoalState;
+      steps: InsightMilestone[];
+    }
   | { action: 'delete_goal'; id: string }
   | { action: 'reset'; id?: string };
 export interface InsightCatchUp {

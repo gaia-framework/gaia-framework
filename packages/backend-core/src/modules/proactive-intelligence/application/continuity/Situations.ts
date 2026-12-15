@@ -38,7 +38,7 @@ function bridgeGoals(links: Map<Match, Goal>, anchored: Set<Goal>) {
     for (const evidence of candidate.evidence) {
       const message = messageKey(evidence);
       if (!message) continue;
-      const key = JSON.stringify([row.userId, message]);
+      const key = JSON.stringify([row.userId, message, candidate.originatingCommitment]);
       const goals = bridges.get(key) ?? new Set<Goal>();
       goals.add(goal);
       bridges.set(key, goals);
@@ -68,7 +68,11 @@ function resolveItem(
     for (const evidence of candidate.evidence) {
       const message = messageKey(evidence);
       if (!message) continue;
-      for (const g of bridges.get(JSON.stringify([row.userId, message])) ?? []) supported.add(g);
+      // Legacy links have no origin key. For new evidence a single message
+      // can contain several different commitments, so require the exact one.
+      for (const origin of [candidate.key, undefined]) {
+        for (const g of bridges.get(JSON.stringify([row.userId, message, origin])) ?? []) supported.add(g);
+      }
     }
   }
   const matches = allowed.filter((g) => supported.has(g) && !choice(g)?.excluded);
@@ -107,7 +111,52 @@ export function resolveSituations(items: Match[], goals: Goal[], verified = true
     const goal = resolveItem(item, active, anchors, bridges);
     if (goal) links.set(item, goal);
   }
+  for (const item of items) {
+    const goal = active.find(
+      (g) => item.candidate.key === 'goal:plan:' + g.id && sameDestination(g, item.candidate),
+    );
+    if (goal && sameDestination(item.row, item.candidate) && item.candidate.kind === 'recommendation')
+      links.set(item, goal);
+  }
+  if (verified) resolveNamedReferences(neighbors, links, active);
   return links;
+}
+
+// A confirmed commitment may name both a mail thread and a PR. Only accept a
+// connector's exact source message, in the same scope and for a single goal.
+// Newly resolved neighbors cannot act as further anchors.
+function resolveNamedReferences(items: Match[], links: Map<Match, Goal>, goals: Goal[]) {
+  const origins = items.filter(
+    (m) => m.candidate.kind === 'commitment' && links.has(m) && m.row.state === 'active',
+  );
+  for (const m of items) {
+    if (links.has(m) || !['dependency', 'follow_up'].includes(m.candidate.kind)) continue;
+    if (!m.candidate.evidence.some((e) => /^(github|mail):/.test(e.source))) continue;
+    const manual = (g: Goal) => g.links?.find((l) => l.fingerprint === m.row.fingerprint);
+    if (goals.some((g) => manual(g)?.excluded === false)) continue;
+    const matches = new Set(
+      origins
+        .filter(
+          (o) =>
+            o.row.userId === m.row.userId &&
+            sameDestination(o.candidate, m.candidate) &&
+            o.candidate.key === m.candidate.originatingCommitment &&
+            o.candidate.evidence.some((e) =>
+              m.candidate.evidence.some(
+                (other) =>
+                  other.source === e.source &&
+                  other.observedAt === e.observedAt &&
+                  e.excerpt === other.excerpt &&
+                  messageKey(e) === messageKey(other),
+              ),
+            ),
+        )
+        .map((o) => links.get(o)!),
+    );
+    if (matches.size !== 1) continue;
+    const [goal] = matches;
+    if (!manual(goal)?.excluded) links.set(m, goal);
+  }
 }
 
 /** Only combine routine alerts that have independently passed the worker's final eligibility checks. */

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { supportedTimeZone } from '../domain/TimeZone.js';
 import { policy } from './reliability/Contract.js';
 import { categories, feedbackActions } from '../domain/Insight.js';
 
@@ -11,6 +12,14 @@ export const page = scope.extend({
   limit: z.coerce.number().int().min(1).max(100).optional(),
   history: z.enum(['true', 'false']).optional(),
 });
+// Keep previously saved values readable so an owner can correct a legacy offset.
+export const savedZone = z.string().min(1).max(80);
+export const timeZone = savedZone
+  .refine(supportedTimeZone)
+  .describe(
+    'Account time zone for working hours, quiet hours and briefings. Use UTC, GMT or a supported IANA region such as America/New_York. Numeric offsets and other abbreviations are not accepted.',
+  );
+
 export const preferences = z.strictObject({
   reliability: policy.optional(),
   revision,
@@ -23,18 +32,7 @@ export const preferences = z.strictObject({
   level: z.enum(['minimal', 'balanced', 'proactive', 'custom']),
   categories: z.array(z.enum(categories)).max(categories.length),
   sources: z.array(identifier).max(100),
-  timeZone: z
-    .string()
-    .min(1)
-    .max(80)
-    .refine((zone) => {
-      try {
-        new Intl.DateTimeFormat('en', { timeZone: zone });
-        return true;
-      } catch {
-        return false;
-      }
-    }),
+  timeZone: savedZone,
   quietStart: clock,
   quietEnd: clock,
   dailyLimit: z.number().int().min(0).max(100),
@@ -49,7 +47,7 @@ export const preferences = z.strictObject({
   toast: z.boolean(),
   push: z.boolean(),
 });
-export const update = preferences.partial().required({ revision: true });
+export const update = preferences.extend({ timeZone }).partial().required({ revision: true });
 export const feedback = z.strictObject({
   revision,
   action: z.enum(feedbackActions),
@@ -76,7 +74,11 @@ export const preview = z.strictObject({
   remindAt: z.iso.datetime({ offset: true }).optional(),
 });
 export const confirm = z.strictObject({ revision, previewId: z.uuid() });
-export const voice = z.strictObject({ conversationId: identifier, sessionId: identifier });
+const call = z.strictObject({ conversationId: identifier, sessionId: identifier });
+export const voice = z.union([
+  call.extend({ briefing: z.boolean().optional() }),
+  call.extend({ offerId: z.uuid(), answer: z.enum(['accept', 'decline']) }),
+]);
 export type Page = z.infer<typeof page>;
 export const acknowledge = scope.extend({ checkpoint: z.string().regex(/^[a-f0-9]{64}$/) });
 export const quietRequest = scope.extend({

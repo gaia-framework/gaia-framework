@@ -153,8 +153,15 @@ export class InsightWorker {
     pending?: PendingAlerts,
     signal?: AbortSignal,
   ) {
-    const candidates = await collect(this.sources, a, s, this.clock(), this.config, (event) =>
-      diagnostics.push(event),
+    const candidates = await collect(
+      this.sources,
+      a,
+      s,
+      this.clock(),
+      this.config,
+      (event) => diagnostics.push(event),
+      undefined,
+      { db: this.db },
     );
     const live = candidates.filter((c) => visible(this.config, c.kind));
     const shadow = this.config.shadow || !!a.settings.shadow;
@@ -347,7 +354,16 @@ export class InsightWorker {
     if (!(await this.sources.channels(a.userId)).push) return false;
     if ((await this.db.account(a.userId)).revision !== a.revision) return false;
     const scope = { projectId: item.row.projectId, assistantId: item.row.assistantId };
-    const candidates = await collect(this.sources, a, scope, this.clock(), this.config);
+    const candidates = await collect(
+      this.sources,
+      a,
+      scope,
+      this.clock(),
+      this.config,
+      undefined,
+      undefined,
+      { db: this.db },
+    );
     const rows = await this.db.items(a.userId, scope);
     const now = this.clock();
     if (briefing && !isBriefingSlot(a.settings, now)) return false;
@@ -383,7 +399,9 @@ export class InsightWorker {
   ) {
     const { settings: p, userId } = a;
     const scope = { projectId: selected.row.projectId, assistantId: selected.row.assistantId };
-    const latest = await collect(this.sources, a, scope, this.clock(), this.config);
+    const latest = await collect(this.sources, a, scope, this.clock(), this.config, undefined, undefined, {
+      db: this.db,
+    });
     const valid = match(await this.db.items(userId, scope), latest, this.clock());
     const ordered = prioritize(valid, a, this.clock(), this.config.personalizationEnabled);
     const current = ordered.find(

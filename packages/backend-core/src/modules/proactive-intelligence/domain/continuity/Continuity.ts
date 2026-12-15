@@ -1,3 +1,4 @@
+import type { WorkShift } from '../reliability/WorkSchedule.js';
 import {
   day,
   sameDestination,
@@ -8,6 +9,7 @@ import {
 } from '../Insight.js';
 
 export interface Milestone {
+  minutes?: number;
   label: string;
   done: boolean;
 }
@@ -33,6 +35,7 @@ export interface Observation {
   event: 'tracked' | 'findings' | 'changed' | 'earlier' | 'later' | 'blocked' | 'recovered';
 }
 export interface Goal extends Scope {
+  targetAt?: string;
   observations?: Observation[];
   links?: LinkChoice[];
   changes?: MilestoneChange[];
@@ -50,6 +53,9 @@ export interface Choices {
 }
 export type Tuning = Scope & { kind: Category; raise: boolean };
 export interface Continuity extends Choices {
+  workSchedule?: WorkShift[];
+  spokenBriefings?: boolean;
+  briefingLength?: 'brief' | 'detailed';
   investigationLimit?: number;
   contextual?: (Scope & { kind: Category })[];
   briefingTopics?: (Scope & { kind: Category })[];
@@ -102,6 +108,7 @@ export function retained(c: Continuity, p: Preferences): Continuity {
   if (!p.enabled) return emptyContinuity();
   return {
     ...c,
+    spokenBriefings: !!c.spokenBriefings && p.voice,
     tuning:
       p.reliability?.learnOutcomes && p.personalize
         ? c.tuning?.filter((t) => accessible(p, t) && p.categories.includes(t.kind))
@@ -166,7 +173,7 @@ export function activeRelease(c: Continuity | undefined, s: Scope) {
 }
 export function matchesGoal(goal: Goal, c: Candidate) {
   if (goal.state !== 'active' || !sameDestination(goal, c) || c.historical) return false;
-  if (c.key.startsWith('goal:')) return c.key === 'goal:' + goal.id;
+  if (c.key.startsWith('goal:')) return c.key === 'goal:' + goal.id || c.key === 'goal:plan:' + goal.id;
   const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const content = c.summary + ' ' + (c.evidence[0]?.excerpt ?? '');
   const negative = /\b(?:not|never|unrelated|excluding|except|without)\b|n['’]t\b/i;

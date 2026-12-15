@@ -13,6 +13,11 @@ export function LiveVoiceControls({ live, ready, recordingAllowed, compact = fal
 }) {
   const recordingId = useId();
   return <div className="voice-live-controls">
+    {ready && live.briefing && <section className="voice-briefing-offer d-flex flex-wrap align-items-center gap-2 my-2" aria-label="Spoken briefing">
+      <span role="status">{live.briefing.count === 1 ? '1 update' : live.briefing.count + ' updates'} · Say “Read my briefing”</span>
+      <Button size="sm" onClick={() => void live.briefing?.answer('accept')}>Read aloud</Button>
+      <Button variant="outline-secondary" size="sm" onClick={() => void live.briefing?.answer('decline')}>Not now</Button>
+    </section>}
     {!onReturn && live.error && <div role="alert">{live.error}</div>}
     {live.autoplayBlocked && <Button size="sm" variant="outline-secondary" onClick={live.resumeAudio}>Resume audio</Button>}
     <VoiceMediaRow live={live} ready={ready} compact={compact}>

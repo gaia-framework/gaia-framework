@@ -1,3 +1,6 @@
+import { defaultSchedule } from '../../domain/reliability/WorkSchedule.js';
+import { evaluateFeedback } from '../../domain/reliability/Evaluation.js';
+import { outlooks, type Outlook } from './Horizon.js';
 import { resolveSituations } from './Situations.js';
 import { changeLink, situationBoard } from './SituationBoard.js';
 import { suggestions } from '../reliability/Suggestions.js';
@@ -62,14 +65,13 @@ export class ContinuityService {
       cmd.action === 'situation_link'
         ? changeLink(a.continuity, s, cmd, await this.liveItems(a, s), this.clock())
         : changeChoices(a, s, cmd, this.config, this.clock());
-    await this.save(a, change);
+    await this.save(a, change, cmd.action === 'settings' ? cmd.timeZone : undefined);
     return this.read(userId, s);
   }
-  private async save(a: Account, change: ContinuityUpdate) {
-    if (
-      !(await this.db.save(a, { ...a.settings, revision: a.revision + 1 }, this.clock(), undefined, change))
-    )
-      throw stale();
+  private async save(a: Account, change: ContinuityUpdate, timeZone = a.settings.timeZone) {
+    // The zone and workweek must share one revision and one zone-history update.
+    const settings = { ...a.settings, timeZone, revision: a.revision + 1 };
+    if (!(await this.db.save(a, settings, this.clock(), undefined, change))) throw stale();
     await this.db.changed?.(a.userId, 'preferences');
   }
   async linkSituation(userId: string, s: Scope, request: SituationRequest, recheck?: () => Promise<void>) {
@@ -172,6 +174,14 @@ export class ContinuityService {
               expiresAt: iso(x.expires),
             }))
         : [];
+    const authorized = new Set(signals.map((s) => s.id));
+    const evaluation =
+      personalize && a.settings.reliability?.learnOutcomes
+        ? evaluateFeedback(
+            rows.filter((s) => authorized.has(s.id)),
+            now,
+          )
+        : undefined;
     const reviewed = rows.filter((r) => r.journal && r.reviewedAt && r.source === 'learned');
     if (
       !personalize ||
@@ -180,7 +190,7 @@ export class ContinuityService {
       reviewed.length < 2 ||
       !this.sources.reviewSources
     )
-      return { signals, reviewed: [] };
+      return { signals, evaluation, reviewed: [] };
     const allowed = new Set(
       await this.sources.reviewSources(
         a,
@@ -188,7 +198,7 @@ export class ContinuityService {
         reviewed.map((r) => r.id),
       ),
     );
-    return { signals, reviewed: reviewed.filter((r) => allowed.has(r.id)) };
+    return { signals, evaluation, reviewed: reviewed.filter((r) => allowed.has(r.id)) };
   }
   async read(userId: string, selection: Partial<Scope>) {
     const s = destination(selection);
@@ -199,9 +209,24 @@ export class ContinuityService {
     const enabled =
       investigating(a) && visible(this.config, 'dependency') && a.settings.categories.includes('dependency');
     const checks = enabled ? await checkGoals(a, s, this.sources) : new Map();
+    // Without source grants, the owner can still plan their own manual
+    // milestones. Keep the worker idle and never consult connected services.
+    const plans =
+      !a.settings.sources.length && a.settings.reliability?.planning
+        ? await outlooks(
+            a,
+            s,
+            scopeGoals.filter((g) => g.state === 'active'),
+            [],
+            new Map(),
+            false,
+            {},
+            now,
+          )
+        : new Map<string, Outlook>();
     const candidates =
       c.smartCatchUp || scopeGoals.length
-        ? await collect(this.sources, a, s, now, this.config, undefined, checks)
+        ? await collect(this.sources, a, s, now, this.config, undefined, checks, { db: this.db, plans })
         : [];
     const items = match(
       await this.db.items(userId, s),
@@ -214,7 +239,8 @@ export class ContinuityService {
       id: g.id,
       title: g.title,
       state: g.state,
-      steps: progress(g, checks, enabled),
+      targetAt: g.targetAt,
+      steps: progress(g, checks, enabled).map((step, i) => ({ ...step, minutes: g.steps[i].minutes })),
       matches: live
         .filter((x) => {
           const link = g.links?.find((l) => l.fingerprint === x.row.fingerprint);
@@ -223,7 +249,7 @@ export class ContinuityService {
         .map((x) => x.row.id),
     }));
     const groups = c.smartCatchUp ? catchUpGroups(live, scopeGoals, enabled ? checks : undefined) : [];
-    const { signals, reviewed } = await this.feedback(a, s, now);
+    const { signals, reviewed, evaluation } = await this.feedback(a, s, now);
     const options = suggestions(a, s, this.config, now);
     // Notification preferences can be managed independently of Insights.
     // If their current value is unavailable, withhold just the channel advice.
@@ -235,7 +261,19 @@ export class ContinuityService {
       revision: a.revision,
       goals,
       investigationLimit: c.investigationLimit ?? 6,
-      situations: scopeGoals.map((g) => situationBoard(g, items, checks, enabled, resolved)),
+      timeZone: a.settings.timeZone,
+      workSchedule: c.workSchedule ?? defaultSchedule(),
+      situations: scopeGoals.map((g) => ({
+        ...situationBoard(g, items, checks, enabled, resolved),
+        outlook: plans.get(g.id),
+      })),
+      spokenBriefings:
+        !!c.spokenBriefings &&
+        a.settings.voice &&
+        this.config.voiceEnabled !== false &&
+        this.config.deliveryEnabled !== false,
+      briefingLength: c.briefingLength ?? 'brief',
+      evaluation,
       groups,
       signals,
       reflections: summarizeFeedback(reviewed),

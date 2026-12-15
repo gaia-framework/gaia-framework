@@ -13,6 +13,9 @@ import type {
   InsightGoal,
 } from '@gaia-framework/browser-sdk';
 import './GoalsView.css';
+import { deviceZone, targetInstant, timeInZone, wallTime, zoneKey } from '../timeZones';
+import { FeedbackReview, SpokenSettings } from './Horizon';
+import { PlanningHours } from './PlanningHours';
 import { SituationDetails } from './SituationDetails';
 
 type Change = (action: InsightContinuityChange, revision?: number) => Promise<boolean>;
@@ -58,13 +61,33 @@ function ItemLinks({ ids }: { ids: string[] }) {
 
 function GoalEditor({
   goal,
+  horizon,
+  timeZone,
+  planning,
   revision,
   onChange,
   close,
   busy,
-}: Readonly<{ goal?: InsightGoal; revision: number; onChange: Change; close: () => void; busy: boolean }>) {
+}: Readonly<{
+  goal?: InsightGoal;
+  horizon: boolean;
+  timeZone: string;
+  planning: boolean;
+  revision: number;
+  onChange: Change;
+  close: () => void;
+  busy: boolean;
+}>) {
   const [title, setTitle] = useState(goal?.title ?? '');
   const [value, setValue] = useState(goal?.steps.map((s) => s.label).join('\n') ?? '');
+  const [zone] = useState(timeZone);
+  const validZone = zoneKey(zone);
+  const device = deviceZone();
+  const original = goal?.targetAt && validZone ? wallTime(Date.parse(goal.targetAt), zone) : '';
+  const [target, setTarget] = useState(original);
+  const [minutes, setMinutes] = useState(
+    () => new Map(goal?.steps.map((s) => [s.label, s.minutes ? String(s.minutes) : ''])),
+  );
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     input.current?.focus();
@@ -74,9 +97,13 @@ function GoalEditor({
     .map((s) => s.trim())
     .filter(Boolean);
   const distinct = new Set(lines).size === lines.length;
-  const invalid = !distinct || lines.length > 10 || lines.some((s) => s.length > 180);
+  // Preserve an unchanged instant, including seconds and a possible repeated local minute.
+  const at = target === original && goal?.targetAt ? Date.parse(goal.targetAt) : targetInstant(target, zone);
+  const invalidDate = !!target && at === undefined;
+  const invalid = invalidDate || !distinct || lines.length > 10 || lines.some((s) => s.length > 180);
   const steps = lines.map((label) => ({
     label,
+    ...(horizon && { minutes: minutes.get(label) ? Number(minutes.get(label)) : null }),
     done: !tracker.test(label) && !!goal?.steps.find((s) => s.label === label)?.done,
   }));
   return (
@@ -86,7 +113,17 @@ function GoalEditor({
         e.preventDefault();
         if (!busy && title.trim() && lines.length && !invalid)
           void onChange(
-            { action: 'save_goal', id: goal?.id, title: title.trim(), state: goal?.state ?? 'active', steps },
+            {
+              action: 'save_goal',
+              ...(horizon && {
+                targetAt:
+                  target === original ? goal?.targetAt : at === undefined ? null : new Date(at).toISOString(),
+              }),
+              id: goal?.id,
+              title: title.trim(),
+              state: goal?.state ?? 'active',
+              steps,
+            },
             revision,
           ).then((ok) => {
             if (ok) close();
@@ -116,11 +153,63 @@ function GoalEditor({
         />
       </label>
       <small className="insight-muted">{lines.length} of 10 steps · Up to 180 characters each</small>
+      {horizon && (
+        <>
+          <label>
+            Target date and time (optional) · {zone}
+            <input
+              type="datetime-local"
+              value={target}
+              disabled={!validZone}
+              onChange={(e) => setTarget(e.target.value)}
+            />
+            {!validZone && (
+              <small role="alert">Choose a supported time zone in Working hours to edit the target.</small>
+            )}
+            {validZone && validZone !== zoneKey(device) && (
+              <small className="goal-device-time">
+                {at === undefined
+                  ? 'This device uses ' + device + '.'
+                  : 'On this device · ' + timeInZone(at, device) + ' (' + device + ')'}
+              </small>
+            )}
+            <small>
+              {planning
+                ? 'GAIA plans up to six weeks ahead using your working hours.'
+                : 'Enable planning in Insights settings to see a forecast.'}
+            </small>
+          </label>
+          {!!lines.length && distinct && lines.length <= 10 && (
+            <details>
+              <summary>Estimate time per step</summary>
+              <small>Enter working minutes, up to 4,800 per step. Leave blank for GAIA’s estimate.</small>
+              {lines.map((label) => (
+                <label key={label} className="goal-duration">
+                  {label}
+                  <input
+                    type="number"
+                    min={1}
+                    max={4800}
+                    step={1}
+                    inputMode="numeric"
+                    placeholder="Auto"
+                    aria-label={'Minutes for ' + label}
+                    value={minutes.get(label) ?? ''}
+                    onChange={(e) => setMinutes(new Map(minutes).set(label, e.target.value))}
+                  />
+                </label>
+              ))}
+            </details>
+          )}
+        </>
+      )}
       {invalid && (
         <p role="alert">
-          {!distinct
-            ? 'Use a different description for each step.'
-            : 'Use up to ten steps of 180 characters each.'}
+          {invalidDate
+            ? 'That time is skipped or repeated when the clocks change. Choose another time.'
+            : !distinct
+              ? 'Use a different description for each step.'
+              : 'Use up to ten steps of 180 characters each.'}
         </p>
       )}
       <details>
@@ -160,11 +249,13 @@ function GoalEditor({
 
 function GoalCard({
   situation,
+  timeZone,
   goal,
   onChange,
   edit,
   busy,
 }: Readonly<{
+  timeZone: string;
   situation?: NonNullable<InsightContinuity['situations']>[number];
   goal: InsightGoal;
   onChange: Change;
@@ -226,7 +317,7 @@ function GoalCard({
         ))}
       </ul>
       {situation ? (
-        <SituationDetails situation={situation} busy={busy} onChange={onChange} />
+        <SituationDetails timeZone={timeZone} situation={situation} busy={busy} onChange={onChange} />
       ) : (
         <ItemLinks ids={goal.matches} />
       )}
@@ -350,6 +441,7 @@ function Learning({ data, onChange, busy, prefs, settings }: Readonly<Props>) {
           </select>
         </label>
       )}
+      <SpokenSettings data={data} voice={prefs.voice} busy={busy} change={onChange} />
       <button disabled={busy} onClick={() => settings()}>
         Manage permissions
       </button>
@@ -359,6 +451,7 @@ function Learning({ data, onChange, busy, prefs, settings }: Readonly<Props>) {
 
 export default function GoalsView(props: Readonly<Props>) {
   const { data, busy, onChange } = props;
+  const timeZone = data.timeZone ?? props.prefs.timeZone;
   const [editing, setEditing] = useState<{ goal?: InsightGoal; revision: number }>();
   const active = data.goals.filter((g) => g.state === 'active').length;
   return (
@@ -379,7 +472,15 @@ export default function GoalsView(props: Readonly<Props>) {
           </button>
         </div>
         {editing && (
-          <GoalEditor {...editing} onChange={onChange} close={() => setEditing(undefined)} busy={busy} />
+          <GoalEditor
+            {...editing}
+            horizon={data.spokenBriefings !== undefined}
+            timeZone={timeZone}
+            planning={!!props.prefs.reliability?.planning}
+            onChange={onChange}
+            close={() => setEditing(undefined)}
+            busy={busy}
+          />
         )}
         {!data.goals.length && !editing && (
           <div className="insight-empty">
@@ -396,6 +497,7 @@ export default function GoalsView(props: Readonly<Props>) {
           .map((goal) => (
             <GoalCard
               key={goal.id}
+              timeZone={timeZone}
               goal={goal}
               situation={data.situations?.find((s) => s.id === goal.id)}
               edit={() => setEditing({ goal, revision: data.revision })}
@@ -418,7 +520,19 @@ export default function GoalsView(props: Readonly<Props>) {
         )}
       </div>
       <div className="goal-side">
+        {data.workSchedule && (
+          <PlanningHours
+            hours={data.workSchedule}
+            zone={timeZone}
+            canEditZone={data.timeZone !== undefined}
+            revision={data.revision}
+            busy={busy || !!editing}
+            planning={!!props.prefs.reliability?.planning}
+            save={onChange}
+          />
+        )}
         <Learning {...props} busy={busy || !!editing} />
+        {data.evaluation && <FeedbackReview report={data.evaluation} />}
         {data.suggestions?.map((s) => (
           <section className="insight-panel" key={s.id}>
             <h3>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { zoneKey } from './timeZones';
 import type { ReminderTiming } from '@gaia-framework/browser-sdk';
 
 export type Schedule = { reminderTiming: ReminderTiming; remindAt?: string };
@@ -16,15 +17,17 @@ function choices(at: number, zone: string, now: number) {
     if (at > now) options.push(['deadline', 'At the deadline']);
     if (at - 900000 > now) options.push(['before_15m', '15 minutes before']);
     if (at - 3600000 > now) options.push(['before_1h', '1 hour before']);
-    const local = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: zone,
-      dateStyle: 'short',
-      timeStyle: 'short',
-      hourCycle: 'h23',
-    });
-    const morning = local.format(at).split(' ')[0] + ' 09:00';
-    if (local.format(now) < morning && morning <= local.format(at))
-      options.push(['morning', '9 AM on the day · ' + zone]);
+    if (zoneKey(zone)) {
+      const local = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: zone,
+        dateStyle: 'short',
+        timeStyle: 'short',
+        hourCycle: 'h23',
+      });
+      const morning = local.format(at).split(' ')[0] + ' 09:00';
+      if (local.format(now) < morning && morning <= local.format(at))
+        options.push(['morning', '9 AM on the day · ' + zone]);
+    }
   }
   if (!Number.isFinite(at) || now + 3600000 < at) options.push(['in_1h', 'In one hour']);
   options.push(['custom', 'Custom time']);

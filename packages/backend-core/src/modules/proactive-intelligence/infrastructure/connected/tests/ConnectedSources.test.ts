@@ -9,6 +9,8 @@ import { microsoftEvent } from '../../../../integrations/application/services/mi
 import type { Account, SourceDiagnostic } from '../../../application/Ports.js';
 import { hash, reference } from '../../../application/Selection.js';
 import { defaults, personal, iso, day, type Candidate } from '../../../domain/Insight.js';
+import { deadlineHint } from '../workspace/MailInsights.js';
+import { emptyContinuity } from '../../../domain/continuity/Continuity.js';
 import { ConnectedSources } from '../ConnectedSources.js';
 import { dependencyNumber } from '../github/GitHubDependencies.js';
 import { memoryRules } from '../../../domain/MemoryRules.js';
@@ -176,6 +178,14 @@ describe('Proactive Intelligence connected sources', () => {
     container.bind(SharedTypes.MicrosoftCalendarService).toConstantValue({ read });
     await grant('calendar');
     account.settings.respectAvailability = true;
+    const marker = { ...item, start: item.end };
+    events.resolves({ calendarId, providerAccountId, events: [marker, item] });
+    assert.deepEqual(await sources.calendarWindow(account, now, now + 42 * day), {
+      busy: [{ start: now - 5000, end: now + 5000 }],
+      incomplete: false,
+    });
+    respond(marker);
+    assert.equal(await sources.busy(account, now), false);
     respond({ status: 'organizer' });
     assert.equal(await sources.busy(account, now), true);
     for (const status of ['cancelled', 'declined']) {
@@ -184,6 +194,8 @@ describe('Proactive Intelligence connected sources', () => {
     }
     respond({ status: 'accepted', showAs: 'free' });
     assert.equal(await sources.busy(account, now), false);
+    respond({ start: item.end, end: item.start });
+    assert.equal((await sources.calendarWindow(account, now, now + 42 * day)).incomplete, true);
     respond({ calendarId: 'other' });
     await assert.rejects(sources.busy(account, now), /incomplete/);
     assert.equal(read.withArgs(owner, 'availability').callCount, 0);
@@ -486,7 +498,9 @@ describe('Proactive Intelligence connected sources', () => {
     const execute = sinon.stub().callsFake(async (_owner, _action, { threadId }) => ({
       providerAccountId,
       id: threadId,
-      messages: [{ id: threadId, from: email, threadId, internalDate: String(now - 3 * day), labelIds: ['SENT'] }],
+      messages: [
+        { id: threadId, from: email, threadId, internalDate: String(now - 3 * day), labelIds: ['SENT'] },
+      ],
       messageOffset: 0,
       totalMessages: 1,
       truncated: false,
@@ -501,12 +515,62 @@ describe('Proactive Intelligence connected sources', () => {
       key: 'item-' + index,
     }));
     const rows = await read(items);
-    assert.deepEqual(execute.getCalls().map((call) => call.args[2].threadId), ['thread777', 'thread888']);
+    assert.deepEqual(
+      execute.getCalls().map((call) => call.args[2].threadId),
+      ['thread777', 'thread888'],
+    );
     assert.equal(new Set(rows.map((row) => row.key)).size, 6);
     assert.deepEqual(
       rows.map((row) => row.evidence[0]),
       items.map((item) => item.evidence[0]),
     );
+  });
+
+  it('uses a date hint only for an approved named thread and never copies mail content into a deadline', async () => {
+    const { container, grant, read, account } = fixture(['mail']);
+    const reply = {
+      id: 'reply',
+      from: 's@example.org',
+      threadId: 'thread777',
+      internalDate: String(now - day),
+      labelIds: ['INBOX'],
+      subject: 'Re: status',
+      snippet: 'The delivery deadline moved to Wednesday. confidential draft text',
+    };
+    const page = {
+      providerAccountId,
+      id: 'thread777',
+      messages: [reply],
+      messageOffset: 0,
+      totalMessages: 1,
+      truncated: false,
+    };
+    const execute = sinon.stub().resolves(page);
+    container.bind(SharedTypes.GoogleIntegrationService).toConstantValue({
+      listAccounts: sinon.stub().resolves({ accounts: [workspace()] }),
+      execute,
+    });
+    await grant('mail');
+    const items = [commitment('I will follow up on Gmail thread thread777')];
+    assert.deepEqual(await read(items), []);
+    account.settings.investigate = true;
+    account.continuity = { ...emptyContinuity(), backgroundInvestigations: true };
+    const hints = await read(items);
+    assert.equal(hints.length, 1);
+    assert.equal(hints[0].confirmedDueAt, undefined);
+    assert.match(hints[0].summary, /Wednesday/);
+    assert.doesNotMatch(JSON.stringify(hints), /confidential draft/);
+    assert.equal(hints[0].originatingCommitment, items[0].key);
+    account.settings.shadow = true;
+    assert.deepEqual(await read(items), []);
+    for (const message of [
+      'Deadline moved to Friday or Monday',
+      'What if the deadline moved to Friday?',
+      'The deadline moved to 2026-02-31',
+      'Deadline moved to Friday. No change needed.',
+    ])
+      assert.equal(deadlineHint(undefined, message), undefined);
+    assert.equal(deadlineHint('Re: Deadline moved to Friday', 'Thanks.'), undefined);
   });
 
   it('accepts only a complete explicitly named Gmail thread with a verified last outbound message', async () => {

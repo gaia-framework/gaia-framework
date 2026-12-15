@@ -1,3 +1,4 @@
+import { outlooks, planInsight, type Outlook } from './continuity/Horizon.js';
 import { planDeadlines } from '../domain/reliability/Planning.js';
 import { priorityRank, feedbackScore } from '../domain/reliability/Ranking.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -82,6 +83,9 @@ export function effectiveItem(row: Item, now: number): Item {
 export function present(row: Item, candidate: Candidate, now: number): Insight {
   const {
     key: _key,
+    planStart: _planStart,
+    originatingCommitment: _origin,
+    proposedDeadline: _proposed,
     covered: _covered,
     reservedTask: _reserved,
     meetingEnd: _end,
@@ -130,6 +134,7 @@ export async function collect(
   config: InsightSettings,
   report?: (event: SourceDiagnostic) => void,
   checked?: Checks,
+  context?: { db: Pick<import('./Ports.js').Repository, 'items'>; plans?: Map<string, Outlook> },
 ) {
   const p = a.settings;
   if (!config.enabled || !p.enabled || p.paused || !p.sources.length || !(await sources.valid(a.userId, s)))
@@ -137,7 +142,16 @@ export async function collect(
   const grant = (key: string) => a.grantedAt?.[key] ?? a.since;
   const since = Math.max(a.since, grant('project:' + s.projectId), grant('assistant:' + s.assistantId));
   const account = { ...a, since };
-  const candidates = await sources.collect(account, s, now, report);
+  const estimates = new Map<string, { minutes: number; samples: number }>();
+  const candidates = await sources.collect(
+    account,
+    s,
+    now,
+    report,
+    config.memoryEnabled && visible(config, 'commitment') && p.categories.includes('commitment')
+      ? estimates
+      : undefined,
+  );
   const background = !config.shadow && investigating(a);
   const steps =
     background && visible(config, 'dependency') ? (checked ?? (await checkGoals(a, s, sources))) : new Map();
@@ -178,7 +192,46 @@ export async function collect(
   const results = new Map(
     permitted.map((c, i) => [c, background ? investigation(planned[i], permitted) : planned[i]]),
   );
-  return accepted.map((c) => results.get(c) ?? c);
+  const output = accepted.map((c) => results.get(c) ?? c);
+  const activeGoals = currentGoals(a.continuity, s).filter((g) => g.state === 'active');
+  if (
+    !context ||
+    config.shadow ||
+    p.shadow ||
+    !activeGoals.length ||
+    (!background && !p.reliability?.planning)
+  )
+    return output;
+  const rows = await context.db.items(a.userId, s);
+  const matches = match(rows, Array.from(results.values()), now);
+  const planner = visible(config, 'meeting')
+    ? a
+    : { ...a, settings: { ...p, categories: p.categories.filter((k) => k !== 'meeting') } };
+  const forecasts = await outlooks(
+    planner,
+    s,
+    activeGoals,
+    matches,
+    steps,
+    background,
+    sources,
+    now,
+    estimates,
+  );
+  for (const goal of activeGoals) {
+    const plan = forecasts.get(goal.id);
+    if (!plan) continue;
+    context.plans?.set(goal.id, plan);
+    if (
+      !p.reliability?.planning ||
+      !p.categories.includes('recommendation') ||
+      !visible(config, 'recommendation')
+    )
+      continue;
+    const insight = planInsight(goal, plan, now);
+    if (insight) output.push(insight);
+  }
+  return output;
 }
 
 export interface Match {

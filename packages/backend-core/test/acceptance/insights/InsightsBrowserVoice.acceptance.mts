@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { api, authorization, signIn, web } from './BrowserFixture.mjs';
+import { api, authorization, signIn, web, logout } from './BrowserFixture.mjs';
 import { build } from 'esbuild';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import { generateFixture } from '../voice/fixtures/SyntheticSpeech.js';
@@ -17,6 +17,9 @@ import { acceptanceVoiceModelId } from '../voice/support/AcceptanceLiveModel.js'
  * GAIA_INSIGHTS_WEB_URL sets the React preview. GAIA_INSIGHTS_MIC_WAV optionally replaces
  * Windows synthesis with a short synthetic mono WAV. The provider receives that test prompt.
  */
+const companion = process.argv.includes('--companion');
+const spoken = process.argv.includes('--spoken-reply');
+const briefing = spoken || process.argv.includes('--briefing');
 async function request(path: string, body?: object, method = body ? 'POST' : 'GET') {
   const response = await fetch(api + path, {
     method,
@@ -33,8 +36,9 @@ async function request(path: string, body?: object, method = body ? 'POST' : 'GE
   return data ? JSON.parse(data) : undefined;
 }
 
-async function microphone() {
-  if (process.env.GAIA_INSIGHTS_MIC_WAV) return readFile(process.env.GAIA_INSIGHTS_MIC_WAV, 'base64');
+async function microphone(prompt?: string) {
+  if (!prompt && process.env.GAIA_INSIGHTS_MIC_WAV)
+    return readFile(process.env.GAIA_INSIGHTS_MIC_WAV, 'base64');
 
   const dir = await mkdtemp(join(tmpdir(), 'gaia-insight-voice-'));
   const path = join(dir, 'microphone.wav');
@@ -42,7 +46,7 @@ async function microphone() {
     await generateFixture(
       path,
       false,
-      'Please say the short sentence, it is a good day for a walk. Then stop speaking.',
+      prompt ?? 'Please say the short sentence, it is a good day for a walk. Then stop speaking.',
     );
 
     return await readFile(path, 'base64');
@@ -61,7 +65,8 @@ async function prepare(page: Page, audioHarness: string) {
     const speak = window.speechSynthesis.speak.bind(window.speechSynthesis);
     window.speechSynthesis.speak = (sentence) => {
       const approved = 'There is a time-sensitive item in your Insights. Would you like to review it?';
-      window.offerEvents.push(sentence.text === approved ? 'generic' : 'unexpected');
+      const prompt='I have a short briefing for you. Would you like to hear it?';
+      window.offerEvents.push(sentence.text===prompt?'prompt':sentence.text.includes('synthetic browser exercise')?'briefing':sentence.text === approved ? 'generic' : 'unexpected');
       for (const event of ['start', 'end', 'error']) {
         sentence.addEventListener(event, () => window.offerEvents.push(event));
       }
@@ -107,12 +112,23 @@ async function exercise(browser: Browser, audioHarness: string, wav: string, fre
       if (response.request().method() === 'POST' && response.url() === api + '/me/insights/voice') {
         console.log('Offer response status', response.status());
         const body = await response.json().catch(() => null);
-        if (response.ok() && body && 'announcement' in body) decisions.push(Boolean(body.announcement));
+        if (response.ok() && body && 'announcement' in body) {
+          decisions.push(Boolean(body.announcement));
+          if (decisions.length > 1) console.log('Briefing returned', !!body.briefing);
+        }
       }
     });
 
     await startCall(page, conversation.id);
     console.log('Call ready', fresh ? 'Fresh' : 'Regular');
+    if (companion && !fresh) {
+      const toggle = await page.waitForSelector('button.voice-companion-toggle', { visible: true });
+      assert.ok(toggle);
+      if ((await toggle.evaluate((button) => button.getAttribute('aria-pressed'))) !== 'true')
+        await toggle.click();
+      await page.waitForSelector('.voice-companion-stage canvas[data-phase]', { visible: true });
+      console.log('PASS • AI Companion rendered during the active call');
+    }
     await page.evaluate('OrderMic.armPlayback()');
     await page.evaluate('OrderMic.speak(' + JSON.stringify(wav) + ')');
     await page.waitForFunction('OrderMic.outputActive()', { timeout: 50_000 });
@@ -135,23 +151,55 @@ async function exercise(browser: Browser, audioHarness: string, wav: string, fre
     console.log('Voice offer decisions', fresh ? 'Fresh' : 'Regular', decisions);
     assert.deepEqual(decisions, [!fresh]);
     if (!fresh) {
-      await page.waitForFunction('window.offerEvents.includes("end") || window.offerEvents.includes("error")', {
-        timeout: 15_000,
-      });
+      await page.waitForFunction(
+        'window.offerEvents.includes("end") || window.offerEvents.includes("error")',
+        {
+          timeout: 15_000,
+        },
+      );
     }
     await delay(800);
     const playbackEvents = await page.evaluate('window.offerEvents');
     console.log('Speech lifecycle', playbackEvents);
-    assert.deepEqual(playbackEvents, fresh ? [] : ['generic', 'start', 'end']);
-    assert.equal(decisions.length, 1);
-    console.log(
-      fresh ? 'Fresh call withheld the offer.' : 'Regular call completed one generic speech synthesis.',
-    );
+    assert.deepEqual(playbackEvents, fresh ? [] : [briefing ? 'prompt' : 'generic', 'start', 'end']);
+    if (!fresh && briefing) {
+      const accept = await page.waitForSelector('.voice-briefing-offer button', { timeout: 8000 });
+      assert.ok(accept);
+      if (spoken) {
+        const reply = await microphone('Read my briefing.');
+        await page.evaluate('OrderMic.speak(' + JSON.stringify(reply) + ')');
+      } else await accept.click();
+      // A voice reply waits for the preceding model turn to finish. Verify the
+      // start and completion independently, including slower OS speech rates.
+      const began = Date.now();
+      await page.waitForFunction(
+        'window.offerEvents.includes("briefing") || window.offerEvents.includes("error")',
+        { timeout: 60000 },
+      );
+      const started = Date.now();
+      await page.waitForFunction(
+        'window.offerEvents.filter(x=>x==="end").length===2 || window.offerEvents.includes("error")',
+        { timeout: 60000 },
+      );
+      console.log('Briefing wait and playback (ms)', started - began, Date.now() - started);
+      assert.deepEqual(await page.evaluate('window.offerEvents'), [
+        'prompt',
+        'start',
+        'end',
+        'briefing',
+        'start',
+        'end',
+      ]);
+      console.log('PASS • ' + (spoken ? 'spoken' : 'tapped') + ' acceptance played the verified briefing');
+    }
+    assert.equal(decisions.length, !fresh && briefing ? 2 : 1);
+    console.log(fresh ? 'Fresh call withheld the offer.' : 'Regular call finished playback.');
   } finally {
     await page
       .evaluate('document.querySelector(".voice-call-modal .modal-footer button.btn-danger")?.click()')
       .catch(() => undefined);
     await delay(900);
+    await logout(page);
     await page.close();
   }
 }
@@ -165,7 +213,8 @@ async function withUrgentCommitment(run: () => Promise<void>) {
   const now = Date.now();
   const marker = 'synthetic browser exercise ' + now;
   const at = new Date(now + 20 * 60_000).toISOString();
-  const memory = 'I will review the ' + marker + ' at ' + at.slice(11, 16) + ' UTC on ' + at.slice(0, 10) + '.';
+  const memory =
+    'I will review the ' + marker + ' at ' + at.slice(11, 16) + ' UTC on ' + at.slice(0, 10) + '.';
   await request(
     '/me/insights/preferences',
     {
@@ -176,7 +225,12 @@ async function withUrgentCommitment(run: () => Promise<void>) {
     },
     'PATCH',
   );
+  const original = briefing ? await request('/me/insights/continuity') : undefined;
   try {
+    if (briefing) {
+      const { revision } = await request('/me/insights/continuity');
+      await request('/me/insights/continuity', { revision, action: 'settings', spokenBriefings: true });
+    }
     await request('/memories', { memory });
     await request('/me/insights/refresh', {});
     let urgent = false;
@@ -190,6 +244,10 @@ async function withUrgentCommitment(run: () => Promise<void>) {
     assert(urgent, 'The urgent test commitment did not reach the inbox.');
     await run();
   } finally {
+    if (original && !original.spokenBriefings) {
+      const { revision } = await request('/me/insights/continuity');
+      await request('/me/insights/continuity', { revision, action: 'settings', spokenBriefings: false });
+    }
     const latest = await request('/me/insights/preferences');
     await request(
       '/me/insights/preferences',
