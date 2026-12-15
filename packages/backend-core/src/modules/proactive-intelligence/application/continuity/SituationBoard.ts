@@ -36,6 +36,7 @@ export function changeLink(
   cmd: LinkCommand,
   matches: Match[],
   now: number,
+  automaticLinks: boolean,
 ) {
   const next = structuredClone(current);
   const goal = next?.goals.find((g) => g.id === cmd.id && sameDestination(g, scope));
@@ -51,7 +52,7 @@ export function changeLink(
     item.row.state === 'expired'
   )
     throw new UnappliedSituation(409, 'The situation or source is no longer available.');
-  const relation = relationship(goal, item, resolveSituations(matches, next.goals));
+  const relation = relationship(goal, item, resolveSituations(matches, next.goals, automaticLinks));
   const allowed = {
     confirm: ['suggested', 'available'],
     exclude: ['suggested', 'confirmed', 'verified'],
@@ -145,7 +146,7 @@ export function situationBoard(
   items: Match[],
   checks: Checks,
   enabled: boolean,
-  resolved = resolveSituations(items, [goal]),
+  resolved = resolveSituations(items, [goal], enabled),
 ) {
   const anchor = items.find((m) => m.candidate.key === 'goal:' + goal.id && resolved.get(m)?.id === goal.id);
   const choices = new Map(goal.links?.map((v) => [v.fingerprint, v]));

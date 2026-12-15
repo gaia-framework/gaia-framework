@@ -1,3 +1,5 @@
+import { createElement, type ReactNode } from 'react';
+import { UserEventsContext, type UserEventsContextValue } from '../../contexts/UserEventsContext';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { useBriefingReply } from './useBriefingReply';
@@ -5,6 +7,9 @@ import { useBriefingReply } from './useBriefingReply';
 const voice = vi.fn(async () => ({ announcement: null, briefing: 'A verified update.' }));
 const speech = vi.fn();
 const cancel = vi.fn();
+const local = { localService: true, lang: 'en-US' };
+const remote = { localService: false, lang: 'en-US', default: true };
+const getVoices = vi.fn(() => [remote, { localService: true, lang: 'en-GB' }, local]);
 const idle = vi.fn(() => true);
 const session = {
   service: { voice },
@@ -31,7 +36,7 @@ describe('private spoken replies', () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    vi.stubGlobal('speechSynthesis', { speak: speech, cancel, speaking: false, pending: false });
+    vi.stubGlobal('speechSynthesis', { speak: speech, cancel, speaking: false, pending: false, getVoices });
     vi.stubGlobal(
       'SpeechSynthesisUtterance',
       class {
@@ -43,6 +48,37 @@ describe('private spoken replies', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+  it('pins a matching on-device voice instead of using a remote default', async () => {
+    const { result } = setup();
+    await act(() => result.current.answer('accept'));
+    expect(speech).toHaveBeenCalledWith(expect.objectContaining({ voice: local, lang: local.lang }));
+  });
+  it('keeps the briefing on the server without an on-device voice', async () => {
+    const { result } = setup();
+    getVoices.mockReturnValueOnce([remote]);
+    await act(() => result.current.answer('accept'));
+    expect(voice).not.toHaveBeenCalled();
+    expect(speech).not.toHaveBeenCalled();
+  });
+  it('does not fall back to remote speech if local voices disappear during acceptance', async () => {
+    const { result } = setup();
+    getVoices.mockReturnValueOnce([local]).mockReturnValueOnce([remote]);
+    await act(() => result.current.answer('accept'));
+    expect(voice).toHaveBeenCalledOnce();
+    expect(speech).not.toHaveBeenCalled();
+  });
+  it('never treats agreement with an intervening assistant question as permission', async () => {
+    const { result } = setup();
+    act(() => {
+      result.current.caption({ ...boundary, id: 'other', text: 'Should I continue?' }, true, true);
+      result.current.input();
+      result.current.caption(caller, true, true);
+      result.current.caption(boundary, true, true);
+    });
+    await advance(3000);
+    expect(voice).not.toHaveBeenCalled();
+    expect(speech).not.toHaveBeenCalled();
   });
   it('requires new mic activity, a complete caller request and a quiet turn boundary', async () => {
     const { result } = setup();
@@ -134,6 +170,38 @@ describe('private spoken replies', () => {
     expect(voice).not.toHaveBeenCalled();
     expect(speech).not.toHaveBeenCalled();
   });
+  it.each(['preferences', 'withdrawal'] as const)(
+    'interrupts playback on a remote %s change',
+    async (reason) => {
+      const subscribe = vi.fn<UserEventsContextValue['subscribe']>(() => vi.fn());
+      const value = { subscribe, setHydrationCursor: vi.fn() };
+      const { result } = renderHook(() => useBriefingReply(session), {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(UserEventsContext.Provider, { value }, children),
+      });
+      act(() => result.current.offer({ offerId: 'ticket', count: 1, expires: Date.now() + 60000 }));
+      await act(() => result.current.answer('accept'));
+      expect(speech).toHaveBeenCalledOnce();
+      const listener = subscribe.mock.calls[0][0];
+      const event = {
+        id: 'event',
+        userId: 'owner',
+        sequence: 1,
+        family: 'insight',
+        type: 'insight.changed',
+        aggregateType: 'insight',
+        aggregateId: 'item',
+        payloadVersion: 1,
+        occurredAt: '',
+        createdAt: '',
+      } as const;
+      await act(async () => listener({ ...event, payload: { reason: 'items' } }, { replayed: false }));
+      expect(cancel).not.toHaveBeenCalled();
+      await act(async () => listener({ ...event, payload: { reason } }, { replayed: false }));
+      expect(cancel).toHaveBeenCalledOnce();
+    },
+  );
+
   it('expires an unanswered prompt', async () => {
     const { result } = setup();
     await advance(60200);

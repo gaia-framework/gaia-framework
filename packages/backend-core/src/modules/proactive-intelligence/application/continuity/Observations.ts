@@ -8,6 +8,7 @@ import type { Item } from '../Ports.js';
 import { digest, type Match } from '../Selection.js';
 import { latestStarts } from '../../domain/reliability/Planning.js';
 import { sameDestination, type Candidate, type Preferences, type Scope } from '../../domain/Insight.js';
+import { investigating } from './GoalProgress.js';
 import { resolveSituations } from './Situations.js';
 
 function eventFor(
@@ -79,7 +80,7 @@ export function observeSituations(
     if (candidate && !candidate.historical && sameDestination(scope, candidate))
       matches.push({ row, candidate });
   }
-  const resolved = resolveSituations(matches, goals);
+  const resolved = resolveSituations(matches, goals, investigating({ settings: p, continuity: c }));
   const policy = p.reliability;
   const starts =
     policy?.planning && policy.predictiveAlerts

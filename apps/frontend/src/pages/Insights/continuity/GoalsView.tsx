@@ -24,6 +24,7 @@ type Props = {
   onChange: Change;
   busy: boolean;
   prefs: InsightPreferences;
+  voiceAvailable: boolean;
   settings: (section?: 'channels' | 'schedule') => void;
 };
 const tracker = /^(?:pr|release|npm|consumer)\s/;
@@ -358,7 +359,7 @@ function GoalCard({
   );
 }
 
-function Learning({ data, onChange, busy, prefs, settings }: Readonly<Props>) {
+function Learning({ data, onChange, busy, prefs, settings, voiceAvailable }: Readonly<Props>) {
   const prefix = useId();
   const feedback = prefs.personalize;
   const journal =
@@ -441,7 +442,7 @@ function Learning({ data, onChange, busy, prefs, settings }: Readonly<Props>) {
           </select>
         </label>
       )}
-      <SpokenSettings data={data} voice={prefs.voice} busy={busy} change={onChange} />
+      <SpokenSettings data={data} available={voiceAvailable} prefs={prefs} busy={busy} change={onChange} />
       <button disabled={busy} onClick={() => settings()}>
         Manage permissions
       </button>

@@ -79,6 +79,7 @@ export interface Repository {
   health(userId: string): Promise<{ heartbeat: number | null; due: number | null; failed?: boolean }>;
   item(userId: string, id: string): Promise<Item | undefined>;
   items(userId: string, scope: Scope): Promise<Item[]>;
+  clearedDigests?(userId: string, digests: string[]): Promise<Set<string>>;
   sync(
     account: Account,
     scope: Scope,

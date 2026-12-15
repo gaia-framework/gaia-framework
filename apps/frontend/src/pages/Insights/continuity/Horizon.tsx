@@ -1,6 +1,10 @@
 import { useId } from 'react';
 import { Form } from 'react-bootstrap';
-import type { InsightContinuity, InsightContinuityChange } from '@gaia-framework/browser-sdk';
+import type {
+  InsightContinuity,
+  InsightContinuityChange,
+  InsightPreferences,
+} from '@gaia-framework/browser-sdk';
 import { zoneKey } from '../timeZones';
 import './Horizon.css';
 
@@ -106,14 +110,26 @@ export function FeedbackReview({ report }: { report: NonNullable<InsightContinui
     </section>
   );
 }
+type VoicePreferences = Pick<InsightPreferences, 'voice' | 'dailyLimit' | 'level'>;
+
+function voiceHelp(available: boolean, prefs: VoicePreferences) {
+  if (!available) return 'Voice offers are disabled on this server.';
+  if (!prefs.voice) return 'Turn on Voice offers in Alert channels first.';
+  if (!prefs.dailyLimit) return 'Voice offers are paused while your daily limit is zero.';
+  if (prefs.level === 'minimal') return 'Voice offers are paused at the Minimal alert level.';
+  return 'Ask before reading personal updates in an active voice call. Fresh calls are excluded.';
+}
+
 export function SpokenSettings({
   data,
-  voice,
+  available,
+  prefs,
   busy,
   change,
 }: {
-  data: InsightContinuity;
-  voice: boolean;
+  data: Pick<InsightContinuity, 'spokenBriefings' | 'briefingLength'>;
+  available: boolean;
+  prefs: VoicePreferences;
   busy: boolean;
   change: (action: InsightContinuityChange) => Promise<boolean>;
 }) {
@@ -124,17 +140,13 @@ export function SpokenSettings({
       <div className="goal-switch">
         <div>
           <label htmlFor={id}>Spoken briefings</label>
-          <small id={id + '-note'}>
-            {voice
-              ? 'Ask before reading personal updates in an active voice call. Fresh chats are excluded.'
-              : 'Enable voice offers in delivery settings first.'}
-          </small>
+          <small id={id + '-note'}>{voiceHelp(available, prefs)}</small>
         </div>
         <Form.Check
           id={id}
           type="switch"
           aria-describedby={id + '-note'}
-          disabled={busy || !voice}
+          disabled={busy || (!data.spokenBriefings && (!available || !prefs.voice))}
           checked={data.spokenBriefings}
           onChange={() => void change({ action: 'settings', spokenBriefings: !data.spokenBriefings })}
         />
@@ -144,7 +156,7 @@ export function SpokenSettings({
           Briefing length
           <select
             value={data.briefingLength ?? 'brief'}
-            disabled={busy}
+            disabled={busy || !available || !prefs.voice}
             onChange={(e) =>
               void change({
                 action: 'settings',

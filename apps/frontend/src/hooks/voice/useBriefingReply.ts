@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { onInsightRevocation } from './insightPermissions';
+import { UserEventsContext } from '../../contexts/UserEventsContext';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { InsightsClient, VoiceTranscriptEntry } from '@gaia-framework/browser-sdk';
 
 interface Session {
@@ -28,6 +30,24 @@ interface ReplyState extends PendingOffer {
 const ready = () => document.visibilityState === 'visible' && document.hasFocus();
 const accepts =
   /^(?:(?:yes|yeah)[, ]+go ahead|(?:please )?(?:read|play|give me) (?:my |the |your )?(?:short )?briefing)(?: please)?[.!]?$/i;
+
+/** The browser's default voice may send text to a remote synthesis service. */
+export function localBriefingVoice(): SpeechSynthesisVoice | undefined {
+  try {
+    const voices = window.speechSynthesis.getVoices().filter((voice) => voice.localService === true);
+    const locale = navigator.language.toLowerCase();
+    const language = locale.split('-')[0];
+    return (
+      voices.find((voice) => voice.lang.toLowerCase() === locale) ??
+      voices.find((voice) => voice.lang.toLowerCase().split('-')[0] === language) ??
+      voices.find((voice) => voice.default) ??
+      voices[0]
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 export function useBriefingReply({ service, sessionId, conversationId, available, isIdle }: Session) {
   const state = useRef<ReplyState | undefined>(undefined);
   const [pending, setPending] = useState<PendingOffer>();
@@ -38,6 +58,8 @@ export function useBriefingReply({ service, sessionId, conversationId, available
     if (current?.phase === 'speaking') window.speechSynthesis?.cancel();
     setPending(undefined);
   }, []);
+  const events = useContext(UserEventsContext);
+  useEffect(() => onInsightRevocation(events, stop), [events, stop]);
   const offer = useCallback(
     (next: PendingOffer) => {
       if (!sessionId || !conversationId || !ready() || !isIdle() || Date.now() >= next.expires) return;
@@ -80,7 +102,7 @@ export function useBriefingReply({ service, sessionId, conversationId, available
         s.expires > Date.now() &&
         !window.speechSynthesis.speaking &&
         !window.speechSynthesis.pending;
-      if (answer === 'accept' && !safe()) return stop();
+      if (answer === 'accept' && (!localBriefingVoice() || !safe())) return stop();
       s.phase = 'answering';
       setPending(undefined);
       try {
@@ -99,7 +121,12 @@ export function useBriefingReply({ service, sessionId, conversationId, available
           text.length > 1200
         )
           return stop();
+        // The voice list can change while the answer is in flight.
+        const voice = localBriefingVoice();
+        if (!voice) return stop();
         const speech = new SpeechSynthesisUtterance(text);
+        speech.voice = voice;
+        speech.lang = voice.lang;
         speech.onend = speech.onerror = () => {
           if (state.current === s) {
             state.current = undefined;
@@ -141,7 +168,9 @@ export function useBriefingReply({ service, sessionId, conversationId, available
         s.words = words;
         if (s.phase !== 'settling') s.phase = 'caller';
         s.quietSince = undefined;
-      } else if (speaker === 'assistant' && (s.phase === 'caller' || s.phase === 'settling')) {
+      } else if (speaker === 'assistant') {
+        // A reply to a different assistant prompt cannot authorize this briefing.
+        if (s.phase === 'waiting') return stop();
         if (s.boundary ? s.boundary !== id : !isNew) return stop();
         s.boundary = id;
         s.phase = 'settling';
@@ -169,8 +198,8 @@ export function useBriefingReply({ service, sessionId, conversationId, available
         s.quietSince = undefined;
         return;
       }
-      s.quietSince ??= Date.now();
-      if (Date.now() - s.quietSince < 2000) return;
+      s.quietSince ??= performance.now();
+      if (performance.now() - s.quietSince < 2000) return;
       if (!s.words || !accepts.test(s.words)) return stop();
       void answer('accept');
     }, 150);

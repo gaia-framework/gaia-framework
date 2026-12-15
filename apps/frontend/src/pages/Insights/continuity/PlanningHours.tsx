@@ -181,7 +181,7 @@ export function PlanningHours({ hours, zone, canEditZone, planning, busy, revisi
             </div>
             {invalid && <p role="alert">{invalid}</p>}
             <div className="insight-actions">
-              <button className="insight-primary" disabled={!!invalid || !!invalidZone || busy}>
+              <button type="submit" className="insight-primary" disabled={!!invalid || !!invalidZone || busy}>
                 Save hours
               </button>
               <button type="button" onClick={() => setEdit(undefined)}>

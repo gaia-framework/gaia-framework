@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { onInsightRevocation } from './insightPermissions';
+import { UserEventsContext } from '../../contexts/UserEventsContext';
+import { useCallback, useContext, useEffect, useRef } from 'react';
 import type { InsightsClient, VoiceTranscriptEntry } from '@gaia-framework/browser-sdk';
 
-import type { PendingOffer } from './useBriefingReply';
+import { localBriefingVoice, type PendingOffer } from './useBriefingReply';
 
 interface VoiceOfferOptions {
   onOffer?: (offer: PendingOffer) => void;
@@ -39,6 +41,7 @@ export function useInsightVoiceOffer({
   onOffer,
   onInput,
 }: VoiceOfferOptions) {
+  const events = useContext(UserEventsContext);
   const recent = useRef({ sessionId: '', next: 0 });
   const activity = useRef<(() => void) | undefined>(undefined);
   const observeInput = useCallback(
@@ -75,26 +78,28 @@ export function useInsightVoiceOffer({
       if (asked) stop();
     };
     activity.current = interrupt;
+    const unsubscribe = onInsightRevocation(events, interrupt);
 
     const request = async () => {
       asked = true;
       recent.current = { sessionId, next: Date.now() + intervalMs };
       try {
-        const send = (capable: boolean) =>
+        const send = (enableBriefing: boolean) =>
           service.voice(
-            { conversationId, sessionId, ...(capable && { briefing: true }) },
+            { conversationId, sessionId, ...(enableBriefing && { briefing: true }) },
             { signal: abort.signal },
           );
         const expires = Date.now() + 60000;
-        const result = await send(!!onOffer).catch((err) => {
-          if (onOffer && ready() && (err?.status === 400 || err?.response?.status === 400))
+        const capable = !!onOffer && !!localBriefingVoice();
+        const result = await send(capable).catch((err) => {
+          if (capable && ready() && (err?.status === 400 || err?.response?.status === 400))
             return send(false);
           throw err;
         });
         if (!ready() || speech.speaking || speech.pending) return;
         const { offerId, count } = result;
         const pending =
-          onOffer &&
+          capable &&
           result.announcement === briefingPrompt &&
           offerId &&
           typeof count === 'number' &&
@@ -105,6 +110,12 @@ export function useInsightVoiceOffer({
             : undefined;
         if (!pending && result.announcement !== offer) return;
         const sentence = new SpeechSynthesisUtterance(pending ? briefingPrompt : offer);
+        if (pending) {
+          const voice = localBriefingVoice();
+          if (!voice) return;
+          sentence.voice = voice;
+          sentence.lang = voice.lang;
+        }
         sentence.onerror = () => {
           ownSpeech = false;
         };
@@ -134,12 +145,13 @@ export function useInsightVoiceOffer({
 
     return () => {
       stop();
+      unsubscribe?.();
       activity.current = undefined;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', interrupt);
       window.removeEventListener('blur', interrupt);
     };
-  }, [service, conversationId, sessionId, turn, available, isIdle, onOffer]);
+  }, [service, conversationId, sessionId, turn, available, isIdle, onOffer, events]);
 
   return observeInput;
 }

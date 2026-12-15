@@ -1,4 +1,5 @@
 import { decide } from '../reliability/Suggestions.js';
+import { voiceOpen } from '../../domain/CategoryPolicy.js';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../../../shared/types/errorTypes.js';
 import {
@@ -65,10 +66,7 @@ export function changeChoices(
   const next = structuredClone(a.continuity ?? emptyContinuity());
   if (cmd.action === 'situation_link') throw invalid('Check the current link first.');
   if (cmd.action === 'settings') {
-    if (
-      cmd.spokenBriefings &&
-      (!a.settings.voice || config.voiceEnabled === false || config.deliveryEnabled === false)
-    )
+    if (cmd.spokenBriefings && (!a.settings.voice || !voiceOpen(config)))
       throw invalid('Enable voice offers before spoken briefings.');
     if (cmd.workSchedule) next.workSchedule = [...cmd.workSchedule].sort((a, b) => a.day - b.day);
     if (cmd.spokenBriefings !== undefined) next.spokenBriefings = cmd.spokenBriefings;

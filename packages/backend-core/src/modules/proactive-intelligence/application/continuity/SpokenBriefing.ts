@@ -9,6 +9,7 @@ import type { Account, Repository, Sources } from '../Ports.js';
 import { available, dispatchPlan, reasonToHold } from '../reliability/Alerts.js';
 import { digest, prioritize, type Match } from '../Selection.js';
 import { currentGoals } from '../../domain/continuity/Continuity.js';
+import { investigating } from './GoalProgress.js';
 import { resolveSituations } from './Situations.js';
 
 type Call = { conversationId: string; sessionId: string };
@@ -16,17 +17,19 @@ type Reply = Call & { offerId: string; answer: 'accept' | 'decline' };
 export type VoiceRequest = (Call & { briefing?: boolean }) | Reply;
 const none = { announcement: null };
 const announcement = 'I have a short briefing for you. Would you like to hear it?';
+// The 64-character intent stores two hashes. Declines can check the call
+// without rereading private sources. Acceptance also checks the ranked evidence.
+function callPrefix(call: Call) {
+  return 'voice:' + digest([call.sessionId, call.conversationId]).slice(0, 28) + ':';
+}
 function seal(call: Call, entries: Match[]) {
-  // Persist only a call-bound commitment to the exact evidence. A changed
-  // item, ranking, setting, conversation or session invalidates the offer.
-  return (
-    'voice:' +
-    digest([
-      call.sessionId,
-      call.conversationId,
-      entries.map(({ row, candidate }) => [row.id, row.digest, row.revision, candidate.planningNote]),
-    ]).slice(0, 58)
-  );
+  const evidence = entries.map(({ row, candidate }) => [
+    row.id,
+    row.digest,
+    row.revision,
+    candidate.planningNote,
+  ]);
+  return callPrefix(call) + digest(evidence).slice(0, 29);
 }
 function phrase(text: string) {
   return text
@@ -35,9 +38,15 @@ function phrase(text: string) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+function shorten(text: string, max: number) {
+  if (text.length <= max) return text;
+  const end = text.lastIndexOf(' ', max - 2);
+  return text.slice(0, end > 0 ? end : max - 2).trimEnd() + '…';
+}
+
 function compose(a: Account, entries: Match[]) {
   const detailed = a.continuity?.briefingLength === 'detailed';
-  const links = resolveSituations(entries, currentGoals(a.continuity, personal));
+  const links = resolveSituations(entries, currentGoals(a.continuity, personal), investigating(a));
   const spoken: string[] = [];
   let previous: string | undefined;
   for (const entry of entries) {
@@ -52,7 +61,7 @@ function compose(a: Account, entries: Match[]) {
     const explanation = detailed ? ' ' + phrase(c.investigation || c.planningNote || c.why) : '';
     const text = heading + qualifier + summary + explanation;
     const max = detailed ? 215 : 160;
-    spoken.push(text.length <= max ? text : text.slice(0, max - 2).replace(/\s+\S*$/, '') + '…');
+    spoken.push(shorten(text, max));
   }
   const intro = entries.length === 1 ? 'One update. ' : entries.length + ' updates. ';
   return intro + spoken.join(' ') + ' You can ask me to review the evidence.';
@@ -141,7 +150,7 @@ export class SpokenBriefing {
   }
   private async decline(a: Account, call: Reply) {
     const intent = await this.db.intent(a.userId, call.offerId);
-    if (intent?.action.startsWith('voice:') && intent.epoch === a.revision)
+    if (intent?.action.startsWith(callPrefix(call)) && intent.epoch === a.revision)
       await this.db.consume(intent, this.clock());
     return none;
   }

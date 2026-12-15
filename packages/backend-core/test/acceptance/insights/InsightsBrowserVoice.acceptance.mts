@@ -66,7 +66,9 @@ async function prepare(page: Page, audioHarness: string) {
     window.speechSynthesis.speak = (sentence) => {
       const approved = 'There is a time-sensitive item in your Insights. Would you like to review it?';
       const prompt='I have a short briefing for you. Would you like to hear it?';
-      window.offerEvents.push(sentence.text===prompt?'prompt':sentence.text.includes('synthetic browser exercise')?'briefing':sentence.text === approved ? 'generic' : 'unexpected');
+      const privateBriefing = sentence.text.includes('synthetic browser exercise');
+      if (privateBriefing && sentence.voice?.localService !== true) throw new Error('Briefing requires local synthesis');
+      window.offerEvents.push(sentence.text===prompt?'prompt':privateBriefing?'briefing':sentence.text === approved ? 'generic' : 'unexpected');
       for (const event of ['start', 'end', 'error']) {
         sentence.addEventListener(event, () => window.offerEvents.push(event));
       }

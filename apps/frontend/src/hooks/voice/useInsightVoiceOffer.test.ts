@@ -34,6 +34,35 @@ describe('private voice offers', () => {
     vi.useRealTimers();
   });
 
+  it('requests a generic review offer when synthesis only supports remote voices', async () => {
+    const onOffer = vi.fn();
+    vi.stubGlobal('speechSynthesis', { speak, cancel, getVoices: () => [{ localService: false }] });
+    renderHook(() => useInsightVoiceOffer({ ...session, onOffer }));
+    await advance(6_000);
+    expect(voice).toHaveBeenCalledExactlyOnceWith({ sessionId: 'live', conversationId: 'call' }, expect.anything());
+    expect(speak).toHaveBeenCalledWith(expect.objectContaining({ text: announcement }));
+    expect(onOffer).not.toHaveBeenCalled();
+  });
+
+  it('offers contextual playback only after a local prompt finishes', async () => {
+    const onOffer = vi.fn();
+    const local = { localService: true, lang: 'en-US' };
+    vi.stubGlobal('speechSynthesis', { speak, cancel, getVoices: () => [local] });
+    const prompt = 'I have a short briefing for you. Would you like to hear it?';
+    const response = { announcement: prompt, offerId: 'private', count: 2 };
+    voice.mockResolvedValueOnce(response);
+    renderHook(() => useInsightVoiceOffer({ ...session, onOffer }));
+    await advance(6_000);
+    expect(voice).toHaveBeenCalledExactlyOnceWith(
+      { sessionId: 'live', conversationId: 'call', briefing: true },
+      expect.anything(),
+    );
+    expect(speak).toHaveBeenCalledWith(expect.objectContaining({ text: prompt, voice: local }));
+    expect(onOffer).not.toHaveBeenCalled();
+    speak.mock.calls[0][0].onend();
+    expect(onOffer).toHaveBeenCalledWith({ offerId: 'private', count: 2, expires: expect.any(Number) });
+  });
+
   it('waits for a silent turn and cancels when speech resumes', async () => {
     const { result } = renderHook(() => useInsightVoiceOffer(session));
     await advance(4_000);

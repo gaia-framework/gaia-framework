@@ -182,6 +182,47 @@ const examples: Record<string, unknown> = {
   },
   confirmInsightAction: { status: 'completed', summary: 'Draft for rehearsal' },
 };
+// Keep the original strict request variants available to generated clients.
+// The extensions are disjoint so older requests still match exactly one variant.
+const continuityInput = command.meta({
+  override: ({ jsonSchema }) => {
+    const variants = jsonSchema.oneOf ?? [];
+    for (const variant of [...variants]) {
+      const fields = variant.properties;
+      const action = fields?.action;
+      if (
+        !fields ||
+        typeof action !== 'object' ||
+        (action.const !== 'settings' && action.const !== 'save_goal')
+      )
+        continue;
+      const extended = structuredClone(variant);
+      if (action.const === 'settings') {
+        for (const key of ['timeZone', 'workSchedule', 'spokenBriefings', 'briefingLength'])
+          delete fields[key];
+      } else {
+        delete fields.targetAt;
+        const steps = fields.steps;
+        const item = typeof steps === 'object' ? steps.items : undefined;
+        if (typeof item === 'object' && !Array.isArray(item)) delete item.properties?.minutes;
+      }
+      variants.push({ ...extended, not: structuredClone(variant) });
+    }
+  },
+});
+
+// Both offering a briefing and answering an offer require the original call identifiers.
+const voiceInput = input.voice.meta({
+  override: ({ jsonSchema }) => {
+    const call = jsonSchema.anyOf?.[0];
+    if (!call?.properties) throw new Error('Voice requests must identify the call.');
+    const { conversationId, sessionId } = call.properties;
+    jsonSchema.type = 'object';
+    jsonSchema.properties = { conversationId, sessionId };
+    jsonSchema.required = call.required;
+  },
+});
+
 const tags = ['Insights'];
 const parameters = [pathParameter('id', z.uuid())];
 const paging = Object.entries(input.page.shape).map(([key, schema]) => queryParameter(key, schema));
@@ -225,7 +266,7 @@ export const insightsHttpContract = {
         'updateInsightContinuity',
         'Change goals, working hours, account time zone and learning choices',
         continuityResponse,
-        command,
+        continuityInput,
         {
           revision: 1,
           action: 'settings',
@@ -378,7 +419,7 @@ export const insightsHttpContract = {
           count: z.number().int().min(1).max(5).optional(),
           briefing: z.string().max(1200).optional(),
         }),
-        input.voice,
+        voiceInput,
         { conversationId: 'conversation', sessionId: 'session' },
       ),
     },

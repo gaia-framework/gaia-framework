@@ -63,7 +63,7 @@ export class ContinuityService {
     if (a.revision !== cmd.revision) throw stale();
     const change =
       cmd.action === 'situation_link'
-        ? changeLink(a.continuity, s, cmd, await this.liveItems(a, s), this.clock())
+        ? changeLink(a.continuity, s, cmd, await this.liveItems(a, s), this.clock(), investigating(a))
         : changeChoices(a, s, cmd, this.config, this.clock());
     await this.save(a, change, cmd.action === 'settings' ? cmd.timeZone : undefined);
     return this.read(userId, s);
@@ -101,6 +101,7 @@ export class ContinuityService {
       },
       matches,
       now,
+      investigating(a),
     );
     await recheck?.();
     if ((await this.account(userId, s)).revision !== a.revision) throw stale();
@@ -206,8 +207,9 @@ export class ContinuityService {
     const c = a.continuity ?? emptyContinuity();
     const now = this.clock();
     const scopeGoals = currentGoals(c, s);
+    const automaticLinks = investigating(a);
     const enabled =
-      investigating(a) && visible(this.config, 'dependency') && a.settings.categories.includes('dependency');
+      automaticLinks && visible(this.config, 'dependency') && a.settings.categories.includes('dependency');
     const checks = enabled ? await checkGoals(a, s, this.sources) : new Map();
     // Without source grants, the owner can still plan their own manual
     // milestones. Keep the worker idle and never consult connected services.
@@ -234,7 +236,7 @@ export class ContinuityService {
       now,
     );
     const live = prioritize(items, a, now, this.config.personalizationEnabled);
-    const resolved = resolveSituations(items, scopeGoals);
+    const resolved = resolveSituations(items, scopeGoals, automaticLinks);
     const goals = scopeGoals.map((g) => ({
       id: g.id,
       title: g.title,
@@ -248,7 +250,7 @@ export class ContinuityService {
         })
         .map((x) => x.row.id),
     }));
-    const groups = c.smartCatchUp ? catchUpGroups(live, scopeGoals, enabled ? checks : undefined) : [];
+    const groups = c.smartCatchUp ? catchUpGroups(live, scopeGoals, automaticLinks ? checks : undefined) : [];
     const { signals, reviewed, evaluation } = await this.feedback(a, s, now);
     const options = suggestions(a, s, this.config, now);
     // Notification preferences can be managed independently of Insights.
@@ -267,11 +269,9 @@ export class ContinuityService {
         ...situationBoard(g, items, checks, enabled, resolved),
         outlook: plans.get(g.id),
       })),
-      spokenBriefings:
-        !!c.spokenBriefings &&
-        a.settings.voice &&
-        this.config.voiceEnabled !== false &&
-        this.config.deliveryEnabled !== false,
+      // Keep the owner's choice visible so they can turn it off while the server
+      // is paused. The status endpoint reports current playback availability.
+      spokenBriefings: !!c.spokenBriefings && a.settings.voice,
       briefingLength: c.briefingLength ?? 'brief',
       evaluation,
       groups,

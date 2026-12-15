@@ -5,7 +5,7 @@ import { available, describe, dispatchPlan, validateResponse, reasonToHold } fro
 import type { Reaction } from './reliability/Contract.js';
 import { ContinuityService } from './continuity/ContinuityService.js';
 import { reducesAccess, unavailableGrant } from '../domain/Consent.js';
-import { visible as categoryVisible, canInterrupt, deliveryOpen } from '../domain/CategoryPolicy.js';
+import { visible as categoryVisible, deliveryOpen, voiceOpen } from '../domain/CategoryPolicy.js';
 import { InsightOperations } from './Operations.js';
 import { InsightReview } from './Review.js';
 import { allowsSpeech } from '../domain/Interruption.js';
@@ -89,7 +89,7 @@ export class InsightService {
       modelRequestCeiling: c.dailyModelLimit,
       actionsEnabled: c.actionsEnabled,
       notificationsEnabled: delivery && c.notificationsEnabled !== false,
-      voiceEnabled: delivery && c.voiceEnabled !== false && canInterrupt(c, 'commitment'),
+      voiceEnabled: voiceOpen(c),
       serverTime: iso(now),
     };
   }
@@ -225,9 +225,8 @@ export class InsightService {
     const channels = ['push', 'toast'] as const;
     const notification = channels.some((key) => next[key] && !current[key]);
     const disabled = !deliveryOpen(this.config);
-    const speech = this.config.voiceEnabled !== false && canInterrupt(this.config, 'commitment');
     if (
-      (voice && (disabled || !speech)) ||
+      (voice && !voiceOpen(this.config)) ||
       (notification && (disabled || this.config.notificationsEnabled === false))
     )
       throw new AppError(400, 'This delivery channel is paused by the server.');
@@ -543,12 +542,9 @@ export class InsightService {
   }
   private canOffer(p: Preferences) {
     return (
-      this.config.enabled &&
-      !this.config.shadow &&
+      voiceOpen(this.config) &&
       !p.shadow &&
-      canInterrupt(this.config, 'commitment') &&
-      this.config.deliveryEnabled !== false &&
-      this.config.voiceEnabled !== false &&
+      p.dailyLimit > 0 &&
       p.enabled &&
       !p.paused &&
       p.voice &&
@@ -557,29 +553,11 @@ export class InsightService {
   }
 
   private canBrief(a: Account) {
-    const p = a.settings;
-    return !!(
-      a.continuity?.spokenBriefings &&
-      p.voice &&
-      p.enabled &&
-      !p.paused &&
-      !p.shadow &&
-      !this.config.shadow &&
-      this.config.enabled &&
-      this.config.voiceEnabled !== false &&
-      deliveryOpen(this.config) &&
-      p.level !== 'minimal'
-    );
+    return !!a.continuity?.spokenBriefings && this.canOffer(a.settings);
   }
 
   async briefingEnabled(userId: string) {
-    if (
-      !this.config.enabled ||
-      this.config.shadow ||
-      this.config.voiceEnabled === false ||
-      !deliveryOpen(this.config)
-    )
-      return false;
+    if (!voiceOpen(this.config)) return false;
     return this.canBrief(await this.db.account(userId));
   }
 

@@ -214,23 +214,51 @@ describe('Insights lifecycle with a real SQL lease', () => {
       assert.doesNotMatch(JSON.stringify(offer), /forecast|Inspect test output/);
       return { ...call, offerId: offer.offerId, answer: 'accept' as const };
     }
-    it('rolls back every notification and the intent when a later item conflicts', async () => {
+    for (const conflict of ['revision', 'catch-up review']) {
+      it('rolls back the entire briefing on a concurrent ' + conflict + ' change', async () => {
+        const reply = await offered();
+        const input = await repo.intent(owner, reply.offerId);
+        assert.ok(input);
+        const rows = (await repo.items(owner, personal)).sort((a, b) => a.id.localeCompare(b.id));
+        if (conflict === 'revision') rows[1].revision++;
+        else await db('insight_items').where({ id: rows[1].id }).update({ reviewedDigest: rows[1].digest });
+        assert.equal(
+          await repo.acceptBriefing(
+            input,
+            rows.map((row) => ({ row, urgent: true })),
+            now,
+          ),
+          false,
+        );
+        assert.ok((await repo.items(owner, personal)).every((row) => row.notified === null));
+        assert.ok(!(await repo.intent(owner, reply.offerId))?.used);
+      });
+    }
+    it('binds declines and approvals to the original active call', async () => {
       const reply = await offered();
-      const input = await repo.intent(owner, reply.offerId);
-      assert.ok(input);
-      const rows = (await repo.items(owner, personal)).sort((a, b) => a.id.localeCompare(b.id));
-      rows[1].revision++;
-      assert.equal(
-        await repo.acceptBriefing(
-          input,
-          rows.map((row) => ({ row, urgent: true })),
-          now,
-        ),
-        false,
-      );
-      assert.ok((await repo.items(owner, personal)).every((row) => row.notified === null));
-      assert.ok(!(await repo.intent(owner, reply.offerId))?.used);
+      sources.voiceAllowed = async () => true;
+      for (const change of [{ sessionId: 'other' }, { conversationId: 'other' }]) {
+        const other = { ...reply, ...change };
+        await api.voice(owner, { ...other, answer: 'decline' });
+        assert.deepEqual(await api.voice(owner, other), { announcement: null });
+        assert.ok(!(await repo.intent(owner, reply.offerId))?.used);
+      }
+      assert.ok('briefing' in (await api.voice(owner, reply)));
     });
+
+    it('honors a disabled voice channel on existing calls and still allows opting out', async () => {
+      const reply = await offered();
+      config.interruptionCategories = ['recommendation'];
+      assert.equal((await api.status(owner)).voiceEnabled, false);
+      assert.equal(await api.briefingEnabled(owner), false);
+      assert.deepEqual(await api.voice(owner, reply), { announcement: null });
+      assert.equal((await api.continuity.read(owner, {})).spokenBriefings, true);
+      const change = { action: 'settings', revision: 2 } as const;
+      await assert.rejects(api.continuity.update(owner, { ...change, spokenBriefings: true }));
+      const off = await api.continuity.update(owner, { ...change, spokenBriefings: false });
+      assert.equal(off.spokenBriefings, false);
+    });
+
     it('shares the approved set only once across simultaneous answers', async () => {
       const reply = await offered();
       const attempts = await Promise.all([api.voice(owner, reply), api.voice(owner, reply)]);
@@ -282,6 +310,67 @@ describe('Insights lifecycle with a real SQL lease', () => {
     assert.deepEqual(deliveries, [sent.delivery.notificationId]);
     await tick();
     assert.deepEqual(deliveries, [sent.delivery.notificationId]);
+  });
+
+  it('plans with new and revised commitments before sync and never revives cleared evidence', async () => {
+    const targetAt = '2026-03-09T16:00:00.000Z';
+    const initial = candidates[0];
+    initial.confirmedDueAt = '2026-03-09T15:45:00.000Z';
+    initial.effortHistory = { minutes: 390, samples: 3 };
+    await api.save(owner, {
+      revision: 0,
+      enabled: true,
+      sources: ['memory'],
+      reliability: { ...defaultPolicy(), planning: true },
+    });
+    const saved = await api.continuity.update(owner, {
+      revision: 1,
+      action: 'save_goal',
+      title: 'Ship',
+      state: 'active',
+      targetAt,
+      steps: [{ label: 'Prepare', minutes: 60, done: false }],
+    });
+    const readPlan = async () => (await api.continuity.read(owner, personal)).situations[0].outlook!;
+    const original = saved.situations[0].outlook!;
+    // Only seven hours are available. An earlier 6.5-hour commitment leaves
+    // thirty minutes for the one-hour goal before the first sync.
+    assert.equal(original.status, 'behind');
+    assert.equal(original.startBy, undefined);
+    await tick();
+    assert.equal((await readPlan()).status, original.status);
+    candidates = [];
+    await tick();
+    assert.equal((await readPlan()).startBy, '2026-03-09T15:00:00.000Z');
+    candidates = [initial];
+    assert.equal((await readPlan()).status, original.status);
+    await tick();
+    const item = (await page()).items.find((entry) => entry.title === initial.title)!;
+    await api.continuity.update(owner, {
+      revision: saved.revision,
+      action: 'situation_link',
+      decision: 'confirm',
+      id: saved.goals[0].id,
+      itemId: item.id,
+    });
+    // A provider outage can let the original row expire before a revised
+    // deadline arrives. The owner's confirmed relationship still applies.
+    await db('insight_items').where({ id: item.id }).update({ state: 'expired', expires: now - 1 });
+    initial.effortHistory = { minutes: 60, samples: 3 };
+    initial.summary = 'Changed commitment time';
+    initial.confirmedDueAt = '2026-03-09T11:00:00.000Z';
+    const current = await readPlan();
+    assert.equal(current.startBy, '2026-03-09T15:00:00.000Z');
+    assert.ok(current.risks.some((risk) => risk.includes('due before this goal')));
+    assert.deepEqual(current.evidenceIds, []);
+    await tick();
+    assert.deepEqual((await readPlan()).evidenceIds, [item.id]);
+    const updated = (await page()).items.find((entry) => entry.id === item.id)!;
+    await api.feedback(owner, item.id, { action: 'dismiss', revision: updated.revision });
+    assert.equal((await api.clear(owner)).cleared, 1);
+    const cleared = await readPlan();
+    assert.ok(!cleared.risks.some((risk) => risk.includes('due before this goal')));
+    assert.deepEqual(cleared.evidenceIds, []);
   });
 
   it('can schedule manual milestones with no connected sources and no background delivery', async () => {

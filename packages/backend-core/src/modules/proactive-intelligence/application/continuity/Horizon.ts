@@ -1,7 +1,7 @@
 import { localTime } from '../../domain/Timing.js';
 import { day, iso, type Candidate, type Scope } from '../../domain/Insight.js';
 import type { Goal } from '../../domain/continuity/Continuity.js';
-import type { Checks } from '../../domain/continuity/Tracking.js';
+import { tracker, type Checks } from '../../domain/continuity/Tracking.js';
 import {
   horizonDays,
   reserveWork,
@@ -13,7 +13,7 @@ import type { Match } from '../Selection.js';
 import { defaultSchedule, describeSchedule, type WorkShift } from '../../domain/reliability/WorkSchedule.js';
 import { supportedTimeZone } from '../../domain/TimeZone.js';
 import { deadlineScenario } from '../../domain/reliability/DeadlineScenario.js';
-import { progress } from './GoalProgress.js';
+import { confirmedPublications, progress } from './GoalProgress.js';
 import { resolveSituations } from './Situations.js';
 
 type Estimates = Map<string, { minutes: number; samples: number }>;
@@ -36,6 +36,7 @@ interface Work {
   steps: Step[];
   goal?: Goal;
   linked: Match[];
+  dependency?: 'unavailable' | 'pending' | 'review';
   usedDefault?: boolean;
   history?: string[];
 }
@@ -55,7 +56,7 @@ const active = ({ row, candidate: c }: Match) =>
 const dueTime = (item: Match) =>
   item.candidate.kind === 'commitment' && item.candidate.classification !== 'suggestion'
     ? Date.parse(item.candidate.confirmedDueAt ?? '')
-    : NaN;
+    : Number.NaN;
 const format = (time: number, zone: string) =>
   new Intl.DateTimeFormat('en-US', {
     timeZone: zone,
@@ -66,14 +67,47 @@ const format = (time: number, zone: string) =>
     timeZoneName: 'short',
   }).format(time);
 
+function permittedChecks(account: Account, checks: Checks, enabled: boolean) {
+  const { categories, sources } = account.settings;
+  if (!enabled || !categories.includes('dependency')) return;
+  const allowed: Checks = new Map();
+  for (const [label, proof] of checks) {
+    const selected = proof.source?.startsWith('github:') && sources.includes(proof.source);
+    if (selected || (!proof.source && tracker(label)?.kind === 'npm')) allowed.set(label, proof);
+  }
+  return allowed;
+}
+
+// Inspect current proofs even on the first sweep, before any inbox entry exists.
+// Missing evidence is different from a verified, unfinished dependency.
+function dependencyState(account: Account, goal: Goal, checks?: Checks): Work['dependency'] {
+  if (!checks) return;
+  const tracked = goal.steps.filter((step) => tracker(step.label));
+  if (tracked.some(({ label }) => !checks.has(label))) return 'unavailable';
+  if (tracked.some(({ label }) => !checks.get(label)?.done)) return 'pending';
+  for (const { name, version } of confirmedPublications(account, [goal], checks)) {
+    const rows = checks.get('npm ' + name + '@' + version)?.consumers ?? [];
+    if (
+      rows.some(
+        (row) =>
+          row.source.startsWith('github:') &&
+          account.settings.sources.includes(row.source) &&
+          (row.compatibilityFailure || row.relation === 'older' || row.relation === 'review'),
+      )
+    )
+      return 'review';
+  }
+}
+
 function workload(
   goals: Goal[],
   items: Match[],
-  checks: Checks,
+  account: Account,
+  checks: Checks | undefined,
   enabled: boolean,
-  fallback: number,
   estimates: Estimates,
 ) {
+  const fallback = account.settings.reliability?.effortMinutes ?? 30;
   const rows = items.filter(active);
   const links = resolveSituations(rows, goals, enabled);
   const covered = new Set<Match>();
@@ -82,7 +116,9 @@ function workload(
     const linked = rows.filter((m) => links.get(m) === goal);
     const dates = linked.map(dueTime).filter(Number.isFinite);
     const due = goal.targetAt ? Date.parse(goal.targetAt) : Math.min(...dates);
-    const pending = progress(goal, checks, enabled).flatMap((step, i) => (step.done ? [] : [goal.steps[i]]));
+    const pending = progress(goal, checks ?? new Map(), !!checks).flatMap((step, i) =>
+      step.done ? [] : [goal.steps[i]],
+    );
     if (!pending.length) continue;
     const history: string[] = [];
     const steps = pending.map(({ label, minutes }) => {
@@ -99,6 +135,7 @@ function workload(
       due,
       steps,
       linked,
+      dependency: dependencyState(account, goal, checks),
       history,
       usedDefault: pending.some((s) => !s.minutes && !estimates.has(s.label)),
     });
@@ -111,7 +148,7 @@ function workload(
     if (!Number.isFinite(due) || covered.has(item) || seen.has(key)) continue;
     seen.add(key);
     jobs.push({
-      id: item.row.id,
+      id: item.row.fingerprint,
       due,
       steps: [{ label: '', minutes: item.candidate.effortHistory?.minutes ?? fallback }],
       linked: [],
@@ -160,15 +197,7 @@ function factsFor(job: Work, zone: string) {
 function blockedBy(m: Match) {
   const c = m.candidate;
   if (c.kind === 'failure' || c.kind === 'conflict') return true;
-  if (c.kind !== 'dependency') return false;
-  if (c.key.startsWith('goal:'))
-    return (
-      c.evidence.some(
-        (e) => e.excerpt.startsWith('Dependency ') && !e.excerpt.startsWith('Dependency merged'),
-      ) ||
-      c.summary.includes('A compatibility check failed') ||
-      c.summary.includes('Review the version declarations')
-    );
+  if (c.kind !== 'dependency' || c.key.startsWith('goal:')) return false;
   return !/^Dependency (merged|checks and review passed)( · |$)/.test(c.title);
 }
 
@@ -190,7 +219,11 @@ function risksFor(job: Work, cal: Calendar, competing: boolean, zone: string) {
     risks.push(
       'A linked mail thread mentions a deadline change. Confirm the date before changing the target.',
     );
-  if (job.linked.some(blockedBy))
+  if (job.dependency === 'unavailable')
+    risks.push('A tracked milestone could not be verified. Its remaining work is uncertain.');
+  if (job.dependency === 'pending')
+    risks.push('A tracked milestone is still pending. Check its status before relying on this forecast.');
+  if (job.dependency === 'review' || job.linked.some(blockedBy))
     risks.push(
       'A linked dependency or conflict may delay the remaining steps. Verify the blocker before relying on the forecast.',
     );
@@ -200,6 +233,30 @@ function risksFor(job: Work, cal: Calendar, competing: boolean, zone: string) {
   if (job.usedDefault) risks.push('Missing estimates use your default preparation time.');
   return risks;
 }
+function workMinutes(job: Work) {
+  return job.steps.reduce((n, step) => n + step.minutes, 0);
+}
+
+// Protect earlier deadlines when the whole workload cannot fit. All steps may
+// be split, so cumulative open time is sufficient for this admission pass.
+function feasibleJobs(jobs: Work[], free: Availability['busy']) {
+  const accepted = new Set<Work>();
+  let capacity = 0;
+  let index = 0;
+  for (const job of jobs.sort((a, b) => a.due - b.due || a.id.localeCompare(b.id))) {
+    while (index < free.length && free[index].end <= job.due) {
+      capacity += free[index].end - free[index].start;
+      index++;
+    }
+    const partial = index < free.length ? Math.max(0, job.due - free[index].start) : 0;
+    const cost = workMinutes(job) * 60000;
+    if (cost > capacity + partial) continue;
+    accepted.add(job);
+    capacity -= cost;
+  }
+  return accepted;
+}
+
 function schedule(job: Work, calendar: Availability['busy']) {
   // A job with a deficit must not take slots from feasible competing work.
   const free = calendar.map((block) => ({ ...block }));
@@ -240,7 +297,9 @@ function assessment(
     targetAt,
     startBy,
     milestones: planning ? job.steps : [],
-    evidenceIds: job.linked.filter((m) => !m.candidate.key.startsWith('goal:')).map((m) => m.row.id),
+    evidenceIds: job.linked
+      .filter((m) => !m.pendingSync && !m.candidate.key.startsWith('goal:'))
+      .map((m) => m.row.id),
   });
   if (!planning || !targetAt)
     return outlook(
@@ -264,7 +323,7 @@ function assessment(
     );
   const meetings = cal.busy.filter((b) => b.start < job.due && b.end > now);
   if (meetings.length) facts.push(meetings.length + ' busy calendar blocks before the target.');
-  const work = job.steps.reduce((n, s) => n + s.minutes, 0);
+  const work = workMinutes(job);
   const scenario = deadlineScenario(
     job.linked.map((m) => m.candidate),
     job.due,
@@ -284,6 +343,12 @@ function assessment(
       describeSchedule(cal.shifts) +
       '.',
   );
+  if (job.dependency === 'unavailable')
+    return outlook(
+      'uncertain',
+      'A tracked milestone could not be verified.',
+      'Review the milestone and check access before relying on this schedule.',
+    );
   if (job.due <= now)
     return outlook(
       'behind',
@@ -306,7 +371,7 @@ function assessment(
       m.candidate.key.startsWith('mail-date:') ||
       dueTime(m) < job.due,
   );
-  if (blocked)
+  if (blocked || job.dependency)
     return outlook('at_risk', message, 'Check the linked evidence before depending on this schedule.');
   if (Date.parse(startBy!) - now < day)
     return outlook('at_risk', message, 'Start the first open step soon or revise its estimate.');
@@ -329,7 +394,7 @@ export async function outlooks(
     policy = p.reliability;
   const planning = !!policy?.planning;
   if (!goals.length || (!planning && !enabled)) return result;
-  const jobs = workload(goals, items, checks, enabled, policy?.effortMinutes ?? 30, estimates);
+  const jobs = workload(goals, items, a, permittedChecks(a, checks, enabled), enabled, estimates);
   const zoneSupported = supportedTimeZone(p.timeZone);
   const inRange = (job: Work) =>
     planning && zoneSupported && job.due > now && job.due <= now + horizonDays * day;
@@ -344,9 +409,11 @@ export async function outlooks(
   cal.busy = cal.busy.map((b) => ({ start: b.start - travel * 60000, end: b.end }));
   const free = cal.zoneSupported ? workCalendar(now, until, p.timeZone, cal.busy, 0, shifts) : [];
   const relevant = jobs.filter((j) => j.goal || j.due <= until);
-  const competing = relevant.filter(inRange).length > 1;
+  const pending = relevant.filter(inRange);
+  const feasible = feasibleJobs(pending, free);
+  const competing = pending.length > 1;
   for (const job of relevant.sort((x, y) => y.due - x.due || x.id.localeCompare(y.id))) {
-    const fit = inRange(job) && schedule(job, free);
+    const fit = feasible.has(job) && schedule(job, free);
     if (!job.goal || (!Number.isFinite(job.due) && job.linked.length < 2)) continue;
     result.set(job.id, assessment(job, cal, now, fit, p.timeZone, competing, planning));
   }

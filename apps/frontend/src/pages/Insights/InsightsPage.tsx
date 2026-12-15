@@ -499,6 +499,7 @@ function OwnedInsights({
               data.continuity && !ungranted ? (
                 <GoalsView
                   data={data.continuity}
+                  voiceAvailable={data.status.voiceEnabled !== false && data.status.notificationCeiling !== 0}
                   prefs={data.prefs}
                   onChange={saveContinuity}
                   busy={busy}

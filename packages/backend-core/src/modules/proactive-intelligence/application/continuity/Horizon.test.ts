@@ -5,6 +5,7 @@ import { durations } from '../../domain/reliability/Planning.js';
 import { workCalendar, reserveWork } from '../../domain/reliability/WorkCalendar.js';
 import { evaluateFeedback } from '../../domain/reliability/Evaluation.js';
 import { emptyContinuity, type Goal, type Signal } from '../../domain/continuity/Continuity.js';
+import type { Checks, Publication } from '../../domain/continuity/Tracking.js';
 import { reference } from '../Selection.js';
 import type { Account, Sources } from '../Ports.js';
 import { update } from '../Inputs.js';
@@ -187,6 +188,105 @@ describe('long-range planning and linked evidence', () => {
     assert.deepEqual(await read([second, goal]), initial);
     assert.deepEqual([...initial.values()].map((v) => v.status).sort(), ['behind', 'on_track']);
   });
+  it('protects a feasible noon target before reserving a full day for a later one', async () => {
+    const earlier = {
+      ...goal,
+      id: 'early',
+      targetAt: iso(dayAt(14, 12)),
+      steps: [{ label: 'Morning work', minutes: 180, done: false }],
+    };
+    const later = {
+      ...goal,
+      id: 'late',
+      targetAt: iso(dayAt(14, 17)),
+      steps: [{ label: 'Day work', minutes: 480, done: false }],
+    };
+    const plans = await read([later, earlier]);
+    assert.deepEqual(await read([earlier, later]), plans);
+    assert.equal(plans.get('early')!.startBy, iso(dayAt(14, 9)));
+    assert.equal(plans.get('late')!.status, 'behind');
+    // A missed job must not consume the partial window available to another.
+    const missed = { ...earlier, targetAt: iso(dayAt(14, 11)) };
+    const fallback = await read([missed, later]);
+    assert.equal(fallback.get('early')!.status, 'behind');
+    assert.equal(fallback.get('late')!.startBy, iso(dayAt(14, 9)));
+    // Leave both jobs as late as possible around the same booked hour.
+    const short = { ...later, steps: [{ ...later.steps[0], minutes: 180 }] };
+    const both = await read([short, earlier], sources([{ start: dayAt(14, 14), end: dayAt(14, 15) }]));
+    assert.equal(both.get('early')!.startBy, iso(dayAt(14, 9)));
+    assert.equal(both.get('late')!.startBy, iso(dayAt(14, 13)));
+  });
+  it('evaluates typed dependency checks even before the first inbox sync', async () => {
+    const statuses = [
+      ['pr gaia/example#12', 'github:demo'],
+      ['release gaia/example 1.0.0', 'github:demo'],
+      ['consumer gaia/example @gaia/sdk@1.0.0', 'github:demo'],
+      ['npm @gaia/sdk@1.0.0', undefined],
+    ] as const;
+    for (const [label, source] of statuses) {
+      const tracked = { ...goal, steps: [{ label, minutes: 60, done: false }, goal.steps[0]] };
+      const forecast = async (checks: Checks, enabled = true, owner = account) =>
+        (await outlooks(owner, personal, [tracked], [], checks, enabled, sources(), now)).get('one')!;
+      const waiting = await forecast(new Map([[label, { done: false, source, detail: 'Pending' }]]));
+      assert.equal(waiting.status, 'at_risk', label);
+      assert.ok(waiting.risks.some((risk) => risk.includes('pending')));
+      const unavailable = await forecast(new Map());
+      assert.equal(unavailable.status, 'uncertain');
+      assert.equal(planInsight(tracked, unavailable, now), undefined);
+      const confirmed: Checks = new Map([[label, { done: true, source, detail: 'Confirmed' }]]);
+      assert.equal((await forecast(confirmed)).milestones.length, 1);
+      assert.equal((await forecast(confirmed, false)).milestones.length, 2);
+      const disabled = { ...account, settings: { ...account.settings, categories: [] } };
+      assert.equal((await forecast(confirmed, true, disabled)).milestones.length, 2);
+      if (source) {
+        const revoked = { ...account, settings: { ...account.settings, sources: [] } };
+        const result = await forecast(confirmed, true, revoked);
+        assert.equal(result.status, 'uncertain');
+        assert.equal(result.milestones.length, 2);
+      }
+    }
+  });
+  it('only uses downstream compatibility failures from authorized dependency discovery', async () => {
+    const label = 'npm @gaia/sdk@1.0.0';
+    const target: Publication = { kind: 'npm', name: '@gaia/sdk', version: '1.0.0' };
+    const tracked = { ...goal, steps: [{ label, done: false }, goal.steps[0]] };
+    const checks: Checks = new Map([
+      [
+        label,
+        {
+          done: true,
+          detail: 'Published',
+          consumers: [
+            {
+              target,
+              repository: 'gaia/example',
+              manifest: 'package.json',
+              declaration: '1.0.0',
+              relation: 'pinned',
+              compatibilityFailure: true,
+              source: 'github:demo',
+            },
+          ],
+        },
+      ],
+    ]);
+    const forecast = async (discoverDependencies: boolean, grants = account.settings.sources) => {
+      const owner = {
+        ...account,
+        continuity: { ...emptyContinuity(), backgroundInvestigations: true },
+        settings: {
+          ...account.settings,
+          investigate: true,
+          sources: grants,
+          reliability: { ...defaultPolicy(), planning: true, discoverDependencies },
+        },
+      };
+      return (await outlooks(owner, personal, [tracked], [], checks, true, sources(), now)).get('one')!;
+    };
+    assert.equal((await forecast(true)).status, 'at_risk');
+    assert.equal((await forecast(false)).status, 'on_track');
+    assert.equal((await forecast(true, ['github:other'])).status, 'on_track');
+  });
   it('uses the median of distinct first-person working durations and honors explicit edits', async () => {
     const label = 'Run integration tests';
     const reports = [1, 2, 4].map((days, i) => ({
@@ -268,15 +368,15 @@ describe('long-range planning and linked evidence', () => {
       await outlooks(account, personal, [g], [...items, alternate], new Map(), true, booked, now)
     ).get('one')!;
     assert.ok(!conflicting.risks.some((x) => x.includes('working minutes')));
-    assert.equal(resolveSituations(items, [g, { ...g, id: 'other' }]).size, 0);
+    assert.equal(resolveSituations(items, [g, { ...g, id: 'other' }], true).size, 0);
     assert.equal(resolveSituations(items, [g], false).size, 1);
     const excluded = { ...g, links: [link, { ...link, fingerprint: mail.row.fingerprint, excluded: true }] };
-    assert.equal(resolveSituations(items, [excluded]).has(mail), false);
+    assert.equal(resolveSituations(items, [excluded], true).has(mail), false);
     pr.candidate.originatingCommitment = 'another commitment on same message';
-    assert.equal(resolveSituations(items, [g]).has(pr), false);
+    assert.equal(resolveSituations(items, [g], true).has(pr), false);
     pr.candidate.originatingCommitment = m.candidate.key;
     pr.candidate.evidence[0].messageId = 'different';
-    assert.equal(resolveSituations(items, [g]).has(pr), false);
+    assert.equal(resolveSituations(items, [g], true).has(pr), false);
   });
 });
 

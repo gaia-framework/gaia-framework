@@ -15,9 +15,14 @@ function build(engine: Engine, title: string, record: string, scope: Scope = per
 
 async function addGoal(engine: Engine) {
   const api = engine.api.continuity;
+  const enabled = await api.update(owner, {
+    action: 'settings',
+    revision: (await api.read(owner, personal)).revision,
+    backgroundInvestigations: true,
+  });
   const created = await api.update(owner, {
     action: 'save_goal',
-    revision: (await api.read(owner, personal)).revision,
+    revision: enabled.revision,
     title: milestone,
     state: 'active',
     steps: [{ label: 'Collect approvals', done: false }],
@@ -53,7 +58,8 @@ function unsupportedConclusions() {
 }
 
 export function situationEvidence() {
-  return replay({ scopes: [personal, west], preferences: { dailyLimit: 0 } }, async (engine) => {
+  const preferences = { dailyLimit: 0, investigate: true };
+  return replay({ scopes: [personal, west], preferences }, async (engine) => {
     const goal = await addGoal(engine);
     const exact = build(engine, 'Current build', url);
     const similar = build(engine, milestone + ' failed', url + '0');

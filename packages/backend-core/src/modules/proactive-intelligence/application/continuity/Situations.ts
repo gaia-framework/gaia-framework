@@ -84,7 +84,7 @@ function resolveItem(
  * A dependency can bridge its exact originating message to a commitment, but
  * never follow an arbitrary chain of shared URLs, tasks or conversations.
  */
-export function resolveSituations(items: Match[], goals: Goal[], verified = true) {
+export function resolveSituations(items: Match[], goals: Goal[], verified: boolean) {
   const active = goals.filter((g) => g.state === 'active');
   const anchors = new Map<Match, Goal>();
   const neighbors: Match[] = [];

@@ -244,6 +244,23 @@ export class KnexInsightRepository implements Repository {
       .orderBy('id');
     return rows.map(fromDb);
   }
+  async clearedDigests(userId: string, digests: string[]) {
+    const cleared = new Set<string>();
+    const prefix = 'cleared:';
+    // Match sync's suppression rule in bounded batches, including on SQLite.
+    for (let i = 0; i < digests.length; i += 400) {
+      const effects: string[] = await this.db(usage)
+        .where({ userId })
+        .whereIn(
+          'effect',
+          digests.slice(i, i + 400).map((value) => prefix + value),
+        )
+        .pluck('effect');
+      for (const effect of effects) cleared.add(effect.slice(prefix.length));
+    }
+    return cleared;
+  }
+
   private stateAfterUpdate(previous: Item, now: number) {
     if (previous.state !== 'withdrawn' && previous.state !== 'expired') return previous.state;
     return Number(previous.snooze) > now ? 'snoozed' : 'active';
@@ -552,6 +569,8 @@ export class KnexInsightRepository implements Repository {
       const row = await q().forUpdate().first();
       if (!row || (row.notified !== null && (!receipt || Number(row.notified) !== item.notified)))
         return false;
+      // Catch-up review can change on another device without incrementing the item revision.
+      if (receipt?.voice && (row.reviewedDigest ?? null) !== (item.reviewedDigest ?? null)) return false;
       const alert = parseAlert(row.alert);
       if (alert.acknowledged) return false;
       const updated = receipt ? sent(alert, receipt, now) : alert;
