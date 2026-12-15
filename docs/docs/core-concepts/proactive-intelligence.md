@@ -405,6 +405,8 @@ An interrupted individual delivery can reuse its pending ID while the account, i
 
 GAIA stores the notification before attempting push delivery. A failed permission check can be retried if the check itself was unavailable. A denied check consumes the pending push. Only one worker can claim the external send. If a worker stops after claiming it, GAIA leaves the notification in the inbox and avoids replaying a potentially completed send. A push can be missed in that window. A provider accepting a request, a client receipt and an owner acknowledgment are separate events.
 
+WinUI clients that support [raw Insights pushes](../architecture/user-events-and-notifications.md) register that capability separately from their normal toast setting. The app checks the notification ID from the live event or the push before showing a single alert. If a raw push expires while the device is offline, check the inbox on reconnect.
+
 ### Synchronization and storage
 
 Include an `insight` cursor in the authenticated user session subscription to receive version 1 `insight.changed` events. The reason is one of `items`, `preferences`, `review` or `withdrawal`. Treat these as refetch hints. Never use replay to issue another toast or speech offer. Refresh on foreground and reconnect as a fallback. Older clients can omit this family. A saved-memory change requests a sweep, and periodic SQL reconciliation covers missed hints and sources without event support.

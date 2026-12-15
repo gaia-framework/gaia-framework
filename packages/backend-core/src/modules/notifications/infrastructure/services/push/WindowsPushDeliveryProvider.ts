@@ -57,7 +57,7 @@ export class WindowsPushDeliveryProvider implements PushDeliveryProvider {
       return { outcome: 'permanent_failure', reason: 'Invalid Windows channel URI' };
     }
 
-    const notificationType = this.resolveNotificationType(endpoint);
+    const notificationType = this.resolveNotificationType(endpoint, notification);
     const response = await this.sendWithAuthRetry(validatedChannelUri, notificationType, notification);
     const responseDetails = {
       status: response.status,
@@ -125,7 +125,20 @@ export class WindowsPushDeliveryProvider implements PushDeliveryProvider {
     }
   }
 
-  private resolveNotificationType(endpoint: NotificationPushEndpoint): WindowsNotificationType {
+  private resolveNotificationType(
+    endpoint: NotificationPushEndpoint,
+    notification: Notification,
+  ): WindowsNotificationType {
+    // WinUI verifies the same notification ID for live events and raw pushes.
+    // An OS-rendered toast would bypass that check and could appear twice.
+    if (
+      notification.type === 'insight.available'
+      && endpoint.metadata?.platform === 'winui'
+      && endpoint.metadata.insightNotificationType === 'raw'
+    ) {
+      return 'raw';
+    }
+
     const subscriptionType = endpoint.subscription?.notificationType;
     if (subscriptionType === 'raw' || subscriptionType === 'toast') {
       return subscriptionType;
