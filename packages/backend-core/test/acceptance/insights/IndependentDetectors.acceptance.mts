@@ -6,6 +6,7 @@
  * timelines measure date handling, not a larger independent language sample.
  * Output contains only synthetic row identifiers, never user data.
  */
+import { checkWorkingHours } from './replay/WorkingHours.js';
 import { personal } from '../../../src/modules/proactive-intelligence/domain/Insight.js';
 import { memoryRules, type Statement } from '../../../src/modules/proactive-intelligence/domain/MemoryRules.js';
 import { dependencyNumber } from '../../../src/modules/proactive-intelligence/infrastructure/connected/github/GitHubDependencies.js';
@@ -113,6 +114,7 @@ function revisions() {
 wording();
 calendar();
 revisions();
+checkWorkingHours();
 for (const group of new Set(results.map((r) => r.group))) {
   const rows = results.filter((r) => r.group === group);
   const failures = rows.filter((r) => r.expected !== r.found);

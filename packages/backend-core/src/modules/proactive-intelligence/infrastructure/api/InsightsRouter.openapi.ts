@@ -99,6 +99,13 @@ const sampleItem = {
   actions: ['draft'],
 };
 const sampleContinuity = {
+  timeZone: 'America/New_York',
+  workSchedule: [
+    { day: 1, start: '08:30', end: '16:30' },
+    { day: 6, start: '22:00', end: '06:00' },
+  ],
+  spokenBriefings: false,
+  briefingLength: 'brief',
   suggestions: [],
   revision: 1,
   rememberFeedback: false,
@@ -175,6 +182,47 @@ const examples: Record<string, unknown> = {
   },
   confirmInsightAction: { status: 'completed', summary: 'Draft for rehearsal' },
 };
+// Keep the original strict request variants available to generated clients.
+// The extensions are disjoint so older requests still match exactly one variant.
+const continuityInput = command.meta({
+  override: ({ jsonSchema }) => {
+    const variants = jsonSchema.oneOf ?? [];
+    for (const variant of [...variants]) {
+      const fields = variant.properties;
+      const action = fields?.action;
+      if (
+        !fields ||
+        typeof action !== 'object' ||
+        (action.const !== 'settings' && action.const !== 'save_goal')
+      )
+        continue;
+      const extended = structuredClone(variant);
+      if (action.const === 'settings') {
+        for (const key of ['timeZone', 'workSchedule', 'spokenBriefings', 'briefingLength'])
+          delete fields[key];
+      } else {
+        delete fields.targetAt;
+        const steps = fields.steps;
+        const item = typeof steps === 'object' ? steps.items : undefined;
+        if (typeof item === 'object' && !Array.isArray(item)) delete item.properties?.minutes;
+      }
+      variants.push({ ...extended, not: structuredClone(variant) });
+    }
+  },
+});
+
+// Both offering a briefing and answering an offer require the original call identifiers.
+const voiceInput = input.voice.meta({
+  override: ({ jsonSchema }) => {
+    const call = jsonSchema.anyOf?.[0];
+    if (!call?.properties) throw new Error('Voice requests must identify the call.');
+    const { conversationId, sessionId } = call.properties;
+    jsonSchema.type = 'object';
+    jsonSchema.properties = { conversationId, sessionId };
+    jsonSchema.required = call.required;
+  },
+});
+
 const tags = ['Insights'];
 const parameters = [pathParameter('id', z.uuid())];
 const paging = Object.entries(input.page.shape).map(([key, schema]) => queryParameter(key, schema));
@@ -216,10 +264,19 @@ export const insightsHttpContract = {
       },
       post: write(
         'updateInsightContinuity',
-        'Change goals and learning choices',
+        'Change goals, working hours, account time zone and learning choices',
         continuityResponse,
-        command,
-        { revision: 1, action: 'settings', smartCatchUp: true },
+        continuityInput,
+        {
+          revision: 1,
+          action: 'settings',
+          smartCatchUp: true,
+          timeZone: 'America/New_York',
+          workSchedule: [
+            { day: 1, start: '08:30', end: '16:30' },
+            { day: 6, start: '22:00', end: '06:00' },
+          ],
+        },
       ),
     },
     '/catch-up': {
@@ -355,9 +412,14 @@ export const insightsHttpContract = {
     '/voice': {
       post: write(
         'requestInsightOffer',
-        'Request one private spoken offer',
-        z.object({ announcement: text.nullable() }),
-        input.voice,
+        'Request a private voice offer or answer it in the same active call within one minute',
+        z.object({
+          announcement: text.nullable(),
+          offerId: z.uuid().optional(),
+          count: z.number().int().min(1).max(5).optional(),
+          briefing: z.string().max(1200).optional(),
+        }),
+        voiceInput,
         { conversationId: 'conversation', sessionId: 'session' },
       ),
     },

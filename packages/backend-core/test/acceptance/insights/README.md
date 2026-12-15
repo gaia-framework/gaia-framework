@@ -13,6 +13,8 @@ node --import tsx test/acceptance/insights/IndependentDetectors.acceptance.mts
 Pop-Location
 ```
 
+The independent check also compares 104 weeks of custom shifts in six time zones against a separate calculation that walks through each 15-minute interval. It checks the available intervals and the latest start and finish around meetings, preparation buffers, weekends and clock changes.
+
 The commitment scenarios vary incident dates, subjects, pledge wording and evidence type. They include affirmative statements, quoted speakers, hedging, invalid hours and expired deadlines. These are deterministic regression cases. Do not extrapolate their pass rate to real users. The ranking scenarios measure a constructed preference at fixed volume. The connected-source tests use controlled responses.
 
 With Docker running, test a separate scheduler, competing replacements, PostgreSQL and Redis.
@@ -53,6 +55,18 @@ node --import tsx "$tests/InsightsScope.acceptance.mts"
 node --import tsx "$tests/InsightsVoice.acceptance.mts" --expect-offer
 node --import tsx "$tests/InsightsBrowserVoice.acceptance.mts"
 ```
+
+### Goal forecasts and spoken briefings
+
+Use a fresh disposable owner from the `--voice` setup for **each** of these commands. Reusing a fixture can exhaust the alert budget or leave a prior goal. The first case links an existing commitment, edits estimates, reopens a milestone and checks the schedule and feedback controls at phone and desktop widths in both themes. It also checks invalid zones, overlapping shifts and stale revisions. It saves Tokyo hours and an overnight shift, verifies synchronization between Settings and Goals in two tabs, and changes the emulated device zone from Los Angeles to Paris. The forecast must reflect the shifts while the target stays fixed. The test restores UTC and the default week. It then injects a legacy offset into the disposable owner’s SQLite record, revokes Conversation recall, and verifies that correcting the zone resumes forecasting. Set `GAIA_INSIGHTS_CAPTURE` to an existing private directory to save screenshots.
+
+```powershell
+node --import tsx "$tests/HorizonBrowser.acceptance.mts" --disposable-owner
+node --import tsx "$tests/InsightsBrowserVoice.acceptance.mts" --briefing
+node --import tsx "$tests/InsightsBrowserVoice.acceptance.mts" --spoken-reply
+```
+
+The two voice cases exercise the managed provider using a synthetic microphone. Append `--companion` to either command to turn on AI Companion in the regular call and check that the animation renders before the first utterance. Both require a quiet Fresh call with no offer and a regular call with an invitation. The first accepts by clicking the control. The second sends a synthesized “Read my briefing” through the call. The browser checks the verified test item and speech synthesis start and end events. A successful HTTP response alone is insufficient. Headless playback does not measure physical speaker output.
 
 Start a clean fixture with `--semantic` to run the following optional reviews. The semantic case sends a synthetic text turn and embedding queries to the configured provider. It checks the difference between keyword search and a paraphrase, verifies a model reservation, changes the source chat to Fresh and confirms withdrawal. Only the marked disposable SQLite fixture is eligible for the simulated dates.
 

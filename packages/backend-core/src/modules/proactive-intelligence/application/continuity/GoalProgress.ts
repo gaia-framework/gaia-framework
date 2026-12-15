@@ -23,7 +23,7 @@ export function progress(goal: Goal, results: Checks, enabled: boolean) {
     return { label, done: proof.done, detail: proof.detail };
   });
 }
-export function investigating(a: Account) {
+export function investigating(a: Pick<Account, 'continuity' | 'settings'>) {
   return !!(
     a.continuity?.backgroundInvestigations &&
     a.settings.investigate &&

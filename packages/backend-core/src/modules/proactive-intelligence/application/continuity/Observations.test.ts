@@ -115,6 +115,7 @@ describe('Durable situation baselines', () => {
       { action: 'situation_link', revision: 1, id: goal.id, itemId: row.id, decision: 'confirm' },
       [{ row, candidate }],
       now,
+      false,
     );
     assert.equal(change.next.goals[0].links?.length, 65);
     assert(change.next.goals[0].links?.[0].excluded);

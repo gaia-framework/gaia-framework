@@ -244,6 +244,23 @@ export class KnexInsightRepository implements Repository {
       .orderBy('id');
     return rows.map(fromDb);
   }
+  async clearedDigests(userId: string, digests: string[]) {
+    const cleared = new Set<string>();
+    const prefix = 'cleared:';
+    // Match sync's suppression rule in bounded batches, including on SQLite.
+    for (let i = 0; i < digests.length; i += 400) {
+      const effects: string[] = await this.db(usage)
+        .where({ userId })
+        .whereIn(
+          'effect',
+          digests.slice(i, i + 400).map((value) => prefix + value),
+        )
+        .pluck('effect');
+      for (const effect of effects) cleared.add(effect.slice(prefix.length));
+    }
+    return cleared;
+  }
+
   private stateAfterUpdate(previous: Item, now: number) {
     if (previous.state !== 'withdrawn' && previous.state !== 'expired') return previous.state;
     return Number(previous.snooze) > now ? 'snoozed' : 'active';
@@ -519,12 +536,41 @@ export class KnexInsightRepository implements Repository {
       return id;
     });
   }
+  async acceptBriefing(input: Preview, batch: { row: Item; urgent: boolean }[], now: number) {
+    if (!batch.length || !input.action.startsWith('voice:')) return false;
+    const conflict = new Error('Spoken briefing changed');
+    try {
+      return await this.db.transaction(async (tx) => {
+        const lock = await tx(users)
+          .where({ userId: input.userId, revision: input.epoch, enabled: true })
+          .update({ revision: input.epoch });
+        if (!lock) return false;
+        const store = new KnexInsightRepository(tx);
+        if (!(await store.consume(input, now))) return false;
+        // A conflicting revision or acknowledgement must roll back all receipts,
+        // including the one-time claim. Keep lock ordering consistent across calls.
+        for (const { row, urgent } of [...batch].sort((a, b) => a.row.id.localeCompare(b.row.id))) {
+          if (
+            row.userId !== input.userId ||
+            !(await store.notify(row, now, { voice: true, urgent, grouped: batch.length > 1 }))
+          )
+            throw conflict;
+        }
+        return true;
+      });
+    } catch (error) {
+      if (error === conflict) return false;
+      throw error;
+    }
+  }
   async notify(item: Item, now: number, receipt?: Receipt) {
     return this.db.transaction(async (tx) => {
       const q = () => tx(items).where({ id: item.id, userId: item.userId, revision: item.revision });
       const row = await q().forUpdate().first();
       if (!row || (row.notified !== null && (!receipt || Number(row.notified) !== item.notified)))
         return false;
+      // Catch-up review can change on another device without incrementing the item revision.
+      if (receipt?.voice && (row.reviewedDigest ?? null) !== (item.reviewedDigest ?? null)) return false;
       const alert = parseAlert(row.alert);
       if (alert.acknowledged) return false;
       const updated = receipt ? sent(alert, receipt, now) : alert;

@@ -1,0 +1,63 @@
+.insight-zone {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  margin-block: 0.85rem;
+}
+.insight-zone-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.2rem 0.65rem;
+}
+.insight-zone-title label {
+  margin: 0;
+  font-weight: 600;
+}
+.insights-page .insight-zone-title button {
+  color: var(--task-accent);
+  border: 0;
+  background: transparent;
+  min-height: 2rem;
+  padding: 0.2rem 0;
+  font-size: 0.84rem;
+}
+.insights-page .insight-zone-title button:hover {
+  text-decoration: underline;
+}
+.insight-zone-input {
+  position: relative;
+  min-width: 0;
+}
+.insights-page .insight-zone-input input {
+  width: 100%;
+  padding-inline-end: 2.5rem;
+  background: var(--task-field);
+  text-overflow: ellipsis;
+}
+.insights-page .insight-zone-input button {
+  background: transparent;
+  border: none;
+  color: var(--task-muted);
+  min-height: 2rem;
+  padding: 0.25rem;
+  margin: 0;
+}
+.insights-page .insight-zone-input .MuiAutocomplete-endAdornment {
+  right: 0.4rem;
+}
+.insight-zone-hint {
+  display: grid;
+  gap: 0.12rem;
+}
+.insights-page .insight-zone-hint small {
+  margin: 0;
+}
+.insight-zone-hint small:first-child {
+  font-weight: 600;
+  color: inherit;
+}
+.insight-settings .insight-zone {
+  max-width: 32rem;
+}

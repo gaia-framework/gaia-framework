@@ -1,3 +1,4 @@
+import { outlooks, planInsight, type Outlook } from './continuity/Horizon.js';
 import { planDeadlines } from '../domain/reliability/Planning.js';
 import { priorityRank, feedbackScore } from '../domain/reliability/Ranking.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -6,7 +7,7 @@ import { investigation } from './continuity/Briefing.js';
 import { visible } from '../domain/CategoryPolicy.js';
 import type { Checks } from '../domain/continuity/Tracking.js';
 import { currentGoals } from '../domain/continuity/Continuity.js';
-import type { Account, Item, Sources, SourceDiagnostic } from './Ports.js';
+import type { Account, Item, Sources, SourceDiagnostic, Repository } from './Ports.js';
 import {
   iso,
   sameDestination,
@@ -82,6 +83,9 @@ export function effectiveItem(row: Item, now: number): Item {
 export function present(row: Item, candidate: Candidate, now: number): Insight {
   const {
     key: _key,
+    planStart: _planStart,
+    originatingCommitment: _origin,
+    proposedDeadline: _proposed,
     covered: _covered,
     reservedTask: _reserved,
     meetingEnd: _end,
@@ -122,6 +126,47 @@ export function respond(row: Item, f: Feedback, now: number): Item {
   }
   return next;
 }
+type PlanningStore = Pick<Repository, 'items' | 'clearedDigests'>;
+
+// Mirror the repository's restoration rules while the next sync is pending.
+// Explicit dismissals, resolutions and unexpired snoozes still take priority.
+function awaitingSync(stored: Item | undefined, current: Item, candidate: Candidate, now: number) {
+  if (!stored) return true;
+  if (Number(stored.snooze) > now || stored.state === 'dismissed' || stored.state === 'resolved') return false;
+  if (stored.state === 'withdrawn' || stored.digest !== current.digest) return true;
+  return candidate.key.startsWith('goal:') && stored.expires <= now && current.expires > now;
+}
+
+// Forecast the current authorized evidence, even when the worker has not
+// published its new digest yet. Only a matching inbox revision is navigable.
+async function planningInputs(
+  db: PlanningStore,
+  account: Account,
+  scope: Scope,
+  candidates: Candidate[],
+  now: number,
+) {
+  const rows = await db.items(account.userId, scope);
+  const inputs = match(rows, candidates, now);
+  if (!db.clearedDigests) return inputs;
+  const known = new Map(rows.map((row) => [row.fingerprint, row]));
+  const pending: Match[] = [];
+  for (const candidate of candidates) {
+    if (candidate.historical || candidate.covered) continue;
+    const current = reference(account, candidate, now);
+    const stored = known.get(current.fingerprint);
+    if (awaitingSync(stored, current, candidate, now)) {
+      pending.push({ row: current, candidate, pendingSync: true });
+    }
+  }
+  if (!pending.length) return inputs;
+  const cleared = await db.clearedDigests(
+    account.userId,
+    pending.map(({ row }) => row.digest),
+  );
+  return [...inputs, ...pending.filter(({ row }) => !cleared.has(row.digest))];
+}
+
 export async function collect(
   sources: Sources,
   a: Account,
@@ -130,6 +175,7 @@ export async function collect(
   config: InsightSettings,
   report?: (event: SourceDiagnostic) => void,
   checked?: Checks,
+  context?: { db: PlanningStore; plans?: Map<string, Outlook> },
 ) {
   const p = a.settings;
   if (!config.enabled || !p.enabled || p.paused || !p.sources.length || !(await sources.valid(a.userId, s)))
@@ -137,7 +183,16 @@ export async function collect(
   const grant = (key: string) => a.grantedAt?.[key] ?? a.since;
   const since = Math.max(a.since, grant('project:' + s.projectId), grant('assistant:' + s.assistantId));
   const account = { ...a, since };
-  const candidates = await sources.collect(account, s, now, report);
+  const estimates = new Map<string, { minutes: number; samples: number }>();
+  const candidates = await sources.collect(
+    account,
+    s,
+    now,
+    report,
+    config.memoryEnabled && visible(config, 'commitment') && p.categories.includes('commitment')
+      ? estimates
+      : undefined,
+  );
   const background = !config.shadow && investigating(a);
   const steps =
     background && visible(config, 'dependency') ? (checked ?? (await checkGoals(a, s, sources))) : new Map();
@@ -178,10 +233,50 @@ export async function collect(
   const results = new Map(
     permitted.map((c, i) => [c, background ? investigation(planned[i], permitted) : planned[i]]),
   );
-  return accepted.map((c) => results.get(c) ?? c);
+  const output = accepted.map((c) => results.get(c) ?? c);
+  const activeGoals = currentGoals(a.continuity, s).filter((g) => g.state === 'active');
+  if (
+    !context ||
+    config.shadow ||
+    p.shadow ||
+    !activeGoals.length ||
+    (!background && !p.reliability?.planning)
+  )
+    return output;
+  const matches = await planningInputs(context.db, a, s, Array.from(results.values()), now);
+  const planner = {
+    ...a,
+    settings: { ...p, categories: p.categories.filter((kind) => visible(config, kind)) },
+  };
+  const forecasts = await outlooks(
+    planner,
+    s,
+    activeGoals,
+    matches,
+    steps,
+    background,
+    sources,
+    now,
+    estimates,
+  );
+  for (const goal of activeGoals) {
+    const plan = forecasts.get(goal.id);
+    if (!plan) continue;
+    context.plans?.set(goal.id, plan);
+    if (
+      !p.reliability?.planning ||
+      !p.categories.includes('recommendation') ||
+      !visible(config, 'recommendation')
+    )
+      continue;
+    const insight = planInsight(goal, plan, now);
+    if (insight) output.push(insight);
+  }
+  return output;
 }
 
 export interface Match {
+  pendingSync?: boolean;
   row: Item;
   candidate: Candidate;
 }

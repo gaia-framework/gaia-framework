@@ -175,6 +175,30 @@ Checks can run in parallel. The suggested next step always stops at the first in
 
 Pause Insights to keep goals while stopping checks. Turning Insights off clears goals and learning controls. Removing access to a project or assistant removes its goals. Deleting a goal leaves existing tasks alone.
 
+### Plan several weeks ahead
+
+In **Insights → Goals & learning**, add a goal, enter the milestones in order and choose a target time. Turn on planning in Insights settings. Enter working minutes for any step you want to estimate yourself. For example, allow 480 minutes for a release and 960 minutes for downstream testing. A blank estimate uses the median of at least three distinct, explicit reports for the same activity in eligible learned memory, when available. Otherwise GAIA uses your default preparation time. For reports in working days, GAIA uses the median length of your selected shifts.
+
+Open **Working hours** in the goals view to tell GAIA when you can work. The default is Monday through Friday, 9 AM to 5 PM in your Insights time zone. Select at least one day and set one shift per selected day. You can copy times to the other selected days or restore the default. An earlier end time means the shift ends the next day. Shifts can touch but cannot overlap, including across Sunday and Monday.
+
+Set your **Time zone** in Working hours or in Insights settings. Search for a city or choose UTC. You can copy your device’s zone once. Check the two clocks if your device is in a different zone. Save the zone and shifts together in Working hours. The choice applies to all destinations and devices on your account, even when traveling. Each person can choose a different zone.
+
+Changing your zone moves the local schedule for quiet hours, briefings and daily limits. It leaves saved goal deadlines at the same instant. Changing only the shifts leaves notification settings unchanged. You can plan a goal without connecting a calendar. If an older setting is unsupported, choose a city or UTC to resume forecasts.
+
+Each check works backward from the target across up to six weeks, splitting work across available shifts. For a shift from Sunday at 10 PM to Monday at 6 AM, only two hours are available before Monday begins. When clocks change, GAIA counts elapsed time. It skips a shift if the start or end occurs twice or does not exist in that time zone. Check the zone shown by the target editor. When the account and device zones differ, the editor also shows the equivalent time in the other zone. When there is no target, GAIA can use the earliest linked commitment with a confirmed time. A day without a time needs confirmation. Estimated starts never change saved deadlines, calendar events or reminders.
+
+The estimate accounts for other open goals and commitments in the same destination. Personal planning can subtract busy periods and preparation buffers on selected calendars when the meetings topic is on. Calendar failures make availability uncertain. Untracked work, holidays, travel and concurrent work can all change the result. Use the schedule as a starting point. The scheduler recalculates after new evidence, edits, completed milestones and changed bookings. Pause a goal to stop tracking it.
+
+Expand **Evidence and assumptions** to compare source facts with risks. Only confirmed relationships and exact source references can support a connection. A saved commitment can connect both a selected GitHub pull request and a named Gmail or Outlook follow-up thread. With background investigations enabled, an incoming reply mentioning a deadline change can prompt review. The adapter checks a bounded preview in that thread. It never copies the mail body into the forecast or treats an unconfirmed date as authoritative. For a single earlier date, the forecast can show how much work would fit by the end of that local date using your selected shifts. A weekday is interpreted relative to when the message arrived. Conflicting dates or an ambiguous same-day weekday do not produce this estimate. Check the reply and edit the target if needed. GAIA does not infer that a failed build caused a delay merely because they occurred together.
+
+The forecast can also appear in the inbox under recommendations. To allow individual schedule alerts, the deployment must permit interruptions for `recommendation` and the account must allow the category and predictive alerts. Routine capacity, quiet hours, focus, owner controls and available delivery channels still apply.
+
+### Review real-world feedback
+
+Enable personalization and outcome learning. The feedback review compares the last 15 days with the preceding 15 days in the current destination. It uses the latest retained rating per item. Useful, incorrect, poor timing and reported misses count as reports. Dismissals are shown separately when behavior learning is on. A missing rating says nothing about usefulness. The sample is limited by the existing 128 records per account and by active source permissions.
+
+A directional summary requires at least eight reports in each period and non-overlapping 95% Wilson intervals for the share marked useful. This is a descriptive comparison of self-selected feedback. It cannot measure unreported misses, prove the cause of a change or confirm that a person heard a notification. No new analytics service receives your activity. Undo a rating, reset feedback or turn off learning to remove its influence.
+
 ## Check why GAIA stayed quiet
 
 Open **Why was GAIA quiet?** to inspect the current alert rules. GAIA checks access, deployment switches, channels, local quiet hours, recent reservations, snoozes and eligibility. A reason with a count applies to that many items. Other reasons apply across the destination. Projects without alert permission and named assistants keep updates in their own inbox. An eligible item can still require an active call, a running worker or device permission.
@@ -269,6 +293,16 @@ Review the preview before confirming. A changed item or expired preview requires
 Automatic checklists and read-only evidence reports have separate grants. Each applies to one exact insight for up to 24 hours and allows four local refreshes at least six hours apart. Reports summarize the authorized records and their ages. Neither grant uses a model or writes to a connected service. Revoke either on the item. A change to the item revision, evidence or owner preferences ends the permission.
 
 With learning, investigations, model access and the relevant tools enabled, an open learned commitment can start a reminder or Watcher review. A verified learned procedure can become an editable workflow draft. Confirm the preview, then open the new regular chat in the same destination to approve the exact operation. Normal chat context applies. The Run reserves two model requests and cannot publish a workflow. The reminder goes to that chat at the reviewed time. Watchers check every six hours and notify once if the commitment remains open after a day. Manage created resources separately in Tasks, Watchers or Workflows. Named assistants and imported history are excluded.
+
+### Listen to a private briefing
+
+Enable voice offers in delivery settings, then enable **Spoken briefings** under **Goals & learning**. Choose a brief summary of up to three items or a detailed one with up to five. This extra permission starts off. The owner can disable it independently of generic voice offers.
+
+During a supported active personal call GAIA waits for a quiet opportunity to ask. Tap **Read aloud** or say “Read my briefing” after the invitation. A short, explicit request must be followed by a turn boundary and quiet playback opportunity. A partial caption or a bare “yes” is insufficient. On supported calls with this option enabled, GAIA asks the voice model to leave the standalone “Read my briefing” command to the app. The app checks the completed phrase, including any late fragments from the same turn, and waits for two seconds of quiet. Use the on-screen control when the provider cannot establish a clear turn. Interruptions or losing the active call can cancel playback. Fresh, project, named Assistant and recorded calls are excluded. GAIA never initiates a call on its own.
+
+On the web, GAIA checks for an on-device voice before requesting a private briefing and again before speaking. If the browser has no local voice, it can still offer a generic reminder to review Insights. An unrelated assistant question cancels a pending invitation.
+
+The client requests an offer with `briefing: true` on `POST /me/insights/voice`. An eligible offer contains a generic invitation, item count and one-time ID. The reply includes the same call and conversation IDs, `offerId`, and `answer` set to `accept` or `decline`. Offers expire after 60 seconds. The server rechecks the call, settings, evidence and item state before releasing text for local speech synthesis. A changed selection or expired offer returns no private text. A receipt indicates that the server released the briefing. It cannot confirm that speakers played it. The original items remain available in Insights. Existing clients may still request the previous generic offer.
 
 ### Choose a reminder time
 
@@ -384,6 +418,8 @@ Use a signed-in owner session at `/api/v1/me/insights`. API keys and service act
 | Review | `POST /{id}/actions/preview` accepts the current revision and an offered action. After explicit confirmation, send `previewId` and the same revision to `POST /{id}/actions` once. Refresh on 409. |
 | Configure alerts | When status reports `reliabilityEnabled`, read and round-trip the complete `preferences.reliability` object with the settings revision. Check `automaticRemindersEnabled` before offering a standing grant. |
 | Respond | `POST /{id}/response` accepts an item revision and `protect`, `unprotect`, `acknowledge`, a rating or `clear_outcome`. A live client can submit `received` with the exact `notificationId`. Never generate a delivery receipt from an inbox refresh. |
+| Working hours | `GET /continuity` includes the account's effective `workSchedule` and `timeZone`. The `settings` action can save both in one revision. Send the full list of one to seven shifts when changing hours, for example `[{"day":7,"start":"22:00","end":"06:00"}]` for Sunday night. Days run from Monday (1) to Sunday (7) and times use 24-hour local clocks. Omit either field to keep its current value. Invalid schedules return 400. Reload after a 409 revision conflict. Hide controls for fields missing on older servers. |
+| Account time zone | Use the exact IANA name such as `America/Los_Angeles`, `UTC` or `GMT` on the continuity settings action or `PATCH /preferences`. Numeric offsets, unsupported names and other abbreviations return 400. An invalid zone rejects the entire update, including the shifts. Omit an unchanged legacy zone when editing other preferences. |
 | Review suggestions | `GET /continuity` returns scoped suggestions. Use `POST /continuity` with the same destination, settings revision, suggestion ID and `accept_suggestion` or `dismiss_suggestion`. For `undo: true`, accepting restores the earlier ranking. Reload after a conflict. |
 | Offer voice | `POST /voice` takes an active `conversationId` and `sessionId`. A null announcement means stay silent. |
 

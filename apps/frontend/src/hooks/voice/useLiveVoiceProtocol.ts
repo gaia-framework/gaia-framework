@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserVoiceMediaSession, LiveVoiceSession, VoiceConnectionRecovery, RecoverableVoiceMediaError } from '@gaia-framework/browser-sdk';
 import type { VoiceDelegationMode, VoiceModel, VoiceSessionEvent, VoiceTranscriptEntry, VoiceMediaGrant } from '@gaia-framework/browser-sdk';
 import type { VoicePendingRequest, VoiceToolReceipt } from '@gaia-framework/browser-sdk';
+import { useBriefingReply } from './useBriefingReply';
 import { useInsightVoiceOffer } from './useInsightVoiceOffer';
 import { useServices } from '../useServices';
 import type { Image } from '../../types';
@@ -116,7 +117,17 @@ export function useLiveVoiceProtocol(options: Options) {
     && !microphoneMuted && !outputMuted && !pendingRequests.length;
   const isIdle = useCallback(() => Boolean(session.current?.ready && !closeRequested.current
     && !microphoneMutedRef.current && !outputMutedRef.current && player.current?.playbackIdle), []);
+  const briefing = useBriefingReply({
+    service: insightsService,
+    conversationId: conversation.current,
+    sessionId,
+    available,
+    isIdle,
+  });
+  const observeBriefingCaption = briefing.caption;
   const observeInput = useInsightVoiceOffer({
+    onOffer: briefing.offer,
+    onInput: briefing.input,
     service: insightsService,
     conversationId: conversation.current,
     sessionId,
@@ -236,6 +247,7 @@ export function useLiveVoiceProtocol(options: Options) {
     const key = entry.messageId || entry.id;
     const previous = captions.current.get(key);
     if (entry.revision > (previous?.entry?.revision ?? 0)) {
+      observeBriefingCaption(entry, !previous?.entry, source === 'live');
       captions.current.set(key, { ...previous, entry });
       setEntries(rows => [...rows.filter(row => row.id !== entry.id), entry].sort((a, b) => a.index - b.index));
       callbacks.current.onCaption(entry);
@@ -249,7 +261,7 @@ export function useLiveVoiceProtocol(options: Options) {
 
     if (typeof entry.messageSequence === 'number')
       captionPersisted(key, entry.messageSequence);
-  }, [captionPersisted, presence]);
+  }, [captionPersisted, presence, observeBriefingCaption]);
 
   const receive = useCallback((event: VoiceSessionEvent) => {
     const payload = event.payload;
@@ -818,6 +830,7 @@ export function useLiveVoiceProtocol(options: Options) {
     receipts,
     taskIds,
     pendingRequests,
+    briefing: briefing.pending ? { count: briefing.pending.count, answer: briefing.answer } : undefined,
     entries,
     decideCompanion,
     presence,

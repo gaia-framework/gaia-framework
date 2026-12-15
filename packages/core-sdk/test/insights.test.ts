@@ -27,6 +27,55 @@ test('situation edits are revision checked and keep the selected project, Assist
   assert.deepEqual(commands, [edit, budget]);
 });
 
+test('uses account scheduling hours in the revision-checked continuity contract', async () => {
+  const timeZone = 'America/New_York';
+  const workSchedule = [{ day: 6, start: '22:00', end: '04:00' }];
+  const client = new InsightsClient({
+    async request(path, init) {
+      assert.equal(path, '/me/insights/continuity');
+      assert.deepEqual(JSON.parse(String(init.body)), {
+        action: 'settings',
+        revision: 12,
+        timeZone,
+        workSchedule,
+      });
+      return Response.json({ revision: 13, timeZone, workSchedule });
+    },
+  });
+  const updated = await client.updateContinuity({ action: 'settings', revision: 12, timeZone, workSchedule });
+  assert.equal(updated.timeZone, timeZone);
+  assert.deepEqual(updated.workSchedule, workSchedule);
+});
+
+test('round trips estimates and a call-bound answer without reissuing a voice offer', async () => {
+  const payloads: unknown[] = [];
+  const client = new InsightsClient({
+    async request(path, init) {
+      payloads.push(JSON.parse(String(init.body)));
+      if (path.endsWith('/voice')) return Response.json({ announcement: null, briefing: 'Two updates.' });
+      return Response.json({
+        spokenBriefings: true,
+        briefingLength: 'brief',
+        goals: [],
+        situations: [{ outlook: { summary: 'On track' } }],
+      });
+    },
+  });
+  const edit = {
+    revision: 3,
+    action: 'save_goal',
+    title: 'Test',
+    state: 'active',
+    targetAt: null,
+    steps: [{ label: 'Check release', minutes: 120, done: false }],
+  } as const;
+  const body = { ...edit, steps: [...edit.steps] };
+  assert.equal((await client.updateContinuity(body)).situations?.[0].outlook?.summary, 'On track');
+  const reply = { offerId: 'ticket', answer: 'accept', sessionId: 'call', conversationId: 'chat' } as const;
+  assert.equal((await client.voice(reply)).briefing, 'Two updates.');
+  assert.deepEqual(payloads, [body, reply]);
+});
+
 test('Preview accepts each supported operation without submitting a confirmation', async () => {
   const requests: string[] = [];
   const client = new InsightsClient({

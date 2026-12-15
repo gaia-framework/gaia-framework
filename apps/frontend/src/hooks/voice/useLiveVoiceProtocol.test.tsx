@@ -274,7 +274,10 @@ it('uses pushed captions and tasks between snapshots and reconciles on return an
   expect(service.decideCompanion).not.toHaveBeenCalled();
   publish(2, false);
   publish(3, false);
-  await act(async () => vi.advanceTimersByTimeAsync(200));
+  // A settled caller caption gets a 350 ms lead-in before the director reacts.
+  await act(async () => vi.advanceTimersByTimeAsync(349));
+  expect(service.decideCompanion).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(service.decideCompanion).toHaveBeenCalledWith('call', expect.objectContaining({
     lines: [{ speaker: 'user', text: turn.text }],
   }), expect.any(AbortSignal));
@@ -296,6 +299,9 @@ it('uses pushed captions and tasks between snapshots and reconciles on return an
   act(() => view.result.current.accept(event('conversation.entry.added', {
     entry: { id: 'answer', index: 5, speaker: 'assistant', revision: 1, partial: true, text: 'Sure!' }
   })));
+  // A reply racing the caller's last partial waits up to 250 ms for its final revision.
+  await act(async () => vi.advanceTimersByTimeAsync(249));
+  expect(service.decideCompanion).toHaveBeenCalledOnce();
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(service.decideCompanion).toHaveBeenCalledTimes(2);
   expect(service.decideCompanion.mock.calls[1][1].lines.slice(-3)).toEqual([

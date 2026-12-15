@@ -149,8 +149,19 @@ export class InsightsClient {
     return this.request<InsightResult>(`/me/insights/${segment(id)}/actions`, 'POST', options, input);
   }
 
-  voice(input: { conversationId: string; sessionId: string }, options?: RequestOptions) {
-    return this.request<{ announcement: string | null }>('/me/insights/voice', 'POST', options, input);
+  voice(
+    input: { conversationId: string; sessionId: string } & (
+      | { briefing?: boolean; offerId?: never; answer?: never }
+      | { offerId: string; answer: 'accept' | 'decline'; briefing?: never }
+    ),
+    options?: RequestOptions,
+  ) {
+    return this.request<{ announcement: string | null; offerId?: string; count?: number; briefing?: string }>(
+      '/me/insights/voice',
+      'POST',
+      options,
+      input,
+    );
   }
 
   private async request<T>(

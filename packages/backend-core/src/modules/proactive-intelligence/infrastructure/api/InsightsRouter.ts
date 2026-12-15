@@ -15,7 +15,11 @@ function owner(req: AuthenticatedRequest) {
 }
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
-  if (!parsed.success) throw new AppError(400, 'Check the Insights request fields.');
+  if (!parsed.success) {
+    if (parsed.error.issues.some((issue) => issue.path[0] === 'timeZone'))
+      throw new AppError(400, 'Choose a supported time zone such as America/New_York or UTC.');
+    throw new AppError(400, 'Check the Insights request fields.');
+  }
   return parsed.data;
 }
 const id = (req: express.Request) => parse(z.uuid(), req.params.id);

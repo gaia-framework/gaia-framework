@@ -1,0 +1,50 @@
+.goal-forecast {
+  background: var(--task-field);
+  border-radius: 0.85rem;
+  padding: 0.9rem 1rem;
+  margin-block: 0.75rem;
+}
+.goal-forecast .situation-status strong {
+  color: var(--task-accent);
+}
+.goal-forecast details:first-of-type {
+  margin-top: 0.45rem;
+}
+.goal-forecast details p,
+.goal-review p {
+  margin: 0.45rem 0 0.8rem;
+}
+.goal-review summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.goal-review dl {
+  margin-block: 0.6rem;
+}
+.goal-review dl div {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--task-border);
+}
+.goal-review dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.goal-review dt {
+  font-weight: 400;
+}
+.goal-editor label.goal-duration {
+  grid-template-columns: minmax(0, 1fr) minmax(5rem, 6rem);
+  align-items: center;
+  overflow-wrap: anywhere;
+  margin-top: 0.6rem;
+}
+.goal-duration input {
+  text-align: end;
+  min-width: 0;
+}
+.goal-editor input[type='datetime-local'] {
+  min-width: 0;
+  max-width: 100%;
+}

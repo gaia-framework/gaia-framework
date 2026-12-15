@@ -17,6 +17,17 @@ export function canInterrupt(config: InsightSettings, kind: Category) {
   return visible(config, kind) && config.interruptionCategories?.includes(kind) === true;
 }
 
+/** The same deployment gate controls capabilities, consent and live playback. */
+export function voiceOpen(config: InsightSettings) {
+  return (
+    config.enabled &&
+    !config.shadow &&
+    config.voiceEnabled !== false &&
+    deliveryOpen(config) &&
+    canInterrupt(config, 'commitment')
+  );
+}
+
 export function deliveryOpen(config: InsightSettings) {
   return (
     config.deliveryEnabled !== false &&

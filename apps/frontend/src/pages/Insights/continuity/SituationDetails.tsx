@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { InsightContinuity, InsightContinuityChange } from '@gaia-framework/browser-sdk';
 import './SituationDetails.css';
+import { Forecast } from './Horizon';
 
 type Situation = NonNullable<InsightContinuity['situations']>[number];
 type RecordLink = Situation['links'][number];
@@ -43,7 +44,7 @@ function Evidence({ link, situation, onChange, busy }: Readonly<Props & { link: 
   );
 }
 
-export function SituationDetails(props: Readonly<Props>) {
+export function SituationDetails(props: Readonly<Props & { timeZone: string }>) {
   const { situation } = props;
   const [query, setQuery] = useState('');
   const linked = situation.links.filter(
@@ -62,7 +63,8 @@ export function SituationDetails(props: Readonly<Props>) {
         <small>Updated {new Date(situation.updatedAt).toLocaleString()}</small>
       </div>
       <p>{situation.summary}</p>
-      {situation.plan && <p className="situation-plan">{situation.plan}</p>}
+      {situation.outlook && <Forecast plan={situation.outlook} timeZone={props.timeZone} />}
+      {!situation.outlook && situation.plan && <p className="situation-plan">{situation.plan}</p>}
       {situation.investigation && (
         <details>
           <summary>Investigation findings</summary>

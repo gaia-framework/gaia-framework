@@ -7,9 +7,9 @@ export function useInsightRefresh(owner: string | undefined, settings: boolean) 
   const [update, setUpdate] = useState(0);
   const channel = useRef<BroadcastChannel | null>(null);
   const reload = useCallback(() => setUpdate((previous) => previous + 1), []);
-  const changed = useCallback(() => {
+  const changed = useCallback((preferencesChanged = settings) => {
     reload();
-    channel.current?.postMessage(settings ? 'preferences' : 'items');
+    channel.current?.postMessage(preferencesChanged ? 'preferences' : 'items');
   }, [reload, settings]);
 
   const events = useContext(UserEventsContext);

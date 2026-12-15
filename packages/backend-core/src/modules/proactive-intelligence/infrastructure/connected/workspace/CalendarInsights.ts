@@ -19,6 +19,7 @@ import {
 } from './Accounts.js';
 import { SourceError } from '../SourceChecks.js';
 
+import { uniqueInstant } from '../../../domain/CommitmentDate.js';
 const calendar = z.object({ id: z.string().min(1), name: z.string() });
 const instant = z.iso.datetime({ offset: true });
 const freeBusy = z.object({
@@ -40,12 +41,29 @@ function overlaps(start: string, end: string, now: number) {
   return Date.parse(start) <= now && now < Date.parse(end);
 }
 
+function calendarBlock(raw: unknown, id: string, zone: string) {
+  const event = scheduleItem.parse(raw);
+  if (event.calendarId !== id) throw new SourceError('blocked');
+  if (event.status === 'cancelled' || event.status === 'declined' || event.showAs === 'free') return [];
+  const instantFor = (v: typeof event.start) =>
+    v.dateTime ? Date.parse(v.dateTime) : v.date ? uniqueInstant(v.date, 0, 0, zone) : undefined;
+  const start = instantFor(event.start),
+    end = instantFor(event.end);
+  // Exchange permits timed appointments with no duration. They occupy no
+  // planning time. A malformed or empty all-day interval is still incomplete.
+  if (start === end && event.start.dateTime && event.end.dateTime) return [];
+  if (start === undefined || end === undefined || end <= start) throw new SourceError('incomplete');
+  return [{ start, end }];
+}
+
 function occupied(raw: unknown, calendarId: string, now: number) {
   const event = scheduleItem.parse(raw);
   if (event.calendarId !== calendarId) throw new SourceError('blocked');
   if (event.status === 'cancelled' || event.status === 'declined' || event.showAs === 'free') return false;
-  if (event.start.dateTime && event.end.dateTime)
+  if (event.start.dateTime && event.end.dateTime) {
+    if (Date.parse(event.start.dateTime) === Date.parse(event.end.dateTime)) return false;
     return overlaps(event.start.dateTime, event.end.dateTime, now);
+  }
   // The provider already intersected all-day occurrences with the requested interval.
   if (event.start.date && event.end.date && event.start.date < event.end.date) return true;
   throw new SourceError('incomplete');
@@ -321,6 +339,35 @@ export class CalendarInsights implements Connector {
     return busy;
   }
 
+  private async calendarWindow(selection: Selection, ctx: ReadContext, signal: AbortSignal, until: number) {
+    const { account, calendarId } = selection;
+    const { userId, settings } = ctx.account;
+    const window = { calendarId, timeMin: iso(ctx.now), timeMax: iso(until) };
+    // Only the selected calendar's time ranges leave this adapter. Never fetch
+    // linked files or expose meeting titles for long-range planning.
+    const intervals = await (async () => {
+      if (this.office.provider !== 'google') {
+        const values = await pages(this.service, userId, account, signal, window);
+        return values.flatMap((value) => calendarBlock(value, calendarId, settings.timeZone));
+      }
+      const result = await this.service.read(
+        userId,
+        'availability',
+        { providerAccountId: account.providerAccountId, ...window },
+        signal,
+      );
+      if (result.providerAccountId !== account.providerAccountId || result.calendarId !== calendarId)
+        throw new SourceError('blocked');
+      return freeBusy.parse(result.availability).busy.map(({ start, end }) => {
+        if (Date.parse(end) <= Date.parse(start)) throw new SourceError('incomplete');
+        return { start: Date.parse(start), end: Date.parse(end) };
+      });
+    })();
+    signal.throwIfAborted();
+    await verifyAccount(this.office, userId, account, 'calendar.read');
+    return intervals;
+  }
+
   private binding(selection: Selection): Binding {
     const label = selection.calendarName + ' · ' + selection.account.providerAccountUsername;
     return {
@@ -330,6 +377,7 @@ export class CalendarInsights implements Connector {
         label,
         description: 'Check upcoming meetings. With availability enabled, defer alerts during busy time.',
       },
+      calendarWindow: (ctx, signal, until) => this.calendarWindow(selection, ctx, signal, until),
       busy: (ctx, signal) => this.busy(selection, ctx, signal),
       read: async (ctx, signal) => {
         const events = await pages(this.service, ctx.account.userId, selection.account, signal, {

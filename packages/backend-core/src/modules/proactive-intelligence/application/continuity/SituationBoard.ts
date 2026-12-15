@@ -36,6 +36,7 @@ export function changeLink(
   cmd: LinkCommand,
   matches: Match[],
   now: number,
+  automaticLinks: boolean,
 ) {
   const next = structuredClone(current);
   const goal = next?.goals.find((g) => g.id === cmd.id && sameDestination(g, scope));
@@ -51,7 +52,7 @@ export function changeLink(
     item.row.state === 'expired'
   )
     throw new UnappliedSituation(409, 'The situation or source is no longer available.');
-  const relation = relationship(goal, item, resolveSituations(matches, next.goals));
+  const relation = relationship(goal, item, resolveSituations(matches, next.goals, automaticLinks));
   const allowed = {
     confirm: ['suggested', 'available'],
     exclude: ['suggested', 'confirmed', 'verified'],
@@ -115,7 +116,14 @@ function timeline(goal: Goal, choices: Map<string, LinkChoice>, records: Match[]
     if (choice?.excluded) continue;
     const updates = goal.observations?.filter((o) => o.fingerprint === row.fingerprint) ?? [];
     for (const change of updates) {
-      events.push({ at: iso(change.at), detail: description[change.event] + ' · ' + candidate.title });
+      const plan = candidate.planStart !== undefined;
+      const label =
+        plan && change.event === 'blocked'
+          ? 'Remaining steps no longer fit'
+          : plan && change.event === 'recovered'
+            ? 'Remaining steps fit again'
+            : description[change.event];
+      events.push({ at: iso(change.at), detail: label + ' · ' + candidate.title });
     }
     if (updates.length && !row.response && !row.seen) continue;
     const action =
@@ -138,11 +146,15 @@ export function situationBoard(
   items: Match[],
   checks: Checks,
   enabled: boolean,
-  resolved = resolveSituations(items, [goal]),
+  resolved = resolveSituations(items, [goal], enabled),
 ) {
   const anchor = items.find((m) => m.candidate.key === 'goal:' + goal.id && resolved.get(m)?.id === goal.id);
   const choices = new Map(goal.links?.map((v) => [v.fingerprint, v]));
   const records: Match[] = anchor ? [anchor] : [];
+  const forecast = items.find(
+    (m) => m.candidate.key === 'goal:plan:' + goal.id && resolved.get(m)?.id === goal.id,
+  );
+  if (forecast) records.push(forecast);
   const important: Match[] = [];
   const links = items
     .filter((m) => eligible(m, goal))

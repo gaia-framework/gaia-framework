@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { minute, owner, replay, west, type Engine } from '../../acceptance/insights/replay/Engine.js';
 import { InsightWorker } from '../../../src/modules/proactive-intelligence/application/InsightWorker.js';
+import { InsightService } from '../../../src/modules/proactive-intelligence/application/InsightService.js';
 import type { Sources } from '../../../src/modules/proactive-intelligence/application/Ports.js';
 import { reference, type Match } from '../../../src/modules/proactive-intelligence/application/Selection.js';
 import { catchUpGroups } from '../../../src/modules/proactive-intelligence/application/continuity/Briefing.js';
@@ -56,8 +57,8 @@ async function fixture(engine: Engine) {
   return { goal, entry, anchor: entry(anchor), update: entry(update), follow: entry(follow), next };
 }
 
-function worker(engine: Engine, notices: (string | null)[]) {
-  const sources: Sources = {
+function sourceFixture(engine: Engine, notices: (string | null)[]): Sources {
+  return {
     valid: async () => true,
     destinations: async () => [personal],
     catalog: async () => [],
@@ -71,9 +72,12 @@ function worker(engine: Engine, notices: (string | null)[]) {
     rank: async () => assert.fail('Unexpected ranking call'),
     investigate: async () => assert.fail('Unexpected investigation'),
   };
+}
+
+function worker(engine: Engine, notices: (string | null)[]) {
   return new InsightWorker(
     engine.store,
-    sources,
+    sourceFixture(engine, notices),
     {
       enabled: true,
       shadow: false,
@@ -89,6 +93,57 @@ function worker(engine: Engine, notices: (string | null)[]) {
 }
 
 describe('Situation relationships across the board, delivery, history and catch-up', () => {
+  it('stops automatic PR links after opt-out while retaining and accepting manual links', () =>
+    replay({ preferences: { voice: true } }, async (engine) => {
+      const { goal, update, follow } = await fixture(engine);
+      update.candidate.originatingCommitment = follow.candidate.key;
+      update.candidate.urgent = true;
+      engine.records = [update.candidate, follow.candidate];
+      const delivery = worker(engine, []);
+      delivery.config.deliveryEnabled = false;
+      await delivery.sweep();
+      const [pr, commitment] = await engine.inbox();
+      assert.equal(pr.title, update.candidate.title);
+      const confirm = (itemId: string, revision: number) =>
+        engine.api.continuity.update(owner, {
+          action: 'situation_link',
+          id: goal.id,
+          itemId,
+          revision,
+          decision: 'confirm',
+        });
+      const initial = await confirm(commitment.id, 2);
+      const relation = (page: typeof initial, id: string) =>
+        page.situations[0].links.find((link) => link.itemId === id)?.relationship;
+      assert.equal(relation(initial, pr.id), 'verified');
+      const off = await engine.api.continuity.update(owner, {
+        action: 'settings',
+        revision: initial.revision,
+        backgroundInvestigations: false,
+        spokenBriefings: true,
+      });
+      assert.equal(relation(off, commitment.id), 'confirmed');
+      assert.equal(relation(off, pr.id), 'available');
+      assert.deepEqual(off.goals[0].matches, [commitment.id]);
+      engine.now += minute;
+      await delivery.sweep();
+      const history = (await engine.store.account(owner)).continuity?.goals[0].observations;
+      assert.deepEqual(history?.map((e) => e.fingerprint), [follow.row.fingerprint]);
+
+      const sources = sourceFixture(engine, []);
+      sources.voiceAllowed = async () => true;
+      const config = { ...delivery.config, deliveryEnabled: true };
+      const api = new InsightService(engine.store, sources, config, () => engine.now);
+      const call = { sessionId: 'active', conversationId: 'regular' };
+      const offer = await api.voice(owner, { ...call, briefing: true });
+      assert('offerId' in offer && typeof offer.offerId === 'string');
+      const reply = await api.voice(owner, { ...call, offerId: offer.offerId, answer: 'accept' });
+      assert('briefing' in reply && typeof reply.briefing === 'string');
+      assert.match(reply.briefing, /Review pending.*For Prepare catalog\. Ask again tomorrow/);
+      const manual = await confirm(pr.id, off.revision);
+      assert.equal(relation(manual, pr.id), 'confirmed');
+    }));
+
   it('renews reverified milestones across days without changing review state or replaying alerts', () =>
     replay({}, async (engine) => {
       const { anchor } = await fixture(engine);
@@ -192,7 +247,7 @@ describe('Situation relationships across the board, delivery, history and catch-
       const otherOwner = entry(follow.candidate);
       otherOwner.row.userId = 'other';
       const items = [anchor, update, follow, ...alternatives, foreign, otherOwner];
-      const resolved = resolveSituations(items, [goal]);
+      const resolved = resolveSituations(items, [goal], true);
       assert.deepEqual([...resolved.keys()], [anchor, update, follow]);
       const decision = {
         action: 'situation_link' as const,
@@ -207,8 +262,9 @@ describe('Situation relationships across the board, delivery, history and catch-
         decision,
         items,
         engine.now,
+        true,
       );
-      assert(!resolveSituations(items, next.goals).has(follow));
+      assert(!resolveSituations(items, next.goals, true).has(follow));
       assert.deepEqual(situationBatch(update, [follow], next.goals, [anchor]), [update]);
     }));
 
@@ -220,7 +276,7 @@ describe('Situation relationships across the board, delivery, history and catch-
       const items = [anchor, other, update, follow];
       const goals = [goal, second];
       for (const order of [goals, [...goals].reverse()]) {
-        const resolved = resolveSituations(items, order);
+        const resolved = resolveSituations(items, order, true);
         assert(!resolved.has(update));
         assert(!resolved.has(follow));
         const board = situationBoard(goal, items, new Map(), true, resolved);
@@ -233,11 +289,18 @@ describe('Situation relationships across the board, delivery, history and catch-
         itemId: update.row.id,
         revision: 2,
       });
-      const confirmed = changeLink({ ...next, goals }, personal, confirm(goal.id), items, engine.now).next;
-      assert.equal(resolveSituations([update], confirmed.goals).get(update)?.id, goal.id);
-      assert.equal(resolveSituations(items, confirmed.goals).get(follow)?.id, goal.id);
-      const duplicate = changeLink(confirmed, personal, confirm(second.id), items, engine.now).next;
-      assert(!resolveSituations(items, duplicate.goals).has(update));
+      const confirmed = changeLink(
+        { ...next, goals },
+        personal,
+        confirm(goal.id),
+        items,
+        engine.now,
+        true,
+      ).next;
+      assert.equal(resolveSituations([update], confirmed.goals, true).get(update)?.id, goal.id);
+      assert.equal(resolveSituations(items, confirmed.goals, true).get(follow)?.id, goal.id);
+      const duplicate = changeLink(confirmed, personal, confirm(second.id), items, engine.now, true).next;
+      assert(!resolveSituations(items, duplicate.goals, true).has(update));
       const groups = catchUpGroups(items, duplicate.goals, new Map());
       assert(
         groups

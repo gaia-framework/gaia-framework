@@ -191,6 +191,376 @@ describe('Insights lifecycle with a real SQL lease', () => {
   });
   const enable = () => api.save(owner, { revision: 0, enabled: true, sources: ['memory'], voice: true });
 
+  describe('opt-in contextual spoken briefings', () => {
+    const call = { conversationId: 'regular', sessionId: 'active' };
+    async function offered() {
+      await enable();
+      assert.equal(await api.briefingEnabled(owner), false);
+      await api.continuity.update(owner, {
+        action: 'settings',
+        revision: 1,
+        spokenBriefings: true,
+        briefingLength: 'detailed',
+      });
+      assert.equal(await api.briefingEnabled(owner), true);
+      candidates.push({ ...candidates[0], key: 'second', summary: 'Inspect test output' });
+      await tick();
+      assert.deepEqual(await api.voice(owner, { ...call, conversationId: 'fresh', briefing: true }), {
+        announcement: null,
+      });
+      const offer = await api.voice(owner, { ...call, briefing: true });
+      assert.ok('offerId' in offer && typeof offer.offerId === 'string');
+      assert.equal(offer.count, 2);
+      assert.doesNotMatch(JSON.stringify(offer), /forecast|Inspect test output/);
+      return { ...call, offerId: offer.offerId, answer: 'accept' as const };
+    }
+    for (const conflict of ['revision', 'catch-up review']) {
+      it('rolls back the entire briefing on a concurrent ' + conflict + ' change', async () => {
+        const reply = await offered();
+        const input = await repo.intent(owner, reply.offerId);
+        assert.ok(input);
+        const rows = (await repo.items(owner, personal)).sort((a, b) => a.id.localeCompare(b.id));
+        if (conflict === 'revision') rows[1].revision++;
+        else await db('insight_items').where({ id: rows[1].id }).update({ reviewedDigest: rows[1].digest });
+        assert.equal(
+          await repo.acceptBriefing(
+            input,
+            rows.map((row) => ({ row, urgent: true })),
+            now,
+          ),
+          false,
+        );
+        assert.ok((await repo.items(owner, personal)).every((row) => row.notified === null));
+        assert.ok(!(await repo.intent(owner, reply.offerId))?.used);
+      });
+    }
+    it('binds declines and approvals to the original active call', async () => {
+      const reply = await offered();
+      sources.voiceAllowed = async () => true;
+      for (const change of [{ sessionId: 'other' }, { conversationId: 'other' }]) {
+        const other = { ...reply, ...change };
+        await api.voice(owner, { ...other, answer: 'decline' });
+        assert.deepEqual(await api.voice(owner, other), { announcement: null });
+        assert.ok(!(await repo.intent(owner, reply.offerId))?.used);
+      }
+      assert.ok('briefing' in (await api.voice(owner, reply)));
+    });
+
+    it('honors a disabled voice channel on existing calls and still allows opting out', async () => {
+      const reply = await offered();
+      config.interruptionCategories = ['recommendation'];
+      assert.equal((await api.status(owner)).voiceEnabled, false);
+      assert.equal(await api.briefingEnabled(owner), false);
+      assert.deepEqual(await api.voice(owner, reply), { announcement: null });
+      assert.equal((await api.continuity.read(owner, {})).spokenBriefings, true);
+      const change = { action: 'settings', revision: 2 } as const;
+      await assert.rejects(api.continuity.update(owner, { ...change, spokenBriefings: true }));
+      const off = await api.continuity.update(owner, { ...change, spokenBriefings: false });
+      assert.equal(off.spokenBriefings, false);
+    });
+
+    it('shares the approved set only once across simultaneous answers', async () => {
+      const reply = await offered();
+      const attempts = await Promise.all([api.voice(owner, reply), api.voice(owner, reply)]);
+      const spoken = attempts.filter((r) => 'briefing' in r);
+      assert.equal(spoken.length, 1);
+      assert.match(JSON.stringify(spoken), /Review forecast/);
+      assert.match(JSON.stringify(spoken), /Inspect test output/);
+    });
+    for (const scenario of ['declined', 'expired', 'revoked', 'changed', 'focus', 'withdrawn'] as const) {
+      it('withholds the briefing if ' + scenario, async () => {
+        const reply = await offered();
+        if (scenario === 'declined') await api.voice(owner, { ...reply, answer: 'decline' });
+        if (scenario === 'expired') now += 60001;
+        if (scenario === 'revoked') await api.save(owner, { revision: 2, voice: false });
+        if (scenario === 'changed') candidates[0].summary = 'Replacement';
+        if (scenario === 'focus') await api.save(owner, { revision: 2, focusUntil: iso(now + day) });
+        if (scenario === 'withdrawn') sources.voiceAllowed = async () => false;
+        assert.deepEqual(await api.voice(owner, reply), { announcement: null });
+      });
+    }
+  });
+  it('holds a goal notification until its latest start and does not resend it on the next sweep', async () => {
+    candidates = [];
+    config.interruptionCategories = ['commitment', 'recommendation'];
+    await enable();
+    await api.save(owner, {
+      revision: 1,
+      toast: true,
+      level: 'proactive',
+      reliability: { ...defaultPolicy(), planning: true, predictiveAlerts: true },
+    });
+    await api.continuity.update(owner, {
+      action: 'save_goal',
+      revision: 2,
+      title: 'Ship',
+      targetAt: '2026-03-09T16:00:00.000Z',
+      steps: [{ label: 'Prepare', minutes: 60, done: false }],
+      state: 'active',
+    });
+    now = Date.parse('2026-03-09T12:00:00Z');
+    await tick();
+    const item = (await page()).items.find((m) => m.title === 'Ship');
+    assert.ok(item);
+    assert.deepEqual(deliveries, []);
+    now = Date.parse('2026-03-09T14:59:00Z');
+    await tick(60000);
+    const sent = (await page()).items.find((entry) => entry.id === item.id);
+    assert.ok(sent?.delivery?.notificationId);
+    assert.deepEqual(deliveries, [sent.delivery.notificationId]);
+    await tick();
+    assert.deepEqual(deliveries, [sent.delivery.notificationId]);
+  });
+
+  it('plans with new and revised commitments before sync and never revives cleared evidence', async () => {
+    const targetAt = '2026-03-09T16:00:00.000Z';
+    const initial = candidates[0];
+    initial.confirmedDueAt = '2026-03-09T15:45:00.000Z';
+    initial.effortHistory = { minutes: 390, samples: 3 };
+    await api.save(owner, {
+      revision: 0,
+      enabled: true,
+      sources: ['memory'],
+      reliability: { ...defaultPolicy(), planning: true },
+    });
+    const saved = await api.continuity.update(owner, {
+      revision: 1,
+      action: 'save_goal',
+      title: 'Ship',
+      state: 'active',
+      targetAt,
+      steps: [{ label: 'Prepare', minutes: 60, done: false }],
+    });
+    const readPlan = async () => (await api.continuity.read(owner, personal)).situations[0].outlook!;
+    const original = saved.situations[0].outlook!;
+    // Only seven hours are available. An earlier 6.5-hour commitment leaves
+    // thirty minutes for the one-hour goal before the first sync.
+    assert.equal(original.status, 'behind');
+    assert.equal(original.startBy, undefined);
+    await tick();
+    assert.equal((await readPlan()).status, original.status);
+    candidates = [];
+    await tick();
+    assert.equal((await readPlan()).startBy, '2026-03-09T15:00:00.000Z');
+    candidates = [initial];
+    assert.equal((await readPlan()).status, original.status);
+    await tick();
+    const item = (await page()).items.find((entry) => entry.title === initial.title)!;
+    await api.continuity.update(owner, {
+      revision: saved.revision,
+      action: 'situation_link',
+      decision: 'confirm',
+      id: saved.goals[0].id,
+      itemId: item.id,
+    });
+    // A provider outage can let the original row expire before a revised
+    // deadline arrives. The owner's confirmed relationship still applies.
+    await db('insight_items').where({ id: item.id }).update({ state: 'expired', expires: now - 1 });
+    initial.effortHistory = { minutes: 60, samples: 3 };
+    initial.summary = 'Changed commitment time';
+    initial.confirmedDueAt = '2026-03-09T11:00:00.000Z';
+    const current = await readPlan();
+    assert.equal(current.startBy, '2026-03-09T15:00:00.000Z');
+    assert.ok(current.risks.some((risk) => risk.includes('due before this goal')));
+    assert.deepEqual(current.evidenceIds, []);
+    await tick();
+    assert.deepEqual((await readPlan()).evidenceIds, [item.id]);
+    const updated = (await page()).items.find((entry) => entry.id === item.id)!;
+    await api.feedback(owner, item.id, { action: 'dismiss', revision: updated.revision });
+    assert.equal((await api.clear(owner)).cleared, 1);
+    const cleared = await readPlan();
+    assert.ok(!cleared.risks.some((risk) => risk.includes('due before this goal')));
+    assert.deepEqual(cleared.evidenceIds, []);
+  });
+
+  it('can schedule manual milestones with no connected sources and no background delivery', async () => {
+    await api.save(owner, {
+      revision: 0,
+      enabled: true,
+      sources: [],
+      reliability: { ...defaultPolicy(), planning: true },
+    });
+    const saved = await api.continuity.update(owner, {
+      revision: 1,
+      action: 'save_goal',
+      title: 'Local planning',
+      state: 'active',
+      targetAt: '2026-03-09T16:00:00.000Z',
+      steps: [{ label: 'Review', minutes: 60, done: false }],
+    });
+    assert.equal(saved.situations[0].outlook?.startBy, '2026-03-09T15:00:00.000Z');
+    await tick();
+    assert.equal(reads, 0);
+    assert.equal(deliveries.length, 0);
+  });
+
+  it('persists planning hours through other edits, replans immediately and protects competing device writes', async () => {
+    await enable();
+    await api.save(owner, {
+      revision: 1,
+      reliability: { ...defaultPolicy(), planning: true, predictiveAlerts: true },
+    });
+    const read = () => api.continuity.read(owner, personal);
+    const targetAt = '2026-03-15T12:00:00.000Z';
+    const initial = await api.continuity.update(owner, {
+      revision: 2,
+      action: 'save_goal',
+      title: 'Weekend handoff',
+      state: 'active',
+      targetAt,
+      steps: [{ label: 'Prepare slides', minutes: 90, done: false }],
+    });
+    assert.equal(initial.situations[0].outlook?.startBy, '2026-03-13T15:30:00.000Z');
+    const workSchedule = [{ day: 7, start: '08:30', end: '11:15' }];
+    const apply = () => api.continuity.update(owner, { revision: 3, action: 'settings', workSchedule });
+    const result = await apply();
+    assert.equal(result.situations[0].outlook?.startBy, '2026-03-15T09:45:00.000Z');
+    assert.equal(result.situations[0].outlook?.targetAt, targetAt);
+    await assert.rejects(apply(), /changed/);
+    await api.continuity.update(owner, { revision: 4, action: 'settings', smartCatchUp: true });
+    await tick();
+    assert.deepEqual((await read()).workSchedule, workSchedule);
+    assert.deepEqual((await repo.account(owner)).continuity?.workSchedule, workSchedule);
+    const restored = await api.continuity.update(owner, {
+      revision: 5,
+      action: 'settings',
+      workSchedule: initial.workSchedule,
+    });
+    assert.equal(restored.situations[0].outlook?.startBy, initial.situations[0].outlook?.startBy);
+  });
+
+  it('saves a working week and account zone atomically and rejects stale device edits', async () => {
+    await api.save(owner, {
+      revision: 0,
+      enabled: true,
+      sources: [],
+      timeZone: 'UTC',
+      reliability: { ...defaultPolicy(), planning: true },
+    });
+    const initial = await api.continuity.read(owner, personal);
+    const workSchedule = [{ day: 1, start: '22:00', end: '04:15' }];
+    now += 1000;
+    const timeZone = 'America/New_York';
+    const saved = await api.continuity.update(owner, {
+      action: 'settings',
+      revision: initial.revision,
+      timeZone,
+      workSchedule,
+    });
+    assert.equal(saved.revision, initial.revision + 1);
+    assert.equal(saved.timeZone, timeZone);
+    await assert.rejects(
+      api.continuity.update(owner, {
+        action: 'settings',
+        revision: initial.revision,
+        timeZone: 'Asia/Tokyo',
+        workSchedule: initial.workSchedule,
+      }),
+      /changed/,
+    );
+    await assert.rejects(api.save(owner, { revision: initial.revision, timeZone: 'UTC' }), /changed/);
+    const account = await repo.account(owner);
+    assert.equal(account.settings.timeZone, timeZone);
+    assert.deepEqual(account.continuity?.workSchedule, workSchedule);
+    assert.equal(recordingZone(account.zoneHistory!, now - 1), 'UTC');
+    assert.equal(recordingZone(account.zoneHistory!, now), timeZone);
+    const other = await api.continuity.update(owner, {
+      action: 'settings',
+      revision: saved.revision,
+      smartCatchUp: true,
+    });
+    assert.equal(other.timeZone, timeZone);
+    assert.deepEqual(other.workSchedule, workSchedule);
+  });
+
+  it('keeps local working hours when the owner changes time zones and leaves the deadline and quiet time alone', async () => {
+    const targetAt = '2026-03-10T20:00:00.000Z';
+    const workSchedule = [{ day: 1, start: '22:00', end: '05:15' }];
+    await api.save(owner, {
+      revision: 0,
+      enabled: true,
+      sources: [],
+      timeZone: 'America/New_York',
+      quietStart: '21:30',
+      quietEnd: '06:15',
+      reliability: { ...defaultPolicy(), planning: true },
+    });
+    await api.continuity.update(owner, { revision: 1, action: 'settings', workSchedule });
+    const initial = await api.continuity.update(owner, {
+      revision: 2,
+      action: 'save_goal',
+      title: 'Overnight handoff',
+      targetAt,
+      state: 'active',
+      steps: [{ label: 'Prepare report', minutes: 60, done: false }],
+    });
+    assert.equal(initial.situations[0].outlook?.startBy, '2026-03-10T08:15:00.000Z');
+    await api.save(owner, { revision: 3, timeZone: 'Asia/Kathmandu' });
+    const moved = await api.continuity.read(owner, personal);
+    assert.equal(moved.situations[0].outlook?.startBy, '2026-03-09T22:30:00.000Z');
+    assert.equal(moved.situations[0].outlook?.targetAt, targetAt);
+    assert.deepEqual(moved.workSchedule, workSchedule);
+    const { settings } = await repo.account(owner);
+    assert.equal(settings.quietStart, '21:30');
+    assert.equal(settings.quietEnd, '06:15');
+  });
+
+  it('replans an ordered goal after a lost day, completion and recovery, without moving the target', async () => {
+    await enable();
+    await api.save(owner, {
+      revision: 1,
+      reliability: { ...defaultPolicy(), planning: true, predictiveAlerts: true },
+    });
+    const steps = [
+      { label: 'Prepare release', minutes: 480, done: false },
+      { label: 'Run tests', minutes: 960, done: false },
+    ];
+    const targetAt = '2026-03-13T17:00:00.000Z';
+    const initial = await api.continuity.update(owner, {
+      revision: 2,
+      action: 'save_goal',
+      title: 'Ship',
+      targetAt,
+      steps,
+      state: 'active',
+    });
+    const id = initial.goals[0].id;
+    const read = async () => (await api.continuity.read(owner, personal)).situations[0].outlook;
+    assert.equal(initial.situations[0].outlook?.startBy, '2026-03-11T09:00:00.000Z');
+    await tick();
+    assert.ok((await page()).items.some((m) => m.title === 'Ship'));
+    now = Date.parse('2026-03-12T08:00:00Z');
+    await tick();
+    assert.equal((await read())?.status, 'behind');
+    const history = async () =>
+      (await api.continuity.read(owner, personal)).situations[0].history.map((event) => event.detail);
+    assert.ok((await history()).some((text) => text.includes('Remaining steps no longer fit')));
+    await api.continuity.update(owner, {
+      action: 'save_goal',
+      revision: 3,
+      id,
+      title: 'Ship',
+      state: 'active',
+      steps: steps.map(({ label }, i) => ({ label, done: i === 0 })),
+    });
+    await tick();
+    const next = await read();
+    assert.ok((await history()).some((text) => text.includes('Remaining steps fit again')));
+    assert.equal(next?.startBy, '2026-03-12T09:00:00.000Z');
+    assert.equal(next?.milestones[0].minutes, 960);
+    assert.equal(next?.targetAt, targetAt);
+    await api.continuity.update(owner, {
+      action: 'save_goal',
+      revision: 4,
+      id,
+      title: 'Ship',
+      state: 'active',
+      targetAt: null,
+      steps,
+    });
+    assert.equal(await read(), undefined);
+  });
+
   describe('deadline protection under competing delivery constraints', () => {
     const configure = (policy: Partial<Policy>, prefs: Partial<ReturnType<typeof defaults>> = {}) =>
       api.save(owner, {

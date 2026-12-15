@@ -1,3 +1,5 @@
+import InsightTimeZone from './InsightTimeZone';
+import { deviceZone, zoneKey } from './timeZones';
 import SetupSummary from './settings/SetupSummary';
 import { automaticSources } from './settings/setup';
 import SettingsLayout from './settings/SettingsLayout';
@@ -35,7 +37,7 @@ type Props = {
   saving: boolean;
   offline: boolean;
   onEdit: (revision?: number) => void;
-  save: (input: InsightPreferences) => void;
+  save: (input: Parameters<InsightsClient['update']>[0]) => void;
 };
 function toggle<T>(list: T[], key: T) {
   return list.includes(key) ? list.filter((x) => x !== key) : [...list, key];
@@ -56,16 +58,15 @@ export default function InsightSettings({
 }: Readonly<Props>) {
   const busy = saving || offline;
   const [baseline] = useState(() =>
-    initial.revision ? initial : { ...initial, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+    initial.revision || !zoneKey(deviceZone()) ? initial : { ...initial, timeZone: deviceZone() },
   );
   const [draft, set] = useState(baseline);
   const changed = JSON.stringify(draft) !== JSON.stringify(baseline);
   const conflict = changed && baseline.revision !== initial.revision;
   const sourceCount = automaticSources(draft.sources, sources).length;
   const disabling = baseline.enabled && !draft.enabled;
-  const [zoneError, invalid] = useState(false);
+  const zoneError = !zoneKey(draft.timeZone) && (!initial.enabled || draft.timeZone !== initial.timeZone);
   function discard() {
-    invalid(false);
     set(baseline);
     onEdit();
   }
@@ -83,26 +84,15 @@ export default function InsightSettings({
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!changed || conflict || disabling || busy || !draft.enabled) return;
-    try {
-      new Intl.DateTimeFormat('en', { timeZone: draft.timeZone });
-    } catch {
-      invalid(true);
-      e.currentTarget.querySelector<HTMLInputElement>('input[list="insight-zones"]')?.focus();
-      return;
-    }
+    if (zoneError) return;
     if (!prioritiesValid(draft.reliability)) return;
-    const reliability = draft.reliability;
-    save(
-      reliability
-        ? {
-            ...draft,
-            reliability: {
-              ...reliability,
-              priorities: priorityTopics(reliability.priorities),
-            },
-          }
-        : draft,
-    );
+    // A legacy zone must not prevent unrelated edits such as revoking a grant.
+    // Only send the zone when the owner is actually changing it.
+    const { timeZone, ...settings } = draft;
+    const { reliability } = settings;
+    if (reliability)
+      settings.reliability = { ...reliability, priorities: priorityTopics(reliability.priorities) };
+    save(timeZone === initial.timeZone ? settings : { ...settings, timeZone });
   }
   function setting(
     key:
@@ -343,6 +333,11 @@ export default function InsightSettings({
                 <FocusPeriod until={draft.focusUntil} change={(focusUntil) => patch({ focusUntil })} />
               </>
             )}
+            <InsightTimeZone
+              value={draft.timeZone}
+              disabled={!status.available || busy}
+              change={(timeZone) => patch({ timeZone })}
+            />
             <div className="insight-choices insight-schedule">
               <label>
                 Alert level
@@ -372,25 +367,6 @@ export default function InsightSettings({
                   Up to {status.notificationCeiling ?? 100} alerts per day. Zero keeps updates in your inbox.
                 </small>
               </label>
-              <label>
-                Time zone
-                <input
-                  required
-                  list="insight-zones"
-                  disabled={!status.available}
-                  value={draft.timeZone}
-                  aria-invalid={zoneError}
-                  onChange={(e) => {
-                    invalid(false);
-                    patch({ timeZone: e.target.value });
-                  }}
-                />
-              </label>
-              <datalist id="insight-zones">
-                {Intl.supportedValuesOf?.('timeZone').map((zone) => (
-                  <option value={zone} key={zone} />
-                ))}
-              </datalist>
               <label>
                 Daily briefing <small>Optional</small>
                 <input
@@ -422,7 +398,6 @@ export default function InsightSettings({
               </label>
             </div>
             <ScheduleHint draft={draft} />
-            {zoneError && <p role="alert">Choose a valid time zone.</p>}
           </fieldset>
           <AlertSettings draft={draft} status={status} names={labels} sources={sources} patch={patch} />
           <div className="insight-save" data-changed={changed}>
@@ -441,6 +416,7 @@ export default function InsightSettings({
                 busy ||
                 conflict ||
                 !changed ||
+                zoneError ||
                 !prioritiesValid(draft.reliability) ||
                 (!status.available && !initial.enabled)
               }

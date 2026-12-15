@@ -20,6 +20,11 @@ export interface Binding {
   source: Source;
   read(context: ReadContext, signal: AbortSignal): Promise<Candidate[]>;
   /** Optional interruption signal for this exact grant. Never creates inbox evidence. */
+  calendarWindow?(
+    context: ReadContext,
+    signal: AbortSignal,
+    until: number,
+  ): Promise<import('../../domain/reliability/WorkCalendar.js').Interval[]>;
   busy?(context: ReadContext, signal: AbortSignal): Promise<boolean>;
 }
 

@@ -1,5 +1,6 @@
 import type { TaskDefinitionService } from '../../../../core/application/services/tasks/TaskDefinitionService.js';
-import { estimateEffort } from '../../domain/reliability/Planning.js';
+import { currentGoals } from '../../domain/continuity/Continuity.js';
+import { durations, estimateEffort } from '../../domain/reliability/Planning.js';
 import { CommitmentCoverage } from '../../domain/CommitmentCoverage.js';
 import type { Goal } from '../../domain/continuity/Continuity.js';
 import { feedbackSources } from '../../../../core/infrastructure/persistence/repositories/identity/RecordFeedbackReflection.js';
@@ -239,7 +240,13 @@ export class GaiaSources implements Sources {
     }
   }
 
-  async collect(a: Account, s: Scope, now: number, report?: (event: SourceDiagnostic) => void) {
+  async collect(
+    a: Account,
+    s: Scope,
+    now: number,
+    report?: (event: SourceDiagnostic) => void,
+    insights?: Map<string, { minutes: number; samples: number }>,
+  ) {
     const p = a.settings.sources;
     if (!this.hasDestinationAccess(p, s)) return [];
 
@@ -263,8 +270,15 @@ export class GaiaSources implements Sources {
     ];
     // A shadow commitment must not reappear as evidence in a visible linked item.
     const linked = base.filter((candidate) => visible(this.config, candidate.kind));
-    const authorized =
-      this.config.shadow || !visible(this.config, 'dependency') ? { ...a, continuity: undefined } : a;
+    const authorized = this.config.shadow
+      ? { ...a, continuity: undefined }
+      : {
+          ...a,
+          settings: {
+            ...a.settings,
+            categories: a.settings.categories.filter((kind) => visible(this.config, kind)),
+          },
+        };
     const extra = await this.connected.collect(authorized, s, now, linked, report).catch(() => []);
     const live = [...base, ...extra].map((item) =>
       contextualize(
@@ -278,6 +292,21 @@ export class GaiaSources implements Sources {
       a.settings.reliability?.planning && p.includes('learned') && context?.health.get('learned') === 'ok'
         ? live.map(estimateEffort(context.records, now, s, this.historyStart(a, s)))
         : live;
+    if (insights && estimates !== live && context) {
+      const lookup = durations(
+        context.records,
+        now,
+        this.historyStart(a, s),
+        true,
+        a.continuity?.workSchedule,
+      );
+      for (const goal of currentGoals(a.continuity, s)) {
+        for (const step of goal.steps) {
+          const match = lookup(step.label);
+          if (match) insights.set(step.label, match);
+        }
+      }
+    }
     const guarded = this.applyCoverage(estimates, coverage, p, settled);
     return [...guarded, ...(await this.previous(a, s, now).catch(() => []))];
   }
@@ -314,12 +343,17 @@ export class GaiaSources implements Sources {
     return this.connected.busy(owner, now);
   }
 
+  calendarWindow(a: Account, now: number, until: number) {
+    return this.connected.calendarWindow(a, now, until);
+  }
   async voiceAllowed(userId: string, conversationId: string, sessionId: string) {
     const session = await this.services
       .get<VoiceSessionRepository>(CoreTypes.VoiceSessionRepository)
       .find(sessionId, userId);
     return (
       session?.status === 'active' &&
+      !session.fullCallRecordingEnabled &&
+      session.recordingStatus !== 'active' &&
       session.leaseExpiresAt > Date.now() &&
       session.conversationId === conversationId &&
       (await this.reader.authorized(userId, personal, conversationId))

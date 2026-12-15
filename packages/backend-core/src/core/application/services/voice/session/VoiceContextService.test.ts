@@ -28,6 +28,7 @@ describe('Live restoration context', () => {
     const history = sandbox.createStubInstance(ConversationContextServiceImpl);
     const memory = sandbox.createStubInstance(MemoryContextAppServiceImpl);
     const registry = new RealtimeWorkingContextRegistry();
+    const briefings = { enabled: sandbox.stub<[string], Promise<boolean>>().resolves(false) };
     const scopes = sandbox.createStubInstance(ContextScopeResolverImpl);
     scopes.resolve.callsFake(personalContextScopes.resolve);
     conversations.getConversationById.resolves({ id: 'conversation', userId: 'owner' } as Conversation);
@@ -36,6 +37,7 @@ describe('Live restoration context', () => {
 
     return {
       conversations,
+      briefings,
       scopes,
       history,
       memory,
@@ -45,7 +47,8 @@ describe('Live restoration context', () => {
       policy,
       registry,
       memory,
-      scopes)
+      scopes,
+      briefings)
     };
   }
 
@@ -58,6 +61,28 @@ describe('Live restoration context', () => {
       content: [{ type: 'text', text }]
     };
   }
+
+  it('reserves local playback commands only on personal calls with spoken briefings enabled', async () => {
+    const s = fixture();
+    const prepare = () => s.service.prepare('owner', 'conversation', 'connection');
+    assert.doesNotMatch((await prepare()).instructions, /device playback command/);
+    s.briefings.enabled.resolves(true);
+    const regular = await prepare();
+    assert.match(regular.instructions, /device playback command/);
+    assert.match(regular.playbackGuidance!, /Do not delegate/);
+    s.briefings.enabled.rejects(new Error('Unavailable'));
+    assert.doesNotMatch((await prepare()).instructions, /device playback command/);
+    s.briefings.enabled.resetHistory();
+    s.briefings.enabled.resolves(true);
+    s.scopes.resolve.resolves({ version: 1, mode: 'default', projectId: null, fresh: true });
+    assert.doesNotMatch((await prepare()).instructions, /device playback command/);
+    s.scopes.resolve.resolves({ version: 1, mode: 'project-only', projectId: 'a' });
+    assert.doesNotMatch((await prepare()).instructions, /device playback command/);
+    s.scopes.resolve.callsFake(personalContextScopes.resolve);
+    s.conversations.getConversationById.resolves({ id: 'conversation', userId: 'owner', assistantId: 'named' } as Conversation);
+    assert.doesNotMatch((await prepare()).instructions, /device playback command/);
+    sinon.assert.notCalled(s.briefings.enabled);
+  });
 
   it('keeps same-chat speech history on Fresh reconnect and revokes an already open regular call', async () => {
     const s = fixture([message('spoken', 'We just discussed the microphone.')]);
