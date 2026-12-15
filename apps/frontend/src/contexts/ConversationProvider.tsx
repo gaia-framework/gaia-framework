@@ -1,5 +1,6 @@
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
+import { v4 as uuidv4 } from 'uuid';
 import { useServices } from '../hooks/useServices';
 import type { Conversation, ConversationActivityType, UpdateConversationParams } from "@gaia-framework/browser-sdk";
 import { useAuth, useUserEvents } from '../hooks';
@@ -25,11 +26,14 @@ const logConversationRefresh = (...args: unknown[]) => {
 };
 
 const createClientMutationId = () => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
     return crypto.randomUUID();
   }
 
-  return `mutation-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  // The server accepts only UUID-shaped mutation IDs. This header is optional.
+  return typeof globalThis.crypto?.getRandomValues === 'function'
+    ? uuidv4({ random: crypto.getRandomValues(new Uint8Array(16)) })
+    : undefined;
 };
 
 const mapConversationSummary = (item: any, existing?: Conversation | null): Conversation => ({
@@ -602,7 +606,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   ) => {
     logger.log(`Creating conversation with model: ${model}`);
     const clientMutationId = createClientMutationId();
-    pendingCreateMutationIdsRef.current.add(clientMutationId);
+    if (clientMutationId) pendingCreateMutationIdsRef.current.add(clientMutationId);
 
     try {
       const creationOptions: [delegation?: { enabled: boolean }, projectId?: string, fresh?: boolean] = options?.fresh !== undefined
@@ -616,13 +620,15 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       logger.log(`Setting active conversation after adding convo: ${JSON.stringify(data)}}`);
       if (options?.activate !== false) await setActiveConversation(data.id);
 
-      window.setTimeout(() => {
-        pendingCreateMutationIdsRef.current.delete(clientMutationId);
-      }, 10000);
+      if (clientMutationId) {
+        window.setTimeout(() => {
+          pendingCreateMutationIdsRef.current.delete(clientMutationId);
+        }, 10000);
+      }
 
       return data.id;
     } catch (error) {
-      pendingCreateMutationIdsRef.current.delete(clientMutationId);
+      if (clientMutationId) pendingCreateMutationIdsRef.current.delete(clientMutationId);
       throw error;
     }
   };

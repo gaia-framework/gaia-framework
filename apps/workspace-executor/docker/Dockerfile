@@ -38,10 +38,12 @@ RUN sed -i \
 		software-properties-common \
 	&& rm -rf /var/lib/apt/lists/*
 
-# Install .NET SDK 9.
-RUN wget https://dot.net/v1/dotnet-install.sh && \
-	chmod +x dotnet-install.sh && \
-	./dotnet-install.sh --version 9.0.311 --install-dir /usr/share/dotnet && \
+# Pin Microsoft's installer independently of the SDK version.
+RUN curl --fail --silent --show-error --retry 3 --proto '=https' --max-redirs 0 \
+		https://raw.githubusercontent.com/dotnet/install-scripts/5147e32300a8e908f5d737c8cff63a76b4b63531/src/dotnet-install.sh \
+		-o dotnet-install.sh && \
+	echo '082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e  dotnet-install.sh' | sha256sum --check - && \
+	bash dotnet-install.sh --version 9.0.311 --install-dir /usr/share/dotnet && \
 	ln -s /usr/share/dotnet/dotnet /usr/bin/dotnet && \
 	rm dotnet-install.sh
 

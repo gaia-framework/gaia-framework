@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { validate as isUuid } from 'uuid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConversationContext } from './ConversationContext';
 import { ConversationProvider } from './ConversationProvider';
@@ -220,6 +221,43 @@ describe('ConversationProvider', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['randomUUID', 'getRandomValues'])('correlates concurrent creates with %s', async mode => {
+    const randomUUID = vi.fn()
+      .mockReturnValueOnce('00000000-0000-4000-8000-000000000001')
+      .mockReturnValueOnce('00000000-0000-4000-8000-000000000002');
+    const getRandomValues = vi.fn()
+      .mockReturnValueOnce(new Uint8Array(16).fill(1))
+      .mockReturnValueOnce(new Uint8Array(16).fill(2));
+    vi.stubGlobal('crypto', {
+      randomUUID: mode === 'randomUUID' ? randomUUID : undefined,
+      getRandomValues,
+    });
+    render(<MemoryRouter><ConversationProvider><Probe /></ConversationProvider></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('conversation-count').textContent).toBe('1'));
+
+    const create = screen.getByText('add-without-activation');
+    await act(async () => {
+      fireEvent.click(create);
+      fireEvent.click(create);
+    });
+    const ids = createConversation.mock.calls.map(call => call[4]);
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect(isUuid(id)).toBe(true);
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(randomUUID).toHaveBeenCalledTimes(mode === 'randomUUID' ? 2 : 0);
+    expect(getRandomValues).toHaveBeenCalledTimes(mode === 'getRandomValues' ? 2 : 0);
+  });
+
+  it('still creates the conversation without a mutation header when Web Crypto is unavailable', async () => {
+    vi.stubGlobal('crypto', undefined);
+    render(<MemoryRouter><ConversationProvider><Probe /></ConversationProvider></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('conversation-count').textContent).toBe('1'));
+    fireEvent.click(screen.getByText('add-conversation'));
+    await waitFor(() => expect(screen.getByTestId('active-conversation').textContent).toBe('conversation-2'));
+    expect(createConversation.mock.calls[0][4]).toBeUndefined();
   });
 
   it.each([true, false])('creates a conversation with activate=%s', async (activate) => {
