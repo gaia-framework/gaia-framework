@@ -33,6 +33,11 @@ try {
   }
   await button(page, 'Save settings').wait();
   await page.setViewport({ width: 395, height: 844 });
+  await page.waitForSelector('.insight-view-select select', { visible: true });
+  assert.equal(
+    await page.$eval('.insight-view-select select', (el) => (el as HTMLSelectElement).value),
+    'settings',
+  );
   const overflow = await page.$eval('.insights-page', (el) => el.scrollWidth - el.clientWidth);
   assert.equal(overflow, 0);
   assert.deepEqual(errors, []);

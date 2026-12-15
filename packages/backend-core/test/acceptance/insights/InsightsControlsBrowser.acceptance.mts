@@ -69,8 +69,22 @@ try {
   await byName('Preview reminder').click();
   const item = (await api(root)).items.find((i: { confirmedDueAt?: string }) => !!i.confirmedDueAt);
   const when = new Date(Date.parse(item.confirmedDueAt) - 900000).toISOString();
-  await page.waitForFunction((time: string) => document.body.innerText.includes(time), {}, when);
+  await page.waitForSelector('.insight-parameters summary', { visible: true });
+  const terms = await page.$eval(
+    '.insight-review:has(.insight-parameters)',
+    (el) => (el as HTMLElement).innerText,
+  );
+  assert.match(terms, /UTC/);
+  assert.match(terms, /review and approve/);
+  assert.match(terms, /Provider charges may apply/);
+  assert.ok(!terms.includes('commitmentMemoryId'));
   await screen('preview');
+  await page.click('.insight-parameters summary');
+  const parameters = await page.$eval('.insight-parameters pre', (el) => JSON.parse(el.textContent ?? ''));
+  assert.equal(parameters.schedule.dueAt, when);
+  await page.click('.insight-parameters summary');
+  await byName('Cancel').click();
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Create reminder');
   console.log('PASS live React focus, shadow, restoration and dated preview');
 } catch (error) {
   await screen('diagnostic');

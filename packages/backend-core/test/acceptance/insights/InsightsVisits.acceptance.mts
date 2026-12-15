@@ -60,6 +60,7 @@ try {
   assert.deepEqual(await review('/preferences'), before);
   await screenshot('Quiet');
   await page.setViewport({ width: 390, height: 844 });
+  await page.waitForSelector('.insight-view-select select', { visible: true });
   await screenshot('Quiet-narrow');
   await page.setViewport({ width: 1440, height: 940 });
   await button('Since my last visit').click();

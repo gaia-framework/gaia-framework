@@ -52,6 +52,8 @@ try {
   await page.click('#insight-semantic');
   assert.ok(await page.$eval('#insight-semantic', (el) => (el as HTMLInputElement).checked));
   await page.setViewport({ width: 395, height: 844 });
+  await page.waitForSelector('.insight-view-select select', { visible: true });
+  assert.ok(await page.$eval('#insight-semantic', (el) => (el as HTMLInputElement).checked));
   assert.equal(await page.$eval('.insights-page', (el) => el.scrollWidth - el.clientWidth), 0);
   console.log(
     'PASS React history preview, cancel, explicit import, diagnostics, semantic control and narrow layout',
