@@ -7,6 +7,7 @@ import {
 } from '../../../core/domain/ports/services/realtime/UserSessionPresenceService.js';
 
 const userEventCursorsSchema = z.object({
+  insight: z.number().int().nonnegative().optional(),
   conversation: z.number().int().nonnegative().optional(),
   notification: z.number().int().nonnegative().optional(),
 }).partial();

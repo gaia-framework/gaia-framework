@@ -740,6 +740,48 @@ describe("conversation recall SQLite persistence", () => {
     })).to.be.null;
   });
 
+  it("validates undated assistant text without losing the dated owner statement or inventing a date", async () => {
+    const conversationId = "10000000-0000-0000-0000-000000000001";
+    const chunkId = "60000000-0000-0000-0000-000000000003";
+    const user = "Inspect the oxygen tanks.";
+    const reply = "Okay.";
+    const timestamp = new Date("2026-12-01T10:00:00Z");
+    const body = `User: ${user}\n\nAssistant: ${reply}`;
+    await insertChunk(chunkId, body, [1, 0]);
+    await knex("conversation_recall_chunks").where({ id: chunkId }).update({
+      sourceCount: 2,
+      contentHash: hashConversationRecallText(`Conversation: Docker deployment\n\n${body}`),
+    });
+    for (const [ordinal, text] of [user, reply].entries()) {
+      const messageId = "60000000-0000-0000-0000-00000000001" + ordinal;
+      const sequence = ordinal + 1;
+      const role = ordinal ? "assistant" : "user";
+      await knex("messages").insert({
+        id: messageId, conversationId, sequence, role,
+        content: JSON.stringify([{ type: "text", text }]),
+        timestamp: ordinal ? null : timestamp,
+      });
+      await knex("conversation_recall_chunk_sources").insert({
+        chunkId, messageId, ordinal, sequence, role,
+        messageTimestamp: ordinal ? new Date(0) : timestamp,
+        contentHash: hashConversationRecallText(text),
+        startOffset: 0, endOffset: text.length,
+      });
+    }
+    const repository = new KnexConversationRecallCanonicalRepository(knex, tokens);
+    const read = () => repository.hydrateCandidate({
+      userId: "user-1", defaultEnabled: true, conversationId, chunkId,
+      startSequence: 1, endSequence: 2, maximumTokens: 100,
+    });
+    const result = await read();
+    expect(result?.messages.map(message => message.text)).to.deep.equal([user]);
+    expect(result?.messages[0].createdAt).to.deep.equal(timestamp);
+    await knex("messages").where({ conversationId, role: "assistant" }).update({ timestamp });
+    expect(await read()).to.be.null;
+    await knex("messages").where({ conversationId }).update({ timestamp: null });
+    expect(await read()).to.be.null;
+  });
+
   it("hydrates only the exact canonical span represented by a recall chunk", async () => {
     const messageId = "60000000-0000-0000-0000-000000000001";
     const chunkId = "60000000-0000-0000-0000-000000000002";

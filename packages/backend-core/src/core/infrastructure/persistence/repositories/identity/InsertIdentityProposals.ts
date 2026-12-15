@@ -15,14 +15,18 @@ export async function insertProposals(
   source: string,
   now: number,
   allowComparison = false,
+  feedbackId?: string,
 ): Promise<number> {
   let count = 0;
   for (const item of supportedProposals(proposals, source)) {
+    // An explicit feedback decision has an independent undo key, even if
+    // the same quote already supported a separate background reflection.
     if (
-      await tx('adaptive_entries')
+      !feedbackId &&
+      (await tx('adaptive_entries')
         .where({ messageId, kind: item.kind, evidence: item.evidence })
         .whereNot('author', 'shared')
-        .first('id')
+        .first('id'))
     )
       continue;
     const content = item.content.trim().normalize('NFC');
@@ -50,7 +54,7 @@ export async function insertProposals(
     if (item.related && !target) continue;
     const rows = await tx('adaptive_entries')
       .insert({
-        id: randomUUID(),
+        id: feedbackId ?? randomUUID(),
         messageId,
         kind: item.kind,
         content,
@@ -60,7 +64,7 @@ export async function insertProposals(
         revision: 1,
         recordedAt: now,
       })
-      .onConflict(['messageId', 'kind', 'contentHash'])
+      .onConflict()
       .ignore()
       .returning('id');
     count += rows.length;

@@ -4,6 +4,7 @@ import TrashIcon from '../Icons/TrashIcon';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import EditIcon from '@mui/icons-material/Edit';
+import TipsAndUpdatesOutlinedIcon from '@mui/icons-material/TipsAndUpdatesOutlined';
 import FingerprintIcon from '@mui/icons-material/Fingerprint';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import './ItemList.css';
@@ -14,6 +15,7 @@ interface ItemListProps {
   onSelect: (id: string) => void;
   onRemove: (id: string) => void;
   onMove?: (id: string) => void;
+  onOpenInsights?: (id: string) => void;
   onOpenIdentity?: (id: string) => void;
   onEdit?: (id: string) => void; // Optional prop
   showEdit?: boolean;
@@ -28,6 +30,7 @@ const ItemList: React.FC<ItemListProps> = ({
   onSelect,
   onRemove,
   onEdit,
+  onOpenInsights,
   onOpenIdentity,
   onMove,
   showEdit = true,
@@ -82,6 +85,11 @@ const ItemList: React.FC<ItemListProps> = ({
                 {showEdit && onEdit && (
                   <Dropdown.Item onClick={() => onEdit(item.id)}>
                     <EditIcon /> Edit
+                  </Dropdown.Item>
+                )}
+                {onOpenInsights && (
+                  <Dropdown.Item onClick={() => onOpenInsights(item.id)}>
+                    <TipsAndUpdatesOutlinedIcon /> View insights
                   </Dropdown.Item>
                 )}
                 {onOpenIdentity && (

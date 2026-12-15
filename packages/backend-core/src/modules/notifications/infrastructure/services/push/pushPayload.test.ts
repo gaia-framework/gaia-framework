@@ -24,6 +24,25 @@ const buildNotification = (overrides: Partial<Notification> = {}): Notification 
 });
 
 describe('buildNotificationPushPayload', () => {
+  it('redacts insight content and derives only a local structured route', () => {
+    const input = buildNotification({
+      type: 'insight.available',
+      title: 'secret subject',
+      preview: 'secret preview',
+      body: 'secret details',
+      action: { type: 'open_insight', targetId: 'item_1', href: 'https://other.test/secret' },
+    });
+    const payload = buildNotificationPushPayload(input);
+    expect(payload.title).to.equal('GAIA Insights');
+    expect(payload.data.url).to.equal('/insights/item_1');
+    expect(JSON.stringify(payload)).not.to.contain('secret');
+    for (const action of [null, { type: 'open_insight', targetId: '../secret' }, input.action && {
+      ...input.action, type: 'open_conversation',
+    }]) {
+      expect(buildNotificationPushPayload({ ...input, action }).data.url).to.equal('/insights');
+    }
+  });
+
   it('builds the workflow execution URL from a structured target', () => {
     const payload = buildNotificationPushPayload(buildNotification({
       type: 'workflow.notification',

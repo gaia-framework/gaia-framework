@@ -18,7 +18,7 @@ it('chooses from changing live text, once per reply, with context and the last g
   await vi.waitFor(() => expect(play).toHaveBeenCalledOnce());
   expect(play).toHaveBeenCalledWith(choice);
   expect(decide).toHaveBeenCalledOnce();
-  expect(decide.mock.calls[0][0].lines.map((item: { text: string }) => item.text)).toEqual(['The envelope arrived.', 'Wow']);
+  expect(decide.mock.calls[0][0].lines.map((item: { text: string }) => item.text)).toEqual(['The envelope arrived.', 'Wow indeed']);
   actor.caption('two', 'user', 'x'.repeat(700));
   actor.reply();
   await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
@@ -34,7 +34,7 @@ it.each(['clear','detach','new turn'])('ignores a late result after %s', async m
   const decide = vi.fn(() => result.promise);
   const presence = new VoicePresence();
   const detach = presence.attach(new VoiceDirector(decide, play));
-  presence.caption('user','I finally did it',true,false,'u');
+  presence.caption('user','I finally did it',false,false,'u');
   presence.caption('assistant','Fantastic!',true,false,'a');
   await Promise.resolve();
   expect(decide).toHaveBeenCalledOnce();
@@ -68,7 +68,7 @@ it('times out silently and never replays a stale choice', async () => {
   const play = vi.fn();
   const result = Promise.withResolvers<typeof choice>();
   const actor = new VoiceDirector(() => result.promise, play);
-  actor.caption('u','user','hello');
+  actor.caption('u','user','hello',false,true);
   actor.reply();
   await vi.advanceTimersByTimeAsync(3000);
   expect(play).toHaveBeenCalledWith();
@@ -131,14 +131,14 @@ it('remembers only four recent performances and clears them when interrupted', a
   const dir = vi.fn().mockResolvedValue(choice);
   const actor = new VoiceDirector(dir, vi.fn());
   for (let turn = 0; turn < 6; turn++) {
-    actor.caption('u' + turn, 'user', 'unrelated test ' + turn);
+    actor.caption('u' + turn, 'user', 'unrelated test ' + turn, false, true);
     actor.reply();
     await vi.advanceTimersByTimeAsync(1);
   }
   expect(dir.mock.calls[0][0].recent).toEqual([]);
   expect(dir.mock.calls[5][0].recent).toEqual(Array(4).fill({ gesture: 'bow', face: 'Curious' }));
   actor.reset(true);
-  actor.caption('interrupt', 'user', 'new thought');
+  actor.caption('interrupt', 'user', 'new thought', false, true);
   actor.reply();
   await vi.advanceTimersByTimeAsync(1);
   expect(dir.mock.calls[6][0]).toMatchObject({ previous: choice, recent: [] });
@@ -150,14 +150,14 @@ it('suppresses an old decision when input overlaps and keeps the next turn avail
   const decide = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue(choice);
   const play = vi.fn();
   const actor = new VoiceDirector(decide, play);
-  actor.caption('one', 'user', 'First');
+  actor.caption('one', 'user', 'First', false, true);
   actor.reply();
   await vi.advanceTimersByTimeAsync(1);
   actor.yieldFloor();
   old.resolve(choice);
   await vi.advanceTimersByTimeAsync(1);
   expect(play).not.toHaveBeenCalled();
-  actor.caption('two', 'user', 'Actually');
+  actor.caption('two', 'user', 'Actually', false, true);
   actor.yieldFloor();
   actor.reply();
   await vi.advanceTimersByTimeAsync(1);
@@ -169,11 +169,14 @@ it('uses one decision when playout precedes the final word and the reply caption
   const actor = new VoiceDirector(decide, vi.fn());
   actor.caption('u', 'user', 'The build');
   actor.reply();
-  actor.caption('u', 'user', 'The build finished', true);
+  await vi.advanceTimersByTimeAsync(160);
+  expect(decide).not.toHaveBeenCalled();
+  actor.caption('u', 'user', 'The build finished', true, true);
   actor.caption('a', 'assistant', 'Great');
   await vi.advanceTimersByTimeAsync(1);
   expect(decide).toHaveBeenCalledOnce();
-  actor.caption('followup', 'user', 'Exactly');
+  expect(decide.mock.calls[0][0].lines[0].text).toBe('The build finished');
+  actor.caption('followup', 'user', 'Exactly', false, true);
   actor.reply();
   await vi.advanceTimersByTimeAsync(1);
   expect(decide.mock.calls[1][0].lines[0].text).toBe('The build finished');
@@ -188,7 +191,7 @@ it('starts on a settled caption, keeps the selected style and cancels on an inte
   await vi.advanceTimersByTimeAsync(120);
   expect(decide).not.toHaveBeenCalled();
   actor.caption('b','user','¡Mi primer juego!',false,true);
-  await vi.advanceTimersByTimeAsync(190);
+  await vi.advanceTimersByTimeAsync(360);
   actor.reply();
   expect(decide).toHaveBeenCalledOnce();
   const [request, signal] = decide.mock.calls[0];
@@ -205,10 +208,61 @@ it('uses only the returned mood for speech tone and carries a spoken style chang
   const actor = new VoiceDirector(decide, vi.fn(), 'lively');
   for (const key of ['a', 'b', 'c']) {
     if (key === 'c') actor.reset();
-    actor.caption(key, 'user', 'test');
+    actor.caption(key, 'user', 'test', false, true);
     actor.reply();
     await vi.advanceTimersByTimeAsync(1);
     expect(actor.tone).toBe('gentle');
   }
   expect(decide.mock.calls.map(call => call[0].style)).toEqual(['lively', 'calm', 'lively']);
+});
+
+it('bounds the partial caption wait and drops a superseded or detached turn', async () => {
+  vi.useFakeTimers();
+  const decide = vi.fn().mockResolvedValue(choice);
+  const actor = new VoiceDirector(decide, vi.fn());
+  actor.caption('one', 'user', 'old');
+  actor.reply();
+  await vi.advanceTimersByTimeAsync(150);
+  actor.caption('two', 'user', 'current');
+  actor.caption('reply', 'assistant', 'yes');
+  await vi.advanceTimersByTimeAsync(170);
+  expect(decide).not.toHaveBeenCalled();
+  actor.caption('two', 'user', 'current update', true);
+  await vi.advanceTimersByTimeAsync(80);
+  expect(decide).toHaveBeenCalledOnce();
+  expect(decide.mock.calls[0][0].lines[1].text).toBe('current update');
+  actor.caption('three', 'user', 'stop');
+  actor.reply();
+  actor.reset();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(decide).toHaveBeenCalledOnce();
+});
+
+it.each(['expired','cleared','aborted','old revision'])('drops %s startup captions before the director attaches', async mode => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const presence = new VoicePresence();
+  const decide = vi.fn();
+  presence.prepare(controller.signal);
+  presence.caption('user', 'do not replay', false, false, 'old', mode === 'old revision');
+  if (mode === 'expired') await vi.advanceTimersByTimeAsync(2500);
+  if (mode === 'cleared') presence.clear();
+  if (mode === 'aborted') controller.abort();
+  const detach = presence.attach(new VoiceDirector(decide, vi.fn()));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(decide).not.toHaveBeenCalled();
+  detach();
+});
+
+it('keeps the caller in the four-line window when reply segments race the final revision', async () => {
+  vi.useFakeTimers();
+  const decide = vi.fn().mockResolvedValue(choice);
+  const actor = new VoiceDirector(decide, vi.fn());
+  actor.caption('turn', 'user', 'almost');
+  for (let i = 0; i < 5; i++) actor.caption('part' + i, 'assistant', 'reply ' + i);
+  actor.caption('turn', 'user', 'finished', true, true);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(decide).toHaveBeenCalledOnce();
+  expect(decide.mock.calls[0][0].lines.map((line: { text: string }) => line.text))
+    .toEqual(['finished', 'reply 2', 'reply 3', 'reply 4']);
 });

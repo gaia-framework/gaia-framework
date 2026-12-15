@@ -66,6 +66,23 @@ describe('AI direction for voice calls', () => {
     assert.deepEqual(values(questions, 'style'), ['keep', ...Object.keys(styles)]);
   });
 
+  it('can deliver every catalog selection in a compatible context without a transcript trigger', async () => {
+    const { choose, decide } = fixture();
+    const directed = async (values: Record<string, string>) => {
+      choose.resolves({ ...cue, gesture: 'nod', mood: 'steady', face: 'Soft', delivery: 'natural', sequence: 'single', ...values });
+      return decide({ lines: [{ speaker: 'user', text: '…' }] });
+    };
+    for (const gesture of Object.keys(gestures)) {
+      assert.equal((await directed({ gesture }))?.gesture, gesture);
+    }
+    for (const face of Object.keys(faces)) {
+      assert.equal((await directed({ face }))?.face, face);
+    }
+    for (const mood of Object.keys(moods)) {
+      assert.equal((await directed({ mood }))?.mood, mood);
+    }
+  });
+
   it('holds a mood across turns, lets a spoken style change win, and starts a new call independently', async () => {
     const { choose, decide } = fixture();
     const previous: Direction = { gesture: 'rest', face: 'Soft', mood: 'compassionate', style: 'calm' };
@@ -81,16 +98,73 @@ describe('AI direction for voice calls', () => {
     assert.deepEqual(await decide(), { ...cue, mood: 'steady', style: 'balanced' });
   });
 
-  it('rests a conspicuous choice for one turn without mutating future choices', async () => {
+  it('marks recent expressions and gestures without narrowing the catalog or leaking across calls', async () => {
     const { choose, decide } = fixture();
     const previous: Direction = { gesture: 'jump', face: 'Spark', mood: 'bright' };
     choose.resolves({ sequence: 'single', ...previous, delivery: 'natural', style: 'keep' });
-    assert.equal(await decide({ ...turn, previous }), undefined);
-    const [, limited] = choose.firstCall.args;
-    assert(!values(limited, 'gesture').includes('jump'));
-    assert(!values(limited, 'face').includes('Spark'));
-    assert(values(limited, 'gesture').includes('rest'));
-    assert.equal((await decide())?.gesture, 'jump');
+    assert.equal((await decide({ ...turn, previous }))?.gesture, 'jump');
+    const [, options] = choose.firstCall.args;
+    for (const name of ['gesture', 'face'] as const) {
+      const field = options.find(q => q.name === name)!;
+      assert.deepEqual(values(options, name), Object.keys(name === 'gesture' ? gestures : faces));
+      assert.match(field.choices.find(c => c.value === previous[name])!.description, /Recently used/);
+      assert(!field.instructions.includes(turn.lines[0].text));
+    }
+    await decide();
+    assert(!JSON.stringify(choose.secondCall.args[1]).includes('Recently used'));
+  });
+
+  it('keeps light gestures and preserves expression on consecutive peaks without prescribing a scene', async () => {
+    const { choose, decide } = fixture();
+    for (const gesture of Object.keys(gestures)) {
+      choose.resolves({ ...cue, gesture, mood: 'warm', sequence: 'single' });
+      assert.equal((await decide())?.gesture, gesture);
+    }
+    choose.resolves({ sequence: 'single', ...cue, gesture: 'doubleTake', face: 'Excited', mood: 'bright', delivery: 'emphatic' });
+    const previous: Direction = { gesture: 'jump', face: 'Proud', mood: 'bright', delivery: 'emphatic' };
+    assert.deepEqual(await decide({ ...turn, previous, style: 'lively' }), {
+      gesture: 'doubleTake', face: 'Excited', mood: 'bright', style: 'lively', delivery: 'natural',
+    });
+  });
+
+  it('reports only validated labels and bounded outcomes, even on malformed answers or provider failure', async () => {
+    const { choose } = fixture();
+    const debug = sandbox.stub();
+    const director = new CompanionDirector({ choose }, undefined, { debug });
+    const call = () => director.decide(turn, signal, 'private-user');
+    choose.resolves({ ...cue, gesture: 'comfort', delivery: 'still', sequence: 'single' });
+    await call();
+    sinon.assert.calledWithMatch(debug, 'Companion direction', { outcome: 'directed', selectedGesture: 'comfort', gesture: 'rest' });
+    choose.resolves({ ...cue, gesture: 'private-value', sequence: 'single' });
+    await call();
+    assert.equal(debug.lastCall.args[1].outcome, 'invalid');
+    choose.rejects(new Error('private-error'));
+    await call();
+    assert.equal(debug.lastCall.args[1].outcome, 'provider_error');
+    const logs = JSON.stringify(debug.args);
+    assert(!logs.includes('private-') && !logs.includes(turn.lines[0].text));
+    debug.throws();
+    choose.resolves({ ...cue, sequence: 'single' });
+    assert.equal((await call())?.gesture, 'release');
+  });
+
+  it('plays a cautious double take lightly without overriding calm, stillness or other sensitive moods', async () => {
+    const { choose, decide } = fixture();
+    const look = { ...cue, gesture: 'doubleTake', mood: 'cautious', face: 'Surprised', sequence: 'single' };
+    for (const delivery of ['light', 'natural', 'emphatic']) {
+      choose.resolves({ ...look, delivery });
+      for (const style of ['balanced', 'lively'] as const) {
+        const result = await decide({ ...turn, style });
+        assert.equal(result?.gesture, 'doubleTake');
+        assert.equal(result?.delivery, 'light');
+        assert.equal(result?.face, 'Surprised');
+      }
+      assert.equal((await decide({ ...turn, style: 'calm' }))?.gesture, 'rest');
+    }
+    for (const change of [{ delivery: 'still' }, { mood: 'tender' }, { mood: 'solemn' }, { gesture: 'jump' }]) {
+      choose.resolves({ ...look, ...change });
+      assert.equal((await decide())?.gesture, 'rest');
+    }
   });
 
   it('prevents clashing expressions on delicate turns and preserves explicit requests for stillness', async () => {

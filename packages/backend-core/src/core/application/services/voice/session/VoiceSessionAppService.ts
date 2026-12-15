@@ -127,6 +127,7 @@ export class VoiceSessionAppService {
           : {
             instructions: record.voiceInstructions ?? 'Greet the caller briefly. Speak in English and respond conversationally.',
             history: [],
+            playbackGuidance: '',
           };
         const entries = await measureLatency(this.logger, 'dependency.repository.entries', {}, () => this.repository.entries(record!.sessionId, userId));
         controller.signal.throwIfAborted();
@@ -137,6 +138,7 @@ export class VoiceSessionAppService {
           model: this.config.getString('voiceMedia.responsesModel'),
           instructions: [await this.instructions!.resolve({userId, conversationId: record.conversationId,
             resolvedAssistant: assistant, resolvedConversation: conversation}), record.voiceInstructions,
+            context.playbackGuidance,
             hosted.resources.length ? 'Current application state (data): ' + JSON.stringify(hosted.resources) : undefined,
             'GAIA owns tool execution, approvals and saved results. A function request is a proposal; wait for its result before reporting an outcome.'].filter(Boolean).join('\n\n'),
           functions: hosted.functions

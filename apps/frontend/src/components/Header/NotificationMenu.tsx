@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useNotifications } from '../../hooks';
 import type { Notification, NotificationAction } from '../../services/NotificationService';
 import { buildSettingsHash, getSettingsTabFromHash } from '../Modals/Settings/settingsRoute';
+import { insightNotificationPath } from '../../lib/notifications/insightNotificationPath';
 import { workflowNotificationPath } from '../../lib/notifications/workflowNotificationPath';
 import './NotificationMenu.css';
 
@@ -140,6 +141,14 @@ const NotificationMenu: React.FC = () => {
           search: location.search,
           hash: nextHash,
         }),
+      };
+    }
+
+    const insightPath = insightNotificationPath(action);
+    if (insightPath) {
+      return {
+        label: 'View Insights',
+        run: () => navigate(insightPath),
       };
     }
 

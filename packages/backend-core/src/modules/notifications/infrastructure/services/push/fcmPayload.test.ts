@@ -24,6 +24,19 @@ const notification = (overrides: Partial<Notification> = {}): Notification => ({
 });
 
 describe('buildFcmDataPayload', () => {
+  it('omits conversation identifiers and text from insight alerts', () => {
+    const data = buildFcmDataPayload(notification({
+      type: 'insight.available',
+      title: 'private subject',
+      body: 'private body',
+      metadata: { conversationId: 'private-id' },
+      action: { type: 'open_insight', targetId: 'i-1' },
+    }));
+    expect(data.url).to.equal('/insights/i-1');
+    expect(data).not.to.have.property('conversationId');
+    expect(JSON.stringify(data)).not.to.contain('private');
+  });
+
   it('creates a versioned, bounded, string-only Android payload', () => {
     const payload = buildFcmDataPayload(notification({
       title: `Response\n${'x'.repeat(200)}`,

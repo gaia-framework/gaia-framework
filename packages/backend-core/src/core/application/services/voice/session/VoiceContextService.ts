@@ -2,7 +2,8 @@ import { freshChatGuidance } from '../../../../domain/services/memory/FreshChatP
 import { sameContextScope } from '../../../../domain/models/projects/ContextScope.js';
 import { liveMemoryCheck } from '../../../../domain/ports/services/RunMemoryContext.js';
 import type { ContextScopeResolver } from '../../../../domain/ports/services/ContextScopeResolver.js';
-import { inject, injectable } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
+import { voiceBriefingPolicy, type VoiceBriefingPolicy } from '../../../../../shared/application/chat/VoiceBriefingPolicy.js';
 import CoreTypes from '../../../../infrastructure/di/types.js';
 import type { ConversationContextService } from '../../../../domain/services/chat/ConversationContextService.js';
 import type { ConversationRepository } from '../../../../domain/ports/repositories/conversations/ConversationRepository.js';
@@ -25,6 +26,7 @@ export class VoiceContextService {
     @inject(CoreTypes.RealtimeWorkingContextRegistry) private readonly workingContext: RealtimeWorkingContextRegistry,
     @inject(CoreTypes.MemoryContextAppService) private readonly memory: MemoryContextAppService,
     @inject(CoreTypes.ContextScopeResolver) private readonly scopes?: ContextScopeResolver,
+    @inject(voiceBriefingPolicy) @optional() private readonly briefings?: VoiceBriefingPolicy,
   ) {}
 
   async authorize(userId: string, conversationId: string) {
@@ -42,9 +44,17 @@ export class VoiceContextService {
     const scope = await this.scopes!.resolve(userId, conversationId);
     // Authorization precedes every history read. The reasoning context remains owned by Run admission.
     const voiceStartedAt = Date.now();
-    const [messages, memory] = await Promise.all([
+    const datePolicy = async () => await this.memory.voiceDateQuestion?.(userId, conversationId, scope) ?? '';
+    // The invitation is local audio. The model cannot hear it and must not
+    // independently construct a second briefing from unrelated context.
+    const playback = !scope.fresh && !scope.projectId && !conversation.assistantId
+      ? this.briefings?.enabled(userId).catch(() => false)
+      : false;
+    const [messages, memory, question, localPlayback] = await Promise.all([
       this.context.getRecentMessages(userId, conversationId, undefined, false),
       this.memory.composeInstructions(userId, MEMORY_LABEL, scope, { includeLearned: true, conversationId, voiceStartedAt }),
+      datePolicy(),
+      playback,
     ]);
     const memoryItem: HistoryItem[] = memory === MEMORY_LABEL ? [] : [
       {
@@ -76,7 +86,11 @@ export class VoiceContextService {
     ].join('\n\n') : this.text.instructions;
     const referenceGuidance = memory === MEMORY_LABEL ? '' :
       '\n\nThe GAIA reference in the call history contains authorized memories. When the caller asks what you remember, use the matching experience and its recorded details. Say when the evidence is insufficient. Only confirm a save after a successful result.';
-    const instructions = roleInstructions + (scope.fresh ? '\n\n' + freshChatGuidance : referenceGuidance);
+    const playbackGuidance = localPlayback
+      ? 'The app offers private briefings in local audio you cannot hear. The standalone phrase "Read my briefing" is a device playback command. For that phrase say only "Okay." and stop. Do not delegate, call tools, or read any details yourself. An isolated "Yeah, go ahead" without a pending question is also for the app and authorizes no tool or action.'
+      : '';
+    const instructions = roleInstructions + (scope.fresh ? '\n\n' + freshChatGuidance : referenceGuidance)
+      + (question ? '\n\n' + question : '') + (playbackGuidance ? '\n\n' + playbackGuidance : '');
 
     if (this.text.count(instructions) > 16_384)
       throw new Error('Live startup instructions exceed the provider limit');
@@ -86,10 +100,12 @@ export class VoiceContextService {
 
     return {
       instructions,
+      ...(playbackGuidance && { playbackGuidance }),
       checkMemory:liveMemoryCheck(memory,async () => {
         await this.authorize(userId,conversationId);
         return this.memory.composeInstructions(userId,MEMORY_LABEL, scope, { includeLearned: true, conversationId, voiceStartedAt });
-      }, async () => sameContextScope(await this.scopes!.resolve(userId, conversationId), scope)),
+      }, async () => sameContextScope(await this.scopes!.resolve(userId, conversationId), scope)
+        && (!question || await datePolicy() === question)),
       history: [...memoryItem, ...selected].map(({ role, text }) => ({ role, text })),
       conversation
     };

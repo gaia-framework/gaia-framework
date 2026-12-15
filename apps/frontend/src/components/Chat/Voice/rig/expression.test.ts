@@ -42,10 +42,15 @@ it('settles each new expression onto its own morph on both sides of the visor', 
 
 it('gives each mood a distinct resting posture and a valid face in every call state', () => {
   const postures = new Set<string>();
-  const idleFaces = new Set<Expression>();
+  const idleFaces = new Set<string>();
   for (const mood of Object.keys(moods) as Mood[]) {
     const pose = restingPose(mood, 'idle', 2);
-    idleFaces.add(pose.face);
+    // Compare the actual resting shapes, including the subtle idle blends.
+    const render = makeEye(shapes, false);
+    const weights: number[] = [];
+    render(weights, pose.face, 0, 0, 0, mood);
+    render(weights, pose.face, 1, 0, 0, mood);
+    idleFaces.add(weights.join(','));
     postures.add([pose.pitch, pose.tilt, pose.lean].join(','));
     for (const phase of ['idle', 'attend', 'busy', 'speaking']) {
       expect(Object.hasOwn(faces, restingPose(mood, phase, 2).face)).toBe(true);
@@ -53,6 +58,22 @@ it('gives each mood a distinct resting posture and a valid face in every call st
   }
   expect(idleFaces.size).toBe(Object.keys(moods).length);
   expect(postures.size).toBe(Object.keys(moods).length);
+});
+
+it('settles without joking eyes and releases the idle blend when directed', () => {
+  for (const mood of ['reassuring', 'content'] as const) {
+    const render = makeEye(shapes, false);
+    const weights: number[] = [];
+    const { face } = restingPose(mood, 'idle', 8);
+    render(weights, face, 0, 0, 0, mood);
+    render(weights, face, 1, 0, 0, mood);
+    expect(weights[shapes.KnowingSmile] + weights[shapes.SuppressedAmusement]).toBe(0);
+    expect(weights[shapes.Reassured]).toBeGreaterThan(0);
+    expect(weights[shapes.Neutral] + weights[shapes.Reassured]).toBeCloseTo(1);
+    render(weights, 'KnowingSmile', 2, 0, 0);
+    render(weights, 'KnowingSmile', 3, 0, 0);
+    expect(weights[shapes.KnowingSmile]).toBe(1);
+  }
 });
 
 it('keeps the scan together, reverses with the hands and settles on the caller', () => {

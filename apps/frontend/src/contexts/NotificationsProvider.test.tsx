@@ -278,6 +278,44 @@ describe('NotificationsProvider', () => {
     }
   });
 
+  it.each(['/', '/conversations/unconfirmed'])('holds proactive toasts in new or unverified chat %s', async (path) => {
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    getNotificationPreferencesMock.mockResolvedValueOnce({ categories: { insights: { toast: true, push: false } } });
+    renderWithRouter([path]);
+    await waitFor(() => expect(screen.getByTestId('preferences-state')).toHaveTextContent('ready'));
+    const notification = { id: 'alert', type: 'insight.available', action: { type: 'open_insight', targetId: 'i' } };
+    await act(async () => {
+      await capturedHandler.current?.({ type: 'notification.created', payload: { notification } }, { replayed: false });
+    });
+    expect(toastInfoMock).not.toHaveBeenCalled();
+    focus.mockRestore();
+  });
+
+  it('shows one redacted, local insight link in the foreground and never during replay', async () => {
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    getNotificationPreferencesMock.mockResolvedValueOnce({ categories: { insights: { toast: true, push: false } } });
+    renderWithRouter(['/tasks']);
+    await waitFor(() => expect(screen.getByTestId('preferences-state')).toHaveTextContent('ready'));
+
+    const notification = {
+      id: 'insight-alert', type: 'insight.available', title: 'Private title', preview: 'Private note',
+      action: { type: 'open_insight', targetId: 'i-1', href: 'https://untrusted.test' },
+    };
+    const event = { type: 'notification.created', payload: { notification } };
+    await act(async () => {
+      await capturedHandler.current?.(event, { replayed: true });
+      expect(toastInfoMock).not.toHaveBeenCalled();
+      await capturedHandler.current?.(event, { replayed: false });
+      await capturedHandler.current?.(event, { replayed: false });
+    });
+    focus.mockRestore();
+
+    expect(toastInfoMock).toHaveBeenCalledTimes(1);
+    render(<MemoryRouter>{toastInfoMock.mock.calls[0][0]}</MemoryRouter>);
+    expect(screen.queryByText('Private note')).toBeNull();
+    expect(screen.getByRole('link', { name: 'View Insights' })).toHaveAttribute('href', '/insights/i-1?notificationId=insight-alert');
+  });
+
   it('shows one toast for a live workflow notification and keeps its replay in the same inbox entry', async () => {
     getNotificationPreferencesMock.mockResolvedValueOnce({
       categories: { workflows: { toast: true, push: false } },
@@ -365,6 +403,14 @@ describe('NotificationsProvider', () => {
     await waitFor(() => expect(notificationsServiceMock.markNotificationRead).toHaveBeenCalledWith('notification-42'));
     await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(''));
     expect(screen.getByTestId('unread-count')).toHaveTextContent('0');
+  });
+
+  it('cleans up a withdrawn insight marker without dropping other route state', async () => {
+    notificationsServiceMock.markNotificationRead.mockRejectedValueOnce(new Error('withdrawn'));
+    renderWithRouterInStrictMode(['/insights/expired?notificationId=stale-item&view=briefing']);
+
+    await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^\?view=briefing$/));
+    expect(notificationsServiceMock.markNotificationRead).toHaveBeenCalledWith('stale-item');
   });
 
   it('keeps unread count authoritative when a loaded notification is marked read from a larger server total', async () => {

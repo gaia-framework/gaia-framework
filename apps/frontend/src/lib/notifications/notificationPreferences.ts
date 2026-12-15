@@ -11,6 +11,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORY_LABELS: Record<NotificationPrefere
   conversation_responses: 'Conversation responses',
   tool_approvals: 'Tool approvals',
   device_rules: 'Device rules',
+  insights: 'Insights',
   watchers: 'Watchers',
   workflows: 'Workflows',
 };
@@ -23,6 +24,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORY_DESCRIPTIONS: Record<NotificationP
   conversation_responses: 'Future long-running response completions that should surface outside the thread itself.',
   tool_approvals: 'Approval requests that need your decision before a conversation can continue.',
   device_rules: 'Connected-device event rules, such as motion or sensor alerts.',
+  insights: 'Private briefings and time-sensitive suggestions you enabled.',
   watchers: 'Alerts when a watcher finds the change you asked about.',
   workflows: 'Messages sent by notification steps in your workflows.',
 };
@@ -35,6 +37,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORY_ORDER: NotificationPreferenceCateg
   'conversation_responses',
   'tool_approvals',
   'device_rules',
+  'insights',
   'watchers',
   'workflows',
 ];
@@ -72,6 +75,9 @@ export const getNotificationPreferenceCategory = (notificationType: string): Not
     return 'workflows';
   }
 
+  if (notificationType === 'insight.available') {
+    return 'insights';
+  }
   if (notificationType === 'watcher.match') {
     return 'watchers';
   }

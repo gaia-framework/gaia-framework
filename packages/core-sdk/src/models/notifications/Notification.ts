@@ -8,6 +8,7 @@ export const NOTIFICATION_PREFERENCE_CATEGORIES = [
   'conversation_responses',
   'tool_approvals',
   'device_rules',
+  'insights',
   'watchers',
   'workflows',
 ] as const;

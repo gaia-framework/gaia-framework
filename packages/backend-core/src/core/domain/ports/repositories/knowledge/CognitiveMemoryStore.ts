@@ -20,7 +20,20 @@ export interface FinalCallerTranscript {
   text: string;
 }
 
+export interface MemoryFollowUp {
+  nextCaption?: string;
+  statementId: string;
+  conversationId: string;
+  statement: string;
+  question: string;
+  answerId: string;
+  answer: string;
+  observedAt: number;
+}
+
 export interface CognitiveMemoryStore {
+  canLearnFrom?(userId: string, conversationId: string): Promise<boolean>;
+  adjacentReplies?(userId: string, statementIds: string[]): Promise<MemoryFollowUp[]>;
   openRealtimeSpeech(userId: string, conversationId: string): Promise<RealtimeSpeechPermit | undefined>;
   captureRealtimeSpeech(permit: RealtimeSpeechPermit, transcript: FinalCallerTranscript): Promise<void>;
   runReceipts(
@@ -41,8 +54,18 @@ export interface CognitiveMemoryStore {
     memoryId: string,
     kind: MemoryActionKind,
     fingerprint: string,
+    /** Stable server-generated reservation for an idempotent standing action. */
+    reservedResourceId?: string,
   ): Promise<MemoryActionLink>;
   confirmAction(resourceId: string): Promise<void>;
+  hasCreatedAction?(
+    userId: string,
+    projectId: string | null,
+    memoryId: string,
+    kind: MemoryActionKind,
+    fingerprint: string,
+  ): Promise<boolean>;
+  privateChat?(userId: string, conversationId: string): Promise<boolean>;
   learning(userId: string): Promise<boolean>;
   chatDefault(userId: string): Promise<boolean>;
   setChatDefault(userId: string, fresh: boolean): Promise<void>;

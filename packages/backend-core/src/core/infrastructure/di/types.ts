@@ -434,6 +434,7 @@ const CoreTypes = {
   MemoryService: Symbol.for('MemoryService'),
   IdentityRepository: Symbol.for('IdentityRepository'),
   CognitiveMemoryStore: Symbol.for("CognitiveMemoryStore"),
+  MemoryChangeListener: Symbol.for('MemoryChangeListener'),
   MemoryAppService: Symbol.for('MemoryAppService'),
   FileService: Symbol.for('FileService'),
   // Factories

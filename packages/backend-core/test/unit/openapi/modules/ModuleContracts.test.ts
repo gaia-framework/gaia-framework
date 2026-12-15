@@ -22,6 +22,7 @@ const routerFiles: Record<string, string> = {
   MicrosoftIntegrationsController: 'integrations/infrastructure/api/MicrosoftIntegrationsController.ts',
   NotificationsRouter: 'notifications/infrastructure/api/v1/routers/NotificationsRouter.ts',
   UsersRouter: 'user/infrastructure/api/v1/routers/UsersRouter.ts',
+  InsightsRouter: 'proactive-intelligence/infrastructure/api/InsightsRouter.ts',
   WatchersRouter: 'watchers/infrastructure/api/WatchersRouter.ts',
   WorkflowsRouter: 'workflows/infrastructure/api/WorkflowsRouter.ts',
   WorkflowExecutionsRouter: 'workflows/infrastructure/api/WorkflowExecutionsRouter.ts',

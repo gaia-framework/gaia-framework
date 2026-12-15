@@ -10,6 +10,7 @@ GAIA separates the following forms of context.
 - **Durable memory** stores user-owned facts, preferences, projects, relationships, and decisions that should survive conversations.
 - **Conversation recall** retrieves source-grounded evidence from older conversations or older, non-represented spans of a permanent active conversation. It is read-only and tool-directed.
 - **[Adaptive Identity](./adaptive-identity.md)** is the optional journal of the participating assistant. An assistant can remember what happened and its interpretation of the experience. The owner's durable memory remains separate.
+- **[Proactive Intelligence](./proactive-intelligence.md)** can surface eligible commitments and other evidence in your private Insights inbox after you grant access to each source.
 - **Knowledge bases** retrieve managed documents and reference material.
 - **Knowledge graphs** model structured entities and relationships. They are not a substitute for personal memory ownership.
 

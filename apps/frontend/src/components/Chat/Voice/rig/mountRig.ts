@@ -1,3 +1,4 @@
+import { voiceTiming } from '../../../../utils/voice/voiceTiming';
 import { ReactionSequence, type Step } from './ReactionSequence';
 import type { VoicePresence } from '../../../../utils/voice/VoicePresence';
 import type { Direction as MotionCue, Expression } from '../../../../utils/voice/companionDirection';
@@ -33,13 +34,26 @@ export function mountRig(
   let last = 0,
     raf = 0;
   const sequence = new ReactionSequence();
+  let expectingMain = false;
   const play = (reaction: MotionCue) => {
+    if (expectingMain) voiceTiming('companion.sequence.superseded');
+    expectingMain = !inspect;
     sequence.begin(reaction, performance.now(), presence.interrupt);
   };
   let firstFrame = onFirstFrame;
   let cueId = 0;
+  let visibleSince: number | undefined;
+  let warming = false;
   const render = (now: number) => {
     if (signal.aborted || document.hidden || !visible) return;
+    if (!inspect && firstFrame && canvas.clientWidth > 0) {
+      visibleSince ??= now;
+      if (now - visibleSince > (warming ? 30000 : 12000)) {
+        voiceTiming('companion.renderer.timeout');
+        failed();
+        return;
+      }
+    }
     if (available && now - last >= 1000 / 32) {
       const edge = Math.min(512, Math.round(canvas.clientWidth * 2));
       const dt = Math.min(0.1, (now - last) / 1000);
@@ -49,6 +63,10 @@ export function mountRig(
         available = false;
         const sound = presence.read();
         const step = sequence.advance(now, presence.interrupt, sound.phase);
+        if (expectingMain && (step?.phase === 'main' || !sequence.hasPending)) {
+          voiceTiming(step ? 'companion.sequence.main' : 'companion.sequence.interrupted');
+          expectingMain = false;
+        }
         if (step) {
           canvas.dataset.step = step.phase;
           canvas.dataset.cueId = String(++cueId);
@@ -72,6 +90,7 @@ export function mountRig(
   };
   const wake = () => {
     cancelAnimationFrame(raf);
+    visibleSince = undefined;
     if (visible && !document.hidden) raf = requestAnimationFrame(render);
   };
   const observer = new IntersectionObserver(([entry]) => {
@@ -84,6 +103,13 @@ export function mountRig(
     if (data.closed) return worker.terminate();
     if (signal.aborted) return;
     if (data.failed) return failed();
+    // An acknowledged load gets one longer window. Duplicate messages
+    // cannot renew the deadline or enable reactions before the first draw.
+    if ((data.loading || data.ready) && !warming) {
+      warming = true;
+      visibleSince = undefined;
+    }
+    if (data.loading) return;
     available = true;
     if (data.mood && canvas.dataset.mood !== data.mood) canvas.dataset.mood = data.mood;
     if (data.face && canvas.dataset.face !== data.face) canvas.dataset.face = data.face;

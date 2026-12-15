@@ -51,6 +51,18 @@ describe("KnexNotificationDao", () => {
     await rejects(dao.createOrGet("receipt", { ...input, userId: "other" }), /identity conflict/);
   });
 
+  it("allows only one worker to consume a pending Insights push receipt", async () => {
+    const input = { userId: "owner", type: "insight.available", title: "GAIA Insights", preview: "Update" };
+    await dao.createOrGet("receipt", input);
+    await dao.advanceCreationDelivery("owner", "receipt", "event", "push");
+
+    const consume = () => dao.advanceCreationDelivery("owner", "receipt", "push", null);
+    const claims = await Promise.all([consume(), consume()]);
+    expect(claims.filter(Boolean)).to.have.length(1);
+    expect((await dao.createOrGet("receipt", input)).pending).to.equal(null);
+    expect(await dao.listForUser("owner")).to.have.length(1);
+  });
+
   it("preserves independent read and archive updates", async () => {
     const notification = await dao.create({
       userId: "user-1",

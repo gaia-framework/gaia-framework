@@ -1,9 +1,10 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Button } from 'react-bootstrap';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import { SettingsContext } from '../../../contexts/SettingsContext';
 import { AuthContext } from '../../../contexts/AuthContext';
 import type { VoicePresence } from '../../../utils/voice/VoicePresence';
+import { voiceTiming } from '../../../utils/voice/voiceTiming';
 import { VoiceDirector } from '../../../utils/voice/VoiceDirector';
 import type { DecideMotion, Style } from '../../../utils/voice/companionDirection';
 import { companionPreferences } from '../../../utils/companionPreferences';
@@ -17,7 +18,7 @@ interface Props {
 function CompanionStage({ presence, decide, style, still, personalize }: Props & { style: Style; still: boolean; personalize: boolean }) {
   const [unavailable, setUnavailable] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const motion = !reduced && !still && !failed;
 
@@ -28,21 +29,48 @@ function CompanionStage({ presence, decide, style, still, personalize }: Props &
     return () => media.removeEventListener('change', change);
   }, []);
 
+  return <>
+    {(failed || (motion && unavailable)) && <small role="status">
+      {failed ? 'Animation unavailable.' : 'AI reactions unavailable.'} Voice is still active.
+    </small>}
+    <span className="voice-companion-stage" aria-hidden="true">
+      {motion && <CallCanvas key={style + String(personalize) + attempt}
+        {...{ presence, decide, style, personalize, attempt, setAttempt, setFailed, setUnavailable }} />}
+      <img alt="" src={import.meta.env.BASE_URL + 'voice-companion/calm.webp'} draggable={false} />
+    </span>
+  </>;
+}
+
+// OffscreenCanvas ownership cannot be transferred twice. A transient startup
+// failure gets one fresh canvas and worker, with the still visible throughout.
+function CallCanvas({ presence, decide, style, personalize, attempt, setAttempt, setFailed, setUnavailable }: Props & {
+  style: Style; personalize: boolean; attempt: number;
+  setAttempt: (value: number) => void; setFailed: (value: boolean) => void; setUnavailable: (value: boolean) => void;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (!canvas || !motion) return;
+    const canvas = ref.current!;
     const controller = new AbortController();
-    const suspend = () => { if (document.hidden) presence.clear(); };
     const { signal } = controller;
-    document.addEventListener('visibilitychange', suspend, { signal });
+    const start = performance.now();
+    let drawn = false;
+    setUnavailable(false);
+    presence.prepare(signal);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) presence.clear(); }, { signal });
     const fallback = () => {
       if (signal.aborted) return;
       controller.abort();
-      setFailed(true);
+      const retry = !drawn && !attempt && !!canvas.transferControlToOffscreen && typeof Worker !== 'undefined';
+      voiceTiming('companion.renderer.failed', { retry, drawn, elapsedMs: Math.round(performance.now() - start) });
+      if (retry) setAttempt(1);
+      else setFailed(true);
     };
     void import('./rig/mountRig').then(({ mountRig }) => {
       if (signal.aborted) return;
       mountRig(canvas, presence, signal, fallback, undefined, play => {
         if (signal.aborted) return;
+        drawn = true;
+        voiceTiming('companion.renderer.firstFrame', { attempt, elapsedMs: Math.round(performance.now() - start) });
         const detach = presence.attach(new VoiceDirector(decide, direction => {
           if (signal.aborted || document.hidden) return;
           setUnavailable(!direction);
@@ -52,15 +80,8 @@ function CompanionStage({ presence, decide, style, still, personalize }: Props &
       });
     }).catch(fallback);
     return () => controller.abort();
-  }, [canvas, presence, motion, decide, style, personalize]);
-
-  return <>
-    {motion && unavailable && <small role="status">AI reactions unavailable. Voice is still active.</small>}
-    <span className="voice-companion-stage" aria-hidden="true">
-      {motion && <canvas key={style + String(personalize)} ref={setCanvas} />}
-      <img alt="" src={import.meta.env.BASE_URL + 'voice-companion/calm.webp'} draggable={false} />
-    </span>
-  </>;
+  }, [presence, decide, style, personalize, attempt, setAttempt, setFailed, setUnavailable]);
+  return <canvas ref={ref} />;
 }
 
 export function VoiceCompanion({ ready, ...props }: Props & { ready: boolean }) {

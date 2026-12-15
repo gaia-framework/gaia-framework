@@ -153,6 +153,7 @@ describe('UserEventsProvider', () => {
       payload: {
         cursors: {
           conversation: 0,
+          insight: 0,
           notification: 0,
         },
       },
@@ -185,6 +186,7 @@ describe('UserEventsProvider', () => {
       payload: {
         cursors: {
           conversation: 0,
+          insight: 0,
           notification: 10,
         },
       },

@@ -1,3 +1,4 @@
+import { isIndependentAlert } from './pushPayload.js';
 import { inject, injectable } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
 import type { LoggerService } from '../../../../../core/domain/ports/services/LoggerService.js';
@@ -127,7 +128,7 @@ export class FcmPushDeliveryProvider implements PushDeliveryProvider {
       token: address,
       data,
       android: {
-        ...(data.type === 'watcher.match' ? {} : { collapse_key: collapseKey }),
+        ...(isIndependentAlert(data.type) ? {} : { collapse_key: collapseKey }),
         priority: this.androidPriority(notification),
         ttl: `${ttlSeconds}s`,
       },

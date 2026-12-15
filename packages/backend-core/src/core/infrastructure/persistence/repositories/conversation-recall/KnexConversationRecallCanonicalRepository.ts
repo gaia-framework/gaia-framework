@@ -106,7 +106,9 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
       const canonical = this.validateSourceRow(row, input.conversationId);
       if (!canonical) return null;
       spans.push(canonical.span);
-      evidence.push(canonical.evidence);
+      // A legacy undated assistant reply participates in hash validation only.
+      // Do not present its index sentinel as a real date.
+      if (row.canonicalTimestamp !== null) evidence.push(canonical.evidence);
     }
 
     const reconstructedBody = renderConversationRecallSourceSpans(spans);
@@ -302,7 +304,11 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
     const endOffset = Number(row.endOffset);
     if (!text || containsSensitiveConversationRecallText(text) || hashConversationRecallText(text) !== row.contentHash) return undefined;
     if (!this.isValidSpan(text, startOffset, endOffset)) return undefined;
-    if (this.toDate(row.canonicalTimestamp).getTime() !== this.toDate(row.messageTimestamp).getTime()) return undefined;
+    // getCanonicalConversation indexes a null SQL timestamp as new Date(0).
+    // Never infer a date for an owner statement or accept a changed timestamp.
+    const undatedReply = row.canonicalTimestamp === null && row.role === "assistant";
+    const timestamp = undatedReply ? new Date(0) : this.toDate(row.canonicalTimestamp);
+    if (timestamp.getTime() !== this.toDate(row.messageTimestamp).getTime()) return undefined;
     const excerpt = text.slice(startOffset, endOffset);
     const span: ConversationRecallSourceSpan = {
       messageId: String(row.messageId),
@@ -310,7 +316,7 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
       sequence: Number(row.sequence),
       role: row.role,
       text: excerpt,
-      timestamp: this.toDate(row.canonicalTimestamp),
+      timestamp,
       contentHash: String(row.contentHash),
       startOffset,
       endOffset,

@@ -5,6 +5,7 @@ import type {
 import type { VoiceTaskControl, VoiceTaskHold } from '../../../models/voice/VoiceTaskControl.js';
 
 export interface VoiceSessionRepository {
+  hasActiveCall?(userId: string, now: number, exceptSession?: string): Promise<boolean>;
   /** Atomically consume source evidence and persist the canonical request/dispatch intent. */
   applyRequestReview(
     identity: VoiceIdentity,

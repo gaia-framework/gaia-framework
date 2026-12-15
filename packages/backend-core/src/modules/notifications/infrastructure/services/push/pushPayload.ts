@@ -13,8 +13,20 @@ function conversationUrl(targetId: string, data: NonNullable<Notification['actio
   return search.size ? path + '?' + search.toString() : path;
 }
 
+// Never forward evidence, provider URLs or caller-provided text to a lock screen.
+function insightTarget(action: Notification['action']): string {
+  const id = action?.type === 'open_insight' ? action.targetId : undefined;
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(id) ? '/insights/' + id : '/insights';
+}
+
+export function isIndependentAlert(type: string): boolean {
+  return type === 'watcher.match' || type === 'insight.available';
+}
+
 const resolveNotificationUrl = (notification: Notification): string | null => {
   const action = notification.action;
+
+  if (notification.type === 'insight.available') return insightTarget(action);
 
   if (!action) {
     return null;
@@ -49,8 +61,8 @@ const resolveNotificationUrl = (notification: Notification): string | null => {
 };
 
 export const buildNotificationPushPayload = (notification: Notification) => ({
-  title: notification.title,
-  body: notification.body || notification.preview,
+  title: notification.type === 'insight.available' ? 'GAIA Insights' : notification.title,
+  body: notification.type === 'insight.available' ? 'An update is ready to review.' : notification.body || notification.preview,
   icon: '/logo192.png',
   badge: '/favicon.png',
   data: {

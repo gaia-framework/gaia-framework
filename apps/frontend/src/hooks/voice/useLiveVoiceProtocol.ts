@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserVoiceMediaSession, LiveVoiceSession, VoiceConnectionRecovery, RecoverableVoiceMediaError } from '@gaia-framework/browser-sdk';
 import type { VoiceDelegationMode, VoiceModel, VoiceSessionEvent, VoiceTranscriptEntry, VoiceMediaGrant } from '@gaia-framework/browser-sdk';
 import type { VoicePendingRequest, VoiceToolReceipt } from '@gaia-framework/browser-sdk';
+import { useBriefingReply } from './useBriefingReply';
+import { useInsightVoiceOffer } from './useInsightVoiceOffer';
 import { useServices } from '../useServices';
 import type { Image } from '../../types';
 import { mergeVoiceRequests } from '../../utils/voice/voiceRequests';
@@ -68,7 +70,7 @@ function observePlaybackOverload(error: unknown): void {
 }
 
 export function useLiveVoiceProtocol(options: Options) {
-  const { realtimeService, mediaService } = useServices();
+  const { realtimeService, mediaService, insightsService } = useServices();
   const callbacks = useRef(options);
   callbacks.current = options;
   const session = useRef<LiveVoiceSession | undefined>(undefined);
@@ -111,6 +113,28 @@ export function useLiveVoiceProtocol(options: Options) {
   const [finalSnapshot, setFinalSnapshot] = useState(0);
   const [restoredContext, setRestoredContext] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const available = running && !error && !pendingText && !recording && !autoplayBlocked
+    && !microphoneMuted && !outputMuted && !pendingRequests.length;
+  const isIdle = useCallback(() => Boolean(session.current?.ready && !closeRequested.current
+    && !microphoneMutedRef.current && !outputMutedRef.current && player.current?.playbackIdle), []);
+  const briefing = useBriefingReply({
+    service: insightsService,
+    conversationId: conversation.current,
+    sessionId,
+    available,
+    isIdle,
+  });
+  const observeBriefingCaption = briefing.caption;
+  const observeInput = useInsightVoiceOffer({
+    onOffer: briefing.offer,
+    onInput: briefing.input,
+    service: insightsService,
+    conversationId: conversation.current,
+    sessionId,
+    last: entries.at(-1),
+    available,
+    isIdle,
+  });
   useEffect(() => {
     voiceTiming('react.voice.state_committed', { sessionId, tasks: taskIds.length, captions: entries.length }, 250);
   }, [sessionId, taskIds, entries]);
@@ -223,6 +247,7 @@ export function useLiveVoiceProtocol(options: Options) {
     const key = entry.messageId || entry.id;
     const previous = captions.current.get(key);
     if (entry.revision > (previous?.entry?.revision ?? 0)) {
+      observeBriefingCaption(entry, !previous?.entry, source === 'live');
       captions.current.set(key, { ...previous, entry });
       setEntries(rows => [...rows.filter(row => row.id !== entry.id), entry].sort((a, b) => a.index - b.index));
       callbacks.current.onCaption(entry);
@@ -236,7 +261,7 @@ export function useLiveVoiceProtocol(options: Options) {
 
     if (typeof entry.messageSequence === 'number')
       captionPersisted(key, entry.messageSequence);
-  }, [captionPersisted, presence]);
+  }, [captionPersisted, presence, observeBriefingCaption]);
 
   const receive = useCallback((event: VoiceSessionEvent) => {
     const payload = event.payload;
@@ -634,6 +659,7 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [recovery]);
 
   const capture = useCallback((pcm: Uint8Array) => {
+    observeInput(pcm);
     if (!microphoneMutedRef.current) presence.input(pcm);
     voiceTiming('capture.callback', { bytes: pcm.byteLength }, 1000);
 
@@ -643,7 +669,7 @@ export function useLiveVoiceProtocol(options: Options) {
     catch {
       recovery.lost();
     }
-  }, [recovery, presence]);
+  }, [recovery, observeInput, presence]);
 
   const close = useCallback(() => {
     if (closeRequested.current)
@@ -804,6 +830,7 @@ export function useLiveVoiceProtocol(options: Options) {
     receipts,
     taskIds,
     pendingRequests,
+    briefing: briefing.pending ? { count: briefing.pending.count, answer: briefing.answer } : undefined,
     entries,
     decideCompanion,
     presence,
