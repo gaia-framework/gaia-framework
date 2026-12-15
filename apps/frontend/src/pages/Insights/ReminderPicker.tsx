@@ -12,9 +12,7 @@ interface Props {
 
 function choices(at: number, zone: string, now: number) {
   const options: [ReminderTiming, string][] = [];
-  if (!Number.isFinite(at)) {
-    options.push(['in_1h', 'In one hour']);
-  } else {
+  if (Number.isFinite(at)) {
     if (at > now) options.push(['deadline', 'At the deadline']);
     if (at - 900000 > now) options.push(['before_15m', '15 minutes before']);
     if (at - 3600000 > now) options.push(['before_1h', '1 hour before']);
@@ -28,8 +26,20 @@ function choices(at: number, zone: string, now: number) {
     if (local.format(now) < morning && morning <= local.format(at))
       options.push(['morning', '9 AM on the day · ' + zone]);
   }
+  if (!Number.isFinite(at) || now + 3600000 < at) options.push(['in_1h', 'In one hour']);
   options.push(['custom', 'Custom time']);
   return options;
+}
+
+// datetime-local has no offset. A clock change can make the chosen minute
+// nonexistent or occur twice. Require a unique instant before sending it.
+function localReminder(value: string) {
+  const wall = Date.parse(value + 'Z');
+  if (!Number.isFinite(wall)) return;
+  const offset = (at: number) => new Date(at).getTimezoneOffset() * 60000;
+  const offsets = new Set([offset(wall - 86400000), offset(wall), offset(wall + 86400000)]);
+  const matches = [...offsets].filter((delta) => offset(wall + delta) === delta);
+  if (matches.length === 1) return wall + matches[0];
 }
 
 export default function ReminderPicker({ deadline, zone, busy, choose, cancel }: Readonly<Props>) {
@@ -41,16 +51,16 @@ export default function ReminderPicker({ deadline, zone, busy, choose, cancel }:
   useEffect(() => {
     picker.current?.focus();
   }, []);
-  const instant = Date.parse(custom);
+  const instant = localReminder(custom);
   const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const invalid =
-    timing === 'custom' && (!(instant > Date.now()) || instant > at || instant > Date.now() + 365 * 86400000);
-  const preview = () =>
-    choose(
-      timing === 'custom'
-        ? { reminderTiming: timing, remindAt: new Date(instant).toISOString() }
-        : { reminderTiming: timing },
-    );
+    timing === 'custom' &&
+    (instant === undefined || instant <= Date.now() || instant > at || instant > Date.now() + 365 * 86400000);
+  function preview() {
+    if (timing !== 'custom') choose({ reminderTiming: timing });
+    else if (!invalid && instant !== undefined)
+      choose({ reminderTiming: timing, remindAt: new Date(instant).toISOString() });
+  }
   return (
     <fieldset disabled={busy} className="insight-review insight-reminder">
       <legend>When should GAIA remind you?</legend>
@@ -75,7 +85,11 @@ export default function ReminderPicker({ deadline, zone, busy, choose, cancel }:
           Local time · {local}
           <input type="datetime-local" value={custom} onChange={(e) => setCustom(e.target.value)} />
           {custom && invalid && (
-            <small role="alert">Choose a future time within a year, no later than the deadline.</small>
+            <small role="alert">
+              {instant === undefined
+                ? 'This time is skipped or repeated when the clocks change. Choose another time.'
+                : 'Choose a future time within a year, no later than the deadline.'}
+            </small>
           )}
         </label>
       )}

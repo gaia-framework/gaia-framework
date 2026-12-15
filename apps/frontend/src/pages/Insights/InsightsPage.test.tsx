@@ -215,6 +215,7 @@ describe('Proactive insights', () => {
     create.focus();
     fireEvent.click(create);
     expect(screen.getByLabelText('Reminder time')).toHaveFocus();
+    expect(screen.getByRole('option', { name: 'In one hour' })).toHaveValue('in_1h');
     expect(client.preview).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Reminder time'), { target: { value: 'before_15m' } });
     fireEvent.click(screen.getByText('Preview reminder'));

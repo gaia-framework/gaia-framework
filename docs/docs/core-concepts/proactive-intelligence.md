@@ -272,7 +272,7 @@ With learning, investigations, model access and the relevant tools enabled, an o
 
 ### Choose a reminder time
 
-When GAIA knows an exact deadline, choose the deadline, 15 minutes before it, one hour before it, 9 AM on the same day in your Insights time zone, or a custom time. Without a confirmed instant, choose one hour from now or a custom time. Custom times are submitted with an explicit offset. The server rejects past times, times over 365 days away and times later than a known deadline. Check the timestamp before approval. The selected instant is bound to the preview and rechecked before creation.
+When GAIA knows an exact deadline, choose the deadline, 15 minutes before it, one hour before it, 9 AM on the same day in your Insights time zone, one hour from now if it fits before the deadline, or a custom time. Without a confirmed instant, choose one hour from now or a custom time. Custom times are submitted with an explicit offset. The server rejects past times, times over 365 days away and times later than a known deadline. Check the timestamp before approval. The selected instant is bound to the preview and rechecked before creation.
 
 A clear change in another eligible chat can update a unique, unpinned open learned commitment. For example, “I will send the observatory report today at 4 PM”, then “I rescheduled sending the observatory report to tomorrow at 5 PM”, then “I cancelled sending the observatory report”. Ambiguous matches cannot authorize a change.
 
