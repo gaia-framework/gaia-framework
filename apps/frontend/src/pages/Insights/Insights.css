@@ -248,6 +248,15 @@
   margin: 0.85rem 0;
   padding: 0;
 }
+.insight-parameters {
+  margin-bottom: 0.75rem;
+}
+.insight-parameters pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  margin: 0;
+}
 .insight-evidence li,
 .insight-review {
   padding: 1rem;
@@ -416,17 +425,8 @@
 .insights-page.dark button.insight-destructive {
   color: #ffaaa4;
 }
-.insight-additional {
-  margin-top: 1rem;
-}
 .insight-panel:has(.insight-discussion) > :is(.insight-actions, .insight-additional) {
   display: none;
-}
-.insight-additional summary {
-  cursor: pointer;
-  color: var(--task-accent);
-  width: fit-content;
-  font-weight: 600;
 }
 .insight-discussion label,
 .insight-discussion textarea {
@@ -453,12 +453,6 @@
 @media (max-width: 38rem) {
   .insight-meta time {
     margin: 0;
-  }
-  .insights-page .tasks-filters button {
-    padding-inline: 0.5rem;
-  }
-  .insights-page .tasks-filters {
-    gap: 0.25rem;
   }
   .insight-actions > * {
     flex: auto;
@@ -606,9 +600,6 @@
   accent-color: var(--task-accent);
 }
 @media (max-width: 38rem) {
-  .insights-page .tasks-filters {
-    flex-wrap: wrap;
-  }
   .insight-visit button {
     width: 100%;
   }
@@ -627,27 +618,40 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
 }
+.insight-view-select {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  color: var(--task-muted);
+}
+.insights-page .insight-view-select select {
+  flex: 1;
+  min-width: 0;
+  color: var(--task-text);
+  font-size: 1rem;
+  font-weight: 600;
+}
 @media (max-width: 38rem) {
-  .insight-toolbar .tasks-filters {
-    display: grid;
+  .insights-page .insight-toolbar {
+    margin-block: 0.85rem;
+  }
+  .insight-toolbar .insight-actions:not(:empty) {
     width: 100%;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .insight-toolbar .tasks-filters button {
-    font-size: 0.865rem;
-    padding-inline: 0.2rem;
+  .insights-page .insight-toolbar .insight-actions select {
+    flex: 1 1 8rem;
+    max-inline-size: 100%;
   }
-  .insight-toolbar .tasks-filters:not(:has(:nth-child(6))) button.insight-view-catch-up {
-    grid-column: span 2;
+  .insights-page .insight-toolbar :is(select, button),
+  .insights-page .insight-actions :is(select, button) {
+    min-height: 2.75rem;
   }
-  .insight-toolbar {
-    margin-block: 1rem;
+  .insights-page .insight-meta time {
+    margin-inline-start: 0;
   }
 }
 @media (max-width: 27rem) {
-  .insight-toolbar .tasks-filters:has(:nth-child(6)) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .goal-card > .insight-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

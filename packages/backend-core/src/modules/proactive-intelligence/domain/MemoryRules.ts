@@ -1,5 +1,6 @@
 import { day, iso, type Evidence, type Candidate, type Scope } from './Insight.js';
 import { deadline, inWindow } from './CommitmentDate.js';
+import { localTime } from './Timing.js';
 import { scheduleChange } from '../../../core/domain/models/memories/CommitmentChange.js';
 import { normalizeSchedule, scheduledEvent } from './ScheduledEvent.js';
 import { routinePatterns } from './RoutinePattern.js';
@@ -163,6 +164,16 @@ function commitmentEvidence(s: Statement) {
   return [evidence({ ...s, ...first }), evidence({ ...s, quote: remainder })];
 }
 
+function commitmentReason(timing: NonNullable<ReturnType<typeof reviewTiming>>, now: number) {
+  const { date, instant, zone } = timing;
+  if (instant !== undefined)
+    return 'The time you gave is approaching (' + zone + '). Check whether this still needs attention.';
+  if (!date) return 'This commitment is still marked open. Its completion has not been verified.';
+  if (date < localTime(now, zone).date)
+    return 'This date has passed in ' + zone + '. Does this still need attention?';
+  return 'Date interpreted in ' + zone + '. No exact time was confirmed.';
+}
+
 function commitment(s: Statement, scope: Scope, now: number, zone: string): Candidate | undefined {
   if (s.basis !== 'prospective' && s.basis !== 'saved') return;
   const resolved = undatedClock(s.quote);
@@ -185,12 +196,7 @@ function commitment(s: Statement, scope: Scope, now: number, zone: string): Cand
     summary: s.dayAnswer
       ? s.quote + ' You confirmed ' + s.dayAnswer.date + ' (' + timing.zone + ').'
       : s.quote,
-    why:
-      instant !== undefined
-        ? 'The time you gave is approaching (' + timing.zone + '). Check whether this still needs attention.'
-        : date
-          ? 'The date in your statement is near. Check whether this still needs attention.'
-          : 'This commitment is still marked open. Its completion has not been verified.',
+    why: commitmentReason(timing, now),
     classification: 'supported',
     urgent,
     verifiedAt: iso(now),

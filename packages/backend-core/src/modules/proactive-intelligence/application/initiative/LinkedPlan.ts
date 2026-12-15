@@ -75,14 +75,24 @@ export function automationPlan(c: Candidate, intent: Preview, model: string) {
   };
 }
 
+const reminderTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+
 export function describePlan(c: Candidate, intent: Preview, policy: Authority) {
   const plan = automationPlan(c, intent, policy.model);
   const details =
     intent.action === 'create_workflow_draft'
       ? 'Create an editable workflow draft containing the procedure and success check. Nothing will run or publish.'
-      : intent.action === 'create_reminder'
+      : plan.schedule?.dueAt
         ? 'Create one reminder in the new conversation for ' +
-          plan.schedule?.dueAt +
+          reminderTime.format(new Date(plan.schedule.dueAt)) +
           '. No email will be sent.'
         : 'Create a Watcher that checks this commitment every six hours and notifies once if it is still open after one day. No model is used for those checks.';
   return [

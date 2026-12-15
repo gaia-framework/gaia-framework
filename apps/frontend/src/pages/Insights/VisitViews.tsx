@@ -8,7 +8,7 @@ import type {
   InsightQuietDecision,
   InsightsClient,
 } from '@gaia-framework/browser-sdk';
-import InsightCard from './InsightCard';
+import InsightCard, { type CardOptions } from './InsightCard';
 
 type ViewProps = { api: InsightsClient; scope: InsightDestination };
 const date = (value: string) =>
@@ -24,7 +24,8 @@ export function CatchUp({
   scope,
   page,
   changed,
-}: Readonly<ViewProps & { page: InsightCatchUp; changed: () => void }>) {
+  cardOptions,
+}: Readonly<ViewProps & { page: InsightCatchUp; cardOptions: CardOptions; changed: () => void }>) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   async function acknowledge() {
@@ -75,7 +76,13 @@ export function CatchUp({
               {title} · {items.length}
             </h2>
             {items.map((item) => (
-              <InsightCard key={item.id + ':' + item.revision} item={item} api={api} changed={changed} />
+              <InsightCard
+                key={item.id + ':' + item.revision}
+                item={item}
+                api={api}
+                changed={changed}
+                {...cardOptions}
+              />
             ))}
           </section>
         );

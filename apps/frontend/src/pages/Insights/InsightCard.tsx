@@ -1,8 +1,9 @@
 import DeliveryRecord from './reliability/DeliveryRecord';
 import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import ScheduleOutlined from '@mui/icons-material/ScheduleOutlined';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import type {
   Insight,
@@ -14,9 +15,11 @@ import type {
 import ReminderPicker, { type Schedule } from './ReminderPicker';
 import InsightDiscussion from './InsightDiscussion';
 import { labels } from './InsightSettings';
-type Props = {
+export type CardOptions = {
   learning?: boolean;
   reminderZone?: string;
+};
+type Props = CardOptions & {
   item: Insight;
   api: InsightsClient;
   changed: () => void;
@@ -113,6 +116,17 @@ export default function InsightCard({ item, api, changed, learning, reminderZone
   const [discuss, setDiscuss] = useState(false);
   const discussButton = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<InsightPreview>();
+  const reviewTitle = useRef<HTMLHeadingElement>(null);
+  const actionButton = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (preview) reviewTitle.current?.focus();
+  }, [preview]);
+  function cancelAction() {
+    setChoosing(false);
+    setPreview(undefined);
+    setError('');
+    requestAnimationFrame(() => actionButton.current?.focus());
+  }
   const [result, setResult] = useState<InsightResult>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -133,6 +147,9 @@ export default function InsightCard({ item, api, changed, learning, reminderZone
       changed();
     });
   function prepare(action: Insight['actions'][number], schedule?: Schedule) {
+    if (!schedule && document.activeElement instanceof HTMLElement)
+      actionButton.current = document.activeElement;
+    setError('');
     if (action === 'create_reminder' && reminderZone && !schedule) {
       setResult(undefined);
       setChoosing(true);
@@ -164,7 +181,7 @@ export default function InsightCard({ item, api, changed, learning, reminderZone
         <strong>{labels[item.kind] ?? 'Update'}</strong>
         {item.historical && <span>Imported · Inbox only</span>}
         <span>{item.classification}</span>
-        {item.priority ? (
+        {item.priority && item.priority !== 'normal' ? (
           <strong
             className="alert-priority"
             data-priority={item.priority}
@@ -226,6 +243,13 @@ export default function InsightCard({ item, api, changed, learning, reminderZone
           </ul>
         </details>
       )}
+      {live && (
+        <AdditionalActions
+          item={item}
+          disabled={busy || discuss || choosing || !!preview}
+          prepare={prepare}
+        />
+      )}
       <fieldset disabled={busy || discuss || choosing || !!preview} className="insight-actions">
         <legend className="visually-hidden">Actions</legend>
         {live ? (
@@ -279,13 +303,6 @@ export default function InsightCard({ item, api, changed, learning, reminderZone
           </>
         )}
       </fieldset>
-      {live && (
-        <AdditionalActions
-          item={item}
-          disabled={busy || discuss || choosing || !!preview}
-          prepare={prepare}
-        />
-      )}
       {live && discuss && (
         <InsightDiscussion
           item={item}
@@ -301,20 +318,22 @@ export default function InsightCard({ item, api, changed, learning, reminderZone
           zone={reminderZone}
           deadline={item.confirmedDueAt}
           busy={busy}
-          cancel={() => setChoosing(false)}
+          cancel={cancelAction}
           choose={(value) => prepare('create_reminder', value)}
         />
       )}
       {preview && (
         <section className="insight-review">
-          <h3>Review before continuing</h3>
-          <p>{preview.description}</p>
+          <h3 ref={reviewTitle} tabIndex={-1}>
+            Review before continuing
+          </h3>
+          <ActionDescription description={preview.description} />
           <small>Expires {date(preview.expiresAt)}</small>
           <div className="insight-actions">
             <button className="insight-primary" disabled={busy} onClick={confirm}>
               Confirm
             </button>
-            <button disabled={busy} onClick={() => setPreview(undefined)}>
+            <button disabled={busy} onClick={cancelAction}>
               Cancel
             </button>
           </div>
@@ -338,6 +357,32 @@ export default function InsightCard({ item, api, changed, learning, reminderZone
   );
 }
 
+// Linked automations include their exact arguments after the approval terms.
+// This only affects presentation. Confirmation always uses the server preview ID.
+function isAutomationPlan(parameters: string) {
+  try {
+    const plan = JSON.parse(parameters);
+    return typeof plan?.commitmentMemoryId === 'string' || typeof plan?.procedureMemoryId === 'string';
+  } catch {
+    return false;
+  }
+}
+
+function ActionDescription({ description }: Readonly<{ description: string }>) {
+  const boundary = description.indexOf('\n\n{');
+  const parameters = description.slice(boundary + 2);
+  if (boundary <= 0 || !isAutomationPlan(parameters)) return <p>{description}</p>;
+  return (
+    <>
+      <p>{description.slice(0, boundary)}</p>
+      <details className="insight-evidence insight-parameters">
+        <summary>Exact parameters for approval</summary>
+        <pre>{parameters}</pre>
+      </details>
+    </>
+  );
+}
+
 function AdditionalActions({
   item,
   disabled,
@@ -350,8 +395,11 @@ function AdditionalActions({
   const options = item.actions.filter((action) => action !== 'draft' && !action.startsWith('revoke_'));
   if (!options.length) return null;
   return (
-    <details className="insight-additional">
-      <summary>More ways GAIA can help</summary>
+    <details className="insight-additional insight-evidence">
+      <summary>
+        <AutoAwesomeOutlined fontSize="small" />
+        More ways GAIA can help
+      </summary>
       <small>Review each action and its permissions before confirming.</small>
       <div className="insight-actions">
         {options.map((action) => (

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReminderTiming } from '@gaia-framework/browser-sdk';
 
 export type Schedule = { reminderTiming: ReminderTiming; remindAt?: string };
@@ -37,6 +37,10 @@ export default function ReminderPicker({ deadline, zone, busy, choose, cancel }:
   const options = choices(at, zone, Date.now());
   const [timing, setTiming] = useState<ReminderTiming>(options[0][0]);
   const [custom, setCustom] = useState('');
+  const picker = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    picker.current?.focus();
+  }, []);
   const instant = Date.parse(custom);
   const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const invalid =
@@ -52,12 +56,13 @@ export default function ReminderPicker({ deadline, zone, busy, choose, cancel }:
       <legend>When should GAIA remind you?</legend>
       {deadline && (
         <span>
-          Due {new Date(deadline).toLocaleString()} · {local}
+          Due {new Date(deadline).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} ·{' '}
+          {local}
         </span>
       )}
       <label>
         Reminder time
-        <select value={timing} onChange={(e) => setTiming(e.target.value as ReminderTiming)}>
+        <select ref={picker} value={timing} onChange={(e) => setTiming(e.target.value as ReminderTiming)}>
           {options.map(([id, title]) => (
             <option key={id} value={id}>
               {title}

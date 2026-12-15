@@ -29,13 +29,20 @@ const sections = [
 ] as const;
 
 type Props = {
+  saving: boolean;
   enabled: boolean;
   reliability: boolean;
   children: ReactNode;
   onSubmit: FormEventHandler<HTMLFormElement>;
 };
 
-export default function SettingsLayout({ enabled, reliability, children, onSubmit }: Readonly<Props>) {
+export default function SettingsLayout({
+  enabled,
+  reliability,
+  children,
+  onSubmit,
+  saving,
+}: Readonly<Props>) {
   const [current, setCurrent] = useState<string>('general');
   const form = useRef<HTMLFormElement>(null);
   const nav = useRef<HTMLElement>(null);
@@ -113,6 +120,8 @@ export default function SettingsLayout({ enabled, reliability, children, onSubmi
       )}
       <form
         className="insight-settings"
+        aria-busy={saving}
+        inert={saving}
         ref={form}
         onSubmit={onSubmit}
         onFocus={(event) => {

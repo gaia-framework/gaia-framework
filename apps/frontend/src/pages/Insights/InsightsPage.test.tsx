@@ -137,6 +137,104 @@ function seedHistory() {
 }
 
 describe('Proactive insights', () => {
+  it('recovers from a withdrawn cursor without changing the destination or history view', async () => {
+    seedHistory();
+    client.list.mockRejectedValueOnce(new Error('stale'));
+    open('/insights?view=history&projectId=park&after=gone');
+    fireEvent.click(await screen.findByText('First page'));
+    await screen.findByText('No past items');
+    expect(client.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ after: undefined, projectId: 'park', history: true }),
+      expect.anything(),
+    );
+  });
+
+  it('locks pending edits and restores the draft after a failed save', async () => {
+    let fail!: () => void;
+    client.update.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('offline'));
+        }),
+    );
+    open('/insights?view=settings');
+    const push = await screen.findByLabelText(/Push notifications/);
+    fireEvent.click(push);
+    fireEvent.click(screen.getByText('Save settings'));
+    expect(push.closest('form')).toHaveAttribute('inert');
+    fail();
+    const alert = await screen.findByText(/Unable to save/);
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(push.closest('form')).not.toHaveAttribute('inert');
+    expect(push).toBeChecked();
+  });
+
+  it('keeps the current draft until the owner confirms a view change', async () => {
+    open('/insights?view=settings');
+    const push = await screen.findByLabelText(/Push notifications/);
+    fireEvent.click(push);
+    const inbox = screen.getByRole('button', { name: 'Inbox' });
+    fireEvent.click(inbox);
+    fireEvent.click(await screen.findByText('Keep editing'));
+    expect(push).toBeChecked();
+    fireEvent.click(inbox);
+    fireEvent.click(await screen.findByText('Discard changes'));
+    await screen.findByRole('article');
+    expect(client.update).not.toHaveBeenCalled();
+  });
+
+  it('offers the same timed reminders and consented ratings in catch-up as in the inbox', async () => {
+    client.status.mockResolvedValue({ available: true, reviewEnabled: true, timedReminders: true });
+    client.preferences.mockResolvedValue({
+      ...preferences,
+      personalize: true,
+      reliability: { learnOutcomes: true },
+    });
+    const due = new Date(Date.now() + 86400000).toISOString();
+    client.catchUp.mockResolvedValue({
+      items: [
+        {
+          ...item,
+          confirmedDueAt: due,
+          actions: ['create_reminder'],
+          delivery: { stage: 'verified', events: [], attempts: 0 },
+        },
+      ],
+      checkpoint: 'first',
+    });
+    const parameters = JSON.stringify({ commitmentMemoryId: 'entry', schedule: { dueAt: due } }, null, 2);
+    client.preview.mockResolvedValue({
+      id: 'preview',
+      description: 'Scheduled reminder\n\n' + parameters,
+      expiresAt: due,
+    });
+    open('/insights?view=catch-up');
+    await screen.findByLabelText(/Your feedback/);
+    fireEvent.click(screen.getByText('More ways GAIA can help'));
+    const create = screen.getByText('Create reminder');
+    create.focus();
+    fireEvent.click(create);
+    expect(screen.getByLabelText('Reminder time')).toHaveFocus();
+    expect(client.preview).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Reminder time'), { target: { value: 'before_15m' } });
+    fireEvent.click(screen.getByText('Preview reminder'));
+    await screen.findByText('Scheduled reminder');
+    expect(screen.getByText('Review before continuing')).toHaveFocus();
+    const details = screen.getByText('Exact parameters for approval');
+    expect(details.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(details);
+    expect(details.closest('details')?.querySelector('pre')?.textContent).toEqual(parameters);
+    fireEvent.click(screen.getByText('Cancel'));
+    await waitFor(() => expect(create).toHaveFocus());
+    expect(client.preview).toHaveBeenCalledWith(item.id, {
+      revision: item.revision,
+      action: 'create_reminder',
+      reminderTiming: 'before_15m',
+    });
+    expect(client.confirm).not.toHaveBeenCalled();
+    expect(client.acknowledge).not.toHaveBeenCalled();
+  });
+
   it('keeps unsaved changes while navigating and only shows supported sections', async () => {
     open('/insights?view=settings');
     const navigation = await screen.findByRole('navigation', { name: 'Settings sections' });
@@ -405,6 +503,19 @@ describe('Proactive insights', () => {
       expect(client.update).toHaveBeenCalledWith(expect.objectContaining({ semantic: false })),
     );
   });
+
+  it.each(['{broken', '{"unknown":true}'])(
+    'keeps unrecognized preview content visible for %s',
+    async (suffix) => {
+      const description = 'Review in chat\n\n' + suffix;
+      client.preview.mockResolvedValue({ id: 'p', expiresAt: time, description });
+      open();
+      fireEvent.click(await screen.findByText('Prepare a draft'));
+      await screen.findByText('Review before continuing');
+      expect(screen.getByText(/Review in chat/).textContent).toBe(description);
+      expect(screen.queryByText('Exact parameters for approval')).toBeNull();
+    },
+  );
 
   it('opens linked approvals in the chat supplied by the action receipt', async () => {
     client.list.mockResolvedValue({

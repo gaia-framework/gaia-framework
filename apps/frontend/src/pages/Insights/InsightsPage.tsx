@@ -4,7 +4,8 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import TipsAndUpdatesOutlinedIcon from '@mui/icons-material/TipsAndUpdatesOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
-import { Alert, Spinner } from 'react-bootstrap';
+import { Alert, Button, Modal, Spinner } from 'react-bootstrap';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import type {
   InsightPreferences,
   InsightStatus,
@@ -35,6 +36,49 @@ const views = {
   history: 'History',
   settings: 'Settings',
 };
+
+function InsightViews({
+  view,
+  review,
+  goals,
+  choose,
+}: Readonly<{ view: string; review: boolean; goals: boolean; choose: (key: string) => void }>) {
+  const compact = useMediaQuery('(max-width: 38rem)');
+  const options = Object.entries(views)
+    .filter(([key]) => key !== 'goals' || goals || view === 'goals')
+    .filter(([key]) => key !== 'catch-up' || review || view === 'catch-up');
+  if (compact) {
+    return (
+      <label className="insight-view-select">
+        View
+        <select aria-label="Insight view" value={view} onChange={(event) => choose(event.target.value)}>
+          {options.map(([key, title]) => (
+            <option key={key} value={key}>
+              {title}
+            </option>
+          ))}
+          {view === 'quiet' && <option value="quiet">Why was GAIA quiet?</option>}
+        </select>
+      </label>
+    );
+  }
+  return (
+    <nav className="tasks-filters" aria-label="Insight views">
+      {options.map(([key, title]) => (
+        <button
+          type="button"
+          key={key}
+          className={'insight-view-' + key}
+          aria-pressed={view === key}
+          onClick={() => choose(key)}
+        >
+          {title}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 type Data = {
   settingsOffline?: boolean;
   continuity?: InsightContinuity;
@@ -174,7 +218,15 @@ function OwnedInsights({
   const [error, setError] = useState('');
   const [message, notify] = useState('');
   const [busy, setBusy] = useState(false);
+  const saveWarning = useRef<HTMLDivElement>(null);
   const [editingRevision, setEditingRevision] = useState<number>();
+  const [pendingView, setPendingView] = useState<URLSearchParams>();
+  useEffect(() => {
+    if (editingRevision === undefined) return;
+    const prevent = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', prevent);
+    return () => window.removeEventListener('beforeunload', prevent);
+  }, [editingRevision]);
   const [clearing, setClearing] = useState(false);
   const returnPoint = useEvidenceReturn(back, !!data, currentUser?.id, params.toString(), id);
   const [, navigate] = useSearchParams();
@@ -245,11 +297,13 @@ function OwnedInsights({
   async function run(work: () => Promise<string>) {
     setBusy(true);
     setError('');
+    notify('');
     try {
       notify(await work());
       changed();
     } catch {
       setError('Unable to save this change. Reload to review the current settings.');
+      requestAnimationFrame(() => saveWarning.current?.focus());
     } finally {
       setBusy(false);
     }
@@ -274,12 +328,17 @@ function OwnedInsights({
     }
   }
   function filter(name: string, value: string, section?: string) {
+    if (name === 'view' && value === view && !section) return;
     const next = new URLSearchParams(params);
     if (section) next.set('section', section);
     else next.delete('section');
     next.delete('after');
     if (value) next.set(name, value);
     else next.delete(name);
+    if (editingRevision !== undefined) {
+      if (!busy) setPendingView(next);
+      return;
+    }
     navigate(next);
   }
   const destinations = (kind: string) =>
@@ -303,6 +362,10 @@ function OwnedInsights({
     );
   }
   const setup = data && missingSetup(data);
+  const cardOptions = {
+    learning: data?.prefs.reliability?.learnOutcomes,
+    reminderZone: data?.status.timedReminders ? data.prefs.timeZone : undefined,
+  };
   const canCheck = data?.prefs.enabled && !data.prefs.paused && data.status.available && !data.status.shadow;
   const fromView = Object.entries(views).find(([key]) => key === params.get('view'))?.[1];
   const ungranted =
@@ -324,8 +387,8 @@ function OwnedInsights({
           icon={<TipsAndUpdatesOutlinedIcon />}
           description="Your private inbox for follow-ups, upcoming commitments and suggestions."
         >
-          {data?.status.reviewEnabled && !id && (
-            <button aria-pressed={view === 'quiet'} onClick={() => filter('view', 'quiet')}>
+          {data?.status.reviewEnabled && !id && view !== 'quiet' && (
+            <button type="button" onClick={() => filter('view', 'quiet')}>
               Why was GAIA quiet?
             </button>
           )}
@@ -359,32 +422,52 @@ function OwnedInsights({
           </Link>
         ) : (
           <div className="insight-toolbar">
-            <nav className="tasks-filters" aria-label="Insight views">
-              {Object.entries(views)
-                .filter(([key]) => key !== 'goals' || (canCheck && data?.status.continuityEnabled))
-                .filter(([key]) => key !== 'catch-up' || data?.status.reviewEnabled)
-                .map(([key, v]) => (
-                  <button
-                    key={key}
-                    className={'insight-view-' + key}
-                    aria-pressed={view === key}
-                    onClick={() => filter('view', key)}
-                  >
-                    {v}
-                  </button>
-                ))}
-            </nav>
-            {view !== 'settings' && (
-              <div className="insight-actions">
-                {choose('project', projectId)}
-                {choose('assistant', assistantId)}
-              </div>
-            )}
+            <InsightViews
+              view={view}
+              goals={!!(canCheck && data?.status.continuityEnabled)}
+              review={!!data?.status.reviewEnabled}
+              choose={(key) => filter('view', key)}
+            />
+            {view !== 'settings' &&
+              (destinations('project').length > 0 || destinations('assistant').length > 0) && (
+                <div className="insight-actions">
+                  {choose('project', projectId)}
+                  {choose('assistant', assistantId)}
+                </div>
+              )}
           </div>
         )}
+        {pendingView && (
+          <Modal
+            show
+            centered
+            className={'tasks-dialog ' + theme}
+            data-bs-theme={theme}
+            onHide={() => setPendingView(undefined)}
+            aria-labelledby="insight-discard-title"
+          >
+            <Modal.Header closeButton>
+              <Modal.Title id="insight-discard-title">Discard unsaved settings?</Modal.Title>
+            </Modal.Header>
+            <Modal.Body>Your previous settings will stay in effect if you leave this view.</Modal.Body>
+            <Modal.Footer>
+              <Button variant="outline-secondary" onClick={() => setPendingView(undefined)}>
+                Keep editing
+              </Button>
+              <Button variant="danger" onClick={() => navigate(pendingView)}>
+                Discard changes
+              </Button>
+            </Modal.Footer>
+          </Modal>
+        )}
         {error && (
-          <Alert variant="warning">
+          <Alert ref={saveWarning} tabIndex={-1} variant="warning">
             {error} <button onClick={reload}>Reload</button>
+            {cursor && !id && !data && (
+              <button type="button" onClick={() => filter('after', '')}>
+                First page
+              </button>
+            )}
           </Alert>
         )}
         {message && <p role="status">{message}</p>}
@@ -416,7 +499,8 @@ function OwnedInsights({
                 key={editingRevision ?? data.prefs.revision}
                 onEdit={setEditingRevision}
                 initial={data.prefs}
-                busy={busy || !!data.settingsOffline}
+                saving={busy}
+                offline={!!data.settingsOffline}
                 sources={data.sources}
                 status={data.status}
                 save={(settings) =>
@@ -448,7 +532,13 @@ function OwnedInsights({
                 </button>
               </section>
             ) : data.catchUp ? (
-              <CatchUp api={api} scope={scope} page={data.catchUp} changed={changed} />
+              <CatchUp
+                api={api}
+                scope={scope}
+                page={data.catchUp}
+                changed={changed}
+                cardOptions={cardOptions}
+              />
             ) : ['catch-up', 'quiet'].includes(view) ? (
               <p>This server doesn’t support this review yet.</p>
             ) : (
@@ -468,8 +558,7 @@ function OwnedInsights({
                     api={api}
                     item={item}
                     changed={changed}
-                    learning={data.prefs.reliability?.learnOutcomes}
-                    reminderZone={data.status.timedReminders ? data.prefs.timeZone : undefined}
+                    {...cardOptions}
                   />
                 ))}
                 {!ungranted && !data.page.items.length && (

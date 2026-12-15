@@ -41,6 +41,25 @@ function subject(i: number) {
 }
 
 describe('Commitment detector timelines', () => {
+  it('explains date-only follow-ups across midnight in the original zone without inferring a time', () => {
+    const entry: Statement = {
+      id: 'near-midnight',
+      basis: 'saved',
+      observed: Date.parse('2026-01-02T04:50:00Z'),
+      originalZone: 'America/New_York',
+      quote: 'I will review the proposal today.',
+    };
+    const read = (now: string) => memoryRules([entry], personal, Date.parse(now), 'UTC')[0];
+    const before = read('2026-01-02T04:59:00Z');
+    assert.equal(before.title, 'Commitment for 2026-01-01');
+    assert.match(before.why, /America\/New_York.*No exact time/);
+    assert.equal(before.confirmedDueAt, undefined);
+    const after = read('2026-01-02T05:00:00Z');
+    assert.match(after.why, /has passed in America\/New_York/);
+    assert.equal(after.urgent, false);
+    assert.equal(read('2026-01-05T05:00:00Z'), undefined);
+  });
+
   it('accepts an explicit prefixed schedule without inventing an owner or moving the deadline', () => {
     for (const quote of [
       'I agreed to sign the contract on 1 January 2026 by 12:15 UTC.',

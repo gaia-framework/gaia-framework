@@ -32,7 +32,8 @@ type Props = {
   initial: InsightPreferences;
   sources: InsightSource[];
   status: InsightStatus;
-  busy: boolean;
+  saving: boolean;
+  offline: boolean;
   onEdit: (revision?: number) => void;
   save: (input: InsightPreferences) => void;
 };
@@ -48,10 +49,12 @@ export default function InsightSettings({
   initial,
   sources,
   status,
-  busy,
+  saving,
+  offline,
   save,
   onEdit,
 }: Readonly<Props>) {
+  const busy = saving || offline;
   const [baseline] = useState(() =>
     initial.revision ? initial : { ...initial, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
   );
@@ -134,7 +137,12 @@ export default function InsightSettings({
     );
   }
   return (
-    <SettingsLayout onSubmit={submit} enabled={draft.enabled} reliability={!!draft.reliability}>
+    <SettingsLayout
+      saving={saving}
+      onSubmit={submit}
+      enabled={draft.enabled}
+      reliability={!!draft.reliability}
+    >
       <div className="insight-panel" data-section="general" tabIndex={-1}>
         <h2>Proactive insights</h2>
         <p className="insight-muted">
@@ -209,7 +217,10 @@ export default function InsightSettings({
             )}
             {status.available && initial.enabled && !initial.paused && (
               <p>
-                <a href="/integrations">Manage connected accounts</a> to add calendars, mail and repositories.
+                <a href="/integrations" target="_blank" rel="noopener noreferrer">
+                  Manage connected accounts<span className="visually-hidden"> (opens in a new tab)</span>
+                </a>{' '}
+                to add calendars, mail and repositories.
               </p>
             )}
             <InsightSources
@@ -417,13 +428,7 @@ export default function InsightSettings({
           <div className="insight-save" data-changed={changed}>
             {changed && (
               <>
-                <span role="status">
-                  {conflict
-                    ? 'Settings changed elsewhere. Discard your edits to see the latest choices.'
-                    : prioritiesValid(draft.reliability)
-                      ? 'Unsaved changes'
-                      : 'Review your priorities to save.'}
-                </span>
+                <span role="status">{editStatus(saving, offline, conflict, draft)}</span>
                 <button type="button" disabled={busy} onClick={discard}>
                   Discard
                 </button>
@@ -447,6 +452,13 @@ export default function InsightSettings({
       )}
     </SettingsLayout>
   );
+}
+
+function editStatus(saving: boolean, offline: boolean, conflict: boolean, draft: InsightPreferences) {
+  if (saving) return 'Saving settings…';
+  if (offline) return 'Reconnect and reload to save.';
+  if (conflict) return 'Settings changed elsewhere. Discard your edits to see the latest choices.';
+  return prioritiesValid(draft.reliability) ? 'Unsaved changes' : 'Review your priorities to save.';
 }
 
 function ModelLimit({
