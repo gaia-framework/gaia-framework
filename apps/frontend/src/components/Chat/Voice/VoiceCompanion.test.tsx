@@ -209,3 +209,107 @@ it.each(['legacy', 'account'])('applies a %s opt-in only for its owner and does 
   expect(screen.getByRole('button', { name: 'AI Companion' })).toHaveAttribute('aria-pressed', 'false');
   expect(view.container.querySelector('canvas')).toBeNull();
 });
+
+it('keeps the most recent opted-in line through startup and sends it once after drawing', async () => {
+  const presence = new VoicePresence();
+  const decide = vi.fn().mockResolvedValue({ gesture: 'listen', face: 'Pensive', mood: 'tender' });
+  const { toggle } = row(presence, decide);
+  load.mockImplementationOnce(() => play);
+  toggle();
+  await waitFor(() => expect(load).toHaveBeenCalledOnce());
+  presence.caption('user', 'earlier', false, false, 'old');
+  presence.caption('user', 'new', true, false, 'fresh');
+  presence.caption('user', 'updated', false, false, 'fresh', true);
+  presence.caption('assistant', 'response', true, false, 'a');
+  expect(decide).not.toHaveBeenCalled();
+  act(() => load.mock.calls[0][5]!(play));
+  await waitFor(() => expect(play).toHaveBeenCalledOnce());
+  expect(decide).toHaveBeenCalledOnce();
+  expect(decide.mock.calls[0][0].lines).toEqual([{ speaker: 'user', text: 'updated' }]);
+});
+
+it('retries startup once with a fresh canvas and never requests AI on a failed renderer', async () => {
+  const presence = new VoicePresence();
+  const decide = vi.fn();
+  const { toggle } = row(presence, decide);
+  vi.stubGlobal('Worker', class {});
+  const fail: typeof mountRig = (canvas, _presence, _signal, failed) => {
+    canvas.transferControlToOffscreen = vi.fn();
+    failed();
+    return play;
+  };
+  load.mockImplementationOnce(fail).mockImplementationOnce(fail);
+  toggle();
+  expect(await screen.findByRole('status')).toHaveTextContent('Animation unavailable');
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(load.mock.calls[0][0]).not.toBe(load.mock.calls[1][0]);
+  for (const [, , signal] of load.mock.calls) expect(signal.aborted).toBe(true);
+  presence.caption('user', 'private', false, false, 'u');
+  presence.caption('assistant', 'answer', false, false, 'a');
+  expect(decide).not.toHaveBeenCalled();
+});
+
+it('only counts visible time toward a stalled first frame and stops checking once drawn', async () => {
+  const { mountRig } = await vi.importActual<typeof import('./rig/mountRig')>('./rig/mountRig');
+  let draw!: FrameRequestCallback;
+  let observe!: (entries: { isIntersecting: boolean }[]) => void;
+  let receive!: (event: { data: object }) => void;
+  vi.stubGlobal('Worker', class {
+    set onmessage(listener: typeof receive) { receive = listener; }
+    postMessage() {}
+    terminate() {}
+  });
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(listener: typeof observe) { observe = listener; }
+    observe() {}
+    disconnect() {}
+  });
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { draw = fn; return 1; });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const canvas = document.createElement('canvas');
+  canvas.transferControlToOffscreen = vi.fn();
+  Object.defineProperty(canvas, 'clientWidth', { value: 144 });
+  const failed = vi.fn();
+  const mount = () => {
+    const controller = new AbortController();
+    mountRig(canvas, new VoicePresence(), controller.signal, failed, undefined, vi.fn());
+    observe([{ isIntersecting: true }]);
+    return controller;
+  };
+  const stalled = mount();
+  draw(0);
+  observe([{ isIntersecting: false }]);
+  observe([{ isIntersecting: true }]);
+  draw(15000);
+  expect(failed).not.toHaveBeenCalled();
+  draw(27001);
+  expect(failed).toHaveBeenCalledOnce();
+  stalled.abort();
+  const working = mount();
+  draw(30000);
+  receive({ data: { phase: 'idle' } });
+  draw(50000);
+  expect(failed).toHaveBeenCalledOnce();
+  working.abort();
+
+  const slow = mount();
+  draw(0);
+  receive({ data: { loading: true } });
+  draw(500);
+  draw(16700);
+  expect(failed).toHaveBeenCalledOnce();
+  receive({ data: { ready: true } });
+  receive({ data: { phase: 'idle' } });
+  draw(32000);
+  expect(failed).toHaveBeenCalledOnce();
+  slow.abort();
+
+  const hung = mount();
+  receive({ data: { loading: true } });
+  draw(0);
+  draw(16200);
+  receive({ data: { loading: true } });
+  draw(30001);
+  expect(failed).toHaveBeenCalledTimes(2);
+  hung.abort();
+});

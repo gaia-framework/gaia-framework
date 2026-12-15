@@ -87,13 +87,13 @@ const palette: Record<Mood, { idle: Expression; attend: Expression; busy: Expres
   confident: { idle: 'Assured', attend: 'Neutral', busy: 'Thinking', speaking: 'Assured', pitch: -2, lean: -1.5, tilt: 0, speech: 'explain' },
   optimistic: { idle: 'PleasantSurprise', attend: 'Curious', busy: 'Intrigued', speaking: 'Hopeful', pitch: -3, lean: -1, tilt: -3, speech: 'explain' },
   protective: { idle: 'CompassionateConcern', attend: 'CompassionateConcern', busy: 'Serious', speaking: 'Determined', pitch: 2, lean: 3, tilt: -3, speech: 'rest' },
-  reassuring: { idle: 'KnowingSmile', attend: 'Soft', busy: 'Pensive', speaking: 'Reassured', pitch: 2, lean: 1, tilt: 4, speech: 'gentle' },
+  reassuring: { idle: 'Soft', attend: 'Soft', busy: 'Pensive', speaking: 'Reassured', pitch: 2, lean: 1, tilt: 4, speech: 'gentle' },
   nostalgic: { idle: 'Hesitant', attend: 'Soft', busy: 'Pensive', speaking: 'Grateful', pitch: -2, lean: -1, tilt: 6, speech: 'rest' },
   motivated: { idle: 'Realization', attend: 'Engaged', busy: 'Determined', speaking: 'Assured', pitch: -2, lean: 3, tilt: 0, speech: 'explain' },
   contemplative: { idle: 'Intrigued', attend: 'Attentive', busy: 'Thinking', speaking: 'Pensive', pitch: 3, lean: 1, tilt: 5, speech: 'gentle' },
   affectionate: { idle: 'Admiration', attend: 'Grateful', busy: 'Soft', speaking: 'Grateful', pitch: 1, lean: 2, tilt: -7, speech: 'rest' },
   encouraging: { idle: 'Proud', attend: 'Engaged', busy: 'Soft', speaking: 'Hopeful', pitch: -1, lean: 2, tilt: -3, speech: 'gentle' },
-  content: { idle: 'SuppressedAmusement', attend: 'Soft', busy: 'Pensive', speaking: 'KnowingSmile', pitch: 1, lean: -2, tilt: 3, speech: 'rest' },
+  content: { idle: 'Reassured', attend: 'Soft', busy: 'Pensive', speaking: 'Reassured', pitch: 1, lean: -2, tilt: 3, speech: 'rest' },
 };
 
 export function restingPose(mood: Mood, phase: string, elapsed: number, awaitingCue = false, warm = false,
@@ -139,6 +139,13 @@ function needsBlink(face: Expression) {
   return face === 'Excited' || face === 'Amazed' || face === 'Adoring' || face === 'Spark';
 }
 
+// Distinct resting shapes without introducing a joke or a smile during a pause.
+// Keep directed faces intact, including a smile deliberately chosen by the model.
+const quietEyes: Partial<Record<Mood, Mix>> = {
+  reassuring: { Neutral: .58, Reassured: .42 },
+  content: { Reassured: .76, Neutral: .24 },
+};
+
 // Each eye maintains a separate blend. The blink overlays the current shape,
 // so interrupting a closed eye never leaves the next pose half shut.
 export function makeEye(dictionary: Record<string, number>, right: boolean) {
@@ -147,15 +154,18 @@ export function makeEye(dictionary: Record<string, number>, right: boolean) {
   const current = shapes.map(key => neutral[key] ?? 0);
   const start = current.slice();
   let previous: Expression = 'Neutral', since = 0, crossing = false;
-  return (output: number[], face: Expression, age: number, gaze = 0, eyelid = blink(age)) => {
-    if (face !== previous) {
+  let previousTarget = neutral;
+  return (output: number[], face: Expression, age: number, gaze = 0, eyelid = blink(age), idleMood?: Mood) => {
+    const idle = idleMood && face === palette[idleMood].idle ? quietEyes[idleMood] : undefined;
+    const target = idle ?? (right && face === 'Skeptical' ? narrowed : faces[face]);
+    if (face !== previous || target !== previousTarget) {
+      previousTarget = target;
       since = age;
       crossing = needsBlink(previous) || needsBlink(face);
       previous = face;
       for (let i = 0; i < start.length; i++) start[i] = current[i];
     }
     const t = age - since;
-    const target = right && face === 'Skeptical' ? narrowed : faces[face];
     // A slight conjugate gaze on open eyes retains their silhouette.
     // Never stretch a wink, smile, closed eyelid or pictogram into a scan.
     const open = face === 'Neutral' || face === 'Curious' || face === 'Attentive' || face === 'Intrigued'

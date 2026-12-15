@@ -217,7 +217,8 @@ export async function openScene(
     if (blendWeight < 1) blend(previous, 1 - blendWeight);
     const gaze = gazeAt(act.move, act.s, act.variant);
     const eyelid = conversation ? clock.blink() : undefined;
-    animateEyes.forEach((animate, i) => animate(eyes[i].morphTargetInfluences!, face, act.age, gaze, eyelid));
+    const idleMood = phase === 'idle' && !cue && !inspection?.hold ? mood : undefined;
+    animateEyes.forEach((animate, i) => animate(eyes[i].morphTargetInfluences!, face, act.age, gaze, eyelid, idleMood));
     scarf.update({ dt, action, wind: 0.78, blendWeight });
     holo.update(action, time);
     for (const obj of props) obj.visible = desk > 0;

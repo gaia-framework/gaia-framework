@@ -23,6 +23,8 @@ self.onmessage = async (event: MessageEvent<Init | Frame | 'dispose'>) => {
       self.postMessage({ closed: true });
     } else if ('canvas' in message) {
       message.canvas.addEventListener('webglcontextlost', fail);
+      // Acknowledge startup before fetching assets and compiling shaders.
+      self.postMessage({ loading: true });
       player = await open(message.canvas, message.url);
       self.postMessage({ ready: true });
     } else player?.draw(message);

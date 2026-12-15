@@ -1,4 +1,5 @@
 import type { Activity, Direction } from './companionDirection';
+import { voiceTiming } from './voiceTiming';
 import type { VoiceDirector } from './VoiceDirector';
 
 // The audio meter retains only short-lived levels. An attached director owns
@@ -25,9 +26,49 @@ export class VoicePresence {
 
   private director?: VoiceDirector;
 
+  private warming?: AbortSignal;
+  private pending?: { key: string; text: string; at: number; final: boolean; reply: boolean };
+
+  // During an opted-in cold start, keep only the latest fresh caller line.
+  // No model request or subscription to the audio meter until a frame draws.
+  prepare(signal: AbortSignal) {
+    this.pending = undefined;
+    this.warming = signal;
+    signal.addEventListener('abort', () => {
+      if (this.warming === signal) {
+        this.pending = undefined;
+        this.warming = undefined;
+      }
+    }, { once: true });
+  }
+
+  private capture(key: string, speaker: string, text: string, partial: boolean, revision: boolean) {
+    if (speaker === 'assistant' && this.pending) this.pending.reply = true;
+    if (speaker !== 'user' || (revision && key !== this.pending?.key)) return;
+    this.pending = {
+      key, text: text.slice(-480), at: performance.now(), final: !partial,
+      reply: this.pending?.key === key && this.pending.reply,
+    };
+  }
+
   attach(director?: VoiceDirector) {
     this.listeners++;
-    if (director) this.director = director;
+    if (director) {
+      this.director = director;
+      this.warming = undefined;
+      const pending = this.pending;
+      if (pending) queueMicrotask(() => {
+        if (this.pending !== pending || this.director !== director) return;
+        this.pending = undefined;
+        const age = performance.now() - pending.at;
+        const replay = !document.hidden && age < 2400;
+        voiceTiming('companion.startup.caption', { ageMs: Math.round(age), replay });
+        if (replay) {
+          director.caption(pending.key, 'user', pending.text, false, pending.final);
+          if (pending.reply) director.reply();
+        }
+      });
+    }
     return () => {
       if (director && this.director === director) {
         this.director.reset();
@@ -69,7 +110,9 @@ export class VoicePresence {
   }
 
   caption(speaker: string, text: string, partial: boolean, rtc: boolean, key = speaker, revision = false) {
+    if (this.warming && !document.hidden && text.trim()) this.capture(key, speaker, text, partial, revision);
     if (!this.listeners || !text.trim()) return;
+    if (this.director && speaker === 'user') this.pending = undefined;
     if (this.director && !document.hidden) this.director.caption(key, speaker, text, revision, !partial);
     if (speaker === 'user') {
       if (rtc && partial) this.hear(!revision);
@@ -143,6 +186,7 @@ export class VoicePresence {
   }
 
   clear(keepMood = false) {
+    this.pending = undefined;
     if (!keepMood) this.moodReset++;
     this.director?.reset(keepMood);
     this.envelope.length = 0;
