@@ -81,15 +81,31 @@ export class NotificationAppServiceImpl implements NotificationAppService {
       if (!advanced) throw new Error("Notification creation delivery changed during dispatch");
     }
 
-    // Authorization may have changed since event delivery or a previous attempt.
-    if (!canPush || await canPush()) {
+    await this.deliverCreationPush(notification, canPush, report);
+    return notification;
+  }
+
+  private async deliverCreationPush(
+    notification: Notification,
+    canPush?: () => Promise<boolean>,
+    report?: PushStatusReporter,
+  ): Promise<void> {
+    // A failed policy lookup must leave the push available for another attempt.
+    const allowed = !canPush || await canPush();
+    const consume = () => this.notificationRepository.advanceCreationDelivery(
+      notification.userId, notification.id, "push", null,
+    );
+    const insight = notification.type === "insight.available";
+    // Overlapping Insights leases may see the same pending push. Only the worker
+    // that consumes it can send. A crash between this claim and provider handoff
+    // can lose the push, but the inbox entry survives and an uncertain send is never replayed.
+    if (insight && !await consume()) return;
+    if (allowed) {
       await this.pushDeliveryService.deliverNotification(notification, report);
     } else {
-      report?.('suppressed');
+      report?.("suppressed");
     }
-    await this.notificationRepository.advanceCreationDelivery(notification.userId, id, "push", null);
-
-    return notification;
+    if (!insight) await consume();
   }
 
   async listNotifications(userId: string, options?: ListNotificationsOptions): Promise<ListNotificationsResult> {

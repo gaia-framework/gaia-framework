@@ -592,6 +592,23 @@ describe('Insights reviews', () => {
     expect(client.feedback).not.toHaveBeenCalled();
   });
 
+  it('returns a direct notification link to the project on its verified card', async () => {
+    client.preferences.mockResolvedValue({ ...preferences, sources: ['memory', 'project:park'] });
+    client.sources.mockResolvedValue({ sources: [{ id: 'project:park', kind: 'project', label: 'Park' }] });
+    client.get.mockResolvedValue({ ...item, projectId: 'park' });
+    open('/insights/owned?notificationId=alert');
+    await screen.findByText('Presentation');
+    const back = screen.getByRole('link', { name: /Back to inbox/ });
+    expect(back).toHaveAttribute('href', '/insights?projectId=park');
+    fireEvent.click(back);
+    await waitFor(() =>
+      expect(client.list).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: 'park' }),
+        expect.anything(),
+      ),
+    );
+  });
+
   it('keeps the selected project and review when returning from detail', async () => {
     client.preferences.mockResolvedValue({ ...preferences, sources: ['memory', 'project:park'] });
     client.sources.mockResolvedValue({ sources: [{ id: 'project:park', kind: 'project', label: 'Park' }] });

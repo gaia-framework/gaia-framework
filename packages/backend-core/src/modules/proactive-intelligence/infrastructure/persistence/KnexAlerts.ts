@@ -12,6 +12,23 @@ import type { Alert } from '../../domain/reliability/Policy.js';
 
 export const parseAlert = (raw: string | null): Alert => (raw ? JSON.parse(raw) : {});
 
+/** Recheck the same active window as Selection.awake under the transaction lock. */
+export function requireAwake(query: Knex.QueryBuilder, now: number) {
+  query.where((state) =>
+    state
+      .where({ state: 'active' })
+      .orWhere((row) => row.where({ state: 'snoozed' }).where('snooze', '<=', now)),
+  );
+}
+
+// A returning source is reverified under the same grants and fingerprint.
+// Keep owner choices and retry limits only for the same confirmed instant.
+// A receipt for the old card must never authorize a response on the new one.
+export function restoredAlert(previous: Alert) {
+  const { deadline, protected: protect, acknowledged, attempts, urgentAlerted, task } = previous;
+  return JSON.stringify({ deadline, protected: protect, acknowledged, attempts, urgentAlerted, task });
+}
+
 function responseReason(action: Reaction['action']) {
   switch (action) {
     case 'received':
@@ -46,7 +63,8 @@ export class KnexAlerts implements AlertStore {
         return false;
       const q = () =>
         tx('insight_items')
-          .where({ userId, id: item.id, revision: item.revision, digest: item.digest, state: 'active' })
+          .where({ userId, id: item.id, revision: item.revision, digest: item.digest })
+          .modify(requireAwake, now)
           .where('expires', '>', now);
       const row = await q().forUpdate().first();
       if (!row) return false;

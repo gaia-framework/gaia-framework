@@ -143,8 +143,11 @@ function launch(entry: 'startGaiaBackend' | 'startMemoryIndexingWorker') {
 try {
   await copyFile(join(app, 'config.yaml'), join(directory, 'config.yaml'));
   const backend = launch('startGaiaBackend');
-  const deadline = Date.now() + 120000;
-  while (!(await fetch(base + '/health/ready').catch(() => undefined))?.ok) {
+  // Match the compiled HTTP smoke test's cold import and startup budgets.
+  const deadline = Date.now() + 240_000 + 90_000;
+  while (
+    !(await fetch(base + '/health/ready', { signal: AbortSignal.timeout(5000) }).catch(() => undefined))?.ok
+  ) {
     assert.ok(Date.now() < deadline && backend.exitCode === null, 'Disposable API did not become ready');
     await sleep(500);
   }
@@ -188,7 +191,7 @@ try {
   await write('memories', 'POST', { memory: 'I will rehearse the observatory briefing tomorrow.' });
   const [memory] = (await read('memories')).memories;
   async function waitForCount(count: number) {
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 90; i++) {
       const items = (await read(insights)).items;
       if (items.length === count) return items;
       await sleep(1000);

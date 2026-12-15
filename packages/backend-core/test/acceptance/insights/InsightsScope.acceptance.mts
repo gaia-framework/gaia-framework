@@ -9,14 +9,21 @@ assert.ok(port);
 assert.equal(fixture.GAIA_INSIGHTS_FIXTURE_API, base);
 
 function identifier(value: unknown): string {
-  assert.ok(typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value), 'Invalid fixture ID');
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(value))
+    throw new Error('Invalid fixture ID');
   return encodeURIComponent(value);
 }
 
 const model = 'openai/gpt-5.4-mini';
 const root = '/me/insights';
 async function api(path: string, body?: object, method = body ? 'POST' : 'GET') {
-  const result = await fetch(base + path, {
+  // Keep the authenticated origin fixed, including for IDs returned by a run.
+  const target = new URL(base);
+  const [route, query = ''] = path.split('?');
+  target.pathname += route;
+  target.search = query;
+  if (!target.pathname.startsWith('/api/v1/')) throw new Error('Unexpected fixture path');
+  const result = await fetch(target, {
     method,
     redirect: 'error',
     headers: {

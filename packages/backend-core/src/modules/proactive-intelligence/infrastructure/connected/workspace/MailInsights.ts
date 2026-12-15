@@ -174,48 +174,69 @@ function lastOutbound(messages: Message[], owner: string) {
   return last;
 }
 
-function followUp(
+function followUps(
   ctx: ReadContext,
   messages: Message[],
   mailbox: OfficeAccount,
   source: string,
-  item: Candidate,
+  items: Candidate[],
 ): Candidate[] {
   const owner = mailbox.email ?? mailbox.providerAccountUsername;
   const last = lastOutbound(messages, owner);
   if (!last || last.at < consentSince(ctx.account, source) || ctx.now - last.at < 2 * day) return [];
-  return [
-    {
-      ...ctx.scope,
-      key: key(source, item.key, last.id),
-      kind: 'follow_up',
-      title: 'A thread to follow up on',
-      summary: 'Your message was the last one visible in the selected thread when checked.',
-      why: 'You identified this thread for follow-up. At least two days have passed. Replies elsewhere are unknown.',
-      classification: 'supported',
-      urgent: false,
-      verifiedAt: iso(ctx.now),
-      expiresAt: item.expiresAt,
-      actions: ['draft'],
-      evidence: [
-        ...item.evidence,
-        {
-          source,
-          label: owner,
-          excerpt: 'Last visible message · Sent by you',
-          observedAt: iso(last.at),
-          ...(last.url ? { url: last.url } : {}),
-        },
-      ],
-    },
-  ];
+  return items.map((item) => ({
+    ...ctx.scope,
+    key: key(source, item.key, last.id),
+    kind: 'follow_up',
+    title: 'A thread to follow up on',
+    summary: 'Your message was the last one visible in the selected thread when checked.',
+    why: 'You identified this thread for follow-up. At least two days have passed. Replies elsewhere are unknown.',
+    classification: 'supported',
+    urgent: false,
+    verifiedAt: iso(ctx.now),
+    expiresAt: item.expiresAt,
+    actions: ['draft'],
+    evidence: [
+      ...item.evidence,
+      {
+        source,
+        label: owner,
+        excerpt: 'Last visible message · Sent by you',
+        observedAt: iso(last.at),
+        ...(last.url ? { url: last.url } : {}),
+      },
+    ],
+  }));
 }
 
-function targetsMailbox(text: string, account: OfficeAccount, accounts: OfficeAccount[]) {
-  if (accounts.length <= 1) return true;
-  const words = new Set(text.toLowerCase().split(/[\s,;<>()]+/));
-  const chosen = accounts.filter((row) => words.has((row.email ?? row.providerAccountUsername).toLowerCase()));
-  return chosen.length === 1 && chosen[0] === account;
+function targetsMailbox(text: string, account: OfficeAccount, accounts: OfficeAccount[], soleGrant: boolean) {
+  // A named mailbox must never fall back to another grant after revocation or disconnection.
+  const words = new Set(
+    text
+      .toLowerCase()
+      .split(/[\s,;:<>()"“”]+/)
+      .map((word) => word.replace(/[.!?]$/, '')),
+  );
+  const named = accounts.filter((row) =>
+    [row.email, row.providerAccountUsername].some((name) => name && words.has(name.toLowerCase())),
+  );
+  const addresses = [...words].filter((word) => word.includes('@'));
+  if (!named.length) return soleGrant && !addresses.length;
+  return named.length === 1 && named[0] === account && addresses.length <= 1;
+}
+
+function linkedThreads(ctx: ReadContext, account: OfficeAccount, accounts: OfficeAccount[]) {
+  const selected = accounts.filter((row) => ctx.account.settings.sources.includes('mail:' + accountKey(row)));
+  const linked = new Map<string, Candidate[]>();
+  if (!selected.includes(account)) return linked;
+  for (const item of commitments(ctx)) {
+    const thread = reference(item.summary, account.provider);
+    if (!thread || !targetsMailbox(item.summary, account, accounts, selected.length === 1)) continue;
+    const items = linked.get(thread) ?? [];
+    items.push(item);
+    linked.set(thread, items);
+  }
+  return linked;
 }
 
 export class MailInsights implements Connector {
@@ -239,20 +260,13 @@ export class MailInsights implements Connector {
           description: 'Review only threads explicitly named by ID in follow-up commitments. No mail is sent.',
         },
         read: async (ctx, signal) => {
-          const selected = accounts.filter((row) =>
-            ctx.account.settings.sources.includes('mail:' + accountKey(row)),
-          );
-          const linked = commitments(ctx).flatMap((item) => {
-            if (!targetsMailbox(item.summary, account, selected)) return [];
-            const thread = reference(item.summary, this.office.provider);
-            return thread ? [{ item, thread }] : [];
-          });
-          if (linked.length > 5) ctx.failed?.(id, new SourceError('incomplete'));
+          const linked = linkedThreads(ctx, account, accounts);
+          if (linked.size > 5) ctx.failed?.(id, new SourceError('incomplete'));
           const rows = await collectBounded(
-            linked.slice(0, 5),
-            async ({ thread, item }) => {
+            [...linked].slice(0, 5),
+            async ([thread, items]) => {
               const messages = await this.read(userId, account.providerAccountId, thread, signal);
-              return followUp(ctx, messages, account, id, item);
+              return followUps(ctx, messages, account, id, items);
             },
             signal,
             (error) => ctx.failed?.(id, error),

@@ -34,21 +34,70 @@ describe("NotificationAppServiceImpl", () => {
     updatedAt: new Date("2026-04-17T17:36:41.000Z"),
   });
 
-  it("retires a pending push after revocation without sending or replaying it", async () => {
+  const pendingInsight = () => {
     const notification = { ...buildNotification(), type: "insight.available" };
     let pending: "push" | null = "push";
     const repository = {
       createOrGet: async () => ({ notification, pending }),
-      advanceCreationDelivery: async () => { pending = null; return true; },
+      advanceCreationDelivery: async (owner: string, id: string, from: "push", next: null) => {
+        if (owner !== notification.userId || id !== notification.id || pending !== from) return false;
+        pending = next;
+        return true;
+      },
     } as unknown as NotificationRepository;
-    const push = sinon.stub().resolves();
-    const service = new NotificationAppServiceImpl(repository,
-      { deliverNotification: push } as unknown as PushDeliveryService,
-      {} as UserEventDispatcher, {} as LoggerService);
-    await service.createNotificationOnce(notification.id, notification, async () => false);
-    await service.createNotificationOnce(notification.id, notification, async () => true);
-    expect(push.callCount).to.equal(0);
-    expect(pending).to.equal(null);
+    const push = sinon.stub<Parameters<PushDeliveryService["deliverNotification"]>, Promise<void>>().resolves();
+    const report = sinon.spy();
+    const service = new NotificationAppServiceImpl(
+      repository, { deliverNotification: push }, {} as UserEventDispatcher, {} as LoggerService,
+    );
+    const send = (allowed = async () => true) =>
+      service.createNotificationOnce(notification.id, notification, allowed, report);
+    return { send, push, report, pending: () => pending };
+  };
+
+  it("retires a pending push after revocation without sending or replaying it", async () => {
+    const { send, push, report, pending } = pendingInsight();
+    await send(async () => false);
+    await send();
+    expect(push.called).to.equal(false);
+    expect(report.calledOnceWithExactly("suppressed")).to.equal(true);
+    expect(pending()).to.equal(null);
+  });
+
+  it("allows overlapping Insights workers to hand off the same push just once", async () => {
+    const { send, push, pending } = pendingInsight();
+    const allowed = sinon.stub().resolves(true);
+    await Promise.all([send(allowed), send(allowed)]);
+    expect(allowed.callCount).to.equal(2);
+    expect(push.callCount).to.equal(1);
+    expect(pending()).to.equal(null);
+  });
+
+  it("keeps the push retryable if the preflight check fails before handoff", async () => {
+    const { send, push, pending } = pendingInsight();
+    await rejects(send(async () => { throw new Error("policy unavailable"); }), /policy unavailable/);
+    expect(pending()).to.equal("push");
+    expect(push.called).to.equal(false);
+    await send();
+    expect(push.callCount).to.equal(1);
+  });
+
+  it("never replays an uncertain Insights handoff or infers provider acceptance", async () => {
+    const { send, push, report } = pendingInsight();
+    push.rejects(new Error("lost response"));
+    await rejects(send(), /lost response/);
+    await send();
+    expect(push.callCount).to.equal(1);
+    expect(report.called).to.equal(false);
+  });
+
+  it("preserves an explicit push failure across Insights retries", async () => {
+    const { send, push, report } = pendingInsight();
+    push.callsFake(async (_notification, status) => status?.("failed"));
+    await send();
+    await send();
+    expect(push.callCount).to.equal(1);
+    expect(report.calledOnceWithExactly("failed")).to.equal(true);
   });
 
   it("resumes a failed creation event and an interrupted push without inserting another alert", async () => {

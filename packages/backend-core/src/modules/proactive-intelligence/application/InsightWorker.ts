@@ -400,8 +400,11 @@ export class InsightWorker {
       (m) => !pressing(priority(p, m.candidate, m.row.alert)) && !reasonToHold(a, m, this.clock(), hold),
     );
     const high = pressing(priority(p, current.candidate, current.row.alert));
+    // A generic notification opens Personal. Project alerts use a single opaque
+    // card ID so they never expose a project name or consume unrelated updates.
+    const project = scope.projectId !== null;
     const batch =
-      high || start !== undefined
+      project || high || start !== undefined
         ? [current]
         : deliveryBatch(
             ordered,
@@ -432,7 +435,7 @@ export class InsightWorker {
     }
     if (!(await this.canDispatch(a))) return;
     // A worker crash after dispatch reuses the same id through createNotificationOnce.
-    const grouped = briefing || batch.length > 1;
+    const grouped = !project && (briefing || batch.length > 1);
     let push: PushStage | undefined;
     await this.sources.notify(
       userId,

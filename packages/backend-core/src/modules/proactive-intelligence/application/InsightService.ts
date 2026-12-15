@@ -25,7 +25,17 @@ import {
   type Scope,
 } from '../domain/Insight.js';
 import { localTime } from '../domain/Timing.js';
-import { collect, destination, match, present, respond, prioritize, awake, type Match } from './Selection.js';
+import {
+  collect,
+  destination,
+  match,
+  present,
+  respond,
+  prioritize,
+  awake,
+  effectiveItem,
+  type Match,
+} from './Selection.js';
 import type { Repository, Sources, Account } from './Ports.js';
 import type { Page } from './Inputs.js';
 
@@ -383,7 +393,7 @@ export class InsightService {
     if (
       !latest ||
       latest.revision !== found.row.revision ||
-      latest.state !== found.row.state ||
+      effectiveItem(latest, this.clock()).state !== found.row.state ||
       latest.expires <= this.clock()
     )
       throw missing();

@@ -112,7 +112,7 @@ Open **Insights → Goals & learning**. Select Personal, a project or an assista
 
 | Option | What changes |
 | --- | --- |
-| Group updates | Group current unread items by goal or topic. Urgent items appear first. After a hold, up to five eligible routine updates can share one generic notification. A verified goal can group up to twelve linked routine updates when background investigations are also enabled. The normal channel, timing and budget rules still apply. Marking updates reviewed suppresses routine delivery across devices. Protected due alerts and authorized follow-ups require acknowledgment. |
+| Group updates | Group current unread items by goal or topic. Urgent items appear first. In Personal, up to five routine updates can share one notification after a hold. A verified goal can group up to twelve linked routine updates when background investigations are also enabled. A project alert opens one item, even at briefing time. Other project updates stay pending. The normal channel, timing and budget rules still apply. Marking updates reviewed suppresses routine delivery across devices. Protected due alerts and authorized follow-ups require acknowledgment. |
 | Remember feedback | Requires personalization. Keep a bounded record of explicit feedback after the original item expires. A request for fewer updates can reduce their priority for up to seven days. An inaccurate report can remove a learned boost. Poor timing informs delivery advice. Ranking applies only to the same category, primary source and destination. You can remove individual signals or reset the destination. |
 | Background investigations | Requires investigation permission. Cross-check related evidence in the same destination and verify active tracking steps. A failing GitHub check can be compared with up to 100 changed files and 50 annotations. GAIA indicates uncertainty, suggests a next check and omits raw diagnostic messages. It never edits repositories or installs packages. |
 | Review my feedback | Requires personalization, learned memory, Adaptive Identity and **Reflect on my feedback**. On a scheduled sweep, GAIA can review feedback given after you opt in. A summary requires two or more still-eligible, unedited journal reflections for the same topic and feedback type. Undo, retirement and loss of access can remove a summary. |
@@ -210,7 +210,7 @@ General context uses the newest 300 records per memory source. On larger sources
 
 ### Linked accounts and dependency checks
 
-Once Insights is enabled, return to **Sources and access** and select each eligible repository, mailbox, calendar, linked document source or device. Only supported adapters appear. An unavailable grant can be removed without reconnecting. The owner can revoke a grant independently of signing out from the integration. A single account can select up to 100 sources, including projects and assistants.
+Once Insights is enabled, return to **Sources and access** and select each eligible repository, mailbox, calendar, linked document source or device. Only supported adapters appear. An unavailable grant can be removed without reconnecting. When linking a mail thread, specify the mailbox address if multiple accounts are selected. GAIA skips ambiguous matches and never substitutes another mailbox when the named account loses access. The owner can revoke a grant independently of signing out from the integration. A single account can select up to 100 sources, including projects and assistants.
 
 For a commitment that explicitly names a blocking pull request, GAIA checks the current head and available required checks, review decision and merge conflicts. Partial results and changed heads cannot establish readiness. A verified merge establishes that the PR merged. It cannot establish that packages were published or downstream applications were upgraded. Signed GitHub events can prompt a fresh check for an exact opted-in repository. Periodic checks cover missed hints.
 
@@ -401,7 +401,9 @@ Use the optional booleans `reliability.learnBehavior` and `reliability.predictiv
 
 `GET /continuity` returns suggestions with an optional `effect`. An omitted effect means ranking. For `briefing`, send `accept_suggestion` with the current ID, destination and revision to apply the rule or its offered reversal. For `channels`, open owner settings. The server rejects automatic acceptance. Both kinds of proposal can be dismissed before acceptance. Resetting a destination removes its ranking and briefing choices. The server validates proposals against current evidence at decision time.
 
-An interrupted individual delivery can reuse its pending ID while the account, item, evidence, permissions, current budget and timing still qualify. Briefings stay within their original window. A provider accepting a request, a client receipt and an owner acknowledgment are separate events.
+An interrupted individual delivery can reuse its pending ID while the account, item, evidence, permissions, current budget and timing still qualify. Briefings stay within their original window. Project alerts carry an opaque item ID. Resolve the project from the authenticated item before navigating back to its inbox.
+
+GAIA stores the notification before attempting push delivery. A failed permission check can be retried if the check itself was unavailable. A denied check consumes the pending push. Only one worker can claim the external send. If a worker stops after claiming it, GAIA leaves the notification in the inbox and avoids replaying a potentially completed send. A push can be missed in that window. A provider accepting a request, a client receipt and an owner acknowledgment are separate events.
 
 ### Synchronization and storage
 

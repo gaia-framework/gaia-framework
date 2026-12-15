@@ -446,6 +446,69 @@ describe('Proactive Intelligence connected sources', () => {
     assert.deepEqual(await read(), []);
   });
 
+  it('never redirects a named thread to the remaining mailbox after a grant is withdrawn', async () => {
+    const { container, grant, read, account } = fixture(['mail']);
+    const second = {
+      ...workspace(),
+      providerAccountId: 'account-B',
+      providerAccountUsername: 'b@example.org',
+      email: 'b@example.org',
+    };
+    const execute = sinon.stub().rejects();
+    const listAccounts = sinon.stub().resolves({ accounts: [workspace(), second] });
+    container.bind(SharedTypes.GoogleIntegrationService).toConstantValue({ listAccounts, execute });
+    await grant('mail');
+    const chosen = commitment('I will follow up on Gmail thread thread777 from OWNER@example.org.');
+    const ambiguous = commitment(
+      'I will follow up on Gmail thread thread777 from owner@example.org or b@example.org',
+    );
+    const unnamed = commitment('I will follow up on Gmail thread thread777');
+    await read([ambiguous, unnamed]);
+    assert.equal(execute.callCount, 0);
+    await read([chosen]);
+    assert.equal(execute.callCount, 1);
+    assert.equal(execute.firstCall.args[2].providerAccountId, providerAccountId);
+    execute.resetHistory();
+    const [memory, , remaining] = account.settings.sources;
+    account.settings.sources = [memory, remaining];
+    await read([chosen, ambiguous]);
+    assert.equal(execute.callCount, 0);
+    listAccounts.resolves({ accounts: [second] });
+    await read([chosen]);
+    assert.equal(execute.callCount, 0);
+    await read([unnamed]);
+    assert.equal(execute.callCount, 1);
+    assert.equal(execute.firstCall.args[2].providerAccountId, 'account-B');
+  });
+
+  it('spends the mail read budget once per distinct thread and keeps evidence for each commitment', async () => {
+    const { container, grant, read } = fixture(['mail']);
+    const execute = sinon.stub().callsFake(async (_owner, _action, { threadId }) => ({
+      providerAccountId,
+      id: threadId,
+      messages: [{ id: threadId, from: email, threadId, internalDate: String(now - 3 * day), labelIds: ['SENT'] }],
+      messageOffset: 0,
+      totalMessages: 1,
+      truncated: false,
+    }));
+    container.bind(SharedTypes.GoogleIntegrationService).toConstantValue({
+      listAccounts: sinon.stub().resolves({ accounts: [workspace()] }),
+      execute,
+    });
+    await grant('mail');
+    const items = Array.from({ length: 6 }, (_, index) => ({
+      ...commitment('I will follow up on Gmail thread ' + (index === 5 ? 'thread888' : 'thread777')),
+      key: 'item-' + index,
+    }));
+    const rows = await read(items);
+    assert.deepEqual(execute.getCalls().map((call) => call.args[2].threadId), ['thread777', 'thread888']);
+    assert.equal(new Set(rows.map((row) => row.key)).size, 6);
+    assert.deepEqual(
+      rows.map((row) => row.evidence[0]),
+      items.map((item) => item.evidence[0]),
+    );
+  });
+
   it('accepts only a complete explicitly named Gmail thread with a verified last outbound message', async () => {
     const { container, grant, read, account } = fixture(['mail']);
     const message = {

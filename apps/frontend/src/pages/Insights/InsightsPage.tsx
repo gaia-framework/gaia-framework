@@ -110,6 +110,18 @@ export default function InsightsPage() {
 
 type ReturnPoint = { owner?: string; query: string; item: string; offset: number };
 
+function returnQuery(params: URLSearchParams, item?: InsightPage['items'][number]) {
+  // Push links carry only a card ID. Resolve their destination after the
+  // authenticated read. In-app links retain the original review and cursor.
+  if (!item || params.has('view') || params.has('projectId') || params.has('assistantId'))
+    return params.toString();
+  const back = new URLSearchParams(params);
+  back.delete('notificationId');
+  if (item.projectId) back.set('projectId', item.projectId);
+  if (item.assistantId) back.set('assistantId', item.assistantId);
+  return back.toString();
+}
+
 function useEvidenceReturn(
   back: RefObject<ReturnPoint | null>,
   loaded: boolean,
@@ -334,7 +346,10 @@ function OwnedInsights({
           )}
         </WorkspacePageHeader>
         {id ? (
-          <Link className="insight-return" to={{ pathname: '/insights', search: params.toString() }}>
+          <Link
+            className="insight-return"
+            to={{ pathname: '/insights', search: returnQuery(params, data?.page.items[0]) }}
+          >
             <ArrowBackOutlined fontSize="small" />
             {fromView === 'Since my last visit'
               ? 'Back to updates'

@@ -1,4 +1,4 @@
-import { KnexAlerts, parseAlert } from './KnexAlerts.js';
+import { KnexAlerts, parseAlert, requireAwake, restoredAlert } from './KnexAlerts.js';
 import { currentUsage, ordinaryCount } from './InterruptionBudget.js';
 import { sent, type Receipt, type Dispatch } from '../../application/reliability/Alerts.js';
 import { feedbackReflection, type FeedbackContext } from '../../application/FeedbackReflection.js';
@@ -306,7 +306,8 @@ export class KnexInsightRepository implements Repository {
           await indexDecision(tx, row, inputs?.get(row.digest), previous);
           const last = parseAlert(previous.alert);
           const moved = !!deadline && !!last.deadline && last.deadline !== deadline;
-          const preserveDeadline = deadline && last.deadline === deadline && previous.state !== 'withdrawn';
+          const preserveDeadline = deadline && last.deadline === deadline;
+          const retained = previous.state === 'withdrawn' ? restoredAlert(last) : previous.alert;
           const muted = ['resolved', 'dismissed'].includes(previous.state);
           const milestoneChanged =
             !muted && previous.digest !== row.digest && inputs?.get(row.digest)?.key.startsWith('goal:');
@@ -318,7 +319,7 @@ export class KnexInsightRepository implements Repository {
               expires: row.expires,
               updatedAt: now,
               state: this.stateAfterUpdate(previous, now),
-              alert: preserveDeadline ? previous.alert : initial,
+              alert: preserveDeadline ? retained : initial,
               reviewedDigest: null,
               seen: !(milestoneChanged || moved) && (muted || Boolean(previous.seen)),
               ...((milestoneChanged || moved) && { notified: null }),
@@ -381,7 +382,8 @@ export class KnexInsightRepository implements Repository {
     await this.db.transaction(async (tx) => {
       if (!(await tx(users).where({ userId, revision, enabled: true }).forUpdate().first('userId'))) return;
       const current = await tx(items)
-        .where({ userId, id: row.id, revision: row.revision, state: 'active', digest: row.digest })
+        .where({ userId, id: row.id, revision: row.revision, digest: row.digest })
+        .modify(requireAwake, now)
         .where('expires', '>', now)
         .forUpdate()
         .first('id');
@@ -510,7 +512,7 @@ export class KnexInsightRepository implements Repository {
         .update({
           alert: JSON.stringify({
             ...state,
-            notificationId: briefing ? undefined : id,
+            notificationId: briefing && item.projectId === null ? undefined : id,
             receivedAt: undefined,
           }),
         });

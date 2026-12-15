@@ -212,6 +212,66 @@ describe('Insights lifecycle with a real SQL lease', () => {
       const first = (await page()).items[0];
       return api.response(owner, first.id, { revision: first.revision, action: 'protect' });
     };
+    it('accepts responses exactly when a snooze expires, even before another worker sweep', async () => {
+      await configure({});
+      candidates = [deadline('due', 120)];
+      await tick();
+      const [item] = (await page()).items;
+      const until = now + 90000;
+      const paused = await api.feedback(owner, item.id, {
+        revision: item.revision,
+        action: 'snooze',
+        until: iso(until),
+      });
+      now = until - 1;
+      const protectItem = () =>
+        api.response(owner, item.id, { revision: paused.revision, action: 'protect' });
+      await assert.rejects(protectItem, /active insight/);
+      now = until;
+      const resumed = await api.get(owner, item.id);
+      assert.equal(resumed.state, 'active');
+      assert.equal(resumed.delivery?.canProtect, true);
+      const protectedItem = await protectItem();
+      assert.equal(protectedItem.delivery?.protected, true);
+      const result = await api.response(owner, item.id, {
+        revision: protectedItem.revision,
+        action: 'acknowledge',
+      });
+      assert.equal(result.delivery?.stage, 'acknowledged');
+    });
+
+    it('keeps an unchanged protected deadline through a source outage without replaying a receipt', async () => {
+      await configure({});
+      candidates = [deadline('renew', 100)];
+      await tick();
+      const item = await protect();
+      await api.feedback(owner, item.id, { revision: item.revision, action: 'read' });
+      const [original] = candidates;
+      candidates = [];
+      await tick();
+      assert.equal((await page()).items.length, 0);
+      candidates = [{ ...original, urgent: true }];
+      await tick(70 * 60000);
+      const restored = await api.get(owner, item.id);
+      assert.equal(restored.delivery?.protected, true);
+      assert.equal(restored.delivery?.attempts, 1);
+      assert.deepEqual(deliveries, [restored.delivery?.notificationId]);
+      await api.response(owner, item.id, { action: 'acknowledge', revision: restored.revision });
+      candidates = [];
+      await tick();
+      candidates = [{ ...original, urgent: true }];
+      await tick();
+      const again = await api.get(owner, item.id);
+      assert.equal(again.delivery?.acknowledged, true);
+      assert.equal(again.delivery?.notificationId, undefined);
+      assert.equal(deliveries.length, 1);
+      candidates = [deadline('renew', 120)];
+      await tick();
+      const moved = await api.get(owner, item.id);
+      assert.equal(moved.delivery?.protected, false);
+      assert.equal(moved.delivery?.acknowledged, false);
+    });
+
     it('dispatches concurrent urgent items once and stops at the physical allowance', async () => {
       await configure({ bypassCooldown: true, reserve: 2 }, { dailyLimit: 2 });
       candidates = [deadline('later', 25), deadline('early', 18), deadline('last', 30)];
@@ -667,6 +727,49 @@ describe('Insights lifecycle with a real SQL lease', () => {
             assert.equal(deadlineItem.delivery?.attempts, 1);
             assert.equal((await page()).items[0].delivery?.attempts, 0);
             assert.deepEqual(deliveries, [deadlineItem.delivery?.notificationId]);
+          },
+        );
+      }
+
+      for (const scheduled of [true, false]) {
+        it(
+          'targets only the selected project item during ' + (scheduled ? 'a briefing' : 'smart catch-up'),
+          async () => {
+            const saved = await configure(
+              { alertProjects: ['first'] },
+              {
+                sources: grants,
+                level: scheduled ? 'minimal' : 'proactive',
+                timeZone: 'UTC',
+                briefingTime: scheduled ? '12:00' : null,
+              },
+            );
+            await api.continuity.update(owner, {
+              revision: saved.revision,
+              action: 'settings',
+              smartCatchUp: true,
+            });
+            candidates = [
+              { ...deadline('first-review', 120), ...project },
+              { ...deadline('second-review', 180), ...project },
+            ];
+            const targets: (string | null)[] = [];
+            sources.notify = async (_, id, target) => {
+              targets.push(target);
+              assert.ok(target);
+              const card = await api.get(owner, target);
+              assert.equal(card.projectId, project.projectId);
+              assert.equal(card.delivery?.notificationId, id);
+            };
+            await tick();
+            const rows = await repo.items(owner, project);
+            assert.equal(targets.length, 1);
+            assert.ok(targets[0]);
+            assert.equal(rows.find((row) => row.id === targets[0])?.notified, now);
+            assert.equal(rows.find((row) => row.id !== targets[0])?.notified, null);
+            assert.equal((await page()).items.length, 0);
+            await tick();
+            assert.equal(targets.length, 1);
           },
         );
       }

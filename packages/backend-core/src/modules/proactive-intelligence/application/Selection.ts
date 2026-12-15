@@ -72,6 +72,13 @@ export function reference(a: Account, c: Candidate, now: number): Item {
 }
 export const awake = (row: Item, now: number) =>
   row.state === 'active' || (row.state === 'snoozed' && row.snooze !== null && row.snooze <= now);
+
+// Snooze expiry is a clock transition. Every consumer should see it even if
+// the persisted row has not changed since the owner chose the snooze.
+export function effectiveItem(row: Item, now: number): Item {
+  return row.state === 'snoozed' && awake(row, now) ? { ...row, state: 'active', snooze: null } : row;
+}
+
 export function present(row: Item, candidate: Candidate, now: number): Insight {
   const {
     key: _key,
@@ -183,7 +190,7 @@ export function match(rows: Item[], candidates: Candidate[], now: number): Match
   return rows.flatMap((row) => {
     const candidate = indexed.get(row.digest);
     return candidate && row.expires > now && row.state !== 'withdrawn' && row.state !== 'expired'
-      ? [{ row, candidate }]
+      ? [{ row: effectiveItem(row, now), candidate }]
       : [];
   });
 }
