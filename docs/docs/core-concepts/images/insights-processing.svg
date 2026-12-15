@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="608" viewBox="0 0 600 608"
+     role="img" aria-labelledby="title description" font-family="Arial, sans-serif" text-anchor="middle" fill="#142f49">
+  <title id="title">How GAIA processes an insight</title>
+  <desc id="description">Scheduled work and owner requests share permission checks and planning.
+    The worker updates the inbox and checks delivery limits. A client reads the current forecast.
+    Private speech requires separate consent in the same call.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#476780"/>
+    </marker>
+  </defs>
+  <rect width="600" height="608" rx="16" fill="#f3f7fb"/>
+  <g fill="none" stroke="#476780" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M154 88 V119"/>
+    <path d="M446 88 V119"/>
+    <path d="M300 190 V221"/>
+    <path d="M154 292 V323"/>
+    <path d="M446 292 V323"/>
+    <path d="M154 394 V425"/>
+    <path d="M154 394 V410 H446 V425"/>
+    <path d="M446 496 V527"/>
+  </g>
+  <g transform="translate(20 20)">
+    <rect width="268" height="68" rx="10" fill="#deeffd" stroke="#94a9bc"/>
+    <text x="134" y="27" font-size="18" font-weight="bold">Worker sweep</text>
+    <text x="134" y="50" font-size="15">Timer or saved memory change</text>
+  </g>
+  <g transform="translate(312 20)">
+    <rect width="268" height="68" rx="10" fill="#deeffd" stroke="#94a9bc"/>
+    <text x="134" y="27" font-size="18" font-weight="bold">Owner request</text>
+    <text x="134" y="50" font-size="15">Read or update a goal</text>
+  </g>
+  <g transform="translate(20 122)">
+    <rect width="560" height="68" rx="10" fill="#ffffff" stroke="#94a9bc"/>
+    <text x="280" y="27" font-size="18" font-weight="bold">Check access and collect evidence</text>
+    <text x="280" y="50" font-size="15">Owner, destination, source grants and availability</text>
+  </g>
+  <g transform="translate(20 224)">
+    <rect width="560" height="68" rx="10" fill="#ffffff" stroke="#94a9bc"/>
+    <text x="280" y="27" font-size="18" font-weight="bold">Link related events and plan backward</text>
+    <text x="280" y="50" font-size="15">Verified links, target dates, work hours and remaining effort</text>
+  </g>
+  <g transform="translate(20 326)">
+    <rect width="268" height="68" rx="10" fill="#e1f5ef" stroke="#94a9bc"/>
+    <text x="134" y="27" font-size="18" font-weight="bold">Worker updates inbox</text>
+    <text x="134" y="50" font-size="15">Reconcile changed decisions</text>
+  </g>
+  <g transform="translate(312 326)">
+    <rect width="268" height="68" rx="10" fill="#e1f5ef" stroke="#94a9bc"/>
+    <text x="134" y="27" font-size="18" font-weight="bold">Client reads forecast</text>
+    <text x="134" y="50" font-size="15">Show facts, risks and next steps</text>
+  </g>
+  <g transform="translate(20 428)">
+    <rect width="268" height="68" rx="10" fill="#ffffff" stroke="#94a9bc"/>
+    <text x="134" y="27" font-size="18" font-weight="bold">Optional notification</text>
+    <text x="134" y="50" font-size="15">Recheck evidence and limits</text>
+  </g>
+  <g transform="translate(312 428)">
+    <rect width="268" height="68" rx="10" fill="#ffffff" stroke="#94a9bc"/>
+    <text x="134" y="27" font-size="18" font-weight="bold">Optional voice invitation</text>
+    <text x="134" y="50" font-size="15">Eligible call and owner opt-in</text>
+  </g>
+  <g transform="translate(312 530)">
+    <rect width="268" height="68" rx="10" fill="#e1f5ef" stroke="#94a9bc"/>
+    <text x="134" y="27" font-size="18" font-weight="bold">Private briefing</text>
+    <text x="134" y="50" font-size="15">Accept and recheck in same call</text>
+  </g>
+</svg>

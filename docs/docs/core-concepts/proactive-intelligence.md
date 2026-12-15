@@ -7,6 +7,8 @@ sidebar_position: 14
 
 **Insights** is GAIA’s private inbox for things worth checking. For example, if you save “I will rehearse the presentation tomorrow” today, GAIA can surface that commitment as the date approaches. The evidence shows what you said and when. GAIA cannot tell from that statement whether you already rehearsed.
 
+Developers can start with [backend processing](#how-the-backend-processes-an-insight), [operator configuration](#operator-configuration), the [SDK walkthrough](#configure-working-hours-create-a-goal-and-read-its-forecast) or [troubleshooting](#troubleshoot-a-deployment).
+
 Use a [Watcher](./watchers.md) to monitor a specific condition or a scheduled task for a reminder at an exact time. Insights can be delayed or suppressed by quiet hours, missing permissions or an unavailable source.
 
 ## Set up your inbox
@@ -65,7 +67,7 @@ The worker checks the destination, active evidence, server category policy, owne
 
 When Personal and an authorized project compete in the same check, GAIA compares priority and, for equally urgent deadlines, time remaining before spending a shared alert slot. Explicit account topics also apply across eligible destinations. It keeps evidence, model requests, feedback and grouped notifications separate. An earlier check can already have used the available slots. Reserve capacity if you want to protect against routine alerts earlier in the day.
 
-**Delivery** distinguishes an in-app notification, push acceptance, a receipt from a signed-in client and acknowledgment. A provider can accept a push while a device is offline. A receipt means a client reported the current notification ID. It cannot tell whether a person heard or saw the alert. Grouped notifications have no per-item device receipt. Voice records a generic offer. Separately enabled voice and notification routes compete for the same reservation. There is no implicit fallback to an unapproved device, chat or channel.
+**Delivery** distinguishes an in-app notification, push acceptance, a receipt from a signed-in client and acknowledgment. A provider can accept a push while a device is offline. A receipt means a client reported the current notification ID. It cannot tell whether a person heard or saw the alert. Grouped notifications have no per-item device receipt. A generic offer and release of private [briefing text](#listen-to-a-private-briefing) are separate events. Separately enabled voice and notification routes compete for the same reservation. There is no implicit fallback to an unapproved device, chat or channel.
 
 For device alerts, enable **Push notifications** in Insights and allow notifications for the device in GAIA and in the operating system or browser. If Android’s notification channel is blocked, GAIA cannot confirm delivery there. Push payloads use generic text and route to the authenticated item or inbox. Alerts for independent items stay separate while queued. Delivery retries reuse the original identifier. Always check the inbox for the latest evidence.
 
@@ -296,7 +298,7 @@ With learning, investigations, model access and the relevant tools enabled, an o
 
 ### Listen to a private briefing
 
-Enable voice offers in delivery settings, then enable **Spoken briefings** under **Goals & learning**. Choose a brief summary of up to three items or a detailed one with up to five. This extra permission starts off. The owner can disable it independently of generic voice offers.
+Enable voice offers in delivery settings, then enable **Spoken briefings** under **Goals & learning**. Choose a brief summary of up to three items or a detailed one with up to five. This extra permission starts off. The owner can disable it independently of generic voice offers. In the API, use the `settings` action on `POST /continuity` with `spokenBriefings` and `briefingLength` (`brief` or `detailed`). Enabling spoken briefings requires voice offers to be enabled first.
 
 During a supported active personal call GAIA waits for a quiet opportunity to ask. Tap **Read aloud** or say “Read my briefing” after the invitation. A short, explicit request must be followed by a turn boundary and quiet playback opportunity. A partial caption or a bare “yes” is insufficient. On supported calls with this option enabled, GAIA asks the voice model to leave the standalone “Read my briefing” command to the app. The app checks the completed phrase, including any late fragments from the same turn, and waits for two seconds of quiet. Use the on-screen control when the provider cannot establish a clear turn. Interruptions or losing the active call can cancel playback. Fresh, project, named Assistant and recorded calls are excluded. GAIA never initiates a call on its own.
 
@@ -313,6 +315,25 @@ A clear change in another eligible chat can update a unique, unpinned open learn
 **A separately approved reminder keeps its original time.** With Learned memory, Tasks and Watchers, commitments and conflicts enabled, Insights can flag a still-active reminder for review after a reschedule or cancellation. Both conversations must remain eligible. Adjust or cancel the reminder in **Tasks**. Once the reminder has been edited, completed or cancelled, GAIA stops showing the old conflict.
 
 A failed response after dispatch does not authorize a retry. GAIA checks the exact authorized creation record and leaves unverified outcomes for review.
+
+## How the backend processes an insight
+
+The scheduler maintains the inbox. A signed-in client can also request a current forecast without waiting for the next sweep. Both paths check what the owner has allowed in the selected destination.
+
+![Scheduled checks and owner reads use authorized evidence. The worker syncs inbox decisions before optional delivery. Clients request forecasts and approve speech separately.](./images/insights-processing.svg)
+
+Start in `packages/backend-core/src/modules/proactive-intelligence/`. The [backend architecture guide](../architecture/backend-architecture.md) explains how GAIA separates HTTP adapters, application services, domain rules and persistence.
+
+| Responsibility | Code to follow |
+| --- | --- |
+| Authorize a read or edit | `infrastructure/api/InsightsRouter.ts` identifies the signed-in owner and validates input. `application/InsightService.ts` handles inbox and delivery policy. `application/continuity/ContinuityService.ts` checks destination access and rejects stale revisions. |
+| Run a sweep | `application/InsightWorker.ts` leases due work, evaluates each destination and coordinates alert selection across the account. A saved-memory change can request an earlier sweep. |
+| Collect evidence | `infrastructure/sources/GaiaSources.ts` reads authorized GAIA data. `infrastructure/connected/ConnectedSources.ts` checks connector grants and reports provider failures. `application/Selection.ts` applies destination, source, time and category limits. |
+| Link evidence and plan | `application/continuity/Situations.ts` resolves confirmed and verified links. `Horizon.ts` in the same directory orders work by deadline and schedules milestones backward using `domain/reliability/WorkCalendar.ts`. A new observation can affect a forecast before its inbox revision is available to open. |
+| Store and deliver | `infrastructure/persistence/KnexInsightRepository.ts` synchronizes decisions and reserves delivery capacity. The worker rechecks live evidence before dispatch. Clients refetch after `insight.changed`. An active call requests a separate, single-use offer through `application/continuity/SpokenBriefing.ts`. |
+| Evaluate feedback | `ContinuityService.ts` selects eligible feedback for the destination. `domain/reliability/Evaluation.ts` compares two periods when the owner permits outcome learning. |
+
+A forecast is a read-time estimate. An inbox recommendation, permission to interrupt and permission to perform an action are separate decisions. A user can plan manual milestones without granting access to a calendar or any other source.
 
 ## Operator configuration
 
@@ -385,7 +406,7 @@ For Helm, supply these values to the API and scheduler through the shared `envSe
 
 Category lists accept `all`, `none` or a comma-separated list of `commitment`, `dependency`, `meeting`, `follow_up`, `failure`, `trend`, `automation`, `conflict`, `device` and `recommendation`. Unknown names fail configuration validation. The global shadow switch takes priority. Only commitments are eligible for interruptions in the stock template. Each owner must first enable Insights, grant a source and allow a delivery channel. Explicit overrides in existing deployments still apply.
 
-For example, set `PROACTIVE_INTELLIGENCE_VISIBLE_CATEGORIES=commitment,meeting` with shadow off to show just those two categories. When testing alerts on a disposable account, set `PROACTIVE_INTELLIGENCE_INTERRUPTION_CATEGORIES=commitment`. Meetings remain in the inbox. Only time-sensitive commitments can trigger a voice offer. Suggestions and historical imports always stay quiet. None of these switches grants access on behalf of an owner.
+For example, set `PROACTIVE_INTELLIGENCE_VISIBLE_CATEGORIES=commitment,meeting` with shadow off to show just those two categories. When testing alerts on a disposable account, set `PROACTIVE_INTELLIGENCE_INTERRUPTION_CATEGORIES=commitment`. Meetings remain in the inbox. Only time-sensitive commitments trigger the generic voice reminder. A private briefing also requires a separate opt-in and filters each item by the allowed interruption categories. Suggestions and historical imports always stay quiet. None of these switches grants access on behalf of an owner.
 
 Start with the inbox only. Before enabling delivery, check a synthetic account in each time zone you support. Confirm a Fresh conversation stays silent and a revoked event disappears. If one delivery channel needs maintenance, set `PROACTIVE_INTELLIGENCE_VOICE_ENABLED=false` or `PROACTIVE_INTELLIGENCE_NOTIFICATIONS_ENABLED=false` on the API and scheduler, then restart those roles. The channel switches preserve owner preferences. They do not cancel notifications already handed to the OS. Scheduled tasks and Watchers have their own delivery policies.
 
@@ -399,6 +420,28 @@ To suspend new initiatives, set `PROACTIVE_INTELLIGENCE_ACTIONS_ENABLED=false`. 
 - Linked operations need `INSIGHTS_TOOL_ENABLED=true`, the corresponding resource tool, an approved model and sufficient budget. Set `tools.capabilities.scheduledTasks.enabled` for reminders, `WATCHERS_TOOL_ENABLED` for Watchers or `WORKFLOWS_TOOL_ENABLED` for drafts. Keep ordinary Run authorization in place. A preview does not approve a write.
 
 The worker emits `insights_queue_lag_ms`, `insights_sweep_ms` and `insights_due_batch_size`. Compare these with `insights_sweep_accounts_total` by result. `insights_dispatch_total` records a handoff to the notification service. Only a device test can confirm OS receipt. Monitor `insights_suppressed_total` for duplicate or over-budget dispatches. The per-account diagnostics include reservation counts for investigations and actions as well as ranking.
+
+### Troubleshoot a deployment
+
+Use the affected owner's session. The paths below are relative to `/api/v1/me/insights`. Check `GET /status` first. If `running` is false or `oldestDueSeconds` keeps growing, verify the scheduler mode, database migrations and shared API and worker configuration. A manual forecast can still work while scheduled checks are stalled.
+
+#### A saved goal has no schedule
+
+1. Fetch `GET /continuity` with the original destination. Find the goal by ID. Check that it is active, has an unfinished step and has an explicit target or a linked commitment with a confirmed time. For a 404, also verify access, pause and shadow settings.
+2. Check `GET /preferences` for `reliability.planning`. Verify `timeZone` and `workSchedule` in continuity. If an old account has a numeric offset, save a supported zone and reload.
+3. For example, a target eight weeks away can return `uncertain` without a start time. It enters the forecast window at six weeks. If a forecast exists but the inbox stays quiet, check the recommendation category and predictive alert permissions separately.
+
+#### A call stays silent
+
+1. Check `GET /status` for `voiceEnabled`. The deployment must allow delivery, voice and interruptions for visible commitments, with a positive notification limit. Check the owner's `voice`, `dailyLimit`, quiet hours, focus and initiative level. Minimal suppresses voice offers.
+2. For private speech, also check `spokenBriefings` in continuity and the [call requirements](#listen-to-a-private-briefing). On the web, a generic reminder can mean no local speech voice was available.
+3. For example, an owner may review the item on another device before accepting. If the reply contains neither an announcement nor briefing text, stay silent and refresh Insights. Discard expired offers. Never replay a prior answer or infer playback from a server receipt.
+
+#### A connected source is missing or stale
+
+1. Compare `GET /sources` with `GET /preferences` → `sources`. If the source is missing from the catalog, check its deployment switch, integration connection and resource permissions. If it is available but unselected, the owner must grant it in Insights.
+2. For example, a connected GitHub App can lack access to one repository. Confirm the installation includes that repository, select it in Insights and check a new eligible event in the correct destination.
+3. Inspect `GET /diagnostics` → `sources[]` for `status`, `checkedAt` and `retryAt`. Restore access for `blocked`. Wait until the reported retry time for `rate_limited`. Treat `timeout`, `incomplete` and `unavailable` as unknown. After recovery, request a check with `POST /refresh` and verify a newer successful observation.
 
 ## API and chat tools
 
@@ -421,7 +464,8 @@ Use a signed-in owner session at `/api/v1/me/insights`. API keys and service act
 | Working hours | `GET /continuity` includes the account's effective `workSchedule` and `timeZone`. The `settings` action can save both in one revision. Send the full list of one to seven shifts when changing hours, for example `[{"day":7,"start":"22:00","end":"06:00"}]` for Sunday night. Days run from Monday (1) to Sunday (7) and times use 24-hour local clocks. Omit either field to keep its current value. Invalid schedules return 400. Reload after a 409 revision conflict. Hide controls for fields missing on older servers. |
 | Account time zone | Use the exact IANA name such as `America/Los_Angeles`, `UTC` or `GMT` on the continuity settings action or `PATCH /preferences`. Numeric offsets, unsupported names and other abbreviations return 400. An invalid zone rejects the entire update, including the shifts. Omit an unchanged legacy zone when editing other preferences. |
 | Review suggestions | `GET /continuity` returns scoped suggestions. Use `POST /continuity` with the same destination, settings revision, suggestion ID and `accept_suggestion` or `dismiss_suggestion`. For `undo: true`, accepting restores the earlier ranking. Reload after a conflict. |
-| Offer voice | `POST /voice` takes an active `conversationId` and `sessionId`. A null announcement means stay silent. |
+| Request a voice offer | Send `POST /voice` with the active `conversationId` and `sessionId`. Add `briefing: true` to request a private briefing invitation. Speak only the nonempty `announcement`. An invitation includes `offerId` and `count`. A generic reminder without an offer ID cannot be accepted. |
+| Answer a voice offer | Within 60 seconds, send the same call IDs plus `offerId` and `answer` (`accept` or `decline`). Omit `briefing` from this request. After explicit acceptance, `{"announcement": null, "briefing": "…"}` is a successful reply. Play the returned `briefing` locally only if the same call is still eligible. If both text fields are absent or null, stay silent. |
 
 The continuity response includes `situations` with one record per goal and the current `investigationLimit`. For `situation_link`, send the goal `id`, current `itemId`, destination, settings `revision` and a `decision` of `confirm`, `exclude` or `restore`. Submit `investigationLimit` using the continuity `settings` action. Older clients can omit both new response fields.
 
@@ -430,6 +474,37 @@ In eligible chats and voice sessions, `review_situations` accepts a focus of `wa
 The separate flag `INSIGHTS_TOOL_ENABLED` defaults to `false`. Enabling the `insights` capability allows eligible chats to use `list_insights`, `get_insight_briefing`, `show_insight`, `record_insight_feedback` and `preview_insight_action` subject to tool selection and policy. Feedback requires approval. The owner confirms actions in Insights. The chat tools cannot grant standing permission or execute a preview.
 
 If status contains `timedReminders: true`, a `create_reminder` preview can include `reminderTiming` set to `deadline`, `before_15m`, `before_1h`, `morning`, `custom` or `in_1h`. Only custom timing takes `remindAt`. Only use deadline-relative values when the card supplies `confirmedDueAt`. Always render the returned preview and request approval separately.
+
+### Goal updates and forecasts
+
+Use the same destination on `GET /continuity` and `POST /continuity`. Omitting both destination IDs selects Personal. A successful write returns the updated continuity view. Use its `revision` for the next write. Preferences and continuity share that account revision. If another client saves first, a 409 means you should reload both views and reconcile the edit with the owner.
+
+#### Write a goal
+
+Send `action: "save_goal"`, `revision`, `title`, `state` and the **complete ordered** `steps` array. Omit `id` to create a goal. Include the existing goal ID to edit it. Choose `active`, `paused` or `completed`. Supply one to ten steps, each with a distinct trimmed `label` and a boolean `done`. The server verifies automated steps independently. Leaving a step out removes it.
+
+| Field | Set | Omit on edit | Send `null` |
+| --- | --- | --- | --- |
+| `targetAt` | A UTC timestamp such as `2027-03-12T17:00:00Z` fixes the goal to that instant. | Keep the saved instant, even when the account zone changes. | Remove the explicit target. The planner can still use the earliest confirmed deadline among linked commitments. |
+| `steps[].minutes` | An integer from 1 to 4,800 sets working minutes for that milestone. | Keep the previous estimate for an exact label match. Send the estimate when renaming a step to retain it. | Remove the manual estimate and let the planner use eligible history or the default preparation time. |
+
+On creation, omitted fields follow the same fallback rules as cleared fields. For example, a renamed step with no `minutes` gets a fresh estimate. A date suggested by an email can flag a risk without changing `targetAt`.
+
+#### Read the result
+
+Match `goals[].id` to `situations[].id` in the response. Only send editable fields back. The server computes both of the following values on read.
+
+- **`situations[].outlook`** describes a single goal. Its `targetAt` is the effective target, which may come from a linked commitment. `startBy` is the estimated latest start. Each remaining milestone has a label and estimated minutes, with optional `startAt` and `finishAt`. These timestamps can span breaks or nonworking days. Use `minutes` for effort. Display `facts` separately from `risks`, show `summary` and `next`, and use `evidenceIds` to open currently available inbox items.
+- **`evaluation`** compares eligible feedback across the selected destination. It is omitted when personalization or outcome learning is disabled. `days` is the length of each period. Compare `helpful / rated` with `previousHelpful / previousRated` only when both denominators are positive. `rated` includes helpful, inaccurate, mistimed and missed reports. `dismissed` is separate. Use the returned `summary` and `advice` for the [sample-size and uncertainty rules](#review-real-world-feedback). Ratings, undo, consent changes and aging records can change the result.
+
+| `outlook.status` | How to present it |
+| --- | --- |
+| `on_track` | The remaining work fits the current assumptions. Show the latest start. |
+| `at_risk` | The work fits, but the start is near or linked evidence needs attention. Show the risk. |
+| `behind` | The target passed or the work no longer fits. Offer to review the goal. |
+| `uncertain` | Explain which input needs review. Even a populated `startBy` can be tentative when calendar data is incomplete. |
+
+An absent `outlook` differs from `uncertain`. The server may have no forecast to return. Refresh after a goal edit, permission change or new evidence. A time-based estimate can change even when the settings revision stays the same.
 
 ### Behavior and timing contract
 
@@ -452,6 +527,107 @@ Run the Insights migrations on the shared database before starting API and sched
 The situation investigation migration adds nullable `insight_reservations.comparison` for a bounded result containing a commit hash, sampled file count and dependency-file indicator. Run it before enabling new workers. Rolling it back drops the comparison cache. Stop new workers and APIs before a downgrade.
 
 The continuity migration adds owner-authored goals and opt-ins to `insight_accounts.continuity`. The `insight_learning` table stores up to 128 scoped feedback records per account with separate ranking and review consent. It holds references, categories, reasons and timestamps. It omits conversation text, diagnostic logs and provider tokens. Expired records no longer contribute and the scheduler removes them even for paused owners. Deleting a decision cascades to its feedback record. Rollback removes both additions, so preserve the database before downgrading.
+
+### Configure working hours, create a goal and read its forecast
+
+Use a disposable owner account with Insights enabled, outside shadow mode. This example enables planning if needed, replaces the **account-wide** workweek and time zone, and creates a Personal goal. Each write persists independently. The example leaves the changes in place so you can inspect them in **Insights → Goals & learning**.
+
+Install the [Node SDK](./sdks.md#node-quickstart) with support for `updateContinuity`. Set `GAIA_API_URL` to the API root including `/api/v1` and `GAIA_ACCESS_TOKEN` to a short-lived owner session token. The inbox rejects API keys. Save the example as `plan.mts` and run `node plan.mts` on Node 24.
+
+```ts
+import { GaiaFrameworkClient } from '@gaia-framework/node-sdk';
+
+const endpoint = process.env.GAIA_API_URL;
+const token = process.env.GAIA_ACCESS_TOKEN;
+if (!endpoint || !token) throw new Error('Set the API URL and owner access token.');
+
+const client = new GaiaFrameworkClient({
+  endpoint,
+  auth: { credential: { getAccessToken: () => token } },
+});
+const insights = client.insights;
+const status = await insights.status();
+if (!status.available || status.shadow || !status.continuityEnabled) {
+  throw new Error('This server or account cannot use visible goals.');
+}
+
+const prefs = await insights.preferences();
+if (!prefs.enabled || prefs.paused || !prefs.reliability) {
+  throw new Error('Enable Insights and resume checks on the test account.');
+}
+if (!prefs.reliability.planning) {
+  await insights.update({
+    revision: prefs.revision,
+    reliability: { ...prefs.reliability, planning: true },
+  });
+}
+
+// Read again after changing preferences. Both resources share a revision.
+const current = await insights.continuity();
+if (!current.workSchedule || !current.timeZone) {
+  throw new Error('This server does not expose working hours and time zone.');
+}
+const title = 'Test the release candidate';
+if (current.goals.some(goal => goal.title === title)) {
+  throw new Error('This example goal already exists.');
+}
+const scheduled = await insights.updateContinuity({
+  action: 'settings',
+  revision: current.revision,
+  timeZone: 'America/New_York',
+  workSchedule: [1, 2, 3, 4, 5].map(day => ({
+    day, start: '08:30', end: '16:30',
+  })),
+});
+
+// Create a Personal goal with two ordered milestones and a UTC target.
+const target = new Date(status.serverTime);
+target.setUTCDate(target.getUTCDate() + 14);
+const created = await insights.updateContinuity({
+  action: 'save_goal',
+  revision: scheduled.revision,
+  title,
+  state: 'active',
+  targetAt: target.toISOString(),
+  steps: [
+    { label: 'Build the candidate', done: false, minutes: 90 },
+    { label: 'Test the clients', done: false, minutes: 240 },
+  ],
+});
+const goal = created.goals.find(item => item.title === title);
+if (!goal) throw new Error('Refresh the goal list before retrying.');
+
+// Keep the goal ID. The estimate can change without an edit to the goal.
+const latest = await insights.continuity();
+const outlook = latest.situations?.find(item => item.id === goal.id)?.outlook;
+if (outlook) {
+  console.log(outlook.status, outlook.startBy ?? 'No start estimate', outlook.next);
+  console.table(outlook.milestones);
+} else {
+  console.log('No forecast is available for this goal.');
+}
+```
+
+For an existing goal, use its ID and the latest revision. This update marks the first manual step complete and keeps the target and estimates. It sends only writable step fields. Append it to the same script to see the revised forecast.
+
+```ts
+const saved = latest.goals.find(item => item.id === goal.id);
+if (!saved) throw new Error('The goal is no longer available.');
+const updated = await insights.updateContinuity({
+  action: 'save_goal',
+  revision: latest.revision,
+  id: saved.id,
+  title: saved.title,
+  state: saved.state,
+  steps: saved.steps.map(({ label, done }, index) => ({
+    label, done: index === 0 || done,
+  })),
+});
+const revised = updated.situations?.find(item => item.id === saved.id)?.outlook;
+console.log(revised?.startBy, revised?.milestones);
+```
+
+For a project or named assistant, pass the same destination to each `continuity()` read and include it in each goal write. On a timeout, check the destination for the saved goal before retrying a create. See [goal updates and forecasts](#goal-updates-and-forecasts) for the difference between omitting and clearing a field.
 
 ### Read an inbox with the SDK
 
