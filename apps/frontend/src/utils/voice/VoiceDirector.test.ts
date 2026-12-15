@@ -253,3 +253,16 @@ it.each(['expired','cleared','aborted','old revision'])('drops %s startup captio
   expect(decide).not.toHaveBeenCalled();
   detach();
 });
+
+it('keeps the caller in the four-line window when reply segments race the final revision', async () => {
+  vi.useFakeTimers();
+  const decide = vi.fn().mockResolvedValue(choice);
+  const actor = new VoiceDirector(decide, vi.fn());
+  actor.caption('turn', 'user', 'almost');
+  for (let i = 0; i < 5; i++) actor.caption('part' + i, 'assistant', 'reply ' + i);
+  actor.caption('turn', 'user', 'finished', true, true);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(decide).toHaveBeenCalledOnce();
+  expect(decide.mock.calls[0][0].lines.map((line: { text: string }) => line.text))
+    .toEqual(['finished', 'reply 2', 'reply 3', 'reply 4']);
+});

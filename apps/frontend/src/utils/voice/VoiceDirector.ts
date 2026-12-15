@@ -55,7 +55,12 @@ export class VoiceDirector {
       // opt-in, during a hidden tab, or in a recovered snapshot.
       if (revision) return;
       this.rows.push({ key, speaker, text: text.slice(-480) });
-      if (this.rows.length > 4) this.rows.shift();
+      if (this.rows.length > 4) {
+        // A burst of reply segments can arrive during the final-caption grace
+        // period. Keep the caller eligible for revision and for this decision.
+        const keepCaller = this.waiting && this.rows.findLastIndex(line => line.speaker === 'user') === 0;
+        this.rows.splice(keepCaller ? 1 : 0, 1);
+      }
     }
 
     if (speaker === 'user') {
