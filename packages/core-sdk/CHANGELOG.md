@@ -1,5 +1,17 @@
 # @gaia-framework/core-sdk
 
+## 2.22.0-rc.0
+
+### Minor Changes
+
+- b565e83: Add destination-specific Activity briefings, ongoing objectives, reviewed successor plans, saved routines and optional outcome learning. Share the Insights interruption budget for eligible assignment alerts and spoken offers. Use ActivityClient.continuity and ActivityClient.updateContinuity to manage these features.
+- f20e564: Add opt-in music generation and editing with Google Lyria 4, a music provider extension point, the generate_music chat tool, an explicit music catalog and library delivery through the music client.
+- 06d46ce: Add an owner-only Activity feed and opt-in delegated assignments. Review plans, recheck evidence, authorize supported actions and continue a task on another signed-in device with a short-lived code. The SDK exposes the new endpoints through ActivityClient.
+  
+  Prepare dependency updates for npm, pnpm and Yarn workspaces. Enable specific GitHub release actions and authorize them individually or once for an exact plan. Verify results independently and pause on changed or uncertain evidence.
+  
+  Link verified merges to tags, drafts, workflow dispatches and downstream releases. Check signed npm provenance and distribution tags. Cap plan changes, inspect delivery health and page through older work. Recover interrupted notifications and block duplicate operations across assignments. Control read-only tracking with explicit approval in chat and voice.
+
 ## 2.21.0
 
 ### Minor Changes
