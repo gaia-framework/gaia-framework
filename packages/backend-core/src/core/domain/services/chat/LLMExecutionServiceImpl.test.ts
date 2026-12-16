@@ -522,11 +522,14 @@ describe("LLMExecutionServiceImpl", () => {
     for await (const _event of service.executeEvents({
       messages: [], userId: 'owner', runId: 'run', conversationId: 'conversation', model: 'provider/model', leaseOwnerId: 'execution-one',
       triggerImageIds: ['owned-frame'],
+      triggerAudioIds: ['owned-audio'],
     })) { /* Consume the canonical execution. */ }
 
     expect(getResponse.firstCall.args[0].toolExecutionContext.leaseOwnerId).to.equal('execution-one');
     expect(getResponse.firstCall.args[0].toolExecutionContext.triggerImageIds).to.deep.equal(['owned-frame']);
     expect(Object.isFrozen(getResponse.firstCall.args[0].toolExecutionContext.triggerImageIds)).to.equal(true);
+    expect(getResponse.firstCall.args[0].toolExecutionContext.triggerAudioIds).to.deep.equal(['owned-audio']);
+    expect(Object.isFrozen(getResponse.firstCall.args[0].toolExecutionContext.triggerAudioIds)).to.equal(true);
     expect(Object.isFrozen(getResponse.firstCall.args[0].toolExecutionContext)).to.equal(true);
   });
   const defaultModels: LLMInfo[] = [cohereModelInfo[0], groqModelInfo[0],

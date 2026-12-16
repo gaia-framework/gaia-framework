@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import Autocomplete, { createFilterOptions } from '@mui/material/Autocomplete';
 import type { MediaDto } from '@gaia-framework/browser-sdk';
 import { formatBytes, mediaTitle } from './mediaPresentation';
@@ -23,6 +23,9 @@ export function MediaThumbnail({ media }: Readonly<{ media: MediaDto }>) {
 
 type PickerProps = {
   label: string;
+  placeholder?: string;
+  action?: ReactNode;
+  descriptionId?: string;
   options: MediaDto[];
   loading: boolean;
   selected?: MediaDto;
@@ -32,13 +35,13 @@ type PickerProps = {
 };
 
 export default function SavedMediaPicker({
-  label, options, loading, selected, disabled, unavailable, onSelect,
+  label, placeholder = 'Search saved media', action, descriptionId, options, loading, selected, disabled, unavailable, onSelect,
 }: Readonly<PickerProps>) {
   const id = useId();
   const field = useRef<HTMLDivElement>(null);
 
   return (
-    <div ref={field}>
+    <div ref={field} className={action ? 'library-picker-with-action' : undefined}>
       <label className="form-label" id={`${id}-label`} htmlFor={id}>{label}</label>
       <Autocomplete
         id={id}
@@ -64,7 +67,8 @@ export default function SavedMediaPicker({
         }}
         renderInput={({ slotProps }) => (
           <div ref={slotProps.input.ref} className="library-picker-input">
-            <input {...slotProps.htmlInput} className="form-control" placeholder="Search saved media" />
+            <input {...slotProps.htmlInput} className="form-control" placeholder={placeholder}
+              aria-describedby={descriptionId} />
             {slotProps.input.endAdornment}
           </div>
         )}
@@ -75,6 +79,7 @@ export default function SavedMediaPicker({
               <span>{mediaTitle(item)}</span>
               <small>
                 {[item.generationModel || item.mimeType?.split('/').pop()?.toUpperCase(),
+                  item.type === 'audio' && item.duration && Math.round(item.duration) + ' s',
                   item.fileSize && formatBytes(item.fileSize),
                   item.createdAt && new Date(item.createdAt).toLocaleString(undefined, {
                     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -84,6 +89,7 @@ export default function SavedMediaPicker({
           </li>
         )}
       />
+      {action}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { LLMProviderFactoryRegistration } from "../../core/domain/ports/ai/llm/L
 import { SpeechToTextProvider } from "../../core/domain/ports/speech/SpeechToTextProvider.js";
 import { TextToSpeechProvider } from "../../core/domain/ports/speech/TextToSpeechProvider.js";
 import { Tool } from "../../core/infrastructure/ai/tools/base/Tool.js";
+import type { MusicGenerationProvider } from "../../main.js";
 import { EmbeddingModelProvider, LoggerService, SpeechCloningProvider, ToolSpec, VideoGenerationProvider } from "../../main.js";
 import express from "express";
 import type { Server as HttpServer } from "node:http";
@@ -47,6 +48,7 @@ export interface GaiaBackendOptions {
   embeddingModelProviders?: EmbeddingModelProvider[];
   /** Additional video generation providers to register with the backend (in addition to the defaults). */
   videoGenerationProviders?: VideoGenerationProvider[];
+  musicGenerationProviders?: MusicGenerationProvider[];
   /** Additional image generation providers to register with the backend (in addition to the defaults). */
   imageGenerationProviders?: ImageGenerationProvider[];
   /** Additional speech-to-text providers to register with the backend (in addition to the defaults). */

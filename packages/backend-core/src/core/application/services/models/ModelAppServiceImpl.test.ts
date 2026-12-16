@@ -4,6 +4,8 @@ import { ModelAppServiceImpl } from "./ModelAppServiceImpl.js";
 import { LLMInfoMapper } from "../../mappers/llms/LLMInfoMapper.js";
 import { EmbeddingService } from "../../../domain/services/memory/EmbeddingService.js";
 import { ImageService } from "../../../domain/services/media/ImageService.js";
+import { MusicProviderRegistry } from "../../../domain/services/media/MusicProviderRegistry.js";
+import type { MusicGenerationModelInfo } from "../../../domain/ports/ai/music/MusicGenerationProvider.js";
 import { VideoService } from "../../../domain/services/media/VideoService.js";
 import { LLMProvider } from "../../../domain/ports/ai/llm/LLMProvider.js";
 import { LLMInfoDto } from "../../dtos/llms/index.js";
@@ -25,6 +27,7 @@ describe("ModelAppServiceImpl", () => {
   let embeddingServiceMock: sinon.SinonStubbedInstance<EmbeddingService>;
   let imageServiceMock: sinon.SinonStubbedInstance<ImageService>;
   let videoServiceMock: sinon.SinonStubbedInstance<VideoService>;
+  let music: MusicProviderRegistry;
   let llmProviderMock1: sinon.SinonStubbedInstance<LLMProvider>;
   let llmProviderMock2: sinon.SinonStubbedInstance<LLMProvider>;
   let modelServiceMock: sinon.SinonStubbedInstance<ModelService>;
@@ -38,6 +41,7 @@ describe("ModelAppServiceImpl", () => {
     embeddingServiceMock = sandbox.createStubInstance(EmbeddingServiceImpl);
     imageServiceMock = sandbox.createStubInstance(ImageServiceImpl);
     videoServiceMock = sandbox.createStubInstance(VideoServiceImpl);
+    music = new MusicProviderRegistry();
     llmProviderMock1 = sandbox.createStubInstance(OpenAILLMProvider);
     llmProviderMock2 = sandbox.createStubInstance(AzureLLMProvider);
     modelServiceMock = {
@@ -56,6 +60,7 @@ describe("ModelAppServiceImpl", () => {
       modelServiceMock,
       speechProviderFactoryMock,
       logger,
+      music,
     );
   });
 
@@ -131,6 +136,35 @@ describe("ModelAppServiceImpl", () => {
       expect(await service.getModels("video")).to.deep.equal([video]);
       expect(llmProviderMock1.getModels.called).to.equal(false);
       expect(llmProviderMock2.getModels.called).to.equal(false);
+    });
+
+    it("exposes music capabilities only to clients requesting the music catalog", async () => {
+      expect(await service.getModels("music")).to.deep.equal([]);
+
+      const track: MusicGenerationModelInfo = {
+        id: "fixture/song", provider: "fixture", providerModel: "song", displayName: "Song", type: "music",
+        capabilities: {
+          formats: ["mp3", "wav"], audioReference: true, editing: true,
+          minReferenceSeconds: 3, maxReferenceSeconds: 307, maxReferenceBytes: 67108864, uploadPartBytes: 8388608,
+        },
+      };
+      const getModels = sandbox.stub().returns([track]);
+      music.register({ id: track.provider, getModels, generateMusic: sandbox.stub() });
+
+      expect(await service.getModels("music")).to.deep.equal([track]);
+      sinon.assert.notCalled(llmProviderMock1.getModels);
+      sinon.assert.notCalled(llmProviderMock2.getModels);
+      sinon.assert.notCalled(speechProviderFactoryMock.listTextToSpeechModels);
+      sinon.assert.notCalled(videoServiceMock.getModels);
+
+      llmProviderMock1.getModels.resolves([]);
+      llmProviderMock2.getModels.resolves([]);
+      embeddingServiceMock.getModels.resolves([]);
+      imageServiceMock.getModels.resolves([]);
+      videoServiceMock.getModels.resolves([]);
+
+      expect(await service.getModels()).to.deep.equal([]);
+      sinon.assert.calledOnce(getModels);
     });
 
     it("should filter speech models by type", async () => {

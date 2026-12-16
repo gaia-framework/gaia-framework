@@ -1,6 +1,7 @@
 import { McpServersConfig } from "../../core/domain/models/mcp/index.js";
 import { LLMProvider } from "../../core/domain/ports/ai/llm/LLMProvider.js";
 import { LLMProviderFactoryRegistration } from "../../core/domain/ports/ai/llm/LLMProviderFactory.js";
+import type { MusicGenerationProvider } from "../../main.js";
 import { EmbeddingModelProvider, GaiaBackendOptions, GaiaTool, LoggerService, Plugin, VideoGenerationProvider } from "../../main.js";
 import { prepareGaiaBackendHandle } from "../bootstrap/bootstrapGaiaBackend.js";
 import { startGaiaServer } from "../bootstrap/gaiaBackendLifecycle.js";
@@ -31,6 +32,7 @@ export class GaiaBackendBuilder {
   private llmProviderFactories: LLMProviderFactoryRegistration[] = [];
   private embeddingModelProviders: EmbeddingModelProvider[] = [];
   private videoGenerationProviders: VideoGenerationProvider[] = [];
+  private musicGenerationProviders: MusicGenerationProvider[] = [];
   private imageGenerationProviders: ImageGenerationProvider[] = [];
   private speechToTextProviders: SpeechToTextProvider[] = [];
   private textToSpeechProviders: TextToSpeechProvider[] = [];
@@ -172,6 +174,7 @@ export class GaiaBackendBuilder {
       this.registerExistingLlmProviders(this.llmProviders, this.llmProviderFactories);
       this.embeddingModelProviders = options.embeddingModelProviders || [];
       this.videoGenerationProviders = options.videoGenerationProviders || [];
+      this.musicGenerationProviders = options.musicGenerationProviders || [];
       this.imageGenerationProviders = options.imageGenerationProviders || [];
       this.speechToTextProviders = options.speechToTextProviders || [];
       this.textToSpeechProviders = options.textToSpeechProviders || [];
@@ -310,6 +313,10 @@ export class GaiaBackendBuilder {
     if (options.embeddingModelProviders) {
       this.embeddingModelProviders = options.embeddingModelProviders;
     }
+    if (options.musicGenerationProviders) {
+      this.musicGenerationProviders = options.musicGenerationProviders;
+    }
+
     if (options.videoGenerationProviders) {
       this.videoGenerationProviders = options.videoGenerationProviders;
     }
@@ -433,6 +440,19 @@ export class GaiaBackendBuilder {
       this.addEmbeddingModelProvider(provider);
     }
 
+    return this;
+  }
+
+  addMusicGenerationProvider(provider: MusicGenerationProvider) {
+    if (this.musicGenerationProviders.some(item => item.id === provider.id)) {
+      throw new Error(`Duplicate music provider: ${provider.id}`);
+    }
+    this.musicGenerationProviders.push(provider);
+    return this;
+  }
+
+  addMusicGenerationProviders(providers: MusicGenerationProvider[]) {
+    for (const provider of providers) this.addMusicGenerationProvider(provider);
     return this;
   }
 
@@ -739,6 +759,7 @@ export class GaiaBackendBuilder {
         llmProviderFactories: this.llmProviderFactories,
         embeddingModelProviders: this.embeddingModelProviders,
         videoGenerationProviders: this.videoGenerationProviders,
+        musicGenerationProviders: this.musicGenerationProviders,
         imageGenerationProviders: this.imageGenerationProviders,
         speechToTextProviders: this.speechToTextProviders,
         textToSpeechProviders: this.textToSpeechProviders,

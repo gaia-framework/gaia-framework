@@ -6,6 +6,7 @@ export * from "./code-reviews";
 export * from "./embeddings";
 export * from "./images";
 export * from './videos';
+export * from './music';
 export * from "./llms";
 export * from "./media";
 export * from "./memories";

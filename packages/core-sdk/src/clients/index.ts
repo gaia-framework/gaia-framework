@@ -6,6 +6,7 @@ export * from "./ConversationsClient";
 export * from "./EmbeddingsClient";
 export * from "./ImagesClient";
 export * from './VideosClient';
+export * from './MusicClient';
 export * from "./ModelsClient";
 export * from "./SpeechClient";
 export * from "./VoiceClient";

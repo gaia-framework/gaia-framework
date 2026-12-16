@@ -458,6 +458,19 @@ describe("DefaultContentMediaService", () => {
     sinon.assert.notCalled(objectStorage.getObject);
   });
 
+  it('keeps a generated music receipt compact on history replay, with playable media only for delivery', async () => {
+    const receipt = { audio: [{ type: 'audio', mediaId: 'media-1' }] };
+    mediaRepository.findByIdForUser.resolves(storedMedia({
+      type: 'audio', mimeType: 'audio/wav', origin: 'generated', fileSize: 48 * 1024 ** 2,
+      metadata: { music: true, musicContinuation: 'private' },
+    }));
+    expect(await service.resolveStructuredMedia(receipt, 'model_input', context.userId)).to.deep.equal(receipt);
+    const delivered = await service.resolveStructuredMedia(receipt, 'delivery', context.userId);
+    expect(JSON.stringify(delivered)).to.contain('https://delivery.example/media-1').and.not.contain('private');
+    sinon.assert.notCalled(objectStorage.getObject);
+    sinon.assert.calledTwice(mediaRepository.findByIdForUser);
+  });
+
   it('omits unavailable owner-scoped references before reading bytes or issuing delivery URLs', async () => {
     mediaRepository.findByIdsForUser.resolves([]);
     mediaRepository.findByIdForUser.resolves(null);

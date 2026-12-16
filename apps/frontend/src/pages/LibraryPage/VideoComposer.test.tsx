@@ -12,7 +12,7 @@ const service = vi.hoisted(() => ({
 }));
 vi.mock('../../hooks/useServices', () => ({ useServices: () => ({
   mediaService: service,
-  videoRenderService: { generate: (params: unknown, controller: AbortController) => service.generateVideo(params, controller.signal) },
+  libraryRenderService: { generate: (params: unknown, controller: AbortController) => service.generateVideo(params, controller.signal) },
 }) }));
 vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 

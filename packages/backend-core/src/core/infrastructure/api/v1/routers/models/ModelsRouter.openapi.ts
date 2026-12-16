@@ -91,6 +91,15 @@ const modelInfoSchema = (expanded: boolean) => z
     }),
     z.object({
       ...baseModel,
+      type: z.literal('music'),
+      capabilities: z.object({
+        formats: z.array(z.enum(['mp3', 'wav'])), audioReference: z.boolean(), editing: z.boolean(),
+        minReferenceSeconds: z.number(), maxReferenceSeconds: z.number(),
+        maxReferenceBytes: z.int().positive(), uploadPartBytes: z.int().positive(),
+      }),
+    }),
+    z.object({
+      ...baseModel,
       type: z.literal('video'),
       capabilities: z
         .object({
@@ -137,11 +146,11 @@ export const modelsContract: HttpApiContract = {
       get: {
         operationId: 'listModels',
         summary: 'List configured models',
-        description: 'Request application/vnd.gaia.model-catalog+json for extensible input modalities and per-model hosted tools. The default application/json representation retains the original v1 model fields.',
+        description: 'Request application/vnd.gaia.model-catalog+json for extensible input modalities and per-model hosted tools. The default application/json representation retains the original v1 model fields. Music models are only listed for type=music.',
         tags: ['Models'],
         security: readSecurity,
         parameters: [
-          queryParameter('type', z.enum(['llm', 'embedding', 'image', 'video', 'speech_to_text', 'text_to_speech'])),
+          queryParameter('type', z.enum(['llm', 'embedding', 'image', 'video', 'music', 'speech_to_text', 'text_to_speech'])),
         ],
         responses: {
           200: {

@@ -30,6 +30,7 @@ import {
   RunsClient,
   SubagentsClient,
   VideosClient,
+  MusicClient,
   type GaiaAuthOptions,
   type GaiaFrameworkClientOptions,
 } from '@gaia-framework/core-sdk';
@@ -49,6 +50,7 @@ export class GaiaFrameworkClient {
   public projects: ProjectsClient;
   public images: ImagesClient;
   public videos: VideosClient;
+  public music: MusicClient;
   public models: ModelsClient;
   public messages: MessagesClient;
   public speech: SpeechClient;
@@ -90,6 +92,7 @@ export class GaiaFrameworkClient {
     this.projects = new ProjectsClient(this.transport);
     this.images = new ImagesClient(this.transport);
     this.videos = new VideosClient(this.transport);
+    this.music = new MusicClient(this.transport);
     this.models = new ModelsClient(this.transport);
     this.messages = new MessagesClient(this.transport);
     this.speech = new SpeechClient(this.transport);

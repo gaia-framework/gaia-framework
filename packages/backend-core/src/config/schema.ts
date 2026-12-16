@@ -2257,6 +2257,12 @@ const AiSchema = z.object({
     decipherTimeoutMs: zNum.pipe(z.number().int().min(10).max(30_000)).default(1_000),
   }).strict().optional(),
 
+  music: z.object({
+    providers: z.object({
+      google: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
+    }).optional(),
+  }).optional(),
+
   videos: z.object({
     providers: z.object({
       'sand-ai': Enabled.extend({

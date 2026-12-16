@@ -42,6 +42,7 @@ export const gaiaRouterMounts: Readonly<Record<string, string>> = {
   PromptsRouter: '/prompts',
   ProjectsRouter: '/projects',
   VideosRouter: '/videos',
+  MusicRouter: '/music',
   SpeechRouter: '/speech',
   VoiceRouter: '/voices',
   ExecutionRunRouter: '/executions',

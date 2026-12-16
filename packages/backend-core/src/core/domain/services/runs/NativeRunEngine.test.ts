@@ -1814,6 +1814,29 @@ describe("NativeRunEngine", () => {
     });
   }
 
+  for (const range of [false, true]) {
+    it(`only offers complete audio from the triggering message to tools (selected range: ${range})`, async () => {
+      const { input } = workspaceAttachmentFixture();
+      input.trimmedMessageHistory = [
+        { id: 'old', role: 'user', content: [{ type: 'audio', mediaId: 'historical-audio' }] },
+        { id: input.triggerMessageId, role: 'user', content: [
+          { type: 'image', mediaId: 'photo' },
+          { type: 'audio', mediaId: 'instrumental' },
+        ] },
+        { id: 'continuation', role: 'user', content: [{ type: 'audio', mediaId: 'later-audio' }] },
+      ];
+
+      await engine.startRun({
+        ...input,
+        audioUnderstanding: range ? { review: 'range', startSeconds: 0, endSeconds: 3 } : undefined,
+      });
+
+      const request = chatService.executeEvents.firstCall.args[0];
+      expect(request.triggerAudioIds).to.deep.equal(range ? [] : ['instrumental']);
+      expect(request.triggerImageIds).to.deep.equal(['photo']);
+    });
+  }
+
   for (const target of ['trigger-photo', 'other-photo']) {
     it(`only forwards the painted selection if its first triggering image is still bound (${target})`, async () => {
       const { input } = workspaceAttachmentFixture();

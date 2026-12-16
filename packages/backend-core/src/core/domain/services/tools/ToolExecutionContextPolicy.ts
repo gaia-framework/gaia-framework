@@ -29,6 +29,7 @@ export interface CreateToolExecutionContextInput {
   readonly conversationId?: string | null;
   readonly workingContext?: ToolWorkingContext;
   readonly triggerImageIds?: readonly string[];
+  readonly triggerAudioIds?: readonly string[];
 }
 
 export function resolveToolWorkingContext(
@@ -89,6 +90,7 @@ export function createToolExecutionContext(
     ...(input.contextScope ? { contextScope: Object.freeze({ ...input.contextScope }) } : {}),
     ...(input.imageEditSelection ? { imageEditSelection: Object.freeze({ ...input.imageEditSelection }) } : {}),
     ...(input.triggerImageIds ? { triggerImageIds: Object.freeze([...input.triggerImageIds]) } : {}),
+    ...(input.triggerAudioIds ? { triggerAudioIds: Object.freeze([...input.triggerAudioIds]) } : {}),
     ...(input.selectedFunctionNames ? { selectedFunctionNames: Object.freeze([...input.selectedFunctionNames]) } : {}),
 
 
