@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { v5 as uuid } from 'uuid';
-import { atChangeLimit, type Assignment } from '../domain/Assignment.js';
+import { noticeId } from '../application/continuity/Notices.js';
+import { type Assignment } from '../domain/Assignment.js';
 import type { UserEventDispatcher } from '../../../core/domain/services/user-events/UserEventDispatcher.js';
 import type { NotificationAppService } from '../../notifications/application/services/notifications/NotificationAppService.js';
 
@@ -26,25 +26,10 @@ async function refresh(events: Events, userId: string, a: Assignment) {
   );
 }
 
-async function notify(inbox: Inbox, userId: string, a: Assignment) {
-  if (a.status === 'review' && (a.reminderGrant || a.releaseGrant)) return;
-  if (a.events[0]?.at === a.acknowledgedAt && a.acknowledgedAt) return;
-  if (
-    a.events[0]?.message.startsWith('Your feedback:') ||
-    (a.status === 'completed' && !a.auditWarning && (a.audits?.length || a.auditEnabled))
-  )
-    return;
-  if (
-    !['review', 'uncertain', 'completed', 'failed', 'waiting'].includes(a.status) &&
-    !(a.status === 'paused' && (a.changeBlocked || atChangeLimit(a)))
-  )
-    return;
-  // Review checks can refresh the assignment many times without a new decision.
-  // Use the transition itself, not the revision or the capped event-list length.
-  const id = uuid(
-    JSON.stringify(['gaia/assignment/v1', userId, a.id, a.status, a.events[0]?.at, a.events[0]?.message]),
-    uuid.URL,
-  );
+type AlertPolicy = (key: string) => Promise<boolean>;
+async function notify(inbox: Inbox, userId: string, a: Assignment, allow: AlertPolicy) {
+  const id = noticeId(userId, a);
+  if (!id) return;
   await inbox.createNotificationOnce(
     id,
     {
@@ -63,13 +48,19 @@ async function notify(inbox: Inbox, userId: string, a: Assignment) {
         data: { assignmentId: a.id },
       },
     },
-    async () => false,
+    () => allow(id),
   );
 }
 
 // A realtime outage must not prevent the owner from finding an inbox entry.
 // A retry can repeat a refresh hint, but uses the original inbox identifier.
-export async function publishActivity(events: Events, inbox: Inbox, userId: string, a: Assignment) {
-  const delivered = await Promise.allSettled([refresh(events, userId, a), notify(inbox, userId, a)]);
+export async function publishActivity(
+  events: Events,
+  inbox: Inbox,
+  userId: string,
+  a: Assignment,
+  allow: AlertPolicy = async () => false,
+) {
+  const delivered = await Promise.allSettled([refresh(events, userId, a), notify(inbox, userId, a, allow)]);
   if (delivered.some((r) => r.status === 'rejected')) throw new Error('Activity delivery incomplete.');
 }

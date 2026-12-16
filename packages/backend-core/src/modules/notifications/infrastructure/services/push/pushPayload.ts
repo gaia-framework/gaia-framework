@@ -20,13 +20,20 @@ function insightTarget(action: Notification['action']): string {
 }
 
 export function isIndependentAlert(type: string): boolean {
-  return type === 'watcher.match' || type === 'insight.available';
+  return type === 'watcher.match' || type === 'insight.available' || type === 'activity.updated';
 }
 
 const resolveNotificationUrl = (notification: Notification): string | null => {
   const action = notification.action;
 
   if (notification.type === 'insight.available') return insightTarget(action);
+
+  if (notification.type === 'activity.updated') {
+    const id = action?.type === 'open_activity' ? action.targetId : undefined;
+    return typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
+      ? '/activity/' + id
+      : '/activity';
+  }
 
   if (!action) {
     return null;
@@ -60,9 +67,19 @@ const resolveNotificationUrl = (notification: Notification): string | null => {
   return null;
 };
 
+function lockScreenText(notification: Notification) {
+  switch (notification.type) {
+    case 'insight.available':
+      return { title: 'GAIA Insights', body: 'An update is ready to review.' };
+    case 'activity.updated':
+      return { title: 'GAIA Activity', body: 'An assignment update is ready to review.' };
+    default:
+      return { title: notification.title, body: notification.body || notification.preview };
+  }
+}
+
 export const buildNotificationPushPayload = (notification: Notification) => ({
-  title: notification.type === 'insight.available' ? 'GAIA Insights' : notification.title,
-  body: notification.type === 'insight.available' ? 'An update is ready to review.' : notification.body || notification.preview,
+  ...lockScreenText(notification),
   icon: '/logo192.png',
   badge: '/favicon.png',
   data: {

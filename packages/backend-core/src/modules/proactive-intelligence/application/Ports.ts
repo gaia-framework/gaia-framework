@@ -172,6 +172,7 @@ export interface Sources {
     until: number,
   ): Promise<import('../domain/reliability/WorkCalendar.js').Availability>;
   voiceAllowed(userId: string, conversationId: string, sessionId: string): Promise<boolean>;
+  hasPushEndpoint?(userId: string): Promise<boolean>;
   channels(userId: string): Promise<{ toast: boolean; push: boolean }>;
   notify(
     userId: string,

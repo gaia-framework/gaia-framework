@@ -189,7 +189,9 @@ export async function evaluate(owner: string, a: Assignment, proof: Evidence, no
   } else if (next.kind === 'wait') {
     transition(a, now, 'monitoring', next.detail, Date.parse(next.label.slice(5)));
   } else if (next.kind === 'manual') {
-    transition(a, now, 'waiting', 'Confirm when you have finished this step.');
+    const progress =
+      a.steps.length > 1 ? ' (' + (a.steps.indexOf(next) + 1) + ' of ' + a.steps.length + ')' : '';
+    transition(a, now, 'waiting', 'Confirm when you have finished this step' + progress + '.');
   } else if (effect(next)) {
     if (next.kind === 'merge') {
       const blocker = proof.releaseBlocker

@@ -1,3 +1,5 @@
+import { ContinuityService } from '../../application/continuity/ContinuityService.js';
+import { ContinuityStore } from '../persistence/ContinuityStore.js';
 import { publishActivity } from '../ActivityPublisher.js';
 import type { Container } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
@@ -117,6 +119,7 @@ export function registerDelegationModule(container: Container) {
             container.get<NotificationAppService>(NotificationTypes.NotificationAppService),
             owner,
             a,
+            (key) => container.get(ContinuityService).alert(owner, a, key),
           ),
         {
           frozen,
@@ -146,6 +149,18 @@ export function registerDelegationModule(container: Container) {
     .toDynamicValue((ctx) => new ContextService(ctx.get(ContextStore), ctx.get(DelegationService)))
     .inSingletonScope();
   container
+    .bind(ContinuityService)
+    .toDynamicValue(
+      (ctx) =>
+        new ContinuityService(
+          new ContinuityStore(ctx.get(CoreTypes.KnexClient)),
+          ctx.get(DelegationService),
+          ctx.get(Activity),
+          ctx.get(InsightService),
+        ),
+    )
+    .inSingletonScope();
+  container
     .bind(DelegationRouter)
     .toDynamicValue(
       (ctx) =>
@@ -154,6 +169,7 @@ export function registerDelegationModule(container: Container) {
           ctx.get(Activity),
           ctx.get(CoreTypes.AuthMiddleware),
           ctx.get(ContextService),
+          ctx.get(ContinuityService),
         ),
     )
     .inSingletonScope();

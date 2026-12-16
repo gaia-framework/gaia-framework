@@ -2,6 +2,16 @@
 
 Use [Activity](../core-concepts/activity.md) to review one owner's assignments, decisions and evidence. The backend persists each assignment and its pending Activity update together. The [scheduling host](./workers.md) reconciles due work and retries delivery. Standalone installations use the inline scheduler by default. Distributed installations use PostgreSQL and a BullMQ worker with the `scheduler` role. There is no separate delegation worker to start.
 
+## Verify briefing delivery
+
+Apply the delegation migrations on the shared database before restarting workers. Verify both `delegation_continuity` and `delegation_spoken_offers` exist. The client stores no provider credentials in a briefing. An older server can return 404 for the continuity resource. Keep the existing Activity feed available during upgrades.
+
+- Start with **Inbox only**. Complete a manual assignment and check the signed-in owner’s notifications. Realtime refresh and inbox delivery use separate paths. A missed refresh can recover on the next authenticated read.
+- For device alerts, enable Insights and its push channel, select **Decisions and issues** in the destination, and register an endpoint for an enabled provider. Check for a new decision after opting in. A device without a reachable provider can still miss delivery. The inbox is the durable record.
+- Follow an `activity.updated` notification by its opaque notification ID and local `/activity/{assignmentId}` route. Verify that the authenticated owner can read the assignment. Never put a title, project name, source excerpt or authorization in the lock-screen message.
+- If no alert arrives, check shadow mode, quiet hours, holds, daily capacity and earlier reservations for the same transition. Named Assistant notifications stay in the inbox. Project alerts need both source access and project notification permission. A delivery reservation records an attempt, not receipt by a person.
+- For voice, use an eligible Personal call with voice and spoken briefings enabled. Test first with push off. Allow the generic prompt, then accept it before the one-minute expiry. Repeat in Fresh and verify silence. Use synthetic data so test recordings contain no personal details.
+
 ## Enable a private rehearsal
 
 Use the same backend version, database and configuration on the API and scheduling hosts. Leave delegation off until migrations finish. A host with `delegation.mode` set to `off` skips the reconciliation loop, including pending notification retries.

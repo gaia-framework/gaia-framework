@@ -1,3 +1,5 @@
+export * from './ActivityContinuity';
+import type { ActivityDestination, ActivityContinuity, ActivityContinuityChange } from './ActivityContinuity';
 import type { Transport } from '../transport';
 import type { RequestOptions } from '../types';
 import { createApiClientError } from './AuthClient';
@@ -136,6 +138,19 @@ export class ActivityClient {
       frozen,
       revision,
     });
+  }
+  continuity(scope: ActivityDestination = {}, options?: RequestOptions) {
+    const params = new URLSearchParams();
+    if (scope.projectId) params.set('projectId', scope.projectId);
+    if (scope.assistantId) params.set('assistantId', scope.assistantId);
+    return this.request<ActivityContinuity>(
+      '/me/activity/continuity' + (params.size ? '?' + params : ''),
+      'GET',
+      options,
+    );
+  }
+  updateContinuity(input: ActivityContinuityChange, options?: RequestOptions) {
+    return this.request<ActivityContinuity>('/me/activity/continuity', 'POST', options, input);
   }
   summary(options?: RequestOptions) {
     return this.request<ActivitySummary>('/me/activity/summary', 'GET', options);

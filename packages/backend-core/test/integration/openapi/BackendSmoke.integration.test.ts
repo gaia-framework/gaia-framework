@@ -138,7 +138,7 @@ describe('Compiled candidate backend HTTP smoke', function () {
   });
 
   it('serves private Activity and assignment settings only in the owner session', async () => {
-    for (const route of ['/me/activity', '/me/activity/summary', '/me/delegations/capabilities']) {
+    for (const route of ['/me/activity', '/me/activity/summary', '/me/activity/continuity', '/me/delegations/capabilities']) {
       const anonymous = await fetch(candidate.base + candidate.prefix + route);
       assert.equal(anonymous.status, 401, route);
       await assertJsonResponse(route, 'get', anonymous);
@@ -147,6 +147,32 @@ describe('Compiled candidate backend HTTP smoke', function () {
       assert.match(response.headers.get('cache-control') ?? '', /no-store/);
       await assertJsonResponse(route, 'get', response);
     }
+  });
+
+  it('persists private planning previews, rejects a stale proposal and never starts it implicitly', async () => {
+    const route = '/me/activity/continuity';
+    const current = await assertJsonResponse<{ revision: number }>(route, 'get', await candidate.request(route));
+    const request = {
+      action: 'plan', revision: current.revision, objective: 'Prepare a handover',
+      milestones: ['Confirm the source', 'Review the outcome'],
+    };
+    const preview = await candidate.request(route, request);
+    assert.equal(preview.status, 200);
+    assert.match(preview.headers.get('cache-control') ?? '', /no-store/);
+    const next = await assertJsonResponse<{ revision: number; plan: { id: string; steps: string[] } }>(
+      route, 'post', preview,
+    );
+    assert.deepEqual(next.plan.steps, request.milestones);
+    const proposal = { action: 'propose', title: request.objective, planId: next.plan.id, steps: next.plan.steps };
+    const stale = await candidate.request(route, { ...proposal, revision: current.revision });
+    assert.equal(stale.status, 409);
+    await assertJsonResponse(route, 'post', stale);
+    const result = await candidate.request(route, { ...proposal, revision: next.revision });
+    assert.equal(result.status, 200);
+    const saved = await assertJsonResponse<{ proposalId: string }>(route, 'post', result);
+    const detail = await candidate.request('/me/delegations/' + saved.proposalId);
+    const assignment = await assertJsonResponse<{ status: string }>('/me/delegations/{id}', 'get', detail);
+    assert.equal(assignment.status, 'proposed');
   });
 
   it('validates real request-validation failures across API families', async () => {
@@ -171,6 +197,7 @@ describe('Compiled candidate backend HTTP smoke', function () {
       { route: '/embeddings/search' },
       { route: '/memories' },
       { route: '/me/delegations/proposals', body: { objective: 'Invalid limit', permission: 'review', changeLimit: -1 } },
+      { route: '/me/activity/continuity', body: { action: 'plan', revision: 0, objective: 'Test', userId: 'other' } },
       { route: '/me/delegations/policy', body: { frozen: false, revision: -1 } },
     ];
 

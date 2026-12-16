@@ -1,0 +1,153 @@
+import { randomUUID } from 'node:crypto';
+import { AppError } from '../../../../shared/types/errorTypes.js';
+import { tracker } from '../../../proactive-intelligence/domain/continuity/Tracking.js';
+import { isRelease } from '../../domain/ReleaseOperation.js';
+import { effect, done, type Assignment } from '../../domain/Assignment.js';
+import type { Draft, State } from './Contract.js';
+
+const clean = (s: string) => s.replace(/^after (?:none|[\d,]+): /, '');
+const limited = (s: string) => s.trim().slice(0, 300);
+const isWrite = (line: string) => {
+  const verb = clean(line).split(' ')[0].toLowerCase();
+  return isRelease(verb) || ['draft-pr', 'workflow', 'remind'].includes(verb);
+};
+export function permission(lines: string[]): Draft['permission'] {
+  if (lines.some(isWrite)) return 'review';
+  return lines.some((s) => clean(s).startsWith('patch ')) ? 'prepare' : 'track';
+}
+
+// Infer only exact read targets. Preserve explicit sequencing and never
+// convert an ambiguous request into an operation on a remote service.
+function outline(objective: string) {
+  const lines = objective
+    .split(/(?:\r?\n|;|\s+then\s+)/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const checks = Array.from(
+    objective.matchAll(/(?:^|\s)([\w-]+\/[\w.-]+#[1-9]\d*)\b/g),
+    (m) => 'pr ' + m[1],
+  ).filter((s) => tracker(s));
+  if (lines.length > 1)
+    return lines.map((line, i) => {
+      if (!tracker(line)) return limited('Confirm: ' + line);
+      return i > 0 && /\s+then\s+/i.test(objective) ? 'after ' + i + ': ' + line : line;
+    });
+  if (tracker(objective)) return [objective];
+  if (checks.length) return [...new Set(checks), limited('Confirm the outcome: ' + objective)];
+  const subject = objective.slice(0, 240);
+  if (/\b(release|publish|ship)\b/i.test(objective))
+    return [
+      'Confirm the version and source revision for ' + subject,
+      'Check approvals, required tests and dependent builds',
+      'Verify publication and downstream compatibility for ' + subject,
+    ];
+  if (/\b(meeting|appointment|call)\b/i.test(objective))
+    return [
+      'Confirm the current time and participants for ' + subject,
+      'Review the agenda and outstanding decisions',
+      'Record the outcome and confirm any follow-up work',
+    ];
+  return [
+    'Identify prerequisites and acceptance criteria for ' + subject,
+    limited('Confirm: ' + objective),
+    'Check the result against the agreed criteria',
+  ];
+}
+function parallel(lines: string[]) {
+  if (
+    !lines.every((s) => tracker(s)?.kind === 'pr') &&
+    !lines.slice(0, -1).every((s) => tracker(s)?.kind === 'pr')
+  )
+    return lines;
+  return lines.map((s, i) => (i > 0 && tracker(s)?.kind === 'pr' ? 'after none: ' + s : s));
+}
+export function draft(title: string, steps?: string[], independent = true): Draft {
+  const raw = steps ?? outline(title);
+  if (new Set(raw).size !== raw.length) throw new AppError(400, 'Choose distinct steps.');
+  if (!raw.length || raw.length > 16 || raw.some((x) => !x.trim() || x.length > 300))
+    throw new AppError(400, 'Choose up to 16 steps of 300 characters each.');
+  const lines = independent ? parallel(raw) : raw;
+  const explanation = [
+    'Review each step. Plain text waits for your confirmation. New permissions require a separate decision.',
+  ];
+  if (lines.some((s) => s.startsWith('after none:')))
+    explanation.push(
+      'Independent checks can progress together. Use “after 1:” on a later check to wait for step one.',
+    );
+  if (!steps)
+    explanation.push('This is a suggested outline. Replace manual steps with exact checks where possible.');
+  return {
+    id: randomUUID(),
+    title: title.slice(0, 200),
+    steps: lines,
+    permission: permission(lines),
+    changeLimit: lines.filter(isWrite).length,
+    explanation,
+    preserved: [],
+    removed: [],
+  };
+}
+
+export function successor(a: Assignment): Draft {
+  if (!['completed', 'failed', 'expired', 'stopped', 'paused'].includes(a.status))
+    throw new AppError(409, 'Pause the assignment or reconcile the outstanding action first.');
+  const preserved: string[] = [],
+    removed: string[] = [],
+    steps: string[] = [];
+  const parents = new Set(a.steps.flatMap((s) => s.dependsOn ?? []));
+  const numbers = new Map<number, number>();
+  for (const [i, s] of a.steps.entries()) {
+    if (s.authorizedAt && !done(s))
+      throw new AppError(409, 'Reconcile the dispatched action before replanning.');
+    if (done(s)) {
+      preserved.push(s.label + ' · ' + s.status + (s.verifiedAt ? ' · ' + s.verifiedAt : ''));
+      if (!parents.has(i + 1) && (effect(s) || a.status !== 'completed')) continue;
+    }
+    numbers.set(i + 1, steps.length + 1);
+    const dependencies = s.dependsOn?.map((n) => numbers.get(n));
+    if (dependencies?.includes(undefined)) throw new AppError(409, 'Recheck the original dependencies.');
+    const prefix = dependencies ? 'after ' + (dependencies.join(',') || 'none') + ': ' : '';
+    const target = prefix + s.label;
+    if (
+      effect(s) ||
+      ['wait', 'appointment', 'patch'].includes(s.kind) ||
+      target.length > 300 ||
+      /(?:^|\s)@\d+(?:\s|$)/.test(s.label) ||
+      s.label.includes('$')
+    ) {
+      removed.push(s.label);
+      const purpose = done(s) ? 'Reconfirm evidence' : 'Confirm a current replacement';
+      steps.push(purpose + ' for step ' + (i + 1) + ' (' + s.kind + ')');
+    } else steps.push(target);
+  }
+  if (!steps.length) steps.push('Verify the original outcome and confirm the next decision');
+  const result = draft(a.objective, steps, false);
+  result.sourceId = a.id;
+  result.revision = a.revision;
+  result.preserved = preserved;
+  result.removed = removed;
+  result.explanation.push(
+    'The original stays unchanged. Its receipts are historical evidence. No previous writes or approvals carry over.',
+  );
+  if (a.status === 'paused')
+    result.explanation.push('The original is still paused. Stop it before resuming work elsewhere.');
+  if (a.failures || a.status === 'failed' || a.auditWarning)
+    result.explanation.push(
+      'Recheck the failed dependency first, or replace it with a manual verification if access has changed.',
+    );
+  return result;
+}
+
+export function personalize(plan: Draft, lessons: State['lessons']) {
+  const terms = new Set(plan.title.toLowerCase().match(/[\p{L}\d]{4,}/gu));
+  const relevant = lessons.filter(
+    (l) =>
+      l.assignmentId === plan.sourceId ||
+      l.title
+        .toLowerCase()
+        .split(/\s+/)
+        .some((word) => terms.has(word)),
+  );
+  for (const lesson of relevant.slice(0, 2)) plan.explanation.push(lesson.title + ' — ' + lesson.detail);
+  return plan;
+}

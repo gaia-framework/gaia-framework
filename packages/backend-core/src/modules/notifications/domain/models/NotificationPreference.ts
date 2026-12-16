@@ -105,7 +105,7 @@ export const resolveNotificationPreferenceCategory = (notificationType: string):
     return 'workflows';
   }
 
-  if (notificationType === 'insight.available') {
+  if (notificationType === 'insight.available' || notificationType === 'activity.updated') {
     return 'insights';
   }
   if (notificationType === 'watcher.match') {

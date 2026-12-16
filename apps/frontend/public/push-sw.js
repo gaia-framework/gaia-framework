@@ -1,17 +1,36 @@
-const insightTarget = (value) => {
+const privateNotification = (type) => {
+  if (type === 'activity.updated') {
+    return {
+      title: 'GAIA Activity',
+      body: 'An assignment update is ready to review.',
+      inbox: '/activity',
+      route: /^\/activity\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i,
+    };
+  }
+  if (type === 'insight.available') {
+    return {
+      title: 'GAIA Insights',
+      body: 'An update is ready to review.',
+      inbox: '/insights',
+      route: /^\/insights\/[A-Za-z0-9_-]{1,160}$/,
+    };
+  }
+};
+
+const privateTarget = (value, destination) => {
   try {
     const url = new URL(value, self.location.origin);
-    if (url.origin === self.location.origin && /^\/insights\/[A-Za-z0-9_-]{1,160}$/.test(url.pathname)) {
+    if (url.origin === self.location.origin && destination.route.test(url.pathname)) {
       return url.pathname;
     }
   } catch {
     // Missing and malformed targets both fall back to the authenticated inbox.
   }
 
-  return '/insights';
+  return destination.inbox;
 };
 
-const insightMarker = (id) =>
+const privateMarker = (id) =>
   typeof id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(id) ? id : undefined;
 
 self.addEventListener('push', (event) => {
@@ -26,15 +45,16 @@ self.addEventListener('push', (event) => {
     return;
   }
   if (!payload || typeof payload !== 'object') return;
-  if (payload.data?.notificationType === 'insight.available') {
+  const destination = privateNotification(payload.data?.notificationType);
+  if (destination) {
     const { notificationType, url } = payload.data;
-    const notificationId = insightMarker(payload.data.notificationId);
-    event.waitUntil(self.registration.showNotification('GAIA Insights', {
-      body: 'An update is ready to review.',
+    const notificationId = privateMarker(payload.data.notificationId);
+    event.waitUntil(self.registration.showNotification(destination.title, {
+      body: destination.body,
       icon: '/gaia-app-icon-192.png',
       badge: '/favicon.png',
       tag: notificationId,
-      data: { notificationId, notificationType, url: insightTarget(url) },
+      data: { notificationId, notificationType, url: privateTarget(url, destination) },
     }));
 
     return;
@@ -74,11 +94,11 @@ const withNotificationReadMarker = (targetUrl, notificationId) => {
 };
 
 // Leave chats, edited settings, other destinations and in-progress reviews untouched.
-const openInsight = async (windows, targetUrl) => {
-  const inbox = self.location.origin + '/insights';
+const openPrivateTarget = async (windows, targetUrl, destination) => {
+  const inbox = self.location.origin + destination.inbox;
   const target = new URL(targetUrl, self.location.origin).href;
   const existing = windows.find((client) => client.url === target)
-    || windows.find((client) => client.url === inbox);
+    || (destination.inbox === '/insights' && windows.find((client) => client.url === inbox));
   if (existing) {
     try {
       if (!existing.focused) await existing.focus();
@@ -94,10 +114,10 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   const data = event.notification.data;
-  const insight = data?.notificationType === 'insight.available';
+  const destination = privateNotification(data?.notificationType);
   const targetUrl = withNotificationReadMarker(
-    insight ? insightTarget(data.url) : data?.url,
-    insight ? insightMarker(data.notificationId) : data?.notificationId,
+    destination ? privateTarget(data.url, destination) : data?.url,
+    destination ? privateMarker(data.notificationId) : data?.notificationId,
   );
   if (!targetUrl) {
     return;
@@ -105,7 +125,7 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil((async () => {
     const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (insight) return openInsight(clientList, targetUrl);
+    if (destination) return openPrivateTarget(clientList, targetUrl, destination);
     const existingClient = clientList.find((client) => 'focus' in client);
 
     if (existingClient) {

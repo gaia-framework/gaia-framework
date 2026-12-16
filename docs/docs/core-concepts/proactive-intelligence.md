@@ -7,7 +7,7 @@ sidebar_position: 14
 
 **Insights** is GAIA’s private inbox for things worth checking. For example, if you save “I will rehearse the presentation tomorrow” today, GAIA can surface that commitment as the date approaches. The evidence shows what you said and when. GAIA cannot tell from that statement whether you already rehearsed.
 
-To follow a goal over time, see [Activity and delegated goals](./activity.md). An Insight can suggest a next step. Delegation requires a separate decision to start work.
+To follow a goal over time, see [Activity and delegated goals](./activity.md). An Insight can suggest a next step. Delegation requires a separate decision to start work. [Activity briefings](./activity.md#briefings-objectives-and-routines) combine recent work with authorized Insights. Assignment alerts use the same quiet hours, focus and daily interruption budget. Select the destination’s alert level in Activity, then enable the desired delivery channels in Insights.
 
 Developers can start with [backend processing](#how-the-backend-processes-an-insight), [operator configuration](#operator-configuration), the [SDK walkthrough](#configure-working-hours-create-a-goal-and-read-its-forecast) or [troubleshooting](#troubleshoot-a-deployment).
 

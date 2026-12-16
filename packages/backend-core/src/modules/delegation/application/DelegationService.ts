@@ -176,6 +176,15 @@ export class DelegationService {
   }
 
   async propose(owner: string, p: Proposal) {
+    const a = await this.prepareProposal(owner, p);
+    await this.store.create(owner, a);
+    await this.proposalCreated(owner, a);
+    return view(a);
+  }
+  async proposalCreated(owner: string, a: Assignment) {
+    await this.notify(owner, a);
+  }
+  async prepareProposal(owner: string, p: Proposal) {
     if (!allowed(this.capabilities, p.permission))
       throw new AppError(403, 'This delegation level is disabled.');
     await this.authorized(owner, p);
@@ -242,9 +251,7 @@ export class DelegationService {
     for (const step of steps)
       if (step.kind === 'apply-patch') await this.proof.inherit?.(owner, a, step.label.split(' ')[2]);
     transition(a, now, 'proposed', 'Review the plan before starting. Nothing is running.', now + day);
-    await this.store.create(owner, a);
-    await this.notify(owner, a);
-    return view(a);
+    return a;
   }
   private async notify(owner: string, a: Assignment) {
     await this.delivery.changed(owner, a);

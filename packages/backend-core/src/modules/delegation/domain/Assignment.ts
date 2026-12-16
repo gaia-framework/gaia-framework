@@ -88,6 +88,8 @@ export interface Assignment extends Scope {
   policyRevision?: number;
   releaseGrant?: { policyRevision: number; fingerprint: string; at: string };
   reminderGrant?: { policyRevision: number; label: string; at: string };
+  outcomeAt?: string;
+  continuation?: { id: string; revision: number; origin: 'successor' | 'routine' };
   replaces?: { id: string; revision: number };
   requests: { id: string; key: string }[];
 }
@@ -139,6 +141,7 @@ export function transition(a: Assignment, now: number, status: Status, detail: s
     delete a.releaseGrant;
     delete a.reminderGrant;
   }
+  if (status !== a.status && ['completed', 'failed', 'uncertain'].includes(status)) a.outcomeAt = time(now);
   if (a.status !== status || a.detail !== detail) {
     a.events.unshift({ at: time(now), message: detail });
     a.events.length = Math.min(a.events.length, 100);

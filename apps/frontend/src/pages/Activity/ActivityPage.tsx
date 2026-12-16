@@ -1,3 +1,4 @@
+import Briefing from './continuity/Briefing';
 import { OwnerControls } from './OwnerControls';
 import { useState, useEffect, useContext, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
@@ -23,7 +24,9 @@ import '../Tasks/TasksPage.css';
 import './Activity.css';
 
 const sections = { now: 'Now', monitoring: 'Monitoring', history: 'History' };
-function destination(r: ActivityItem) {
+function destination(
+  r: Pick<ActivityItem, 'source' | 'sourceId' | 'projectId' | 'assistantId' | 'conversationId'>,
+) {
   const scope = new URLSearchParams({ view: 'goals' });
   if (r.projectId) scope.set('projectId', r.projectId);
   if (r.assistantId) scope.set('assistantId', r.assistantId);
@@ -35,6 +38,8 @@ function destination(r: ActivityItem) {
       return '/watchers?watcher=' + id;
     case 'workflow':
       return '/workflow-executions/' + id;
+    case 'insight':
+      return '/insights/' + id;
     case 'goal':
       return '/insights?' + scope;
     case 'run':
@@ -111,6 +116,7 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
   const [params, setParams] = useSearchParams();
   const choice = params.get('section');
   const section: ActivitySection = choice === 'history' || choice === 'monitoring' ? choice : 'now';
+  const briefing = choice === 'briefing';
   const cursor = params.get('cursor') || undefined;
   const [feed, setFeed] = useState<Feed>();
   const [caps, setCaps] = useState<DelegationCapabilities>();
@@ -152,7 +158,7 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
           setAssignment((old) =>
             old && old.id === latest.id && old.revision > latest.revision ? old : latest,
           );
-      } else if (!id) {
+      } else if (!id && !briefing) {
         const next = await api.list(section, cursor, opts);
         if (cursor && next.nextCursor === cursor) throw new Error('Repeated activity cursor');
         if (!controller.signal.aborted) setFeed(next);
@@ -167,7 +173,7 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
       }
     });
     return () => controller.abort();
-  }, [api, section, cursor, id, update]);
+  }, [api, section, cursor, id, update, briefing]);
   const [editingPolicy, setEditingPolicy] = useState(false);
   const [policySaved, setPolicySaved] = useState(false);
   async function freeze() {
@@ -272,8 +278,17 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
         )}
         {!id && (
           <nav className="tasks-filters" aria-label="Activity views">
+            {caps?.enabled && (
+              <button aria-pressed={briefing} onClick={() => setParams({ section: 'briefing' })}>
+                Briefing
+              </button>
+            )}
             {Object.entries(sections).map(([key, name]) => (
-              <button key={key} aria-pressed={section === key} onClick={() => setParams({ section: key })}>
+              <button
+                key={key}
+                aria-pressed={!briefing && section === key}
+                onClick={() => setParams({ section: key })}
+              >
                 {name}
               </button>
             ))}
@@ -285,10 +300,33 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
             data={assignment}
             caps={caps}
             context={caps.context}
-            update={(latest) => setAssignment((old) => old && old.revision > latest.revision ? old : latest)}
+            update={(latest) =>
+              setAssignment((old) => (old && old.revision > latest.revision ? old : latest))
+            }
             refresh={refresh}
           />
         )}
+        {!id && briefing && caps?.enabled && (
+          <Briefing
+            update={update}
+            destination={destination}
+            scope={{
+              projectId: params.get('projectId') || undefined,
+              assistantId: params.get('assistantId') || undefined,
+            }}
+          />
+        )}
+        {assignment &&
+          caps?.enabled &&
+          ['completed', 'failed', 'expired', 'paused', 'stopped'].includes(assignment.status) && (
+            <Briefing
+              update={update}
+              destination={destination}
+              assignment={assignment}
+              scope={{ projectId: assignment.projectId, assistantId: assignment.assistantId }}
+            />
+          )}
+        {!id && briefing && caps && !caps.enabled && <p>Briefings are unavailable on this server.</p>}
         {!id && feed && (
           <ActivityList
             feed={feed}
@@ -296,7 +334,7 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
             more={() => setParams({ section, cursor: feed.nextCursor! })}
           />
         )}
-        {!error && !feed && !assignment && id !== 'new' && (
+        {!briefing && !error && !feed && !assignment && id !== 'new' && (
           <Spinner role="status" aria-label="Loading activity" />
         )}
       </div>

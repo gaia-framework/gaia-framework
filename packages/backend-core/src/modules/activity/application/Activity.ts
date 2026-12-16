@@ -112,6 +112,7 @@ function unique(rows: Row[]) {
 class Projection {
   private readonly parents = new Map<string, Pick<Row, 'section' | 'needsYou'>[]>();
   readonly items: Row[] = [];
+  eligible = 0;
   active = 0;
   needsYou = 0;
 
@@ -119,6 +120,7 @@ class Projection {
     private readonly section?: Row['section'],
     private readonly limit = 0,
     private readonly cursor?: string,
+    private readonly include?: (row: Row) => boolean,
   ) {}
 
   private nested(row: Row) {
@@ -144,7 +146,14 @@ class Projection {
       }
       if (row.needsYou) this.needsYou++;
       if (row.section !== 'history') this.active++;
-      if (row.section === this.section && (!this.cursor || key(row) < this.cursor)) this.items.push(row);
+      if (
+        this.include
+          ? this.include(row)
+          : row.section === this.section && (!this.cursor || key(row) < this.cursor)
+      ) {
+        this.eligible++;
+        this.items.push(row);
+      }
     }
     this.items.sort((a, b) => (key(a) > key(b) ? -1 : key(a) < key(b) ? 1 : 0));
     if (this.items.length > this.limit + 1) this.items.length = this.limit + 1;
@@ -158,7 +167,11 @@ export class Activity {
     private readonly visibilityKey?: (a: Assignment) => string,
   ) {}
 
-  private async *assignments(owner: string, incomplete: Incomplete) {
+  private async *assignments(
+    owner: string,
+    incomplete: Incomplete,
+    observe?: (assignment: Assignment) => void,
+  ) {
     const { store } = this.delegation;
     const batches = store.scan?.(owner, sourceLimit, incomplete) ?? [
       await store.list(owner, sourceLimit + 1),
@@ -171,7 +184,10 @@ export class Activity {
           const scope = this.visibilityKey?.(assignment) ?? assignment.id;
           const allowed = checked.get(scope) ?? (await this.delegation.visible(owner, assignment));
           checked.set(scope, allowed);
-          if (allowed) rows.push(assignmentRow(assignment));
+          if (allowed) {
+            rows.push(assignmentRow(assignment));
+            observe?.(assignment);
+          }
         } catch {
           incomplete();
         }
@@ -180,13 +196,20 @@ export class Activity {
     }
   }
 
-  private async read(owner: string, section?: Row['section'], limit?: number, cursor?: string) {
-    const page = new Projection(section, limit, cursor);
+  private async read(
+    owner: string,
+    section?: Row['section'],
+    limit?: number,
+    cursor?: string,
+    include?: (row: Row) => boolean,
+    observe?: (assignment: Assignment) => void,
+  ) {
+    const page = new Projection(section, limit, cursor, include);
     const unavailable = new Set<string>();
     const collect = async (source: string, read: Source) => {
       const incomplete = () => unavailable.add(source);
       try {
-        const windows = read(owner, incomplete, section === 'history');
+        const windows = read(owner, incomplete, !!include || section === 'history');
         if (Symbol.asyncIterator in windows) {
           for await (const rows of windows) page.add(source, rows, incomplete);
         } else page.add(source, await windows, incomplete);
@@ -195,10 +218,23 @@ export class Activity {
       }
     };
     // Index parent links before considering children, including older parents.
-    await collect('delegation', (id, incomplete) => this.assignments(id, incomplete));
+    await collect('delegation', (id, incomplete) => this.assignments(id, incomplete, observe));
     await Promise.all(Object.entries(this.sources).map(([name, read]) => collect(name, read)));
     const counts = { needsYou: page.needsYou, active: page.active, asOf: time(Date.now()) };
-    return { rows: page.items, counts, partial: [...unavailable].sort((left, right) => left.localeCompare(right)) };
+    return {
+      rows: page.items,
+      eligible: page.eligible,
+      counts,
+      partial: [...unavailable].sort((left, right) => left.localeCompare(right)),
+    };
+  }
+
+  async highlights(
+    owner: string,
+    include: (row: Row) => boolean,
+    observe?: (assignment: Assignment) => void,
+  ) {
+    return this.read(owner, undefined, 3, undefined, include, observe);
   }
 
   async summary(owner: string) {

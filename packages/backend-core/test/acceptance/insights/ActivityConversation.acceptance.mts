@@ -11,8 +11,11 @@ import { acceptanceVoiceModelId } from '../voice/support/AcceptanceLiveModel.js'
 import type { VoiceSessionRecovery } from '../../../../core-sdk/src/voice/VoiceModels.js';
 
 const model = 'openai/gpt-5.4-mini';
-const tools = [{ name: 'list_activity' }];
-const prompt = 'Use the list activity tool to read my latest assignment title aloud.';
+const briefing = process.argv.includes('--briefing');
+const tools = [{ name: briefing ? 'get_briefing' : 'list_activity' }];
+const prompt = briefing
+  ? 'Use the get briefing tool to say my latest assignment title exactly.'
+  : 'Use the list activity tool to read my latest assignment title aloud.';
 const db = knex({
   client: 'better-sqlite3',
   connection: { filename: fixture.filename, options: { readonly: true } },
