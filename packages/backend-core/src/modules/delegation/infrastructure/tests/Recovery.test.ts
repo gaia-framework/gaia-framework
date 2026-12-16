@@ -388,6 +388,26 @@ describe('Activity recovery with durable storage', () => {
     await assert.rejects(app.get(owner, a.id));
     assert.equal((await new Activity(app, {}).summary(owner)).active, 0);
   });
+  it('preserves a zero change limit on replacements unless explicitly revised', async () => {
+    const { owner } = f;
+    const app = f.service();
+    const plan = {
+      objective: 'Review changes',
+      permission: 'review' as const,
+      steps: ['Review scope', 'workflow ' + randomUUID()],
+    };
+    const a = await app.propose(owner, { ...plan, changeLimit: 0 });
+    const waiting = await app.change(owner, a.id, decision(a.revision, 'start'));
+    const paused = await app.change(owner, a.id, decision(waiting.revision, 'pause'));
+    const replaces = { id: a.id, revision: paused.revision };
+    const inherited = await app.propose(owner, { ...plan, replaces });
+    assert.equal(inherited.changeLimit, 0);
+    assert.deepEqual(inherited.replaces, replaces);
+    const revised = await app.propose(owner, { ...plan, replaces, changeLimit: 1 });
+    assert.equal(revised.changeLimit, 1);
+    assert.equal((await app.get(owner, a.id)).status, 'paused');
+  });
+
   it('requires fresh approval on version changes and never lets a paused replacement race a resume', async () => {
     const { owner, state } = f;
     const app = f.service();

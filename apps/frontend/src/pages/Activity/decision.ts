@@ -1,7 +1,10 @@
 import { supportsRelease } from './ReleaseSteps';
 import type { Delegation, DelegationCapabilities } from '@gaia-framework/browser-sdk';
 
-type Plan = Pick<Delegation, 'steps' | 'permission' | 'actions' | 'status' | 'projectId' | 'assistantId'>;
+type Plan = Pick<
+  Delegation,
+  'steps' | 'permission' | 'actions' | 'status' | 'projectId' | 'assistantId' | 'replaces'
+>;
 
 const checks = new Set([
   'wait',
@@ -29,6 +32,7 @@ const personal = (plan: Plan) => !plan.assistantId && !plan.projectId;
 const untouched = (s: Plan['steps'][number]) => !s.authorizedAt && !s.executionId && s.status === 'pending';
 
 function authorize(plan: Plan, caps: DelegationCapabilities) {
+  if (plan.replaces) return false;
   if (plan.permission === 'release') {
     return (
       !!caps.releases &&

@@ -94,6 +94,11 @@ describe('Reviewing delegated work', () => {
 describe('Release authorization', () => {
   const releaseCaps = { ...caps, releases: true, releaseActions: ['merge', 'apply-patch'] };
   const release = { ...plan, permission: 'release' as const, steps: [step('build'), step('merge')] };
+  it('never offers an advance grant when replacing paused work', () => {
+    const replaces = { id: 'previous', revision: 3 };
+    expect(canChoose('authorize', { ...release, replaces }, releaseCaps)).toBe(false);
+    expect(canChoose('authorize', { ...plan, replaces }, caps)).toBe(false);
+  });
   it('keeps the explicit grant separate from starting or reviewing a plan', () => {
     expect(canChoose('authorize', release, releaseCaps)).toBe(true);
     expect(canChoose('start', release, releaseCaps)).toBe(false);

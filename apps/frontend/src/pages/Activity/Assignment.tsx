@@ -191,6 +191,15 @@ export default function Assignment({
         </span>
         <h2>{a.title}</h2>
         <p>{a.detail}</p>
+        {a.status === 'proposed' && a.replaces && (
+          <p>
+            Starting this plan stops the{' '}
+            <Link to={'/activity/' + encodeURIComponent(a.replaces.id)}>
+              paused assignment at revision {a.replaces.revision}
+            </Link>
+            . You’ll need to review its checks and approvals again.
+          </p>
+        )}
         <p>
           Permission ·{' '}
           {a.permission === 'release'

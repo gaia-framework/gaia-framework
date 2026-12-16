@@ -260,7 +260,7 @@ export default function NewAssignment({ caps }: { caps: DelegationCapabilities }
             min={0}
             max={16}
             step={1}
-            placeholder="One per listed change"
+            placeholder={params.has('replace') ? 'Keep previous limit' : 'One per listed change'}
             value={changeLimit}
             onChange={(event) => setChangeLimit(event.target.value)}
           />

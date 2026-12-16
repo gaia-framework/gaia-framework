@@ -75,6 +75,7 @@ export interface DelegationProposal {
   goalId?: string;
 }
 export interface Delegation extends ActivityItem {
+  replaces?: DelegationProposal['replaces'];
   objective: string;
   permission: AssignmentLevel;
   expiresAt: string;

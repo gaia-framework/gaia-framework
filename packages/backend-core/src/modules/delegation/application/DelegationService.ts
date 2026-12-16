@@ -7,6 +7,7 @@ import { AppError } from '../../../shared/types/errorTypes.js';
 import {
   actions,
   atChangeLimit,
+  changeLimit,
   item,
   effect,
   transition,
@@ -182,7 +183,7 @@ export class DelegationService {
       expires = p.expiresAt ? Date.parse(p.expiresAt) : now + 7 * day;
     if (expires <= now || expires > now + 90 * day)
       throw new AppError(400, 'Choose a future expiry within 90 days.');
-    if (p.replaces) await this.previous(owner, p, p.replaces);
+    const previous = p.replaces ? await this.previous(owner, p, p.replaces) : undefined;
     const goalDigest = p.goalId ? await this.proof.goalDigest?.(owner, p) : undefined;
     if (p.goalId && this.proof.goalDigest && !goalDigest) throw unavailable();
     const steps = await plan(owner, p, this.proof, this.capabilities, expires);
@@ -190,7 +191,8 @@ export class DelegationService {
       id: randomUUID(),
       objective: p.objective,
       permission: p.permission,
-      changeLimit: p.changeLimit ?? steps.filter(effect).length,
+      // A client omitting the limit on revision must not silently raise the owner's ceiling.
+      changeLimit: p.changeLimit ?? (previous ? changeLimit(previous) : steps.filter(effect).length),
       steps,
       expiresAt: time(expires),
       projectId: p.projectId,
