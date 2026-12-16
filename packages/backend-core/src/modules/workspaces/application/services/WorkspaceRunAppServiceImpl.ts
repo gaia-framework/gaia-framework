@@ -21,6 +21,7 @@ import { JwtService } from "../../../../shared/interfaces/JwtService.js";
 import CoreTypes from "../../../../core/infrastructure/di/types.js";
 import { ConfigService } from "@gaia-framework/config";
 import crypto from "node:crypto";
+import { workspaceVncPorts } from "./workspaceVncPorts.js";
 import { VncPasswordCache } from "../../../../core/infrastructure/ai/tools/implementations/workspace-gui/cache/VncPasswordCache.js";
 import { WorkspaceRunnerProviderService } from "../../domain/ports/providers/WorkspaceRunnerProviderService.js";
 import { DurableWorkspaceService } from './DurableWorkspaceService.js';
@@ -90,15 +91,10 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
     const runToken = this.getRunToken(runId, args.userId, Math.ceil(maxDurationMs / 1000) + tokenGraceSeconds);
 
     let vncPassword: string | undefined;
-    let portBindings: any = {};
-    let exposedPorts: any = {};
 
     if (args.runnerImage.includes("gui")) {
       vncPassword = crypto.randomBytes(12).toString("base64").replace(/[^a-zA-Z0-9]/g, '').slice(0, 16);
       await this.vncPasswordCache.set(runId, vncPassword, 28800); // Stores in cache for 8 hours
-
-      portBindings = { "5900/tcp": [{ HostPort: "" }] }; // Let Docker assign a random port
-      exposedPorts = { "5900/tcp": {} };
     }
 
     const run: Omit<WorkspaceRun, 'createdAt' | 'startedAt' | 'finishedAt'> = {
@@ -136,7 +132,7 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
         runnerProvider: args.runnerProvider,
         placement,
         env: envVars,
-        ports: { portBindings, exposedPorts },
+        ports: vncPassword ? workspaceVncPorts(this.configService) : undefined,
         metadata: args.metadata,
         abortSignal: args.abortSignal,
       });

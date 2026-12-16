@@ -1896,6 +1896,7 @@ const WorkspaceExecutorSchema = z.object({
   provider: z.literal("docker").default("docker"),
   image: z.string().default("gaia-workspace-executor:latest"),
   guiImage: z.string().default("gaia-workspace-executor-gui:latest"),
+  vncBindAddress: z.union([z.ipv4(), z.ipv6()]).default('127.0.0.1'),
   jwtSecret: z.string().optional(),
   callbackHttpUrl: z.string().url().refine(value => value.startsWith('http://') || value.startsWith('https://'), {
     message: 'workspace executor callback HTTP URL must use http or https',
