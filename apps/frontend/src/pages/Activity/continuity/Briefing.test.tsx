@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Briefing from './Briefing';
@@ -52,6 +52,32 @@ describe('Briefing controls', () => {
       asOf: state.asOf,
     });
   });
+  it('retries unavailable destinations when Activity is refreshed', async () => {
+    api.sources.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+      sources: [{ id: 'project:work', label: 'Work', kind: 'project' }],
+    });
+    api.continuity.mockResolvedValue(state);
+    const view = (update: number) => (
+      <MemoryRouter>
+        <Briefing scope={{}} update={update} destination={() => '/activity'} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view(0));
+    await screen.findByText(/Couldn’t load the destination list/);
+    rerender(view(1));
+    await screen.findByRole('option', { name: 'Work' });
+    expect(screen.queryByText(/Couldn’t load the destination list/)).toBeNull();
+  });
+
+  it('helps restore incomplete sources without claiming the owner is caught up', async () => {
+    open({ ...state, partial: ['insight'] });
+    await screen.findByText(/Missing updates from Insights/);
+    expect(screen.queryByText(/No new activity/)).toBeNull();
+    const warning = within(screen.getByRole('alert'));
+    const link = warning.getByRole('link', { name: 'Insights settings' });
+    expect(link.getAttribute('href')).toBe('/insights?view=settings');
+  });
+
   it('keeps empty briefings from moving the shared checkpoint', async () => {
     open();
     expect(((await screen.findByText('Mark reviewed')) as HTMLButtonElement).disabled).toBe(true);

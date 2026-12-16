@@ -40,7 +40,7 @@ export function outcomeTime(a: Assignment) {
   if (a.outcomeAt) return a.outcomeAt;
   const last = a.steps
     .flatMap((s) => (s.verifiedAt ? [s.verifiedAt] : []))
-    .sort()
+    .sort((a, b) => a.localeCompare(b))
     .at(-1);
   return a.status === 'completed' && last ? last : a.updatedAt;
 }

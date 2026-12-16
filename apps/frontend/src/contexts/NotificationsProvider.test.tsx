@@ -40,6 +40,7 @@ const {
   capturedHandler: { current: null as null | ((event: any, metadata: { replayed: boolean }) => void | Promise<void>) },
   notificationsServiceMock: {
     listNotifications: vi.fn(),
+    getNotification: vi.fn(),
     getNotificationPreferences: vi.fn(),
     createNotification: vi.fn(),
     updateNotificationPreferences: vi.fn(),
@@ -72,7 +73,7 @@ notificationsServiceMock.listNotifications = listNotificationsMock;
 notificationsServiceMock.getNotificationPreferences = getNotificationPreferencesMock;
 
 vi.mock('../hooks', () => ({
-  useAuth: () => ({ accessToken: 'token', useCookies: false }),
+  useAuth: () => ({ accessToken: 'token', useCookies: false, currentUser: { id: 'user-1' } }),
   useUserEvents: () => ({
     subscribe: (handler: (event: any, metadata: { replayed: boolean }) => void | Promise<void>) => {
       capturedHandler.current = handler;
@@ -396,6 +397,24 @@ describe('NotificationsProvider', () => {
     expect(toastInfoMock).not.toHaveBeenCalled();
     expect(screen.getByTestId('unread-count')).toHaveTextContent('1');
   });
+
+  it.each(['matching', 'different assignment', 'other owner', 'archived'])(
+    'validates an assignment notification before marking it read (%s)', async (scenario) => {
+      const id = crypto.randomUUID();
+      const target = crypto.randomUUID();
+      notificationsServiceMock.getNotification.mockResolvedValueOnce({
+        id, archived: scenario === 'archived', read: false,
+        userId: scenario === 'other owner' ? 'other' : 'user-1',
+        type: 'activity.updated',
+        action: { type: 'open_activity', targetId: scenario === 'different assignment' ? crypto.randomUUID() : target },
+      });
+      renderWithRouterInStrictMode(['/activity/' + target + '?notificationId=' + id + '&view=review']);
+      await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent('?view=review'));
+      expect(notificationsServiceMock.getNotification).toHaveBeenCalledWith(id);
+      const marked = notificationsServiceMock.markNotificationRead.mock.calls.some(([value]) => value === id);
+      expect(marked).toBe(scenario === 'matching');
+    },
+  );
 
   it('marks a push-clicked notification as read from the route query and clears the query marker', async () => {
     renderWithRouter(['/conversations/conversation-1?notificationId=notification-42']);

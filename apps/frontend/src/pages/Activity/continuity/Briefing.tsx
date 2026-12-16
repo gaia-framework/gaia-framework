@@ -117,7 +117,7 @@ function Library({
   );
 }
 
-function Choices({ scope }: { scope: ActivityDestination }) {
+function Choices({ scope, refresh }: { scope: ActivityDestination; refresh: number }) {
   const { insightsService } = useServices();
   const [unavailable, setUnavailable] = useState(false);
   const [sources, setSources] = useState<{ id: string; label: string; kind: string }[]>([]);
@@ -127,13 +127,15 @@ function Choices({ scope }: { scope: ActivityDestination }) {
     void insightsService
       .sources({ destinationsOnly: true, signal: controller.signal })
       .then(({ sources }) => {
-        if (!controller.signal.aborted) setSources(sources);
+        if (controller.signal.aborted) return;
+        setUnavailable(false);
+        setSources(sources);
       })
       .catch(() => {
         if (!controller.signal.aborted) setUnavailable(true);
       });
     return () => controller.abort();
-  }, [insightsService]);
+  }, [insightsService, refresh]);
   const select = (kind: 'project' | 'assistant', value?: string) => {
     const options = sources.filter((s) => s.kind === kind);
     if (!options.length && !value) return null;
@@ -243,7 +245,9 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
       const status = (e as { status?: number }).status;
       setError(
         status === 409
-          ? 'The assignment or draft changed. Review the latest version before continuing.'
+          ? action.action === 'routine'
+            ? 'Check whether the routine was already saved or the assignment outcome changed.'
+            : 'The assignment or draft changed. Review the latest version before continuing.'
           : status === 400
             ? 'Check the steps, timing and permission level. Choose distinct steps.'
             : 'Couldn’t complete this action. Check access and review the latest state.',
@@ -254,6 +258,10 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
     }
   };
   const [routine, setRoutine] = useState<{ id: string; title: string }>();
+  const routineName = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (routine?.id) routineName.current?.focus();
+  }, [routine?.id]);
   const save = (id: string, title: string) => setRoutine({ id, title: title.slice(0, 200) });
   const confirmRoutine = async () => {
     if (!routine) return;
@@ -302,7 +310,7 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
           <label>
             Routine name
             <input
-              autoFocus
+              ref={routineName}
               maxLength={200}
               required
               value={routine.title}
@@ -339,7 +347,7 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
         </div>
       ) : (
         <section className="activity-card">
-          <Choices scope={scope} />
+          <Choices scope={scope} refresh={update} />
           <div className="briefing-heading">
             <div>
               <h2>{state.since ? 'Since your last check' : 'Your first briefing'}</h2>
@@ -363,10 +371,18 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
           </div>
           {!!state.partial.length && (
             <Alert variant="warning">
-              Missing updates from {state.partial.join(', ')}. Refresh before marking reviewed.
+              Missing updates from {state.partial.map((s) => (s === 'insight' ? 'Insights' : s)).join(', ')}.{' '}
+              {state.partial.includes('insight') && (
+                <>
+                  Check your sources in <Link to="/insights?view=settings">Insights settings</Link>.{' '}
+                </>
+              )}
+              Refresh before marking reviewed.
             </Alert>
           )}
-          {!state.total && <p>No new activity in this destination. Decisions stay here until resolved.</p>}
+          {!state.total && !state.partial.length && (
+            <p>No new activity in this destination. Decisions stay here until resolved.</p>
+          )}
           {state.items.map((r) => (
             <Link className="briefing-item" key={r.id} to={destination({ ...r, ...scope })}>
               <span className="activity-type">

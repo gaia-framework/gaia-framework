@@ -174,27 +174,32 @@ describe('ApnsPushDeliveryProvider', () => {
     expect(client.close.calledOnce).to.equal(true);
   });
 
-  it('sends a private insight with an independent collapse ID through the APNs request', async () => {
-    const request = new FakeRequest({ ':status': '200' }, '');
-    const end = sinon.spy(request, 'end');
-    const client = { request: sinon.stub().returns(request), close: sinon.stub(), on: sinon.stub() };
-    const provider = new ApnsPushDeliveryProvider(
-      buildConfigService(), buildLoggerService(), sinon.stub().returns(client), () => 'test-jwt',
-    );
-    const result = await provider.deliver(buildEndpoint(), {
-      ...buildNotification(),
-      type: 'insight.available',
-      action: { type: 'open_insight', targetId: 'i-1', href: '/private' },
-      title: 'private title',
-      body: 'private body',
-    });
+  for (const [type, action, targetId, path] of [
+    ['insight.available', 'open_insight', 'i-1', '/insights/'],
+    ['activity.updated', 'open_activity', '4af6e9a2-30b9-4a4f-be36-c21476b1aaa5', '/activity/'],
+  ] as const) {
+    it('sends a private ' + type + ' with an independent collapse ID through APNs', async () => {
+      const request = new FakeRequest({ ':status': '200' }, '');
+      const end = sinon.spy(request, 'end');
+      const client = { request: sinon.stub().returns(request), close: sinon.stub(), on: sinon.stub() };
+      const provider = new ApnsPushDeliveryProvider(
+        buildConfigService(), buildLoggerService(), sinon.stub().returns(client), () => 'test-jwt',
+      );
+      const result = await provider.deliver(buildEndpoint(), {
+        ...buildNotification(),
+        type,
+        action: { type: action, targetId, href: '/private' },
+        title: 'private title',
+        body: 'private body',
+      });
 
-    expect(result.outcome).to.equal('delivered');
-    expect(client.request.firstCall.args[0]['apns-collapse-id']).to.equal('notification-1');
-    const body = String(end.firstCall.args[0]);
-    expect(body).not.to.contain('private');
-    expect(JSON.parse(body).data.url).to.equal('/insights/i-1');
-  });
+      expect(result.outcome).to.equal('delivered');
+      expect(client.request.firstCall.args[0]['apns-collapse-id']).to.equal('notification-1');
+      const body = String(end.firstCall.args[0]);
+      expect(body).not.to.contain('private');
+      expect(JSON.parse(body).data).to.deep.equal({ notificationId: 'notification-1', notificationType: type, url: path + targetId });
+    });
+  }
 
   it('logs APNs rejection details and returns a permanent failure for bad device tokens', async () => {
     const loggerService = buildLoggerService();

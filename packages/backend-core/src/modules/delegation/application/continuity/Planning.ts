@@ -20,7 +20,7 @@ export function permission(lines: string[]): Draft['permission'] {
 // convert an ambiguous request into an operation on a remote service.
 function outline(objective: string) {
   const lines = objective
-    .split(/(?:\r?\n|;|\s+then\s+)/i)
+    .split(/(?:\r?\n|;|\sthen\s)/i)
     .map((s) => s.trim())
     .filter(Boolean);
   const checks = Array.from(
@@ -30,7 +30,7 @@ function outline(objective: string) {
   if (lines.length > 1)
     return lines.map((line, i) => {
       if (!tracker(line)) return limited('Confirm: ' + line);
-      return i > 0 && /\s+then\s+/i.test(objective) ? 'after ' + i + ': ' + line : line;
+      return i > 0 && /\sthen\s/i.test(objective) ? 'after ' + i + ': ' + line : line;
     });
   if (tracker(objective)) return [objective];
   if (checks.length) return [...new Set(checks), limited('Confirm the outcome: ' + objective)];

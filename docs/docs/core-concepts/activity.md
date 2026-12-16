@@ -163,6 +163,8 @@ Open **Activity → Briefing** on Web, Windows, Android or iOS. Choose Personal,
 
 **Mark reviewed** moves the shared checkpoint to the timestamp of the displayed snapshot. Opening the page, asking a question and accepting a spoken update leave it unchanged. Up to three highlights appear, with outstanding decisions first. The count includes updates beyond those highlights. Review the full Activity feed and Insights before marking the snapshot reviewed. Outstanding decisions remain visible. If a source reports incomplete results, refresh after it recovers.
 
+If the response includes `partial: ["insight"]`, check **Insights → Settings** for unavailable sources. For example, selecting learned memories in Insights while background learning is paused in Memory makes the briefing incomplete. Deselect that source if learning should stay paused, or enable learning with the owner's consent. Refresh Activity and verify that `partial` is empty before advancing the checkpoint.
+
 The briefing combines authorized assignments, interactive runs awaiting decisions, scheduled tasks, watchers, workflow runs, Insights goals and current Insights cards. Those cards can include evidence from memory, Adaptive Identity and connected services when enabled. The briefing uses the same visibility checks as the source and does not grant access to a provider.
 
 ### From an outline to an assignment

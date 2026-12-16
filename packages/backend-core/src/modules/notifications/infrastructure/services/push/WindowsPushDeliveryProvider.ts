@@ -131,12 +131,10 @@ export class WindowsPushDeliveryProvider implements PushDeliveryProvider {
   ): WindowsNotificationType {
     // WinUI verifies the same notification ID for live events and raw pushes.
     // An OS-rendered toast would bypass that check and could appear twice.
-    if (
-      notification.type === 'insight.available'
-      && endpoint.metadata?.platform === 'winui'
-      && endpoint.metadata.insightNotificationType === 'raw'
-    ) {
-      return 'raw';
+    const metadata = endpoint.metadata;
+    if (metadata?.platform === 'winui') {
+      if (notification.type === 'insight.available' && metadata.insightNotificationType === 'raw') return 'raw';
+      if (notification.type === 'activity.updated' && metadata.activityNotificationType === 'raw') return 'raw';
     }
 
     const subscriptionType = endpoint.subscription?.notificationType;

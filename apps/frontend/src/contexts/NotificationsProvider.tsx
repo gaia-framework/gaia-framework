@@ -412,6 +412,17 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     };
   }, [accessToken, useCookies, subscribe]);
 
+  const readFromRoute = useEffectEvent(async (id: string, path: string, owner?: string) => {
+    if (path === '/activity' || path.startsWith('/activity/')) {
+      if (!owner || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
+      const item = await notificationsService.getNotification(id);
+      if (item.userId !== owner || item.id !== id || item.archived || item.read ||
+          item.type !== 'activity.updated' || item.action?.type !== 'open_activity' ||
+          path === '/activity' || insightNotificationPath(item.action) !== path) return;
+    }
+    return notificationsService.markNotificationRead(id);
+  });
+
   const acceptRead = useEffectEvent((notification: Notification, owner: string | undefined) => {
     if (currentUser?.id === owner && (accessToken || useCookies)) upsertNotification(notification);
   });
@@ -425,6 +436,7 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     const notificationId = searchParams.get('notificationId');
 
     if (!notificationId) return;
+    if (!currentUser?.id && location.pathname.startsWith('/activity/')) return;
 
     // A withdrawn alert can fail to mark as read. Don't let a late response navigate
     // away from a newer view or inject another account's notification.
@@ -439,8 +451,10 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     const pending = handledRouteNotificationIdsRef.current;
     if (pending.has(marker)) return;
     pending.add(marker);
-    void notificationsService.markNotificationRead(notificationId)
-      .then(notification => acceptRead(notification, currentUser?.id))
+    void readFromRoute(notificationId, location.pathname, currentUser?.id)
+      .then(notification => {
+        if (notification) acceptRead(notification, currentUser?.id);
+      })
       .catch(() => {
         // The next authenticated refresh reconciles read state.
       })

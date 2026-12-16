@@ -322,6 +322,7 @@ describe('Activity across destinations and devices', function () {
     assert.equal(result.preserved.length, 1);
     assert.deepEqual(result.steps, ['Check result']);
     assert.equal(result.changeLimit, 0);
+    assert.deepEqual(draft('pr team/a#1  \tThEn   pr team/b#9').steps, ['pr team/a#1', 'after 1: pr team/b#9']);
     assert.deepEqual(draft('pr team/a#1 then pr team/b#9').steps, ['pr team/a#1', 'after 1: pr team/b#9']);
     previous.steps.push(
       { kind: 'pr', label: 'pr team/a#1', detail: '', status: 'pending' },

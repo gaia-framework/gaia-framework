@@ -77,6 +77,7 @@ export function Planner({ act }: { act: Act }) {
         </label>
       )}
       <button
+        type="submit"
         className="activity-primary"
         disabled={
           !objective.trim() ||
