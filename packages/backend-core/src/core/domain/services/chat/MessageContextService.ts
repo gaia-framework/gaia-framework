@@ -1,3 +1,5 @@
+import { withRunResultTools } from "../runs/RunToolResultContext.js";
+import type { LLMInfo } from "../../models/llms/LLMInfo.js";
 import { withTextRequestOverhead } from "./TextRequestBudget.js";
 import { inject, injectable } from "inversify";
 import type { LLMSettings } from "../../models/llms/LLMSettings.js";
@@ -44,7 +46,8 @@ export class MessageContextService {
     budgetOptions: MessageContextBudgetOptions = {},
   ): Promise<Message[]> {
     const editToolSelected = budgetOptions.tools?.some(tool => isImageEditingToolName(tool.name)) === true;
-    const info = editToolSelected ? (await this.modelService.getModels()).find(candidate => candidate.id === model) : undefined;
+    const selected = budgetOptions.preserveProjection || editToolSelected ? await this.modelService.getModelInfo?.(model) : undefined;
+    const info = !selected && editToolSelected ? (await this.modelService.getModels()).find(candidate => candidate.id === model) : selected;
     const includeEditReferences = editToolSelected && info?.supportsConversationalImageEditing !== true && info?.supportsTools !== false;
     const contextMessages = messageHistory
       .map((message) => ({
@@ -54,11 +57,7 @@ export class MessageContextService {
       }))
       .filter((message) => message.content.length > 0);
 
-    const toolTokens = this.toolInputTokenCounter.countInputTokens(
-      info?.supportsConversationalImageEditing === true
-        ? budgetOptions.tools?.filter(tool => !isImageEditingToolName(tool.name))
-        : budgetOptions.tools,
-    );
+    const toolTokens = this.toolInputTokenCounter.countInputTokens(budgetedTools(budgetOptions, info));
     const maxTokens = await this.modelService.getMaxTokensForModel(
       model,
       budgetOptions.settings?.maxTokens ?? budgetOptions.maxOutputTokens,
@@ -104,4 +103,14 @@ export class MessageContextService {
 
 function inputText(message: Message): string {
   return message.content.filter(isProviderInputTextContentItem).map(item => item.text).join(" ");
+}
+
+function budgetedTools(options: MessageContextBudgetOptions, info?: LLMInfo): ToolReference[] | null | undefined {
+  const tools = info?.supportsConversationalImageEditing
+    ? options.tools?.filter(tool => !isImageEditingToolName(tool.name)) : options.tools;
+  if (!options.preserveProjection) return tools;
+  if (info?.supportsTools === false) return tools ?? [];
+  // An omitted selection already counts the whole registry. An explicit list
+  // (even an empty one) is extended by the worker for durable tool results.
+  return tools ? withRunResultTools(tools, true) : tools;
 }

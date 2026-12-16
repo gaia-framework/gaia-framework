@@ -77,6 +77,19 @@ describe("MessageContextService", () => {
       expect(history[1].content).to.have.length(2);
     });
 
+    it("skips the implicit tool catalog on automatic models that cannot call functions", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(3000);
+      modelServiceMock.getModelInfo!.resolves({
+        id: "custom/text", provider: "custom", providerModel: "text", type: "llm", displayName: "Text",
+        supportsTools: false,
+      });
+      toolInputTokenCounter.countInputTokens.callsFake(tools => tools?.length === 0 ? 0 : 651);
+      const history: Message[] = [{ role: "user", content: [{ type: "text", text: " apple".repeat(2400) }] }];
+      const result = await service.trimToContextLimit("owner", history, "", "custom/text", { preserveProjection: true });
+      expect(result).to.equal(history);
+      sinon.assert.calledOnceWithExactly(toolInputTokenCounter.countInputTokens, []);
+    });
+
     it("retains the affordable suffix across numeric token boundaries", async () => {
       modelServiceMock.getMaxTokensForModel.resolves(5);
       const history: Message[] = Array.from({ length: 8 }, (_, sequence) => ({

@@ -268,6 +268,9 @@ settings at admission, so a worker restart preserves the policy of an existing R
 The stock YAML sets `mode: auto`. An explicit `auto` in an override or request has
 the same behavior as inheriting it. At admission, GAIA uses `tiktoken` to estimate
 text and instructions locally, accounts for tools and reserves space for output.
+Models that support tools also need room for GAIA's Run result and media readers,
+even with an empty user tool list. Models without tool support skip the implicit
+tool catalog.
 With a usable window, automatic Runs reserve the output cap used for the
 model request, including provider settings and model defaults. If the model has
 no default, its maximum output can consume a large part of the window. Set a

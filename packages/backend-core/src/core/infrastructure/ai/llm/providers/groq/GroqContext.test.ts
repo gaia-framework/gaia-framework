@@ -7,6 +7,11 @@ import { GroqService } from './GroqService.js';
 import { GroqLLMProvider } from './GroqLLMProvider.js';
 import { GroqChatMessageMapper } from '../../../../mappers/chat/groq/GroqChatMessageMapper.js';
 import { ChatCompletionStreamService } from '../../../../services/chat/ChatCompletionStreamService.js';
+import { ToolProcessor } from '../../../tools/processing/ToolProcessor.js';
+import { ToolRegistry } from '../../../tools/registry/ToolRegistry.js';
+import { RunToolResultTool } from '../../../tools/implementations/run-results/RunToolResultTool.js';
+import { TiktokenToolInputTokenCounter } from '../../../../services/chat/TiktokenToolInputTokenCounter.js';
+import { RUN_TOOL_RESULT_FUNCTIONS } from '../../../../../domain/services/runs/RunToolResultContext.js';
 import { RunContextManager } from '../../../../../application/services/runs/RunContextManager.js';
 import { isProviderInputTextContentItem } from '../../../../../domain/models/messages/ContentItemGuards.js';
 import type { Message } from '../../../../../domain/models/messages/Message.js';
@@ -28,7 +33,10 @@ describe('Groq durable context', () => {
 
   it('admits a long transcript with room for Groq framing and compacts it without losing the latest turn', async () => {
     const id = 'groq/llama-3.1-8b-instant';
-    const service = createService();
+    const config = { getString: () => 'test-key', getOptional: () => undefined } as never;
+    const registry = new ToolRegistry(config, [new RunToolResultTool(async () => null)]);
+    const processor = new ToolProcessor(registry);
+    const service = new GroqService(processor, config);
     const provider = createProvider(service);
     sinon.stub(provider, 'getModels').resolves(groqModelInfo);
     const summarize = sinon.stub(service, 'getChatCompletion').resolves(textResponse(JSON.stringify({
@@ -36,17 +44,20 @@ describe('Groq durable context', () => {
     })));
     const logger = { debug: sinon.stub(), warn: sinon.stub() } as never;
     const models = new ModelServiceImpl([provider], logger, { getString: () => id } as never);
-    const admission = new MessageContextService(logger, models, { countInputTokens: () => 0 });
-    const history: Message[] = Array.from({ length: 140 }, (_, index) => ({
-      role: index % 2 ? 'assistant' : 'user', content: [{ type: 'text', text: ' apple'.repeat(1_000) }],
+    const admission = new MessageContextService(logger, models, new TiktokenToolInputTokenCounter(processor));
+    // At this boundary one more exchange fits only if the four implicit schemas are forgotten.
+    const history: Message[] = Array.from({ length: 52 }, (_, index) => ({
+      role: index % 2 ? 'assistant' : 'user', content: [{ type: 'text', text: ' apple'.repeat(2_354) }],
     }));
     const trigger: Message = { role: 'user', content: [{ type: 'text', text: 'What fruit did we discuss?' }] };
-    const admitted = await admission.trimToContextLimit('user', [...history, trigger], '', id, { preserveProjection: true });
+    const admitted = await admission.trimToContextLimit('user', [...history, trigger], '', id, { tools: [], preserveProjection: true });
     const mapper = new GroqChatMessageMapper();
     const input = admitted.map(({ role, content }) => mapper.convertFromMessage({
       role, content: content.filter(isProviderInputTextContentItem),
     }));
-    const adapter = service.createContextAdapter(id);
+    const readers = RUN_TOOL_RESULT_FUNCTIONS.map(name => ({ name }));
+    expect(processor.toTools(readers)).to.have.length(4);
+    const adapter = service.createContextAdapter(id, readers);
     const prepared = await new RunContextManager().prepareDefault(input, { mode: 'auto' }, adapter);
 
     expect(admitted.at(-1)).to.deep.equal(trigger);

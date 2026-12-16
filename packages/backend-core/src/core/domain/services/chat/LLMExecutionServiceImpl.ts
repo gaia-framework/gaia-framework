@@ -6,7 +6,7 @@ import { waitForSharedPromise } from '../../../../shared/runtime/waitForSharedPr
 import { measureLatency, observeLatency } from '../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import type { ContextScopeResolver } from '../../ports/services/ContextScopeResolver.js';
 import { inject, injectable, optional } from "inversify";
-import { RUN_TOOL_RESULT_FUNCTIONS } from '../runs/RunToolResultContext.js';
+import { withRunResultTools } from '../runs/RunToolResultContext.js';
 import { LoggerService } from "../../ports/services/LoggerService.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { ContentItem, IntermediateTextContentItem, LLMInputContentItem, Message, MessageContentInput, TextContentItem, ToolInvocationContentItem } from "../../models/messages/Message.js";
@@ -385,12 +385,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     // continuation support. Preserve an explicit empty selection for those models.
     if (toolsUnsupported) return tools;
 
-    const resultTools = RUN_TOOL_RESULT_FUNCTIONS.filter(name =>
-      request.execution?.context?.mode === 'auto' || !name.startsWith('run_media_'));
-
-    return tools
-      ? [...tools, ...resultTools.filter(name => !tools.some(tool => tool.name === name)).map(name => ({ name }))]
-      : tools;
+    return tools ? withRunResultTools(tools, request.execution.context?.mode === 'auto') : tools;
   }
 
   private async *normalizeProviderEvents(

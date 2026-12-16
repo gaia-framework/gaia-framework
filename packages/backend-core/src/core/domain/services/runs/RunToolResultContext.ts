@@ -1,7 +1,17 @@
+import type { ToolReference } from '../../models/tools/ToolReference.js';
 import type { RunApprovalJsonValue } from '../../models/runs/RunApproval.js';
 
 /** Run-owned read tools offered independently of the user's external tool selection. */
 export const RUN_TOOL_RESULT_FUNCTIONS = ['run_tool_result_list', 'run_tool_result_read', 'run_media_list', 'run_media_read'] as const;
+
+/** Both the history budget and the worker must account for the same Run-owned readers. */
+export function withRunResultTools(tools: ToolReference[], includeMedia: boolean): ToolReference[] {
+  const names = new Set(tools.map(tool => tool.name));
+  const added = RUN_TOOL_RESULT_FUNCTIONS.filter(name =>
+    (includeMedia || !name.startsWith('run_media_')) && !names.has(name));
+
+  return [...tools, ...added.map(name => ({ name }))];
+}
 
 export interface RunToolResultReference {
   runId: string;
