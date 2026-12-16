@@ -1,0 +1,131 @@
+.briefing {
+  margin-block: 1.25rem;
+  min-width: 0;
+}
+.briefing .activity-card {
+  margin-top: 1rem;
+  overflow-wrap: anywhere;
+}
+.briefing .briefing-actions,
+.briefing-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+  width: 100%;
+}
+.briefing-heading {
+  justify-content: space-between;
+}
+.briefing .briefing-actions label {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.briefing .briefing-check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+.briefing label input[type='checkbox'] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  flex: none;
+  accent-color: var(--task-accent);
+}
+.briefing progress {
+  accent-color: var(--task-accent);
+  width: 100%;
+  height: 0.65rem;
+}
+.briefing .activity-card .briefing-item {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  border-top: 1px solid var(--task-border);
+  color: inherit;
+  text-decoration: none;
+  padding-top: 0.85rem;
+  margin-bottom: 0;
+}
+.briefing-item:hover strong {
+  text-decoration: underline;
+}
+.briefing details article {
+  border-block-start: 1px solid var(--task-border);
+  padding-block: 0.85rem;
+}
+.briefing .briefing-options {
+  border-top: 1px solid var(--task-border);
+  padding-top: 0.8rem;
+}
+.briefing details {
+  font-weight: 400;
+}
+.briefing summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.briefing details[open] > * + * {
+  margin-top: 0.75rem;
+}
+.briefing .activity-detail > * {
+  min-width: 0;
+}
+.briefing .activity-detail .activity-card {
+  margin-top: 0;
+}
+.briefing .activity-detail {
+  margin-top: 1rem;
+}
+.briefing-actions > button {
+  min-height: 2.7rem;
+}
+
+.briefing-preview:focus {
+  outline: none;
+}
+.briefing-preview:focus .activity-card {
+  border-color: var(--task-accent);
+}
+
+.briefing .briefing-heading > div {
+  flex: 1 1 15rem;
+}
+.briefing .briefing-item time {
+  font-size: 0.85rem;
+  color: var(--task-muted);
+}
+.briefing .briefing-manage {
+  width: auto;
+  padding-block: 0.5rem;
+}
+.briefing .briefing-manage[open] {
+  flex-basis: 100%;
+}
+.briefing .briefing-manage summary {
+  color: var(--task-muted);
+}
+.briefing summary:hover {
+  color: var(--task-accent);
+}
+.briefing :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--task-accent);
+  outline-offset: 2px;
+}
+.briefing .briefing-actions button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 360px) {
+  .activity-page .tasks-filters:has(> button:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .activity-page .tasks-filters button {
+    min-height: 44px;
+  }
+}

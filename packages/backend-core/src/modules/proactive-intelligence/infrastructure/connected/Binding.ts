@@ -15,10 +15,17 @@ export interface ReadContext {
 
 export interface Binding {
   repository?: string;
+  repositoryId?: string;
   verify?(step: Tracker, signal: AbortSignal, owner?: Account): Promise<Proof>;
   consumers?(targets: Publication[], signal: AbortSignal): Promise<ConsumerEvidence[]>;
   source: Source;
   read(context: ReadContext, signal: AbortSignal): Promise<Candidate[]>;
+  appointments?(context: ReadContext, signal: AbortSignal): Promise<{
+    source: string;
+    key: string;
+    title: string;
+    startsAt: string;
+  }[]>;
   /** Optional interruption signal for this exact grant. Never creates inbox evidence. */
   calendarWindow?(
     context: ReadContext,

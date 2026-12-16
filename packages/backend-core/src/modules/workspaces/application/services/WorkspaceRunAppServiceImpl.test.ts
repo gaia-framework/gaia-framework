@@ -277,6 +277,10 @@ describe("WorkspaceRunAppServiceImpl", () => {
       expect(result.run).to.be.an("object");
       expect(result.vncPassword).to.be.a("string");
       expect(result.vncHostPort).to.equal("32768");
+      expect(runnerProviderService.startWorkspace.firstCall.args[0].ports).to.deep.equal({
+        portBindings: { '5900/tcp': [{ HostIp: '127.0.0.1', HostPort: '' }] },
+        exposedPorts: { '5900/tcp': {} },
+      });
       sinon.assert.calledOnce(vncPasswordCache.set);
       sinon.assert.calledOnce(repo.create);
       sinon.assert.calledOnce(runnerProviderService.startWorkspace);
@@ -325,6 +329,7 @@ describe("WorkspaceRunAppServiceImpl", () => {
       expect(result.run).to.be.an("object");
       expect(result.vncPassword).to.be.undefined;
       expect(result.vncHostPort).to.be.undefined;
+      expect(runnerProviderService.startWorkspace.firstCall.args[0].ports).to.be.undefined;
       sinon.assert.calledOnce(repo.create);
       sinon.assert.calledOnce(runnerProviderService.startWorkspace);
 

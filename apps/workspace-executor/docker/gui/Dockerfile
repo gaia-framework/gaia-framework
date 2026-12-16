@@ -207,6 +207,7 @@ RUN set -eu; \
 
 RUN runuser -u myuser -- /usr/local/bin/node --check /app/apps/workspace-executor/dist/index.js
 
-EXPOSE 5900 3000 3001
+# GAIA maps VNC explicitly on the configured Docker host address.
+EXPOSE 3000 3001
 
 CMD ["/usr/bin/supervisord", "-n", "-c", "/etc/supervisor/conf.d/supervisord.conf"]

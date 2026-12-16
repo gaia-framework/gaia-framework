@@ -106,7 +106,7 @@ describe('WindowsPushDeliveryProvider', () => {
     fetchStub.restore();
   });
 
-  it('routes only opted-in WinUI Insights through client verification even with a toast default', async () => {
+  it('routes only opted-in WinUI Insights and assignments through client verification even with a toast default', async () => {
     const send = sinon.stub(globalThis, 'fetch');
     try {
       send.onFirstCall().resolves(new Response(JSON.stringify({ access_token: 'test', expires_in: 3600 })));
@@ -134,12 +134,27 @@ describe('WindowsPushDeliveryProvider', () => {
       });
       expect(String(raw?.body)).not.to.contain('private');
 
+      const assignmentId = '4af6e9a2-30b9-4a4f-be36-c21476b1aaa5';
+      const activity = {
+        ...notification,
+        type: 'activity.updated',
+        action: { type: 'open_activity' as const, targetId: assignmentId, href: '/private' },
+      };
+      const upgraded = { ...endpoint, metadata: { ...metadata, activityNotificationType: 'raw' } };
+      await provider.deliver(upgraded, activity);
+      const verified = send.thirdCall.args[1];
+      expect(verified?.headers).to.deep.include({ 'X-WNS-Type': 'wns/raw' });
+      expect(JSON.parse(String(verified?.body)).data.url).to.equal('/activity/' + assignmentId);
+      expect(String(verified?.body)).not.to.contain('private');
+
+      await provider.deliver(endpoint, activity);
+      expect(String(send.getCall(3).args[1]?.body)).to.contain('/activity/' + assignmentId);
       await provider.deliver(endpoint, buildNotification());
       await provider.deliver({ ...endpoint, metadata: { ...metadata, platform: 'other' } }, notification);
       const legacy = { ...endpoint, metadata: { platform: 'winui', notificationType: 'toast' } };
       await provider.deliver(legacy, notification);
-      expect(send.callCount).to.equal(5);
-      for (const call of send.getCalls().slice(2)) {
+      expect(send.callCount).to.equal(7);
+      for (const call of send.getCalls().slice(3)) {
         expect(call.args[1]?.headers).to.deep.include({ 'X-WNS-Type': 'wns/toast' });
       }
     } finally {

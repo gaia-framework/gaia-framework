@@ -73,7 +73,7 @@ export const mergeNotificationPreferenceCategories = (
 };
 
 export const resolveNotificationPreferenceCategory = (notificationType: string): NotificationPreferenceCategory | null => {
-  if (notificationType.startsWith('scheduled_task.') || ['media.video_saved', 'media.video_failed'].includes(notificationType)) {
+  if (notificationType.startsWith('scheduled_task.') || ['media.video_saved', 'media.video_failed', 'media.music_saved', 'media.music_failed'].includes(notificationType)) {
     return 'scheduled_tasks';
   }
 
@@ -105,7 +105,7 @@ export const resolveNotificationPreferenceCategory = (notificationType: string):
     return 'workflows';
   }
 
-  if (notificationType === 'insight.available') {
+  if (notificationType === 'insight.available' || notificationType === 'activity.updated') {
     return 'insights';
   }
   if (notificationType === 'watcher.match') {

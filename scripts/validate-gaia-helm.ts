@@ -21,6 +21,21 @@ const distributed = render([
     "charts/gaia-backend/values-distributed.yaml",
     ...immutableImageArguments,
 ]);
+assert(!standalone.includes("GAIA_CONFIG_delegation_"), "Delegation must preserve existing operator settings by default");
+const delegationProfile = ["-f", chart + "/examples/values-delegation.yaml"];
+const delegation = render(["-f", chart + "/values-distributed.yaml", ...immutableImageArguments, ...delegationProfile]);
+for (const [setting, expected] of [["mode", "prepare"], ["suspendWrites", "true"], ["dailyChangeLimit", "0"], ["releases", "false"]]) {
+    assert(countEnvironmentValue(delegation, "GAIA_CONFIG_delegation_" + setting, expected) === 2,
+        "Delegation settings must agree on API and scheduler without changing the migration Job");
+}
+assert(countEnvironmentValue(render(delegationProfile), "GAIA_CONFIG_delegation_mode", "prepare") === 1,
+    "Standalone should run the scheduler in the same pod");
+assertRenderFails(["--set", "delegation.mode=execute,delegation.dailyChangeLimit=1001"], "delegation.dailyChangeLimit");
+assertRenderFails(["--set", "delegation.mode=execute,delegation.releaseActions=unknown"], "delegation.releaseActions");
+assertRenderFails(["--set", "delegation.mode=prepare,delegation.resolverImage=example:latest"], "delegation.resolverImage");
+assertRenderFails(["--set", "delegation.mode=execute,extraEnv[0].name=DELEGATION_MODE"], "extraEnv must not duplicate delegation policy");
+assertRenderFails(["--set", "delegation.mode=execute,delegation.release=true"], "Unknown delegation setting");
+assertRenderFails(["--set-string", "delegation.mode=execute,delegation.suspendWrites=false"], "delegation.suspendWrites must be a boolean");
 // Helm --reuse-values can retain a pre-0.6 chart's values without a maintenance block.
 const oldWorkerValues = ["--set", "workers.maintenance=null,workers.groups=null"];
 assert(render(oldWorkerValues) === standalone, "legacy standalone values must preserve the default manifests");

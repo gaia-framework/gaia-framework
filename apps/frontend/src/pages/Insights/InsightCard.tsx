@@ -3,7 +3,7 @@ import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import ScheduleOutlined from '@mui/icons-material/ScheduleOutlined';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import type {
   Insight,
@@ -20,6 +20,7 @@ export type CardOptions = {
   reminderZone?: string;
 };
 type Props = CardOptions & {
+  canDelegate?: boolean;
   item: Insight;
   api: InsightsClient;
   changed: () => void;
@@ -111,14 +112,14 @@ function Evidence({ item }: Readonly<{ item: Insight }>) {
     </details>
   );
 }
-export default function InsightCard({ item, api, changed, learning, reminderZone }: Readonly<Props>) {
+export default function InsightCard({ item, api, changed, learning, reminderZone, canDelegate }: Readonly<Props>) {
   const [choosing, setChoosing] = useState(false);
   const [discuss, setDiscuss] = useState(false);
   const discussButton = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<InsightPreview>();
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const actionButton = useRef<HTMLElement | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (preview) reviewTitle.current?.focus();
   }, [preview]);
   function cancelAction() {
@@ -210,6 +211,14 @@ export default function InsightCard({ item, api, changed, learning, reminderZone
         </section>
       )}
       <Evidence item={item} />
+      {canDelegate && item.kind === 'meeting' && item.state === 'active' && item.classification === 'verified' &&
+        !item.historical && !item.assistantId && !item.projectId && (
+        <Link to={'/activity/new?' + new URLSearchParams({
+          appointment: ['appointment', item.id, item.revision, item.expiresAt].join(' '),
+        })}>
+          Delegate meeting preparation
+        </Link>
+      )}
       <DeliveryRecord
         item={item}
         learning={learning}

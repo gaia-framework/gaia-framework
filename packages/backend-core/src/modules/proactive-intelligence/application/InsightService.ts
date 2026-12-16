@@ -1,3 +1,5 @@
+import type { ContinuityService as ActivityContinuity } from '../../delegation/application/continuity/ContinuityService.js';
+import { investigating } from './continuity/GoalProgress.js';
 import { SpokenBriefing, type VoiceRequest } from './continuity/SpokenBriefing.js';
 import { interruptionHold } from './Availability.js';
 import { defaultPolicy, restrictPolicy } from '../domain/reliability/Policy.js';
@@ -25,7 +27,14 @@ import {
   type InsightSettings,
   type Scope,
 } from '../domain/Insight.js';
-import { localTime } from '../domain/Timing.js';
+import { projectAllowed } from '../domain/reliability/Policy.js';
+import {
+  forecast,
+  includeCapacity,
+  emptyCapacity,
+  routineAllowance,
+} from '../domain/reliability/Forecast.js';
+import { quiet, isBriefingSlot, localTime } from '../domain/Timing.js';
 import {
   collect,
   destination,
@@ -37,12 +46,149 @@ import {
   effectiveItem,
   type Match,
 } from './Selection.js';
-import type { Repository, Sources, Account } from './Ports.js';
+import type { Repository, Sources, Account, SourceDiagnostic } from './Ports.js';
 import type { Page } from './Inputs.js';
 
 const missing = () => new AppError(404, 'Insight unavailable');
 const stale = () => new AppError(409, 'This changed. Refresh and try again.');
 export class InsightService {
+  private investigationsAllowed(account: Account) {
+    return (
+      this.config.enabled &&
+      !this.config.shadow &&
+      investigating(account) &&
+      account.settings.categories.includes('dependency')
+    );
+  }
+
+  async delegationRepositories(owner: string, scope: { projectId?: string; assistantId?: string }) {
+    const account = await this.db.account(owner);
+    const destination = { projectId: scope.projectId ?? null, assistantId: scope.assistantId ?? null };
+    if (!this.investigationsAllowed(account) || !(await this.sources.valid(owner, destination))) return [];
+    const sources = account.settings.sources;
+    if (scope.projectId && !sources.includes('project:' + scope.projectId)) return [];
+    if (scope.assistantId && !sources.includes('assistant:' + scope.assistantId)) return [];
+    return sources.filter((id) => id.startsWith('github:'));
+  }
+
+  private selectedCalendars(account: Account) {
+    const s = account.settings;
+    if (
+      !this.config.enabled ||
+      this.config.shadow ||
+      !s.enabled ||
+      s.paused ||
+      s.shadow ||
+      !s.categories.includes('meeting')
+    )
+      return [];
+    return s.sources.filter((id) => id.startsWith('calendar:'));
+  }
+
+  async delegationCalendars(owner: string) {
+    return this.selectedCalendars(await this.db.account(owner));
+  }
+
+  async delegationAppointments(owner: string) {
+    const account = await this.db.account(owner);
+    if (!this.selectedCalendars(account).length || !this.sources.appointments)
+      return { items: [], incomplete: false };
+    const result = await this.sources.appointments(account, this.clock());
+    const allowed = await this.delegationCalendars(owner);
+    return {
+      items: result.items.filter((row) => allowed.includes(row.source)),
+      incomplete: result.incomplete,
+    };
+  }
+
+  // Assignment updates share the normal interruption budget. They never
+  // spend a protected priority slot or bypass quiet hours for an urgent item.
+  async reserveActivityAlert(
+    userId: string,
+    scope: Scope,
+    notice: string,
+    current: () => Promise<boolean>,
+    call?: VoiceRequest,
+  ) {
+    const a = await this.db.account(userId);
+    const p = a.settings;
+    const config = this.config;
+    if (
+      !config.enabled ||
+      config.shadow ||
+      !deliveryOpen(config) ||
+      (!call && config.notificationsEnabled === false) ||
+      !p.enabled ||
+      p.shadow ||
+      p.paused ||
+      !projectAllowed(p, scope) ||
+      !p.dailyLimit
+    )
+      return false;
+    const open = async (now: number) =>
+      !quiet(p, now) &&
+      (p.level !== 'minimal' || isBriefingSlot(p, now)) &&
+      (call
+        ? this.canBrief(a) && (await this.sources.voiceAllowed(userId, call.conversationId, call.sessionId))
+        : (await this.sources.channels(userId)).push && (await this.sources.hasPushEndpoint?.(userId))) &&
+      !(await interruptionHold(this.sources, a, now, call?.sessionId));
+    if (!(await open(this.clock()))) return false;
+    const capacity = emptyCapacity();
+    if (p.reliability?.predictiveAlerts) {
+      for (const destination of await this.sources.destinations(a)) {
+        if (!projectAllowed(p, destination)) continue;
+        const now = this.clock();
+        const active = await this.current(a, destination, now);
+        const entries = prioritize(active, a, now, config.personalizationEnabled);
+        includeCapacity(
+          capacity,
+          forecast(
+            config,
+            p,
+            entries,
+            active.map((m) => m.candidate),
+            now,
+            a.continuity?.smartCatchUp,
+          ).capacity,
+        );
+      }
+    }
+    const now = this.clock();
+    const { limit, routineLimit } = routineAllowance(
+      Math.min(config.dailyNotificationLimit, p.dailyLimit),
+      capacity,
+      now,
+      p.reliability?.reserve,
+    );
+    if (!limit || !routineLimit || !(await open(now)) || !(await current())) return false;
+    return this.db.reserve(
+      userId,
+      a.revision,
+      'assignment:' + notice,
+      'alert:' + localTime(now, p.timeZone).date,
+      limit,
+      now,
+      3600000,
+      routineLimit,
+    );
+  }
+
+  async delegationGoals(owner: string) {
+    const account = await this.db.account(owner);
+    return account.continuity?.goals ?? [];
+  }
+
+  async validScope(owner: string, scope: Scope) {
+    return this.sources.valid(owner, scope);
+  }
+
+  async checkDelegation(owner: string, goal: import('../domain/continuity/Continuity.js').Goal) {
+    const account = await this.db.account(owner);
+    if (!this.investigationsAllowed(account) || !this.sources.checkSteps)
+      return new Map<string, { done: boolean; detail: string }>();
+    return this.sources.checkSteps(account, goal, [goal]);
+  }
+
   get continuity() {
     return new ContinuityService(this.db, this.sources, this.config, this.clock);
   }
@@ -64,6 +210,7 @@ export class InsightService {
     private readonly sources: Sources,
     readonly config: InsightSettings,
     private readonly clock = Date.now,
+    private readonly activity?: () => Pick<ActivityContinuity, 'spoken'>,
   ) {}
   async status(userId: string) {
     const now = this.clock();
@@ -278,7 +425,7 @@ export class InsightService {
     await this.db.request(userId, now);
     return { queued: 1 };
   }
-  async current(a: Account, s: Scope, now: number) {
+  async current(a: Account, s: Scope, now: number, report?: (event: SourceDiagnostic) => void) {
     if (
       this.config.shadow ||
       a.settings.shadow ||
@@ -287,7 +434,7 @@ export class InsightService {
       !a.settings.enabled
     )
       return [];
-    const candidates = await collect(this.sources, a, s, now, this.config, undefined, undefined, {
+    const candidates = await collect(this.sources, a, s, now, this.config, report, undefined, {
       db: this.db,
     });
     if (!candidates.length) return [];
@@ -313,6 +460,26 @@ export class InsightService {
     const start = selected.findIndex((x) => x.row.id === after) + 1;
     if (!start) throw stale();
     return start;
+  }
+
+  async briefingItems(userId: string, scope: { projectId?: string; assistantId?: string }) {
+    const account = await this.db.account(userId);
+    const now = this.clock();
+    let partial = false;
+    const matches = await this.current(account, destination(scope), now, (event) => {
+      if (event.status !== 'ok') partial = true;
+    });
+    if (partial || (await this.db.account(userId)).revision !== account.revision) throw stale();
+    return prioritize(matches, account, now, this.config.personalizationEnabled)
+      .filter((m) => !m.candidate.historical)
+      .map(({ row, candidate: c }) => ({
+        id: row.id,
+        updatedAt: iso(row.updatedAt),
+        title: c.title,
+        summary: c.summary,
+        why: c.why,
+        urgent: c.urgent,
+      }));
   }
 
   async list(userId: string, page: Page, brief = false) {
@@ -566,14 +733,26 @@ export class InsightService {
       p = a.settings,
       now = this.clock();
     const none = { announcement: null };
-    if (('offerId' in request || request.briefing) && this.canBrief(a))
-      return new SpokenBriefing(
+    if (('offerId' in request || request.briefing) && this.canBrief(a)) {
+      const reply = await new SpokenBriefing(
         this.db,
         this.sources,
         this.config,
         this.clock,
         this.current.bind(this),
       ).handle(a, request);
+      if (!this.activity || reply.announcement || 'briefing' in reply) return reply;
+      const allowed = async () =>
+        !quiet(p, this.clock()) &&
+        (await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId)) &&
+        !(await interruptionHold(this.sources, a, this.clock(), request.sessionId)) &&
+        (await this.db.account(userId)).revision === a.revision;
+      if (!(await allowed())) return none;
+      const result = await this.activity().spoken(userId, request, a.revision, (key, current) =>
+        this.reserveActivityAlert(userId, personal, key, current, request),
+      );
+      return (await allowed()) ? result : none;
+    }
     if ('offerId' in request || !this.canOffer(p)) return none;
     if (!(await this.sources.voiceAllowed(userId, request.conversationId, request.sessionId))) return none;
     const primary = prioritize(

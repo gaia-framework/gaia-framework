@@ -2258,7 +2258,7 @@ const getEffectiveActionAvailability = (
 
   const now = new Date().toISOString();
   const existingByAction = new Map((actionAvailability ?? []).map(entry => [entry.action, entry]));
-  return [...actionNames].sort().map(action => ({
+  return Array.from(actionNames, action => ({
     ...(existingByAction.get(action) ?? { action }),
     status: 'unavailable' as const,
     reason: 'parent device offline',

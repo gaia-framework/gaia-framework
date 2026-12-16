@@ -6,6 +6,7 @@ export * from "./ConversationsClient";
 export * from "./EmbeddingsClient";
 export * from "./ImagesClient";
 export * from './VideosClient';
+export * from './MusicClient';
 export * from "./ModelsClient";
 export * from "./SpeechClient";
 export * from "./VoiceClient";
@@ -31,6 +32,7 @@ export * from "./SubagentsClient";
 
 export * from "./TasksClient";
 export * from "./WatchersClient";
+export * from "./ActivityClient";
 export * from "./InsightsClient";
 export * from "./WorkflowsClient";
 

@@ -91,6 +91,20 @@ describe("BackendConfigSchema", () => {
     }
   });
 
+  it('defaults Docker VNC to loopback and accepts only host IP addresses', () => {
+    const parse = (vncBindAddress?: string) => BackendConfigSchema.parse({
+      database: { type: 'sqlite', sqlite: { filename: ':memory:' } },
+      cache: { redis: { enabled: false } },
+      runtime: { deploymentMode: 'standalone', processRole: 'combined' },
+      'workspace-executor': { vncBindAddress },
+    })['workspace-executor']?.vncBindAddress;
+    expect(parse()).to.equal('127.0.0.1');
+    for (const address of ['192.0.2.10', '::1']) expect(parse(address)).to.equal(address);
+    for (const invalid of ['', 'localhost', '127.0.0.1:5900', '256.1.1.1']) {
+      expect(() => parse(invalid)).to.throw(ZodError);
+    }
+  });
+
   it('keeps workspace profiles optional and validates enabled explicit defaults', () => {
     const base = { database: { type: 'sqlite', sqlite: { filename: ':memory:' } }, cache: { redis: { enabled: false } },
       runtime: { deploymentMode: 'standalone', processRole: 'combined' } };

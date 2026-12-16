@@ -21,6 +21,7 @@ export interface ToolExecutionContext {
   readonly contextScope?: ContextScope;
   /** Images on the triggering user message, before provider projection or continuation. */
   readonly triggerImageIds?: readonly string[];
+  readonly triggerAudioIds?: readonly string[];
   readonly selectedFunctionNames?: readonly string[];
 
   readonly subagentCoordination?: true;

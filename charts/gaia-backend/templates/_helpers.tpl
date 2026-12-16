@@ -332,6 +332,9 @@ volumes:
 {{- if and $.Values.mcpGateway.enabled (hasPrefix "GAIA_CONFIG_" $environmentName) }}
 {{- include "gaia-backend.validateMcpConfigOverride" (dict "entry" . "keys" (include "gaia-backend.mcpConfigKeys" $ | fromYaml)) }}
 {{- end }}
+{{- if and $.Values.delegation (regexMatch "^GAIA_CONFIG_delegation([._]|$)|^DELEGATION_" $environmentName) (ne $environmentName "DELEGATION_TOOL_ENABLED") }}
+{{- fail (printf "extraEnv must not duplicate delegation policy through %s" $environmentName) }}
+{{- end }}
 {{- if has $environmentName $reservedEnvironmentNames }}
 {{- fail (printf "extraEnv must not override chart-owned environment variable %s" $environmentName) }}
 {{- end }}

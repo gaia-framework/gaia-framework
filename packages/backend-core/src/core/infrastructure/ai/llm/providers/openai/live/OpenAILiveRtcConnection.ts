@@ -10,6 +10,14 @@ import { liveStartupFailure, type LiveStartupStage } from './OpenAILiveStartupFa
 import type { VoiceConnectionObserver } from '../../../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
 import { OpenAILiveRtcDiagnostics } from './OpenAILiveRtcDiagnostics.js';
 
+interface LiveRtcOptions {
+  standbyTimeoutSeconds?: number;
+  observe?: VoiceConnectionObserver;
+  synthesizeReceipt?: typeof synthesizeOpenAIReceipt;
+  /** The local comparison fixture can measure native speech. Deployed workers use verified playback. */
+  receiptReadback?: 'active_call';
+}
+
 /** Runs in the media worker. HTTP creates the session; no primary-WebSocket startup commands. */
 export class OpenAILiveRtcConnection implements VoiceProviderConnection {
   private readonly receipts: OpenAILiveReceiptPlayback;
@@ -33,18 +41,26 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
     this.resolveClosed = resolve;
   });
 
-  constructor(
+  /** Return the connection immediately so the worker can close it during negotiation. */
+  static connect(
+    client: OpenAI,
+    input: VoiceProviderStart,
+    factory: VoiceMediaPeerFactory,
+    sink: (event: VoiceProviderEvent) => void,
+    options: LiveRtcOptions = {}
+  ): OpenAILiveRtcConnection {
+    const connection = new OpenAILiveRtcConnection(client, input, factory, sink, options);
+    void connection.start().catch(error => connection.fail(liveStartupFailure(error, connection.startupStage)));
+
+    return connection;
+  }
+
+  private constructor(
     private readonly client: OpenAI,
     private readonly input: VoiceProviderStart,
     factory: VoiceMediaPeerFactory,
     sink: (event: VoiceProviderEvent) => void,
-    private readonly options: {
-      standbyTimeoutSeconds?: number;
-      observe?: VoiceConnectionObserver;
-      synthesizeReceipt?: typeof synthesizeOpenAIReceipt;
-      /** The local comparison fixture can measure native speech. Deployed workers use verified playback. */
-      receiptReadback?: 'active_call';
-    } = {}
+    private readonly options: LiveRtcOptions
   ) {
     input.signal.throwIfAborted();
     this.receipts = new OpenAILiveReceiptPlayback(renderOpenAIReceipt(client, input.voice, options.synthesizeReceipt), sink);
@@ -82,7 +98,6 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
     input.signal.addEventListener('abort', abort, { once: true });
     this.detachAbort = () => input.signal.removeEventListener('abort', abort);
     this.startupTimer = setTimeout(() => this.fail('live_startup_timeout'), 30000);
-    void this.start().catch(error => this.fail(liveStartupFailure(error, this.startupStage)));
   }
 
   private async start(): Promise<void> {

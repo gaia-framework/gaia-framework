@@ -260,6 +260,13 @@ export class WorkflowService {
       );
   }
 
+  /** Read-only reconciliation for a dispatch whose response was lost. Never admits a new run. */
+  async receipt(owner: string, id: string, version: number, operationKey: string) {
+    await this.get(owner, id);
+    const hash = createHash('sha256').update(canonicalJson({ version, input: {} })).digest('hex');
+    return this.repo.admission(owner, id, key(operationKey), hash);
+  }
+
   async start(owner: string, id: string, request: WorkflowStart, operationKey: string) {
     const { run, key, hash } = await this.prepareStart(owner, id, request, operationKey);
     const admitted = await this.repo.admit(run, key, hash);

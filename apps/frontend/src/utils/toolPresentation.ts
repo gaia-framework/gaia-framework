@@ -28,6 +28,7 @@ export function retainToolContent(item: ChatContentItem, showDetails = true): bo
     item.functionName === 'generate_image' ||
     item.functionName === 'edit_image' ||
     item.functionName === 'generate_video' ||
+    item.functionName === 'generate_music' ||
     Boolean(item.pendingApproval)
   );
 }
@@ -37,6 +38,8 @@ export function hasRenderableToolContent(item: ChatContentItem, showDetails = tr
   if (showDetails || item.type !== 'tool_invocation' || item.pendingApproval) return true;
   if (item.status !== 'completed') return false;
   const media = collectToolResultMedia(item.displayResult);
+  if (item.functionName === 'generate_music')
+    return media.some((output) => output.type === 'audio');
   if (item.functionName === 'generate_video')
     return media.some((output) => output.type === 'video');
   return (

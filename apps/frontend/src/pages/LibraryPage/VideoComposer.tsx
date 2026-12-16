@@ -84,7 +84,7 @@ export default function VideoComposer({
   onGenerated?: () => void;
   onUploaded?: () => void;
 }>) {
-  const { mediaService, videoRenderService } = useServices();
+  const { mediaService, libraryRenderService } = useServices();
   const { createNotification } = useNotifications();
   const { theme } = useTheme();
   const title = useId();
@@ -255,7 +255,7 @@ export default function VideoComposer({
     setError('');
     setResult(undefined);
     try {
-      const response = await videoRenderService.generate(
+      const response = await libraryRenderService.generate(
         {
           model: modelId,
           prompt: prompt.trim(),

@@ -25,6 +25,7 @@ import { MemoriesRouter } from '../../../core/infrastructure/api/v1/routers/memo
 import { ModelsRouter } from '../../../core/infrastructure/api/v1/routers/models/ModelsRouter.js';
 import { PromptsRouter } from '../../../core/infrastructure/api/v1/routers/prompts/PromptsRouter.js';
 import { VideosRouter } from '../../../core/infrastructure/api/v1/routers/media/videos/VideosRouter.js';
+import { MusicRouter } from '../../../core/infrastructure/api/v1/routers/media/music/MusicRouter.js';
 import { SessionsRouter } from '../../../core/infrastructure/api/v1/routers/conversations/SessionsRouter.js';
 import { SpeechRouter } from '../../../core/infrastructure/api/v1/routers/media/audio/SpeechRouter.js';
 import compression from "compression";
@@ -42,6 +43,7 @@ import { ConnectedDevicesRouter } from '../../../modules/devices/infrastructure/
 import { DeviceTypes } from '../../../modules/devices/infrastructure/di/types.js';
 import { RunsRouter } from '../../../core/infrastructure/api/v1/routers/runs/RunsRouter.js';
 import { TaskDefinitionsRouter } from '../../../core/infrastructure/api/v1/routers/tasks/TaskDefinitionsRouter.js';
+import { DelegationRouter } from '../../../modules/delegation/infrastructure/api/DelegationRouter.js';
 import { InsightsRouter } from '../../../modules/proactive-intelligence/infrastructure/api/InsightsRouter.js';
 import { WatchersRouter } from '../../../modules/watchers/infrastructure/api/WatchersRouter.js';
 import { WorkflowsRouter } from '../../../modules/workflows/infrastructure/api/WorkflowsRouter.js';
@@ -79,6 +81,7 @@ export default () => {
   const adminRouter = container.get<AdminRouter>(AdminTypes.AdminRouter);
   const promptsRouter = container.get<PromptsRouter>(CoreTypes.PromptsRouter);
   const videosRouter = container.get<VideosRouter>(CoreTypes.VideosRouter);
+  const musicRouter = container.get<MusicRouter>(CoreTypes.MusicRouter);
   const authMiddleware = container.get<AuthMiddleware>(CoreTypes.AuthMiddleware);
   const speechRouter = container.get<SpeechRouter>(CoreTypes.SpeechRouter);
   const voiceRouter = container.get<VoiceRouter>(CoreTypes.VoiceRouter);
@@ -126,6 +129,7 @@ export default () => {
   router.use('/projects', compression(), authMiddleware.authenticate, container.get<ProjectsRouter>(CoreTypes.ProjectsRouter).router);
   router.use('/prompts', compression(), authMiddleware.authenticate, promptsRouter.router);
   router.use('/videos', authMiddleware.authenticate, videosRouter.router);
+  router.use('/music', authMiddleware.authenticate, musicRouter.router);
   router.use('/speech', authMiddleware.authenticate, speechRouter.router);
   router.use('/voices', authMiddleware.authenticate, voiceRouter.router);
   router.use('/executions', compression(), authMiddleware.authenticate, executionRunRouter.router);
@@ -139,6 +143,7 @@ export default () => {
   router.use('/runs', authMiddleware.authenticate, runsRouter.router);
   router.use('/subagents', authMiddleware.authenticate, container.get<SubagentsRouter>(CoreTypes.SubagentsRouter).router);
   router.use('/tasks', compression(), authMiddleware.authenticate, taskDefinitionsRouter.router);
+  router.use('/me', container.get(DelegationRouter).router);
   router.use('/me/insights', compression(), authMiddleware.authenticate, container.get(InsightsRouter).router);
 
   if (configService.getOptionalBoolean('watchers.enabled') !== false) {

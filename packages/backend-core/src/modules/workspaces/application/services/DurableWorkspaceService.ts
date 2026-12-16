@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inject, injectable, optional } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
+import { workspaceVncPorts } from './workspaceVncPorts.js';
 import { SharedTypes } from '../../../../shared/di/types.js';
 import { WorkspaceCapacityFullError } from '../../../../shared/domain/errors/WorkspaceCapacityFullError.js';
 import type { JwtService } from '../../../../shared/interfaces/JwtService.js';
@@ -533,7 +534,7 @@ export class DurableWorkspaceService {
       lifecycle: this.context(run, owner, signal),
       storage: this.storage(run),
       abortSignal: signal,
-      ports: legacyVnc ? { portBindings: { '5900/tcp': [{ HostPort: '' }] }, exposedPorts: { '5900/tcp': {} } } : undefined,
+      ports: legacyVnc ? workspaceVncPorts(this.config) : undefined,
       env: {
         RUN_ID: run.id,
         RUN_TOKEN: credential.runToken,

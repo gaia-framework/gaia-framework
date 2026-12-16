@@ -7,6 +7,7 @@ export * from './media/library/MediaRouter.js';
 export * from './media/live/RealtimeRouter.js';
 export * from './media/audio/SpeechRouter.js';
 export * from './media/videos/VideosRouter.js';
+export * from './media/music/MusicRouter.js';
 export * from './media/audio/VoiceRouter.js';
 export * from './memory/EmbeddingsRouter.js';
 export * from './memory/MemoriesRouter.js';

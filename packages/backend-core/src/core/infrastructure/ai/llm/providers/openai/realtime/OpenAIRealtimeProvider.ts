@@ -1,3 +1,4 @@
+import { trackingControl } from '../../../../tools/registry/TrackingDecision.js';
 import { AppError } from "../../../../../../../shared/types/errorTypes.js";
 import { inject, injectable } from "inversify";
 import WebSocket, { ClientOptions } from 'ws';
@@ -119,7 +120,7 @@ export class OpenAIRealtimeProvider extends BaseRealtimeProvider {
 
     const toolSchemas = directRealtimeToolSchemas(this.toolRegistry, toolReferences);
 
-    const tools: RealtimeApiTool[] = toolSchemas.filter(fn => !this.toolRegistry.getApprovalPolicyForFunction(fn.name)?.mandatory
+    const tools: RealtimeApiTool[] = toolSchemas.filter(fn => (fn.name === trackingControl || !this.toolRegistry.getApprovalPolicyForFunction(fn.name)?.mandatory)
       && (authenticated || !this.toolRegistry.findToolForFunction(fn.name)?.isAvailableForUser)).map(fn => ({
         type: "function" as const,
         ...fn,

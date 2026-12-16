@@ -162,12 +162,17 @@ export interface Sources {
     report?: (event: SourceDiagnostic) => void,
     estimates?: Map<string, { minutes: number; samples: number }>,
   ): Promise<Candidate[]>;
+  appointments?(account: Account, now: number): Promise<{
+    items: { source: string; key: string; title: string; startsAt: string }[];
+    incomplete: boolean;
+  }>;
   calendarWindow?(
     a: Account,
     now: number,
     until: number,
   ): Promise<import('../domain/reliability/WorkCalendar.js').Availability>;
   voiceAllowed(userId: string, conversationId: string, sessionId: string): Promise<boolean>;
+  hasPushEndpoint?(userId: string): Promise<boolean>;
   channels(userId: string): Promise<{ toast: boolean; push: boolean }>;
   notify(
     userId: string,

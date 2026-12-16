@@ -50,6 +50,7 @@ export function InsightDelivery({ initial, draft, status, patch, sourceCount }: 
   return (
     <fieldset className="insight-panel" data-section="channels" tabIndex={-1}>
       <legend>How GAIA reaches you</legend>
+      <a href="/activity?section=briefing">Manage assignment alerts and learning</a>
       <div className="insight-delivery-summary">
         <span role="status">{explanation(draft, status, sourceCount)}</span>
         {selected && (

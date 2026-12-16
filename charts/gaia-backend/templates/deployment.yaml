@@ -78,6 +78,7 @@ spec:
             - name: DATABASE_MIGRATIONS_MODE
               value: {{ ternary "validate" "auto" .Values.migrations.job.enabled | quote }}
             {{- include "gaia-backend.voiceEnvironment" . | nindent 12 }}
+            {{- include "gaia-backend.delegationEnvironment" . | nindent 12 }}
             {{- include "gaia-backend.workflowEnvironment" (dict "workflows" .Values.workflows "connects" (and (not .Values.distributed.enabled) (not .Values.workers.combined.enabled))) | nindent 12 }}
             {{- if $mcpCaller }}
             {{- include "gaia-backend.mcpClientEnv" . | nindent 12 }}

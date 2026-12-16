@@ -1,3 +1,7 @@
+import { MusicProviderRegistry } from '../../domain/services/media/MusicProviderRegistry.js';
+import { MusicAppService } from '../../application/services/media/MusicAppService.js';
+import { GoogleMusicGenerationProvider } from '../ai/music/google/GoogleMusicGenerationProvider.js';
+import { MusicGenerationTool } from '../ai/tools/implementations/music/MusicGenerationTool.js';
 import { MemoryActionService } from '../../application/services/memory/MemoryActionService.js';
 import { ConversationContextGuard } from '../../application/services/projects/ConversationContextGuard.js';
 import { KnexConversationContextLeaseRepository } from '../persistence/repositories/projects/KnexConversationContextLeaseRepository.js';
@@ -499,7 +503,9 @@ import { GoogleAIImageGenerationProvider } from '../ai/images/google/GoogleAIIma
 import { ResponsesApiStreamService } from '../services/chat/ResponsesApiStreamService.js';
 import { ChatCompletionStreamService } from '../services/chat/ChatCompletionStreamService.js';
 import { VideosRouter } from '../api/v1/routers/media/videos/VideosRouter.js';
+import { MusicRouter } from '../api/v1/routers/media/music/MusicRouter.js';
 import { VideosController } from '../api/v1/controllers/media/VideosController.js';
+import { MusicController } from '../api/v1/controllers/media/MusicController.js';
 import { VideoGenerationProviderFactory } from '../../domain/factories/videos/VideoGenerationProviderFactory.js';
 import { VideoGenerationProviderFactoryImpl } from '../../domain/factories/videos/VideoGenerationProviderFactoryImpl.js';
 import { VideoAppService } from '../../application/services/media/VideoAppService.js';
@@ -867,6 +873,20 @@ export function registerCore(container: Container) {
     container.bind<ImageGenerationProvider>(CoreTypes.ImageGenerationProvider).to(TogetherImageGenerationProvider).inSingletonScope();
   }
 
+  const music = new MusicProviderRegistry();
+  if (configService.getOptionalBoolean('objectStorage.enabled') && configService.getOptionalBoolean('ai.music.providers.google.enabled')) {
+    const key = configService.getOptionalString('ai.music.providers.google.apiKey')?.trim();
+    if (key) {
+      music.register(new GoogleMusicGenerationProvider(
+        key,
+        configService.getOptionalNumber('objectStorage.maxAudioUploadBytes'),
+        configService.getOptionalNumber('objectStorage.maxAudioDurationSeconds'),
+      ));
+    }
+  }
+  container.bind(CoreTypes.MusicProviderRegistry).toConstantValue(music);
+  container.bind(CoreTypes.MusicAppService).to(MusicAppService).inSingletonScope();
+
   const vertexVideosEnabled = configService.getOptionalBoolean('ai.videos.providers.vertex.enabled');
   // Older configurations select Developer Veo implicitly. A Vertex-only deployment opts out of that route.
   if (!vertexVideosEnabled || configService.getOptionalBoolean('ai.videos.providers.google.enabled')) {
@@ -1003,6 +1023,7 @@ export function registerCore(container: Container) {
   container.bind<ConnectedDeviceTool>(CoreTypes.ToolSymbol).to(ConnectedDeviceTool).inSingletonScope();
   container.bind<ScheduledTaskTool>(CoreTypes.ToolSymbol).to(ScheduledTaskTool).inSingletonScope();
   container.bind<McpTool>(CoreTypes.ToolSymbol).to(McpTool).inSingletonScope();
+  container.bind<MusicGenerationTool>(CoreTypes.ToolSymbol).to(MusicGenerationTool).inSingletonScope();
   container.bind<VideoGenerationTool>(CoreTypes.ToolSymbol).to(VideoGenerationTool).inSingletonScope();
   container.bind<TwitterTool>(CoreTypes.ToolSymbol).to(TwitterTool).inSingletonScope();
   container.bind<SpotifyTool>(CoreTypes.ToolSymbol).to(SpotifyTool).inSingletonScope();
@@ -1370,6 +1391,7 @@ export function registerCore(container: Container) {
   container.bind<RealtimeController>(CoreTypes.RealtimeController).to(RealtimeController).inTransientScope();
   container.bind<PromptsController>(CoreTypes.PromptsController).to(PromptsController).inTransientScope();
   container.bind<VideosController>(CoreTypes.VideosController).to(VideosController).inTransientScope();
+  container.bind<MusicController>(CoreTypes.MusicController).to(MusicController).inTransientScope();
   container.bind<RunsController>(CoreTypes.RunsController).to(RunsController).inTransientScope();
   container.bind<TaskDefinitionController>(CoreTypes.TaskDefinitionController).to(TaskDefinitionController).inTransientScope();
 
@@ -1406,6 +1428,7 @@ export function registerCore(container: Container) {
 
   container.bind<PromptsRouter>(CoreTypes.PromptsRouter).to(PromptsRouter).inTransientScope();
   container.bind<VideosRouter>(CoreTypes.VideosRouter).to(VideosRouter).inTransientScope();
+  container.bind<MusicRouter>(CoreTypes.MusicRouter).to(MusicRouter).inTransientScope();
   container.bind<RunsRouter>(CoreTypes.RunsRouter).to(RunsRouter).inTransientScope();
   container.bind<TaskDefinitionsRouter>(CoreTypes.TaskDefinitionsRouter).to(TaskDefinitionsRouter).inTransientScope();
 }

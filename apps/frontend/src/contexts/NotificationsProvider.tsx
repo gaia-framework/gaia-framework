@@ -49,7 +49,7 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
   });
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null);
   const [preferencesLoading, setPreferencesLoading] = useState(false);
-  const [pendingVideoToasts, setPendingVideoToasts] = useState<Notification[]>([]);
+  const [pendingRenderToasts, setPendingRenderToasts] = useState<Notification[]>([]);
   const displayedToastIdsRef = useRef<Set<string>>(new Set());
   const pushConfigRef = useRef<NotificationPushConfig | null>(null);
   const handledRouteNotificationIdsRef = useRef<Set<string>>(new Set());
@@ -234,8 +234,8 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     if (shouldSuppressSameConversationToast(notification)) {
       return;
     }
-    const isVideo = notification.type === 'media.video_saved' || notification.type === 'media.video_failed';
-    if (isVideo && location.pathname === '/library') return;
+    const isMediaRender = ['media.video_saved', 'media.video_failed', 'media.music_saved', 'media.music_failed'].includes(notification.type);
+    if (isMediaRender && location.pathname === '/library') return;
 
     if (category === 'insights') {
       const path = insightNotificationPath(notification.action);
@@ -267,6 +267,9 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
       <div>
         <strong>{notification.title}</strong>
         <div>{notification.preview}</div>
+        {notification.type === 'media.music_saved' && notification.sourceId && (
+          <Link to={'/library?' + new URLSearchParams({ music: notification.sourceId, notificationId: notification.id })}>Listen</Link>
+        )}
         {notification.type === 'media.video_saved' && notification.sourceId && (
           <Link to={'/library?' + new URLSearchParams({ video: notification.sourceId, notificationId: notification.id })}>View video</Link>
         )}
@@ -281,10 +284,10 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
   });
 
   useEffect(() => {
-    if (!pendingVideoToasts.length) return;
-    pendingVideoToasts.forEach(notification => maybeDisplayToast(notification));
-    setPendingVideoToasts(previous => previous.filter(notification => !pendingVideoToasts.includes(notification)));
-  }, [pendingVideoToasts]);
+    if (!pendingRenderToasts.length) return;
+    pendingRenderToasts.forEach(notification => maybeDisplayToast(notification));
+    setPendingRenderToasts(previous => previous.filter(notification => !pendingRenderToasts.includes(notification)));
+  }, [pendingRenderToasts]);
 
   const reportInsightReceipt = async (notification: Notification) => {
     const id = notification.action?.targetId;
@@ -409,6 +412,17 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     };
   }, [accessToken, useCookies, subscribe]);
 
+  const readFromRoute = useEffectEvent(async (id: string, path: string, owner?: string) => {
+    if (path === '/activity' || path.startsWith('/activity/')) {
+      if (!owner || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
+      const item = await notificationsService.getNotification(id);
+      if (item.userId !== owner || item.id !== id || item.archived || item.read ||
+          item.type !== 'activity.updated' || item.action?.type !== 'open_activity' ||
+          path === '/activity' || insightNotificationPath(item.action) !== path) return;
+    }
+    return notificationsService.markNotificationRead(id);
+  });
+
   const acceptRead = useEffectEvent((notification: Notification, owner: string | undefined) => {
     if (currentUser?.id === owner && (accessToken || useCookies)) upsertNotification(notification);
   });
@@ -422,6 +436,7 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     const notificationId = searchParams.get('notificationId');
 
     if (!notificationId) return;
+    if (!currentUser?.id && location.pathname.startsWith('/activity/')) return;
 
     // A withdrawn alert can fail to mark as read. Don't let a late response navigate
     // away from a newer view or inject another account's notification.
@@ -436,8 +451,10 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     const pending = handledRouteNotificationIdsRef.current;
     if (pending.has(marker)) return;
     pending.add(marker);
-    void notificationsService.markNotificationRead(notificationId)
-      .then(notification => acceptRead(notification, currentUser?.id))
+    void readFromRoute(notificationId, location.pathname, currentUser?.id)
+      .then(notification => {
+        if (notification) acceptRead(notification, currentUser?.id);
+      })
       .catch(() => {
         // The next authenticated refresh reconciles read state.
       })
@@ -447,8 +464,8 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
   const createNotification = async (request: CreateNotificationRequest) => {
     const notification = await notificationsService.createNotification(request);
     upsertNotification(notification);
-    if (notification.type === 'media.video_saved' || notification.type === 'media.video_failed') {
-      setPendingVideoToasts(previous => [...previous, notification]);
+    if (['media.video_saved', 'media.video_failed', 'media.music_saved', 'media.music_failed'].includes(notification.type)) {
+      setPendingRenderToasts(previous => [...previous, notification]);
     }
     return notification;
   };

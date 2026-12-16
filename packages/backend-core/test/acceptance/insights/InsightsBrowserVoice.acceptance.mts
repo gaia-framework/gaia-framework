@@ -19,7 +19,8 @@ import { acceptanceVoiceModelId } from '../voice/support/AcceptanceLiveModel.js'
  */
 const companion = process.argv.includes('--companion');
 const spoken = process.argv.includes('--spoken-reply');
-const briefing = spoken || process.argv.includes('--briefing');
+const assignments = process.argv.includes('--assignments');
+const briefing = assignments || spoken || process.argv.includes('--briefing');
 async function request(path: string, body?: object, method = body ? 'POST' : 'GET') {
   const response = await fetch(api + path, {
     method,
@@ -267,6 +268,92 @@ async function withUrgentCommitment(run: () => Promise<void>) {
   }
 }
 
+async function withWaitingAssignment(run: () => Promise<void>) {
+  const path = '/me/activity/continuity';
+  const previous = await request(path);
+  const settings = await request('/me/insights/preferences');
+  assert(
+    !previous.learning &&
+      !previous.revision &&
+      !settings.enabled &&
+      !(await request('/notifications/push/endpoints')).endpoints.length,
+    'Use a fresh disposable fixture for assignment offers',
+  );
+
+  await request(
+    '/me/insights/preferences',
+    {
+      revision: settings.revision,
+      enabled: true,
+      sources: ['memory'],
+      // Push is enabled but has no receiver. It must not consume the spoken offer's budget.
+      push: true,
+      voice: true,
+      level: 'proactive',
+      quietStart: '00:00',
+      quietEnd: '00:00',
+    },
+    'PATCH',
+  );
+  const current = await request('/me/insights/continuity');
+  await request('/me/insights/continuity', {
+    revision: current.revision,
+    action: 'settings',
+    spokenBriefings: true,
+  });
+  const updated = await request(path, {
+    revision: 0,
+    action: 'settings',
+    alerts: 'important',
+    learning: false,
+  });
+  const proposal = await request('/me/delegations/proposals', {
+    objective: 'Review the synthetic browser exercise',
+    permission: 'track',
+  });
+  const started = await request('/me/delegations', {
+    proposalId: proposal.id,
+    revision: proposal.revision,
+    requestId: crypto.randomUUID(),
+  });
+  assert.equal(started.status, 'waiting');
+  try {
+    await run();
+    const latest = await request(path);
+    assert.equal(latest.revision, updated.revision);
+    assert.equal(latest.since, undefined);
+    assert.equal((await request('/me/delegations/' + proposal.id)).revision, started.revision);
+  } finally {
+    await request('/me/delegations/' + proposal.id + '/commands', {
+      command: 'stop',
+      revision: started.revision,
+      requestId: crypto.randomUUID(),
+    });
+    await request(path, { action: 'settings', alerts: 'inbox', learning: false, revision: updated.revision });
+    const c = await request('/me/insights/continuity');
+    await request('/me/insights/continuity', {
+      revision: c.revision,
+      action: 'settings',
+      spokenBriefings: current.spokenBriefings,
+    });
+    const prefs = await request('/me/insights/preferences');
+    await request(
+      '/me/insights/preferences',
+      {
+        revision: prefs.revision,
+        enabled: false,
+        push: settings.push,
+        voice: settings.voice,
+        sources: settings.sources,
+        level: settings.level,
+        quietStart: settings.quietStart,
+        quietEnd: settings.quietEnd,
+      },
+      'PATCH',
+    );
+  }
+}
+
 async function main() {
   const bundle = await build({
     entryPoints: [fileURLToPath(new URL('../realtime/browser/SpokenOrderMicrophone.ts', import.meta.url))],
@@ -286,7 +373,8 @@ async function main() {
     ],
   });
   try {
-    await withUrgentCommitment(async () => {
+    const withSource = assignments ? withWaitingAssignment : withUrgentCommitment;
+    await withSource(async () => {
       await exercise(browser, bundle.outputFiles[0].text, wav, true);
       await exercise(browser, bundle.outputFiles[0].text, wav, false);
     });

@@ -167,6 +167,12 @@ Docker GUI workspaces rotate their VNC password when compute is replaced and ref
 retention while renewing runner credentials. Stopping compute removes the cached password.
 GUI access still requires workspace ownership.
 
+New and replacement GUI containers publish VNC on a random port on the Docker host's
+loopback interface (`127.0.0.1`). For a remote viewer, use an SSH tunnel to that host.
+If you need direct access over a protected network, set `workspace-executor.vncBindAddress`
+(`WORKSPACE_EXECUTOR_VNC_BIND_ADDRESS`) to the host's private IP. Existing containers
+keep their original bindings until replaced.
+
 ## Workspace placement
 
 Use Docker named volumes for standalone execution, a retained DATA disk on an enrolled

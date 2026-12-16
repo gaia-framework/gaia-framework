@@ -309,6 +309,7 @@ export class GitHubDependencies implements Connector {
       return {
         source: { id, kind: 'github', label, description },
         repository: repo.full_name,
+        repositoryId: String(repo.id),
         verify: (step: Tracker, abort: AbortSignal, owner?: Account) =>
           this.verify(userId, selection, step, abort, owner),
         consumers: async (targets, abort) => {

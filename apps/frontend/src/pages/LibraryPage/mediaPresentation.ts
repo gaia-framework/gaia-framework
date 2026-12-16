@@ -25,6 +25,10 @@ function isStorageName(fileName?: string) {
 }
 
 export function mediaTitle(item: MediaDto, maxLength = 80) {
+  if (item.type === 'audio' && item.metadata?.music === true && typeof item.metadata.songTitle === 'string') {
+    const title = item.metadata.songTitle.trim();
+    if (title) return title.length > maxLength ? title.slice(0, maxLength).trimEnd() + '…' : title;
+  }
   const prompt = item.prompt?.trim();
   const promptTitle = prompt && prompt.length > maxLength ? `${prompt.slice(0, maxLength).trimEnd()}…` : prompt;
   if (item.origin === 'generated' && promptTitle) return promptTitle;
