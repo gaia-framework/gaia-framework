@@ -1294,10 +1294,8 @@ ai:
         # Task Runs always use checkpointed execution. null leaves the optional policy unlimited.
         maxToolCallRounds: null
         maxDurationMs: null
-        context:
-          mode: auto
-          triggerRatio: 0.75
-          targetRatio: 0.5
+        # Omit context for automatic compaction with estimated input budgeting
+        # on models that cannot count. Explicit mode: auto requires a usable adapter.
     providers:
       openai:
         enabled: ${OPENAI_LLM_PROVIDER_ENABLED:-false}

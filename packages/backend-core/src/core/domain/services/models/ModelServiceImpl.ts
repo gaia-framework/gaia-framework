@@ -3,7 +3,7 @@ import { LLMInfo } from "../../models/llms/LLMInfo.js";
 import { LoggerService } from "../../ports/services/LoggerService.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { discoverProviderModels } from "./ProviderCatalog.js";
-import { ModelService } from "./ModelService.js";
+import { defaultOutputReservation, type ModelService } from "./ModelService.js";
 import { ConfigService } from "@gaia-framework/config";
 import { getRoutableProviderModels } from '../runs/ProviderRunTurn.js';
 import { LLMProvider } from "../../ports/ai/llm/LLMProvider.js";
@@ -12,8 +12,6 @@ import { AppError } from "../../../../shared/types/errorTypes.js";
 
 const MODEL_CATALOG_TTL_MS = 300_000;
 const UNKNOWN_MODEL_CONTEXT_LENGTH = 32_768;
-const MAX_DEFAULT_OUTPUT_RESERVATION = 4_096;
-const DEFAULT_OUTPUT_CONTEXT_DIVISOR = 4;
 
 interface ModelCatalogCacheEntry {
   models: LLMInfo[];
@@ -143,10 +141,7 @@ export default class ModelServiceImpl implements ModelService {
     const configuredMaxOutputTokens =
       requestedMaxOutputTokens
       ?? modelInfo.defaultSettings?.maxTokens
-      ?? Math.min(
-        MAX_DEFAULT_OUTPUT_RESERVATION,
-        Math.max(1, Math.floor(maxContextLength / DEFAULT_OUTPUT_CONTEXT_DIVISOR)),
-      );
+      ?? defaultOutputReservation(maxContextLength);
 
     const maxTokensForInput = maxContextLength - configuredMaxOutputTokens;
 

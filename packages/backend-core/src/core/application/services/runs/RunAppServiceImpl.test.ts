@@ -711,8 +711,10 @@ describe("RunAppServiceImpl", () => {
       expect(snapshot.trimmedMessageHistory).to.have.length(history.length + 1);
       expect(snapshot.trimmedMessageHistory[0].id).to.equal('message-0');
       sinon.assert.notCalled(chatSessionService.getRecentMessages);
-      if (mode === 'disabled') sinon.assert.calledOnce(messageContextService.trimToContextLimit);
-      else sinon.assert.notCalled(messageContextService.trimToContextLimit);
+      sinon.assert.calledOnce(messageContextService.trimToContextLimit);
+      expect(snapshot.execution?.defaultContextBudget).to.equal(mode === 'default' ? true : undefined);
+      expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection)
+        .to.equal(snapshot.execution?.defaultContextBudget);
     });
   }
 
@@ -2028,7 +2030,7 @@ describe("RunAppServiceImpl", () => {
     expect(dispatched.tools).to.deep.equal([]);
     expect(dispatched.instructions).to.include('one delegated GAIA voice task');
     expect(dispatched.instructions).to.include('Do not call their tools');
-    sinon.assert.notCalled(messageContextService.trimToContextLimit);
+    expect(messageContextService.trimToContextLimit.firstCall.args[2]).to.equal(dispatched.instructions);
     expect(dispatched.execution?.context?.mode).to.equal('auto');
     expect(dispatched.trimmedMessageHistory.at(-1)?.id).to.equal('input');
   });

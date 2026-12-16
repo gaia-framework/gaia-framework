@@ -122,7 +122,7 @@ export class ScheduledRunDispatchService {
 
     const videoUnderstanding = resolveVideoUnderstanding(triggerMessage, projectedHistory, mediaModel?.videoUnderstanding);
     const inputHistory = [...projectMediaHistory(projectedHistory, mediaModel?.inputModalities, mediaModel?.inputLimits, triggerMessage), triggerMessage];
-    const trimmedMessageHistory = executionSettings.context?.mode === 'auto'
+    const trimmedMessageHistory = executionSettings.context?.mode === 'auto' && !executionSettings.defaultContextBudget
       ? inputHistory
       : await this.messageContextService.trimToContextLimit(
         task.userId,
@@ -131,6 +131,7 @@ export class ScheduledRunDispatchService {
         model,
         {
           maxOutputTokens: payload.settings?.maxTokens,
+          preserveProjection: executionSettings.defaultContextBudget,
           tools,
         },
       );

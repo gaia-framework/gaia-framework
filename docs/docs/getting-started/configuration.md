@@ -93,8 +93,14 @@ for service dependencies, readiness checks, migrations and Helm settings.
 
 Ordinary chats use automatic context management by default. GAIA considers the
 saved conversation even when it spans many turns. Personal memory and semantic
-search have separate settings. To change the policy, merge this block into the
-backend's private YAML override and restart the API and Run workers.
+search have separate settings. For mixed providers, omit the entire
+`ai.llm.options.execution.context` block. GAIA will use estimated input budgeting
+when an adapter or usable context window is unavailable. A missing media counter
+can also skip compaction. Check `contextCountingSkips` on the Run.
+
+To require automatic compaction support, merge this block into the backend's
+private YAML override and restart the API and Run workers. With this explicit
+policy a missing window or unsupported input can pause the Run for recovery.
 
 ```yaml
 ai:

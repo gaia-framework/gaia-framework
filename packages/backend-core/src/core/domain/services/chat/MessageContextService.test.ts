@@ -30,6 +30,21 @@ describe("MessageContextService", () => {
   });
 
   describe("trimToContextLimit", () => {
+    it("preserves the auto projection when it fits and budgets longer histories without a message cutoff", async () => {
+      const history: Message[] = Array.from({ length: 30 }, (_, i) => ({
+        role: "user", content: [{ type: "text", text: "Message number " + i }],
+      }));
+      const original = structuredClone(history);
+      const estimate = () => service.trimToContextLimit("owner", history, "", "custom/model", { preserveProjection: true });
+      modelServiceMock.getMaxTokensForModel.resolves(1_000);
+      expect(await estimate()).to.equal(history);
+      modelServiceMock.getMaxTokensForModel.resolves(80);
+      const bounded = await estimate();
+      expect(bounded.length).to.be.greaterThan(5).and.lessThan(history.length);
+      expect(bounded).to.deep.equal(history.slice(-bounded.length));
+      expect(history).to.deep.equal(original);
+    });
+
     it("should return the original message history if under the token limit", async () => {
       modelServiceMock.getMaxTokensForModel.resolves(10000);
 

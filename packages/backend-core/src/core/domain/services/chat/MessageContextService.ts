@@ -13,6 +13,8 @@ import { imageEditContextContent, isImageEditingToolName } from '../media/ImageR
 interface MessageContextBudgetOptions {
   tools?: ToolReference[] | null;
   maxOutputTokens?: number;
+  /** Keep the exact projected input when the automatic policy can use it. */
+  preserveProjection?: boolean;
 }
 
 @injectable()
@@ -72,6 +74,8 @@ export class MessageContextService {
       model,
       budgetOptions.maxOutputTokens,
     );
+    if (budgetOptions.preserveProjection && totalTokens <= maxTokens) return messageHistory;
+
     while (totalTokens > maxTokens && contextMessages.length > 1) {
       const oldestMessage = contextMessages.shift();
       if (!oldestMessage) break;

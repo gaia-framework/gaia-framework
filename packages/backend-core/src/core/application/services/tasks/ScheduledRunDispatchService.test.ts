@@ -360,6 +360,8 @@ describe("ScheduledRunDispatchService", () => {
 
     const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
     expect(snapshot.execution?.context?.mode).to.equal('auto');
+    expect(snapshot.execution?.defaultContextBudget).to.equal(true);
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection).to.equal(true);
     const trimmedHistory = snapshot.trimmedMessageHistory;
 
     expect(trimmedHistory).to.have.length(1);

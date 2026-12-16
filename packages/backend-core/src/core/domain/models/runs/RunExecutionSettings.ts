@@ -27,6 +27,8 @@ export interface ResolvedRunExecutionSettings extends RunExecutionSettings {
   maxToolCallRounds: number | null;
   /** Absolute deadline survives worker restarts and approval waits. */
   deadlineAt?: string;
+  /** Only newly admitted Runs using the inherited default have an estimated input guard. */
+  defaultContextBudget?: true;
   budget?: RunUsageBudget & { /** Captured absolute shared deadline; never restarted on recovery. */ deadlineAt?: number | null };
 }
 

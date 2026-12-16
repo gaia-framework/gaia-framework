@@ -52,6 +52,10 @@ describe('resolveRunExecutionSettings', () => {
     expect(resolveRunExecutionSettings(disabled, automatic).context?.mode).to.equal('disabled');
     expect(resolveRunExecutionSettings(automatic, disabled).context?.mode).to.equal('auto');
     expect(resolveRunExecutionSettings(undefined).context?.mode).to.equal('auto');
+    expect(resolveRunExecutionSettings(undefined).defaultContextBudget).to.equal(true);
+    expect(resolveRunExecutionSettings(automatic).defaultContextBudget).to.be.undefined;
+    expect(resolveRunExecutionSettings(undefined, automatic).defaultContextBudget).to.be.undefined;
+    expect(resolveRunExecutionSettings(undefined, disabled).defaultContextBudget).to.be.undefined;
   });
 
   it('allows more than 100 rounds with the default resolved policy', () => {

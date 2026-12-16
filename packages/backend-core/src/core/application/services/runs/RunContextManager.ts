@@ -1,3 +1,4 @@
+import { defaultOutputReservation } from '../../../domain/services/models/ModelService.js';
 import { RunContextManagementError } from '../../../domain/errors/RunContextManagementError.js';
 import { RunContextContentUnsupportedError } from '../../../domain/errors/RunContextContentUnsupportedError.js';
 import { isOperationCancelledError } from '../../../domain/errors/OperationCancelledError.js';
@@ -8,7 +9,17 @@ export interface PreparedRunContext<T> {
   readonly items: T[];
   readonly compacted: boolean;
   readonly inputTokens?: number;
-  readonly countingSkipped?: 'unsupported_content';
+  readonly countingSkipped?: 'unsupported_content' | 'unsupported_provider';
+}
+
+// Some catalogs offer almost the whole window as maximum output. If reserving
+// it leaves less than one default reply for input, retain the admission estimate.
+// Malformed numeric metadata still goes through strict budget validation.
+function lacksInputBudget<T>(adapter: RunContextAdapter<T>): boolean {
+  const { contextWindowTokens: window, reservedOutputTokens: reserve } = adapter;
+  if (window === undefined) return true;
+  return Number.isSafeInteger(window) && window > 0 && Number.isSafeInteger(reserve)
+    && window - reserve < defaultOutputReservation(window);
 }
 
 /** Produces a candidate context. The execution session must persist it before using it. */
@@ -38,6 +49,20 @@ export class RunContextManager {
     if (after >= count || after > target) throw new RunContextManagementError('input_too_large');
 
     return { items, compacted: true, inputTokens: after };
+  }
+
+  /** Only used after admission has already applied the model service's estimated budget. */
+  async prepareDefault<T>(
+    input: readonly T[], settings: RunContextSettings, adapter?: RunContextAdapter<T>,
+    signal?: AbortSignal, measuredInputTokens?: number,
+  ): Promise<PreparedRunContext<T>> {
+    signal?.throwIfAborted();
+
+    if (!adapter || (settings.contextWindowTokens === undefined && lacksInputBudget(adapter))) {
+      return { items: [...input], compacted: false, countingSkipped: 'unsupported_provider' };
+    }
+
+    return this.prepare(input, { unsupportedContent: 'preserve', ...settings }, adapter, signal, measuredInputTokens);
   }
 
   async prepare<T>(

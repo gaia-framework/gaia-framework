@@ -768,13 +768,13 @@ export class RunAppServiceImpl implements RunAppService {
 
     const videoUnderstanding = resolveVideoUnderstanding(trigger, projected, info?.videoUnderstanding);
     const executionHistory = [...projectMediaHistory(projected, info?.inputModalities, info?.inputLimits, trigger), trigger];
-    const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto'
+    const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto' && !execution.defaultContextBudget
       ? executionHistory : await this.messageContextService.trimToContextLimit(
       run.userId,
       executionHistory,
       instructions,
       model,
-      { tools, maxOutputTokens: settings?.maxTokens },
+      { tools, maxOutputTokens: settings?.maxTokens, preserveProjection: execution?.defaultContextBudget },
     );
 
     if (!await this.messageRepository.getMessage(run.triggerMessageId)) {
@@ -847,6 +847,8 @@ export class RunAppServiceImpl implements RunAppService {
     }, now);
     await this.validateRunModelRoute(model);
 
+    // A child inherits the admitted policy, even after a worker or config change.
+    if (execution && inherited?.defaultContextBudget) execution.defaultContextBudget = true;
     return execution;
   }
 
@@ -1618,7 +1620,7 @@ export class RunAppServiceImpl implements RunAppService {
       ];
 
       // 6. Trim to context limit (instructions must be string, not undefined)
-      const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto'
+      const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto' && !execution.defaultContextBudget
         ? executionMessageHistory
         : await timeStep(
           "trimToContextLimit",
@@ -1630,6 +1632,7 @@ export class RunAppServiceImpl implements RunAppService {
             {
               tools,
               maxOutputTokens: settings?.maxTokens,
+              preserveProjection: execution?.defaultContextBudget,
             },
           ),
         );
