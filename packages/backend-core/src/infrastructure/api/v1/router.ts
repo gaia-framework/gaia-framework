@@ -43,6 +43,7 @@ import { ConnectedDevicesRouter } from '../../../modules/devices/infrastructure/
 import { DeviceTypes } from '../../../modules/devices/infrastructure/di/types.js';
 import { RunsRouter } from '../../../core/infrastructure/api/v1/routers/runs/RunsRouter.js';
 import { TaskDefinitionsRouter } from '../../../core/infrastructure/api/v1/routers/tasks/TaskDefinitionsRouter.js';
+import { DelegationRouter } from '../../../modules/delegation/infrastructure/api/DelegationRouter.js';
 import { InsightsRouter } from '../../../modules/proactive-intelligence/infrastructure/api/InsightsRouter.js';
 import { WatchersRouter } from '../../../modules/watchers/infrastructure/api/WatchersRouter.js';
 import { WorkflowsRouter } from '../../../modules/workflows/infrastructure/api/WorkflowsRouter.js';
@@ -142,6 +143,7 @@ export default () => {
   router.use('/runs', authMiddleware.authenticate, runsRouter.router);
   router.use('/subagents', authMiddleware.authenticate, container.get<SubagentsRouter>(CoreTypes.SubagentsRouter).router);
   router.use('/tasks', compression(), authMiddleware.authenticate, taskDefinitionsRouter.router);
+  router.use('/me', container.get(DelegationRouter).router);
   router.use('/me/insights', compression(), authMiddleware.authenticate, container.get(InsightsRouter).router);
 
   if (configService.getOptionalBoolean('watchers.enabled') !== false) {

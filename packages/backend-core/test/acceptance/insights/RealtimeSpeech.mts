@@ -1,3 +1,4 @@
+import type { PendingRunApproval } from '../../../../core-sdk/src/clients/RunsClient.js';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -5,7 +6,13 @@ import WebSocket from 'ws';
 import { fixture } from './DisposableInsightsOwner.mjs';
 
 type Message = { id: string; role: string; content: { text?: string }[] };
-type Frame = { type: string; delta?: string; message?: Message; entryStatus?: string };
+type Frame = {
+  type: string;
+  contentItem?: { pendingApproval?: PendingRunApproval; status?: string; functionName?: string };
+  delta?: string;
+  message?: Message;
+  entryStatus?: string;
+};
 
 // Send 24 kHz microphone frames through GAIA's authenticated Realtime route.
 export async function realtimeSpeech(
@@ -13,6 +20,8 @@ export async function realtimeSpeech(
   clips: Uint8Array[],
   tools: { name: string }[],
   verify: (turn: number, bytes: number, caller: string, reply: string) => void,
+  approveTracking?: (request: PendingRunApproval) => boolean,
+  decisionType: 'approve' | 'reject' = 'approve',
 ) {
   const origin = new URL(fixture.GAIA_INSIGHTS_FIXTURE_API).origin;
   const url = new URL('/realtime', origin);
@@ -23,6 +32,8 @@ export async function realtimeSpeech(
     headers: { authorization: 'Bearer ' + fixture.GAIA_INSIGHTS_FIXTURE_TOKEN, origin },
   });
   const events = new Set<string>();
+  let decision: string | undefined;
+  let confirmed = false;
   const messages = new Map<string, Message>();
   const output: Buffer[] = [];
   ws.on('error', () => events.add('error'));
@@ -34,6 +45,26 @@ export async function realtimeSpeech(
     const envelope = JSON.parse(raw.toString()) as Frame & { data?: Frame };
     const frame = envelope.data?.type ? envelope.data : envelope;
     events.add(frame.type);
+    if (approveTracking && frame.contentItem?.functionName === 'control_tracking') {
+      const request = frame.contentItem.pendingApproval;
+      if (
+        request?.status === 'pending' &&
+        !decision &&
+        frame.contentItem.status === 'requires_approval' &&
+        approveTracking(request)
+      ) {
+        decision = request.approvalRequestId;
+        ws.send(
+          JSON.stringify({
+            type: 'realtime.tool_approval_decision',
+            approvalRequestId: decision,
+            decision: decisionType,
+          }),
+        );
+      }
+      if (decision && frame.contentItem.status === (decisionType === 'reject' ? 'rejected' : 'completed'))
+        confirmed = true;
+    }
     if (frame.type === 'response.output_audio.delta' && frame.delta) {
       output.push(Buffer.from(frame.delta, 'base64'));
     }
@@ -67,6 +98,7 @@ export async function realtimeSpeech(
     }
     await waitFor(
       () =>
+        (!approveTracking || confirmed) &&
         events.has('response.done') &&
         messages.size >= 2 &&
         [...messages.values()].some((m) => m.role === 'assistant' && m.content.some((p) => p.text?.trim())),

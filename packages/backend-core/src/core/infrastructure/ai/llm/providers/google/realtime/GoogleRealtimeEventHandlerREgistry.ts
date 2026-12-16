@@ -221,10 +221,10 @@ export class GoogleRealtimeEventHandlerRegistry {
         conversationId: workingContext.conversationId,
         workingContext: workingContext.state === 'known' ? { messageIds: workingContext.messageIds } : undefined,
       });
-      const output = await state.approvals.run(call, context, async (args, signal) => {
+      const output = await state.approvals.run(call, context, async (args, signal, approved) => {
         const result = await this.toolExecutor.execute({
           toolName: call.name, toolArguments: args, providerToolCallId: call.id,
-          context: signal ? { ...context, abortSignal: signal } : context,
+          context: approved ?? (signal ? { ...context, abortSignal: signal } : context),
         });
 
         // Bound retained results before displaying an approved result or sending it to Google.

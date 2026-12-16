@@ -1,3 +1,4 @@
+import { investigating } from './continuity/GoalProgress.js';
 import { SpokenBriefing, type VoiceRequest } from './continuity/SpokenBriefing.js';
 import { interruptionHold } from './Availability.js';
 import { defaultPolicy, restrictPolicy } from '../domain/reliability/Policy.js';
@@ -43,6 +44,56 @@ import type { Page } from './Inputs.js';
 const missing = () => new AppError(404, 'Insight unavailable');
 const stale = () => new AppError(409, 'This changed. Refresh and try again.');
 export class InsightService {
+  private investigationsAllowed(account: Account) {
+    return this.config.enabled && !this.config.shadow && investigating(account) &&
+      account.settings.categories.includes('dependency');
+  }
+
+  async delegationRepositories(owner: string, scope: { projectId?: string; assistantId?: string }) {
+    const account = await this.db.account(owner);
+    const destination = { projectId: scope.projectId ?? null, assistantId: scope.assistantId ?? null };
+    if (!this.investigationsAllowed(account) || !(await this.sources.valid(owner, destination))) return [];
+    const sources = account.settings.sources;
+    if (scope.projectId && !sources.includes('project:' + scope.projectId)) return [];
+    if (scope.assistantId && !sources.includes('assistant:' + scope.assistantId)) return [];
+    return sources.filter(id => id.startsWith('github:'));
+  }
+
+  private selectedCalendars(account: Account) {
+    const s = account.settings;
+    if (!this.config.enabled || this.config.shadow || !s.enabled || s.paused || s.shadow || !s.categories.includes('meeting')) return [];
+    return s.sources.filter(id => id.startsWith('calendar:'));
+  }
+
+  async delegationCalendars(owner: string) {
+    return this.selectedCalendars(await this.db.account(owner));
+  }
+
+  async delegationAppointments(owner: string) {
+    const account = await this.db.account(owner);
+    if (!this.selectedCalendars(account).length || !this.sources.appointments)
+      return { items: [], incomplete: false };
+    const result = await this.sources.appointments(account, this.clock());
+    const allowed = await this.delegationCalendars(owner);
+    return { items: result.items.filter(row => allowed.includes(row.source)), incomplete: result.incomplete };
+  }
+
+  async delegationGoals(owner: string) {
+    const account = await this.db.account(owner);
+    return account.continuity?.goals ?? [];
+  }
+
+  async validScope(owner: string, scope: Scope) {
+    return this.sources.valid(owner, scope);
+  }
+
+  async checkDelegation(owner: string, goal: import('../domain/continuity/Continuity.js').Goal) {
+    const account = await this.db.account(owner);
+    if (!this.investigationsAllowed(account) || !this.sources.checkSteps)
+      return new Map<string, { done: boolean; detail: string }>();
+    return this.sources.checkSteps(account, goal, [goal]);
+  }
+
   get continuity() {
     return new ContinuityService(this.db, this.sources, this.config, this.clock);
   }

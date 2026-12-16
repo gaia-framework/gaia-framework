@@ -10,6 +10,7 @@ import { workspaceIntegrationHttpContracts } from '../../../modules/integrations
 import { notificationsHttpContract } from '../../../modules/notifications/infrastructure/api/v1/routers/openapi/NotificationsRouter.openapi.js';
 import { usersHttpContract } from '../../../modules/user/infrastructure/api/v1/routers/openapi/UsersRouter.openapi.js';
 import { webhookHttpContract } from '../../../modules/webhooks/infrastructure/api/openapi/WebhookRouter.openapi.js';
+import { delegationHttpContract } from '../../../modules/delegation/infrastructure/api/DelegationRouter.openapi.js';
 import { insightsHttpContract } from '../../../modules/proactive-intelligence/infrastructure/api/InsightsRouter.openapi.js';
 import { watchersHttpContract } from '../../../modules/watchers/infrastructure/api/WatchersRouter.openapi.js';
 import { workflowsHttpContract, workflowExecutionsHttpContract, workflowCapabilitiesHttpContract, toolOperationsHttpContract } from '../../../modules/workflows/infrastructure/api/WorkflowsRouter.openapi.js';
@@ -30,6 +31,7 @@ export const moduleHttpContracts: readonly HttpApiContract[] = [
   notificationsHttpContract,
   usersHttpContract,
   webhookHttpContract,
+  delegationHttpContract,
   insightsHttpContract,
   watchersHttpContract,
   workflowsHttpContract,

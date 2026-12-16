@@ -343,6 +343,10 @@ export class GaiaSources implements Sources {
     return this.connected.busy(owner, now);
   }
 
+  appointments(a: Account, now: number) {
+    return this.connected.appointments(a, now);
+  }
+
   calendarWindow(a: Account, now: number, until: number) {
     return this.connected.calendarWindow(a, now, until);
   }

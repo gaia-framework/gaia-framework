@@ -63,7 +63,7 @@ Assign each role to exactly one group. A single group can use `[remaining]` to c
 | Role | Work |
 | --- | --- |
 | `runs` | Run execution, interrupted Run recovery and subagent dispatch |
-| `scheduler` | Scheduled tasks, watcher checks and recovery of pending watcher deliveries |
+| `scheduler` | Scheduled tasks, watcher checks, workflow runs, Insights, [delegated goals and Activity delivery retries](./delegation.md) |
 | `user-events` | Durable user-event delivery |
 | `webhooks` | Webhook delivery |
 | `maintenance` | Enabled maintenance jobs |

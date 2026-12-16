@@ -4,6 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { insightNotificationPath } from './insightNotificationPath';
 
 describe('private insight notifications', () => {
+  it('opens assignment IDs but never follows an untrusted provider URL', () => {
+    const targetId = '9ea39728-ab91-4c8b-a9a0-6422a32b8107';
+    expect(insightNotificationPath({ type: 'open_activity', targetId })).toBe('/activity/' + targetId);
+    expect(insightNotificationPath({ type: 'open_activity', targetId: '../', href: 'https://other.test' })).toBe('/activity');
+  });
+
   it('uses only opaque targets, with a private inbox fallback', () => {
     expect(insightNotificationPath({ type: 'open_insight', targetId: 'item-1' })).toBe('/insights/item-1');
     expect(
