@@ -560,6 +560,28 @@ describe("ModelServiceImpl", () => {
       );
     });
 
+    it("uses local token estimates for missing windows and respects a configured window", async () => {
+      const model = {
+        id: "fixture/text", providerModel: "text", displayName: "Text", provider: "fixture", type: "llm" as const,
+      };
+      providerMock1.getModels.resolves([model, { ...model, id: "fixture/small", maxContextLength: 8192 }]);
+      providerMock2.getModels.resolves([]);
+      const history = Array.from({ length: 36 }, (_, index) => ({
+        role: "user" as const,
+        content: [{ type: "text" as const, text: index + " token".repeat(1000) }],
+      }));
+      const service = new MessageContextService(loggerMock, modelService, { countInputTokens: () => 0 });
+      const estimate = (contextWindowTokens?: number) => service.trimToContextLimit(
+        "owner", history, "", model.id, { preserveProjection: true, contextWindowTokens },
+      );
+
+      const bounded = await estimate();
+      expect(bounded).to.deep.equal(history.slice(-28));
+      expect(await estimate(65_536)).to.equal(history);
+      expect(await estimate(8192)).to.deep.equal(history.slice(-6));
+      expect(await modelService.getMaxTokensForModel("fixture/small", 1024, 65_536)).to.equal(7168);
+    });
+
     it("should throw error if model not found in getMaxTokensForModel", async () => {
       providerMock1.getModels.resolves([]);
       providerMock2.getModels.resolves([]);

@@ -14,5 +14,5 @@ export interface ModelService {
   isValidModel(model: string): Promise<boolean>;
   resolveModel(model?: string | null): Promise<string>;
   validateSettings?(model: string, settings?: LLMSettings): Promise<void>;
-  getMaxTokensForModel(model: string, requestedMaxOutputTokens?: number): Promise<number>;
+  getMaxTokensForModel(model: string, requestedMaxOutputTokens?: number, contextWindowTokens?: number): Promise<number>;
 }

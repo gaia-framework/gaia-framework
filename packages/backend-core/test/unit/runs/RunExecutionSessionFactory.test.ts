@@ -69,9 +69,9 @@ function fixture(mediaArchive?: ConstructorParameters<typeof RunExecutionSession
 describe('Durable working context', () => {
   const reservations: Record<string, number> = { 'output fills window': 100, 'one input token': 99 };
   for (const capability of ['no adapter', 'no window', 'output fills window', 'one input token', 'uncountable media']) {
-    it('keeps estimated input through restart for the inherited default with ' + capability, async () => {
+    it('keeps estimated input through restart for automatic Runs with ' + capability, async () => {
       const f = fixture();
-      const settings = resolveRunExecutionSettings(undefined);
+      const settings = resolveRunExecutionSettings(undefined, { context: { mode: 'auto' } });
       const messages = Array.from({ length: 12 }, (_, i) => 'message-' + i);
       const adapter = capability === 'no adapter' ? undefined : {
         ...f.adapter,
@@ -91,8 +91,9 @@ describe('Durable working context', () => {
       assert.deepEqual(await resumed.prepareRequest(binding, ['replacement'], adapter), messages);
       assert.equal(f.state().contextCountingSkips, 2);
 
-      const strict = await fixture().factory.create(input);
-      await assert.rejects(strict.prepareRequest(binding, messages, adapter), RunContextManagementError);
+      // Existing snapshots predate the local input guard and can contain unbudgeted history.
+      const previous = await fixture().factory.create(input);
+      await assert.rejects(previous.prepareRequest(binding, messages, adapter), RunContextManagementError);
     });
   }
 

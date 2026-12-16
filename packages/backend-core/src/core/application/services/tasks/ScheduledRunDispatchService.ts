@@ -122,19 +122,18 @@ export class ScheduledRunDispatchService {
 
     const videoUnderstanding = resolveVideoUnderstanding(triggerMessage, projectedHistory, mediaModel?.videoUnderstanding);
     const inputHistory = [...projectMediaHistory(projectedHistory, mediaModel?.inputModalities, mediaModel?.inputLimits, triggerMessage), triggerMessage];
-    const trimmedMessageHistory = executionSettings.context?.mode === 'auto' && !executionSettings.defaultContextBudget
-      ? inputHistory
-      : await this.messageContextService.trimToContextLimit(
-        task.userId,
-        inputHistory,
-        instructions,
-        model,
-        {
-          maxOutputTokens: payload.settings?.maxTokens,
-          preserveProjection: executionSettings.defaultContextBudget,
-          tools,
-        },
-      );
+    const trimmedMessageHistory = await this.messageContextService.trimToContextLimit(
+      task.userId,
+      inputHistory,
+      instructions,
+      model,
+      {
+        maxOutputTokens: payload.settings?.maxTokens,
+        preserveProjection: executionSettings.defaultContextBudget,
+        contextWindowTokens: executionSettings.defaultContextBudget ? executionSettings.context?.contextWindowTokens : undefined,
+        tools,
+      },
+    );
 
     const run: Run = {
       id: runId,

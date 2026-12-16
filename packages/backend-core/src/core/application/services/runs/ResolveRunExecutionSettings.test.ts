@@ -53,8 +53,11 @@ describe('resolveRunExecutionSettings', () => {
     expect(resolveRunExecutionSettings(automatic, disabled).context?.mode).to.equal('auto');
     expect(resolveRunExecutionSettings(undefined).context?.mode).to.equal('auto');
     expect(resolveRunExecutionSettings(undefined).defaultContextBudget).to.equal(true);
-    expect(resolveRunExecutionSettings(automatic).defaultContextBudget).to.be.undefined;
-    expect(resolveRunExecutionSettings(undefined, automatic).defaultContextBudget).to.be.undefined;
+    const defaults = resolveRunExecutionSettings(undefined);
+    expect(resolveRunExecutionSettings(automatic)).to.deep.equal(defaults);
+    expect(resolveRunExecutionSettings(undefined, automatic)).to.deep.equal(defaults);
+    expect(resolveRunExecutionSettings(automatic, disabled)).to.deep.equal(defaults);
+    expect(resolveRunExecutionSettings(disabled, automatic).defaultContextBudget).to.be.undefined;
     expect(resolveRunExecutionSettings(undefined, disabled).defaultContextBudget).to.be.undefined;
   });
 

@@ -93,14 +93,12 @@ for service dependencies, readiness checks, migrations and Helm settings.
 
 Ordinary chats use automatic context management by default. GAIA considers the
 saved conversation even when it spans many turns. Personal memory and semantic
-search have separate settings. For mixed providers, omit the entire
-`ai.llm.options.execution.context` block. GAIA will use estimated input budgeting
-when an adapter or usable context window is unavailable. A missing media counter
-can also skip compaction. Check `contextCountingSkips` on the Run.
-
-To require automatic compaction support, merge this block into the backend's
-private YAML override and restart the API and Run workers. With this explicit
-policy a missing window or unsupported input can pause the Run for recovery.
+search have separate settings. The stock YAML below has the same behavior as
+leaving the context block unset. An explicit `auto` in a request also uses this
+policy. GAIA estimates text tokens locally with `tiktoken`. If neither the provider
+nor the operator supplies a window, it budgets 32,768 tokens including output.
+When the adapter cannot count the request, GAIA can keep the estimated input
+and skip provider compaction. Inspect `contextCountingSkips` on the Run.
 
 ```yaml
 ai:

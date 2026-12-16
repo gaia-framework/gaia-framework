@@ -133,7 +133,7 @@ describe('Durable Run continuation against persisted claims', () => {
 
   for (const knownWindow of [true, false]) {
     it(`resumes two approval decisions and keeps declined tools out with a ${knownWindow ? 'known' : 'missing'} window`, async () => {
-      const settings = resolveRunExecutionSettings(knownWindow ? { context: { mode: 'auto' } } : undefined);
+      const settings = resolveRunExecutionSettings({ context: { mode: 'auto' } });
       approvalEnabled = true;
       const registry = sinon.createStubInstance(ToolRegistry);
       const functions = ['write', 'note', 'read'].map(name => ({

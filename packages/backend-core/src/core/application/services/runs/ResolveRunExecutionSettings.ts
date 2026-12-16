@@ -42,7 +42,7 @@ export function resolveRunExecutionSettings(
     maxDurationMs: duration,
     ...(deadline === undefined ? {} : { deadlineAt: new Date(deadline).toISOString() }),
     context,
-    ...(requested?.context === undefined && policy.context === undefined && { defaultContextBudget: true as const }),
+    ...(context.mode === 'auto' && { defaultContextBudget: true as const }),
     ...(Object.keys(budget).length ? { budget } : {}),
   };
 }

@@ -270,7 +270,7 @@ describe("ScheduledRunDispatchService", () => {
       }
     }, execution, 'conv-1');
     sinon.assert.calledWith(messageRepository.getMessages, 'conv-1');
-    sinon.assert.notCalled(messageContextService.trimToContextLimit);
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection).to.equal(true);
     const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
 
     expect(snapshot.trimmedMessageHistory[0].id).to.equal('old');

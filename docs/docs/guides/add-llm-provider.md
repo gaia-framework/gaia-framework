@@ -13,7 +13,7 @@ Provider adapters receive messages that have already been selected for model con
 Do not fetch conversation history directly from a provider adapter, and do not duplicate GAIA transcript policy inside every provider. The standard flow is:
 
 1. Run admission reads authorized history, projects prior tool activity as historical data and appends the current trigger once.
-2. With the inherited default or `disabled` mode, `MessageContextService.trimToContextLimit(...)` removes the oldest messages as needed to fit the estimated budget.
+2. In both `auto` and `disabled` modes, `MessageContextService.trimToContextLimit(...)` removes the oldest messages as needed to fit the estimated budget.
 3. The dispatch boundary filters display-only content. In `auto` mode (the default), the adapter prepares the provider's working request through the execution session.
 
 Stored messages represent conversation turns. A `Message` is one turn or assistant response container, and `ContentItem` values are the ordered parts produced during that turn. Final and reasoning text use `TextContentItem` with only `type` and `text`. Optional assistant progress output emitted before a final reply uses `IntermediateTextContentItem` with `type: "intermediate_text"`, `text`, and an optional `contentItemId` when streaming needs to update that specific progress chunk. Clients may show that content when the user enables progress/intermediate messages, but it should not be sent back to the model in future turns by default.
@@ -99,9 +99,11 @@ When your adapter calls `session.prepareRequest(binding, input, adapter)`, suppl
 `RunContextAdapter` for its native input. Report the model window and reserved
 output tokens, count the full request including tools and instructions, and implement
 compaction that preserves the current request and complete tool exchanges. Use the
-returned items for inference. The inherited default retains the estimated input
-when an adapter or window is missing. Test explicit `mode: auto` as well. It
-requires adapter support and can pause for recovery when capabilities are missing.
+returned items for inference. An explicit `mode: auto` and the default both apply the same local
+`tiktoken` estimate at admission. If neither the catalog nor the operator provides
+a context window, GAIA uses a 32,768-token budget including output. If the adapter
+cannot supply a window and no override applies, the worker keeps that budgeted
+input and skips provider compaction.
 
 Test an ordinary Run with no execution flags, a conversation longer than five messages,
 an actual compaction and a worker restart with an approval pending. Include your

@@ -768,13 +768,17 @@ export class RunAppServiceImpl implements RunAppService {
 
     const videoUnderstanding = resolveVideoUnderstanding(trigger, projected, info?.videoUnderstanding);
     const executionHistory = [...projectMediaHistory(projected, info?.inputModalities, info?.inputLimits, trigger), trigger];
-    const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto' && !execution.defaultContextBudget
-      ? executionHistory : await this.messageContextService.trimToContextLimit(
+    const trimmedMessageHistory = await this.messageContextService.trimToContextLimit(
       run.userId,
       executionHistory,
       instructions,
       model,
-      { tools, maxOutputTokens: settings?.maxTokens, preserveProjection: execution?.defaultContextBudget },
+      {
+        tools,
+        maxOutputTokens: settings?.maxTokens,
+        preserveProjection: execution?.defaultContextBudget,
+        contextWindowTokens: execution?.defaultContextBudget ? execution.context?.contextWindowTokens : undefined,
+      },
     );
 
     if (!await this.messageRepository.getMessage(run.triggerMessageId)) {
@@ -847,8 +851,6 @@ export class RunAppServiceImpl implements RunAppService {
     }, now);
     await this.validateRunModelRoute(model);
 
-    // A child inherits the admitted policy, even after a worker or config change.
-    if (execution && inherited?.defaultContextBudget) execution.defaultContextBudget = true;
     return execution;
   }
 
@@ -1620,22 +1622,21 @@ export class RunAppServiceImpl implements RunAppService {
       ];
 
       // 6. Trim to context limit (instructions must be string, not undefined)
-      const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto' && !execution.defaultContextBudget
-        ? executionMessageHistory
-        : await timeStep(
-          "trimToContextLimit",
-          () => this.messageContextService.trimToContextLimit(
-            dto.userId,
-            executionMessageHistory,
-            instructions || "",
-            model,
-            {
-              tools,
-              maxOutputTokens: settings?.maxTokens,
-              preserveProjection: execution?.defaultContextBudget,
-            },
-          ),
-        );
+      const trimmedMessageHistory = await timeStep(
+        "trimToContextLimit",
+        () => this.messageContextService.trimToContextLimit(
+          dto.userId,
+          executionMessageHistory,
+          instructions || "",
+          model,
+          {
+            tools,
+            maxOutputTokens: settings?.maxTokens,
+            preserveProjection: execution?.defaultContextBudget,
+            contextWindowTokens: execution?.defaultContextBudget ? execution.context?.contextWindowTokens : undefined,
+          },
+        ),
+      );
 
       this.loggerService.info('[RunAppService] prepareRunExecutionContext timing', {
         userId: dto.userId,

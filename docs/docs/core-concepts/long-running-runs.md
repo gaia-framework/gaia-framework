@@ -82,7 +82,10 @@ ai:
       execution:
         maxToolCallRounds: null
         maxDurationMs: null
-        # Leave context unset to use each model's available capabilities.
+        context:
+          mode: auto
+          triggerRatio: 0.75
+          targetRatio: 0.5
 ```
 
 These defaults leave rounds and task duration unlimited and enable automatic context
@@ -259,36 +262,37 @@ settings at admission, so a worker restart preserves the policy of an existing R
 
 | Configuration | How GAIA prepares the working input |
 | --- | --- |
-| Omit the entire `context` block (default) | GAIA estimates the input budget at admission and trims the oldest messages if necessary. It also counts and compacts through the adapter when supported. |
-| Explicit `mode: auto` | Require provider context management. Missing capabilities can pause a Run for recovery. |
+| `auto` (default) | GAIA estimates the input budget at admission and trims the oldest messages if needed. It also counts and compacts through the adapter when supported. |
 | `disabled` | GAIA estimates input cost, reserves room for tools, instructions and output, and trims oldest messages as necessary. Checkpoints, tool-result retention and execution limits still apply. |
 
-The inherited default uses the model service’s existing estimate. When the catalog
-omits a window, GAIA budgets against 32,768 tokens before reserving output. This
-is an estimate, not a claim about the vendor's limit. An adapter without a window,
-or one that reserves so much output that less than one default reply fits as input,
-uses the estimated history without further compaction. The default reply allowance
-is one quarter of the window, capped at 4,096 tokens. If the adapter explicitly
-cannot count a media attachment, the default preserves the prepared request.
+The stock YAML sets `mode: auto`. An explicit `auto` in an override or request has
+the same behavior as inheriting it. At admission, GAIA uses `tiktoken` to estimate
+text and instructions locally, accounts for tools and reserves space for output.
+When neither the model nor the operator supplies a window, GAIA uses a 32,768-token
+estimate. With the default 4,096-token output allowance this leaves 28,672 tokens
+for input. A tokenizer estimates usage. Only the provider can enforce its actual limit.
 
-These cases increment `contextCountingSkips` when the session prepares the request.
-GAIA leaves the model, output settings, approvals and saved transcript intact.
-The provider can still reject an oversized request. A failed counting service,
-invalid count or failed summary still stops the Run. Explicit policies and previously
-saved execution settings keep their original behavior.
+If an adapter or its window is missing, GAIA can send the locally budgeted history
+without provider compaction. The same applies when the adapter's output reservation
+leaves less input space than the default reply allowance (one quarter of the
+window, capped at 4,096 tokens). A configured `contextWindowTokens` lets a capable
+adapter compact even if the catalog lacks a window. It cannot raise a known limit.
+
+Each skipped provider count increments `contextCountingSkips`. GAIA leaves the
+model, output settings, approvals and saved transcript intact. An unavailable
+counting service, invalid count or failed summary can still stop the Run.
 
 A larger history can increase input cost and latency. Some providers use additional
 requests to count or summarize input. Automatic compaction preserves a working summary
-or provider state and cannot guarantee verbatim recall. When a model cannot count a
-request, lacks a known context window or cannot safely compact it, check the Run's
-recovery status and the adapter's capabilities.
+or provider state and cannot guarantee verbatim recall. If the provider rejects a request,
+check the Run's recovery status and the adapter's capabilities.
 
 `context.unsupportedContent` is a separate compatibility policy, not another mode:
 
 | Value | Behavior when the adapter cannot count this request's content |
 | --- | --- |
-| `pause` (the fallback for explicit `auto`) | Preserve the checkpoint and report a recoverable context-management failure. |
-| `preserve` | Keep the prepared working input and continue without automatic text compaction for this preparation. |
+| `pause` | Preserve the checkpoint and report a recoverable context-management failure. |
+| `preserve` (default for new automatic Runs) | Keep the prepared working input and continue without automatic text compaction for this preparation. |
 | `compact_text` | Reduce older text and completed exchanges while retaining uncountable recent media; record that total input size remains unknown. |
 
 Omitting this field inherits the operator's policy. Portable media retention runs before
@@ -300,7 +304,7 @@ For example, an operator can configure `ai.llm.options.execution.context` as
 `{ mode: 'auto', unsupportedContent: 'compact_text' }`. Countable requests still compact
 normally. Native media counts are used where supported; the compatibility path applies
 only when the content counter explicitly reports unsupported content. It does not suppress
-authentication, rate-limit, transport, unknown-window, invalid-budget or summary-validation
+authentication, rate-limit, transport, invalid-budget or summary-validation
 failures. An uncountable summary is not accepted after compaction.
 
 Each persisted compatibility preparation increments `contextCountingSkips`, exposed by
@@ -441,11 +445,10 @@ messages. The recovery marker survives worker restart.
 
 ### Upgrading an existing installation
 
-Upgrade the API and workers together. To inherit the new default, remove the
-`ai.llm.options.execution.context` block from the application YAML and overrides,
-then restart the services. An empty object can still select explicit defaults.
-Older releases may use short history when the block is absent. Check the installed
-version first. To verify the new behavior, start a Run without a context override. Ask it to recall a synthetic value from the
+Upgrade the API and workers together. Keep `mode: auto` in your YAML. If an older
+override sets `mode: disabled`, change it to `auto` to enable compaction. Restart
+the services. Existing Runs keep their saved settings. Start a new Run to verify
+the change. Ask it to recall a synthetic value from the
 first message after at least six more messages. Check the saved Run settings and history
 if the answer is ambiguous. This checks history selection. Test threshold compaction
 separately with a smaller window in a disposable deployment.
@@ -725,7 +728,7 @@ listing's own subsequent tool calls cannot extend it indefinitely. Start a fresh
 to discover newer results. Cursor positions do not grant access: every page checks the
 authenticated owner and current Run.
 
-With explicit `auto`, unknown context windows, unsupported adapters, invalid budgets, oversized input, invalid
+With `auto`, invalid budgets, oversized input, invalid
 summary structure or compacted windows, and provider failures produce `context_management_failed`
 with a specific reason. An unreadable saved continuation reports `continuation_unavailable`.
 The durable Run parks as `waiting_for_recovery`; GAIA does not silently discard history,

@@ -483,7 +483,7 @@ describe("RunAppServiceImpl", () => {
 
     const input = await service.prepareSubagentRun(f.lease);
 
-    expect(input.execution).to.deep.equal({ ...unlimitedChildExecution, version: 1 });
+    expect(input.execution).to.deep.equal({ ...unlimitedChildExecution, version: 1, defaultContextBudget: true });
     expect(input.execution?.deadlineAt).to.be.undefined;
     expect(input.subagentBudget).to.equal(true);
     expect(input.tools).to.deep.equal([{ name: 'subagent_progress' }]);
@@ -505,7 +505,7 @@ describe("RunAppServiceImpl", () => {
     expect(input.execution?.maxToolCallRounds).to.be.null;
   });
 
-  it('projects all authorized retained child history for auto context instead of trimming it before compaction', async () => {
+  it('projects authorized retained child history before estimating the automatic budget', async () => {
     const f = childAdmissionFixture(unlimitedChildExecution);
     const history: Message[] = [{
       id: 'old-user',
@@ -542,7 +542,7 @@ describe("RunAppServiceImpl", () => {
     expect(projected).to.include('unknown; do not infer that the action did not run');
     expect(projected).not.to.include('Private old reasoning');
     expect(JSON.stringify(history)).to.equal(original);
-    sinon.assert.notCalled(messageContextService.trimToContextLimit);
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection).to.equal(true);
     sinon.assert.notCalled(chatSessionService.getRecentMessages);
     sinon.assert.calledOnceWithExactly(messageRepository.getMessages, f.child.conversationId);
   });
@@ -689,7 +689,7 @@ describe("RunAppServiceImpl", () => {
     sinon.assert.calledOnce(runOrchestrator.dispatchRun);
   });
 
-  for (const mode of ['default', 'disabled'] as const) {
+  for (const mode of ['default', 'auto', 'disabled'] as const) {
     it(`loads every authorized message before applying the ${mode} context budget`, async () => {
       const history = Array.from({ length: 140 }, (_, index) => ({
         id: 'message-' + index, role: index % 2 ? 'assistant' as const : 'user' as const,
@@ -703,16 +703,16 @@ describe("RunAppServiceImpl", () => {
       await service.createRun({
         userId: 'user-1', conversationId: 'conversation-1',
         content: [{ type: 'text', text: 'What did I ask first?' }],
-        ...(mode === 'disabled' && { execution: { context: { mode } } }),
+        ...(mode !== 'default' && { execution: { context: { mode } } }),
       });
 
       const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
-      expect(snapshot.execution?.context?.mode).to.equal(mode === 'default' ? 'auto' : 'disabled');
+      expect(snapshot.execution?.context?.mode).to.equal(mode === 'default' ? 'auto' : mode);
       expect(snapshot.trimmedMessageHistory).to.have.length(history.length + 1);
       expect(snapshot.trimmedMessageHistory[0].id).to.equal('message-0');
       sinon.assert.notCalled(chatSessionService.getRecentMessages);
       sinon.assert.calledOnce(messageContextService.trimToContextLimit);
-      expect(snapshot.execution?.defaultContextBudget).to.equal(mode === 'default' ? true : undefined);
+      expect(snapshot.execution?.defaultContextBudget).to.equal(mode === 'disabled' ? undefined : true);
       expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection)
         .to.equal(snapshot.execution?.defaultContextBudget);
     });
@@ -744,7 +744,7 @@ describe("RunAppServiceImpl", () => {
     expect(snapshot.trimmedMessageHistory).to.have.length(13);
     expect(snapshot.execution).to.include({ durable: true, maxToolCallRounds: null, maxDurationMs: 60_000 });
     expect(snapshot.execution?.deadlineAt).to.be.a('string');
-    sinon.assert.notCalled(messageContextService.trimToContextLimit);
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection).to.equal(true);
     sinon.assert.notCalled(chatSessionService.getRecentMessages);
     sinon.assert.calledOnceWithExactly(messageRepository.getMessages, 'conversation-1');
   });
@@ -856,9 +856,7 @@ describe("RunAppServiceImpl", () => {
       expect(JSON.stringify(history)).to.equal(original);
       sinon.assert.calledOnceWithExactly(runRepository.listByConversation, 'conversation-1', 50);
 
-      if (contextMode === 'disabled') {
-        expect(messageContextService.trimToContextLimit.firstCall.args[1]).to.deep.equal(snapshot.trimmedMessageHistory);
-      } else sinon.assert.notCalled(messageContextService.trimToContextLimit);
+      expect(messageContextService.trimToContextLimit.firstCall.args[1]).to.deep.equal(snapshot.trimmedMessageHistory);
     });
   }
 

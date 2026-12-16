@@ -128,6 +128,7 @@ export default class ModelServiceImpl implements ModelService {
   async getMaxTokensForModel(
     model: string,
     requestedMaxOutputTokens?: number,
+    contextWindowTokens?: number,
   ): Promise<number> {
     const modelInfo = await this.getModelInfo(model);
 
@@ -135,8 +136,9 @@ export default class ModelServiceImpl implements ModelService {
       throw new Error(`Model ${model} not found`);
     }
 
-    const maxContextLength = modelInfo.maxContextLength
-      ?? this.getUnknownModelContextLength(modelInfo);
+    const maxContextLength = contextWindowTokens === undefined
+      ? modelInfo.maxContextLength ?? this.getUnknownModelContextLength(modelInfo)
+      : Math.min(contextWindowTokens, modelInfo.maxContextLength ?? contextWindowTokens);
 
     const configuredMaxOutputTokens =
       requestedMaxOutputTokens
