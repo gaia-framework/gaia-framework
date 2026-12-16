@@ -1254,6 +1254,8 @@ workspace-executor:
   provider: ${WORKSPACE_EXECUTOR_PROVIDER:-docker}
   image: ${WORKSPACE_EXECUTOR_IMAGE:-gaia-workspace-executor:latest}
   guiImage: ${WORKSPACE_EXECUTOR_GUI_IMAGE:-gaia-workspace-executor-gui:latest}
+  # Host address for direct Docker VNC viewers. Use a private interface only when remote access is required.
+  vncBindAddress: ${WORKSPACE_EXECUTOR_VNC_BIND_ADDRESS:-127.0.0.1}
   jwtSecret: ${WORKSPACE_EXECUTOR_JWT_SECRET:-""}
   callbackHttpUrl: ${WORKSPACE_EXECUTOR_CALLBACK_HTTP_URL:-http://host.docker.internal:3001/api/v1}
   callbackWebSocketUrl: ${WORKSPACE_EXECUTOR_CALLBACK_WEBSOCKET_URL:-ws://host.docker.internal:3001/runner}
