@@ -190,6 +190,30 @@ describe('portable context compaction', () => {
     assert.deepEqual(history, original);
   });
 
+  it('checks the complete summary input against a separate model input limit before sending it', async () => {
+    const input: ChatCompletionMessageParam[] = Array.from({ length: 8 }, () => ({ role: 'user', content: 'History' }));
+    const manager = new RunContextManager();
+
+    for (const summaryTokens of [922_000, 922_001]) {
+      let requested = false;
+      const adapter = new PortableContextAdapter(926_096, 4096, chatContextCodec, {
+        countTokens: async items => items.length === input.length ? 921_900 : 100,
+        countSummaryTokens: async () => summaryTokens,
+        maxSummaryInputTokens: 922_000,
+        summarize: async () => {
+          requested = true;
+          return summary;
+        },
+      });
+
+      const result = await manager.prepareDefault(input, { mode: 'auto' }, adapter);
+
+      assert.equal(requested, summaryTokens === 922_000);
+      assert.equal(result.compacted, requested);
+      if (!requested) assert.deepEqual(result.items, input);
+    }
+  });
+
   it('uses model output capacity for large histories independently of conversational output settings', async () => {
     const input: ChatCompletionMessageParam[] = Array.from({ length: 8 }, () => ({ role: 'user', content: 'History' }));
     let requestedTokens = 0;

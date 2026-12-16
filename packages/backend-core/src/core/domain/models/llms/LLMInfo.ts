@@ -66,6 +66,8 @@ export interface LLMInfo extends BaseModelInfo {
   supportsReasoning?: boolean;
   supportedReasoningEfforts?: readonly ReasoningEffort[];
   maxContextLength?: number;
+  /** Provider input ceiling even when the requested response uses fewer tokens. */
+  maxInputTokens?: number;
   maxOutputTokens?: number;
   supportsAgenticVideo?: boolean;
   inputModalities?: string[];

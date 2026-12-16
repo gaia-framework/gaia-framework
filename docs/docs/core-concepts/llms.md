@@ -466,6 +466,37 @@ See [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
 [video understanding](https://developers.openai.com/api/docs/guides/tools-video-understanding)
 and [audio understanding](https://developers.openai.com/api/docs/guides/audio-understanding).
 
+#### GPT-6.3 Astra on Azure Foundry
+
+For an existing [Azure GPT-6.3 Astra deployment](https://ai.azure.com/catalog/models/gpt-6.3-astra),
+add this entry to your private `config.local.yaml` under the
+[configured Azure provider](#azure-foundry-deployments).
+
+```yaml
+ai:
+  llm:
+    providers:
+      azure:
+        deployments:
+          team-astra:
+            template: gpt-6.3-astra
+            deploymentName: your-foundry-deployment
+            api: responses
+```
+
+Select `azure/team-astra` in GAIA. Replace `your-foundry-deployment` with the
+name you deployed. If you use multiple Azure connections, also set `connection`
+on this entry. If your deployment is named `gpt-6.3-astra` and you have one
+connection, the short form `gpt-6.3-astra: {}` under `deployments` is sufficient.
+
+The template uses the Responses API with a 1,050,000-token context window,
+up to 922,000 input tokens and up to 128,000 output tokens. Choosing a smaller
+reply leaves the input limit at 922,000 tokens. Deployment overrides can lower
+the context and output limits. Larger overrides are capped at the values above.
+GAIA's Azure adapter accepts
+text and images and supports tools, structured outputs and reasoning. The audio,
+video and Fast mode options above apply to the direct OpenAI integration.
+
 ### GPT-6.2 Astra and Sol
 
 Select `openai/gpt-6.2-astra` or `openai/gpt-6.2-sol` for Responses requests

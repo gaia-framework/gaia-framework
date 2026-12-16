@@ -575,6 +575,26 @@ describe("ModelServiceImpl", () => {
       );
     });
 
+    it("honors a separate input ceiling without enlarging a smaller configured window", async () => {
+      setProviderId(providerMock1, "fixture");
+      const model = {
+        id: "fixture/capped",
+        providerModel: "capped",
+        displayName: "Capped",
+        provider: "fixture",
+        type: "llm" as const,
+        maxContextLength: 1_050_000,
+        maxInputTokens: 922_000,
+        maxOutputTokens: 128_000,
+      };
+
+      providerMock1.getModels.resolves([model]);
+
+      expect(await modelService.getMaxTokensForModel(model.id)).to.equal(922_000);
+      expect(await modelService.getMaxTokensForModel(model.id, 4096, undefined, { maxTokens: 4096 })).to.equal(922_000);
+      expect(await modelService.getMaxTokensForModel(model.id, 4096, 64_000)).to.equal(59_904);
+    });
+
     it("reserves the same output as accounted execution before fitting automatic history", async () => {
       setProviderId(providerMock1, "fixture");
       const model = {

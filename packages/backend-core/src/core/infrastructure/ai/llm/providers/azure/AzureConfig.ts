@@ -27,6 +27,8 @@ export interface AzureModelTemplate {
   supportsTools?: boolean;
   supportedApis?: AzureSupportedApi[];
   maxContextLength?: number;
+  /** When input is independently limited, deployment overrides can only narrow the model's limits. */
+  maxInputTokens?: number;
   maxOutputTokens?: number;
   defaultSettings?: AzureModelDefaultSettings;
 }
@@ -137,6 +139,10 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "claude-opus-4-7": createAdaptiveClaudeTemplate("claude-opus-4-7", "Claude Opus 4.7 (Azure)"),
   "claude-opus-4-6": createAdaptiveClaudeTemplate("claude-opus-4-6", "Claude Opus 4.6 (Azure)"),
   "claude-sonnet-4-6": createAdaptiveClaudeTemplate("claude-sonnet-4-6", "Claude Sonnet 4.6 (Azure)"),
+  "gpt-6.3-astra": {
+    ...createGpt6ResponsesTemplate("gpt-6.3-astra", "GPT-6.3 Astra (Azure)"),
+    maxInputTokens: 922_000,
+  },
   "gpt-6.2-astra": createGpt6ResponsesTemplate("gpt-6.2-astra", "GPT-6.2 Astra (Azure)"),
   "gpt-6.2-sol": createGpt6ResponsesTemplate("gpt-6.2-sol", "GPT-6.2 Sol (Azure)"),
   "gpt-6.1-sol": createGpt6ResponsesTemplate("gpt-6.1-sol", "GPT-6.1 Sol (Azure)"),
@@ -321,8 +327,8 @@ export function getAzureModelInfo(configService: ConfigService): AzureAIModelInf
         supportsTools = deploymentConfig.supportsTools ?? template.supportsTools;
         supportedApis = deploymentConfig.supportedApis ?? template.supportedApis;
         api = deploymentConfig.api;
-        maxContextLength = deploymentConfig.maxContextLength ?? template.maxContextLength;
-        maxOutputTokens = deploymentConfig.maxOutputTokens ?? template.maxOutputTokens;
+        maxContextLength = resolveDeploymentLimit(template, deploymentConfig, "maxContextLength");
+        maxOutputTokens = resolveDeploymentLimit(template, deploymentConfig, "maxOutputTokens");
       } else {
         // No template: use deployment config only
         defaultSettings = deploymentConfig.defaultSettings;
@@ -365,6 +371,10 @@ export function getAzureModelInfo(configService: ConfigService): AzureAIModelInf
         model.maxContextLength = maxContextLength;
       }
 
+      if (template?.maxInputTokens !== undefined) {
+        model.maxInputTokens = template.maxInputTokens;
+      }
+
       if (maxOutputTokens !== undefined) {
         model.maxOutputTokens = maxOutputTokens;
       }
@@ -375,6 +385,21 @@ export function getAzureModelInfo(configService: ConfigService): AzureAIModelInf
 
       return model;
     });
+}
+
+function resolveDeploymentLimit(
+  template: AzureModelTemplate,
+  deployment: AzureDeploymentConfig,
+  field: "maxContextLength" | "maxOutputTokens",
+): number | undefined {
+  const configured = deployment[field];
+  const limit = template[field];
+
+  if (template.maxInputTokens === undefined || configured === undefined || limit === undefined) {
+    return configured ?? limit;
+  }
+
+  return Math.min(configured, limit);
 }
 
 /** Resolves the catalog model behind an Azure deployment without exposing it publicly. */

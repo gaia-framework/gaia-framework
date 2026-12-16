@@ -694,12 +694,18 @@ export class OpenAIResponsesApiService {
     const modelInfo = this.requireModelInfo(params.model, modelInfoArray);
     // Count the larger first-turn catalog when preparing this Run's bounded history.
     const catalog = OrdinaryVoiceReceiptTurn.forRequest(params)?.offer(createParams) ?? createParams;
+    const reservedOutput = delegatedOutputCap(createParams.max_output_tokens, params.toolExecutionContext)
+      ?? modelInfo.maxOutputTokens ?? 8192;
+    // Context adapters subtract the output reservation from the window to budget input.
+    const windowTokens = modelInfo.maxInputTokens === undefined
+      ? modelInfo.maxContextLength
+      : Math.min(modelInfo.maxContextLength ?? Infinity, modelInfo.maxInputTokens + reservedOutput);
 
     const native = new OpenAIResponsesContextAdapter(
       client,
       modelToUse,
-      modelInfo.maxContextLength,
-      delegatedOutputCap(createParams.max_output_tokens, params.toolExecutionContext) ?? modelInfo.maxOutputTokens ?? 8192,
+      windowTokens,
+      reservedOutput,
       createParams.instructions,
       catalog.tools,
       options?.inputTokenCounter,
@@ -715,16 +721,17 @@ export class OpenAIResponsesApiService {
     const summaryInput = (history: readonly ResponseInputItem[]): ResponseInputItem[] => [
       ...history, { role: 'user', content: 'Return the historical summary JSON now.' },
     ];
-    const summaryCounter = new OpenAIResponsesContextAdapter(client, modelToUse, modelInfo.maxContextLength,
+    const summaryCounter = new OpenAIResponsesContextAdapter(client, modelToUse, windowTokens,
       native.reservedOutputTokens, CONTEXT_SUMMARY_INSTRUCTIONS, [], options?.inputTokenCounter, undefined,
       { text: { format: { type: 'json_schema', name: 'context_summary', strict: true, schema: CONTEXT_SUMMARY_JSON_SCHEMA } },
         reasoning: createParams.reasoning, tool_choice: 'none' });
     // The native compact endpoint has no output ceiling. A bounded summary uses
     // the same deployment and continuation identity with its own ledger admission.
-    const portable = new PortableContextAdapter(modelInfo.maxContextLength, native.reservedOutputTokens, responsesContextCodec, {
+    const portable = new PortableContextAdapter(windowTokens, native.reservedOutputTokens, responsesContextCodec, {
       mediaRetrievalAvailable: hasMediaRetrievalTools(createParams.tools),
       countTokens: (items, signal) => native.countTokens(items, signal),
       countSummaryTokens: (history, signal) => summaryCounter.countTokens(summaryInput(history), signal),
+      maxSummaryInputTokens: modelInfo.maxInputTokens,
       maxSummaryOutputTokens: contextSummaryOutputCap(modelInfo.maxOutputTokens, native.reservedOutputTokens, params.toolExecutionContext),
       summarize: async (history, maxTokens, signal) => {
         const { createParams: summaryParams } = this.createResponsesApiRequestContext({
