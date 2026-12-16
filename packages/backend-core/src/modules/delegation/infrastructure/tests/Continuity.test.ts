@@ -272,6 +272,26 @@ describe('Activity across destinations and devices', function () {
     assert.deepEqual(current.goals[0].assignmentIds, [result.id]);
     await assert.rejects(desk.fromConversation(f.owner, {}, request, command));
   });
+  it('retires the matching device preview when chat proposes the same objective segment', async () => {
+    const { desk, post, read } = setup();
+    const goal = await post({ action: 'objective', title: 'Launch', milestones: ['Verify release'] });
+    const goalId = goal.goals[0].id;
+    const saved = await post({ action: 'plan', goalId });
+    const request = { action: 'plan' as const, revision: saved.revision, goalId };
+    const preview = await desk.preview(f.owner, {}, request);
+    const result = await desk.fromConversation(f.owner, {}, request, {
+      objective: preview.title,
+      steps: preview.steps,
+      permission: preview.permission,
+    });
+    const current = await read();
+    await assert.rejects(
+      post({ action: 'propose', planId: saved.plan?.id, title: preview.title, steps: preview.steps }),
+    );
+    assert.equal(current.plan, undefined);
+    assert.deepEqual((await read()).goals[0].assignmentIds, [result.id]);
+  });
+
   it('binds offers to one call, destination and revision and consumes each answer only once', async () => {
     const { desk, post, app } = setup();
     await post({ action: 'settings', learning: false, alerts: 'important' });

@@ -193,8 +193,12 @@ export class ContinuityService {
       steps: input.steps,
       planId: plan.id,
     });
-    data.plan = pending;
-    data.routineId = pendingRoutine;
+    // A goal has only one current segment. A second preview of it is now stale,
+    // even when the next device fetches the new continuity revision.
+    if (!plan.goalId || plan.goalId !== pending?.goalId) {
+      data.plan = pending;
+      data.routineId = pendingRoutine;
+    }
     await this.service.authorized(owner, scope);
     if (!(await this.store.save(owner, scope, data, proposal))) conflict();
     await this.service.proposalCreated(owner, proposal);

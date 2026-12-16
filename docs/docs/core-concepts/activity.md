@@ -225,7 +225,7 @@ export async function prepare(activity: ActivityClient, scope: ActivityDestinati
 | `plan` | Choose exactly one input. Use `objective` with optional `milestones`, `goalId`, `routineId`, or `assignmentId` with `assignmentRevision`. This replaces the current preview. |
 | `discard`, `propose` | Supply `planId`. To propose, include the reviewed title and steps. Navigate to `proposalId` for separate approval. |
 
-The chat and voice tools `get_briefing`, `plan_next_steps` and `use_routine` read evidence and preview plans without overwriting the owner's draft. For linked plans, pass the preview's `fromBriefing` with the reviewed steps to `propose_delegation`. That tool requires explicit approval to save. Starting work is a separate decision.
+The chat and voice tools `get_briefing`, `plan_next_steps` and `use_routine` read evidence and preview plans without overwriting the owner's draft. For linked plans, pass the preview's `fromBriefing` with the reviewed steps to `propose_delegation`. That tool requires explicit approval to save. Saving a proposal for an objective retires a pending device preview of that same segment. Other drafts stay available. Starting work is a separate decision.
 
 Run the delegation migrations before enabling the new clients. The continuity store uses an owner and destination key plus a revision check. Saving an assignment and its link is one transaction. A separate short-lived offer stores a digest bound to the owner, call and evidence. Delivery uses the existing delegation outbox, notification providers and Insights reservation ledger. No additional service, provider key or model is required.
 
