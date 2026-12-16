@@ -434,13 +434,19 @@ describe('ConnectedDevicesSettings', () => {
         recentReconnectCount: 1,
       },
       defaultPermissions: { read: true, write: true, shell: true, gui: true },
-      supportedActions: ['arduino_led_set_state'],
+      supportedActions: ['arduino_led_set_state', 'read_pin'],
       actionDescriptors: [{
         action: 'arduino_led_set_state',
         capability: 'arduino',
         capabilityLabel: 'Arduino',
         label: 'Set Arduino built-in LED',
         kind: 'actuator',
+      }, {
+        action: 'read_pin',
+        capability: 'arduino',
+        capabilityLabel: 'Arduino',
+        label: 'Read pin',
+        kind: 'sensor',
       }],
       actionAvailability: [{
         action: 'arduino_led_set_state',
@@ -489,6 +495,10 @@ describe('ConnectedDevicesSettings', () => {
     const actionChip = screen.getByText('Set Arduino built-in LED');
     expect(actionChip.getAttribute('aria-disabled')).toBe('true');
     expect(actionChip.getAttribute('title')).toContain('parent device offline');
+    const readChip = screen.getByText('Read pin');
+    expect(readChip.getAttribute('aria-disabled')).toBe('true');
+    expect(readChip.getAttribute('title')).toContain('parent device offline');
+    expect(readChip.compareDocumentPosition(actionChip)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('opens a paged device events dialog from the device card', async () => {
