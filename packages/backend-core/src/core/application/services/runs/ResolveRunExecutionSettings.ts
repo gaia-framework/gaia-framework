@@ -74,7 +74,7 @@ function resolveContext(requested?: RunContextSettings, configured?: RunContextS
   }
 
   const result: RunContextSettings = {
-    mode: 'disabled',
+    mode: 'auto',
     triggerRatio: 0.75,
     targetRatio: 0.5,
     ...configured,

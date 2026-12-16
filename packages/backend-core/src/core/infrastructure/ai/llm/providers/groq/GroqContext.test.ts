@@ -14,6 +14,12 @@ const model = 'groq/llama-3.3-70b-versatile';
 describe('Groq durable context', () => {
   afterEach(() => sinon.restore());
 
+  it('supplies a context window for both Llama chat models without an operator override', () => {
+    const service = createService();
+    for (const id of [model, 'groq/llama-3.1-8b-instant'])
+      expect(service.createContextAdapter(id).contextWindowTokens).to.equal(131072);
+  });
+
   for (const streaming of [false, true]) {
     it(`preserves the delegated 1000-token reservation through ${streaming ? 'streaming' : 'buffered'} context preparation`, async () => {
       const service = createService();
@@ -116,7 +122,7 @@ describe('Groq durable context', () => {
     const adapter = service.createContextAdapter(model);
     const compacted = await adapter.compact(input, 8000);
 
-    expect(adapter.contextWindowTokens).to.be.undefined;
+    expect(adapter.contextWindowTokens).to.equal(131072);
     expect(summarize.firstCall.args[1]).to.equal(model);
     expect(summarize.firstCall.args[2]).to.deep.equal([]);
     expect(summarize.firstCall.args[3]?.maxTokens).to.be.within(128, 8192);

@@ -1295,7 +1295,7 @@ ai:
         maxToolCallRounds: null
         maxDurationMs: null
         context:
-          mode: disabled
+          mode: auto
           triggerRatio: 0.75
           targetRatio: 0.5
     providers:

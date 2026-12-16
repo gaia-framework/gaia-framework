@@ -20,7 +20,6 @@ import { RunEventRepository } from "../../../domain/ports/repositories/runs/RunE
 import { RunExecutionSnapshotRepository } from "../../../domain/ports/repositories/runs/RunExecutionSnapshotRepository.js";
 import { RunRepository } from "../../../domain/ports/repositories/runs/RunRepository.js";
 import { LoggerService } from "../../../domain/ports/services/LoggerService.js";
-import { ConversationContextService } from "../../../domain/services/chat/ConversationContextService.js";
 import { MessageContextService } from "../../../domain/services/chat/MessageContextService.js";
 import { ModelService } from "../../../domain/services/models/ModelService.js";
 import { RunEventBus } from "../../../domain/services/runs/RunEventBus.js";
@@ -54,7 +53,6 @@ export class ScheduledRunDispatchService {
     private readonly instructionResolver: InstructionResolver,
     @inject(CoreTypes.MessageContextService)
     private readonly messageContextService: MessageContextService,
-    @inject(CoreTypes.ConversationContextService) private readonly conversationContextService: ConversationContextService,
     @inject(CoreTypes.RunEventBus) private readonly runEventBus: RunEventBus,
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
     @inject(CoreTypes.MetricsService) private readonly metricsService: MetricsService,
@@ -109,9 +107,7 @@ export class ScheduledRunDispatchService {
       resolvedConversation: conversation,
     }) ?? '';
 
-    const messageHistory = executionSettings.context?.mode === 'auto'
-      ? await this.messageRepository.getMessages(conversationId)
-      : await this.conversationContextService.getRecentMessages(task.userId, conversationId);
+    const messageHistory = await this.messageRepository.getMessages(conversationId);
     const historyWithoutTrigger = messageHistory.filter((message) => message.id !== triggerMessageId);
     const hasInvocations = historyWithoutTrigger.some(message => message.role === 'assistant'
       && message.content.some(item => item.type === 'tool_invocation'));

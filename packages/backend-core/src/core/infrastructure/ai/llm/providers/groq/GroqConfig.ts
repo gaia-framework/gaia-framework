@@ -71,6 +71,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama 3.3 70B (Versatile)',
     provider: 'Groq',
     type: 'llm',
+    maxContextLength: 131072,
     defaultSettings: { maxTokens: 500, temperature: 0.7 }
   },
   {
@@ -79,6 +80,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama 3.1 8B (Instant)',
     provider: 'Groq',
     type: 'llm',
+    maxContextLength: 131072,
     defaultSettings: { maxTokens: 500, temperature: 0.7 }
   },
   {

@@ -161,7 +161,7 @@ describe("RunAppServiceImpl", () => {
         sequence: message.sequence ?? 1,
       })),
       deleteMessages: sandbox.stub(),
-      getMessages: sandbox.stub(),
+      getMessages: sandbox.stub().resolves([]),
       getLatestSequence: sandbox.stub(),
       getLatestSequences: sandbox.stub(),
       getMessage: sandbox.stub(),
@@ -667,6 +667,7 @@ describe("RunAppServiceImpl", () => {
     expect(runExecutionSnapshotRepository.save.firstCall.args[1].watcherEvaluation).to.equal(true);
     expect(runExecutionSnapshotRepository.save.firstCall.args[1].trimmedMessageHistory).to.have.length(1);
     sinon.assert.notCalled(chatSessionService.getRecentMessages);
+    sinon.assert.notCalled(messageRepository.getMessages);
 
     runRepository.getById.resolves({ ...persisted, engineExecutionId: 'execution' });
     expect((await service.createWatcherRun(request, identity)).runId).to.equal(first.runId);
@@ -687,6 +688,33 @@ describe("RunAppServiceImpl", () => {
     expect((await service.createWorkflowRun(request, identity)).runId).to.equal(child.runId);
     sinon.assert.calledOnce(runOrchestrator.dispatchRun);
   });
+
+  for (const mode of ['default', 'disabled'] as const) {
+    it(`loads every authorized message before applying the ${mode} context budget`, async () => {
+      const history = Array.from({ length: 140 }, (_, index) => ({
+        id: 'message-' + index, role: index % 2 ? 'assistant' as const : 'user' as const,
+        content: [{ type: 'text' as const, text: 'History ' + index }],
+      }));
+      messageRepository.getMessages.resolves(history);
+      chatSessionService.getRecentMessages.resolves(history.slice(-5));
+      runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+      runOrchestrator.dispatchRun.resolves({});
+
+      await service.createRun({
+        userId: 'user-1', conversationId: 'conversation-1',
+        content: [{ type: 'text', text: 'What did I ask first?' }],
+        ...(mode === 'disabled' && { execution: { context: { mode } } }),
+      });
+
+      const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
+      expect(snapshot.execution?.context?.mode).to.equal(mode === 'default' ? 'auto' : 'disabled');
+      expect(snapshot.trimmedMessageHistory).to.have.length(history.length + 1);
+      expect(snapshot.trimmedMessageHistory[0].id).to.equal('message-0');
+      sinon.assert.notCalled(chatSessionService.getRecentMessages);
+      if (mode === 'disabled') sinon.assert.calledOnce(messageContextService.trimToContextLimit);
+      else sinon.assert.notCalled(messageContextService.trimToContextLimit);
+    });
+  }
 
   it('preserves authorized full history for durable compaction and freezes execution policy', async () => {
     executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({ enabled: true, maximumDurationMs: 60_000 });
@@ -849,7 +877,7 @@ describe("RunAppServiceImpl", () => {
     const original = JSON.stringify(history);
 
     executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({ enabled: false, durableByDefault: false });
-    chatSessionService.getRecentMessages.resolves(history);
+    messageRepository.getMessages.resolves(history);
     runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
     runOrchestrator.dispatchRun.resolves({});
     await service.createRun({
@@ -1166,7 +1194,7 @@ describe("RunAppServiceImpl", () => {
     let current = original;
     messageRepository.getMessage.callsFake(async () => ({ id: 'voice-input', conversationId: 'conversation-1',
       role: 'user', content: [{ type: 'text', text: current }] }));
-    messageContextService.trimToContextLimit.callsFake(async () => {
+    messageRepository.getMessages.callsFake(async () => {
       current = 'Cancel that.';
       return [];
     });
@@ -2000,7 +2028,8 @@ describe("RunAppServiceImpl", () => {
     expect(dispatched.tools).to.deep.equal([]);
     expect(dispatched.instructions).to.include('one delegated GAIA voice task');
     expect(dispatched.instructions).to.include('Do not call their tools');
-    expect(messageContextService.trimToContextLimit.firstCall.args[2]).to.equal(dispatched.instructions);
+    sinon.assert.notCalled(messageContextService.trimToContextLimit);
+    expect(dispatched.execution?.context?.mode).to.equal('auto');
     expect(dispatched.trimmedMessageHistory.at(-1)?.id).to.equal('input');
   });
 
@@ -2357,8 +2386,7 @@ describe("RunAppServiceImpl", () => {
     });
 
     sinon.assert.calledOnceWithExactly(
-      chatSessionService.getRecentMessages,
-      "user-1",
+      messageRepository.getMessages,
       "conversation-1",
     );
   });
@@ -3205,7 +3233,7 @@ describe("RunAppServiceImpl", () => {
       }
     ] as any[];
 
-    chatSessionService.getRecentMessages.resolves(cachedHistory);
+    messageRepository.getMessages.resolves(cachedHistory);
     messageContextService.trimToContextLimit.rejects(new Error("context rejected"));
 
     let failure: unknown;
@@ -3214,6 +3242,7 @@ describe("RunAppServiceImpl", () => {
       await service.createRun({
         userId: "user-1",
         conversationId: "conversation-1",
+        execution: { context: { mode: "disabled" } },
         content: [{ type: "text", text: "Unsaved" }] as any,
       });
     } catch (error) {

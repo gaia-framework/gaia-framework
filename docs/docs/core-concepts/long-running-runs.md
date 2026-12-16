@@ -88,7 +88,7 @@ ai:
           targetRatio: 0.5
 ```
 
-The example leaves rounds and task duration unlimited and enables automatic context
+These defaults leave rounds and task duration unlimited and enable automatic context
 management. Configure positive `maxToolCallRounds` or `maxDurationMs` values for finite
 defaults. Optional `maximumToolCallRounds` and `maximumDurationMs` fields impose mandatory
 operator ceilings. An explicit request above a ceiling, including `null`, is rejected.
@@ -236,8 +236,10 @@ deadlines also apply during attachment.
 
 Conversation history, execution records and the model's working context are separate.
 Compaction replaces the working context only. It does not delete earlier messages,
-tool results or approval decisions. Durable automatic context management loads the
-authorized conversation history instead of relying on the short recent-message cache.
+tool results or approval decisions. Both context modes load the authorized conversation for ordinary chat, scheduled
+Runs and subagent turns. They apply the model budget after selecting history. A Run
+can therefore see an early message even after many short exchanges. Watcher Runs
+still use their own instruction and evidence. Live voice startup has a separate budget.
 
 When preparing a later durable text Run, GAIA includes recorded tool activity from
 earlier assistant messages as labelled historical data. These records include the
@@ -254,17 +256,20 @@ Canonical conversation messages and execution records remain unchanged.
 
 ### When compaction runs
 
-Automatic compaction requires `execution.context.mode: 'auto'`,
-either requested for that Run or inherited from `ai.llm.options.execution.context`.
-Context mode defaults to `disabled`; checkpointed execution alone does not enable it.
-With context mode disabled, GAIA does not automatically compact the working input.
-Token-aware tool-result delivery can still count the complete request to choose between
-full results and retained references; it does not enable history compaction.
+New Runs default to `execution.context.mode: 'auto'`. A request can override the
+operator setting at `ai.llm.options.execution.context.mode`. GAIA saves the effective
+settings at admission, so a worker restart preserves the policy of an existing Run.
 
-The accepted mode values are exactly `disabled` and `auto`. `disabled` keeps checkpointing,
-recovery, tool-result retention and execution limits; it only disables automatic working-context
-compaction. `auto` enables counting and threshold-based compaction through the selected provider
-adapter. It does not guarantee that every provider, model or media format can be counted.
+| Mode | How GAIA prepares the working input |
+| --- | --- |
+| `auto` (default) | The provider adapter counts the request and compacts older history at the configured threshold. |
+| `disabled` | GAIA estimates input cost, reserves room for tools, instructions and output, and trims oldest messages as necessary. Checkpoints, tool-result retention and execution limits still apply. |
+
+A larger history can increase input cost and latency. Some providers use additional
+requests to count or summarize input. Automatic compaction preserves a working summary
+or provider state and cannot guarantee verbatim recall. When a model cannot count a
+request, lacks a known context window or cannot safely compact it, check the Run's
+recovery status and the adapter's capabilities.
 
 `context.unsupportedContent` is a separate compatibility policy, not another mode:
 
@@ -422,13 +427,17 @@ If reduction cannot produce a smaller input, or the retry is also rejected, the 
 checkpoint for recovery. It does not repeatedly submit the same oversized input or delete saved
 messages. The recovery marker survives worker restart.
 
-Execution settings are captured when a Run is admitted. A request can explicitly choose its
-context mode; otherwise it inherits the configured policy. Changing the operator default does
-not rewrite the settings of existing Runs. An acceptance test that explicitly requests `auto`
-can therefore compact successfully while ordinary requests on the same installation still
-inherit `disabled`.
+### Upgrading an existing installation
 
-Before enabling `auto` for an installation, qualify both a real compaction and its ordinary
+Check for an explicit `mode: disabled` in the application's YAML or private overrides.
+To opt in on an older installation with compaction support, apply the policy shown above
+to the API and Run workers, then restart them. To check the inherited default, start a
+new Run without an explicit context mode. Ask it to recall a synthetic value from the
+first message after at least six more messages. Check the saved Run settings and history
+if the answer is ambiguous. This checks history selection. Test threshold compaction
+separately with a smaller window in a disposable deployment.
+
+Qualify both real compaction and your application's ordinary
 input formats. Text success does not establish image, file or audio compatibility. In particular,
 an Azure deployment that rejects native token counting can use a local text estimate, but that
 fallback cannot infer decoded media cost from an image URL, file identifier or audio reference.

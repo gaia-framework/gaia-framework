@@ -42,7 +42,16 @@ describe('resolveRunExecutionSettings', () => {
 
     expect(settings.maxToolCallRounds).to.be.null;
     expect(settings.deadlineAt).to.equal('2026-10-19T12:01:00.000Z');
-    expect(settings.context?.mode).to.equal('disabled');
+    expect(settings.context).to.deep.equal({ mode: 'auto', triggerRatio: 0.75, targetRatio: 0.5 });
+  });
+
+  it('respects explicit operator and per-Run opt-outs without changing the default for later Runs', () => {
+    const disabled = { context: { mode: 'disabled' as const } };
+    const automatic = { context: { mode: 'auto' as const } };
+    expect(resolveRunExecutionSettings(undefined, disabled).context?.mode).to.equal('disabled');
+    expect(resolveRunExecutionSettings(disabled, automatic).context?.mode).to.equal('disabled');
+    expect(resolveRunExecutionSettings(automatic, disabled).context?.mode).to.equal('auto');
+    expect(resolveRunExecutionSettings(undefined).context?.mode).to.equal('auto');
   });
 
   it('allows more than 100 rounds with the default resolved policy', () => {

@@ -24,14 +24,14 @@ Runs allow the system to:
 
 A run is the canonical server-side record of assistant execution.
 
-Every model offered for task Runs uses checkpointed execution. Tool approval and context compaction depend on the adapter’s capabilities. Requests can omit `execution` or provide
-optional limits and context policy; no execution mode flag is required. Round and duration
-policy is unlimited unless configured. Persisted legacy Runs retain their original format
-and are never relabeled as checkpointed merely because deployment defaults changed. See
-[Long-running Runs](./long-running-runs.md) for policy and migration compatibility.
+Every model offered for task Runs uses checkpointed execution. New Runs inherit
+automatic context management unless the operator or caller selects `disabled`.
+Both modes start with authorized conversation history. The provider adapter determines
+whether an automatic Run can count and compact its input. Round and duration limits
+default to unlimited. Persisted Runs retain their original settings.
 
-For execution limits, optional context compaction and retained workspaces, see
-[Long-running Runs](./long-running-runs.md).
+See [Long-running Runs](./long-running-runs.md#history-and-compaction) for history,
+context budgets, retained workspaces and upgrade guidance.
 
 In the current architecture, runs are also the preferred execution primitive for assistant-bound conversations. An assistant is the durable identity and default configuration, a conversation is the durable thread, and a run is a single execution inside that thread.
 

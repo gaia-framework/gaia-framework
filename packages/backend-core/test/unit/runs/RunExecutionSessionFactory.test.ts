@@ -423,7 +423,7 @@ describe('Durable working context', () => {
 
     for (let index = 0; index < 500; index += 1) {
       session.toolRoundBudget.consume();
-      await session.prepareRequest(binding, ['retained context']);
+      await session.prepareRequest(binding, ['retained context'], f.adapter);
     }
 
     assert.equal(f.state().rounds, 500);
@@ -431,7 +431,7 @@ describe('Durable working context', () => {
 
     assert.equal(resumed.toolRoundBudget.consumed, 500);
     resumed.toolRoundBudget.consume();
-    await resumed.prepareRequest(binding, []);
+    await resumed.prepareRequest(binding, [], f.adapter);
     assert.equal(f.state().rounds, 501);
     assert.deepEqual(resumed.getPreparedInput(), ['retained context']);
   });
@@ -442,7 +442,7 @@ describe('Durable working context', () => {
     const session = await f.factory.create({ ...input, settings });
 
     session.toolRoundBudget.consume();
-    await session.prepareRequest(binding, ['recorded first round']);
+    await session.prepareRequest(binding, ['recorded first round'], f.adapter);
     const resumed = await f.factory.create({ ...input, settings });
 
     assert.throws(() => resumed.toolRoundBudget.consume());

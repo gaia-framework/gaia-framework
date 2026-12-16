@@ -18,7 +18,7 @@ import type { RunToolCallExecutionResult, RunApprovalCheckpoint, PendingRunAppro
 import { measureLatency, observeLatency } from '../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { inject, injectable, optional } from "inversify";
 import { decideFirstVoiceTool, voicePlanningContextHash } from '../voice/runs/VoiceFirstToolDecision.js';
-import { voiceProposalHash } from '../../../domain/models/voice/VoiceFirstToolProposal.js';
+import { isLaterVoiceAcknowledgment, voiceProposalHash } from '../../../domain/models/voice/VoiceFirstToolProposal.js';
 import type { ToolAvailabilityService } from '../../../domain/ports/services/tools/ToolAvailabilityService.js';
 import { ConfigService } from '@gaia-framework/config';
 import type { WorkspaceRunAppService } from '../../../../shared/application/services/workspaces/WorkspaceRunAppService.js';
@@ -761,9 +761,7 @@ export class RunAppServiceImpl implements RunAppService {
       conversationId: run.conversationId,
       timestamp: admission.createdAt,
     };
-    const history = execution?.durable && execution.context?.mode === 'auto'
-      ? await this.messageRepository.getMessages(run.conversationId)
-      : await this.conversationContextService.getRecentMessages(run.userId, run.conversationId);
+    const history = await this.messageRepository.getMessages(run.conversationId);
     const projected = execution?.durable
       ? await this.projectHistoricalMessages(run.conversationId, history.filter(message => message.id !== trigger.id), tools)
       : history.filter(message => message.id !== trigger.id);
@@ -1506,21 +1504,11 @@ export class RunAppServiceImpl implements RunAppService {
             })
             : this.memoryContextAppService.composeInstructions(dto.userId,instructions,contextScope,{includeLearned:false}));
         });
-      const voiceHistoryArgs: [trigger?: Message, includeEarlierRecordings?: boolean] = voice
-        ? [voice.preview || voice.admission.firstToolProposal ? existingTrigger : undefined, false] : [];
+      // Both modes start from canonical history. Only the budgeting step differs.
       // Each watcher Run has its own saved instruction and evidence. The originating
       // conversation supplies its model, memory, permissions and visible receipt.
       const messageHistoryPromise = dto.conversationId && !watcher
-        ? timeStep(
-          "getRecentConversationMessages",
-          () => execution?.durable && execution.context?.mode === 'auto'
-            ? this.messageRepository.getMessages(dto.conversationId)
-            : this.conversationContextService.getRecentMessages(
-              dto.userId,
-              dto.conversationId,
-              ...voiceHistoryArgs,
-            ),
-        )
+        ? timeStep("getRecentConversationMessages", () => this.messageRepository.getMessages(dto.conversationId))
         : Promise.resolve([] as Message[]);
       const [model, resolvedInstructions, messageHistory] = await Promise.all([
         timeStep(
@@ -1617,8 +1605,10 @@ export class RunAppServiceImpl implements RunAppService {
       // The synthetic trigger already includes the following captions in speech order.
       const caption = voice?.admission.firstToolProposal?.caption ?? voice?.admission.caption;
       const following = new Set(caption?.following?.filter(part => !part.assistantTextHash).map(part => part.messageId));
+      const planningTrigger = voice?.preview || voice?.admission.firstToolProposal ? existingTrigger : undefined;
       const historicalMessages = messageHistory.filter(message => !existingTrigger
-        || message.id !== existingTrigger.id && !(message.id && following.has(message.id)));
+        || message.id !== existingTrigger.id && !(message.id && following.has(message.id))
+          && !isLaterVoiceAcknowledgment(message, planningTrigger));
       const projectedHistory = execution?.durable
         ? await this.projectHistoricalMessages(dto.conversationId, historicalMessages, tools)
         : historicalMessages;
