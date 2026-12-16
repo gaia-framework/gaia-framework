@@ -73,6 +73,7 @@ export async function budgetOpenAIAcceptanceFetch(ledgerPath: string, nativeFetc
       const events = text.startsWith('data:') || text.includes('\ndata:')
         ? text.split('\n').filter(line => line.startsWith('data: ')).map(line => line.slice(6)).filter(line => line !== '[DONE]')
         : [text];
+      let observedUsage = false;
       for (const event of events) {
         let value;
         try { value = JSON.parse(event); } catch { continue; }
@@ -80,11 +81,14 @@ export async function budgetOpenAIAcceptanceFetch(ledgerPath: string, nativeFetc
         const inputTokens = chat ? usage?.prompt_tokens : usage?.input_tokens;
         const outputTokens = chat ? usage?.completion_tokens : usage?.output_tokens;
         if (!Number.isSafeInteger(inputTokens) || !Number.isSafeInteger(outputTokens)) continue;
+        observedUsage = true;
         ledger.observedResponses += 1;
         ledger.observedInputTokens += inputTokens;
         ledger.observedOutputTokens += outputTokens;
       }
-      await save();
+      // The reservation was persisted before transport. A response without
+      // usage must not rewrite it after a fixture has closed or restarted.
+      if (observedUsage) await save();
     }).catch(() => undefined);
     return response;
   };
