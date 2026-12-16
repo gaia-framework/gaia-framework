@@ -105,6 +105,8 @@ export type { ApiErrorResponse } from './shared/types/errorTypes.js';
 export type { AuthenticatedRequest } from './shared/types/authTypes.js';
 export type { VideoGenerationModelInfo } from './core/domain/models/videos/VideoGenerationModelInfo.js';
 export type { VideoGenerationOptions, VideoReference, ResolvedVideoReference, VideoGenerationContext } from './core/domain/models/videos/VideoGenerationRequest.js';
+export { MusicGenerationFailure, type MusicGenerationProvider, type GenerateMusicParams,
+  type GeneratedMusic, type MusicGenerationModelInfo, type MusicFormat } from './core/domain/ports/ai/music/MusicGenerationProvider.js';
 export type { VideoGenerationProvider, GenerateVideoParams } from './core/domain/ports/ai/videos/VideoGenerationProvider.js';
 export type { ImageGenerationModelInfo } from './core/domain/models/images/ImageGenerationModelInfo.js';
 export type { ImageEditRequest, ImageEditResult, ImageEditLimits, ImageEditModelInfo, ImageEditSize } from './core/domain/models/images/ImageEditing.js';

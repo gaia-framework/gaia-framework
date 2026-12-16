@@ -1012,6 +1012,19 @@ workflows:
     certificateFile: ${WORKFLOWS_TEMPORAL_CLOUD_CERT_FILE:-}
     privateKeyFile: ${WORKFLOWS_TEMPORAL_CLOUD_KEY_FILE:-}
 
+delegation:
+  mode: ${DELEGATION_MODE:-off}
+  workflows: ${DELEGATION_WORKFLOWS_ENABLED:-false}
+  reminders: ${DELEGATION_REMINDERS_ENABLED:-false}
+  selectedReminders: ${DELEGATION_SELECTED_REMINDERS_ENABLED:-false}
+  suspendWrites: ${DELEGATION_SUSPEND_WRITES:-false}
+  dailyChangeLimit: ${DELEGATION_DAILY_CHANGE_LIMIT:-20}
+  drafts: ${DELEGATION_DRAFT_PRS_ENABLED:-false}
+  resolverImage: ${DELEGATION_RESOLVER_IMAGE:-disabled}
+  releaseActions: ${DELEGATION_RELEASE_ACTIONS:-none}
+  releases: ${DELEGATION_RELEASE_PLANS_ENABLED:-false}
+  context: ${DELEGATION_CONTEXT_ENABLED:-false}
+
 proactiveIntelligence:
   enabled: ${PROACTIVE_INTELLIGENCE_ENABLED:-false}
   shadow: ${PROACTIVE_INTELLIGENCE_SHADOW:-false}
@@ -1042,6 +1055,8 @@ tools:
   capabilities:
     workflows:
       enabled: ${WORKFLOWS_TOOL_ENABLED:-true}
+    delegation:
+      enabled: ${DELEGATION_TOOL_ENABLED:-true}
     insights:
       enabled: ${INSIGHTS_TOOL_ENABLED:-false}
     watchers:
@@ -1089,6 +1104,8 @@ tools:
       enabled: ${IMAGE_GENERATION_TOOL_ENABLED:-false}
     imageEditing:
       enabled: ${IMAGE_EDITING_TOOL_ENABLED:-false}
+    musicGeneration:
+      enabled: ${MUSIC_GENERATION_TOOL_ENABLED:-false}
     videoGeneration:
       enabled: ${VIDEO_GENERATION_TOOL_ENABLED:-false}
     knowledgeBase:
@@ -1239,6 +1256,8 @@ workspace-executor:
   provider: ${WORKSPACE_EXECUTOR_PROVIDER:-docker}
   image: ${WORKSPACE_EXECUTOR_IMAGE:-gaia-workspace-executor:latest}
   guiImage: ${WORKSPACE_EXECUTOR_GUI_IMAGE:-gaia-workspace-executor-gui:latest}
+  # Host address for direct Docker VNC viewers. Use a private interface only when remote access is required.
+  vncBindAddress: ${WORKSPACE_EXECUTOR_VNC_BIND_ADDRESS:-127.0.0.1}
   jwtSecret: ${WORKSPACE_EXECUTOR_JWT_SECRET:-""}
   callbackHttpUrl: ${WORKSPACE_EXECUTOR_CALLBACK_HTTP_URL:-http://host.docker.internal:3001/api/v1}
   callbackWebSocketUrl: ${WORKSPACE_EXECUTOR_CALLBACK_WEBSOCKET_URL:-ws://host.docker.internal:3001/runner}
@@ -1508,6 +1527,12 @@ ai:
 
   youtube:
     decipherTimeoutMs: ${YOUTUBE_DECIPHER_TIMEOUT_MS:-1000}
+
+  music:
+    providers:
+      google:
+        enabled: ${GOOGLE_MUSIC_PROVIDER_ENABLED:-false}
+        apiKey: ${GOOGLE_AI_API_KEY:-""}
 
   videos:
     providers:

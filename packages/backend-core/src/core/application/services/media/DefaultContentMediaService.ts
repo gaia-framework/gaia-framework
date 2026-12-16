@@ -205,6 +205,12 @@ export class DefaultContentMediaService implements ContentMediaService {
           return OMIT_STRUCTURED_VALUE;
         }
 
+        // A music tool receipt can be replayed on a text-only model. Only an explicit
+        // audio attachment should send the recording back through the model input path.
+        if (purpose === 'model_input' && media.type === 'audio' && media.metadata?.music === true) {
+          return { type: 'audio', mediaId: media.id };
+        }
+
         if (purpose === 'model_input' && media.type === 'image' && media.mimeType === 'image/gif') {
           return this.animatedGifModelInput(media);
         }

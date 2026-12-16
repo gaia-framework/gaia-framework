@@ -62,6 +62,7 @@ const ToolInvocationContent: React.FC<ToolInvocationContentProps> = ({ item, fal
   const pendingApproval = item.pendingApproval;
   const hasApprovalControls = Boolean(pendingApproval && item.status === 'requires_approval' && onApprovalDecision);
   const imageResult = getImageResultKind(item);
+  const musicResult = item.status === 'completed' && item.functionName === 'generate_music';
   const videoResult = item.status === 'completed' && item.functionName === 'generate_video';
 
   const handleApprovalDecision = async (decision: 'approve' | 'reject') => {
@@ -106,12 +107,12 @@ const ToolInvocationContent: React.FC<ToolInvocationContentProps> = ({ item, fal
       {showDetails && showDetailsToggle && (
         <Collapse in={isExpanded}>
           <div id={`${toolInvocationId}-details`}>
-            <ToolInvocationDetails item={item} hideMedia={imageResult !== undefined || videoResult} />
+            <ToolInvocationDetails item={item} hideMedia={imageResult !== undefined || videoResult || musicResult} />
           </div>
         </Collapse>
       )}
-      {(imageResult || videoResult) && (
-        <ToolResultMedia value={item.displayResult} imageResult={imageResult} videoResult={videoResult} />
+      {(imageResult || videoResult || musicResult) && (
+        <ToolResultMedia value={item.displayResult} imageResult={imageResult} videoResult={videoResult} musicResult={musicResult} />
       )}
       {pendingApproval && (
         <div className="approval-message realtime-approval-message">

@@ -131,7 +131,7 @@ await runVoiceMediaProcess(undefined, (input, peer, receive) => {
     return connection;
   };
   const nativeReceipts = new Map<string, string>();
-  const live = new OpenAILiveRtcConnection(client, input, observedPeer, event => {
+  const live = OpenAILiveRtcConnection.connect(client, input, observedPeer, event => {
     if (event.type === 'ack' && event.commandType === 'session.instructions.appended') {
       const receipt = nativeReceipts.get(event.commandId);
       if (receipt) {

@@ -463,14 +463,14 @@ export class NativeRunEngine implements RunEngine {
         proposal = input.firstToolProposal;
       }
 
-      const triggerImageIds = this.triggerImageIds(input);
+      const attachments = this.triggerAttachments(input);
       if (await this.workflowWritesSuspended(run)) {
         await this.parkForRecovery(run, { code: 'workflow_external_writes_suspended' }, authority);
         return;
       }
 
       for await (const event of this.llmExecutionService.executeEvents({
-        triggerImageIds,
+        ...attachments,
         contextScope: input.contextScope,
         ...(input.fastMode && { fastMode: input.fastMode }),
         ...(input.audioUnderstanding && { audioUnderstanding: input.audioUnderstanding }),
@@ -1301,15 +1301,19 @@ export class NativeRunEngine implements RunEngine {
     return { runId: run.id, status: "cancelling" };
   }
 
-  private triggerImageIds(input: StartRunInput) {
+  private triggerAttachments(input: StartRunInput) {
     const trigger = input.trimmedMessageHistory.find(
       message => message.id === input.triggerMessageId && message.role === 'user'
     );
-    const ids = trigger?.content.flatMap(item => item.type === 'image' ? [item.mediaId] : []);
-    if (input.imageEditSelection && ids?.[0] !== input.imageEditSelection.maskSourceMediaId) {
+    const triggerImageIds = trigger?.content.flatMap(item => item.type === 'image' ? [item.mediaId] : []);
+    if (input.imageEditSelection && triggerImageIds?.[0] !== input.imageEditSelection.maskSourceMediaId) {
       throw classifyStoredAIExecutionFailure('provider_request_rejected');
     }
-    return ids;
+
+    // A selected listening range does not authorize sending the entire file to a music model.
+    const triggerAudioIds = input.audioUnderstanding ? [] :
+      trigger?.content.flatMap(item => item.type === 'audio' ? [item.mediaId] : []);
+    return { triggerImageIds, triggerAudioIds };
   }
 
   private async workflowWritesSuspended(run: Run): Promise<boolean> {

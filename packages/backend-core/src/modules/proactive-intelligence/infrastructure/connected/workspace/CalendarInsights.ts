@@ -368,6 +368,27 @@ export class CalendarInsights implements Connector {
     return intervals;
   }
 
+  // On-demand personal picker only. Solo appointments do not become unsolicited meeting alerts.
+  private async appointments(selection: Selection, ctx: ReadContext, signal: AbortSignal) {
+    const { account, calendarId, source } = selection;
+    const user = ctx.account.userId;
+    const until = ctx.now + 7 * day;
+    const events = await pages(this.service, user, account, signal, {
+      calendarId, timeMin: iso(ctx.now), timeMax: iso(until),
+    });
+    await verifyAccount(this.office, user, account, 'calendar.read');
+    return events.flatMap(raw => {
+      const event = meeting.safeParse(raw).data;
+      if (!event || event.calendarId !== calendarId) return [];
+      const starts = Date.parse(event.start.dateTime);
+      const own = event.organizer?.self && (account.provider === 'microsoft'
+        ? event.status === 'organizer' : event.status === 'confirmed');
+      if (!own && !attending(event, account)) return [];
+      if (starts <= ctx.now || starts > until || Date.parse(event.end.dateTime) <= starts) return [];
+      return [{ source, key: key(user, source, event.id), title: event.title.slice(0,180), startsAt: iso(starts) }];
+    });
+  }
+
   private binding(selection: Selection): Binding {
     const label = selection.calendarName + ' · ' + selection.account.providerAccountUsername;
     return {
@@ -377,6 +398,7 @@ export class CalendarInsights implements Connector {
         label,
         description: 'Check upcoming meetings. With availability enabled, defer alerts during busy time.',
       },
+      appointments: (ctx, signal) => this.appointments(selection, ctx, signal),
       calendarWindow: (ctx, signal, until) => this.calendarWindow(selection, ctx, signal, until),
       busy: (ctx, signal) => this.busy(selection, ctx, signal),
       read: async (ctx, signal) => {

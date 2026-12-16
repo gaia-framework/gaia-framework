@@ -1,5 +1,6 @@
 import type {
   GaiaFrameworkClient,
+  GenerateMusicParams,
   GenerateVideoParams,
   GenerateImageParams,
   MediaDto,
@@ -20,6 +21,14 @@ export class MediaService {
 
   createLayerDocument(sourceMediaId: string, signal: AbortSignal) {
     return this.client.images.createLayerDocument(sourceMediaId, { signal });
+  }
+
+  listMusicModels() {
+    return this.client.music.listModels();
+  }
+
+  generateMusic(params: GenerateMusicParams, signal: AbortSignal) {
+    return this.client.music.generateMusic(params, { signal, delivery: 'library' });
   }
 
   listVideoModels() {

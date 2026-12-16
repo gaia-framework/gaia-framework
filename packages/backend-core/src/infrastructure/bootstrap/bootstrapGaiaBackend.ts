@@ -23,6 +23,7 @@ import type { UserEventBus } from "../../core/domain/services/user-events/UserEv
 import { ToolRegistry } from "../../core/infrastructure/ai/tools/registry/ToolRegistry.js";
 import { builtInMcpServers } from "../../core/infrastructure/mcp/config/mcpServersConfig.js";
 import { resolveEffectiveMcpServersConfig } from "../mcp/config/mcpConfigResolver.js";
+import type { MusicProviderRegistry } from "../../core/domain/services/media/MusicProviderRegistry.js";
 import { EmbeddingModelProvider, ToolSpec, SpeechCloningProvider, SpeechToTextProvider, TextToSpeechProvider, VideoGenerationProvider } from "../../main.js";
 import { RedisClientManager } from "../../shared/cache/redis/RedisClientManager.js";
 import type { SocketInvocationRouterRegistry } from '../routing/SocketInvocationRouterRegistry.js';
@@ -655,6 +656,12 @@ async function initializeRuntime(
 
     if (options.bootstrapInitialOwner) {
       await bootstrapInitialOwner();
+    }
+
+    if (configService.getOptionalBoolean('objectStorage.enabled')) {
+      for (const provider of options.backendOptions?.musicGenerationProviders ?? []) {
+        getRuntimeContainer().get<MusicProviderRegistry>(CoreTypes.MusicProviderRegistry).register(provider);
+      }
     }
 
     await Promise.all([

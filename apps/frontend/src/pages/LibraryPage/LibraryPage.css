@@ -262,8 +262,39 @@
 
 .media-card-image-wrapper-audio {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   padding: 0.75rem;
+}
+
+.media-card-image-wrapper-audio:has([role="alert"]) {
+  aspect-ratio: auto;
+}
+
+.library-page .media-card-image-wrapper-audio:has(.library-music-label) {
+  align-content: center;
+  gap: .8rem;
+  background: var(--gaia-dialog-field);
+}
+
+.library-music-label {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  padding-inline: .5rem;
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+.library-music-label svg {
+  color: var(--library-accent);
+}
+
+.library-music-label span {
+  margin-inline-start: auto;
+  color: var(--library-muted);
+  font-size: .75rem;
+  font-weight: 500;
 }
 
 .media-card-image-wrapper audio,
@@ -631,13 +662,51 @@
   position: relative;
 }
 
+.library-picker-with-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9.25rem, 30%);
+  column-gap: .75rem;
+}
+
+.library-picker-with-action .form-label { grid-column: 1 / -1; }
+
+.library-picker-with-action .btn {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .4rem;
+  min-height: 42px;
+  font-size: .9rem;
+}
+
 .library-picker-input .form-control {
-  padding-inline-end: 4.75rem;
+  padding-inline-end: 2.75rem;
   text-overflow: ellipsis;
 }
 
+.library-picker-input:has(.MuiAutocomplete-clearIndicator) .form-control {
+  padding-inline-end: 5rem;
+}
+
+.library-picker-input .MuiAutocomplete-endAdornment {
+  display: inline-flex;
+  inset-inline-end: .25rem;
+}
+
+.library-picker-input .MuiAutocomplete-clearIndicator {
+  visibility: visible;
+}
+
 .library-picker-input .MuiIconButton-root {
+  width: 36px;
+  height: 36px;
+  margin: 0;
   color: var(--bs-secondary-color);
+}
+
+.library-picker-input .MuiIconButton-root:hover {
+  background-color: var(--gaia-dialog-hover);
+  color: var(--gaia-dialog-text);
 }
 
 .library-picker-menu .MuiAutocomplete-paper {
@@ -800,15 +869,42 @@
   outline-offset: 3px;
 }
 
+/* The saved-media menu is portaled outside the dialog content. */
+.library-dialog,
+.library-picker-menu {
+  --bs-body-bg: var(--gaia-dialog-surface);
+  --bs-body-color: var(--gaia-dialog-text);
+  --bs-emphasis-color: var(--gaia-dialog-text);
+  --bs-secondary-color: var(--gaia-dialog-muted);
+  --bs-secondary-bg: var(--gaia-dialog-hover);
+  --bs-tertiary-bg: var(--gaia-dialog-field);
+  --bs-border-color: var(--gaia-dialog-border);
+  --bs-link-color: var(--gaia-dialog-primary);
+}
+
 .library-dialog {
   margin-inline: auto;
   max-width: calc(100% - 1rem);
+  --bs-modal-header-border-color: var(--gaia-dialog-border);
+  --bs-modal-footer-border-color: var(--gaia-dialog-border);
   --bs-modal-padding: clamp(1rem, 3vw, 1.4rem);
   --bs-modal-header-padding: 1rem var(--bs-modal-padding);
 }
 
 .library-dialog .modal-body {
   overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gaia-scrollbar-thumb) transparent;
+}
+
+.library-dialog :is(.form-select, .form-control):focus {
+  border-color: var(--gaia-dialog-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gaia-dialog-primary) 18%, transparent);
+}
+
+.library-dialog :is(.btn, .btn-close, summary):focus-visible {
+  outline: 2px solid var(--gaia-dialog-primary);
+  outline-offset: 2px;
 }
 
 .library-dialog .modal-title {
@@ -826,6 +922,108 @@
 
 .library-composer-dialog { width: 42rem; }
 .library-upload-dialog { width: 36rem; }
+
+.music-modes {
+  display: flex;
+  border-bottom: 1px solid var(--gaia-dialog-border);
+  margin-top: -.5rem;
+}
+
+.music-modes label {
+  position: relative;
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  border-radius: .5rem .5rem 0 0;
+  color: var(--gaia-dialog-muted);
+  cursor: pointer;
+}
+
+.music-modes label:hover:has(input:enabled:not(:checked)) {
+  background: var(--gaia-dialog-hover);
+  color: var(--gaia-dialog-text);
+}
+
+.music-modes label:has(input:checked) { color: var(--gaia-dialog-primary); }
+
+.music-modes label:has(input:checked)::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  border-bottom: 2px solid currentColor;
+}
+
+.music-modes label:has(input:focus-visible) {
+  outline: 2px solid var(--gaia-dialog-primary);
+  outline-offset: -2px;
+}
+
+.music-modes label:has(input:disabled) { cursor: default; }
+
+.music-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .4rem;
+}
+
+.music-source small,
+.music-notice,
+.music-dialog .form-text {
+  color: var(--gaia-dialog-muted);
+  font-size: .8125rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.music-progress {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  font-size: .875rem;
+}
+
+.music-progress progress {
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--gaia-dialog-primary);
+}
+
+.music-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9.25rem, 30%);
+  gap: .75rem;
+}
+
+.music-options > div { min-width: 0; }
+.music-options select { text-overflow: ellipsis; }
+.music-pending { display: flex; align-items: center; gap: 1rem; padding-block: 1rem; }
+.music-pending .spinner-border { flex-shrink: 0; color: var(--bs-link-color); }
+.music-pending p { color: var(--bs-secondary-color); }
+
+@media (max-width: 480px) {
+  .music-modes label { flex-direction: column; gap: .2rem; min-height: 56px; }
+  .music-options { grid-template-columns: minmax(0, 1fr) minmax(6.25rem, 30%); }
+  .library-picker-with-action { grid-template-columns: minmax(0, 1fr); }
+  .library-picker-with-action .btn { margin-top: .5rem; }
+}
+
+@media (max-width: 360px) {
+  .music-options { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-height: 500px) {
+  .music-dialog {
+    --bs-modal-margin: .5rem;
+    --bs-modal-header-padding: .5rem 1rem;
+    --bs-modal-padding: 1rem;
+  }
+  .music-dialog .modal-body { padding-block: .75rem; }
+  .music-dialog .modal-footer { padding: .25rem .75rem; }
+  .music-dialog .video-composer-fields { gap: .625rem; }
+}
 
 .library-dropzone {
   display: grid;

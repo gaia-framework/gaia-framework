@@ -11,6 +11,8 @@ This chart deploys the GAIA backend in one of two modes:
 - **Distributed:** separate API and worker Deployments, with optional autoscaling,
   PodDisruptionBudget and a database migration Job.
 
+For Activity and delegated goals, layer [values-delegation.yaml](examples/values-delegation.yaml) after your existing values to allow private preparation with writes suspended. The chart supplies the same settings to the API and workers. Leave `delegation` empty to use existing backend configuration. [Deployment and recovery](../../docs/docs/deployment/delegation.md)
+
 Native workflows use GAIA’s SQL store and scheduler by default. To enable Temporal Cloud or an existing self-hosted Temporal namespace, configure the corresponding profile under `workflows`. To run a self-hosted service on Kubernetes, install Temporal’s chart as a separate release. The optional `workflows.canary` CronJob can exercise one published workflow per enabled profile. [Workflow deployment guide](../../docs/docs/deployment/workflows.md)
 
 For a custom backend image, the API uses the image's startup command. Configure

@@ -1896,6 +1896,7 @@ const WorkspaceExecutorSchema = z.object({
   provider: z.literal("docker").default("docker"),
   image: z.string().default("gaia-workspace-executor:latest"),
   guiImage: z.string().default("gaia-workspace-executor-gui:latest"),
+  vncBindAddress: z.union([z.ipv4(), z.ipv6()]).default('127.0.0.1'),
   jwtSecret: z.string().optional(),
   callbackHttpUrl: z.string().url().refine(value => value.startsWith('http://') || value.startsWith('https://'), {
     message: 'workspace executor callback HTTP URL must use http or https',
@@ -2257,6 +2258,12 @@ const AiSchema = z.object({
     decipherTimeoutMs: zNum.pipe(z.number().int().min(10).max(30_000)).default(1_000),
   }).strict().optional(),
 
+  music: z.object({
+    providers: z.object({
+      google: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
+    }).optional(),
+  }).optional(),
+
   videos: z.object({
     providers: z.object({
       'sand-ai': Enabled.extend({
@@ -2487,6 +2494,24 @@ export const BackendConfigSchema = z.object({
   voiceMedia: VoiceMediaConfig,
   scheduledTasks: ScheduledTasksConfig.optional(),
   workflows: WorkflowsConfigSchema.optional(),
+  delegation: z.object({
+    mode: z.enum(['off', 'observe', 'prepare', 'execute']).default('off'),
+    workflows: zBool.default(false),
+    reminders: zBool.default(false),
+    selectedReminders: zBool.default(false),
+    resolverImage: z.string().regex(/^(?:disabled|(?:[a-z0-9][a-z0-9._:/-]*@)?sha256:[a-f0-9]{64})$/).default('disabled'),
+    releaseActions: z.string().refine(
+      (value) => value === 'none' || value.split(',').every((entry) =>
+        ['branch', 'apply-patch', 'merge', 'rerun', 'publish', 'dispatch', 'tag', 'draft-release'].includes(entry.trim()),
+      ),
+      'Choose a comma-separated list of supported release actions or none.',
+    ).default('none'),
+    releases: zBool.default(false),
+    suspendWrites: zBool.default(false),
+    dailyChangeLimit: zNum.pipe(z.number().int().min(0).max(1000)).default(20),
+    drafts: zBool.default(false),
+    context: zBool.default(false),
+  }).optional(),
   proactiveIntelligence: z.object({
     enabled: zBool.default(false),
     shadow: zBool.default(false),

@@ -1,3 +1,4 @@
+import TimelineOutlined from '@mui/icons-material/TimelineOutlined';
 import ProjectsSection from './ProjectsSection';
 import MoveConversationDialog from '../../pages/Projects/MoveConversationDialog';
 import React, { useEffect, useRef, useState } from 'react';
@@ -211,6 +212,16 @@ export const Sidebar: React.FC = () => {
           isActive={location.pathname === '/knowledge'}
           onClick={() => {
             navigate('/knowledge');
+            finishNavigation();
+          }}
+        />
+
+        <SimpleSection
+          title="Activity"
+          icon={<TimelineOutlined className="section-icon" />}
+          isActive={location.pathname.startsWith('/activity')}
+          onClick={() => {
+            navigate('/activity');
             finishNavigation();
           }}
         />

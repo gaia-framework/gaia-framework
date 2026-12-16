@@ -1,3 +1,4 @@
+import { approvedTrackingContext, trackingControl } from '../../../../tools/registry/TrackingDecision.js';
 import { ToolExecutionFailure, toModelVisibleToolFailure } from '../../../../tools/executors/ToolExecutionFailure.js';
 import { LoggerService } from "../../../../../../domain/ports/services/LoggerService.js";
 import { EventDispatcher } from "../../../base/realtime/RealtimeEventDispatcher.js";
@@ -228,7 +229,8 @@ export class OpenAIRealtimeEventHandlerRegistry {
     );
     await this.updatePersistedDisplayContent(connectionId, contentItem);
 
-    if (this.approvalDecisionMode === 'direct_tool_output' && (input.source ?? 'ui') === 'ui') {
+    const nativeTracking = result.checkpoint.functionName === trackingControl;
+    if ((nativeTracking || this.approvalDecisionMode === 'direct_tool_output') && (input.source ?? 'ui') === 'ui') {
       await this.submitDirectToolApprovalDecision(connectionId, input, result.checkpoint);
       return;
     }
@@ -1410,7 +1412,11 @@ export class OpenAIRealtimeEventHandlerRegistry {
       const output = await this.toolExecutor.execute({
         toolName: checkpoint.functionName,
         toolArguments: checkpoint.rawArguments,
-        context: checkpoint.toolExecutionContext,
+        context: checkpoint.functionName === trackingControl && checkpoint.decisionIntent
+          ? approvedTrackingContext(checkpoint.toolExecutionContext, checkpoint.pendingApproval, {
+              ...checkpoint.decisionIntent, conversationId: this.connectionContextService.getConversationId(checkpoint.connectionId),
+            })
+          : checkpoint.toolExecutionContext,
         providerToolCallId: checkpoint.providerToolCallId,
       });
       checkpoint.status = 'completed';
@@ -1517,6 +1523,11 @@ export class OpenAIRealtimeEventHandlerRegistry {
   ) {
     if (checkpoint.status !== 'pending') {
       throw new Error(`Realtime approval request is already ${checkpoint.status}`);
+    }
+
+    if (checkpoint.functionName === trackingControl &&
+        (checkpoint.decisionIntent?.source !== 'ui' || input.conversationId !== checkpoint.conversationId)) {
+      throw new Error('Confirm this tracking request in the app.');
     }
 
     if (checkpoint.decisionIntent && checkpoint.decisionIntent.decision !== input.decision) {
@@ -1825,6 +1836,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
 
     const userId = this.connectionContextService.getUserId(connectionId);
     let completedFunctionCallCount = 0;
+    let waitingForTrackingDecision = false;
 
     for (const functionCallItem of functionCallItems) {
       this.loggerService.debug("Realtime function call received.");
@@ -1941,6 +1953,13 @@ export class OpenAIRealtimeEventHandlerRegistry {
         });
         this.upsertPendingDisplayContent(connectionId, event.response.id, checkpoint.contentItem, checkpointTimelineMetadata);
 
+        // Native tracking has exactly one answer to the original tool call. A second
+        // provider turn asking for approval can race the authenticated UI decision.
+        if (toolName === trackingControl) {
+          waitingForTrackingDecision = true;
+          continue;
+        }
+
         this.webSocketService.sendMessage(connectionId, {
           type: 'conversation.item.create',
           item: {
@@ -2000,7 +2019,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
       completedFunctionCallCount += 1;
     }
 
-    if (completedFunctionCallCount === 0) {
+    if (waitingForTrackingDecision || completedFunctionCallCount === 0) {
       return;
     }
 

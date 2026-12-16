@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { MediaDto } from '@gaia-framework/browser-sdk';
 import LayerEditor from '../../Media/LayerEditor/LayerEditor';
 import DownloadIcon from '@mui/icons-material/Download';
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import UseImageForEditButton from '../Messages/UseImageForEditButton';
 
 import { useServices } from '../../../hooks/useServices';
 import { readOriginalImage, saveOriginalImage } from '../../../utils/downloadOriginalImage';
+import { createMediaDownloadUrl } from '../../../utils/mediaDownload';
 
 import { collectToolResultMedia, type ToolResultMediaItem } from '../../../utils/toolResultMedia';
 
@@ -49,10 +52,11 @@ function getResultTitle(count: number, imageResult?: ImageResultKind, videoResul
 }
 
 /** Keep playback position and buffered bytes when only delivery metadata changes. */
-function ToolVideoPreview({
+function ToolPlayer({
   url,
   recover,
-}: Readonly<{ url: string; recover: () => Promise<string | null> }>) {
+  audioLabel,
+}: Readonly<{ url: string; recover: () => Promise<string | null>; audioLabel?: string }>) {
   const [previewUrl, setPreviewUrl] = useState(url);
   const recovered = useRef(false);
   const mounted = useRef(true);
@@ -75,6 +79,10 @@ function ToolVideoPreview({
     });
   };
 
+  if (audioLabel) {
+    return <audio controls aria-label={audioLabel} preload="metadata" src={previewUrl} onError={onError} />;
+  }
+
   return (
     <video // NOSONAR -- tool media has no caption-track contract yet.
       controls
@@ -89,12 +97,14 @@ function ToolVideoPreview({
 const ToolResultMedia: React.FC<{
   value: unknown;
   imageResult?: ImageResultKind;
+  musicResult?: boolean;
   videoResult?: boolean;
-}> = ({ value, imageResult, videoResult }) => {
+}> = ({ value, imageResult, videoResult, musicResult }) => {
   const { mediaService } = useServices();
   const items = Array.from(new Map(
     collectToolResultMedia(value)
       .filter(item => !videoResult || item.type === 'video')
+      .filter(item => !musicResult || item.type === 'audio')
       .map(item => [item.mediaId, item]),
   ).values());
   const [layerSource, setLayerSource] = useState<MediaDto>();
@@ -172,26 +182,44 @@ const ToolResultMedia: React.FC<{
     const pendingWindow = window.open('about:blank', '_blank');
     if (pendingWindow) pendingWindow.opener = null;
     void refresh(item.mediaId).then(url => {
-      if (url && pendingWindow) pendingWindow.location.replace(url);
+      if (url && pendingWindow) pendingWindow.location.replace(musicResult ? createMediaDownloadUrl(url) : url);
       else pendingWindow?.close();
     });
   };
 
   return (
     <section className="tool-result-media" aria-label="Tool output files">
-      <div className="tool-result-media__title">{getResultTitle(items.length, imageResult, videoResult)}</div>
+      <div className="tool-result-media__title">{musicResult ? 'Generated music' : getResultTitle(items.length, imageResult, videoResult)}</div>
       {layerSource && <LayerEditor source={layerSource} onClose={() => setLayerSource(undefined)} />}
       {editorError && <span role="alert">{editorError}</span>}
       {items.map(item => {
         const url = refreshedUrls[item.mediaId] ?? item.url;
         const label = item.fileName ?? `${item.type} output`;
         const canUseForEdit = item.type === 'image' && ['image/png', 'image/jpeg', 'image/webp'].includes(item.mimeType ?? '');
-        const retry = () => void refresh(item.mediaId);
-        const downloadLink = <a href={url} target="_blank" rel="noopener noreferrer" download
+        const downloadLabel = item.type === 'image' || musicResult ? 'Download' : label;
+        const downloadLink = <a href={musicResult ? createMediaDownloadUrl(url) : url} target="_blank" rel="noopener noreferrer" download
           title={label} aria-label={`Download ${label}`} aria-disabled={downloading[item.mediaId] || undefined} onClick={event => download(event, item)}>
           <DownloadIcon fontSize="small" aria-hidden="true" />
-          <span>{item.type === 'image' ? (downloading[item.mediaId] ? 'Downloading…' : 'Download') : label}</span>
+          <span>{downloading[item.mediaId] ? 'Downloading…' : downloadLabel}</span>
         </a>;
+        if (musicResult) {
+          const format = item.mimeType === 'audio/mpeg' ? 'MP3' : item.mimeType === 'audio/wav' ? 'WAV' : item.mimeType;
+          return (
+            <div className="tool-result-media__item tool-result-media__item--music" key={item.mediaId}>
+              <ToolPlayer audioLabel="Generated music" url={url} recover={() => refresh(item.mediaId)} />
+              <div className="tool-result-media__music-actions">
+                <Link to={'/library?music=' + encodeURIComponent(item.mediaId)}>
+                  <InfoOutlined fontSize="small" aria-hidden="true" /> Music details
+                </Link>
+                {downloadLink}
+                <span className="tool-result-media__metadata">
+                  {[format, formatFileSize(item.fileSize)].filter(Boolean).join(' · ')}
+                </span>
+              </div>
+            </div>
+          );
+        }
+
         return (
           <div className={`tool-result-media__item${item.type === 'image' ? ' tool-result-media__item--image' : ''}`} key={item.mediaId}>
             {item.type === 'image' && <ToolImagePreview url={url} label={label} recover={() => refresh(item.mediaId)} />}
@@ -201,8 +229,9 @@ const ToolResultMedia: React.FC<{
                 <button type="button" onClick={() => void openLayers(item.mediaId)}>Edit layers</button>}
               {downloadLink}
             </div>}
-            {item.type === 'audio' && <audio controls preload="metadata" src={url} onError={retry} />} {/* NOSONAR -- tool media has no caption-track contract yet. */}
-            {item.type === 'video' && <ToolVideoPreview url={url} recover={() => refresh(item.mediaId)} />}
+            {item.type === 'audio' && <ToolPlayer audioLabel={label}
+              url={url} recover={() => refresh(item.mediaId)} />}
+            {item.type === 'video' && <ToolPlayer url={url} recover={() => refresh(item.mediaId)} />}
             {item.type !== 'image' && downloadLink}
             {downloadErrors[item.mediaId] && <span role="alert">Could not download this image. Try again.</span>}
             <span className="tool-result-media__metadata">

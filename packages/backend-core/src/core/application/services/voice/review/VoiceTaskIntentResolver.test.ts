@@ -105,6 +105,19 @@ for (const profile of ['legacy', 'scoped'] as const)
         sinon.assert.calledOnce(s.provider.getResponse);
       });
 
+    it('distinguishes Activity tracking from voice-task cancellation only when tracking is available', async () => {
+      const input = 'Please pause my tracking assignment Silver Moon.';
+      const s = fixture({ action: 'new', interpretation: 'identified_request', evidenceId: 'track',
+        requestGoal: 'Review the requested pause', consumedText: input, supportingEvidenceIds: ['track'], resolvedInstruction: input });
+      const resolve = () => s.resolver.resolve(s.session, [], input, false, false, undefined,
+        { evidenceId: 'track', reviewScope: 'delegated_request' });
+      await resolve();
+      assert.doesNotMatch(s.provider.getResponse.lastCall.args[0].instructions ?? '', /named read-only tracking assignment/);
+      s.session.identity.tools = [{ name: 'control_tracking' }];
+      await resolve();
+      assert.match(s.provider.getResponse.lastCall.args[0].instructions ?? '', /new backend lookup and owner review/);
+    });
+
     it('includes the configured role for delegated requests without treating it as consent', async () => {
       const input = 'Two tacos, one without cheese.';
       const s = fixture({ action: 'new', interpretation: 'identified_request', evidenceId: 'order',

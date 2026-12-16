@@ -5,7 +5,7 @@ GAIA is a self-hosted framework for building assistants that use language models
 [GAIA website](https://gaiaframework.ai/) · [Developer documentation](https://docs.gaiaframework.com/docs/intro/) · [HTTP API reference](https://docs.gaiaframework.com/api-reference/) · [Platform releases](https://github.com/gaia-framework/gaia-framework/releases)
 
 <details>
-<summary>Supported chat, image, video, realtime voice and speech providers</summary>
+<summary>Supported chat, image, video, music, realtime voice and speech providers</summary>
 
 Enable the providers you want on your backend. Hosted services need credentials. For local models, use a running model server that the backend can reach from its host or Docker network.
 
@@ -15,6 +15,7 @@ Enable the providers you want on your backend. Hosted services need credentials.
 | [Local chat](docs/docs/core-concepts/llms.md#local-models) | Foundry Local, LM Studio, Ollama |
 | Image generation | [Alibaba Cloud (Qwen)](docs/docs/using-gaia/alibaba-model-studio.md), Black Forest Labs, Google, [Ideogram](docs/docs/using-gaia/ideogram.md), Meta, [MiniMax](docs/docs/using-gaia/minimax.md), OpenAI, [Requesty (GPT Image, MAI Image and Gemini Flash Image)](docs/docs/core-concepts/llms.md#requesty-images), Together AI, [Vidu Q2](docs/docs/using-gaia/vidu.md#still-images) |
 | [Image editing](docs/docs/using-gaia/image-editing.md) | Alibaba Cloud, Black Forest Labs, [Ideogram](docs/docs/using-gaia/ideogram.md), Meta, [MiniMax](docs/docs/using-gaia/minimax.md), OpenAI, [Requesty (GPT Image, MAI Image and Gemini Flash Image)](docs/docs/core-concepts/llms.md#requesty-images) and [Vidu Q2](docs/docs/using-gaia/vidu.md#still-images). Google AI and Vertex AI support [Nano Banana 3 and painted selections](docs/docs/using-gaia/nano-banana-3.md). Google Gemini also supports [conversational image editing](docs/docs/using-gaia/nano-banana-2-1.md). |
+| Music generation | [Google Gemini API (Lyria 4)](docs/docs/using-gaia/music-generation.md) |
 | Video generation | [Alibaba Cloud (HappyHorse, Wan 3.0 and HappyWan)](docs/docs/using-gaia/alibaba-model-studio.md#video-generation), Azure (Sora), [Black Forest Labs (FLUX 3.1 Video)](docs/docs/using-gaia/flux-video.md), Google (Veo and Gemini Omni), [Ideogram](docs/docs/using-gaia/ideogram.md#video), [MiniMax](docs/docs/using-gaia/minimax.md), [Sand AI (MAGI-2)](docs/docs/using-gaia/sand-ai.md), Together AI (Seedance), [Vidu (Q3 Pro, Q3 Turbo and Q4 Preview)](docs/docs/using-gaia/vidu.md) |
 | [Realtime voice](docs/docs/core-concepts/realtime.md#models) | Azure OpenAI, Google Gemini Live, OpenAI, xAI. OpenAI also supports [GPT-Live](docs/docs/core-concepts/live.md). |
 | [Speech to text](docs/docs/using-gaia/transcription.md#supported-workflows) | Azure (including [MAI-Transcribe 2.5 and 2](docs/docs/using-gaia/transcription.md#azure-mai-transcribe)), [Cohere Transcribe 2 and Nano](docs/docs/using-gaia/transcription.md#cohere-transcribe-2), ElevenLabs, Google, Groq, Meta, [MiniMax](docs/docs/using-gaia/minimax.md), OpenAI, Together AI |

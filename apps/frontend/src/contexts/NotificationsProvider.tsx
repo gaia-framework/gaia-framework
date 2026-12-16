@@ -49,7 +49,7 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
   });
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null);
   const [preferencesLoading, setPreferencesLoading] = useState(false);
-  const [pendingVideoToasts, setPendingVideoToasts] = useState<Notification[]>([]);
+  const [pendingRenderToasts, setPendingRenderToasts] = useState<Notification[]>([]);
   const displayedToastIdsRef = useRef<Set<string>>(new Set());
   const pushConfigRef = useRef<NotificationPushConfig | null>(null);
   const handledRouteNotificationIdsRef = useRef<Set<string>>(new Set());
@@ -234,8 +234,8 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
     if (shouldSuppressSameConversationToast(notification)) {
       return;
     }
-    const isVideo = notification.type === 'media.video_saved' || notification.type === 'media.video_failed';
-    if (isVideo && location.pathname === '/library') return;
+    const isMediaRender = ['media.video_saved', 'media.video_failed', 'media.music_saved', 'media.music_failed'].includes(notification.type);
+    if (isMediaRender && location.pathname === '/library') return;
 
     if (category === 'insights') {
       const path = insightNotificationPath(notification.action);
@@ -267,6 +267,9 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
       <div>
         <strong>{notification.title}</strong>
         <div>{notification.preview}</div>
+        {notification.type === 'media.music_saved' && notification.sourceId && (
+          <Link to={'/library?' + new URLSearchParams({ music: notification.sourceId, notificationId: notification.id })}>Listen</Link>
+        )}
         {notification.type === 'media.video_saved' && notification.sourceId && (
           <Link to={'/library?' + new URLSearchParams({ video: notification.sourceId, notificationId: notification.id })}>View video</Link>
         )}
@@ -281,10 +284,10 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
   });
 
   useEffect(() => {
-    if (!pendingVideoToasts.length) return;
-    pendingVideoToasts.forEach(notification => maybeDisplayToast(notification));
-    setPendingVideoToasts(previous => previous.filter(notification => !pendingVideoToasts.includes(notification)));
-  }, [pendingVideoToasts]);
+    if (!pendingRenderToasts.length) return;
+    pendingRenderToasts.forEach(notification => maybeDisplayToast(notification));
+    setPendingRenderToasts(previous => previous.filter(notification => !pendingRenderToasts.includes(notification)));
+  }, [pendingRenderToasts]);
 
   const reportInsightReceipt = async (notification: Notification) => {
     const id = notification.action?.targetId;
@@ -447,8 +450,8 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
   const createNotification = async (request: CreateNotificationRequest) => {
     const notification = await notificationsService.createNotification(request);
     upsertNotification(notification);
-    if (notification.type === 'media.video_saved' || notification.type === 'media.video_failed') {
-      setPendingVideoToasts(previous => [...previous, notification]);
+    if (['media.video_saved', 'media.video_failed', 'media.music_saved', 'media.music_failed'].includes(notification.type)) {
+      setPendingRenderToasts(previous => [...previous, notification]);
     }
     return notification;
   };

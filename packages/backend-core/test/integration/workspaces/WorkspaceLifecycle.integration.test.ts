@@ -43,7 +43,7 @@ describe('Durable workspace lifecycle with persisted state', () => {
   const config = {
     getOptionalBoolean: () => true,
     getOptionalNumber: () => 60,
-    getOptionalString: () => secret,
+    getOptionalString: (key: string) => key === 'workspace-executor.vncBindAddress' ? '192.0.2.10' : secret,
     getString: () => 'http://127.0.0.1:3001',
   } as unknown as ConfigService;
 
@@ -963,6 +963,8 @@ describe('Durable workspace lifecycle with persisted state', () => {
     assert(vncPassword);
     assert.equal(run.gui, true);
     assert.equal(provider.startWorkspace.firstCall.args[0].env.VNC_PASSWORD, vncPassword);
+    const binding = { '5900/tcp': [{ HostIp: '192.0.2.10', HostPort: '' }] };
+    assert.deepEqual(provider.startWorkspace.firstCall.args[0].ports?.portBindings, binding);
     const refresh = provider.startWorkspace.firstCall.args[0].env.RUN_REFRESH_TOKEN;
     await service.renewCredentials(run.id, refresh, 1);
     assert.equal(passwordWrites.length, 2);
@@ -971,6 +973,7 @@ describe('Durable workspace lifecycle with persisted state', () => {
     assert.equal(passwords.has(run.id), false);
     await service.attach('owner', 'conversation', 'run-two', [run.id]);
     assert.notEqual(passwords.get(run.id), vncPassword);
+    assert.deepEqual(provider.startWorkspace.secondCall.args[0].ports?.portBindings, binding);
   });
 
   it('reports the provider filesystem and ignores user-supplied capabilities', async () => {

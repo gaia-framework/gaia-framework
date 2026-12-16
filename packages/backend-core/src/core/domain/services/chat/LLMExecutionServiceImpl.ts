@@ -246,6 +246,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
       abortSignal: request.abortSignal,
       workingContext: resolveToolWorkingContext(messages, request.conversationId),
       triggerImageIds: request.triggerImageIds,
+      triggerAudioIds: request.triggerAudioIds,
       imageEditSelection: request.imageEditSelection,
     });
 
