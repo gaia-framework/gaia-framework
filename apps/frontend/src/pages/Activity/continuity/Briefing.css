@@ -4,6 +4,7 @@
 }
 .briefing .activity-card {
   margin-top: 1rem;
+  overflow-wrap: anywhere;
 }
 .briefing .briefing-actions,
 .briefing-heading {
@@ -18,6 +19,7 @@
 }
 .briefing .briefing-actions label {
   flex: 1 1 12rem;
+  min-width: 0;
 }
 .briefing .briefing-check {
   display: flex;
@@ -115,4 +117,15 @@
 .briefing .briefing-actions button {
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 360px) {
+  .activity-page .tasks-filters:has(> button:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .activity-page .tasks-filters button {
+    min-height: 44px;
+  }
 }

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { deviceZone, targetInstant } from '../../Insights/timeZones';
 import { Link } from 'react-router-dom';
 import type { ActivityPlan, ActivityAction, OngoingObjective } from '@gaia-framework/browser-sdk';
 
@@ -9,11 +10,16 @@ const lines = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-export function Planner({ act }: { act: Act }) {
+function Planner({ act, onDirty }: { act: Act; onDirty: (value: boolean) => void }) {
   const [objective, setObjective] = useState('');
   const [steps, setSteps] = useState('');
   const [ongoing, setOngoing] = useState(false);
   const [target, setTarget] = useState('');
+  const dirty = !!(objective || steps || target);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  const zone = deviceZone();
+  const instant = useMemo(() => targetInstant(target, zone), [target, zone]);
+  const invalidTime = ongoing && !!target && (instant === undefined || instant <= Date.now());
   const milestones = lines(steps);
   const limit = ongoing ? 50 : 16;
   return (
@@ -21,20 +27,21 @@ export function Planner({ act }: { act: Act }) {
       className="activity-card"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ongoing)
-          void act({
-            action: 'objective',
-            title: objective,
-            milestones,
-            targetAt: target ? new Date(target).toISOString() : undefined,
-          }).then((ok) => {
-            if (ok) {
-              setObjective('');
-              setSteps('');
-              setTarget('');
+        if (invalidTime) return;
+        const action: ActivityAction = ongoing
+          ? {
+              action: 'objective',
+              title: objective,
+              milestones,
+              targetAt: instant === undefined ? undefined : new Date(instant).toISOString(),
             }
-          });
-        else void act({ action: 'plan', objective, milestones: milestones.length ? milestones : undefined });
+          : { action: 'plan', objective, milestones: milestones.length ? milestones : undefined };
+        void act(action).then((ok) => {
+          if (!ok) return;
+          setObjective('');
+          setSteps('');
+          setTarget('');
+        });
       }}
     >
       <h2>Plan next steps</h2>
@@ -72,8 +79,16 @@ export function Planner({ act }: { act: Act }) {
       </small>
       {ongoing && (
         <label>
-          Target in your local time (optional)
-          <input type="datetime-local" value={target} onChange={(e) => setTarget(e.target.value)} />
+          Target in your local time (optional) · {zone}
+          <input
+            type="datetime-local"
+            value={target}
+            aria-invalid={invalidTime}
+            onChange={(e) => setTarget(e.target.value)}
+          />
+          {invalidTime && (
+            <small role="alert">Choose a future time that occurs exactly once in {zone}.</small>
+          )}
         </label>
       )}
       <button
@@ -81,6 +96,7 @@ export function Planner({ act }: { act: Act }) {
         className="activity-primary"
         disabled={
           !objective.trim() ||
+          invalidTime ||
           (ongoing && (objective.length > 200 || !milestones.length)) ||
           new Set(milestones).size !== milestones.length ||
           milestones.length > limit ||
@@ -93,9 +109,54 @@ export function Planner({ act }: { act: Act }) {
   );
 }
 
-export function Preview({ plan, act }: { plan: ActivityPlan; act: Act }) {
-  const [title, setTitle] = useState(plan.title);
-  const [text, setText] = useState(plan.steps.join('\n'));
+export type PlanEdits = { id: string; title: string; text: string };
+
+export function Preview({
+  plan,
+  act,
+  edits,
+  onChange,
+}: {
+  plan?: ActivityPlan;
+  act: Act;
+  edits?: PlanEdits;
+  onChange: (value?: PlanEdits) => void;
+}) {
+  if (edits && edits.id !== plan?.id) {
+    return (
+      <section className="activity-card">
+        <h2>Unsaved edits</h2>
+        <p role="alert">
+          The original draft changed or was removed. Copy your edits before continuing. They won’t be applied
+          to a different plan.
+        </p>
+        <label>
+          Your edited outline
+          <textarea
+            readOnly
+            value={edits.title + '\n' + edits.text}
+            rows={5}
+            onFocus={(e) => e.target.select()}
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => {
+            if (window.confirm('Discard your unsaved edits?')) onChange();
+          }}
+        >
+          {plan ? 'Discard edits and show current draft' : 'Discard edits'}
+        </button>
+      </section>
+    );
+  }
+  if (!plan) return null;
+  const title = edits?.title ?? plan.title;
+  const original = plan.steps.join('\n');
+  const text = edits?.text ?? original;
+  const edit = (title: string, text: string) => {
+    onChange(title === plan.title && text === original ? undefined : { id: plan.id, title, text });
+  };
   const steps = lines(text);
   return (
     <section className="activity-card">
@@ -135,14 +196,14 @@ export function Preview({ plan, act }: { plan: ActivityPlan; act: Act }) {
       )}
       <label>
         Plan title
-        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+        <input value={title} onChange={(e) => edit(e.target.value, text)} maxLength={200} />
       </label>
       <label>
         Steps
         <textarea
           rows={Math.min(12, steps.length + 2)}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => edit(title, e.target.value)}
         />
       </label>
       {new Set(steps).size !== steps.length && <small role="alert">Give each step a distinct name.</small>}
@@ -164,13 +225,49 @@ export function Preview({ plan, act }: { plan: ActivityPlan; act: Act }) {
         >
           Continue to approval
         </button>
-        <button onClick={() => void act({ action: 'discard', planId: plan.id })}>Discard draft</button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!edits || window.confirm('Discard the draft and your unsaved edits?'))
+              void act({ action: 'discard', planId: plan.id });
+          }}
+        >
+          Discard draft
+        </button>
       </div>
     </section>
   );
 }
 
-export function Objective({ goal, act }: { goal: OngoingObjective; act: Act }) {
+export function Objectives({
+  goals,
+  act,
+  onDirty,
+}: {
+  goals: OngoingObjective[];
+  act: Act;
+  onDirty: (value: boolean) => void;
+}) {
+  const finished = goals.filter((goal) => goal.status === 'completed');
+  const renderGoal = (goal: OngoingObjective) => (
+    // A refresh can move the next milestone while a confirmation is open.
+    <Objective key={[goal.id, goal.status, goal.completed].join('/')} goal={goal} act={act} />
+  );
+  return (
+    <div>
+      {goals.filter((goal) => goal.status !== 'completed').map(renderGoal)}
+      <Planner act={act} onDirty={onDirty} />
+      {!!finished.length && (
+        <details>
+          <summary>Completed objectives ({finished.length})</summary>
+          {finished.map(renderGoal)}
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Objective({ goal, act }: { goal: OngoingObjective; act: Act }) {
   const [confirm, setConfirm] = useState<'advance' | 'deleteGoal' | 'finish'>();
   const run = (action: 'pause' | 'resume' | 'advance' | 'deleteGoal' | 'finish') =>
     void act({ action, goalId: goal.id }).then(() => setConfirm(undefined));
@@ -204,7 +301,7 @@ export function Objective({ goal, act }: { goal: OngoingObjective; act: Act }) {
         <>
           <p>
             {confirm === 'advance'
-              ? 'Confirm this milestone is done?'
+              ? 'Confirm this milestone is done? ' + goal.milestones[goal.completed]
               : confirm === 'finish'
                 ? 'Mark every remaining milestone complete?'
                 : 'Delete this objective?'}{' '}

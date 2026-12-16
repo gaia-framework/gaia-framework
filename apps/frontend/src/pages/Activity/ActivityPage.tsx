@@ -1,4 +1,5 @@
 import Briefing from './continuity/Briefing';
+import { canLeaveBriefing } from './continuity/useBriefingEdits';
 import { OwnerControls } from './OwnerControls';
 import { useState, useEffect, useContext, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
@@ -24,6 +25,15 @@ import '../Tasks/TasksPage.css';
 import './Activity.css';
 
 const sections = { now: 'Now', monitoring: 'Monitoring', history: 'History' };
+function assignmentPath(params: URLSearchParams) {
+  const destination = new URLSearchParams();
+  for (const field of ['projectId', 'assistantId']) {
+    const id = params.get(field);
+    if (id) destination.set(field, id);
+  }
+  return destination.size ? '/activity/new?' + destination : '/activity/new';
+}
+
 function destination(
   r: Pick<ActivityItem, 'source' | 'sourceId' | 'projectId' | 'assistantId' | 'conversationId'>,
 ) {
@@ -117,6 +127,10 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
   const choice = params.get('section');
   const section: ActivitySection = choice === 'history' || choice === 'monitoring' ? choice : 'now';
   const briefing = choice === 'briefing';
+  const [dirty, setDirty] = useState(false);
+  const choose = (key: string) => {
+    if (canLeaveBriefing(dirty)) setParams({ section: key });
+  };
   const cursor = params.get('cursor') || undefined;
   const [feed, setFeed] = useState<Feed>();
   const [caps, setCaps] = useState<DelegationCapabilities>();
@@ -230,7 +244,12 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
             </button>
           )}
           {!id && caps?.enabled && (
-            <button className="activity-primary" onClick={() => navigate('/activity/new')}>
+            <button
+              className="activity-primary"
+              onClick={() => {
+                if (canLeaveBriefing(dirty)) navigate(briefing ? assignmentPath(params) : '/activity/new');
+              }}
+            >
               Delegate a goal
             </button>
           )}
@@ -263,6 +282,7 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
             className="activity-card"
             onSubmit={(e) => {
               e.preventDefault();
+              if (!canLeaveBriefing(dirty)) return;
               void api
                 .claim(code.trim())
                 .then((a) => navigate('/activity/' + a.id))
@@ -279,16 +299,17 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
         {!id && (
           <nav className="tasks-filters" aria-label="Activity views">
             {caps?.enabled && (
-              <button aria-pressed={briefing} onClick={() => setParams({ section: 'briefing' })}>
+              <button
+                aria-pressed={briefing}
+                onClick={() => {
+                  if (!briefing) choose('briefing');
+                }}
+              >
                 Briefing
               </button>
             )}
             {Object.entries(sections).map(([key, name]) => (
-              <button
-                key={key}
-                aria-pressed={!briefing && section === key}
-                onClick={() => setParams({ section: key })}
-              >
+              <button key={key} aria-pressed={!briefing && section === key} onClick={() => choose(key)}>
                 {name}
               </button>
             ))}
@@ -308,6 +329,7 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
         )}
         {!id && briefing && caps?.enabled && (
           <Briefing
+            onDirtyChange={setDirty}
             update={update}
             destination={destination}
             scope={{

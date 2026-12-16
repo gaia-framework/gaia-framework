@@ -2,11 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from '../../../../shared/types/errorTypes.js';
 import { tracker } from '../../../proactive-intelligence/domain/continuity/Tracking.js';
 import { isRelease } from '../../domain/ReleaseOperation.js';
-import { effect, done, type Assignment } from '../../domain/Assignment.js';
+import { effect, done, type Assignment, type Step } from '../../domain/Assignment.js';
 import type { Draft, State } from './Contract.js';
 
 const clean = (s: string) => s.replace(/^after (?:none|[\d,]+): /, '');
 const limited = (s: string) => s.trim().slice(0, 300);
+const singleLine = (text: string) => text.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
+
+// A proposal without steps stores the free-text objective as its only manual step.
+// It never went through the step parser. Keep it out of the command grammar on reuse.
+export function manualLabel(a: Assignment, step: Step) {
+  if (a.steps.length !== 1 || step.label !== a.objective) return step.label;
+  const text = singleLine(step.label);
+  return text.startsWith('Confirm: ') ? text : 'Confirm: ' + text;
+}
+
 const isWrite = (line: string) => {
   const verb = clean(line).split(' ')[0].toLowerCase();
   return isRelease(verb) || ['draft-pr', 'workflow', 'remind'].includes(verb);
@@ -78,7 +88,7 @@ export function draft(title: string, steps?: string[], independent = true): Draf
     explanation.push('This is a suggested outline. Replace manual steps with exact checks where possible.');
   return {
     id: randomUUID(),
-    title: title.slice(0, 200),
+    title: singleLine(title).slice(0, 200),
     steps: lines,
     permission: permission(lines),
     changeLimit: lines.filter(isWrite).length,
@@ -107,7 +117,7 @@ export function successor(a: Assignment): Draft {
     const dependencies = s.dependsOn?.map((n) => numbers.get(n));
     if (dependencies?.includes(undefined)) throw new AppError(409, 'Recheck the original dependencies.');
     const prefix = dependencies ? 'after ' + (dependencies.join(',') || 'none') + ': ' : '';
-    const target = prefix + s.label;
+    const target = prefix + (s.kind === 'manual' ? manualLabel(a, s) : s.label);
     if (
       effect(s) ||
       ['wait', 'appointment', 'patch'].includes(s.kind) ||
@@ -148,6 +158,6 @@ export function personalize(plan: Draft, lessons: State['lessons']) {
         .split(/\s+/)
         .some((word) => terms.has(word)),
   );
-  for (const lesson of relevant.slice(0, 2)) plan.explanation.push(lesson.title + ' — ' + lesson.detail);
-  return plan;
+  const notes = new Set(relevant.map((lesson) => lesson.title + ' — ' + lesson.detail));
+  return { ...plan, explanation: plan.explanation.concat([...notes].slice(0, 2)) };
 }

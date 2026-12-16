@@ -171,6 +171,9 @@ describe('Activity across destinations and devices', function () {
     assert.equal(current.lessons.length, 2);
     assert.equal(current.suggestions.length, 1);
     assert.match(current.lessons[0].detail, /2 min/);
+    const preview = await post({ action: 'plan', objective: 'Check package' });
+    assert.equal(preview.plan?.explanation.filter((line) => line.includes('2 min')).length, 1);
+    assert.equal(preview.lessons.length, 2);
     const saved = await post({
       action: 'routine',
       assignmentId: one.id,
@@ -237,6 +240,32 @@ describe('Activity across destinations and devices', function () {
     );
     assert.equal((await app.store.list(f.owner)).length, 2);
   });
+  it('keeps free-text objectives manual in successor plans and saved routines', async () => {
+    const { app, post } = setup();
+    for (const objective of [
+      'workflow ' + randomUUID(),
+      'pr example/project#123',
+      'Wait for review',
+      'Review notes\nCheck the ledger',
+    ]) {
+      const first = await app.propose(f.owner, { permission: 'track', objective });
+      const start = await app.change(f.owner, first.id, decision(first.revision, 'start'));
+      const end = await app.change(f.owner, first.id, decision(start.revision, 'confirm'));
+      const source = { assignmentId: first.id, assignmentRevision: end.revision };
+      const saved = await post({ action: 'routine', ...source, title: 'Manual routine' });
+      for (const input of [source, { routineId: saved.routines[0].id }]) {
+        const { plan } = await post({ action: 'plan', ...input });
+        assert.equal(plan?.permission, 'track');
+        assert.equal(plan.changeLimit, 0);
+        assert.doesNotMatch(plan.steps[0], /[\r\n]/);
+        const result = await post({ action: 'propose', planId: plan.id, title: plan.title, steps: plan.steps });
+        const next = await app.read(f.owner, result.proposalId!);
+        assert.equal(next.status, 'proposed');
+        assert.deepEqual(next.steps.map((s) => s.kind), ['manual']);
+      }
+    }
+  });
+
   it('distinguishes consecutive owner decisions and keeps elapsed time stable after a later edit', async () => {
     const { app, post, read } = setup();
     await post({ action: 'settings', learning: true, alerts: 'important' });

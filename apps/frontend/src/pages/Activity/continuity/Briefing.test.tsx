@@ -3,9 +3,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Briefing from './Briefing';
 
-const api = vi.hoisted(() => ({ continuity: vi.fn(), updateContinuity: vi.fn(), sources: vi.fn() }));
+const api = vi.hoisted(() => ({ continuity: vi.fn(), updateContinuity: vi.fn(), projects: vi.fn() }));
+vi.mock('../../../hooks/useAssistant', () => ({ useAssistant: () => ({ assistants: [] }) }));
+vi.mock('../../../contexts/ProjectsContext', () => ({ useProjects: api.projects }));
 vi.mock('../../../hooks/useServices', () => ({
-  useServices: () => ({ activityService: api, insightsService: api }),
+  useServices: () => ({ activityService: api }),
 }));
 const state = {
   revision: 4,
@@ -22,7 +24,7 @@ const state = {
 };
 
 function open(value: object = state) {
-  api.sources.mockResolvedValue({ sources: [] });
+  api.projects.mockReturnValue({ projects: [] });
   api.continuity.mockResolvedValue(value);
   render(
     <MemoryRouter>
@@ -52,10 +54,9 @@ describe('Briefing controls', () => {
       asOf: state.asOf,
     });
   });
-  it('retries unavailable destinations when Activity is refreshed', async () => {
-    api.sources.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
-      sources: [{ id: 'project:work', label: 'Work', kind: 'project' }],
-    });
+  it('allows retry when the owner project list is unavailable', async () => {
+    const refresh = vi.fn();
+    api.projects.mockReturnValue({ projects: [], error: 'Offline', refresh });
     api.continuity.mockResolvedValue(state);
     const view = (update: number) => (
       <MemoryRouter>
@@ -63,10 +64,12 @@ describe('Briefing controls', () => {
       </MemoryRouter>
     );
     const { rerender } = render(view(0));
-    await screen.findByText(/Couldn’t load the destination list/);
+    fireEvent.click(await screen.findByText('Retry loading projects'));
+    expect(refresh).toHaveBeenCalledOnce();
+    api.projects.mockReturnValue({ projects: [{ id: 'work', name: 'Work' }] });
     rerender(view(1));
     await screen.findByRole('option', { name: 'Work' });
-    expect(screen.queryByText(/Couldn’t load the destination list/)).toBeNull();
+    expect(screen.queryByText('Retry loading projects')).toBeNull();
   });
 
   it('helps restore incomplete sources without claiming the owner is caught up', async () => {

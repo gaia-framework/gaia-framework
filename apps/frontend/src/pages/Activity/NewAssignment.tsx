@@ -1,6 +1,7 @@
 import { v4 as uuid } from 'uuid';
 import { ReleaseSteps } from './ReleaseSteps';
 import { CalendarChoice } from './CalendarChoice';
+import { AssignmentDestination } from './continuity/Destinations';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { AssignmentLevel, DelegationCapabilities, Delegation } from '@gaia-framework/browser-sdk';
@@ -193,6 +194,7 @@ export default function NewAssignment({ caps }: { caps: DelegationCapabilities }
         void submit(e.currentTarget);
       }}
     >
+      {!personal && <AssignmentDestination scope={scope} />}
       {sourceId && !prepared && source && caps.context && !receipt && (
         <button type="button" disabled={busy} onClick={() => void select(source)}>
           Select {source.title}

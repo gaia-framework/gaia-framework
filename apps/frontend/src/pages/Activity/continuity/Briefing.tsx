@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Alert } from 'react-bootstrap';
 import type {
   ActivityContinuity,
@@ -8,7 +8,9 @@ import type {
   Delegation,
 } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../../hooks/useServices';
-import { Objective, Planner, Preview, type Act } from './Planner';
+import { Objectives, Preview, type Act, type PlanEdits } from './Planner';
+import { Choices } from './Destinations';
+import { canLeaveBriefing, useBriefingEdits } from './useBriefingEdits';
 import './Briefing.css';
 
 function Delivery({ state, act, assistant }: { state: ActivityContinuity; act: Act; assistant: boolean }) {
@@ -117,74 +119,23 @@ function Library({
   );
 }
 
-function Choices({ scope, refresh }: { scope: ActivityDestination; refresh: number }) {
-  const { insightsService } = useServices();
-  const [unavailable, setUnavailable] = useState(false);
-  const [sources, setSources] = useState<{ id: string; label: string; kind: string }[]>([]);
-  const [params, update] = useSearchParams();
-  useEffect(() => {
-    const controller = new AbortController();
-    void insightsService
-      .sources({ destinationsOnly: true, signal: controller.signal })
-      .then(({ sources }) => {
-        if (controller.signal.aborted) return;
-        setUnavailable(false);
-        setSources(sources);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setUnavailable(true);
-      });
-    return () => controller.abort();
-  }, [insightsService, refresh]);
-  const select = (kind: 'project' | 'assistant', value?: string) => {
-    const options = sources.filter((s) => s.kind === kind);
-    if (!options.length && !value) return null;
-    return (
-      <label>
-        {kind === 'project' ? 'Project' : 'Assistant'}
-        <select
-          value={value ?? ''}
-          onChange={(e) => {
-            const next = new URLSearchParams(params);
-            if (e.target.value) next.set(kind + 'Id', e.target.value);
-            else next.delete(kind + 'Id');
-            update(next);
-          }}
-        >
-          <option value="">{kind === 'project' ? 'Personal' : 'Built-in GAIA'}</option>
-          {value && !options.some((s) => s.id === kind + ':' + value) && (
-            <option value={value}>Current {kind}</option>
-          )}
-          {options.map((option) => (
-            <option key={option.id} value={option.id.slice(kind.length + 1)}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </label>
-    );
-  };
-  if (unavailable) return <small>Couldn’t load the destination list. Refresh Activity to try again.</small>;
-  if (!sources.length && !scope.projectId && !scope.assistantId) return null;
-  return (
-    <div className="briefing-actions">
-      {select('project', scope.projectId)}
-      {select('assistant', scope.assistantId)}
-    </div>
-  );
-}
-
 interface Props {
   update: number;
+  onDirtyChange?: (dirty: boolean) => void;
   assignment?: Delegation;
   scope: ActivityDestination;
   destination: (r: ActivityContinuity['items'][number] & ActivityDestination) => string;
 }
 
-export default function Briefing({ assignment, scope, update, destination }: Props) {
+export default function Briefing({ assignment, scope, update, destination, onDirtyChange }: Props) {
   const { activityService: api } = useServices();
   const [state, setState] = useState<ActivityContinuity>();
   const [busy, setBusy] = useState(false);
+  const [edits, setEdits] = useState<PlanEdits>();
+  const [planning, setPlanning] = useState(false);
+  const [routine, setRoutine] = useState<{ id: string; title: string }>();
+  const dirty = !!(edits || planning || routine);
+  useBriefingEdits(dirty, onDirtyChange);
   const request = useRef(0);
   const [loadError, setLoadError] = useState<number>();
   const [error, setError] = useState('');
@@ -214,7 +165,12 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
         if (controller.signal.aborted || request.current !== run) return;
         const status = (e as { status?: number }).status ?? 0;
         setLoadError(status);
-        if ([401, 403, 404].includes(status)) setState(undefined);
+        if ([401, 403, 404].includes(status)) {
+          setState(undefined);
+          setEdits(undefined);
+          setPlanning(false);
+          setRoutine(undefined);
+        }
       });
     return () => controller.abort();
   }, [api, projectId, assistantId, update, busy]);
@@ -222,10 +178,11 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
     if (!state || busy || loadError !== undefined) return false;
     if (
       action.action === 'plan' &&
-      state.plan &&
+      (state.plan || edits) &&
       !window.confirm('Replace the current draft in this destination?')
     )
       return false;
+    if (action.action === 'propose' && !canLeaveBriefing(planning || !!routine)) return false;
     setBusy(true);
     setError('');
     setNotice('');
@@ -237,6 +194,7 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
         navigate('/activity/' + result.proposalId);
         return true;
       }
+      if (action.action === 'discard' || action.action === 'plan') setEdits(undefined);
       setState(result);
       setNotice(action.action === 'plan' ? 'Plan ready for review.' : 'Changes saved.');
       if (action.action === 'plan') requestAnimationFrame(() => preview.current?.focus());
@@ -257,7 +215,6 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
       setBusy(false);
     }
   };
-  const [routine, setRoutine] = useState<{ id: string; title: string }>();
   const routineName = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (routine?.id) routineName.current?.focus();
@@ -341,13 +298,13 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
           >
             Replan
           </button>
-          {assignment.status === 'completed' && (
+          {assignment.status === 'completed' && !assignment.needsYou && (
             <button onClick={() => save(assignment.id, assignment.title)}>Save as routine</button>
           )}
         </div>
       ) : (
         <section className="activity-card">
-          <Choices scope={scope} refresh={update} />
+          <Choices scope={scope} dirty={dirty} />
           <div className="briefing-heading">
             <div>
               <h2>{state.since ? 'Since your last check' : 'Your first briefing'}</h2>
@@ -366,7 +323,7 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
               disabled={!!state.partial.length || !state.total}
               onClick={() => void act({ action: 'seen', asOf: state.asOf })}
             >
-              Mark reviewed
+              {state.total > 3 ? 'Mark all ' + state.total + ' reviewed' : 'Mark reviewed'}
             </button>
           </div>
           {!!state.partial.length && (
@@ -405,18 +362,16 @@ export default function Briefing({ assignment, scope, update, destination }: Pro
         </section>
       )}
       <div className="briefing-preview" tabIndex={-1} ref={preview}>
-        {state.plan && (!assignment || state.plan.sourceId === assignment.id) && (
-          <Preview key={state.plan.id} plan={state.plan} act={act} />
-        )}
+        <Preview
+          plan={!assignment || state.plan?.sourceId === assignment.id ? state.plan : undefined}
+          act={act}
+          edits={edits}
+          onChange={setEdits}
+        />
       </div>
       {!assignment && (
         <div className="activity-detail">
-          <div>
-            {state.goals.map((g) => (
-              <Objective key={g.id} goal={g} act={act} />
-            ))}
-            <Planner act={act} />
-          </div>
+          <Objectives goals={state.goals} act={act} onDirty={setPlanning} />
           <Library state={state} act={act} save={save} />
         </div>
       )}

@@ -1,6 +1,7 @@
 import { v5 as uuid } from 'uuid';
 import { done, effect, feedback, type Assignment, type Step } from '../../domain/Assignment.js';
 import type { State } from './Contract.js';
+import { manualLabel } from './Planning.js';
 import type { RecordState } from './Repository.js';
 
 export function successful(a: Assignment) {
@@ -20,7 +21,7 @@ function signature(a: Assignment) {
 // Retain the shape, never the authority, mutable resource or a time from the previous run.
 export function template(a: Assignment) {
   return a.steps.map((s, i) => {
-    if (s.kind === 'manual' && !/\d|@|https?:|\//i.test(s.label)) return s.label.slice(0, 300);
+    if (s.kind === 'manual' && !/\d|@|https?:|\//i.test(s.label)) return manualLabel(a, s).slice(0, 300);
     const action = effect(s) ? 'Review a new request for' : 'Choose a current target for';
     return action + ' ' + s.kind + ' (step ' + (i + 1) + ')';
   });
