@@ -53,7 +53,7 @@ function digest(a: Assignment, body: string): string {
 }
 
 export function prepareReport(a: Assignment, now: number): string {
-  const body = [header, prefix + instant(now), field(a.objective), ...a.steps.map(line)].join('\n');
+  const body = [header, prefix + instant(now), field(a.objective), ...a.steps.map((step, index) => line(step, index))].join('\n');
   return body + '\n' + checksum + digest(a, body);
 }
 

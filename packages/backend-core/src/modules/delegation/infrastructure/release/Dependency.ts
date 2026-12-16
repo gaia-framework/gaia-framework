@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { gitBlobId } from '../GitBlob.js';
 import { JSON_SCHEMA, load } from 'js-yaml';
 import { z } from 'zod';
 import { compareDeclarations } from '../../../proactive-intelligence/domain/continuity/Tracking.js';
@@ -50,11 +50,7 @@ async function workspaceAt(read: Read, root: Entry[], path: string) {
 async function verifiedText(read: Read, file: Entry) {
   const text = await contents(read, file);
   // Reconstruct the Git object ID. Also rejects malformed UTF-8 and incomplete responses.
-  const digest = createHash('sha1')
-    .update('blob ' + file.size + '\0')
-    .update(text)
-    .digest('hex');
-  if (digest !== file.sha) throw unsupported();
+  if (Buffer.byteLength(text) !== file.size || gitBlobId(text) !== file.sha) throw unsupported();
   return text;
 }
 

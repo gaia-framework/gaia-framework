@@ -138,7 +138,7 @@ export function updateManifest(original: string, targets: Dependency[]) {
 function replaceLine(lines: string[], name: string, previous: string, next: string) {
   let found = false;
   for (const [index, line] of lines.entries()) {
-    const match = /^\s*"([^"]+)"\s*:\s*"([^"]+)"\s*,?\s*$/.exec(line);
+    const match = /^\s*"([^"]+)"\s*:\s*"([^"]+)"\s*,?$/.exec(line.trimEnd());
     if (!match || match[1] !== name || match[2] !== previous) continue;
     if (found) throw invalid();
     found = true;

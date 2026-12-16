@@ -1,3 +1,4 @@
+import { v4 as uuid } from 'uuid';
 import { ReleaseSteps } from './ReleaseSteps';
 import { CalendarChoice } from './CalendarChoice';
 import { useState, useEffect, useRef } from 'react';
@@ -34,7 +35,8 @@ export default function NewAssignment({ caps }: { caps: DelegationCapabilities }
   const [message, setMessage] = useState('');
   const personal =
     !params.get('projectId') && !params.get('assistantId') && !source?.assistantId && !source?.projectId;
-  const device = useRef(crypto.randomUUID());
+  const [device] = useState(() => uuid());
+  const [changeLimit, setChangeLimit] = useState('');
   const seq = useRef(0);
   const [receipt, setReceipt] = useState<{ selectionId: string; expiresAt: string; title: string }>();
   const [prepared, setPrepared] = useState(false);
@@ -71,6 +73,7 @@ export default function NewAssignment({ caps }: { caps: DelegationCapabilities }
         }
         if (params.has('replace')) {
           setTitle(a.objective);
+          setChangeLimit(String(a.changeLimit ?? ''));
           setSteps(a.steps.map((s) => s.label).join('\n'));
           setPermission(['release', 'selected'].includes(a.permission) ? 'review' : a.permission);
           setPrepared(true);
@@ -85,7 +88,7 @@ export default function NewAssignment({ caps }: { caps: DelegationCapabilities }
   }, [api, sourceId, params, canApply]);
   useEffect(() => {
     if (!receipt) return;
-    const ref = { deviceSessionId: device.current, selectionId: receipt.selectionId };
+    const ref = { deviceSessionId: device, selectionId: receipt.selectionId };
     const clear = () => {
       setReceipt(undefined);
       void api.clear(ref).catch(() => undefined);
@@ -97,7 +100,7 @@ export default function NewAssignment({ caps }: { caps: DelegationCapabilities }
       document.removeEventListener('visibilitychange', clear);
       void api.clear(ref).catch(() => undefined);
     };
-  }, [api, receipt]);
+  }, [api, device, receipt]);
   async function select(from?: Delegation) {
     setError('');
     setBusy(true);
@@ -106,7 +109,7 @@ export default function NewAssignment({ caps }: { caps: DelegationCapabilities }
       const result = await api.select({
         ...scope,
         ...reference,
-        deviceSessionId: device.current,
+        deviceSessionId: device,
         sequence: ++seq.current,
         observedAt: new Date().toISOString(),
         purpose: 'plan',
@@ -125,7 +128,7 @@ export default function NewAssignment({ caps }: { caps: DelegationCapabilities }
     try {
       const result = await api.resolve({
         ...scope,
-        deviceSessionId: device.current,
+        deviceSessionId: device,
         selectionId: receipt.selectionId,
       });
       if (result.objective) setTitle(result.objective);
@@ -248,17 +251,18 @@ export default function NewAssignment({ caps }: { caps: DelegationCapabilities }
           )}
         </select>
       </label>
-      {['release', 'review'].includes(permission) && (
+      {['release', 'review', 'selected'].includes(permission) && (
         <label>
           Change limit for this plan
           <input
             type="number"
             name="changeLimit"
             min={0}
-            max={caps.maxSteps}
+            max={16}
             step={1}
             placeholder="One per listed change"
-            defaultValue={source?.changeLimit ?? ''}
+            value={changeLimit}
+            onChange={(event) => setChangeLimit(event.target.value)}
           />
           <small>Optional. Checks are free. Zero blocks all changes. Your daily limit still applies.</small>
         </label>
@@ -429,7 +433,7 @@ export default function NewAssignment({ caps }: { caps: DelegationCapabilities }
       </label>
       <p>Defaults to seven days. Reviewing a plan saves a draft without starting it.</p>
       {error && <div role="alert">{error}</div>}
-      <button className="activity-primary" disabled={busy || !!receipt || (!!sourceId && !prepared)}>
+      <button type="submit" className="activity-primary" disabled={busy || !!receipt || (!!sourceId && !prepared)}>
         Review plan
       </button>
     </form>

@@ -9,7 +9,7 @@ export type PatchTarget = {
 
 /** Use the same repository, package and workspace grammar as dependency verification. */
 export function patchTarget(label: string): PatchTarget | undefined {
-  if (label.length > 512 || /[^\S ]| {2}| $/.test(label)) return;
+  if (label.length > 512 || label.endsWith(' ') || /[^\S ]| {2}/.test(label)) return;
   const [kind, repo, head, ...coordinates] = label.split(' ');
   if (kind !== 'patch') return;
   const workspace = coordinates[0]?.includes('@') ? '.' : coordinates.shift();

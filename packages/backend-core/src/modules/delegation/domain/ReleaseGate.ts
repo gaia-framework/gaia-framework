@@ -65,7 +65,7 @@ function dependency(fields: string[]): ReleaseGate {
 export function releaseGate(label: string): ReleaseGate | undefined {
   if (!known.test(label)) return;
   const [kind, ...fields] = label.split(' ');
-  if (label.length > 240 || /[^\S ]| {2}| $/.test(label)) invalid('one release step per line');
+  if (label.length > 240 || label.endsWith(' ') || /[^\S ]| {2}/.test(label)) invalid('one release step per line');
   if (kind === 'ready' || kind === 'merged') return pullGate(kind, fields);
 
   const [repo, first, second] = fields;

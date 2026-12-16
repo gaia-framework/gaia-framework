@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import knex from 'knex';
@@ -21,7 +21,7 @@ const voice = process.argv.includes('--voice');
 const realtime = process.argv.includes('--realtime');
 const reject = process.argv.includes('--reject');
 assert(!reject || realtime, 'Use --reject with --realtime');
-const title = 'Silver Moon ' + Math.floor(Math.random() * 9000 + 1000);
+const title = 'Silver Moon ' + randomInt(1000, 10000);
 const endpoint = '/me/delegations/';
 type Control = { id: string; revision: number; command: string };
 

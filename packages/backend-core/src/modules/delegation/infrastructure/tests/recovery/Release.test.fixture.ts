@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { gitBlobId as blob } from '../../GitBlob.js';
 import { gzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import type { InsightService } from '../../../../proactive-intelligence/application/InsightService.js';
@@ -38,11 +39,6 @@ const account = {
 };
 const info = { id: 52, full_name: repo, archived: false, private: true, permissions: { push: true } };
 const grant = gitHubGrant(account, '7', String(info.id), repo);
-const blob = (bytes: Buffer) =>
-  createHash('sha1')
-    .update('blob ' + bytes.length + '\0')
-    .update(bytes)
-    .digest('hex');
 const files = () => {
   const dependencies = { '@fixture/core': '1.9.2' };
   const project = { name: 'demo', private: true, dependencies };

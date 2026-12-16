@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { gitBlobId } from '../GitBlob.js';
 import { z } from 'zod';
 import type { LockName } from './IsolatedResolver.js';
 import { PreparationBlocked } from './ManifestPatch.js';
@@ -113,10 +113,7 @@ export class PinnedSnapshot {
     const data = await this.read('/git/blobs/' + item.sha, blob);
     const bytes = Buffer.from(data.content, 'base64');
     // SHA-1 is the object identifier required by this Git protocol. Artifact integrity uses SHA-2.
-    const object = createHash('sha1')
-      .update('blob ' + bytes.length + '\0')
-      .update(bytes)
-      .digest('hex');
+    const object = gitBlobId(bytes);
     if (data.sha !== item.sha || item.size !== bytes.length || object !== item.sha) throw unsupported();
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   }

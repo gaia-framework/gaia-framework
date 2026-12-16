@@ -285,7 +285,7 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
             data={assignment}
             caps={caps}
             context={caps.context}
-            update={setAssignment}
+            update={(latest) => setAssignment((old) => old && old.revision > latest.revision ? old : latest)}
             refresh={refresh}
           />
         )}

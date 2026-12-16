@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import { PreparationBlocked } from './ManifestPatch.js';
 import { RegistryBroker } from './RegistryBroker.js';
@@ -39,9 +40,19 @@ export function dockerOptions(image: string) {
     '--memory-swap=768m',
     '--cpus=1.5',
     '--log-driver=none',
-    '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777',
+    '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=256m,mode=0700,uid=1000,gid=1000',
     image,
   ];
+}
+
+/** Never search the working tree or the worker's PATH for a privileged container client. */
+function dockerExecutable(): string {
+  const candidates = process.platform === 'win32'
+    ? [String.raw`C:\Program Files\Docker\Docker\resources\bin\docker.exe`]
+    : ['/usr/bin/docker', '/usr/local/bin/docker', '/Applications/Docker.app/Contents/Resources/bin/docker'];
+  const executable = candidates.find((file) => existsSync(file));
+  if (!executable) throw failure();
+  return executable;
 }
 
 /** Keep repo data off disk and out of process arguments. Docker receives no host mounts or environment. */
@@ -56,7 +67,7 @@ export async function solve(
   const args = dockerOptions(image);
   const stop = new AbortController();
   const until = AbortSignal.any([signal, stop.signal]);
-  const child = spawn('docker', args, {
+  const child = spawn(dockerExecutable(), args, {
     shell: false,
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'ignore'],

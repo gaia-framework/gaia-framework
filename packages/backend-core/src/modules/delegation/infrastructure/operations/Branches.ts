@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { gitBlobId as blob } from '../GitBlob.js';
 import { z } from 'zod';
 import { verifyReport } from '../../application/Preparation.js';
 import { patchTarget } from '../../domain/PatchTarget.js';
@@ -15,11 +16,6 @@ type File = { path: string; before: string; after: string };
 const commit = z.object({ sha, tree: z.object({ sha }) });
 const pointer = z.object({ ref: z.string(), object: z.object({ sha, type: z.literal('commit') }) });
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
-const blob = (s: string) =>
-  createHash('sha1')
-    .update('blob ' + Buffer.byteLength(s) + '\0')
-    .update(s)
-    .digest('hex');
 const filename = (name: string) => '/git/ref/heads/' + name.split('/').map(encodeURIComponent).join('/');
 const changedFiles = z.object({
   sha,

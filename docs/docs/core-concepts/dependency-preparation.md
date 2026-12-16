@@ -40,7 +40,7 @@ delegation:
   resolverImage: ${DELEGATION_RESOLVER_IMAGE:-disabled}
 ```
 
-The host needs a Docker CLI and access to a dedicated restricted Linux Docker daemon. Use a separate rootless endpoint for hosted services. Do not mount a privileged host Docker socket into the backend. Trust the resolver image and daemon with sanitized manifests and the root lockfile. No GitHub token, repository checkout, host directory or registry credentials are passed into the resolver.
+The host needs a Docker CLI and access to a dedicated restricted Linux Docker daemon. The worker uses fixed Docker CLI locations. On Windows it uses `C:\Program Files\Docker\Docker\resources\bin\docker.exe`. On other hosts it checks `/usr/bin/docker`, `/usr/local/bin/docker` and `/Applications/Docker.app/Contents/Resources/bin/docker` in order. Keep the executable and its parent directories under administrator control. Use a separate rootless endpoint for hosted services. Do not mount a privileged host Docker socket into the backend. Trust the resolver image and daemon with sanitized manifests and the root lockfile. No GitHub token, repository checkout, host directory or registry credentials are passed into the resolver.
 
 ## Verification and limits
 

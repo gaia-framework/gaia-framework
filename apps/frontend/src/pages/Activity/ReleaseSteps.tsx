@@ -241,7 +241,7 @@ export function ReviewRelease({ plan }: { plan: Delegation }) {
             {s.patch && (
               <details className="activity-patch">
                 <summary>Review exact changes</summary>
-                <pre tabIndex={0}>{s.patch}</pre>
+                <pre>{s.patch}</pre>
               </details>
             )}
           </li>

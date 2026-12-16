@@ -3,9 +3,10 @@ import { Buffer } from 'node:buffer';
 import { setTimeout } from 'node:timers';
 // Runs only inside the disposable, network-disabled resolver. No repository scripts or rc files.
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 
@@ -41,7 +42,8 @@ function command(lock) {
   switch (lock) {
     case 'package-lock.json':
       return [
-        'npm',
+        'package-lock.json',
+        '/usr/local/bin/npm',
         'install',
         '--package-lock-only',
         '--ignore-scripts',
@@ -51,7 +53,8 @@ function command(lock) {
       ];
     case 'pnpm-lock.yaml':
       return [
-        'corepack',
+        'pnpm-lock.yaml',
+        '/usr/local/bin/corepack',
         'pnpm',
         'install',
         '--lockfile-only',
@@ -61,7 +64,7 @@ function command(lock) {
         '--config.manage-package-manager-versions=false',
       ];
     case 'yarn.lock':
-      return ['corepack', 'yarn', 'install', '--mode=update-lockfile'];
+      return ['yarn.lock', '/usr/local/bin/corepack', 'yarn', 'install', '--mode=update-lockfile'];
     default:
       throw new Error('Unsupported manager');
   }
@@ -71,9 +74,9 @@ const permitted =
   /^(?:(?:[\w-][\w.-]*\/){0,4}package\.json|pnpm-workspace\.yaml|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/;
 
 async function resolve({ lock, files }) {
-  const [manager, ...args] = command(lock);
-  await mkdir('/tmp/repo');
-  process.chdir('/tmp/repo');
+  const [output, manager, ...args] = command(lock);
+  const workspace = await mkdtemp(join(tmpdir(), 'gaia-resolver-'));
+  process.chdir(workspace);
   for (const [path, content] of Object.entries(files)) {
     if (!permitted.test(path)) throw new Error('Unexpected input');
     await mkdir(dirname(path), { recursive: true });
@@ -98,7 +101,7 @@ async function resolve({ lock, files }) {
   };
   const solve = async () => {
     await run(manager, args, { env, timeout: 50000, maxBuffer: 1024 * 1024 });
-    const result = await readFile(lock, 'utf8');
+    const result = await readFile(output, 'utf8');
     return result.replaceAll(registry + '/', official + '/');
   };
   const updated = await solve();

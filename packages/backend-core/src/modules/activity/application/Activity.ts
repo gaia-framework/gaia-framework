@@ -198,7 +198,7 @@ export class Activity {
     await collect('delegation', (id, incomplete) => this.assignments(id, incomplete));
     await Promise.all(Object.entries(this.sources).map(([name, read]) => collect(name, read)));
     const counts = { needsYou: page.needsYou, active: page.active, asOf: time(Date.now()) };
-    return { rows: page.items, counts, partial: [...unavailable].sort() };
+    return { rows: page.items, counts, partial: [...unavailable].sort((left, right) => left.localeCompare(right)) };
   }
 
   async summary(owner: string) {

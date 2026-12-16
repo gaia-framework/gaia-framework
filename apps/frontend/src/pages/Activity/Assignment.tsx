@@ -1,3 +1,4 @@
+import { v4 as uuid } from 'uuid';
 import { ReviewRelease, releaseName, ReleaseStep } from './ReleaseSteps';
 import { canChoose } from './decision';
 import { useEffect, useState } from 'react';
@@ -68,7 +69,7 @@ function StepSummary({ step }: { step: Delegation['steps'][number] }) {
       {step.patch && (step.status === 'verified' || step.kind === 'apply-patch') && (
         <details className="activity-patch">
           <summary>Review private diff</summary>
-          <pre tabIndex={0} aria-label="Dependency changes">
+          <pre aria-label="Dependency changes">
             {step.patch.split('\n').map((line, index) => (
               <span
                 key={index}
@@ -171,8 +172,8 @@ export default function Assignment({
   async function run(command: string) {
     setBusy(true);
     setError('');
-    const request = { revision: a.revision, requestId: crypto.randomUUID() };
     try {
+      const request = { revision: a.revision, requestId: uuid() };
       update(await (command === 'start' ? api.start(a.id, request) : api.command(a.id, command, request)));
     } catch {
       setError('Couldn’t confirm the change. Review the refreshed assignment before retrying.');
@@ -269,7 +270,7 @@ export default function Assignment({
               </p>
             )}
             {decision.command === 'approve' && current?.patch && (
-              <pre tabIndex={0} className="activity-confirm-patch">
+              <pre className="activity-confirm-patch">
                 {current.patch}
               </pre>
             )}

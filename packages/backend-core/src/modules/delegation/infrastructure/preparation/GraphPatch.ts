@@ -85,7 +85,7 @@ export async function graphPatch(
     { path, before: original, after },
     { path: lockName, before: lock, after: revised },
   ];
-  const patch = changes.map(diff).join('');
+  const patch = changes.map((change, index) => diff(change, index)).join('');
   if (Buffer.byteLength(patch) > 131072 || /[\u2028-\u202e\u2066-\u2069]/u.test(patch)) throw limits();
   if (/localhost|127\.0\.0\.1|_authToken|BEGIN [A-Z ]+PRIVATE KEY|:\/\/[^/\s]+@/i.test(patch)) throw limits();
   await verifyGraph(baseline, pins(lockName, data), releases, hashes, signal);

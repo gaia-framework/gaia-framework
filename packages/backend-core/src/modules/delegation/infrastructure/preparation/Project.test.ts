@@ -128,6 +128,7 @@ describe('Isolated resolution safeguards', () => {
       '--cap-drop=ALL',
       '--user=1000:1000',
       '--log-driver=none',
+      '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=256m,mode=0700,uid=1000,gid=1000',
     ])
       assert.ok(args.includes(arg));
     assert.equal(args.at(-1), image);
