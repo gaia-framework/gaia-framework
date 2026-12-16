@@ -26,6 +26,7 @@ export interface LLMExecutionRequest {
   messages: Message<LLMInputContentItem>[];
   /** Canonical image IDs attached to the message that started this Run. */
   triggerImageIds?: readonly string[];
+  triggerAudioIds?: readonly string[];
   runId?: string;
   leaseOwnerId?: string;
   userId: string;

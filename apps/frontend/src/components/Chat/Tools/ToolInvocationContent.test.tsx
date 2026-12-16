@@ -32,6 +32,33 @@ const approval: PendingRunApproval = {
 };
 
 describe('ToolInvocationContent', () => {
+  it('retains playable music and a library link with activity details disabled', () => {
+    const item = {
+      type: 'tool_invocation' as const,
+      toolInvocationId: 'stable-song',
+      toolId: 'musicGeneration',
+      functionName: 'generate_music',
+      status: 'completed' as const,
+      displayResult: {
+        value: { audio: [{ type: 'audio', mediaId: 'song', url: '/track.mp3', mimeType: 'audio/mpeg' }] },
+        redactions: [], collapsed: [],
+      },
+    };
+    const view = render(<ToolInvocationContent fallbackId="song" item={item} showDetails={false} />, { wrapper: MemoryRouter });
+    const player = screen.getByLabelText('Generated music');
+    expect(player).toHaveAttribute('src', '/track.mp3');
+    const rotated = { ...item, displayResult: { ...item.displayResult,
+      value: { audio: [{ ...item.displayResult.value.audio[0], url: '/new-link.mp3' }] },
+    } };
+    view.rerender(<ToolInvocationContent fallbackId="song" item={rotated} showDetails={false} />);
+    expect(screen.getByLabelText('Generated music')).toBe(player);
+    expect(player).toHaveAttribute('src', '/track.mp3');
+    expect(screen.getByRole('link', { name: 'Music details' })).toHaveAttribute('href', '/library?music=song');
+    expect(screen.getByRole('link', { name: /Download/ })).toHaveAttribute('href', new URL('/new-link.mp3?download=1', window.location.origin).href);
+    expect(screen.getByText('MP3')).toBeVisible();
+    expect(screen.queryByText('generate_music')).not.toBeInTheDocument();
+  });
+
   it('keeps one inline video mounted across detail toggles, delayed output and signed URL rotation', () => {
     const item = {
       type: 'tool_invocation' as const,

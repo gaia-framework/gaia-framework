@@ -4,6 +4,7 @@ import { mediaHttpContract } from '../../../core/infrastructure/api/v1/routers/m
 import { mediaContentHttpContract } from '../../../core/infrastructure/api/v1/routers/media/library/openapi/MediaContentRouter.openapi.js';
 import { imagesHttpContract } from '../../../core/infrastructure/api/v1/routers/media/images/ImagesRouter.openapi.js';
 import { videosHttpContract } from '../../../core/infrastructure/api/v1/routers/media/videos/VideosRouter.openapi.js';
+import { musicHttpContract } from '../../../core/infrastructure/api/v1/routers/media/music/MusicRouter.openapi.js';
 import { realtimeHttpContract } from '../../../core/infrastructure/api/v1/routers/media/live/openapi/RealtimeRouter.openapi.js';
 import { speechHttpContract } from '../../../core/infrastructure/api/v1/routers/media/audio/openapi/SpeechRouter.openapi.js';
 import { voiceHttpContract } from '../../../core/infrastructure/api/v1/routers/media/audio/openapi/VoiceRouter.openapi.js';
@@ -17,6 +18,7 @@ export const deviceMediaHttpContracts: HttpApiContract[] = [
   mediaContentHttpContract,
   imagesHttpContract,
   videosHttpContract,
+  musicHttpContract,
   realtimeHttpContract,
   speechHttpContract,
   voiceHttpContract,

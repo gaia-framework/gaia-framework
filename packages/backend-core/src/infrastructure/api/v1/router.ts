@@ -25,6 +25,7 @@ import { MemoriesRouter } from '../../../core/infrastructure/api/v1/routers/memo
 import { ModelsRouter } from '../../../core/infrastructure/api/v1/routers/models/ModelsRouter.js';
 import { PromptsRouter } from '../../../core/infrastructure/api/v1/routers/prompts/PromptsRouter.js';
 import { VideosRouter } from '../../../core/infrastructure/api/v1/routers/media/videos/VideosRouter.js';
+import { MusicRouter } from '../../../core/infrastructure/api/v1/routers/media/music/MusicRouter.js';
 import { SessionsRouter } from '../../../core/infrastructure/api/v1/routers/conversations/SessionsRouter.js';
 import { SpeechRouter } from '../../../core/infrastructure/api/v1/routers/media/audio/SpeechRouter.js';
 import compression from "compression";
@@ -80,6 +81,7 @@ export default () => {
   const adminRouter = container.get<AdminRouter>(AdminTypes.AdminRouter);
   const promptsRouter = container.get<PromptsRouter>(CoreTypes.PromptsRouter);
   const videosRouter = container.get<VideosRouter>(CoreTypes.VideosRouter);
+  const musicRouter = container.get<MusicRouter>(CoreTypes.MusicRouter);
   const authMiddleware = container.get<AuthMiddleware>(CoreTypes.AuthMiddleware);
   const speechRouter = container.get<SpeechRouter>(CoreTypes.SpeechRouter);
   const voiceRouter = container.get<VoiceRouter>(CoreTypes.VoiceRouter);
@@ -127,6 +129,7 @@ export default () => {
   router.use('/projects', compression(), authMiddleware.authenticate, container.get<ProjectsRouter>(CoreTypes.ProjectsRouter).router);
   router.use('/prompts', compression(), authMiddleware.authenticate, promptsRouter.router);
   router.use('/videos', authMiddleware.authenticate, videosRouter.router);
+  router.use('/music', authMiddleware.authenticate, musicRouter.router);
   router.use('/speech', authMiddleware.authenticate, speechRouter.router);
   router.use('/voices', authMiddleware.authenticate, voiceRouter.router);
   router.use('/executions', compression(), authMiddleware.authenticate, executionRunRouter.router);

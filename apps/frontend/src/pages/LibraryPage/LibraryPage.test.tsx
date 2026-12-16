@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import LibraryPage, { createMediaDownloadUrl } from './LibraryPage';
+import LibraryPage from './LibraryPage';
+import { createMediaDownloadUrl } from '../../utils/mediaDownload';
 
 describe('Library media downloads', () => {
   it('requests attachment delivery without replacing existing signed query parameters', () => {
@@ -35,13 +36,192 @@ it('refreshes the library when a video finishes after the original page was clos
   }
 });
 
-const { mediaService } = vi.hoisted(() => ({ mediaService: { listMedia: vi.fn(), generateImage: vi.fn(), getMedia: vi.fn(), listImageModels: vi.fn().mockResolvedValue({models:[]}), listVideoModels: vi.fn().mockResolvedValue({models:[]}) } }));
-const videoRenderService = vi.hoisted(() => {
+const { mediaService } = vi.hoisted(() => ({
+  mediaService: {
+    listMedia: vi.fn(),
+    uploadRecording: vi.fn(),
+    generateImage: vi.fn(),
+    getMedia: vi.fn(),
+    listImageModels: vi.fn().mockResolvedValue({ models: [] }),
+    listMusicModels: vi.fn().mockResolvedValue({ models: [] }),
+    listVideoModels: vi.fn().mockResolvedValue({ models: [] }),
+  },
+}));
+const libraryRenderService = vi.hoisted(() => {
   const snapshot = { pending: [], revision: 0, notice: '' };
-  return { subscribe: () => () => {}, getSnapshot: () => snapshot };
+  return { subscribe: () => () => {}, getSnapshot: () => snapshot, generateMusic: vi.fn() };
 });
-vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService, videoRenderService }) }));
+vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService, libraryRenderService }) }));
 vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
+
+const musicModel = {
+  id: 'example/song', provider: 'example', displayName: 'Song',
+  capabilities: {
+    formats: ['mp3', 'wav'], editing: true, audioReference: true, minReferenceSeconds: 3,
+    maxReferenceSeconds: 307, maxReferenceBytes: 64000000, uploadPartBytes: 8388608,
+  },
+};
+const song = {
+  id: 'track', type: 'audio', status: 'ready', origin: 'generated', generationModel: musicModel.id,
+  mimeType: 'audio/mpeg', signedUrl: '/audio', createdAt: '2026-12-15T12:00:00Z', duration: 47,
+  fileName: 'song.mp3', fileSize: 12000, metadata: { music: true, editable: true, songText: 'Morning light' },
+};
+
+it('keeps the same audio player and playback position when a new song arrives', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: [song], nextCursor: null });
+  const view = render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  const player = await screen.findByLabelText<HTMLAudioElement>('Play song.mp3');
+  player.currentTime = 12;
+
+  mediaService.listMedia.mockResolvedValue({
+    items: [
+      { ...song, id: 'second', fileName: 'second.mp3', signedUrl: '/second' },
+      { ...song, signedUrl: '/rotated' },
+    ],
+    nextCursor: null,
+  });
+  notificationState.notifications = [{ type: 'media.music_saved', id: 'saved' }];
+  try {
+    view.rerender(<MemoryRouter><LibraryPage /></MemoryRouter>);
+    expect(await screen.findByLabelText('Play second.mp3')).toBeVisible();
+    expect(screen.getByLabelText('Play song.mp3')).toBe(player);
+    expect(player).toHaveAttribute('src', '/audio');
+    expect(player.currentTime).toBe(12);
+  } finally {
+    notificationState.notifications = [];
+  }
+});
+
+it('opens music notification details and keeps the selected song for a non-destructive edit', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: [song], nextCursor: null });
+  mediaService.listMusicModels.mockResolvedValueOnce({ models: [musicModel] });
+  mediaService.getMedia.mockResolvedValueOnce({ ...song, metadata: { ...song.metadata, songTitle: 'Dawn' } });
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={['/library?music=track']}><LibraryPage /></MemoryRouter>);
+  expect(await screen.findByText('Morning light')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Dawn' })).toBeVisible();
+  expect(screen.getByLabelText('Saved audio playback')).toHaveAttribute('src', '/audio');
+  await user.click(await screen.findByRole('button', { name: 'Edit music' }));
+  expect(await screen.findByLabelText('Song to edit')).toHaveValue('Dawn');
+  expect(screen.getByRole('radio', { name: 'Edit song' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Generate edit' })).toBeDisabled();
+  await user.type(screen.getByLabelText('What should change?'), 'Add horns');
+  expect(screen.getByRole('button', { name: 'Generate edit' })).toBeEnabled();
+});
+
+it('lets the user retry playback in place after one automatic delivery refresh', async () => {
+  const user = userEvent.setup();
+  mediaService.listMedia.mockResolvedValue({ items: [song], nextCursor: null });
+  mediaService.listMusicModels.mockResolvedValueOnce({ models: [musicModel] });
+  mediaService.getMedia.mockResolvedValueOnce(song).mockResolvedValueOnce({ ...song, signedUrl: '/renewed' });
+  render(<MemoryRouter initialEntries={['/library?music=track']}><LibraryPage /></MemoryRouter>);
+  const player = await screen.findByLabelText('Saved audio playback');
+  fireEvent.error(player);
+  await waitFor(() => expect(player).toHaveAttribute('src', '/renewed'));
+  fireEvent.error(player);
+  await user.click(await screen.findByRole('button', { name: 'Retry playback' }));
+  const retry = screen.getByLabelText('Saved audio playback');
+  expect(retry).not.toBe(player);
+  expect(retry).toHaveAttribute('src', '/renewed');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('recovers the track list and keeps the prompt and selection if a replacement upload fails', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: [song], nextCursor: null });
+  mediaService.listMusicModels.mockResolvedValueOnce({ models: [musicModel] });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'Create music' }));
+  await user.type(screen.getByLabelText('Prompt'), 'Keep the beat');
+  mediaService.listMedia.mockRejectedValueOnce(new Error('offline'));
+  await user.click(screen.getByRole('radio', { name: 'Reference' }));
+  await user.click(await screen.findByRole('button', { name: 'Try again' }));
+  await user.click(screen.getByLabelText('Instrumental reference'));
+  await user.click(await screen.findByRole('option', { name: /song.mp3/ }));
+  mediaService.uploadRecording.mockRejectedValueOnce(new Error('bad recording'));
+  await user.upload(document.querySelector<HTMLInputElement>('#music-upload')!, new File(['song'], 'test.wav'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Upload failed');
+  expect(screen.getByLabelText('Instrumental reference')).toHaveValue('song.mp3');
+  expect(screen.getByLabelText('Prompt')).toHaveValue('Keep the beat');
+  expect(screen.getByLabelText('Selected audio')).toHaveAttribute('src', '/audio');
+  await user.click(screen.getByRole('radio', { name: 'New song' }));
+  expect(screen.queryByLabelText('Selected audio')).not.toBeInTheDocument();
+  libraryRenderService.generateMusic.mockResolvedValueOnce({ media: [song] });
+  await user.click(screen.getByRole('button', { name: 'Generate music' }));
+  expect(libraryRenderService.generateMusic.mock.calls.at(-1)?.[0]).toEqual({
+    prompt: 'Keep the beat', model: musicModel.id, format: 'mp3',
+  });
+  expect(await screen.findByLabelText('Generated music')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Edit music' }));
+  expect(screen.getByLabelText('Song to edit')).toHaveValue('song.mp3');
+  expect(screen.getByLabelText('What should change?')).toHaveValue('');
+});
+
+it('explains missing editable songs and preserves a long draft on generation failure', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: [], nextCursor: null });
+  mediaService.listMusicModels.mockResolvedValueOnce({ models: [musicModel] });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'Create music' }));
+  await user.click(screen.getByRole('radio', { name: 'Edit song' }));
+  expect(await screen.findByText(/No editable songs yet/)).toBeVisible();
+  await user.click(screen.getByRole('radio', { name: 'New song' }));
+  const draft = 'music '.repeat(1300);
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: draft } });
+  expect(screen.getByText('200 characters remaining')).toBeVisible();
+  libraryRenderService.generateMusic.mockRejectedValueOnce(new Error('Check your connection.'));
+  await user.click(screen.getByRole('button', { name: 'Generate music' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Check your connection.');
+  expect(screen.getByLabelText('Prompt')).toHaveValue(draft);
+});
+
+it('keeps source choices separate when switching music modes with the keyboard', async () => {
+  const reference = { ...song, id: 'recording', fileName: 'Beat.wav', mimeType: 'audio/wav', origin: 'uploaded', metadata: {} };
+  mediaService.listMedia.mockResolvedValue({ items: [song, reference], nextCursor: null });
+  mediaService.listMusicModels.mockResolvedValueOnce({ models: [musicModel] });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'Create music' }));
+  await user.type(screen.getByLabelText('Prompt'), 'Keep the beat');
+  const modes = within(screen.getByRole('group', { name: 'Start from' }));
+  modes.getByRole('radio', { name: 'New song' }).focus();
+  await user.keyboard('{ArrowRight}');
+  const picker = screen.getByRole('combobox', { name: 'Instrumental reference' });
+  expect(picker).toHaveAccessibleDescription(/MP3 or WAV/);
+  await user.click(picker);
+  await user.click(await screen.findByRole('option', { name: /Beat.wav/ }));
+  await user.click(modes.getByRole('radio', { name: 'Edit song' }));
+  expect(screen.getByLabelText('Song to edit')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Generate edit' })).toBeDisabled();
+  await user.click(screen.getByLabelText('Song to edit'));
+  await user.click(await screen.findByRole('option', { name: /song.mp3/ }));
+  await user.click(modes.getByRole('radio', { name: 'Reference' }));
+  expect(screen.getByLabelText('Instrumental reference')).toHaveValue('Beat.wav');
+  await user.keyboard('{ArrowRight}');
+  expect(screen.getByLabelText('Song to edit')).toHaveValue('song.mp3');
+  libraryRenderService.generateMusic.mockResolvedValueOnce({ media: [song] });
+  await user.click(screen.getByRole('button', { name: 'Generate edit' }));
+  expect(libraryRenderService.generateMusic.mock.calls.at(-1)?.[0]).toEqual({
+    prompt: 'Keep the beat', model: musicModel.id, format: 'mp3', editMediaId: song.id,
+  });
+});
+
+it('hides music creation on legacy servers and omits unsupported input modes', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: [song], nextCursor: null });
+  mediaService.listMusicModels.mockRejectedValueOnce(new Error('unsupported'));
+  const first = render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  await screen.findByRole('article');
+  expect(screen.queryByRole('button', { name: 'Create music' })).not.toBeInTheDocument();
+  first.unmount();
+  mediaService.listMusicModels.mockResolvedValueOnce({
+    models: [{ ...musicModel, capabilities: { formats: ['mp3'], editing: false, audioReference: false } }],
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'Create music' }));
+  expect(await screen.findByLabelText('Prompt')).toBeVisible();
+  expect(screen.queryByRole('group', { name: 'Start from' })).not.toBeInTheDocument();
+});
 
 it('keeps file actions keyboard accessible and identifies each download', async () => {
   mediaService.listMedia.mockResolvedValue({ items: [{

@@ -345,6 +345,40 @@
   width: min(100%, 32rem);
 }
 
+.tool-result-media__item--music {
+  width: min(100%, 32rem);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.App.dark .tool-result-media__item--music > audio {
+  color-scheme: dark;
+}
+
+.tool-result-media__music-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+}
+
+.tool-result-media__music-actions > a {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 40px;
+  font-size: .875rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.tool-result-media__music-actions > a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+.tool-result-media__music-actions .tool-result-media__metadata {
+  margin-inline-start: auto;
+}
+
 .tool-result-media__item > a,
 .tool-result-media__image-actions > a {
   display: inline-flex;
@@ -597,7 +631,8 @@
 .tool-result-media__image-actions > a:hover { text-decoration: underline; }
 
 @media (pointer: coarse) {
-  .tool-result-media__image-actions > a { min-height: 44px; }
+  .tool-result-media__image-actions > a,
+  .tool-result-media__music-actions > a { min-height: 44px; }
 }
 
 .message-playback-error {
