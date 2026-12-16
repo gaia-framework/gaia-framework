@@ -11,6 +11,7 @@ import LayerEditor from '../../components/Media/LayerEditor/LayerEditor';
 import ImageComposer from './ImageComposer';
 import LibraryImageUpload from './LibraryImageUpload';
 import MusicComposer from './MusicComposer';
+import SavedAudio from './SavedAudio';
 import MusicNoteOutlined from '@mui/icons-material/MusicNoteOutlined';
 import VideoComposer from './VideoComposer';
 import MediaDetails from './MediaDetails';
@@ -132,9 +133,12 @@ const LibraryPage: React.FC = () => {
       sort: sortOrder,
     }), [debouncedQuery, mediaService, selectedType, sortOrder]);
 
+  // A background completion should refresh the results without unmounting active players.
+  const previousQuery = useRef(fetchPage);
   useEffect(() => {
     const generation = ++queryGeneration.current;
-    setLoading(true);
+    if (previousQuery.current !== fetchPage) setLoading(true);
+    previousQuery.current = fetchPage;
     setError(null);
     void fetchPage()
       .then(response => {
@@ -466,8 +470,7 @@ const MediaCard: React.FC<MediaCardProps> = ({
             <MusicNoteOutlined fontSize="small" aria-hidden="true" /> Music
             <span>{item.mimeType === 'audio/wav' ? 'WAV' : 'MP3'}</span>
           </div>}
-          <audio ref={inlineAudio} aria-label={`Play ${title}`} controls preload="metadata" src={item.signedUrl}
-            onLoadedMetadata={onDeliveryReady} onError={handleMediaError} />
+          <SavedAudio item={item} label={`Play ${title}`} playerRef={inlineAudio} />
         </>}
         {item.type === 'video' && (
           <VideoPreview key={videoRevision} player={inlinePlayer} item={item} title={title}

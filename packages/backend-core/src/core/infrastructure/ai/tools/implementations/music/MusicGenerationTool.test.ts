@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
+import { ConfigService } from '@gaia-framework/config';
+import { ToolRegistry } from '../../registry/ToolRegistry.js';
 import type { MusicAppService } from '../../../../../application/services/media/MusicAppService.js';
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
 import { MusicGenerationFailure } from '../../../../../domain/ports/ai/music/MusicGenerationProvider.js';
@@ -9,9 +11,24 @@ describe('generate_music', () => {
   function setup(enabled = true) {
     const generate = sinon.stub().resolves({ id: 'saved', metadata: { musicContinuation: 'private' } });
     const service = { generate, models: () => enabled ? [{}] : [] } as unknown as MusicAppService;
-    const tool = new MusicGenerationTool(service);
-    return { tool, generate, call: tool.getFunctionMappings().generate_music };
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptionalBoolean.withArgs('tools.capabilities.musicGeneration.enabled').returns(true);
+    const tool = new MusicGenerationTool(service, config);
+    return { tool, config, generate, call: tool.getFunctionMappings().generate_music };
   }
+
+  it('requires an explicit chat opt-in even when tools are enabled by default', () => {
+    const { tool, config } = setup();
+    const registry = new ToolRegistry(config, [tool]);
+    assert.equal(registry.findToolForFunction('generate_music'), tool);
+
+    for (const enabled of [undefined, false]) {
+      config.getOptionalBoolean.withArgs('tools.capabilities.musicGeneration.enabled').returns(enabled);
+      assert.deepEqual(registry.getAllSupportedTools(), []);
+      assert.equal(registry.findToolForFunction('generate_music'), undefined);
+      assert.deepEqual(tool.getSchemas(), []);
+    }
+  });
 
   it('omits the function when no music model is registered', () => {
     const { tool } = setup(false);

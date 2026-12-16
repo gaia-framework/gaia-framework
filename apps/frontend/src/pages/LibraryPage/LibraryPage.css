@@ -262,8 +262,13 @@
 
 .media-card-image-wrapper-audio {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   padding: 0.75rem;
+}
+
+.media-card-image-wrapper-audio:has([role="alert"]) {
+  aspect-ratio: auto;
 }
 
 .library-page .media-card-image-wrapper-audio:has(.library-music-label) {

@@ -67,6 +67,31 @@ const song = {
   fileName: 'song.mp3', fileSize: 12000, metadata: { music: true, editable: true, songText: 'Morning light' },
 };
 
+it('keeps the same audio player and playback position when a new song arrives', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: [song], nextCursor: null });
+  const view = render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  const player = await screen.findByLabelText<HTMLAudioElement>('Play song.mp3');
+  player.currentTime = 12;
+
+  mediaService.listMedia.mockResolvedValue({
+    items: [
+      { ...song, id: 'second', fileName: 'second.mp3', signedUrl: '/second' },
+      { ...song, signedUrl: '/rotated' },
+    ],
+    nextCursor: null,
+  });
+  notificationState.notifications = [{ type: 'media.music_saved', id: 'saved' }];
+  try {
+    view.rerender(<MemoryRouter><LibraryPage /></MemoryRouter>);
+    expect(await screen.findByLabelText('Play second.mp3')).toBeVisible();
+    expect(screen.getByLabelText('Play song.mp3')).toBe(player);
+    expect(player).toHaveAttribute('src', '/audio');
+    expect(player.currentTime).toBe(12);
+  } finally {
+    notificationState.notifications = [];
+  }
+});
+
 it('opens music notification details and keeps the selected song for a non-destructive edit', async () => {
   mediaService.listMedia.mockResolvedValue({ items: [song], nextCursor: null });
   mediaService.listMusicModels.mockResolvedValueOnce({ models: [musicModel] });

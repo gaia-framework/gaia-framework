@@ -13,7 +13,9 @@ GOOGLE_MUSIC_PROVIDER_ENABLED=true
 MUSIC_GENERATION_TOOL_ENABLED=true
 ```
 
-For custom YAML, set `ai.music.providers.google.enabled`, `ai.music.providers.google.apiKey` and `tools.capabilities.musicGeneration.enabled`. Keep the signing keys and storage configuration required by your [media backend](../core-concepts/storage.md). Restart the backend after changing deployment settings. In chat, enable `generate_music` in tool settings or your assistant’s tool policy. Leave the chat setting off for library-only creation.
+For custom YAML, set `ai.music.providers.google.enabled` and `ai.music.providers.google.apiKey` for the Media Library. To also offer music in chat, explicitly set `tools.capabilities.musicGeneration.enabled` to `true`, even if tools are enabled by default. Then enable `generate_music` in tool settings or your assistant’s tool policy.
+
+Keep the signing keys and storage configuration required by your [media backend](../core-concepts/storage.md). Restart the backend after changing deployment settings.
 
 ## Choose a starting point
 

@@ -1,9 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { type Ref, useEffect, useRef, useState } from 'react';
 import type { MediaDto } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../hooks/useServices';
 
+interface SavedAudioProps {
+  item: MediaDto;
+  label: string;
+  playerRef?: Ref<HTMLAudioElement>;
+}
+
 /** Refresh expired delivery links once, without restarting a healthy player on every library refresh. */
-export default function SavedAudio({ item, label }: Readonly<{ item: MediaDto; label: string }>) {
+export default function SavedAudio({ item, label, playerRef }: Readonly<SavedAudioProps>) {
   const { mediaService } = useServices();
   const [url, setUrl] = useState(item.signedUrl);
   const [failed, setFailed] = useState(false);
@@ -37,7 +43,7 @@ export default function SavedAudio({ item, label }: Readonly<{ item: MediaDto; l
   }
 
   return <>
-    <audio key={attempt} className="w-100" aria-label={label} controls preload="metadata" src={url}
+    <audio key={attempt} ref={playerRef} className="w-100" aria-label={label} controls preload="metadata" src={url}
       onError={() => void recover()} />
     {failed && <p className="mb-0" role="alert">
       Audio playback is unavailable.{' '}

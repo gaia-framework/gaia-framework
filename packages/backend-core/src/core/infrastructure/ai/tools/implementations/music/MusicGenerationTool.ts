@@ -1,4 +1,5 @@
 import { inject, injectable } from 'inversify';
+import type { ConfigService } from '@gaia-framework/config';
 import { BaseTool } from '../../base/BaseTool.js';
 import type { ToolFunctionSpec } from '../../base/ToolSpec.js';
 import { ToolExecutionFailure } from '../../executors/ToolExecutionFailure.js';
@@ -12,13 +13,21 @@ export class MusicGenerationTool extends BaseTool {
   readonly id = 'musicGeneration';
   readonly description = 'Generate and edit music';
 
-  constructor(@inject(CoreTypes.MusicAppService) private readonly music: MusicAppService) {
+  constructor(
+    @inject(CoreTypes.MusicAppService) private readonly music: MusicAppService,
+    @inject(CoreTypes.ConfigService) private readonly config: ConfigService,
+  ) {
     super();
+  }
+
+  getEnabledOverride() {
+    return this.config.getOptionalBoolean('tools.capabilities.musicGeneration.enabled') === true
+      && this.music.models().length > 0;
   }
 
   getFunctions(): ToolFunctionSpec[] {
     return [{
-      isEnabled: () => this.music.models().length > 0,
+      isEnabled: () => this.getEnabledOverride(),
       schema: {
         name: 'generate_music',
         description: 'Create music, including instrumental songs and vocals. For edits use the saved generated song ID. Use a single instrumental MP3/WAV reference only when requested. Each generation or edit may incur a charge.',
