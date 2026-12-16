@@ -56,6 +56,8 @@ export interface PortableContextCodec<T> {
 export interface PortableContextOperations<T> {
   readonly mediaRetrievalAvailable?: boolean;
   countTokens(items: readonly T[], signal?: AbortSignal): Promise<number>;
+  /** A shorter summary must not increase the provider's input ceiling. */
+  readonly maxSummaryInputTokens?: number;
   /** Model output capability, independent of the ordinary conversational output setting. */
   readonly maxSummaryOutputTokens?: number;
   /** Counts the tool-free summary request including its instructions and final prompt. */
@@ -155,6 +157,10 @@ export class PortableContextAdapter<T> implements RunContextAdapter<T> {
 
     if (window !== undefined && this.operations.countSummaryTokens) {
       const inputTokens = validateTokenCount(await this.operations.countSummaryTokens(history, signal));
+      if (this.operations.maxSummaryInputTokens !== undefined && inputTokens > this.operations.maxSummaryInputTokens) {
+        throw new RunContextCompactionIneligibleError();
+      }
+
       budget = Math.min(budget, validateTokenCount(window) - inputTokens);
     }
 

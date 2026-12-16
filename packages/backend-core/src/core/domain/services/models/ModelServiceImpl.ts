@@ -154,7 +154,10 @@ export default class ModelServiceImpl implements ModelService {
       }
     }
 
-    const maxTokensForInput = maxContextLength - configuredMaxOutputTokens;
+    const maxTokensForInput = Math.min(
+      maxContextLength - configuredMaxOutputTokens,
+      modelInfo.maxInputTokens ?? maxContextLength,
+    );
 
     if (maxTokensForInput <= 0) {
       throw new Error(`Configured output tokens exceed or match total context window.`);
