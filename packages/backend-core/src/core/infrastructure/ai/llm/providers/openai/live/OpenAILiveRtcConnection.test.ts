@@ -41,7 +41,7 @@ describe('OpenAI RTC startup and command ownership', () => {
     };
     const abort = new AbortController();
 
-    const start = (responsesBackend?: VoiceResponsesBackend) => new OpenAILiveRtcConnection(client, {
+    const start = (responsesBackend?: VoiceResponsesBackend) => OpenAILiveRtcConnection.connect(client, {
       responsesBackend,
       model: 'gpt-live-1.1',
       voice: 'marin',
@@ -72,6 +72,30 @@ describe('OpenAI RTC startup and command ownership', () => {
   }
 
   const settled = () => new Promise<void>(resolve => setImmediate(resolve));
+
+  it('rejects an already cancelled call before starting negotiation', () => {
+    const f = fixture();
+    f.abort.abort();
+    assert.throws(() => f.start(), { name: 'AbortError' });
+    sinon.assert.notCalled(f.peer.createOffer as sinon.SinonStub);
+    sinon.assert.notCalled(f.create);
+  });
+
+  it('returns a closable connection while the initial offer is pending', async () => {
+    const f = fixture();
+    let resolveOffer!: (sdp: string) => void;
+    const offer = new Promise<string>(resolve => { resolveOffer = resolve; });
+    const createOffer = f.peer.createOffer as sinon.SinonStub;
+    createOffer.returns(offer);
+    const connection = f.start();
+    sinon.assert.calledOnce(createOffer);
+    await connection.close();
+    resolveOffer('late offer');
+    await settled();
+    sinon.assert.notCalled(f.create);
+    sinon.assert.calledOnce(f.peer.close as sinon.SinonStub);
+    assert.equal(f.events.some(event => event.type === 'error'), false);
+  });
 
   it('does not read any WebRTC stats without an observer', async () => {
     const f = fixture();

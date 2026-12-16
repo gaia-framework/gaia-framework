@@ -88,7 +88,7 @@ export async function startVoiceMediaHostFromContainer(
       return FamiliarLiveConnection.connect(familiarUrl, familiarKey, input, peer, sink);
 
     if (input.model !== FAMILIAR_LIVE_MODEL && client)
-      return new OpenAILiveRtcConnection(client, input, peer, sink, {
+      return OpenAILiveRtcConnection.connect(client, input, peer, sink, {
         standbyTimeoutSeconds, observe: voiceConnectionObserver(logger, input.session, metrics)
       });
 
