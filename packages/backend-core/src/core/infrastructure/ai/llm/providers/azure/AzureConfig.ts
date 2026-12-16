@@ -179,6 +179,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-4o": {
     key: "gpt-4o",
     baseModel: "gpt-4o",
+    maxContextLength: 128_000,
     displayName: "GPT 4o (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -190,6 +191,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-5.1": {
     key: "gpt-5.1",
     baseModel: "gpt-5.1",
+    maxContextLength: 400_000,
     displayName: "GPT-5.1 (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -197,12 +199,14 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "Phi-4-mini-reasoning": {
     key: "Phi-4-mini-reasoning",
     baseModel: "Phi-4-mini-reasoning",
+    maxContextLength: 128_000,
     displayName: "Phi 4 Mini Reasoning (Azure)",
     supportedApis: ["chat_completions"],
   },
   "gpt-5.1-codex": {
     key: "gpt-5.1-codex",
     baseModel: "gpt-5.1-codex",
+    maxContextLength: 400_000,
     displayName: "GPT-5.1 Codex (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -210,6 +214,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-5.1-codex-max": {
     key: "gpt-5.1-codex-max",
     baseModel: "gpt-5.1-codex-max",
+    maxContextLength: 400_000,
     displayName: "GPT-5.1 Codex Max (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -217,6 +222,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-5.2": {
     key: "gpt-5.2",
     baseModel: "gpt-5.2",
+    maxContextLength: 400_000,
     displayName: "GPT-5.2 (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -224,6 +230,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-5.4": {
     key: "gpt-5.4",
     baseModel: "gpt-5.4",
+    maxContextLength: 1_050_000,
     displayName: "GPT-5.4 (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -231,6 +238,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-5.4-pro": {
     key: "gpt-5.4-pro",
     baseModel: "gpt-5.4-pro",
+    maxContextLength: 1_050_000,
     displayName: "GPT-5.4 Pro (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -254,6 +262,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "grok-4-1-fast-reasoning": {
     key: "grok-4-1-fast-reasoning",
     baseModel: "grok-4-1-fast-reasoning",
+    maxContextLength: 128_000,
     displayName: "Grok 4.1 Fast Reasoning (Azure)",
     supportedApis: ["chat_completions"],
   }

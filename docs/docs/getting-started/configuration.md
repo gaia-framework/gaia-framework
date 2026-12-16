@@ -96,7 +96,8 @@ saved conversation even when it spans many turns. Personal memory and semantic
 search have separate settings. The stock YAML below has the same behavior as
 leaving the context block unset. An explicit `auto` in a request also uses this
 policy. GAIA estimates text tokens locally with `tiktoken`. If neither the provider
-nor the operator supplies a window, it budgets 32,768 tokens including output.
+nor the operator supplies a window, GAIA uses a model-specific estimate when
+available, then falls back to 32,768 tokens including output.
 When the adapter cannot count the request, GAIA can keep the estimated input
 and skip provider compaction. Inspect `contextCountingSkips` on the Run.
 

@@ -534,6 +534,21 @@ describe("ModelServiceImpl", () => {
       expect(result).to.equal(7_500);
     });
 
+    it("only uses a provider estimate absent a configured or advertised window", async () => {
+      setProviderId(providerMock1, "fixture");
+      const model = { id: "fixture/example", type: "llm" as const, displayName: "Example", providerModel: "example", provider: "fixture" };
+      providerMock1.getModels.resolves([model, { ...model, id: "fixture/small", maxContextLength: 8192 }]);
+      const estimate = sandbox.stub<[string], number | undefined>().returns(128_000);
+      providerMock1.estimateContextWindow = estimate;
+
+      expect(await modelService.getMaxTokensForModel(model.id, 4096)).to.equal(123_904);
+      expect(await modelService.getMaxTokensForModel(model.id, 4096, 64_000)).to.equal(59_904);
+      expect(await modelService.getMaxTokensForModel("fixture/small", 1024)).to.equal(7168);
+      sinon.assert.calledOnceWithExactly(estimate, model.id);
+      estimate.returns(Infinity);
+      expect(await modelService.getMaxTokensForModel(model.id, 4096)).to.equal(28_672);
+    });
+
     it("uses a warned 32K fallback when catalog context metadata is missing", async () => {
       providerMock1.getModels.resolves([
         {

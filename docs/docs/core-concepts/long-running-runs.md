@@ -268,9 +268,21 @@ settings at admission, so a worker restart preserves the policy of an existing R
 The stock YAML sets `mode: auto`. An explicit `auto` in an override or request has
 the same behavior as inheriting it. At admission, GAIA uses `tiktoken` to estimate
 text and instructions locally, accounts for tools and reserves space for output.
-When neither the model nor the operator supplies a window, GAIA uses a 32,768-token
-estimate. With the default 4,096-token output allowance this leaves 28,672 tokens
-for input. A tokenizer estimates usage. Only the provider can enforce its actual limit.
+GAIA uses the catalog window or an operator override, taking the smaller value
+when both exist. With neither, GAIA first checks for a provider estimate for the
+exact model ID. Otherwise it budgets 32,768 tokens. With the default 4,096-token
+output allowance this leaves 28,672 tokens for input. A tokenizer estimates usage.
+Only the provider can enforce its actual limit.
+
+- Azure deployment settings override template values. Check your deployment against
+  [Microsoft's model specifications](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure).
+- NVIDIA discovery takes precedence over the [NVIDIA Build](https://build.nvidia.com/)
+  specifications stored for selected IDs. A new ID never inherits another model's window.
+- [Perplexity Agent](https://docs.perplexity.ai/docs/agent-api/models) discovery can
+  omit limits. GAIA budgets 128,000 tokens locally for selected long-context IDs
+  reviewed against the [Orchestrator table](https://docs.perplexity.ai/docs/orchestrator/models)
+  or upstream specifications. This estimate only affects history selection. It
+  does not certify an Agent limit or enable summarization on its own.
 
 If an adapter or its window is missing, GAIA can send the locally budgeted history
 without provider compaction. The same applies when the adapter's output reservation

@@ -4,6 +4,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: 'groq/llama3-8b-8192',
     providerModel: 'llama3-8b-8192',
+    maxContextLength: 8_192,
     displayName: 'Llama3 8B (Groq)',
     provider: 'Groq',
     type: 'llm',
@@ -12,6 +13,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: 'groq/llama3-70b-8192',
     providerModel: 'llama3-70b-8192',
+    maxContextLength: 8_192,
     displayName: 'Llama3 70B (Groq)',
     provider: 'Groq',
     type: 'llm',
@@ -20,6 +22,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: 'groq/mixtral-8x7b-32768',
     providerModel: 'mixtral-8x7b-32768',
+    maxContextLength: 32_768,
     displayName: 'Mixtral 8x7B (Groq)',
     provider: 'Groq',
     type: 'llm',
@@ -28,6 +31,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: 'groq/gemma-7b-it',
     providerModel: 'gemma-7b-it',
+    maxContextLength: 8_192,
     displayName: 'Gemma 7B (Groq)',
     provider: 'Groq',
     type: 'llm',
@@ -36,6 +40,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: 'groq/gemma2-9b-it',
     providerModel: 'gemma2-9b-it',
+    maxContextLength: 8_192,
     displayName: 'Gemma2 9B (Groq)',
     provider: 'Groq',
     type: 'llm',
@@ -44,6 +49,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: 'groq/llama3-groq-70b-8192-tool-use-preview',
     providerModel: 'llama3-groq-70b-8192-tool-use-preview',
+    maxContextLength: 8_192,
     displayName: 'Llama3 Groq 70B (Preview)',
     provider: 'Groq',
     type: 'llm',
@@ -52,6 +58,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: 'groq/llama3-groq-8b-8192-tool-use-preview',
     providerModel: 'llama3-groq-8b-8192-tool-use-preview',
+    maxContextLength: 8_192,
     displayName: 'Llama3 Groq 8B (Preview)',
     provider: 'Groq',
     type: 'llm',
@@ -86,6 +93,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: 'groq/llava-v1.5-7b-4096-preview',
     providerModel: 'llava-v1.5-7b-4096-preview',
+    maxContextLength: 4_096,
     supportsTools: false,
     displayName: 'Llava v1.5 7B (Preview)',
     provider: 'Groq',
@@ -95,6 +103,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: 'groq/llama-3.2-1b-preview',
     providerModel: 'llama-3.2-1b-preview',
+    maxContextLength: 128_000,
     displayName: 'Llama 3.2 1B (Preview)',
     provider: 'Groq',
     type: 'llm',
@@ -103,6 +112,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: 'groq/llama-3.2-3b-preview',
     providerModel: 'llama-3.2-3b-preview',
+    maxContextLength: 128_000,
     displayName: 'Llama 3.2 3B (Preview)',
     provider: 'Groq',
     type: 'llm',
@@ -127,6 +137,7 @@ export const groqModelInfo: LLMInfo[] = [
   {
     id: `groq/deepseek-r1-distill-llama-70b`,
     providerModel: `deepseek-r1-distill-llama-70b`,
+    maxContextLength: 128_000,
     displayName: `DeepSeek R1 Distill Llama 70B`,
     provider: `Groq`,
     type: 'llm',

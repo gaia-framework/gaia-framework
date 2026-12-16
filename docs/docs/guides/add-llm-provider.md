@@ -101,9 +101,11 @@ output tokens, count the full request including tools and instructions, and impl
 compaction that preserves the current request and complete tool exchanges. Use the
 returned items for inference. An explicit `mode: auto` and the default both apply the same local
 `tiktoken` estimate at admission. If neither the catalog nor the operator provides
-a context window, GAIA uses a 32,768-token budget including output. If the adapter
-cannot supply a window and no override applies, the worker keeps that budgeted
-input and skips provider compaction.
+a window, an optional synchronous `estimateContextWindow(model)` on the provider
+can return a positive safe integer for a reviewed, fully qualified model ID.
+Return `undefined` for unknown routes. GAIA then budgets 32,768 tokens including
+output. An estimate is only for local history selection. If the adapter cannot
+supply a window and no override applies, the worker skips provider compaction.
 
 Test an ordinary Run with no execution flags, a conversation longer than five messages,
 an actual compaction and a worker restart with an approval pending. Include your

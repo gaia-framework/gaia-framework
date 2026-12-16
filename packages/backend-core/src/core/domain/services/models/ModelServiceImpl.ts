@@ -193,6 +193,10 @@ export default class ModelServiceImpl implements ModelService {
   }
 
   private getUnknownModelContextLength(modelInfo: LLMInfo): number {
+    const estimate = this.findProviderForModel(modelInfo.id)?.estimateContextWindow?.(modelInfo.id);
+    const fallback = estimate !== undefined && Number.isSafeInteger(estimate) && estimate > 0
+      ? estimate : UNKNOWN_MODEL_CONTEXT_LENGTH;
+
     if (!this.warnedMissingContextModels.has(modelInfo.id)) {
       this.warnedMissingContextModels.add(modelInfo.id);
       this.loggerService.warn(
@@ -200,12 +204,12 @@ export default class ModelServiceImpl implements ModelService {
         {
           model: modelInfo.id,
           provider: modelInfo.provider,
-          fallbackContextLength: UNKNOWN_MODEL_CONTEXT_LENGTH,
+          fallbackContextLength: fallback,
         },
       );
     }
 
-    return UNKNOWN_MODEL_CONTEXT_LENGTH;
+    return fallback;
   }
 
   private findProviderForModel(model: string): LLMProvider | undefined {
