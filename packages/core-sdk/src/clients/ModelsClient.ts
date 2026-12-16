@@ -5,7 +5,6 @@ import type { BaseModelInfo, ModelType } from '../models/catalog';
 import type { LLMInfo } from '../models/llms';
 import type { SpeechToTextModelInfo, TextToSpeechModelInfo } from '../models/speech';
 import type { ImageGenerationModelInfo } from '../models/images';
-import type { MusicGenerationModelInfo } from '../models/music';
 import type { VideoGenerationModelInfo } from '../models/videos';
 
 export class ModelsClient {
@@ -24,10 +23,6 @@ export class ModelsClient {
     type: 'image',
     options?: RequestOptions,
   ): Promise<GetModelsResponse<ImageGenerationModelInfo>>;
-  async getModels(
-    type: 'music',
-    options?: RequestOptions,
-  ): Promise<GetModelsResponse<MusicGenerationModelInfo>>;
   async getModels(
     type: 'video',
     options?: RequestOptions,

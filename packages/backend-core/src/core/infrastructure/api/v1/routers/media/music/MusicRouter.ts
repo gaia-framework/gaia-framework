@@ -12,6 +12,7 @@ export class MusicRouter {
   }
 
   initializeRoutes() {
+    this.router.get('/models', (_req, res) => this.musicController.listModels(res));
     this.router.post('/', (req, res) => this.musicController.generate(req, res));
   }
 }

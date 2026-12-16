@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MusicClient } from '../src/clients/MusicClient';
-import { ModelsClient } from '../src/clients/ModelsClient';
 import type { Transport } from '../src/transport';
 
 test('selects the music catalog and submits one library request without provider state', async () => {
@@ -11,18 +10,23 @@ test('selects the music catalog and submits one library request without provider
   const transport: Transport = {
     async request(path, init) {
       paths.push(path);
-      if (path.includes('models')) return Response.json({ models: [{ id: request.model }] });
       assert.equal(init?.signal, signal);
+      if (path === '/music/models') {
+        assert.equal(init.method, 'GET');
+        return Response.json({ models: [{ id: request.model }], defaultModel: request.model });
+      }
       assert.equal(init.method, 'POST');
       assert.deepEqual(JSON.parse(String(init.body)), request);
       return Response.json({ media: [{ id: 'new-song' }], completionNotified: true });
     },
   };
 
-  const { models } = await new ModelsClient(transport).getModels('music');
+  const client = new MusicClient(transport);
+  const { models, defaultModel } = await client.listModels({ signal });
   assert.equal(models[0].id, request.model);
-  const response = await new MusicClient(transport).generateMusic(request, { signal, delivery: 'library' });
-  assert.deepEqual(paths, ['/models?type=music', '/music?delivery=library']);
+  assert.equal(defaultModel, request.model);
+  const response = await client.generateMusic(request, { signal, delivery: 'library' });
+  assert.deepEqual(paths, ['/music/models', '/music?delivery=library']);
   assert.equal(response.media[0].id, 'new-song');
   assert.equal(response.completionNotified, true);
 });

@@ -1,4 +1,3 @@
-import type { MusicProviderRegistry } from "../../../domain/services/media/MusicProviderRegistry.js";
 import { ModelType } from "../../../domain/types/ModelType.js";
 import { discoverProviderModels } from "../../../domain/services/models/ProviderCatalog.js";
 import type { LoggerService } from "../../../domain/ports/services/LoggerService.js";
@@ -29,7 +28,6 @@ export class ModelAppServiceImpl implements ModelAppService {
     @inject(CoreTypes.ModelService) private readonly modelService: ModelService,
     @inject(CoreTypes.SpeechProviderFactory) private readonly speechProviderFactory: SpeechProviderFactory,
     @inject(CoreTypes.LoggerService) private readonly logger: LoggerService,
-    @inject(CoreTypes.MusicProviderRegistry) private readonly music?: MusicProviderRegistry,
   ) {
   }
 
@@ -38,9 +36,6 @@ export class ModelAppServiceImpl implements ModelAppService {
   }
 
   async getModels(type?: string): Promise<ModelInfo[]> {
-    // Released clients decode a closed union on unfiltered catalogs. Music is opt-in.
-    if (type === ModelType.MUSIC) return this.music?.models() ?? [];
-
     const catalogs = new Map<string, () => Promise<ModelInfo[]>>([
       [ModelType.LLM, () => this.getLLMModels()],
       [ModelType.EMBEDDING, () => this.getEmbeddingModels()],

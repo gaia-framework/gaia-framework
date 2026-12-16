@@ -24,7 +24,7 @@ export class MediaService {
   }
 
   listMusicModels() {
-    return this.client.models.getModels('music');
+    return this.client.music.listModels();
   }
 
   generateMusic(params: GenerateMusicParams, signal: AbortSignal) {

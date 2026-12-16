@@ -3,7 +3,6 @@ export type ModelType =
   | 'embedding'
   | 'image'
   | 'video'
-  | 'music'
   | 'speech_to_text'
   | 'text_to_speech';
 

@@ -3,7 +3,7 @@ import type { BaseModelInfo } from '../catalog';
 
 export type MusicFormat = 'mp3' | 'wav';
 
-export interface MusicGenerationModelInfo extends BaseModelInfo {
+export interface MusicGenerationModelInfo extends Omit<BaseModelInfo, 'type'> {
   type: 'music';
   capabilities: {
     formats: MusicFormat[];
@@ -14,6 +14,11 @@ export interface MusicGenerationModelInfo extends BaseModelInfo {
     maxReferenceBytes: number;
     uploadPartBytes: number;
   };
+}
+
+export interface MusicCatalog {
+  models: MusicGenerationModelInfo[];
+  defaultModel: string;
 }
 
 export interface GenerateMusicParams {

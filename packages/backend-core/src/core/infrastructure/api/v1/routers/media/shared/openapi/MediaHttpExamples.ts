@@ -126,6 +126,16 @@ export const mediaSuccessExamples: Record<string, unknown> = {
     model: 'bfl/flux-3.1-image',
     images: [{ type: 'image', mediaId: 'media-edited-example' }],
   },
+  listMusicModels: {
+    models: [{
+      id: 'google/lyria-4', displayName: 'Lyria 4', type: 'music', provider: 'google', providerModel: 'lyria-4',
+      capabilities: {
+        formats: ['mp3', 'wav'], audioReference: true, editing: true,
+        minReferenceSeconds: 3, maxReferenceSeconds: 307, maxReferenceBytes: 67108864, uploadPartBytes: 8388608,
+      },
+    }],
+    defaultModel: 'google/lyria-4',
+  },
   generateMusic: {
     media: [{
       ...mediaExample, id: 'media-song-example', type: 'audio', mimeType: 'audio/mpeg', fileName: 'waltz.mp3',

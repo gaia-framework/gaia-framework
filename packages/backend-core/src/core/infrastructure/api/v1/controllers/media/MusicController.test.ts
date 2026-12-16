@@ -30,6 +30,30 @@ describe('MusicController', () => {
     return { controller, req, res, music, createDeliveryUrl, createNotification };
   }
 
+  it('returns an empty catalog without a default when music is disabled', () => {
+    const { controller, res, music } = fixture();
+    music.models.returns([]);
+    controller.listModels(res);
+
+    assert.deepEqual(res._getJSONData(), { models: [], defaultModel: '' });
+    sinon.assert.notCalled(music.generate);
+  });
+
+  it('uses the first registered music model as the default without invoking a provider', () => {
+    const { controller, res, music } = fixture();
+    music.models.returns([{
+      id: 'fixture/song', provider: 'fixture', providerModel: 'song', displayName: 'Song', type: 'music',
+      capabilities: {
+        formats: ['mp3', 'wav'], audioReference: true, editing: true,
+        minReferenceSeconds: 3, maxReferenceSeconds: 307, maxReferenceBytes: 67108864, uploadPartBytes: 8388608,
+      },
+    }]);
+    controller.listModels(res);
+
+    assert.deepEqual(res._getJSONData(), { models: music.models(), defaultModel: 'fixture/song' });
+    sinon.assert.notCalled(music.generate);
+  });
+
   it('rejects an invalid delivery mode or request before calling a provider', async () => {
     for (const query of [{ delivery: 'queue' }, { delivery: 'library' }]) {
       const { controller, req, res, music, createNotification } = fixture();

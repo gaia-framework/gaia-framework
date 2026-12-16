@@ -29,7 +29,7 @@ For chat references, use a chat model with audio input, attach a single complete
 
 ## API and storage
 
-Request `GET /api/v1/models?type=music` to discover the model, formats and input limits. A disabled installation returns an empty music catalog. Unfiltered catalogs retain the previously supported model types.
+Request `GET /api/v1/music/models` to discover music models, formats and input limits. A disabled installation returns an empty music catalog. The separate endpoint keeps both representations of `GET /api/v1/models` compatible with existing clients.
 
 ```http
 POST /api/v1/music?delivery=library
@@ -42,7 +42,7 @@ Content-Type: application/json
 }
 ```
 
-Use one optional `referenceMediaId` or `editMediaId` from the signed-in owner’s library. Send a prompt of 1–8,000 characters. The response contains `media` with the saved audio item. Browser and Node SDKs expose `client.models.getModels('music')` and `client.music.generateMusic(request, { delivery: 'library' })`.
+Use one optional `referenceMediaId` or `editMediaId` from the signed-in owner’s library. Send a prompt of 1–8,000 characters. The response contains `media` with the saved audio item. Browser and Node SDKs expose `client.music.listModels()` and `client.music.generateMusic(request, { delivery: 'library' })`.
 
 Library delivery continues after the client disconnects while the backend process is running. Look for `media.music_saved` or `media.music_failed` in the notification inbox. If the connection drops or an outcome is uncertain, check the library first. Repeating the request can incur a second charge.
 

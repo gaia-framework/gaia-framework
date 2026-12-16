@@ -20,6 +20,11 @@ export class MusicController {
     @inject(CoreTypes.LoggerService) private readonly logger: LoggerService,
   ) {}
 
+  listModels(res: Response) {
+    const models = this.music.models();
+    res.status(200).json({ models, defaultModel: models[0]?.id ?? '' });
+  }
+
   async generate(req: AuthenticatedRequest, res: Response) {
     const userId = req.userId;
     if (!userId) {

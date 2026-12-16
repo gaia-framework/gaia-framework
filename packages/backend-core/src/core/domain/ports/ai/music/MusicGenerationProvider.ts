@@ -2,7 +2,7 @@ import type { BaseModelInfo } from '../../../models/models/BaseModelInfo.js';
 
 export type MusicFormat = 'mp3' | 'wav';
 
-export interface MusicGenerationModelInfo extends BaseModelInfo {
+export interface MusicGenerationModelInfo extends Omit<BaseModelInfo, 'type'> {
   type: 'music';
   capabilities: {
     formats: MusicFormat[];

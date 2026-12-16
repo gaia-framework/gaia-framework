@@ -5,10 +5,37 @@ import {
   errorResponses, jsonBody, jsonResponse, mediaOperation, mediaDto, userWriteSecurity, queryParameter,
 } from '../shared/openapi/MediaHttpSchemas.js';
 
+const musicModel = z.object({
+  id: z.string(),
+  displayName: z.string(),
+  provider: z.string(),
+  providerModel: z.string(),
+  type: z.literal('music'),
+  capabilities: z.object({
+    formats: z.array(z.enum(['mp3', 'wav'])).min(1),
+    audioReference: z.boolean(),
+    editing: z.boolean(),
+    minReferenceSeconds: z.number(),
+    maxReferenceSeconds: z.number(),
+    maxReferenceBytes: z.int().positive(),
+    uploadPartBytes: z.int().positive(),
+  }),
+});
+
 export const musicHttpContract: HttpApiContract = {
   router: 'MusicRouter',
   tags: [{ name: 'Music', description: 'Generate and edit saved music.' }],
   paths: {
+    '/models': {
+      get: mediaOperation('listMusicModels', 'List configured music models', {
+        tags: ['Music'],
+        description: 'The first configured music model is the default. Returns an empty list and an empty default identifier when music generation is disabled.',
+        responses: {
+          200: jsonResponse(z.object({ models: z.array(musicModel), defaultModel: z.string() })),
+          ...errorResponses([401, 403, 429, 500]),
+        },
+      }),
+    },
     '/': {
       post: mediaOperation('generateMusic', 'Generate music', {
         tags: ['Music'],
