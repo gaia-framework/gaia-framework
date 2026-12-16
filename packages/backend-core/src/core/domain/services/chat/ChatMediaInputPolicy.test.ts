@@ -22,6 +22,29 @@ describe('chat media input policy', () => {
     assert.deepEqual(projectMediaHistory([message], supported), [message]);
   });
 
+  it('omits historical images for text-only models without modifying the transcript or assuming undeclared image support is absent', () => {
+    const image = { type: 'image' as const, mediaId: 'old-photo' };
+    const caption = { type: 'text' as const, text: 'What color was the door?' };
+    const history: Message[] = [{ role: 'user', content: [image, caption] }];
+    const [projected] = projectMediaHistory(history, ['text']);
+    assert.match(JSON.stringify(projected.content[0]), /cannot inspect it directly/);
+    assert.doesNotMatch(JSON.stringify(projected), /old-photo/);
+    assert.equal(projected.content[1], caption);
+    assert.equal(history[0].content[0], image);
+    assert.deepEqual(projectMediaHistory(history, ['text', 'image']), history);
+    assert.deepEqual(projectMediaHistory(history, undefined), history);
+  });
+
+  it('reserves image slots for the trigger before selecting the newest historical images', () => {
+    const images = ['old', 'recent', 'current'].map(mediaId => ({ type: 'image' as const, mediaId }));
+    const history: Message[] = [{ role: 'user', content: images.slice(0, 2) }];
+    const trigger = { content: [images[2]] };
+    const [projected] = projectMediaHistory(history, ['image'], { maxImages: 2 }, trigger);
+    assert.match(JSON.stringify(projected.content[0]), /attachment limit/);
+    assert.equal(projected.content[1], images[1]);
+    assert.equal(trigger.content[0], images[2]);
+  });
+
   it('counts new saved references and inline files together, allowing exact count and byte boundaries', () => {
     const url = 'data:image/png;base64,AAAA';
     const message = { content: [

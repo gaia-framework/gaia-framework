@@ -18,7 +18,7 @@ import type { RunToolCallExecutionResult, RunApprovalCheckpoint, PendingRunAppro
 import { measureLatency, observeLatency } from '../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { inject, injectable, optional } from "inversify";
 import { decideFirstVoiceTool, voicePlanningContextHash } from '../voice/runs/VoiceFirstToolDecision.js';
-import { voiceProposalHash } from '../../../domain/models/voice/VoiceFirstToolProposal.js';
+import { isLaterVoiceAcknowledgment, voiceProposalHash } from '../../../domain/models/voice/VoiceFirstToolProposal.js';
 import type { ToolAvailabilityService } from '../../../domain/ports/services/tools/ToolAvailabilityService.js';
 import { ConfigService } from '@gaia-framework/config';
 import type { WorkspaceRunAppService } from '../../../../shared/application/services/workspaces/WorkspaceRunAppService.js';
@@ -761,22 +761,24 @@ export class RunAppServiceImpl implements RunAppService {
       conversationId: run.conversationId,
       timestamp: admission.createdAt,
     };
-    const history = execution?.durable && execution.context?.mode === 'auto'
-      ? await this.messageRepository.getMessages(run.conversationId)
-      : await this.conversationContextService.getRecentMessages(run.userId, run.conversationId);
+    const history = await this.messageRepository.getMessages(run.conversationId);
     const projected = execution?.durable
       ? await this.projectHistoricalMessages(run.conversationId, history.filter(message => message.id !== trigger.id), tools)
       : history.filter(message => message.id !== trigger.id);
 
     const videoUnderstanding = resolveVideoUnderstanding(trigger, projected, info?.videoUnderstanding);
     const executionHistory = [...projectMediaHistory(projected, info?.inputModalities, info?.inputLimits, trigger), trigger];
-    const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto'
-      ? executionHistory : await this.messageContextService.trimToContextLimit(
+    const trimmedMessageHistory = await this.messageContextService.trimToContextLimit(
       run.userId,
       executionHistory,
       instructions,
       model,
-      { tools, maxOutputTokens: settings?.maxTokens },
+      {
+        tools,
+        settings,
+        preserveProjection: execution?.defaultContextBudget,
+        contextWindowTokens: execution?.defaultContextBudget ? execution.context?.contextWindowTokens : undefined,
+      },
     );
 
     if (!await this.messageRepository.getMessage(run.triggerMessageId)) {
@@ -1506,21 +1508,11 @@ export class RunAppServiceImpl implements RunAppService {
             })
             : this.memoryContextAppService.composeInstructions(dto.userId,instructions,contextScope,{includeLearned:false}));
         });
-      const voiceHistoryArgs: [trigger?: Message, includeEarlierRecordings?: boolean] = voice
-        ? [voice.preview || voice.admission.firstToolProposal ? existingTrigger : undefined, false] : [];
+      // Both modes start from canonical history. Only the budgeting step differs.
       // Each watcher Run has its own saved instruction and evidence. The originating
       // conversation supplies its model, memory, permissions and visible receipt.
       const messageHistoryPromise = dto.conversationId && !watcher
-        ? timeStep(
-          "getRecentConversationMessages",
-          () => execution?.durable && execution.context?.mode === 'auto'
-            ? this.messageRepository.getMessages(dto.conversationId)
-            : this.conversationContextService.getRecentMessages(
-              dto.userId,
-              dto.conversationId,
-              ...voiceHistoryArgs,
-            ),
-        )
+        ? timeStep("getRecentConversationMessages", () => this.messageRepository.getMessages(dto.conversationId))
         : Promise.resolve([] as Message[]);
       const [model, resolvedInstructions, messageHistory] = await Promise.all([
         timeStep(
@@ -1617,32 +1609,37 @@ export class RunAppServiceImpl implements RunAppService {
       // The synthetic trigger already includes the following captions in speech order.
       const caption = voice?.admission.firstToolProposal?.caption ?? voice?.admission.caption;
       const following = new Set(caption?.following?.filter(part => !part.assistantTextHash).map(part => part.messageId));
+      const planningTrigger = voice?.preview || voice?.admission.firstToolProposal ? existingTrigger : undefined;
       const historicalMessages = messageHistory.filter(message => !existingTrigger
-        || message.id !== existingTrigger.id && !(message.id && following.has(message.id)));
+        || message.id !== existingTrigger.id && !(message.id && following.has(message.id))
+          && !isLaterVoiceAcknowledgment(message, planningTrigger));
       const projectedHistory = execution?.durable
         ? await this.projectHistoricalMessages(dto.conversationId, historicalMessages, tools)
         : historicalMessages;
+      // Image-edit tools can introduce image inputs only when history is projected.
+      const historyModel = mediaModel ?? (projectedHistory.some(hasChatAttachment)
+        ? await this.modelService.getModelInfo?.(model) : undefined);
       const executionMessageHistory = [
-        ...projectMediaHistory(projectedHistory, mediaModel?.inputModalities, mediaModel?.inputLimits, trigger),
+        ...projectMediaHistory(projectedHistory, historyModel?.inputModalities, historyModel?.inputLimits, trigger),
         internalMessage
       ];
 
       // 6. Trim to context limit (instructions must be string, not undefined)
-      const trimmedMessageHistory = execution?.durable && execution.context?.mode === 'auto'
-        ? executionMessageHistory
-        : await timeStep(
-          "trimToContextLimit",
-          () => this.messageContextService.trimToContextLimit(
-            dto.userId,
-            executionMessageHistory,
-            instructions || "",
-            model,
-            {
-              tools,
-              maxOutputTokens: settings?.maxTokens,
-            },
-          ),
-        );
+      const trimmedMessageHistory = await timeStep(
+        "trimToContextLimit",
+        () => this.messageContextService.trimToContextLimit(
+          dto.userId,
+          executionMessageHistory,
+          instructions || "",
+          model,
+          {
+            tools,
+            settings,
+            preserveProjection: execution?.defaultContextBudget,
+            contextWindowTokens: execution?.defaultContextBudget ? execution.context?.contextWindowTokens : undefined,
+          },
+        ),
+      );
 
       this.loggerService.info('[RunAppService] prepareRunExecutionContext timing', {
         userId: dto.userId,

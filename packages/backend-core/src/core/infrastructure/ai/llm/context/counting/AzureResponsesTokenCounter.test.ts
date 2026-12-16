@@ -31,14 +31,14 @@ describe('Azure Responses token counting', () => {
       const expected = Math.ceil(encoder.encode_ordinary(JSON.stringify(request)).length * 1.1) + 64;
       const actual = await createAzureResponsesTokenCounter('gpt-4.1')(request, undefined, async () => unsupported());
       assert.equal(actual, expected);
-      assert.ok(actual < estimateResponsesRequestTokens(request) / 2);
+      assert.ok(actual < Buffer.byteLength(JSON.stringify(request)) / 2);
     } finally {
       encoder.free();
     }
   });
 
   for (const model of [undefined, 'gpt-6.1-sol', 'team-production']) {
-    it(`does not guess an unpublished or absent encoding: ${model}`, async () => {
+    it(`uses the local estimate for an unpublished or absent encoding: ${model}`, async () => {
       assert.equal(await createAzureResponsesTokenCounter(model)(request, undefined, async () => unsupported()),
         estimateResponsesRequestTokens(request));
     });
@@ -95,7 +95,7 @@ describe('Azure Responses token counting', () => {
     const large: ResponsesTokenCountRequest = { ...request,
       input: [{ role: 'user', content: 'Independent worker result with useful details. '.repeat(30_000) }] };
     const count = await createAzureResponsesTokenCounter('gpt-4.1')(large, undefined, async () => unsupported());
-    assert.ok(estimateResponsesRequestTokens(large) > 1_000_000);
+    assert.ok(Buffer.byteLength(JSON.stringify(large)) > 1_000_000);
     assert.ok(count < (1_000_000 - 8192) * 0.75);
   });
 });

@@ -4,11 +4,11 @@ import { ToolProcessor } from "../../ai/tools/processing/ToolProcessor.js";
 import { TiktokenToolInputTokenCounter } from "./TiktokenToolInputTokenCounter.js";
 
 describe("TiktokenToolInputTokenCounter", () => {
-  it("counts the normalized selected tool payload", () => {
+  it("counts a normalized tool payload with literal tokenizer markers", () => {
     const toolProcessor = sinon.createStubInstance(ToolProcessor);
     toolProcessor.getSchemasForTools.returns([{
       name: "get_status",
-      description: "Get the current status",
+      description: "Get the current status or <|endoftext|>",
       parameters: {
         type: "object",
         properties: {},

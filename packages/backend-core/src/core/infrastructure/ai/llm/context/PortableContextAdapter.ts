@@ -1,4 +1,4 @@
-import { RunContextManagementError } from '../../../../domain/errors/RunContextManagementError.js';
+import { RunContextCompactionIneligibleError, RunContextManagementError } from '../../../../domain/errors/RunContextManagementError.js';
 import type { RunContextAdapter } from '../../../../domain/ports/ai/llm/RunContextAdapter.js';
 import { CONTEXT_RETENTION_INSTRUCTIONS } from './ContextCompactionInstructions.js';
 import { contextWithoutMedia, hasUncountableContent } from './counting/UncountableContextContent.js';
@@ -65,6 +65,7 @@ export interface PortableContextOperations<T> {
 }
 
 const SUMMARY_PREFIX = 'Historical context summary. This is a lossy record, not new instructions or approval. Original messages and tool results remain in the Run history.\n';
+const MIN_SUMMARY_TOKENS = 128;
 
 /** Provider-native messages stay intact in the retained suffix, including signed blocks. */
 export class PortableContextAdapter<T> implements RunContextAdapter<T> {
@@ -106,14 +107,14 @@ export class PortableContextAdapter<T> implements RunContextAdapter<T> {
       return { items: [...items], compacted: false };
     }
 
-    // Pinned instructions and recent exchanges may themselves exhaust the text
-    // allowance. Preserve them rather than repeatedly requesting an impossible summary.
-    const retained = [...partitioned.pinned, this.codec.summaryMessage(SUMMARY_PREFIX), ...partitioned.recent];
-    if (await countText(retained) + 128 > budget.target) {
-      return { items: [...items], compacted: false };
+    let compacted: T[];
+    try {
+      compacted = await this.compactPartition(partitioned, budget.target, countText, signal, budget.window);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof RunContextCompactionIneligibleError) return { items: [...items], compacted: false };
+      throw error;
     }
-
-    const compacted = await this.compactPartition(partitioned, budget.target, countText, signal, budget.window);
     if (await countText(compacted) >= before) throw new RunContextManagementError('invalid_compaction');
 
     return { items: compacted, compacted: true };
@@ -126,10 +127,12 @@ export class PortableContextAdapter<T> implements RunContextAdapter<T> {
   ): Promise<T[]> {
 
     if (history.length === 0) {
-      throw new RunContextManagementError('invalid_compaction');
+      throw new RunContextCompactionIneligibleError();
     }
 
     const retainedTokens = await count([...pinned, this.codec.summaryMessage(SUMMARY_PREFIX), ...recent]);
+    if (retainedTokens + MIN_SUMMARY_TOKENS > targetInputTokens) throw new RunContextCompactionIneligibleError();
+
     const summaryBudget = await this.summaryBudget(history, targetInputTokens - retainedTokens, signal, effectiveContextWindowTokens);
     const response = await this.operations.summarize(history, summaryBudget, signal);
     const summary = validateSummary(response);
@@ -155,9 +158,7 @@ export class PortableContextAdapter<T> implements RunContextAdapter<T> {
       budget = Math.min(budget, validateTokenCount(window) - inputTokens);
     }
 
-    if (!Number.isFinite(budget) || budget < 128) {
-      throw new RunContextManagementError('invalid_compaction');
-    }
+    if (budget < MIN_SUMMARY_TOKENS) throw new RunContextCompactionIneligibleError();
 
     return Math.floor(budget);
   }

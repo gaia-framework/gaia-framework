@@ -29,12 +29,12 @@ describe('Autonomous context qualification profiles', () => {
     assert.equal(profile.countingMethod, 'provider-input-tokens');
   });
 
-  it('keeps the Azure input ceiling and estimated byte counting explicit', () => {
+  it('keeps the Azure input ceiling and local count fallback explicit', () => {
     const profile = autonomousContextProfile('azure', 'auto', 'model-window');
     assert.equal(profile.operatorWindowTokens - profile.reservedOutputTokens, 922_000);
     assert.equal(profile.context.triggerRatio, 0.75);
     assert.equal(profile.context.targetRatio, 0.5);
-    assert.equal(profile.countingMethod, 'full-envelope-byte-estimate');
+    assert.equal(profile.countingMethod, 'provider-or-local-estimate');
   });
 
   it('rejects unrecognized profiles before backend or provider startup', () => {

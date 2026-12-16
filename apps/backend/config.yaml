@@ -1313,8 +1313,9 @@ ai:
         # Task Runs always use checkpointed execution. null leaves the optional policy unlimited.
         maxToolCallRounds: null
         maxDurationMs: null
+        # Auto uses local token estimates when the provider has no usable context window.
         context:
-          mode: disabled
+          mode: auto
           triggerRatio: 0.75
           targetRatio: 0.5
     providers:

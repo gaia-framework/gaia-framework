@@ -5,7 +5,7 @@ import type { WebRetrievalService } from '../../../domain/ports/services/WebRetr
 import { ConfigService } from '@gaia-framework/config';
 import type { LLMProviderRegistry } from '../../../domain/ports/ai/llm/LLMProviderRegistry.js';
 import { captureRunExecutionSettings } from '../runs/CaptureRunExecutionSettings.js';
-import { assertAttachmentLimits, assertRecordingSupport, hasChatAttachment, hasRecording, projectMediaHistory } from '../../../domain/services/chat/ChatMediaInputPolicy.js';
+import { assertAttachmentLimits, assertRecordingSupport, hasChatAttachment, projectMediaHistory } from '../../../domain/services/chat/ChatMediaInputPolicy.js';
 import { projectConversationHistory } from '../../../domain/services/chat/ConversationHistoryProjection.js';
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
@@ -20,7 +20,6 @@ import { RunEventRepository } from "../../../domain/ports/repositories/runs/RunE
 import { RunExecutionSnapshotRepository } from "../../../domain/ports/repositories/runs/RunExecutionSnapshotRepository.js";
 import { RunRepository } from "../../../domain/ports/repositories/runs/RunRepository.js";
 import { LoggerService } from "../../../domain/ports/services/LoggerService.js";
-import { ConversationContextService } from "../../../domain/services/chat/ConversationContextService.js";
 import { MessageContextService } from "../../../domain/services/chat/MessageContextService.js";
 import { ModelService } from "../../../domain/services/models/ModelService.js";
 import { RunEventBus } from "../../../domain/services/runs/RunEventBus.js";
@@ -54,7 +53,6 @@ export class ScheduledRunDispatchService {
     private readonly instructionResolver: InstructionResolver,
     @inject(CoreTypes.MessageContextService)
     private readonly messageContextService: MessageContextService,
-    @inject(CoreTypes.ConversationContextService) private readonly conversationContextService: ConversationContextService,
     @inject(CoreTypes.RunEventBus) private readonly runEventBus: RunEventBus,
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
     @inject(CoreTypes.MetricsService) private readonly metricsService: MetricsService,
@@ -109,16 +107,14 @@ export class ScheduledRunDispatchService {
       resolvedConversation: conversation,
     }) ?? '';
 
-    const messageHistory = executionSettings.context?.mode === 'auto'
-      ? await this.messageRepository.getMessages(conversationId)
-      : await this.conversationContextService.getRecentMessages(task.userId, conversationId);
+    const messageHistory = await this.messageRepository.getMessages(conversationId);
     const historyWithoutTrigger = messageHistory.filter((message) => message.id !== triggerMessageId);
     const hasInvocations = historyWithoutTrigger.some(message => message.role === 'assistant'
       && message.content.some(item => item.type === 'tool_invocation'));
     const historicalRuns = hasInvocations ? await this.runRepository.listByConversation(conversationId, 50) : [];
     const projectedHistory = projectConversationHistory(historyWithoutTrigger, historicalRuns,
       tools?.some(tool => isImageEditingToolName(tool.name)) ?? false);
-    const mediaModel = hasChatAttachment(triggerMessage) || projectedHistory.some(hasRecording)
+    const mediaModel = hasChatAttachment(triggerMessage) || projectedHistory.some(hasChatAttachment)
       ? await this.modelService.getModelInfo?.(model)
       : undefined;
     assertRecordingSupport(triggerMessage, mediaModel?.inputModalities);
@@ -126,18 +122,18 @@ export class ScheduledRunDispatchService {
 
     const videoUnderstanding = resolveVideoUnderstanding(triggerMessage, projectedHistory, mediaModel?.videoUnderstanding);
     const inputHistory = [...projectMediaHistory(projectedHistory, mediaModel?.inputModalities, mediaModel?.inputLimits, triggerMessage), triggerMessage];
-    const trimmedMessageHistory = executionSettings.context?.mode === 'auto'
-      ? inputHistory
-      : await this.messageContextService.trimToContextLimit(
-        task.userId,
-        inputHistory,
-        instructions,
-        model,
-        {
-          maxOutputTokens: payload.settings?.maxTokens,
-          tools,
-        },
-      );
+    const trimmedMessageHistory = await this.messageContextService.trimToContextLimit(
+      task.userId,
+      inputHistory,
+      instructions,
+      model,
+      {
+        settings: payload.settings,
+        preserveProjection: executionSettings.defaultContextBudget,
+        contextWindowTokens: executionSettings.defaultContextBudget ? executionSettings.context?.contextWindowTokens : undefined,
+        tools,
+      },
+    );
 
     const run: Run = {
       id: runId,

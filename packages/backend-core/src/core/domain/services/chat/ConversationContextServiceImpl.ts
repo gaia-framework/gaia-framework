@@ -3,11 +3,9 @@ import { inject, injectable } from "inversify";
 import { LoggerService } from "../../ports/services/LoggerService.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { Message } from "../../models/messages/Message.js";
-import { ConversationContextService } from "./ConversationContextService.js";
+import { type ConversationContextService, LIVE_HISTORY_ITEMS } from "./ConversationContextService.js";
 import { MessageService } from "../messages/MessageService.js";
 import { ConversationContextCache } from "../../ports/cache/ConversationContextCache.js";
-
-const RECENT_CONVERSATION_MESSAGE_LIMIT = 5;
 
 @injectable()
 export class ConversationContextServiceImpl implements ConversationContextService {
@@ -69,11 +67,11 @@ export class ConversationContextServiceImpl implements ConversationContextServic
 
   private async getRecentVoiceMessages(conversationId: string, trigger: Message): Promise<Message[]> {
     // A burst of spoken acknowledgments can fill the latest page and hide a genuine correction.
-    const limit = RECENT_CONVERSATION_MESSAGE_LIMIT * 2;
+    const limit = LIVE_HISTORY_ITEMS * 2;
     const recent: Message[] = [];
     let beforeSequence: number | undefined;
 
-    while (recent.length < RECENT_CONVERSATION_MESSAGE_LIMIT) {
+    while (recent.length < LIVE_HISTORY_ITEMS) {
       const page = await this.messageService.getMessages(conversationId, { limit, beforeSequence });
       if (beforeSequence !== undefined && (page.at(-1)?.sequence ?? Infinity) >= beforeSequence) break;
 
@@ -83,7 +81,7 @@ export class ConversationContextServiceImpl implements ConversationContextServic
       beforeSequence = oldest;
     }
 
-    return recent.slice(-RECENT_CONVERSATION_MESSAGE_LIMIT);
+    return recent.slice(-LIVE_HISTORY_ITEMS);
   }
 
   async invalidate(userId: string, conversationId: string) {
@@ -93,7 +91,7 @@ export class ConversationContextServiceImpl implements ConversationContextServic
   private async getUserConversationMessages(
     userId: string,
     conversationId: string,
-    limit: number = RECENT_CONVERSATION_MESSAGE_LIMIT
+    limit: number = LIVE_HISTORY_ITEMS
   ): Promise<Message[] | undefined> {
     const cachedMessages = await this.conversationCache.get(userId, conversationId);
     if (cachedMessages && cachedMessages.length > 0) {

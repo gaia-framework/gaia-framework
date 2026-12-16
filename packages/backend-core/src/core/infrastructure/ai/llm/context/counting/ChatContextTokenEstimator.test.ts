@@ -37,7 +37,8 @@ describe('Conservative chat context token estimator', () => {
       tools: [{ name: 'lookup', parameters: { type: 'object' } }]
     };
 
-    expect(estimateChatRequestTokens(request)).to.equal(Buffer.byteLength(JSON.stringify(request), 'utf8') + 64);
+    expect(estimateChatRequestTokens(request)).to.be.greaterThan(estimateChatRequestTokens({ messages: request.messages }));
+    expect(estimateChatRequestTokens(request)).to.be.lessThan(Buffer.byteLength(JSON.stringify(request), 'utf8') + 64);
   });
 
   it('preserves native media checkpoints when context management is explicitly disabled', async () => {

@@ -5,7 +5,7 @@ import type { ContextScopeResolver } from '../../../../domain/ports/services/Con
 import { inject, injectable, optional } from 'inversify';
 import { voiceBriefingPolicy, type VoiceBriefingPolicy } from '../../../../../shared/application/chat/VoiceBriefingPolicy.js';
 import CoreTypes from '../../../../infrastructure/di/types.js';
-import type { ConversationContextService } from '../../../../domain/services/chat/ConversationContextService.js';
+import { type ConversationContextService, LIVE_HISTORY_ITEMS } from '../../../../domain/services/chat/ConversationContextService.js';
 import type { ConversationRepository } from '../../../../domain/ports/repositories/conversations/ConversationRepository.js';
 import type { VoiceTextPolicy } from '../../../../domain/ports/speech/VoiceTextPolicy.js';
 import { RealtimeWorkingContextRegistry } from '../../realtime/RealtimeWorkingContextRegistry.js';
@@ -66,7 +66,7 @@ export class VoiceContextService {
     let remaining = 8_000 - memoryItem.reduce((cost, item) => cost + this.text.count(item.text) + 16, 0);
 
     for (const message of messages.slice().reverse()) {
-      if (remaining < 128 || selected.length + memoryItem.length >= 128)
+      if (remaining < 128 || selected.length + memoryItem.length >= LIVE_HISTORY_ITEMS)
         break;
 
       const item = this.historyItem(message, Math.min(2_000, remaining - 16), sessionId);

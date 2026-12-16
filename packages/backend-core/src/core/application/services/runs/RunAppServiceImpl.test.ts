@@ -161,7 +161,7 @@ describe("RunAppServiceImpl", () => {
         sequence: message.sequence ?? 1,
       })),
       deleteMessages: sandbox.stub(),
-      getMessages: sandbox.stub(),
+      getMessages: sandbox.stub().resolves([]),
       getLatestSequence: sandbox.stub(),
       getLatestSequences: sandbox.stub(),
       getMessage: sandbox.stub(),
@@ -483,7 +483,7 @@ describe("RunAppServiceImpl", () => {
 
     const input = await service.prepareSubagentRun(f.lease);
 
-    expect(input.execution).to.deep.equal({ ...unlimitedChildExecution, version: 1 });
+    expect(input.execution).to.deep.equal({ ...unlimitedChildExecution, version: 1, defaultContextBudget: true });
     expect(input.execution?.deadlineAt).to.be.undefined;
     expect(input.subagentBudget).to.equal(true);
     expect(input.tools).to.deep.equal([{ name: 'subagent_progress' }]);
@@ -505,7 +505,7 @@ describe("RunAppServiceImpl", () => {
     expect(input.execution?.maxToolCallRounds).to.be.null;
   });
 
-  it('projects all authorized retained child history for auto context instead of trimming it before compaction', async () => {
+  it('projects authorized retained child history before estimating the automatic budget', async () => {
     const f = childAdmissionFixture(unlimitedChildExecution);
     const history: Message[] = [{
       id: 'old-user',
@@ -542,7 +542,7 @@ describe("RunAppServiceImpl", () => {
     expect(projected).to.include('unknown; do not infer that the action did not run');
     expect(projected).not.to.include('Private old reasoning');
     expect(JSON.stringify(history)).to.equal(original);
-    sinon.assert.notCalled(messageContextService.trimToContextLimit);
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection).to.equal(true);
     sinon.assert.notCalled(chatSessionService.getRecentMessages);
     sinon.assert.calledOnceWithExactly(messageRepository.getMessages, f.child.conversationId);
   });
@@ -667,6 +667,7 @@ describe("RunAppServiceImpl", () => {
     expect(runExecutionSnapshotRepository.save.firstCall.args[1].watcherEvaluation).to.equal(true);
     expect(runExecutionSnapshotRepository.save.firstCall.args[1].trimmedMessageHistory).to.have.length(1);
     sinon.assert.notCalled(chatSessionService.getRecentMessages);
+    sinon.assert.notCalled(messageRepository.getMessages);
 
     runRepository.getById.resolves({ ...persisted, engineExecutionId: 'execution' });
     expect((await service.createWatcherRun(request, identity)).runId).to.equal(first.runId);
@@ -687,6 +688,35 @@ describe("RunAppServiceImpl", () => {
     expect((await service.createWorkflowRun(request, identity)).runId).to.equal(child.runId);
     sinon.assert.calledOnce(runOrchestrator.dispatchRun);
   });
+
+  for (const mode of ['default', 'auto', 'disabled'] as const) {
+    it(`loads every authorized message before applying the ${mode} context budget`, async () => {
+      const history = Array.from({ length: 140 }, (_, index) => ({
+        id: 'message-' + index, role: index % 2 ? 'assistant' as const : 'user' as const,
+        content: [{ type: 'text' as const, text: 'History ' + index }],
+      }));
+      messageRepository.getMessages.resolves(history);
+      chatSessionService.getRecentMessages.resolves(history.slice(-5));
+      runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+      runOrchestrator.dispatchRun.resolves({});
+
+      await service.createRun({
+        userId: 'user-1', conversationId: 'conversation-1',
+        content: [{ type: 'text', text: 'What did I ask first?' }],
+        ...(mode !== 'default' && { execution: { context: { mode } } }),
+      });
+
+      const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
+      expect(snapshot.execution?.context?.mode).to.equal(mode === 'default' ? 'auto' : mode);
+      expect(snapshot.trimmedMessageHistory).to.have.length(history.length + 1);
+      expect(snapshot.trimmedMessageHistory[0].id).to.equal('message-0');
+      sinon.assert.notCalled(chatSessionService.getRecentMessages);
+      sinon.assert.calledOnce(messageContextService.trimToContextLimit);
+      expect(snapshot.execution?.defaultContextBudget).to.equal(mode === 'disabled' ? undefined : true);
+      expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection)
+        .to.equal(snapshot.execution?.defaultContextBudget);
+    });
+  }
 
   it('preserves authorized full history for durable compaction and freezes execution policy', async () => {
     executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({ enabled: true, maximumDurationMs: 60_000 });
@@ -714,7 +744,7 @@ describe("RunAppServiceImpl", () => {
     expect(snapshot.trimmedMessageHistory).to.have.length(13);
     expect(snapshot.execution).to.include({ durable: true, maxToolCallRounds: null, maxDurationMs: 60_000 });
     expect(snapshot.execution?.deadlineAt).to.be.a('string');
-    sinon.assert.notCalled(messageContextService.trimToContextLimit);
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection).to.equal(true);
     sinon.assert.notCalled(chatSessionService.getRecentMessages);
     sinon.assert.calledOnceWithExactly(messageRepository.getMessages, 'conversation-1');
   });
@@ -826,9 +856,7 @@ describe("RunAppServiceImpl", () => {
       expect(JSON.stringify(history)).to.equal(original);
       sinon.assert.calledOnceWithExactly(runRepository.listByConversation, 'conversation-1', 50);
 
-      if (contextMode === 'disabled') {
-        expect(messageContextService.trimToContextLimit.firstCall.args[1]).to.deep.equal(snapshot.trimmedMessageHistory);
-      } else sinon.assert.notCalled(messageContextService.trimToContextLimit);
+      expect(messageContextService.trimToContextLimit.firstCall.args[1]).to.deep.equal(snapshot.trimmedMessageHistory);
     });
   }
 
@@ -849,7 +877,7 @@ describe("RunAppServiceImpl", () => {
     const original = JSON.stringify(history);
 
     executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({ enabled: false, durableByDefault: false });
-    chatSessionService.getRecentMessages.resolves(history);
+    messageRepository.getMessages.resolves(history);
     runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
     runOrchestrator.dispatchRun.resolves({});
     await service.createRun({
@@ -1166,7 +1194,7 @@ describe("RunAppServiceImpl", () => {
     let current = original;
     messageRepository.getMessage.callsFake(async () => ({ id: 'voice-input', conversationId: 'conversation-1',
       role: 'user', content: [{ type: 'text', text: current }] }));
-    messageContextService.trimToContextLimit.callsFake(async () => {
+    messageRepository.getMessages.callsFake(async () => {
       current = 'Cancel that.';
       return [];
     });
@@ -2001,6 +2029,7 @@ describe("RunAppServiceImpl", () => {
     expect(dispatched.instructions).to.include('one delegated GAIA voice task');
     expect(dispatched.instructions).to.include('Do not call their tools');
     expect(messageContextService.trimToContextLimit.firstCall.args[2]).to.equal(dispatched.instructions);
+    expect(dispatched.execution?.context?.mode).to.equal('auto');
     expect(dispatched.trimmedMessageHistory.at(-1)?.id).to.equal('input');
   });
 
@@ -2229,6 +2258,34 @@ describe("RunAppServiceImpl", () => {
     expect(snapshot.trimmedMessageHistory[0].content).to.deep.equal([video]);
   });
 
+  it('retains the editing reference without sending historical tool images to a text-only model', async () => {
+    modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves({
+      id: 'test/text', provider: 'test', providerModel: 'text', displayName: 'Text', type: 'llm',
+      inputModalities: ['text'],
+    });
+    const history: Message[] = [{
+      role: 'assistant',
+      content: [{
+        type: 'tool_invocation', toolInvocationId: 'old-tool', toolId: 'generate_image',
+        functionName: 'generate_image', status: 'completed',
+        displayResult: { value: { type: 'image', mediaId: 'generated-image' } },
+      }],
+    }];
+    messageRepository.getMessages.resolves(history);
+    runRepository.listByConversation.resolves([]);
+    runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+    runOrchestrator.dispatchRun.resolves({});
+    await service.createRun({
+      userId: 'user-1', conversationId: 'conversation-1', tools: [{ name: 'edit_image' }],
+      content: [{ type: 'text', text: 'Which image did we generate?' }],
+    });
+
+    const messages = runExecutionSnapshotRepository.save.firstCall.args[1].trimmedMessageHistory;
+    expect(messages[0].content.every(item => item.type === 'text')).to.equal(true);
+    expect(JSON.stringify(messages[0])).to.include('[GAIA image reference: generated-image]');
+    expect(messages.at(-1)?.content).to.deep.equal([{ type: 'text', text: 'Which image did we generate?' }]);
+  });
+
   it('keeps the audio trigger canonical and withholds an earlier unsupported video from the run', async () => {
     modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves({
       id: 'test/model', provider: 'test', providerModel: 'model', displayName: 'Model', type: 'llm',
@@ -2357,8 +2414,7 @@ describe("RunAppServiceImpl", () => {
     });
 
     sinon.assert.calledOnceWithExactly(
-      chatSessionService.getRecentMessages,
-      "user-1",
+      messageRepository.getMessages,
       "conversation-1",
     );
   });
@@ -3205,7 +3261,7 @@ describe("RunAppServiceImpl", () => {
       }
     ] as any[];
 
-    chatSessionService.getRecentMessages.resolves(cachedHistory);
+    messageRepository.getMessages.resolves(cachedHistory);
     messageContextService.trimToContextLimit.rejects(new Error("context rejected"));
 
     let failure: unknown;
@@ -3214,6 +3270,7 @@ describe("RunAppServiceImpl", () => {
       await service.createRun({
         userId: "user-1",
         conversationId: "conversation-1",
+        execution: { context: { mode: "disabled" } },
         content: [{ type: "text", text: "Unsaved" }] as any,
       });
     } catch (error) {

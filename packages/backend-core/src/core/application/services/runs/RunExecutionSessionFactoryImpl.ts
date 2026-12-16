@@ -232,7 +232,10 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         // Reopening or retiring media changes the request after tool-result budgeting.
         const measuredInputTokens = projected.inputTokens !== undefined && (!mediaPrepared || isDeepStrictEqual(candidate, projected.items))
           ? projected.inputTokens : undefined;
-        const prepared = await time('countAndCompact', () => manager.prepare(candidate, settings.context ?? { mode: 'disabled' }, adapter, signal, measuredInputTokens));
+        const context = settings.context ?? { mode: 'disabled' as const };
+        const prepared = await time('countAndCompact', () => settings.defaultContextBudget && context.mode === 'auto'
+          ? manager.prepareDefault(candidate, context, adapter, signal, measuredInputTokens)
+          : manager.prepare(candidate, context, adapter, signal, measuredInputTokens));
         const next = {
           ...state,
           binding,

@@ -18,11 +18,12 @@ import { prepareOpenAIResponsesInput } from '../openai/responses/OpenAIResponses
 import { DefaultChatMessageTransformer } from '../../../../transformers/default/DefaultChatMessageTransformer.js';
 import { OpenAIResponsesApiMessageMapper } from '../../../../mappers/chat/openai/OpenAIResponsesApiMessageMapper.js';
 import { ResponsesApiStreamService } from '../../../../services/chat/ResponsesApiStreamService.js';
-import { PerplexityCatalog } from './PerplexityCatalog.js';
+import { estimatePerplexityWindow, PerplexityCatalog } from './PerplexityCatalog.js';
 
 @injectable()
 export class PerplexityLLMProvider extends BaseLLMProvider {
   readonly id = 'perplexity';
+  readonly estimateContextWindow = estimatePerplexityWindow;
   private readonly catalog = new PerplexityCatalog();
 
   constructor(

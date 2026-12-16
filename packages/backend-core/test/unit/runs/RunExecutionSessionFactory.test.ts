@@ -67,6 +67,49 @@ function fixture(mediaArchive?: ConstructorParameters<typeof RunExecutionSession
 }
 
 describe('Durable working context', () => {
+  const reservations: Record<string, number> = { 'output fills window': 100, 'one input token': 99 };
+  for (const capability of ['no adapter', 'no window', 'output fills window', 'one input token', 'uncountable media']) {
+    it('keeps estimated input through restart for automatic Runs with ' + capability, async () => {
+      const f = fixture();
+      const settings = resolveRunExecutionSettings(undefined, { context: { mode: 'auto' } });
+      const messages = Array.from({ length: 12 }, (_, i) => 'message-' + i);
+      const adapter = capability === 'no adapter' ? undefined : {
+        ...f.adapter,
+        contextWindowTokens: capability === 'no window' ? undefined : 100,
+        reservedOutputTokens: reservations[capability] ?? 10,
+        countTokens: async () => {
+          if (capability === 'uncountable media') throw new RunContextContentUnsupportedError();
+          return 12;
+        },
+      };
+      const first = await f.factory.create({ ...input, settings });
+      assert.deepEqual(await first.prepareRequest(binding, messages, adapter), messages);
+      assert.equal(f.state().contextCountingSkips, 1);
+      assert.equal(f.state().compactions, 0);
+
+      const resumed = await f.factory.create({ ...input, settings: structuredClone(settings) });
+      assert.deepEqual(await resumed.prepareRequest(binding, ['replacement'], adapter), messages);
+      assert.equal(f.state().contextCountingSkips, 2);
+
+      // Existing snapshots predate the local input guard and can contain unbudgeted history.
+      const previous = await fixture().factory.create(input);
+      await assert.rejects(previous.prepareRequest(binding, messages, adapter), RunContextManagementError);
+    });
+  }
+
+  it('compacts countable input under the inherited default and propagates counter failures', async () => {
+    const f = fixture();
+    const settings = resolveRunExecutionSettings(undefined);
+    const session = await f.factory.create({ ...input, settings });
+    const history = Array.from({ length: 8 }, (_, i) => 'message-' + i);
+    assert.deepEqual(await session.prepareRequest(binding, history, f.adapter), await f.adapter.compact());
+    assert.equal(f.state().compactions, 1);
+    assert.equal(f.state().contextCountingSkips, 0);
+    const broken = { ...f.adapter, countTokens: async () => { throw new Error('Service unavailable'); } };
+    await assert.rejects(session.prepareRequest(binding, history, broken), RunContextManagementError);
+    assert.equal(f.state().contextCountingSkips, 0);
+  });
+
   it('restores canonical application messages and preserves the native checkpoint after a worker restart', async () => {
     const f = fixture();
     const route = { provider: 'external:weather' as const, model: 'weather/today', codecVersion: 1 };
@@ -423,7 +466,7 @@ describe('Durable working context', () => {
 
     for (let index = 0; index < 500; index += 1) {
       session.toolRoundBudget.consume();
-      await session.prepareRequest(binding, ['retained context']);
+      await session.prepareRequest(binding, ['retained context'], f.adapter);
     }
 
     assert.equal(f.state().rounds, 500);
@@ -431,7 +474,7 @@ describe('Durable working context', () => {
 
     assert.equal(resumed.toolRoundBudget.consumed, 500);
     resumed.toolRoundBudget.consume();
-    await resumed.prepareRequest(binding, []);
+    await resumed.prepareRequest(binding, [], f.adapter);
     assert.equal(f.state().rounds, 501);
     assert.deepEqual(resumed.getPreparedInput(), ['retained context']);
   });
@@ -442,7 +485,7 @@ describe('Durable working context', () => {
     const session = await f.factory.create({ ...input, settings });
 
     session.toolRoundBudget.consume();
-    await session.prepareRequest(binding, ['recorded first round']);
+    await session.prepareRequest(binding, ['recorded first round'], f.adapter);
     const resumed = await f.factory.create({ ...input, settings });
 
     assert.throws(() => resumed.toolRoundBudget.consume());

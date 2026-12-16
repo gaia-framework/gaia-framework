@@ -2143,7 +2143,7 @@ const AiSchema = z.object({
           maxReservedCostMicroUnits: zNum.pipe(z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)).nullable().optional(),
         }).strict().optional(),
         context: z.object({
-          mode: z.enum(['disabled', 'auto']).default('disabled'),
+          mode: z.enum(['disabled', 'auto']).default('auto'),
           unsupportedContent: z.enum(['pause', 'preserve', 'compact_text']).optional(),
           contextWindowTokens: zNum.pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).optional(),
           triggerRatio: zNum.pipe(z.number().gt(0).lt(1)).default(0.75),

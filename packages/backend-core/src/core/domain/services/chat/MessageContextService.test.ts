@@ -30,6 +30,87 @@ describe("MessageContextService", () => {
   });
 
   describe("trimToContextLimit", () => {
+    it("preserves the auto projection when it fits and budgets longer histories without a message cutoff", async () => {
+      const history: Message[] = Array.from({ length: 30 }, (_, i) => ({
+        role: "user", content: [{ type: "text", text: "Message number " + i }],
+      }));
+      const original = structuredClone(history);
+      const estimate = () => service.trimToContextLimit("owner", history, "", "custom/model", { preserveProjection: true });
+      modelServiceMock.getMaxTokensForModel.resolves(1_000);
+      expect(await estimate()).to.equal(history);
+      modelServiceMock.getMaxTokensForModel.resolves(300);
+      const bounded = await estimate();
+      expect(bounded.length).to.be.greaterThan(5).and.lessThan(history.length);
+      expect(bounded).to.deep.equal(history.slice(-bounded.length));
+      expect(history).to.deep.equal(original);
+    });
+
+    it("counts literal tokenizer markers in instructions and older messages as ordinary text", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(1000);
+      const history: Message[] = [
+        { role: "user", content: [{ type: "text", text: "Explain <|endoftext|>" }] },
+        ...Array.from({ length: 8 }, (): Message => ({ role: "user", content: [{ type: "text", text: "Next" }] })),
+      ];
+      const result = await service.trimToContextLimit(
+        "owner", history, "Discuss <|endofprompt|>", "custom/model", { preserveProjection: true },
+      );
+      expect(result).to.equal(history);
+    });
+
+    it("keeps each image editing reference once when the full automatic history fits", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(32_768);
+      modelServiceMock.getModels.resolves([{
+        id: "custom/model", provider: "custom", providerModel: "model", type: "llm", displayName: "Custom",
+        supportsTools: true,
+      }]);
+      const history: Message[] = [
+        { role: "assistant", content: [
+          { type: "image", mediaId: "old" }, { type: "text", text: "[GAIA image reference: old]" },
+        ] },
+        { role: "user", content: [{ type: "image", mediaId: "new" }, { type: "text", text: "Combine both" }] },
+      ];
+      const result = await service.trimToContextLimit("owner", history, "", "custom/model", {
+        preserveProjection: true, tools: [{ name: "edit_image" }],
+      });
+      expect(result[0]).to.deep.equal(history[0]);
+      expect(result[1].content).to.deep.equal([...history[1].content, { type: "text", text: "[GAIA image reference: new]" }]);
+      expect(history[1].content).to.have.length(2);
+    });
+
+    it("skips the implicit tool catalog on automatic models that cannot call functions", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(3000);
+      modelServiceMock.getModelInfo!.resolves({
+        id: "custom/text", provider: "custom", providerModel: "text", type: "llm", displayName: "Text",
+        supportsTools: false,
+      });
+      toolInputTokenCounter.countInputTokens.callsFake(tools => tools?.length === 0 ? 0 : 651);
+      const history: Message[] = [{ role: "user", content: [{ type: "text", text: " apple".repeat(2400) }] }];
+      const result = await service.trimToContextLimit("owner", history, "", "custom/text", { preserveProjection: true });
+      expect(result).to.equal(history);
+      sinon.assert.calledOnceWithExactly(toolInputTokenCounter.countInputTokens, []);
+    });
+
+    it("retains the affordable suffix across numeric token boundaries", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(5);
+      const history: Message[] = Array.from({ length: 8 }, (_, sequence) => ({
+        role: "user", sequence: sequence + 1, content: [{ type: "text", text: "123" }],
+      }));
+      const result = await service.trimToContextLimit("owner", history, "", "custom/model");
+      expect(result).to.deep.equal(history.slice(-5));
+
+      // The automatic adapter also counts roles, serialized content and framing.
+      const automatic = await service.trimToContextLimit("owner", history, "", "custom/model", { preserveProjection: true });
+      expect(automatic).to.deep.equal(history.slice(-1));
+    });
+
+    it("never drops the latest message to make oversized text fit", async () => {
+      modelServiceMock.getMaxTokensForModel.resolves(1);
+      await assert.rejects(service.trimToContextLimit("owner", [
+        { role: "user", content: [{ type: "text", text: "Old" }] },
+        { role: "user", content: [{ type: "text", text: "This text will not fit." }] },
+      ], "", "custom/model", { preserveProjection: true }), LLMContextWindowExceededError);
+    });
+
     it("should return the original message history if under the token limit", async () => {
       modelServiceMock.getMaxTokensForModel.resolves(10000);
 

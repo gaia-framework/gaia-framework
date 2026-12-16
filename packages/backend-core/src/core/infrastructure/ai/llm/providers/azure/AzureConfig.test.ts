@@ -105,6 +105,19 @@ describe("AzureConfig", () => {
 
   }
 
+  it("uses Foundry windows while preserving deployment-specific limits", () => {
+    (configService.getOptional as sinon.SinonStub).returns({
+      "gpt-4o": {}, "gpt-5.1-codex-max": {}, "gpt-5.4": {},
+      "private": { template: "gpt-5.4", maxContextLength: 65_536 },
+    });
+    const windows = Object.fromEntries(getAzureModelInfo(configService).map(model => [model.id, model.maxContextLength]));
+
+    expect(windows).to.deep.equal({
+      "azure/gpt-4o": 128_000, "azure/gpt-5.1-codex-max": 400_000,
+      "azure/gpt-5.4": 1_050_000, "azure/private": 65_536,
+    });
+  });
+
   it("includes the Azure GPT-5.5 context and output limits", () => {
     (configService.getOptional as sinon.SinonStub).returns({
       "gpt-5.5": {

@@ -4,6 +4,7 @@ export const xaiModelInfo: LLMInfo[] = [
   {
     id: "xai/grok-beta",
     providerModel: "grok-beta",
+    maxContextLength: 131_072,
     displayName: "Grok Beta (xAI)",
     provider: "xAI",
     type: "llm",
@@ -12,6 +13,7 @@ export const xaiModelInfo: LLMInfo[] = [
   {
     id: "xai/grok-2-1212",
     providerModel: "grok-2-1212",
+    maxContextLength: 131_072,
     displayName: "Grok 2 (xAI)",
     provider: "xAI",
     type: "llm",
@@ -20,6 +22,7 @@ export const xaiModelInfo: LLMInfo[] = [
   {
     id: "xai/grok-2-vision-1212",
     providerModel: "grok-2-vision-1212",
+    maxContextLength: 32_768,
     displayName: "Grok 2 Vision (xAI)",
     provider: "xAI",
     type: "llm",

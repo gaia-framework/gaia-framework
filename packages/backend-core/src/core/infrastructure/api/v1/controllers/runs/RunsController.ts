@@ -21,6 +21,15 @@ import { AppError } from "../../../../../../shared/types/errorTypes.js";
 import { CreateRunRequestSchema } from "../../requests/runs/CreateRunRequestSchema.js";
 import { ActiveRunsOnlyQuerySchema, HasSubagentsQuerySchema } from "../../requests/runs/ListRunsRequestSchema.js";
 import type { MessageContentInput } from "../../../../../domain/models/messages/Message.js";
+import type { ResolvedRunExecutionSettings } from '../../../../../domain/models/runs/RunExecutionSettings.js';
+
+// The admission guard belongs to the worker snapshot, including after a policy extension.
+function publicExecutionResult<T extends { settings?: ResolvedRunExecutionSettings }>(result: T) {
+  if (!result.settings) return result;
+  const { version, durable, maxToolCallRounds, maxDurationMs, deadlineAt, budget, context } = result.settings;
+
+  return { ...result, settings: { version, durable, maxToolCallRounds, maxDurationMs, deadlineAt, budget, context } };
+}
 
 type FlushableResponse = Response & {
   flush?: () => void;
@@ -152,7 +161,7 @@ export class RunsController {
 
     if (!result) return res.status(404).json({ error: 'Run not found' });
 
-    return res.json(result);
+    return res.json(publicExecutionResult(result));
   }
 
   async extendBudget(req: AuthenticatedRequest, res: Response, scope: 'execution' | 'shared') {
@@ -166,7 +175,9 @@ export class RunsController {
 
         if (!this.runAppService.extendExecutionPolicy) return res.status(501).json({ error: 'Policy changes are unavailable' });
 
-        return res.json(await this.runAppService.extendExecutionPolicy(String(req.params.runId), req.userId, parsed.data));
+        const revision = await this.runAppService.extendExecutionPolicy(String(req.params.runId), req.userId, parsed.data);
+
+        return res.json(publicExecutionResult(revision));
       }
 
       const parsed = ExtendSharedBudgetRequestSchema.safeParse(req.body);

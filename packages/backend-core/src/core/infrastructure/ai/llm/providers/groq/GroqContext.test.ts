@@ -2,10 +2,21 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import type Groq from 'groq-sdk';
 import type { ChatCompletionMessageParam } from 'groq-sdk/resources/chat/completions';
+import { groqModelInfo } from './GroqConfig.js';
 import { GroqService } from './GroqService.js';
 import { GroqLLMProvider } from './GroqLLMProvider.js';
 import { GroqChatMessageMapper } from '../../../../mappers/chat/groq/GroqChatMessageMapper.js';
 import { ChatCompletionStreamService } from '../../../../services/chat/ChatCompletionStreamService.js';
+import { ToolProcessor } from '../../../tools/processing/ToolProcessor.js';
+import { ToolRegistry } from '../../../tools/registry/ToolRegistry.js';
+import { RunToolResultTool } from '../../../tools/implementations/run-results/RunToolResultTool.js';
+import { TiktokenToolInputTokenCounter } from '../../../../services/chat/TiktokenToolInputTokenCounter.js';
+import { RUN_TOOL_RESULT_FUNCTIONS } from '../../../../../domain/services/runs/RunToolResultContext.js';
+import { RunContextManager } from '../../../../../application/services/runs/RunContextManager.js';
+import { isProviderInputTextContentItem } from '../../../../../domain/models/messages/ContentItemGuards.js';
+import type { Message } from '../../../../../domain/models/messages/Message.js';
+import { MessageContextService } from '../../../../../domain/services/chat/MessageContextService.js';
+import ModelServiceImpl from '../../../../../domain/services/models/ModelServiceImpl.js';
 import { ToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
 import type { RunExecutionSession } from '../../../../../domain/services/runs/RunExecutionSession.js';
 
@@ -13,6 +24,49 @@ const model = 'groq/llama-3.3-70b-versatile';
 
 describe('Groq durable context', () => {
   afterEach(() => sinon.restore());
+
+  it('supplies a context window for both Llama chat models without an operator override', () => {
+    const service = createService();
+    for (const id of [model, 'groq/llama-3.1-8b-instant'])
+      expect(service.createContextAdapter(id).contextWindowTokens).to.equal(131072);
+  });
+
+  it('admits a long transcript with room for Groq framing and compacts it without losing the latest turn', async () => {
+    const id = 'groq/llama-3.1-8b-instant';
+    const config = { getString: () => 'test-key', getOptional: () => undefined } as never;
+    const registry = new ToolRegistry(config, [new RunToolResultTool(async () => null)]);
+    const processor = new ToolProcessor(registry);
+    const service = new GroqService(processor, config);
+    const provider = createProvider(service);
+    sinon.stub(provider, 'getModels').resolves(groqModelInfo);
+    const summarize = sinon.stub(service, 'getChatCompletion').resolves(textResponse(JSON.stringify({
+      objective: 'Recall the orchard', constraints: [], decisions: [], completedWork: [], remainingWork: [], resources: [],
+    })));
+    const logger = { debug: sinon.stub(), warn: sinon.stub() } as never;
+    const models = new ModelServiceImpl([provider], logger, { getString: () => id } as never);
+    const admission = new MessageContextService(logger, models, new TiktokenToolInputTokenCounter(processor));
+    // At this boundary one more exchange fits only if the four implicit schemas are forgotten.
+    const history: Message[] = Array.from({ length: 52 }, (_, index) => ({
+      role: index % 2 ? 'assistant' : 'user', content: [{ type: 'text', text: ' apple'.repeat(2_354) }],
+    }));
+    const trigger: Message = { role: 'user', content: [{ type: 'text', text: 'What fruit did we discuss?' }] };
+    const admitted = await admission.trimToContextLimit('user', [...history, trigger], '', id, { tools: [], preserveProjection: true });
+    const mapper = new GroqChatMessageMapper();
+    const input = admitted.map(({ role, content }) => mapper.convertFromMessage({
+      role, content: content.filter(isProviderInputTextContentItem),
+    }));
+    const readers = RUN_TOOL_RESULT_FUNCTIONS.map(name => ({ name }));
+    expect(processor.toTools(readers)).to.have.length(4);
+    const adapter = service.createContextAdapter(id, readers);
+    const prepared = await new RunContextManager().prepareDefault(input, { mode: 'auto' }, adapter);
+
+    expect(admitted.at(-1)).to.deep.equal(trigger);
+    expect(await adapter.countTokens(input)).to.be.at.most(await models.getMaxTokensForModel(id));
+    expect(prepared.compacted).to.equal(true);
+    sinon.assert.calledOnce(summarize);
+    expect(prepared.items[0].content).to.include('Recall the orchard');
+    expect(prepared.items.slice(-4)).to.deep.equal(input.slice(-4));
+  });
 
   for (const streaming of [false, true]) {
     it(`preserves the delegated 1000-token reservation through ${streaming ? 'streaming' : 'buffered'} context preparation`, async () => {
@@ -116,7 +170,7 @@ describe('Groq durable context', () => {
     const adapter = service.createContextAdapter(model);
     const compacted = await adapter.compact(input, 8000);
 
-    expect(adapter.contextWindowTokens).to.be.undefined;
+    expect(adapter.contextWindowTokens).to.equal(131072);
     expect(summarize.firstCall.args[1]).to.equal(model);
     expect(summarize.firstCall.args[2]).to.deep.equal([]);
     expect(summarize.firstCall.args[3]?.maxTokens).to.be.within(128, 8192);

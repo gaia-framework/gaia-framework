@@ -34,10 +34,12 @@ describe('Delegated Run startup cleanup and retained canonical history (standalo
     const ordinaryId = randomUUID();
 
     await db.transaction(async trx => {
+      // Take the SQLite write lock before reading. Otherwise a concurrent
+      // lease refresh can invalidate the read snapshot before the INSERT.
+      await trx('runs').whereIn('id', pausedIds).update({ updatedAt: old });
       const original = await trx('runs').where({ id: first.runId }).first();
       await trx('runs').insert({ ...original, id: ordinaryId, status: 'running', statusDetail: null,
         createdAt: old, updatedAt: old, subagentId: null, parentRunId: null, rootRunId: null });
-      await trx('runs').whereIn('id', pausedIds).update({ updatedAt: old });
     });
     for (const id of pausedIds) {
       const run = await db('runs').where({ id }).first();

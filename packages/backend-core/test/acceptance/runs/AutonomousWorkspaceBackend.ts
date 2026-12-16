@@ -263,7 +263,7 @@ function observeContextAdapter(adapter: RunContextAdapter<unknown>): RunContextA
       }
       console.error(JSON.stringify({ kind: 'qualification-context-count', phase: counts++ === 0 ? 'before' : 'after',
         provider: providerPolicy.provider, model: providerPolicy.modelRoute,
-        countingMethod: providerPolicy.provider === 'azure' ? 'full-envelope-byte-estimate' : 'provider-input-tokens',
+        countingMethod: providerPolicy.provider === 'azure' ? 'provider-or-local-estimate' : 'provider-input-tokens',
         count, itemCount: items.length, itemTypes: types,
         inputBytes: Buffer.byteLength(JSON.stringify(items), 'utf8'),
         ...contextEnvelopeDiagnostics(adapter),

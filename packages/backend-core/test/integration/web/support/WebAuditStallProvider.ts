@@ -176,6 +176,12 @@ export async function startWebAuditStallProvider() {
       return;
     }
 
+    if (request.url === '/v1/responses/input_tokens') {
+      assert.ok(Array.isArray(body.input));
+      send(response, { object: 'response.input_tokens', input_tokens: 256 });
+      return;
+    }
+
     assert.equal(request.url, '/v1/responses');
     assert.notEqual(body.stream, true, 'This fixture exercises the non-streaming audit transport');
     provider.modelRequests++;

@@ -65,7 +65,7 @@ describe('Run model output allowance', () => {
       const f = await providerFixture(providerId, { nativeTransport: true, contextLength: 16384 });
       const messages = Array.from({ length: 6 }, (_, index) => ({
         role: index % 2 ? 'assistant' as const : 'user' as const,
-        content: [{ type: 'text' as const, text: index < 2 ? 'x'.repeat(5500) : 'Recent exchange' }]
+        content: [{ type: 'text' as const, text: index < 2 ? ' token'.repeat(5500) : 'Recent exchange' }]
       }));
 
       await assert.rejects(async () => {

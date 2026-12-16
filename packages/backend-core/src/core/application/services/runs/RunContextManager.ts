@@ -1,4 +1,5 @@
-import { RunContextManagementError } from '../../../domain/errors/RunContextManagementError.js';
+import { defaultOutputReservation } from '../../../domain/services/models/ModelService.js';
+import { RunContextCompactionIneligibleError, RunContextManagementError } from '../../../domain/errors/RunContextManagementError.js';
 import { RunContextContentUnsupportedError } from '../../../domain/errors/RunContextContentUnsupportedError.js';
 import { isOperationCancelledError } from '../../../domain/errors/OperationCancelledError.js';
 import { SubagentStateError } from '../../../domain/models/subagents/Subagent.js';
@@ -8,7 +9,17 @@ export interface PreparedRunContext<T> {
   readonly items: T[];
   readonly compacted: boolean;
   readonly inputTokens?: number;
-  readonly countingSkipped?: 'unsupported_content';
+  readonly countingSkipped?: 'unsupported_content' | 'unsupported_provider';
+}
+
+// Some catalogs offer almost the whole window as maximum output. If reserving
+// it leaves less than one default reply for input, retain the admission estimate.
+// Malformed numeric metadata still goes through strict budget validation.
+function lacksInputBudget<T>(adapter: RunContextAdapter<T>): boolean {
+  const { contextWindowTokens: window, reservedOutputTokens: reserve } = adapter;
+  if (window === undefined) return true;
+  return Number.isSafeInteger(window) && window > 0 && Number.isSafeInteger(reserve)
+    && window - reserve < defaultOutputReservation(window);
 }
 
 /** Produces a candidate context. The execution session must persist it before using it. */
@@ -40,12 +51,27 @@ export class RunContextManager {
     return { items, compacted: true, inputTokens: after };
   }
 
+  /** Only used after admission has already applied the model service's estimated budget. */
+  async prepareDefault<T>(
+    input: readonly T[], settings: RunContextSettings, adapter?: RunContextAdapter<T>,
+    signal?: AbortSignal, measuredInputTokens?: number,
+  ): Promise<PreparedRunContext<T>> {
+    signal?.throwIfAborted();
+
+    if (!adapter || (settings.contextWindowTokens === undefined && lacksInputBudget(adapter))) {
+      return { items: [...input], compacted: false, countingSkipped: 'unsupported_provider' };
+    }
+
+    return this.prepare(input, { unsupportedContent: 'preserve', ...settings }, adapter, signal, measuredInputTokens, true);
+  }
+
   async prepare<T>(
     input: readonly T[],
     settings: RunContextSettings,
     adapter?: RunContextAdapter<T>,
     signal?: AbortSignal,
     measuredInputTokens?: number,
+    admissionBudgeted = false,
   ): Promise<PreparedRunContext<T>> {
     signal?.throwIfAborted();
 
@@ -84,7 +110,24 @@ export class RunContextManager {
       throw new RunContextManagementError('input_too_large');
     }
 
-    const items = await this.providerOperation(() => adapter.compact(structuredClone(input), budget.target, signal, budget.window), signal);
+    return this.compactWithinBudget(input, inputTokens, budget, adapter, admissionBudgeted, signal);
+  }
+
+  private async compactWithinBudget<T>(
+    input: readonly T[], inputTokens: number, budget: { target: number; trigger: number; window: number },
+    adapter: RunContextAdapter<T>, admissionBudgeted: boolean, signal?: AbortSignal,
+  ): Promise<PreparedRunContext<T>> {
+    let items: T[];
+    try {
+      items = await this.providerOperation(() => adapter.compact(structuredClone(input), budget.target, signal, budget.window), signal);
+    } catch (error) {
+      // Only skip a preflight refusal. Malformed tool batches and provider
+      // failures remain fatal, as does a rejection during overflow recovery.
+      if (admissionBudgeted && error instanceof RunContextCompactionIneligibleError) {
+        return { items: [...input], compacted: false, inputTokens };
+      }
+      throw error;
+    }
 
     signal?.throwIfAborted();
 

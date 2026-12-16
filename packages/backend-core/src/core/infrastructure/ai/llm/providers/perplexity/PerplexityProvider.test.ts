@@ -5,7 +5,7 @@ import { canUsePerplexityGrounding, perplexityConnection } from '../../../perple
 import { strict as assert } from 'node:assert';
 import type { Responses } from 'openai/resources/responses/responses.js';
 import { decodeOpenAIResponsesCheckpointItems } from '../openai/responses/OpenAIResponsesCheckpointCodec.js';
-import { parsePerplexityModels, PerplexityCatalog } from './PerplexityCatalog.js';
+import { estimatePerplexityWindow, parsePerplexityModels, PerplexityCatalog } from './PerplexityCatalog.js';
 import {
   perplexityRequest,
   perplexityStream,
@@ -54,6 +54,24 @@ describe('Perplexity Agent and Search APIs', () => {
         ['perplexity/perplexity/glm-5.3', ids[2], true, []],
       ],
     );
+  });
+
+  it('keeps local estimates separate from discovered limits and verified capabilities', () => {
+    const [known, live, future, malformed] = parsePerplexityModels({ data: [
+      { id: 'openai/gpt-6.3-astra' },
+      { id: 'anthropic/claude-opus-5', context_window: 64_000 },
+      { id: 'openai/gpt-future' },
+      { id: 'vendor/other', context_window: -1 },
+    ] });
+
+    assert.equal(estimatePerplexityWindow(known.id), 128_000);
+    assert.equal(known.maxContextLength, undefined);
+    assert.equal(known.supportsTools, false);
+    assert.equal(live.maxContextLength, 64_000);
+    assert.equal(live.supportsTools, true);
+    assert.equal(estimatePerplexityWindow(future.id), undefined);
+    assert.equal(estimatePerplexityWindow('other/openai/gpt-6.3-astra'), undefined);
+    assert.equal(malformed.maxContextLength, undefined);
   });
 
   it('discards a cached catalog when access is revoked, even if the next request is unavailable', async () => {

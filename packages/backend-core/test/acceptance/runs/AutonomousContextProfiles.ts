@@ -13,7 +13,7 @@ export interface AutonomousContextProfile {
   readonly reservedOutputTokens: number;
   readonly minimumCodingCompactions: number;
   readonly targetCodingCompactions?: number;
-  readonly countingMethod: 'provider-input-tokens' | 'full-envelope-byte-estimate';
+  readonly countingMethod: 'provider-input-tokens' | 'provider-or-local-estimate';
 }
 
 export function autonomousContextProfile(
@@ -50,7 +50,7 @@ function modelWindowProfile(provider: AutonomousProvider, mode: RunContextSettin
 
   return { name: 'model-window', context, continuationContext: context, operatorWindowTokens: window,
     reservedOutputTokens: 4096, minimumCodingCompactions: 0,
-    countingMethod: provider === 'azure' ? 'full-envelope-byte-estimate' : 'provider-input-tokens' };
+    countingMethod: provider === 'azure' ? 'provider-or-local-estimate' : 'provider-input-tokens' };
 }
 
 function portableStressProfile(mode: RunContextSettings['mode']): AutonomousContextProfile {
@@ -67,7 +67,7 @@ function responsesStressProfile(provider: 'openai' | 'azure', mode: RunContextSe
   const continuationContext = provider === 'openai' ? { ...context, contextWindowTokens: 32_768 } : context;
   return { name: 'small-stress', context, continuationContext, operatorWindowTokens: continuationContext.contextWindowTokens,
     reservedOutputTokens: 4096, minimumCodingCompactions: mode === 'auto' ? 3 : 0,
-    countingMethod: provider === 'azure' ? 'full-envelope-byte-estimate' : 'provider-input-tokens' };
+    countingMethod: provider === 'azure' ? 'provider-or-local-estimate' : 'provider-input-tokens' };
 }
 
 /** Synthetic archived tool reports, with no current task instructions or credentials. */
