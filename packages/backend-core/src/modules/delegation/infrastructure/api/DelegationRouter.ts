@@ -1,3 +1,5 @@
+import { ContinuityService } from '../../application/continuity/ContinuityService.js';
+import * as continuity from '../../application/continuity/Contract.js';
 import express from 'express';
 import { z } from 'zod';
 import type { AuthenticatedRequest } from '../../../../shared/types/authTypes.js';
@@ -26,7 +28,13 @@ function parse<T>(schema: z.ZodType<T>, raw: unknown) {
 }
 export class DelegationRouter {
   readonly router = express.Router();
-  constructor(service: DelegationService, activity: Activity, auth: AuthMiddleware, context: ContextService) {
+  constructor(
+    service: DelegationService,
+    activity: Activity,
+    auth: AuthMiddleware,
+    context: ContextService,
+    desk: ContinuityService,
+  ) {
     this.router.use(
       ['/delegations', '/activity', '/context/handoffs', '/context/selections'],
       auth.authenticate,
@@ -47,6 +55,12 @@ export class DelegationRouter {
     });
     this.router.get('/activity', async (req, res) => {
       res.json(await activity.page(owner(req), parse(input.page, req.query)));
+    });
+    this.router.get('/activity/continuity', async (req, res) => {
+      res.json(await desk.read(owner(req), parse(continuity.scope, req.query)));
+    });
+    this.router.post('/activity/continuity', async (req, res) => {
+      res.json(await desk.update(owner(req), parse(continuity.change, req.body)));
     });
     this.router.get('/activity/summary', async (req, res) => {
       res.json(await activity.summary(owner(req)));

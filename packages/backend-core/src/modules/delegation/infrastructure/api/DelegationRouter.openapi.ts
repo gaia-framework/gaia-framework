@@ -10,6 +10,7 @@ import {
   writeSecurity,
 } from '../../../../shared/http/openapi/contractHelpers.js';
 import { selectContext, resolveContext, clearContext } from '../../application/ContextService.js';
+import * as continuity from '../../application/continuity/Contract.js';
 import * as input from '../../application/Input.js';
 const tags = ['Activity'];
 const text = z.string(),
@@ -122,6 +123,19 @@ const selection = {
   deviceSessionId: '06c520f0-01a0-491d-87af-6d2508802c83',
   selectionId: 'a0789655-d2e0-4aef-91b6-21529bf2b903',
 };
+const preview = {
+  revision: 0,
+  asOf: at,
+  partial: [],
+  total: 0,
+  items: [],
+  alerts: 'inbox',
+  learning: false,
+  goals: [],
+  routines: [],
+  lessons: [],
+  suggestions: [],
+};
 const responses: Record<string, unknown> = {
   selectActivityContext: {
     selectionId: selection.selectionId,
@@ -133,6 +147,8 @@ const responses: Record<string, unknown> = {
   listDelegationAppointments: { items: [], incomplete: false },
   listActivity: { ...counts, items: [example] },
   getActivitySummary: counts,
+  getActivityContinuity: preview,
+  updateActivityContinuity: { ...preview, revision: 1, since: at },
   setDelegationPolicy: {
     enabled: true,
     mode: 'execute',
@@ -184,6 +200,7 @@ const requests: Record<string, unknown> = {
   },
   resolveActivityContext: selection,
   clearActivityContext: selection,
+  updateActivityContinuity: { action: 'seen', asOf: at, revision: 0 },
   setDelegationPolicy: { frozen: true, revision: 0 },
   proposeDelegation: draft,
   startDelegation: { proposalId: id, ...decision },
@@ -222,6 +239,22 @@ export const delegationHttpContract = {
         ),
         parameters: Object.entries(input.page.shape).map(([k, v]) => queryParameter(k, v)),
       },
+    },
+    '/activity/continuity': {
+      get: {
+        ...read(
+          'getActivityContinuity',
+          'Read the destination briefing, objectives and routines',
+          continuity.state,
+        ),
+        parameters: Object.entries(continuity.scope.shape).map(([k, v]) => queryParameter(k, v)),
+      },
+      post: post(
+        'updateActivityContinuity',
+        'Update a briefing or prepare a plan for separate approval',
+        continuity.change,
+        continuity.state,
+      ),
     },
     '/activity/summary': {
       get: read('getActivitySummary', 'Count active work and review requests', summary),

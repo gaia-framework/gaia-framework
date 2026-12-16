@@ -5,7 +5,7 @@ sidebar_position: 15
 
 # Activity and delegated goals
 
-**Activity** shows work for the signed-in owner. **Now** includes reviews and work in progress. **Monitoring** includes ongoing checks and schedules. **History** includes completed, expired, failed and stopped work. Opening a source takes you to its existing controls. Starting a second chat is optional.
+**Activity** shows work for the signed-in owner. **Briefing** summarizes changes in one destination and keeps decisions visible until resolved. **Now** includes reviews and work in progress. **Monitoring** includes ongoing checks and schedules. **History** includes completed, expired, failed and stopped work. Opening a source takes you to its existing controls. Starting a second chat is optional.
 
 Use [Insights](./proactive-intelligence.md) to decide what deserves attention. Use Activity to follow a specific plan over time. A suggestion, memory, approval on another assignment or model response never grants permission to act.
 
@@ -16,6 +16,8 @@ Use [Insights](./proactive-intelligence.md) to decide what deserves attention. U
 3. Add a line starting with `wait` followed by a future UTC timestamp, then a line such as “Check the release notes”. Use **Review plan** to inspect the steps.
 4. Start the assignment. Close the client and reopen it after the wait. Confirm the manual step only after checking the notes.
 5. Inspect the report. Manual steps are attributed to you. A checksum binds the report to the recorded evidence. It cannot prove the source was correct.
+
+A draft is an editable outline. **Continue to approval** saves a proposal and opens the assignment for inspection. **Start assignment** is a separate owner decision. Check the destination, permissions, dependencies, expiry and permitted changes before starting.
 
 An unstarted proposal expires after one day or at its own expiry, whichever comes first. An assignment defaults to seven days and can run for up to 90 days. To revise an eligible plan, pause it, edit a replacement and review it. Starting the replacement stops its predecessor in the same database transaction. A plan that has already dispatched a change cannot be replaced this way.
 
@@ -155,6 +157,92 @@ Read `GET /api/v1/me/activity/summary` and `GET /api/v1/me/activity?section=now`
 
 Read `GET /api/v1/me/delegations/{id}` before presenting a decision. Submit the exact revision and a random request ID to the commands endpoint. Reuse the same request ID for transport retries of the same decision. A 409 requires refreshing and reviewing the current evidence. Do not automatically approve the next revision.
 
+## Briefings, objectives and routines
+
+Open **Activity → Briefing** on Web, Windows, Android or iOS. Choose Personal, a project, an Assistant, or an Assistant within a project. The server resolves each combination separately for the signed-in owner. Use a regular private conversation in that destination to ask “What needs my attention?” or “What changed since my last check?”. Fresh conversations, subagents and workflow tool contexts cannot read these briefings.
+
+**Mark reviewed** moves the shared checkpoint to the timestamp of the displayed snapshot. Opening the page, asking a question and accepting a spoken update leave it unchanged. Up to three highlights appear, with outstanding decisions first. The count includes updates beyond those highlights. Review the full Activity feed and Insights before marking the snapshot reviewed. Outstanding decisions remain visible. If a source reports incomplete results, refresh after it recovers.
+
+If the response includes `partial: ["insight"]`, check **Insights → Settings** for unavailable sources. For example, selecting learned memories in Insights while background learning is paused in Memory makes the briefing incomplete. Deselect that source if learning should stay paused, or enable learning with the owner's consent. Refresh Activity and verify that `partial` is empty before advancing the checkpoint.
+
+The briefing combines authorized assignments, interactive runs awaiting decisions, scheduled tasks, watchers, workflow runs, Insights goals and current Insights cards. Those cards can include evidence from memory, Adaptive Identity and connected services when enabled. The briefing uses the same visibility checks as the source and does not grant access to a provider.
+
+### From an outline to an assignment
+
+1. Enter an objective. Use one milestone per line to specify the steps yourself. If you leave the steps blank, GAIA can suggest a bounded outline for common goals such as meeting preparation or a release. For less structured work, ask in chat or voice for a breakdown and inspect the resulting draft.
+2. Inspect the permission level, dependencies, original evidence and any removed steps. Independent read checks can progress together. Use `after 1: pr org/app#42` to require the first step before that check. Only checks and private preparations support explicit dependency prefixes. Ordinary prose remains a manual step. On replan or routine reuse, GAIA keeps an assignment created from a free-text objective without explicit steps manual, even if the objective looks like a command.
+3. Continue to approval. This saves a proposal. To run it, review the actual sources, parameters, limits and expiry on the assignment page and approve separately. Existing approval and effect limits apply. A permission change requires a new plan.
+4. To continue a paused or finished assignment, choose **Replan**. Verified effects stay with the old assignment. Replanning never repeats a dispatch or transfers an approval. A pending action with uncertain status must be reconciled first. Review any replacement targets and check the status of the original. It can still be paused, scheduled or awaiting follow-up independently.
+
+For longer work, save an ongoing objective with up to 50 distinct milestones. Each proposal covers up to 16 remaining milestones and keeps the regular assignment lifetime of seven days by default, with the existing 90-day ceiling. Target times guide planning. The web editor displays the device time zone and rejects missing or repeated local times during clock changes. Use a separate reminder for a deadline. Confirm milestone completion after reviewing evidence, especially if the steps changed. Pausing, finishing or deleting the objective affects future planning and can invalidate its draft. Linked assignments and receipts remain independent.
+
+Refresh after a conflict before submitting another action. Bind milestone confirmations to the displayed step. If another device advances it, ask for a new confirmation. The web editor keeps unsaved text available to copy when the server replaces a draft in the same destination. It never applies those edits to a different draft.
+
+### Learning and control
+
+Learning is off by default per destination. Enabling it considers new assignments started from proposals created during enrollment. Lessons summarize up to 100 recent outcomes, including explicit corrections, changed evidence and elapsed time including waits. Two successful matching step patterns can suggest a routine. Saving a routine is an owner action. Reuse starts a new preview, with prompts for fresh targets when the original contained commands, dates or changing identifiers. A prompt is a manual step until you replace it with a supported check. Use a new explicit plan for external changes.
+
+Follow the source link to inspect an outcome. Forgetting a lesson removes it from suggestions and plan advice. Turning learning off clears the learning window. Neither action deletes assignments or explicitly saved routines. This evidence remains in Activity and does not create personal facts, change the Assistant's personality or expand its permissions.
+
+### Delivery
+
+Assignment updates default to the Activity inbox. **Important** permits alerts for decisions and problems. **All** also permits completions. A generic notification links to the original assignment and grants no authority. Device push requires enabled Insights delivery, the account and device push settings, and an active endpoint for an enabled provider. Without one, the alert budget remains available for a spoken offer. Projects additionally require the project source and project alerts. Named Assistant updates stay in the inbox.
+
+For spoken offers, enable Insights voice and spoken briefings. An eligible private Personal call may offer a recent assignment update when the regular Insights briefing has no update to offer. The first prompt is generic. Only an accepted, current offer can return private text. Offers expire after one minute and cannot be replayed in a different call. Recording, Fresh status, availability, quiet hours, focus, daily limits and reserved capacity can suppress delivery. A prior reservation for the same transition suppresses a second interruption. Suppression leaves the inbox entry available.
+
+### Developer integration
+
+Use `GET /api/v1/me/activity/continuity` with optional `projectId` and `assistantId`, or `POST` to the same path with the destination, action and the last revision. Both require a signed-in owner session. Omit unused IDs. On a 409, refresh and review the change before submitting again. Keep unsent edits local. An old server can return 404.
+
+```ts
+import type { ActivityClient, ActivityDestination } from '@gaia-framework/core-sdk';
+
+export async function prepare(activity: ActivityClient, scope: ActivityDestination = {}) {
+  const current = await activity.continuity(scope);
+  const next = await activity.updateContinuity({
+    ...scope,
+    revision: current.revision,
+    action: 'objective',
+    title: 'Review launch readiness',
+    milestones: ['Review release notes', 'Confirm test results'],
+  });
+  const preview = await activity.updateContinuity({
+    ...scope,
+    revision: next.revision,
+    action: 'plan',
+    goalId: next.goals[0].id,
+  });
+  return preview.plan;
+}
+```
+
+| Action | Additional fields and effect |
+| --- | --- |
+| `seen` | Supply the exact displayed `asOf`. Changes the shared checkpoint only. |
+| `settings` | Send both `alerts` (`inbox`, `important`, `all`) and `learning` (boolean). |
+| `objective` | Supply a title, milestones and optional future `targetAt` with time zone. |
+| `advance`, `pause`, `resume`, `finish`, `deleteGoal` | Supply `goalId`. Advance confirms one milestone. Finish explicitly confirms all remaining milestones. |
+| `routine` | Supply `assignmentId`, `assignmentRevision` and title for a successful assignment. |
+| `deleteRoutine`, `forget` | Supply `routineId` or `lessonId` respectively. |
+| `plan` | Choose exactly one input. Use `objective` with optional `milestones`, `goalId`, `routineId`, or `assignmentId` with `assignmentRevision`. This replaces the current preview. |
+| `discard`, `propose` | Supply `planId`. To propose, include the reviewed title and steps. Navigate to `proposalId` for separate approval. |
+
+The chat and voice tools `get_briefing`, `plan_next_steps` and `use_routine` read evidence and preview plans without overwriting the owner's draft. For linked plans, pass the preview's `fromBriefing` with the reviewed steps to `propose_delegation`. That tool requires explicit approval to save. Saving a proposal for an objective retires a pending device preview of that same segment. Other drafts stay available. Starting work is a separate decision.
+
+Run the delegation migrations before enabling the new clients. The continuity store uses an owner and destination key plus a revision check. Saving an assignment and its link is one transaction. A separate short-lived offer stores a digest bound to the owner, call and evidence. Delivery uses the existing delegation outbox, notification providers and Insights reservation ledger. No additional service, provider key or model is required.
+
+### Integration checks
+
+Use a disposable owner on an isolated deployment. Before enabling any remote action, exercise this sequence with manual steps.
+
+1. Read the Personal briefing on two clients. Create a two-step objective on one. Try a write with the older revision on the other. Expect HTTP 409. Reload and confirm only one objective exists.
+2. Preview and propose the first segment. Read the returned assignment and verify its status is `proposed`. Starting and confirming a step should each require a separate decision. Check the assignment from the second client.
+3. Choose **Mark reviewed** while a decision is pending. The decision should remain visible. An incomplete source must block checkpoint changes. A new project or named Assistant should have an independent checkpoint.
+4. Ask for a briefing in a regular conversation, then in Fresh. Only the regular conversation may call the private tools. Check the tool receipt and source assignment rather than relying on the model to reproduce the title verbatim.
+5. Enable learning before creating two new assignments with the same steps. Complete both. Inspect the routine suggestion, save it and preview reuse. Forget one lesson and verify the suggestion disappears while the saved routine and source assignments remain.
+
+For a repeatable test, see `Continuity.test.ts` under `packages/backend-core/src/modules/delegation/infrastructure/tests` and the [operator rehearsal](../deployment/delegation.md). The compiled OpenAPI smoke test also checks response schemas, authentication, revision conflicts and proposal status.
+
 ## Processing and recovery
 
 ```mermaid
@@ -163,6 +251,17 @@ flowchart TD
   Conversation[Eligible private chat or voice] --> Tools[DelegationTool]
   Tools --> Service[DelegationService]
   Router --> Service
+  Router --> Planning[ContinuityService]
+  Tools --> Planning
+  Planning --> Briefing[Activity and Insights projections]
+  Planning --> State[(Destination state and one-time offers)]
+  Planning -->|Prepare a proposal| Service
+  Store --> Outbox[ActivityPublisher]
+  Outbox --> Inbox[Owner inbox]
+  Outbox --> Budget{Insights delivery policy}
+  Budget -->|Eligible| Push[Registered notification provider]
+  Planning -->|Eligible personal call| Budget
+  Budget -->|Offer accepted and still current| Voice[Spoken update]
   Service --> Store[(Knex assignment, policy and leases)]
   Worker[Scheduling host] --> Store
   Worker --> Service
@@ -174,6 +273,8 @@ flowchart TD
   Store --> Feed[Activity and authenticated detail]
 ```
 
+- `ContinuityService` connects the scoped Activity projection, Insights, assignment validation and continuity storage. The planning and learning modules produce suggestions. Only the normal assignment service can start work. Learned suggestions do not change the assistant’s identity, user memories or policy.
+- `ContinuityStore` persists the preview, checkpoint, settings, objectives and routine references in `delegation_continuity`. It checks the expected revision and writes a linked proposal in the same transaction. An offer in `delegation_spoken_offers` is bound to one owner, call and evidence revision. The client must never supply an owner ID.
 - `modules/activity` reads existing owner-scoped runs, schedules, watchers, workflows, goals and assignments. A source failure should show partial coverage.
 - `modules/delegation` separates domain state, proposal validation, reconciliation, the HTTP and tool adapters, SQL storage and provider checks. Its migrations run with the backend. Keep schema and worker versions aligned.
 - The `get_delegation` and `explain_outcome` tools read owner-authorized evidence. The latter separates the latest audit from the original outcome. `request_delegation_change` can propose a replacement for a paused, unexecuted plan after mandatory review. It cannot start it.
@@ -185,6 +286,10 @@ flowchart TD
 
 | Symptom | Check |
 | --- | --- |
+| A new device shows a different briefing | Check the account, project and Assistant on both clients. Refresh and compare the server revision and checkpoint. A pending decision can appear again. |
+| A routine no longer works | Recheck permissions, corrections and the latest outcome on its source assignment. Use a new plan if the original is no longer reliable. |
+| A proposal request timed out | Reload the current draft and the Activity feed before submitting again. The server may already have saved the proposal. |
+| A milestone did not advance | Check the linked assignment evidence and confirm the milestone in the objective. Finishing an assignment does not confirm the owner’s broader objective. |
 | No progress after the due time | Confirm scheduling host ownership, the API and worker database, clock synchronization, lease expiry, enabled capabilities and the latest recorded source check. |
 | Repository unavailable | Check OAuth identity, the specific Insights source and category, connected account access and investigation settings. Retry after restoring access. Never infer a deletion from a timeout. |
 | Changed target or permission | Review the exact SHA, workflow version, account policy and occurrence time. Create a new plan for a changed action. |

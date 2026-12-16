@@ -1,3 +1,4 @@
+import { ContinuityService as ActivityContinuity } from '../../../delegation/application/continuity/ContinuityService.js';
 import {
   gitHubRepositoryChange,
   gitHubInstallationOwners,
@@ -159,6 +160,8 @@ export function registerInsightsModule(container: Container) {
           ctx.get(KnexInsightRepository),
           ctx.get(GaiaSources),
           settings(ctx.get(CoreTypes.ConfigService)),
+          Date.now,
+          () => container.get(ActivityContinuity),
         ),
     )
     .inSingletonScope();

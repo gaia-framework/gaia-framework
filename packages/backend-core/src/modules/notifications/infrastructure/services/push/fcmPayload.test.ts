@@ -24,6 +24,22 @@ const notification = (overrides: Partial<Notification> = {}): Notification => ({
 });
 
 describe('buildFcmDataPayload', () => {
+  it('redacts assignments and allows only a structured, local assignment target', () => {
+    const id = '00d43b4f-6d7f-440f-a656-b6811e38b987';
+    for (const targetId of [id, '../private', 'https://other.test/private']) {
+      const data = buildFcmDataPayload(notification({
+        type: 'activity.updated',
+        title: 'private subject',
+        body: 'private body',
+        metadata: { conversationId: 'private-id' },
+        action: { type: 'open_activity', targetId, href: '/private' },
+      }));
+      expect(data.url).to.equal(targetId === id ? '/activity/' + id : '/activity');
+      expect(data).not.to.have.property('conversationId');
+      expect(JSON.stringify(data)).not.to.contain('private');
+    }
+  });
+
   it('omits conversation identifiers and text from insight alerts', () => {
     const data = buildFcmDataPayload(notification({
       type: 'insight.available',

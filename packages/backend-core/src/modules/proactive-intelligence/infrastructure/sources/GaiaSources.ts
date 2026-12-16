@@ -21,6 +21,7 @@ import type { ContextScopeResolver } from '../../../../core/domain/ports/service
 import type { VoiceSessionRepository } from '../../../../core/domain/ports/repositories/voice/VoiceSessionRepository.js';
 import type { AgentInvocationService } from '../../../../core/application/services/agents/AgentInvocationService.js';
 import type { ConversationRecallSearchAppService } from '../../../../core/application/services/conversation-recall/ConversationRecallSearchAppService.js';
+import type { NotificationPushEndpointAppService } from '../../../notifications/application/services/push/NotificationPushEndpointAppService.js';
 import type { NotificationAppService } from '../../../notifications/application/services/notifications/NotificationAppService.js';
 import type { NotificationPreferenceAppService } from '../../../notifications/application/services/preferences/NotificationPreferenceAppService.js';
 import NotificationTypes from '../../../notifications/infrastructure/di/types.js';
@@ -363,6 +364,17 @@ export class GaiaSources implements Sources {
       (await this.reader.authorized(userId, personal, conversationId))
     );
   }
+  async hasPushEndpoint(userId: string) {
+    const push = this.services.get<NotificationPushEndpointAppService>(
+      NotificationTypes.NotificationPushEndpointAppService,
+    );
+    const { supportedProviders } = await push.getPushConfig();
+    if (!supportedProviders.length) return false;
+    return (await push.listEndpoints(userId)).some(
+      (endpoint) => endpoint.status === 'active' && supportedProviders.includes(endpoint.provider),
+    );
+  }
+
   async channels(userId: string) {
     return (
       (await this.preferences.getPreferences(userId)).categories.insights ?? { toast: false, push: false }

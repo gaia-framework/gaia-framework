@@ -37,7 +37,7 @@ export function buildFcmDataPayload(notification: Notification): FcmDataPayload 
 }
 
 function resolveConversationId(notification: Notification): string | undefined {
-  if (notification.type === 'insight.available') return undefined;
+  if (notification.type === 'insight.available' || notification.type === 'activity.updated') return undefined;
   const value = notification.action?.type === 'open_conversation'
     ? notification.action.targetId
     : notification.metadata?.conversationId;
