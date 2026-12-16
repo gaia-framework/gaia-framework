@@ -775,7 +775,7 @@ export class RunAppServiceImpl implements RunAppService {
       model,
       {
         tools,
-        maxOutputTokens: settings?.maxTokens,
+        settings,
         preserveProjection: execution?.defaultContextBudget,
         contextWindowTokens: execution?.defaultContextBudget ? execution.context?.contextWindowTokens : undefined,
       },
@@ -1616,8 +1616,11 @@ export class RunAppServiceImpl implements RunAppService {
       const projectedHistory = execution?.durable
         ? await this.projectHistoricalMessages(dto.conversationId, historicalMessages, tools)
         : historicalMessages;
+      // Image-edit tools can introduce image inputs only when history is projected.
+      const historyModel = mediaModel ?? (projectedHistory.some(hasChatAttachment)
+        ? await this.modelService.getModelInfo?.(model) : undefined);
       const executionMessageHistory = [
-        ...projectMediaHistory(projectedHistory, mediaModel?.inputModalities, mediaModel?.inputLimits, trigger),
+        ...projectMediaHistory(projectedHistory, historyModel?.inputModalities, historyModel?.inputLimits, trigger),
         internalMessage
       ];
 
@@ -1631,7 +1634,7 @@ export class RunAppServiceImpl implements RunAppService {
           model,
           {
             tools,
-            maxOutputTokens: settings?.maxTokens,
+            settings,
             preserveProjection: execution?.defaultContextBudget,
             contextWindowTokens: execution?.defaultContextBudget ? execution.context?.contextWindowTokens : undefined,
           },

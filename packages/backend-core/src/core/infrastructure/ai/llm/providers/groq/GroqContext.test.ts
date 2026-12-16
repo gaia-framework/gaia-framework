@@ -2,10 +2,16 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import type Groq from 'groq-sdk';
 import type { ChatCompletionMessageParam } from 'groq-sdk/resources/chat/completions';
+import { groqModelInfo } from './GroqConfig.js';
 import { GroqService } from './GroqService.js';
 import { GroqLLMProvider } from './GroqLLMProvider.js';
 import { GroqChatMessageMapper } from '../../../../mappers/chat/groq/GroqChatMessageMapper.js';
 import { ChatCompletionStreamService } from '../../../../services/chat/ChatCompletionStreamService.js';
+import { RunContextManager } from '../../../../../application/services/runs/RunContextManager.js';
+import { isProviderInputTextContentItem } from '../../../../../domain/models/messages/ContentItemGuards.js';
+import type { Message } from '../../../../../domain/models/messages/Message.js';
+import { MessageContextService } from '../../../../../domain/services/chat/MessageContextService.js';
+import ModelServiceImpl from '../../../../../domain/services/models/ModelServiceImpl.js';
 import { ToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
 import type { RunExecutionSession } from '../../../../../domain/services/runs/RunExecutionSession.js';
 
@@ -18,6 +24,37 @@ describe('Groq durable context', () => {
     const service = createService();
     for (const id of [model, 'groq/llama-3.1-8b-instant'])
       expect(service.createContextAdapter(id).contextWindowTokens).to.equal(131072);
+  });
+
+  it('admits a long transcript with room for Groq framing and compacts it without losing the latest turn', async () => {
+    const id = 'groq/llama-3.1-8b-instant';
+    const service = createService();
+    const provider = createProvider(service);
+    sinon.stub(provider, 'getModels').resolves(groqModelInfo);
+    const summarize = sinon.stub(service, 'getChatCompletion').resolves(textResponse(JSON.stringify({
+      objective: 'Recall the orchard', constraints: [], decisions: [], completedWork: [], remainingWork: [], resources: [],
+    })));
+    const logger = { debug: sinon.stub(), warn: sinon.stub() } as never;
+    const models = new ModelServiceImpl([provider], logger, { getString: () => id } as never);
+    const admission = new MessageContextService(logger, models, { countInputTokens: () => 0 });
+    const history: Message[] = Array.from({ length: 140 }, (_, index) => ({
+      role: index % 2 ? 'assistant' : 'user', content: [{ type: 'text', text: ' apple'.repeat(1_000) }],
+    }));
+    const trigger: Message = { role: 'user', content: [{ type: 'text', text: 'What fruit did we discuss?' }] };
+    const admitted = await admission.trimToContextLimit('user', [...history, trigger], '', id, { preserveProjection: true });
+    const mapper = new GroqChatMessageMapper();
+    const input = admitted.map(({ role, content }) => mapper.convertFromMessage({
+      role, content: content.filter(isProviderInputTextContentItem),
+    }));
+    const adapter = service.createContextAdapter(id);
+    const prepared = await new RunContextManager().prepareDefault(input, { mode: 'auto' }, adapter);
+
+    expect(admitted.at(-1)).to.deep.equal(trigger);
+    expect(await adapter.countTokens(input)).to.be.at.most(await models.getMaxTokensForModel(id));
+    expect(prepared.compacted).to.equal(true);
+    sinon.assert.calledOnce(summarize);
+    expect(prepared.items[0].content).to.include('Recall the orchard');
+    expect(prepared.items.slice(-4)).to.deep.equal(input.slice(-4));
   });
 
   for (const streaming of [false, true]) {

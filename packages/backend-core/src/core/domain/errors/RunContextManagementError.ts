@@ -6,3 +6,10 @@ export class RunContextManagementError extends Error {
     this.name = 'RunContextManagementError';
   }
 }
+
+/** A valid partition has no older history or no room to summarize it. */
+export class RunContextCompactionIneligibleError extends RunContextManagementError {
+  constructor() {
+    super('invalid_compaction');
+  }
+}

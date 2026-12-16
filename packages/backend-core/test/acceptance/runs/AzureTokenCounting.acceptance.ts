@@ -5,7 +5,6 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import OpenAI from 'openai';
 import { createAzureResponsesTokenCounter } from '../../../src/core/infrastructure/ai/llm/context/counting/AzureResponsesTokenCounter.js';
-import { estimateResponsesRequestTokens } from '../../../src/core/infrastructure/ai/llm/context/counting/ResponsesContextTokenEstimator.js';
 import type { ResponsesTokenCountRequest } from '../../../src/core/infrastructure/ai/llm/context/OpenAIResponsesContextAdapter.js';
 
 const enabled = process.env.GAIA_AZURE_TOKEN_COUNT_LIVE === 'true';
@@ -74,7 +73,7 @@ const enabled = process.env.GAIA_AZURE_TOKEN_COUNT_LIVE === 'true';
           instructions: request.instructions, tools: request.tools, text: request.text ?? undefined,
           tool_choice: 'none', store: false, max_output_tokens: 128 }, { maxRetries: 0 });
         const actual = response.usage?.input_tokens;
-        (receipt.cases as unknown[]).push({ name, counted, nativeCount, byteEstimate: estimateResponsesRequestTokens(request),
+        (receipt.cases as unknown[]).push({ name, counted, nativeCount, byteEstimate: Buffer.byteLength(JSON.stringify(request)) + 64,
           actualInput: actual, actualOutput: response.usage?.output_tokens, status: response.status });
         assert.equal(response.status, 'completed');
         assert.equal(JSON.parse(response.output_text).answer, 'OK');

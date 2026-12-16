@@ -1,16 +1,18 @@
+import { withTextRequestOverhead } from '../../../../../domain/services/chat/TextRequestBudget.js';
 import { get_encoding, get_encoding_name_for_model, type Tiktoken, type TiktokenEncoding, type TiktokenModel } from 'tiktoken';
 
 const encoders = new Map<TiktokenEncoding, Tiktoken>();
 
-/** Use resolved base-model metadata, never an endpoint name or compatibility protocol. */
+/** Use resolved base-model metadata for known encodings and a local estimate otherwise. */
 export function estimateTextRequestTokens(request: unknown, baseModel?: string, signal?: AbortSignal): number {
   signal?.throwIfAborted();
 
   const serialized = JSON.stringify(request) ?? 'null';
-  const bytes = Buffer.byteLength(serialized, 'utf8') + 64;
-  const encoding = knownEncoding(baseModel);
+  if (hasOpaqueState(request)) return Buffer.byteLength(serialized, 'utf8') + 64;
 
-  if (!encoding || hasOpaqueState(request)) return bytes;
+  // Match the admission tokenizer for unmapped text. This does not identify the
+  // provider's tokenizer. A byte per token can reject even a short first turn.
+  const encoding = knownEncoding(baseModel) ?? 'o200k_base';
 
   let encoder = encoders.get(encoding);
 
@@ -25,7 +27,7 @@ export function estimateTextRequestTokens(request: unknown, baseModel?: string, 
 
   // Serialized JSON is not provider wire framing. Keep headroom and label this
   // estimate separately from provider-reported usage and native token counts.
-  return Math.ceil(tokens * 1.1) + 64;
+  return withTextRequestOverhead(tokens);
 }
 
 function knownEncoding(baseModel?: string): TiktokenEncoding | undefined {

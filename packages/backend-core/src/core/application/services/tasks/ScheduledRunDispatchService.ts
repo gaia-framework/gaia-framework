@@ -5,7 +5,7 @@ import type { WebRetrievalService } from '../../../domain/ports/services/WebRetr
 import { ConfigService } from '@gaia-framework/config';
 import type { LLMProviderRegistry } from '../../../domain/ports/ai/llm/LLMProviderRegistry.js';
 import { captureRunExecutionSettings } from '../runs/CaptureRunExecutionSettings.js';
-import { assertAttachmentLimits, assertRecordingSupport, hasChatAttachment, hasRecording, projectMediaHistory } from '../../../domain/services/chat/ChatMediaInputPolicy.js';
+import { assertAttachmentLimits, assertRecordingSupport, hasChatAttachment, projectMediaHistory } from '../../../domain/services/chat/ChatMediaInputPolicy.js';
 import { projectConversationHistory } from '../../../domain/services/chat/ConversationHistoryProjection.js';
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
@@ -114,7 +114,7 @@ export class ScheduledRunDispatchService {
     const historicalRuns = hasInvocations ? await this.runRepository.listByConversation(conversationId, 50) : [];
     const projectedHistory = projectConversationHistory(historyWithoutTrigger, historicalRuns,
       tools?.some(tool => isImageEditingToolName(tool.name)) ?? false);
-    const mediaModel = hasChatAttachment(triggerMessage) || projectedHistory.some(hasRecording)
+    const mediaModel = hasChatAttachment(triggerMessage) || projectedHistory.some(hasChatAttachment)
       ? await this.modelService.getModelInfo?.(model)
       : undefined;
     assertRecordingSupport(triggerMessage, mediaModel?.inputModalities);
@@ -128,7 +128,7 @@ export class ScheduledRunDispatchService {
       instructions,
       model,
       {
-        maxOutputTokens: payload.settings?.maxTokens,
+        settings: payload.settings,
         preserveProjection: executionSettings.defaultContextBudget,
         contextWindowTokens: executionSettings.defaultContextBudget ? executionSettings.context?.contextWindowTokens : undefined,
         tools,

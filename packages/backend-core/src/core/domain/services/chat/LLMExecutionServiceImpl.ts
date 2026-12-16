@@ -1,3 +1,4 @@
+import { accountedOutputTokens } from '../models/ModelService.js';
 import { assertRecordingSupport } from './ChatMediaInputPolicy.js';
 import { voiceProposalHash } from '../../models/voice/VoiceFirstToolProposal.js';
 import { readVoiceToolReceipt } from '../../models/voice/VoiceToolReceipt.js';
@@ -167,7 +168,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     const settings = accounted
       ? {
         ...effective,
-        maxTokens: effective?.maxTokens ?? model?.defaultSettings?.maxTokens ?? model?.maxOutputTokens ?? 8_192
+        maxTokens: accountedOutputTokens(model, effective)
       } : request.settings;
     let reservationId: string | undefined;
     const reserveModelRequest = accounted ? async () => {
@@ -889,7 +890,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
       options.abortSignal?.throwIfAborted();
       const resolved = provider.resolveRequestSettings?.(options.model, options.settings) ?? options.settings;
       const settings = accounted ? { ...resolved,
-        maxTokens: resolved?.maxTokens ?? model?.defaultSettings?.maxTokens ?? model?.maxOutputTokens ?? 8192 } : options.settings;
+        maxTokens: accountedOutputTokens(model, resolved) } : options.settings;
       const reserve = async (maxTokens = settings?.maxTokens ?? 8192) => {
         if (!options.runId || !this.subagents || !Number.isSafeInteger(maxTokens) || maxTokens < 1)
           throw createAIExecutionFailure('provider_request_rejected');

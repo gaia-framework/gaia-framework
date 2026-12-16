@@ -1,7 +1,6 @@
 import { RunContextManagementError } from '../../../../../domain/errors/RunContextManagementError.js';
 import type { ResponsesInputTokenCounter } from '../OpenAIResponsesContextAdapter.js';
-import { estimateResponsesRequestTokens } from './ResponsesContextTokenEstimator.js';
-import { estimateTextRequestTokens } from './TextRequestTokenEstimator.js';
+import { estimateResponsesModelTokens } from './ResponsesContextTokenEstimator.js';
 
 /** Uses the deployment's own count endpoint; local estimates never claim wire-exactness. */
 export function createAzureResponsesTokenCounter(baseModel?: string): ResponsesInputTokenCounter {
@@ -23,9 +22,7 @@ export function createAzureResponsesTokenCounter(baseModel?: string): ResponsesI
       }
     }
 
-    // Validate media before a text-only estimate; unknown decoded cost is not zero.
-    estimateResponsesRequestTokens(request, signal);
-    return estimateTextRequestTokens(request, baseModel, signal);
+    return estimateResponsesModelTokens(request, baseModel, signal);
   };
 }
 

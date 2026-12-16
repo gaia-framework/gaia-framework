@@ -30,7 +30,7 @@ export class TiktokenToolInputTokenCounter implements ToolInputTokenCounter {
       strict: false,
     }));
 
-    return this.encoder.encode(JSON.stringify(providerNeutralTools)).length
+    return this.encoder.encode_ordinary(JSON.stringify(providerNeutralTools)).length
       + (schemas.length * TOOL_PROTOCOL_OVERHEAD_TOKENS);
   }
 }

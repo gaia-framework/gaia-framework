@@ -3,7 +3,7 @@ import { LLMInfo } from "../../models/llms/LLMInfo.js";
 import { LoggerService } from "../../ports/services/LoggerService.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { discoverProviderModels } from "./ProviderCatalog.js";
-import { defaultOutputReservation, type ModelService } from "./ModelService.js";
+import { accountedOutputTokens, defaultOutputReservation, type ModelService } from "./ModelService.js";
 import { ConfigService } from "@gaia-framework/config";
 import { getRoutableProviderModels } from '../runs/ProviderRunTurn.js';
 import { LLMProvider } from "../../ports/ai/llm/LLMProvider.js";
@@ -129,6 +129,7 @@ export default class ModelServiceImpl implements ModelService {
     model: string,
     requestedMaxOutputTokens?: number,
     contextWindowTokens?: number,
+    automaticSettings?: LLMSettings,
   ): Promise<number> {
     const modelInfo = await this.getModelInfo(model);
 
@@ -140,10 +141,18 @@ export default class ModelServiceImpl implements ModelService {
       ? modelInfo.maxContextLength ?? this.getUnknownModelContextLength(modelInfo)
       : Math.min(contextWindowTokens, modelInfo.maxContextLength ?? contextWindowTokens);
 
-    const configuredMaxOutputTokens =
-      requestedMaxOutputTokens
-      ?? modelInfo.defaultSettings?.maxTokens
-      ?? defaultOutputReservation(maxContextLength);
+    // Match the provider's accounted output cap before selecting history. A
+    // model without a usable adapter window keeps the local admission estimate.
+    const fallback = defaultOutputReservation(maxContextLength);
+    let configuredMaxOutputTokens = requestedMaxOutputTokens ?? modelInfo.defaultSettings?.maxTokens ?? fallback;
+    if (automaticSettings && (modelInfo.maxContextLength !== undefined || contextWindowTokens !== undefined)) {
+      const provider = this.findProviderForModel(model);
+      const effective = provider?.resolveRequestSettings?.(model, automaticSettings) ?? automaticSettings;
+      const reserve = accountedOutputTokens(modelInfo, effective);
+      if (maxContextLength - reserve >= fallback || contextWindowTokens !== undefined) {
+        configuredMaxOutputTokens = reserve;
+      }
+    }
 
     const maxTokensForInput = maxContextLength - configuredMaxOutputTokens;
 

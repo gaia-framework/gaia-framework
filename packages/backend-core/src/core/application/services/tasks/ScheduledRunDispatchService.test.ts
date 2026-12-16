@@ -184,6 +184,19 @@ describe("ScheduledRunDispatchService", () => {
     sinon.restore();
   });
 
+  it('keeps a text-only scheduled follow-up usable after a model switch away from image support', async () => {
+    messageRepository.getMessages.resolves([{ role: 'user', content: [{ type: 'image', mediaId: 'old-photo' }] }]);
+    modelService.getModelInfo.resolves({
+      id: 'test/text', type: 'llm', provider: 'test', providerModel: 'text', displayName: 'Text',
+      inputModalities: ['text'],
+    });
+    await service.dispatch(task, execution, 'conv-1');
+
+    const history = runExecutionSnapshotRepository.save.firstCall.args[1].trimmedMessageHistory;
+    expect(JSON.stringify(history[0])).to.include('cannot inspect it directly').and.not.include('old-photo');
+    expect(history.at(-1)?.content).to.deep.equal(task.payload.content);
+  });
+
   it('pins the processing default for an earlier video before queueing a scheduled run', async () => {
     const video = { type: 'video' as const, mediaId: 'owned-clip' };
     const history = [{ role: 'user' as const, content: [video], conversationId: 'conv-1', id: 'old' }];

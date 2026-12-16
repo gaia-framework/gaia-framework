@@ -1,5 +1,5 @@
 import { defaultOutputReservation } from '../../../domain/services/models/ModelService.js';
-import { RunContextManagementError } from '../../../domain/errors/RunContextManagementError.js';
+import { RunContextCompactionIneligibleError, RunContextManagementError } from '../../../domain/errors/RunContextManagementError.js';
 import { RunContextContentUnsupportedError } from '../../../domain/errors/RunContextContentUnsupportedError.js';
 import { isOperationCancelledError } from '../../../domain/errors/OperationCancelledError.js';
 import { SubagentStateError } from '../../../domain/models/subagents/Subagent.js';
@@ -62,7 +62,7 @@ export class RunContextManager {
       return { items: [...input], compacted: false, countingSkipped: 'unsupported_provider' };
     }
 
-    return this.prepare(input, { unsupportedContent: 'preserve', ...settings }, adapter, signal, measuredInputTokens);
+    return this.prepare(input, { unsupportedContent: 'preserve', ...settings }, adapter, signal, measuredInputTokens, true);
   }
 
   async prepare<T>(
@@ -71,6 +71,7 @@ export class RunContextManager {
     adapter?: RunContextAdapter<T>,
     signal?: AbortSignal,
     measuredInputTokens?: number,
+    admissionBudgeted = false,
   ): Promise<PreparedRunContext<T>> {
     signal?.throwIfAborted();
 
@@ -109,7 +110,24 @@ export class RunContextManager {
       throw new RunContextManagementError('input_too_large');
     }
 
-    const items = await this.providerOperation(() => adapter.compact(structuredClone(input), budget.target, signal, budget.window), signal);
+    return this.compactWithinBudget(input, inputTokens, budget, adapter, admissionBudgeted, signal);
+  }
+
+  private async compactWithinBudget<T>(
+    input: readonly T[], inputTokens: number, budget: { target: number; trigger: number; window: number },
+    adapter: RunContextAdapter<T>, admissionBudgeted: boolean, signal?: AbortSignal,
+  ): Promise<PreparedRunContext<T>> {
+    let items: T[];
+    try {
+      items = await this.providerOperation(() => adapter.compact(structuredClone(input), budget.target, signal, budget.window), signal);
+    } catch (error) {
+      // Only skip a preflight refusal. Malformed tool batches and provider
+      // failures remain fatal, as does a rejection during overflow recovery.
+      if (admissionBudgeted && error instanceof RunContextCompactionIneligibleError) {
+        return { items: [...input], compacted: false, inputTokens };
+      }
+      throw error;
+    }
 
     signal?.throwIfAborted();
 

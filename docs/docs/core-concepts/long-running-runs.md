@@ -268,11 +268,16 @@ settings at admission, so a worker restart preserves the policy of an existing R
 The stock YAML sets `mode: auto`. An explicit `auto` in an override or request has
 the same behavior as inheriting it. At admission, GAIA uses `tiktoken` to estimate
 text and instructions locally, accounts for tools and reserves space for output.
-GAIA uses the catalog window or an operator override, taking the smaller value
-when both exist. With neither, GAIA first checks for a provider estimate for the
+With a usable window, automatic Runs reserve the output cap used for the
+model request, including provider settings and model defaults. If the model has
+no default, its maximum output can consume a large part of the window. Set a
+smaller supported output limit to leave more space for history. GAIA uses the
+catalog window or an operator override, taking the smaller value when both exist. With neither, GAIA first checks for a provider estimate for the
 exact model ID. Otherwise it budgets 32,768 tokens. With the default 4,096-token
-output allowance this leaves 28,672 tokens for input. A tokenizer estimates usage.
-Only the provider can enforce its actual limit.
+output allowance this leaves 28,672 tokens for the whole input. When adding older
+messages, automatic mode also allows for message structure and framing. GAIA
+keeps the latest input intact or reports that it cannot fit. Only the provider
+can enforce its actual limit.
 
 - Azure deployment settings override template values. Check your deployment against
   [Microsoft's model specifications](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure).
@@ -359,6 +364,11 @@ with audio or video. Recheck the draft after
 a model switch and keep it available for corrections. The server validates the
 new message before dispatch. Exceeding an advertised count or inline byte limit
 returns HTTP 422 with `media_input_too_large`.
+
+New attachments take priority. GAIA retains the newest earlier images, audio
+and videos within each type's remaining allowance. If the selected model
+explicitly excludes images, earlier images become text notes for this request.
+Switching models leaves the saved attachments intact.
 
 On models advertising `videoUnderstanding`, use `allowedExecutionModes`,
 `defaultExecutionMode` and `reviewModes` from the expanded catalog. Pass
@@ -498,9 +508,13 @@ but waiting until the window is full leaves no room for the next tool result, ou
 reserve or compaction instructions. Provider-specific input limits also apply, even
 when the advertised total context window is larger.
 
-Input below the trigger continues unchanged. Input at or above the trigger is compacted
-before the next model request, provided it still fits the usable budget. Already oversized
-input fails explicitly instead of attempting a request that may exceed the provider limit.
+Input below the trigger continues unchanged. When input reaches the trigger, GAIA
+tries to compact it before the next model request. A new automatic Run can keep
+the current input if it still fits and the portable adapter has no older history
+to summarize, or if the retained items, output cap or summary request budget
+leave fewer than 128 tokens for a summary. This lets a long first message through.
+Oversized input, invalid counts and invalid summaries still fail. The exception
+does not apply to recovery after a provider rejects an oversized request.
 The target must be greater than zero and below the trigger, and the trigger must be below
 one. The target guides compaction; accepted output must be smaller than the original input
 and below the trigger, but is not required to land exactly at or below the target.
@@ -527,30 +541,27 @@ settings and tool-choice settings. An explicit unsupported-model/operation respo
 local fallback for that execution's counter; authentication, throttling, missing deployments,
 invalid payloads and transient failures are not cached as unsupported capabilities.
 
-For a base model recognized by the installed `tiktoken` mapping or its published upstream
-GPT-5 family mapping, the fallback tokenizes the
-complete serialized text request using that model's encoding, adds 10% framing margin and
-64 tokens, and still applies the Run's separate context headroom. Azure deployment aliases
-are not tokenizer names: encoding selection uses resolved base-model metadata. Literal
-special-token strings are counted as ordinary text. This is a local estimate, not an exact
-count of the provider's internal framing or billed usage. Actual response usage remains
-separately reconciled in the usage ledger.
+For plain text, GAIA estimates the complete serialized request with the base
+model's known `tiktoken` encoding, including the published GPT-5 family mapping.
+It looks up the base model independently of the Azure deployment name. When no
+mapping exists, including GPT-6 in the installed version, the local estimate uses
+`o200k_base`. Other portable text counters use the same fallback. This choice
+does not identify the provider's actual tokenizer. GAIA counts literal tokenizer
+markers as ordinary text, adds 10% plus 64 tokens for framing and keeps the Run's
+output reserve. The usage ledger reconciles actual provider usage separately.
 
-An unknown model mapping (including GPT-6 in the currently installed mapping) or opaque
-reasoning/compaction state retains the conservative UTF-8 byte estimate plus framing
-headroom. GAIA does not silently substitute the GPT-4o encoding for GPT-6. Local estimates
-reject decoded media and input references whose cost cannot be established; a supported
-native endpoint can count those inputs. Ciphertext length is not a strict bound on decoded
-token cost. Keep context headroom and qualify the actual deployment with its instructions
-and tools. On the legacy native-compaction path, serialized bytes can increase even while
-model context decreases; a small window can reject that result.
-GAIA retains the original context and completed work instead of relaxing that validation.
+Opaque reasoning and compaction state still use a UTF-8 byte estimate plus
+framing headroom. Ciphertext length cannot bound the decoded cost reliably.
+Local counters decline media and input references whose cost they cannot
+establish. A supported native endpoint can count those inputs. On the legacy
+native-compaction path, serialized bytes can increase even while model context
+decreases. If validation fails, GAIA retains the original context and completed
+work.
 
-A model with a million-token context can use that capacity when its resolved/configured
-window permits it. The result-delivery threshold remains below the usable input window
-after reserving output. A known tokenizer improves utilization relative to counting every
-byte as a token; the GPT-6 fallback does not establish efficient use of the full million-token
-window. See the [OpenAI token-counting guidance](https://developers.openai.com/api/docs/guides/token-counting)
+The result-delivery threshold stays below the usable input window after reserving
+output. Check your deployment with representative instructions, tools and data
+before relying on the full advertised window. See the
+[OpenAI token-counting guidance](https://developers.openai.com/api/docs/guides/token-counting)
 for the distinction between native request counts and local tokenization.
 
 Durable Responses context and tool-approval continuations bind the qualified model route,
@@ -650,7 +661,7 @@ The current built-in provider support is:
 | Provider path | Context management | Requirements |
 | --- | --- | --- |
 | OpenAI Responses | Bounded portable summaries for accounted Runs; native compaction for the legacy unaccounted adapter | Native request counting; the legacy path also requires compact API support |
-| Azure Responses deployments | Bounded portable summaries for accounted Runs; shared native compaction for the legacy unaccounted adapter | Native request counting where supported, known-model tokenizer estimates otherwise, and conservative byte fallback for unknown mappings; see the limitations above |
+| Azure Responses deployments | Bounded portable summaries for accounted Runs; shared native compaction for the legacy unaccounted adapter | Native request counting where supported, local text estimates otherwise. Opaque state uses the byte estimate described above |
 | OpenAI Chat Completions | Portable summary | Text input and a known model window or operator-supplied limit |
 | Google | Portable summary with native token counting | A known model window or operator-supplied limit |
 | Anthropic | Portable summary with native token counting | A known model window or operator-supplied limit |

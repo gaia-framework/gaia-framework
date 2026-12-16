@@ -1,4 +1,6 @@
+import { withTextRequestOverhead } from "./TextRequestBudget.js";
 import { inject, injectable } from "inversify";
+import type { LLMSettings } from "../../models/llms/LLMSettings.js";
 import { Message } from "../../models/messages/Message.js";
 import { encoding_for_model } from "tiktoken";
 import { isProviderInputTextContentItem } from "../../models/messages/ContentItemGuards.js";
@@ -13,6 +15,7 @@ import { imageEditContextContent, isImageEditingToolName } from '../media/ImageR
 interface MessageContextBudgetOptions {
   tools?: ToolReference[] | null;
   maxOutputTokens?: number;
+  settings?: LLMSettings;
   contextWindowTokens?: number;
   /** Keep the exact projected input when the automatic policy can use it. */
   preserveProjection?: boolean;
@@ -40,7 +43,6 @@ export class MessageContextService {
     model: string,
     budgetOptions: MessageContextBudgetOptions = {},
   ): Promise<Message[]> {
-    const enc = this.encoder;
     const editToolSelected = budgetOptions.tools?.some(tool => isImageEditingToolName(tool.name)) === true;
     const info = editToolSelected ? (await this.modelService.getModels()).find(candidate => candidate.id === model) : undefined;
     const includeEditReferences = editToolSelected && info?.supportsConversationalImageEditing !== true && info?.supportsTools !== false;
@@ -52,49 +54,54 @@ export class MessageContextService {
       }))
       .filter((message) => message.content.length > 0);
 
-    const historyContent = contextMessages.map((message) => message.content).flat();
-    const historyText = historyContent
-      .filter(isProviderInputTextContentItem)
-      .map((item) => item.text)
-      .join(' ');
-
-    const historyTextTokens = enc.encode(historyText);
-    const instructionsTokens = enc.encode(instructions);
     const toolTokens = this.toolInputTokenCounter.countInputTokens(
       info?.supportsConversationalImageEditing === true
         ? budgetOptions.tools?.filter(tool => !isImageEditingToolName(tool.name))
         : budgetOptions.tools,
     );
-    let totalTokens =
-      historyTextTokens.length + instructionsTokens.length + toolTokens;
-    this.loggerService.debug(`User ${userId} has used ${totalTokens} input tokens`, {
-      toolTokens,
-    });
-
     const maxTokens = await this.modelService.getMaxTokensForModel(
       model,
-      budgetOptions.maxOutputTokens,
+      budgetOptions.settings?.maxTokens ?? budgetOptions.maxOutputTokens,
       budgetOptions.contextWindowTokens,
+      budgetOptions.preserveProjection ? budgetOptions.settings ?? { maxTokens: budgetOptions.maxOutputTokens } : undefined,
     );
-    if (budgetOptions.preserveProjection && totalTokens <= maxTokens) return messageHistory;
-
-    while (totalTokens > maxTokens && contextMessages.length > 1) {
-      const oldestMessage = contextMessages.shift();
-      if (!oldestMessage) break;
-
-      const oldestContent = oldestMessage.content
-        .filter(isProviderInputTextContentItem)
-        .map((item) => item.text)
-        .join(' ');
-
-      const oldestTokens = enc.encode(oldestContent).length;
-      totalTokens -= oldestTokens;
-    }
-
-    if (totalTokens > maxTokens) {
-      throw new LLMContextWindowExceededError();
-    }
-
-    return contextMessages;
+    const { start, totalTokens } = this.selectHistory(
+      contextMessages, instructions, toolTokens, maxTokens, budgetOptions.preserveProjection === true,
+    );
+    this.loggerService.debug(`User ${userId} has used ${totalTokens} input tokens`, { toolTokens });
+    if (budgetOptions.preserveProjection && !includeEditReferences && start === 0) return messageHistory;
+    return contextMessages.slice(start);
   }
+
+  private selectHistory(
+    messages: Message[], instructions: string, toolTokens: number, maxTokens: number, automatic: boolean,
+  ) {
+    const count = (text: string) => this.encoder.encode_ordinary(text).length;
+    const fixedCost = count(instructions) + toolTokens;
+    const latest = messages.at(-1);
+    const minimum = fixedCost + (latest ? count(inputText(latest)) : 0);
+    if (minimum > maxTokens) throw new LLMContextWindowExceededError();
+
+    // Keep the trigger intact. When adding older messages, allow for the
+    // serialized request that automatic adapters count before compaction.
+    let tokens = automatic ? toolTokens + count(JSON.stringify({ instructions, messages: [] })) : fixedCost;
+    let start = messages.length;
+    while (start > 0) {
+      const message = messages[start - 1];
+      const text = inputText(message);
+      const cost = automatic
+        ? count(JSON.stringify({ role: message.role, content: [{ type: "text", text }] })) + 1
+        : count(text);
+      const next = tokens + cost;
+      const estimate = automatic ? withTextRequestOverhead(next) : next;
+      if (start < messages.length && estimate > maxTokens) break;
+      tokens = next;
+      start--;
+    }
+    return { start, totalTokens: automatic ? withTextRequestOverhead(tokens) : tokens };
+  }
+}
+
+function inputText(message: Message): string {
+  return message.content.filter(isProviderInputTextContentItem).map(item => item.text).join(" ");
 }

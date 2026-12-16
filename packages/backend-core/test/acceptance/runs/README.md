@@ -73,8 +73,9 @@ Select `GAIA_AUTONOMOUS_CONTEXT_PROFILE=model-window` to use OpenAI's 1,050,000-
 window with the normal 0.75 trigger and 0.5 target ratios for initial and attached Runs.
 That small coding task does not require compaction in a large window. Azure's profile
 uses a 926,096 operator budget including the 4,096 output reserve, derived from its
-922,000 input-token limit; its full-envelope byte estimate is recorded explicitly and
-must not be presented as actual token occupancy or a decoded opaque-token bound.
+922,000 input-token limit. Its adapter tries the native counter first. If unsupported,
+it estimates text with a local tokenizer and opaque requests by byte length. Local
+estimates cannot establish actual token occupancy or a decoded opaque-token bound.
 Portable providers default to the explicitly named `portable-small-stress` profile:
 a 32,768-token operator window, 0.78 trigger, 0.60 target and 4,096-token reply reserve.
 The evidence records a goal of three natural compactions and the actual count.
@@ -176,9 +177,10 @@ nominal output reservations under `out/validation/openai-model-window-*.json`.
 `archivedToolReportHistory(pageCount, cycle)` in `AutonomousContextProfiles.ts`
 provides the same deterministic test-only assistant history for longer backend runs.
 
-`AzureResponsesContextQualification.acceptance.ts` separately uses the shared Azure
-counter, native adapter and encrypted SQLite session reload. Its roughly 800 KB full
-request estimate exercises the normal trigger under the 926,096 operator budget;
+`AzureResponsesContextQualification.acceptance.ts` separately uses the shared media
+check, native adapter and encrypted SQLite session reload. Its test counter uses the
+full request size in bytes plus 64 to exercise the normal trigger with roughly 800 KB
+under the 926,096 operator budget;
 it does not claim near-full model-window token occupancy. It verifies older corrected
 facts for three checkpoints, exact tool arguments, canonical native output and a fresh
 tool-result receipt after reload. From `packages/backend-core`, run:

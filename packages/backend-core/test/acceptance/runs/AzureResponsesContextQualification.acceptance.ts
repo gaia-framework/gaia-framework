@@ -57,7 +57,7 @@ async function qualifyAzureContext(): Promise<void> {
   const evidence: Record<string, unknown> = { runId, startedAt: new Date().toISOString(),
     provider: 'azure', model, endpointOrigin: endpoint.origin, modelWindowTokens: modelWindow, maximumInputTokens: maximumInput,
     operatorContext: settings.context, reservedOutputTokens: outputLimit,
-    countStrategy: 'production UTF8 full-envelope bytes +64; not exact tokens or an opaque-state token bound',
+    countStrategy: 'test fixture UTF8 full-envelope bytes +64; not exact tokens or an opaque-state token bound',
     actualTokenOccupancyQualified: false, maximumGenerationRequests: 2, maximumCompactionRequests: 1 };
   const key = randomBytes(32).toString('hex');
   const signal = AbortSignal.timeout(600_000);
@@ -66,7 +66,12 @@ async function qualifyAzureContext(): Promise<void> {
   try {
     const client = createBoundedAzureClient(endpoint, apiKey, budget, evidence);
     const adapter = new OpenAIResponsesContextAdapter(client, model, modelWindow, outputLimit,
-      instructions, tools, estimateResponsesRequestTokens);
+      instructions, tools, (request, signal) => {
+        // Exercise the production media check. Size this stress fixture in bytes
+        // so its trigger stays below the independent 960 KB request ceiling.
+        estimateResponsesRequestTokens(request, signal);
+        return Buffer.byteLength(JSON.stringify(request)) + 64;
+      });
     const binding = createResponsesExecutionBinding(`azure/${model}`, adapter.continuationIdentity);
     const original = await createByteSizedHistory(adapter);
     await assert.rejects(adapter.countTokens([{ role: 'user', content: [{ type: 'input_image', image_url: 'https://example.test/image.png', detail: 'auto' }] }]),

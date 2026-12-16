@@ -5,11 +5,11 @@ import { encoding_for_model } from 'tiktoken';
 const encoder = encoding_for_model('gpt-4o');
 
 export function countLiveTextTokens(text: string): number {
-  return encoder.encode(text).length;
+  return encoder.encode_ordinary(text).length;
 }
 
 export function truncateLiveText(text: string, tokens: number): string {
-  const encoded = encoder.encode(text);
+  const encoded = encoder.encode_ordinary(text);
 
   return encoded.length <= tokens ? text : new TextDecoder().decode(encoder.decode(encoded.slice(0, tokens)));
 }

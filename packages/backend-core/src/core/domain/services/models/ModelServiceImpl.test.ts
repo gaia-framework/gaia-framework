@@ -575,6 +575,29 @@ describe("ModelServiceImpl", () => {
       );
     });
 
+    it("reserves the same output as accounted execution before fitting automatic history", async () => {
+      setProviderId(providerMock1, "fixture");
+      const model = {
+        id: "fixture/pro", providerModel: "pro", displayName: "Pro", provider: "fixture", type: "llm" as const,
+        maxContextLength: 400_000, maxOutputTokens: 272_000,
+      };
+      providerMock1.getModels.resolves([
+        model, { ...model, id: "fixture/full", maxOutputTokens: 400_000 },
+        { ...model, id: "fixture/default", defaultSettings: { maxTokens: 2_000 } },
+      ]);
+      const automatic = (id: string, maxTokens?: number) =>
+        modelService.getMaxTokensForModel(id, maxTokens, undefined, { maxTokens });
+      expect(await automatic(model.id)).to.equal(128_000);
+      expect(await automatic(model.id, 64)).to.equal(399_936);
+      expect(await automatic("fixture/default")).to.equal(398_000);
+      expect(await automatic("fixture/full")).to.equal(395_904);
+      expect(await modelService.getMaxTokensForModel(model.id)).to.equal(395_904);
+      type Resolver = NonNullable<LLMProvider["resolveRequestSettings"]>;
+      providerMock1.resolveRequestSettings = sandbox.stub<Parameters<Resolver>, ReturnType<Resolver>>()
+        .returns({ maxTokens: 100_000 });
+      expect(await automatic(model.id)).to.equal(300_000);
+    });
+
     it("uses local token estimates for missing windows and respects a configured window", async () => {
       const model = {
         id: "fixture/text", providerModel: "text", displayName: "Text", provider: "fixture", type: "llm" as const,
@@ -591,9 +614,16 @@ describe("ModelServiceImpl", () => {
       );
 
       const bounded = await estimate();
-      expect(bounded).to.deep.equal(history.slice(-28));
+      // Reserve space for the serialized messages, framing margin, and output.
+      expect(bounded).to.deep.equal(history.slice(-25));
       expect(await estimate(65_536)).to.equal(history);
-      expect(await estimate(8192)).to.deep.equal(history.slice(-6));
+      expect(await estimate(16_384)).to.deep.equal(history.slice(-7));
+      // An operator-specified window must leave room for the selected output cap.
+      await rejects(estimate(8192), /output tokens exceed or match/);
+      const small = await service.trimToContextLimit("owner", history, "", model.id, {
+        preserveProjection: true, contextWindowTokens: 8192, settings: { maxTokens: 2048 },
+      });
+      expect(small).to.deep.equal(history.slice(-5));
       expect(await modelService.getMaxTokensForModel("fixture/small", 1024, 65_536)).to.equal(7168);
     });
 

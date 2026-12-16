@@ -2258,6 +2258,34 @@ describe("RunAppServiceImpl", () => {
     expect(snapshot.trimmedMessageHistory[0].content).to.deep.equal([video]);
   });
 
+  it('retains the editing reference without sending historical tool images to a text-only model', async () => {
+    modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves({
+      id: 'test/text', provider: 'test', providerModel: 'text', displayName: 'Text', type: 'llm',
+      inputModalities: ['text'],
+    });
+    const history: Message[] = [{
+      role: 'assistant',
+      content: [{
+        type: 'tool_invocation', toolInvocationId: 'old-tool', toolId: 'generate_image',
+        functionName: 'generate_image', status: 'completed',
+        displayResult: { value: { type: 'image', mediaId: 'generated-image' } },
+      }],
+    }];
+    messageRepository.getMessages.resolves(history);
+    runRepository.listByConversation.resolves([]);
+    runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+    runOrchestrator.dispatchRun.resolves({});
+    await service.createRun({
+      userId: 'user-1', conversationId: 'conversation-1', tools: [{ name: 'edit_image' }],
+      content: [{ type: 'text', text: 'Which image did we generate?' }],
+    });
+
+    const messages = runExecutionSnapshotRepository.save.firstCall.args[1].trimmedMessageHistory;
+    expect(messages[0].content.every(item => item.type === 'text')).to.equal(true);
+    expect(JSON.stringify(messages[0])).to.include('[GAIA image reference: generated-image]');
+    expect(messages.at(-1)?.content).to.deep.equal([{ type: 'text', text: 'Which image did we generate?' }]);
+  });
+
   it('keeps the audio trigger canonical and withholds an earlier unsupported video from the run', async () => {
     modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves({
       id: 'test/model', provider: 'test', providerModel: 'model', displayName: 'Model', type: 'llm',
