@@ -107,6 +107,22 @@ export class ConnectedSources {
     return groups.flat().filter((item) => item.evidence.every((e) => grants.includes(e.source)));
   }
 
+  async appointments(account: Account, now: number) {
+    const selected = account.settings.sources.filter(id => id.startsWith('calendar:'));
+    const checks = new SourceChecks(account, now, this.cooldowns);
+    const ready = selected.filter(id => checks.ready(id));
+    const context: ReadContext = { account, now, scope: personal, base: [],
+      failed: (id, error) => checks.failed(id, error) };
+    const groups = await Promise.all(this.adapters().filter(a => a.feature === 'calendar').map(adapter =>
+      this.read(adapter, context, ready, checks, async (binding, signal) => {
+        if (!binding.appointments) throw new SourceError('incomplete');
+        return binding.appointments(context, signal);
+      })));
+    let incomplete = false;
+    checks.finish(selected, ({ status }) => { if (status !== 'ok') incomplete = true; });
+    return { items: groups.flat(), incomplete };
+  }
+
   async calendarWindow(account: Account, now: number, until: number) {
     const selected = account.settings.sources.filter((id) => id.startsWith('calendar:'));
     const checks = new SourceChecks(account, now, this.cooldowns);

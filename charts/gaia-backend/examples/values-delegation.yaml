@@ -1,0 +1,14 @@
+# Layer after your existing values. The API and workers share this policy.
+# Leave credentials and connector permissions in their existing configuration.
+delegation:
+  mode: prepare
+  context: false
+  workflows: false
+  reminders: false
+  selectedReminders: false
+  drafts: false
+  releases: false
+  releaseActions: none
+  resolverImage: disabled
+  dailyChangeLimit: 0
+  suspendWrites: true

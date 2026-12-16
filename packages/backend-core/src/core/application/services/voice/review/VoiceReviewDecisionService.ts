@@ -204,7 +204,7 @@ export class VoiceReviewDecisionService {
       await this.finishUnacceptedIntake(session, record, trigger, input, {
         action: 'clarify',
         clarification: affectedTasks.length > 0
-          ? 'I could not finish checking that instruction. Affected work remains paused; please clarify what should continue or change.'
+          ? 'The voice request remains paused. I could not confirm a change to the underlying work. Please tell me what to do next.'
           : 'I could not reliably identify the requested work. Please repeat what you want me to do.'
       });
 
@@ -234,7 +234,7 @@ export class VoiceReviewDecisionService {
       session.context(
         'commentary',
         affectedTasks.length > 0
-          ? 'I could not finish checking that change. Affected work remains paused; please clarify what should continue or change.'
+          ? 'The voice request remains paused. I could not confirm a change to the underlying work. Please tell me what to do next.'
           : 'I could not match that instruction to a task. Please repeat what you want me to do.',
         this.providerId(session, record),
         `intake-failed:${record.id}`

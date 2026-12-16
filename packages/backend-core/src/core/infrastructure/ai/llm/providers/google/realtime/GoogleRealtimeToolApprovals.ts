@@ -1,3 +1,4 @@
+import { approvedTrackingContext, trackingControl } from '../../../../tools/registry/TrackingDecision.js';
 import type { ConfigService } from '@gaia-framework/config';
 import type { PendingRunApproval, RunApprovalJsonValue } from '../../../../../../domain/models/runs/RunApproval.js';
 import type { ToolExecutionContext } from '../../../../../../domain/models/tools/ToolExecutionContext.js';
@@ -21,7 +22,7 @@ interface GoogleApprovalCheckpoint {
   phase: 'pending' | 'executing';
   finish(result: unknown): void;
   abort: AbortController;
-  execute(signal: AbortSignal): Promise<unknown>;
+  execute(signal: AbortSignal, approved?: ToolExecutionContext): Promise<unknown>;
 }
 
 export class GoogleRealtimeToolApprovals {
@@ -42,9 +43,9 @@ export class GoogleRealtimeToolApprovals {
     this.display = new RealtimeToolInvocationBuilder(provider, tools);
   }
 
-  run(call: FunctionToolCall, context: ToolExecutionContext, execute: (args: object, signal?: AbortSignal) => Promise<unknown>): Promise<unknown> {
+  run(call: FunctionToolCall, context: ToolExecutionContext, execute: (args: object, signal?: AbortSignal, approved?: ToolExecutionContext) => Promise<unknown>): Promise<unknown> {
     const policy = resolveToolApprovalPolicy(this.config, this.tools, call.name, call.args, context.contextScope);
-    if (policy?.mandatory) throw this.mandatoryFailure();
+    if (policy?.mandatory && call.name !== trackingControl) throw this.mandatoryFailure();
     if (!policy || policy.mode === 'allow') return execute(call.args);
     if (policy.mode !== 'always') throw new Error('Unsupported realtime approval policy');
 
@@ -60,7 +61,7 @@ export class GoogleRealtimeToolApprovals {
     return new Promise(resolve => {
       const checkpoint: GoogleApprovalCheckpoint = {
         approvalRequestId: pending.approvalRequestId, connectionId: this.connectionId, userId: context.userId,
-        call, pending, context, abort: new AbortController(), phase: 'pending', execute: signal => execute(call.args, signal), finish: resolve,
+        call, pending, context, abort: new AbortController(), phase: 'pending', execute: (signal, approved) => execute(call.args, signal, approved), finish: resolve,
       };
       this.requests.add(checkpoint);
       this.byCall.set(call.id, checkpoint);
@@ -98,11 +99,15 @@ export class GoogleRealtimeToolApprovals {
       try {
         this.publish(call.id, this.item(call, 'executing'));
         const current = resolveToolApprovalPolicy(this.config, this.tools, call.name, call.args, checkpoint.context.contextScope);
-        if (current?.mandatory) throw this.mandatoryFailure();
+        if (current?.mandatory && call.name !== trackingControl) throw this.mandatoryFailure();
         if (current && current.mode !== 'always' && current.mode !== 'allow') throw new Error('Unsupported realtime approval policy');
 
         checkpoint.abort.signal.throwIfAborted();
-        const result = await checkpoint.execute(checkpoint.abort.signal);
+        const signal = checkpoint.abort.signal;
+        const approved = call.name === trackingControl
+          ? approvedTrackingContext({ ...checkpoint.context, abortSignal: signal }, checkpoint.pending, input)
+          : undefined;
+        const result = await checkpoint.execute(signal, approved);
         this.finish(checkpoint, 'completed', result);
         return { functionName: call.name, status: 'completed', output: undefined };
       } catch (error) {

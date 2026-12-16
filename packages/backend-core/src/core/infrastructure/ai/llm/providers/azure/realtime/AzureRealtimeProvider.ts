@@ -1,3 +1,4 @@
+import { trackingControl } from '../../../../tools/registry/TrackingDecision.js';
 import { inject, injectable } from "inversify";
 import WebSocket from 'ws';
 import { FunctionToolSchema } from "../../../../../../domain/models/tools/schemas/FunctionToolSchema.js";
@@ -114,7 +115,7 @@ export class AzureRealtimeProvider extends BaseRealtimeProvider {
       ? this.toolRegistry.getSchemasForReferences(toolReferences.map(tool => tool.name))
       : this.toolRegistry.getAllSchemas();
 
-    const tools: RealtimeApiTool[] = toolSchemas.filter(fn => !this.toolRegistry.getApprovalPolicyForFunction(fn.name)?.mandatory).map(fn => ({
+    const tools: RealtimeApiTool[] = toolSchemas.filter(fn => (fn.name === trackingControl || !this.toolRegistry.getApprovalPolicyForFunction(fn.name)?.mandatory)).map(fn => ({
       type: "function" as const,
       ...fn,
     }));

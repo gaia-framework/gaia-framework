@@ -137,6 +137,18 @@ describe('Compiled candidate backend HTTP smoke', function () {
     }
   });
 
+  it('serves private Activity and assignment settings only in the owner session', async () => {
+    for (const route of ['/me/activity', '/me/activity/summary', '/me/delegations/capabilities']) {
+      const anonymous = await fetch(candidate.base + candidate.prefix + route);
+      assert.equal(anonymous.status, 401, route);
+      await assertJsonResponse(route, 'get', anonymous);
+      const response = await candidate.request(route);
+      assert.equal(response.status, 200, route);
+      assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+      await assertJsonResponse(route, 'get', response);
+    }
+  });
+
   it('validates real request-validation failures across API families', async () => {
     const cases: Array<{ route: string; contract?: string; method?: 'post' | 'put' | 'patch'; body?: unknown }> = [
       { route: '/tasks' },
@@ -158,6 +170,8 @@ describe('Compiled candidate backend HTTP smoke', function () {
       { route: '/embeddings' },
       { route: '/embeddings/search' },
       { route: '/memories' },
+      { route: '/me/delegations/proposals', body: { objective: 'Invalid limit', permission: 'review', changeLimit: -1 } },
+      { route: '/me/delegations/policy', body: { frozen: false, revision: -1 } },
     ];
 
     for (const { route, contract = route, method = 'post', body = {} } of cases) {
@@ -297,6 +311,11 @@ describe('Compiled candidate backend HTTP smoke', function () {
         headers: { 'x-api-key': credential.apiKey },
       });
       assert.equal(catalog.status, 200);
+      const activity = await fetch(candidate.base + candidate.prefix + '/me/activity', {
+        headers: { 'x-api-key': credential.apiKey },
+      });
+      assert.equal(activity.status, 403);
+      await assertJsonResponse('/me/activity', 'get', activity);
       await assertJsonResponse('/users/me/api-keys', 'get', await candidate.request('/users/me/api-keys'));
     } finally {
       assert.equal((await candidate.request(`/users/me/api-keys/${key.id}`, undefined, 'DELETE')).status, 204);

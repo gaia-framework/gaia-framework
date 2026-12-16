@@ -36,6 +36,7 @@ export interface NotificationSummary {
 }
 
 export type UserEventType =
+  | 'activity.changed'
   | 'insight.changed'
   | 'project.updated'
   | 'conversation.metadata.updated'

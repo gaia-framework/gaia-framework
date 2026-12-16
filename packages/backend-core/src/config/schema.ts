@@ -2487,6 +2487,24 @@ export const BackendConfigSchema = z.object({
   voiceMedia: VoiceMediaConfig,
   scheduledTasks: ScheduledTasksConfig.optional(),
   workflows: WorkflowsConfigSchema.optional(),
+  delegation: z.object({
+    mode: z.enum(['off', 'observe', 'prepare', 'execute']).default('off'),
+    workflows: zBool.default(false),
+    reminders: zBool.default(false),
+    selectedReminders: zBool.default(false),
+    resolverImage: z.string().regex(/^(?:disabled|(?:[a-z0-9][a-z0-9._:/-]*@)?sha256:[a-f0-9]{64})$/).default('disabled'),
+    releaseActions: z.string().refine(
+      (value) => value === 'none' || value.split(',').every((entry) =>
+        ['branch', 'apply-patch', 'merge', 'rerun', 'publish', 'dispatch', 'tag', 'draft-release'].includes(entry.trim()),
+      ),
+      'Choose a comma-separated list of supported release actions or none.',
+    ).default('none'),
+    releases: zBool.default(false),
+    suspendWrites: zBool.default(false),
+    dailyChangeLimit: zNum.pipe(z.number().int().min(0).max(1000)).default(20),
+    drafts: zBool.default(false),
+    context: zBool.default(false),
+  }).optional(),
   proactiveIntelligence: z.object({
     enabled: zBool.default(false),
     shadow: zBool.default(false),

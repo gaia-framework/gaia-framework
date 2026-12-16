@@ -55,6 +55,7 @@ import { registerExecutionsModule } from '../../modules/executions/infrastructur
 import { registerWorkspacesModule } from '../../modules/workspaces/infrastructure/di/index.js';
 import { registerWorkspaceMachineManagement } from './registerWorkspaceMachineManagement.js';
 import { registerDevicesModule } from '../../modules/devices/infrastructure/di/index.js';
+import { registerDelegationModule } from '../../modules/delegation/infrastructure/di/index.js';
 import { registerInsightsModule } from '../../modules/proactive-intelligence/infrastructure/di/index.js';
 import { registerWatchersModule } from '../../modules/watchers/infrastructure/di/index.js';
 import { registerWorkflowsModule } from '../../modules/workflows/infrastructure/di/index.js';
@@ -187,6 +188,7 @@ export function createContainer(
         .toConstantValue(new RealtimeMediaRuleEffectBridge());
     registerDevicesModule(container);
     registerInsightsModule(container);
+    registerDelegationModule(container);
     registerWatchersModule(container);
     registerWorkflowsModule(container);
     registerRealtimeMediaModule(container);
