@@ -20,6 +20,7 @@ import { SituationDetails } from './SituationDetails';
 
 type Change = (action: InsightContinuityChange, revision?: number) => Promise<boolean>;
 type Props = {
+  canDelegate?: boolean;
   data: InsightContinuity;
   onChange: Change;
   busy: boolean;
@@ -249,6 +250,7 @@ function GoalEditor({
 }
 
 function GoalCard({
+  canDelegate,
   situation,
   timeZone,
   goal,
@@ -257,12 +259,19 @@ function GoalCard({
   busy,
 }: Readonly<{
   timeZone: string;
+  canDelegate?: boolean;
   situation?: NonNullable<InsightContinuity['situations']>[number];
   goal: InsightGoal;
   onChange: Change;
   edit: () => void;
   busy: boolean;
 }>) {
+  const [destination] = useSearchParams();
+  const delegate = new URLSearchParams({ goalId: goal.id });
+  for (const key of ['projectId', 'assistantId']) {
+    const value = destination.get(key);
+    if (value) delegate.set(key, value);
+  }
   const [removing, setRemoving] = useState(false);
   const done = goal.steps.filter((s) => s.done).length;
   const save = (state: InsightGoal['state'], index = -1) =>
@@ -336,6 +345,7 @@ function GoalCard({
         </div>
       ) : (
         <div className="insight-actions">
+          {canDelegate && goal.state === 'active' && <Link to={'/activity/new?' + delegate}>Delegate goal</Link>}
           <button disabled={busy} onClick={edit}>
             Edit
           </button>
@@ -497,6 +507,7 @@ export default function GoalsView(props: Readonly<Props>) {
           .filter((g) => g.id !== editing?.goal?.id)
           .map((goal) => (
             <GoalCard
+              canDelegate={props.canDelegate}
               key={goal.id}
               timeZone={timeZone}
               goal={goal}

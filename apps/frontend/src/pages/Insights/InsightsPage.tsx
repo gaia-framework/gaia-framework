@@ -211,10 +211,20 @@ function OwnedInsights({
   params: URLSearchParams;
   back: RefObject<ReturnPoint | null>;
 }) {
-  const { insightsService: api } = useServices();
+  const { insightsService: api, activityService } = useServices();
+  const [canDelegate, setCanDelegate] = useState(false);
   const { theme } = useTheme();
   const [data, setData] = useState<Data>();
   const { currentUser } = useAuth();
+  useEffect(() => {
+    setCanDelegate(false);
+    if (!activityService || !currentUser) return;
+    const controller = new AbortController();
+    void activityService.capabilities({ signal: controller.signal })
+      .then((result) => { if (!controller.signal.aborted) setCanDelegate(result.enabled); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [activityService, currentUser]);
   const [error, setError] = useState('');
   const [message, notify] = useState('');
   const [busy, setBusy] = useState(false);
@@ -498,6 +508,7 @@ function OwnedInsights({
             {view === 'goals' ? (
               data.continuity && !ungranted ? (
                 <GoalsView
+                  canDelegate={canDelegate}
                   data={data.continuity}
                   voiceAvailable={data.status.voiceEnabled !== false && data.status.notificationCeiling !== 0}
                   prefs={data.prefs}
@@ -571,6 +582,7 @@ function OwnedInsights({
                 )}
                 {data.page.items.map((item) => (
                   <InsightCard
+                    canDelegate={canDelegate}
                     key={item.id + ':' + item.revision}
                     api={api}
                     item={item}

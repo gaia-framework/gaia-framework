@@ -18,6 +18,9 @@ componentEnvSecretNames:
   maintenance: ""
   migration: ""
 extraEnv: []
+# Optional shared Activity policy. See examples/values-delegation.yaml.
+# An empty mapping leaves the backend's existing configuration authoritative.
+delegation: {}
 workflows:
   defaultProfile: native
   canary:

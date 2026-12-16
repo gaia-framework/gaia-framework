@@ -1,3 +1,4 @@
+import { takeTrackingApproval } from '../registry/TrackingDecision.js';
 import { inject, injectable, optional } from "inversify";
 import type { ConfigService } from '@gaia-framework/config';
 import type { RunRepository } from '../../../../domain/ports/repositories/runs/RunRepository.js';
@@ -99,9 +100,8 @@ export class FunctionToolExecutor implements ToolExecutor {
     await assertAvailableForUser(tool, toolName, context);
     const { mandatory, callArguments } = this.resolveApprovalPolicy(params);
 
-    if (mandatory) {
-      await this.assertMandatoryApproval(params);
-    }
+    const nativeTracking = mandatory ? takeTrackingApproval(params) : undefined;
+    if (mandatory && !nativeTracking) await this.assertMandatoryApproval(params);
 
     const executionContext = invocationContext(params);
 
@@ -112,7 +112,8 @@ export class FunctionToolExecutor implements ToolExecutor {
         await this.assertWorkflowWritesEnabled(params);
 
         await assertAvailableForUser(tool, toolName, context);
-        await this.assertMandatoryApproval(params, grantIdentity);
+        if (nativeTracking) nativeTracking();
+        else await this.assertMandatoryApproval(params, grantIdentity);
         context.abortSignal?.throwIfAborted();
       },
     } : executionContext;

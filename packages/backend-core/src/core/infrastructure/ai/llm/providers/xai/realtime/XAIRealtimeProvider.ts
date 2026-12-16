@@ -1,3 +1,4 @@
+import { trackingControl } from '../../../../tools/registry/TrackingDecision.js';
 import { inject, injectable } from 'inversify';
 import WebSocket, { ClientOptions } from 'ws';
 import { BaseRealtimeProvider } from '../../../base/realtime/BaseRealtimeProvider.js';
@@ -116,7 +117,7 @@ export class XAIRealtimeProvider extends BaseRealtimeProvider {
 
     const toolSchemas = directRealtimeToolSchemas(this.toolRegistry, toolReferences);
 
-    const tools: RealtimeApiTool[] = toolSchemas.filter(fn => !this.toolRegistry.getApprovalPolicyForFunction(fn.name)?.mandatory).map(fn => ({
+    const tools: RealtimeApiTool[] = toolSchemas.filter(fn => (fn.name === trackingControl || !this.toolRegistry.getApprovalPolicyForFunction(fn.name)?.mandatory)).map(fn => ({
       type: 'function' as const,
       ...fn,
     }));

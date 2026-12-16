@@ -1,3 +1,4 @@
+import { trackingControl } from '../../../../tools/registry/TrackingDecision.js';
 import WebSocket, { Data } from "ws";
 import type { Behavior } from "@google/genai";
 import { googleLiveAudioFrame, googleLiveModel, openGoogleLiveSocket } from './GoogleLiveSocket.js';
@@ -142,7 +143,7 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
       throw new Error('Google realtime connection closed during authorization');
 
     const { functionBehavior, thinkingLevel, waitsForIdle } = profile;
-    const references = authorized.filter(tool => !this.toolRegistry.getApprovalPolicyForFunction(tool.name)?.mandatory);
+    const references = authorized.filter(tool => (tool.name === trackingControl || !this.toolRegistry.getApprovalPolicyForFunction(tool.name)?.mandatory));
     const schemas = directRealtimeToolSchemas(this.toolRegistry, references);
     const tools = this.buildTools(schemas, functionBehavior, !Array.isArray(config?.tools));
     const setup: SetupEvent = {

@@ -158,6 +158,31 @@ describe('Proactive Intelligence connected sources', () => {
     assert.equal(execute.callCount, 0);
   });
 
+  it('offers solo events only on request and rejects cancelled, ambiguous or stale selections',async()=>{
+    const {account,container,sources,grant,read:collect}=fixture(['calendar']);
+    const listAccounts=sinon.stub().resolves({accounts:[workspace('microsoft')]});
+    const read=sinon.stub();
+    read.withArgs(owner,'calendars').resolves({providerAccountId,calendars:[{id:calendarId,name:'Work'}]});
+    const solo={...event,organizer:{self:true},status:'organizer',attendees:[]};
+    const events=read.withArgs(owner,'events').resolves({providerAccountId,calendarId,events:[
+      solo,{...solo,status:'cancelled'}, {...solo,organizer:{self:false}}, {...solo,calendarId:'wrong'},
+      {...solo,incomplete:true}, {...solo,start:{dateTime:iso(now-1000)}},
+    ]});
+    container.bind(SharedTypes.MicrosoftIntegrationService).toConstantValue({listAccounts});
+    container.bind(SharedTypes.MicrosoftCalendarService).toConstantValue({read});
+    assert.deepEqual((await sources.appointments(account,now)).items,[]);
+    assert.equal(events.callCount,0);
+    await grant('calendar');
+    const list=await sources.appointments(account,now);
+    assert.equal(list.items.length,1);
+    assert.equal(list.items[0].title,solo.title);
+    assert.equal(list.items[0].key.length,43);
+    assert(!JSON.stringify(list).includes(solo.description));
+    assert(!JSON.stringify(list).includes(solo.id));
+    assert.equal((await collect()).length,0);
+    account.settings.sources=[];
+    assert.deepEqual((await sources.appointments(account,now)).items,[]);
+  });
   it('limits Microsoft busy checks to the selected calendar view, never the whole mailbox schedule', async () => {
     const { account, container, sources, grant } = fixture(['calendar']);
     const listAccounts = sinon.stub().resolves({ accounts: [workspace('microsoft')] });

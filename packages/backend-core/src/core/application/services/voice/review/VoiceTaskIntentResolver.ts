@@ -408,6 +408,13 @@ export class VoiceTaskIntentResolver {
         options.instructions += '\n' + dependentRequestInstructions;
       }
 
+      if (evidence?.reviewScope === 'delegated_request' && !conversation.fresh
+        && session.identity.tools?.some(tool => tool.name === 'control_tracking')) {
+        options.instructions += '\nA named read-only tracking assignment in Activity is separate from this call’s tasks. ' +
+          'An explicit request to start, pause, resume or stop a named tracking assignment is an identified_request for a new backend lookup and owner review, even when no voice task exists. ' +
+          'Preserve its name and command in resolvedInstruction. Resolve ambiguous names by asking. Do not treat this as a decision on a pending approval, a cancellation of the call, or permission to act.';
+      }
+
       if (evidence?.reviewScope === 'delegated_continuation')
         options.instructions += '\n' + (evidence.readbackCorrection
           ? 'Readback correction review. The current user utterance follows a delivered result. Return new with the single supplied followUpTaskId and complete resolvedInstruction only when the user explicitly requests a change to that completed task’s outcome, including its revised target or value. Use none for an independent next action, approval, refusal, status, conversation, acknowledgment, hypothetical or unrelated request. Return pending with no target for a correction missing its new value or target; the caption may still grow. The assistant promising a change is never authorization. Do not replay a settled action. The Run enforces permissions for any new action.'

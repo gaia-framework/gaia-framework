@@ -1,0 +1,402 @@
+.activity-page button:not(.btn, .tasks-filters button) {
+  border: 1px solid var(--task-border);
+  border-radius: 0.7rem;
+  padding: 0.55rem 0.85rem;
+  background: var(--task-surface);
+  color: inherit;
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+.activity-page button.activity-primary:not(.btn) {
+  color: var(--gaia-dialog-primary-contrast, #fff);
+  background: var(--gaia-dialog-primary, #156fa3);
+  border-color: transparent;
+}
+.activity-page.dark button.activity-primary:not(.btn) {
+  color: #101517;
+  background: #8ed2f5;
+}
+.activity-page :is(button, summary, a):focus-visible {
+  outline: 2px solid var(--task-accent);
+  outline-offset: 3px;
+}
+.activity-page button:not(:disabled):hover {
+  filter: brightness(0.94);
+}
+.activity-page button:disabled {
+  opacity: 0.65;
+}
+.activity-page h2 {
+  font-size: 1.12rem;
+  font-weight: 650;
+  line-height: 1.4;
+  margin: 0.2rem 0;
+}
+.activity-page p,
+.activity-page small {
+  color: var(--task-muted);
+  margin: 0;
+  line-height: 1.5;
+}
+.activity-page .activity-muted {
+  margin: 1rem 0;
+  font-size: 0.9rem;
+}
+.activity-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.activity-list li + li {
+  border-top: 1px solid var(--task-border);
+}
+.activity-list a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 1.1rem;
+  align-items: center;
+  gap: 1.25rem;
+  text-decoration: none;
+  color: inherit;
+  background: var(--task-surface);
+  padding: 1rem 1.25rem;
+}
+.activity-list a:focus-visible {
+  outline-offset: -3px;
+}
+.activity-list a:hover {
+  background: color-mix(in srgb, var(--task-accent) 8%, var(--task-surface));
+}
+.activity-type {
+  color: var(--task-accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.activity-type,
+.activity-state span {
+  display: inline-block;
+}
+.activity-type::first-letter,
+.activity-state span::first-letter {
+  text-transform: uppercase;
+}
+.activity-state {
+  display: grid;
+  justify-items: end;
+  gap: 0.4rem;
+}
+.activity-state span {
+  border-radius: 0.5rem;
+  padding: 0.3rem 0.6rem;
+  background: var(--task-field);
+  font-size: 0.88rem;
+}
+.activity-state span[data-review='true'] {
+  background: color-mix(in srgb, var(--task-accent) 14%, transparent);
+  color: var(--task-accent);
+}
+.activity-empty {
+  padding: 4rem 1rem;
+  text-align: center;
+  border: 1px dashed var(--task-border);
+  border-radius: 1rem;
+}
+.activity-empty svg {
+  font-size: 2rem;
+  color: var(--task-accent);
+}
+.activity-card {
+  background: var(--task-surface);
+  border: 1px solid var(--task-border);
+  border-radius: 1rem;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  display: grid;
+  gap: 0.8rem;
+  justify-items: start;
+  margin-bottom: 1rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.activity-card pre {
+  white-space: pre-wrap;
+  color: inherit;
+  max-width: 100%;
+}
+.activity-card label,
+.activity-card details {
+  width: 100%;
+  font-weight: 600;
+}
+.activity-card :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  margin-top: 0.4rem;
+  border: 1px solid var(--task-border);
+  border-radius: 0.65rem;
+  background: var(--task-field);
+  color: inherit;
+  padding: 0.7rem 0.9rem;
+  font-weight: 400;
+}
+.activity-card output {
+  font: 600 1.15rem monospace;
+  letter-spacing: 0.08rem;
+}
+.activity-card a,
+.activity-page > .workspace-page-body > a {
+  color: var(--task-accent);
+  display: inline-block;
+  margin-bottom: 0.5rem;
+}
+.activity-page {
+  overflow-wrap: anywhere;
+}
+.activity-editor {
+  max-width: 48rem;
+}
+.activity-detail {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1.6fr) minmax(17rem, 1fr);
+  gap: 1rem;
+}
+.activity-detail ol {
+  margin: 0;
+  padding-left: 1.5rem;
+  width: 100%;
+}
+.activity-detail li {
+  border-top: 1px solid var(--task-border);
+  padding: 0.75rem 0;
+}
+.activity-actions,
+.activity-confirm {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.activity-confirm {
+  margin-block: 1rem;
+  padding: 1rem;
+  background: var(--task-surface);
+  border: 1px solid var(--task-border);
+  border-radius: 0.85rem;
+}
+.activity-detail summary {
+  cursor: pointer;
+}
+.activity-detail code {
+  white-space: pre-wrap;
+  color: inherit;
+}
+.activity-confirm p {
+  width: 100%;
+}
+@media (max-width: 760px) {
+  .activity-detail {
+    display: block;
+  }
+  .activity-list a {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.7rem;
+  }
+  .activity-state {
+    display: flex;
+    align-items: center;
+  }
+  .activity-list a > svg {
+    display: none;
+  }
+}
+
+.activity-reminder {
+  display: grid;
+  gap: 0.7rem;
+  margin-block: 0.5rem;
+  padding: 1rem;
+  border-radius: 1rem;
+  border: 1px solid var(--task-border);
+  min-width: 0;
+}
+.activity-reminder legend {
+  float: none;
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 0;
+  padding: 0 0.35rem;
+  width: auto;
+}
+
+.activity-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.activity-picker > :is(label, p) {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.activity-help,
+.activity-patch {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.activity-help summary,
+.activity-patch summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.activity-help code {
+  color: inherit;
+}
+.activity-help li {
+  margin-block: 0.5rem;
+}
+.activity-patch pre {
+  padding: 1rem;
+  border: 1px solid var(--task-border);
+  border-radius: 0.75rem;
+  white-space: pre-wrap;
+  max-height: 22rem;
+  overflow: auto;
+  color: inherit;
+}
+.activity-editor label.activity-check {
+  display: flex;
+  flex-direction: row;
+  gap: 0.6rem;
+  align-items: center;
+}
+.activity-editor label.activity-check input {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex-shrink: 0;
+}
+
+.activity-patch pre span {
+  display: block;
+  overflow-wrap: anywhere;
+  padding-inline: 0.4rem;
+}
+.activity-patch [data-line='added'] {
+  background: color-mix(in srgb, #27ae60 16%, transparent);
+}
+.activity-patch [data-line='removed'] {
+  background: color-mix(in srgb, #e05359 16%, transparent);
+}
+@media (min-width: 980px) {
+  .activity-detail:has(.activity-patch) {
+    grid-template-columns: minmax(0, 1fr) clamp(17rem, 25%, 23rem);
+  }
+}
+
+.activity-card .activity-source-link {
+  display: block;
+  width: fit-content;
+  margin-block: 0.35rem 0;
+}
+
+.activity-builder,
+.activity-release-review {
+  min-width: 0;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid var(--task-border);
+  border-radius: 0.8rem;
+  background: var(--task-field);
+}
+.activity-builder summary {
+  cursor: pointer;
+}
+.activity-builder-fields {
+  margin-block-start: 0.9rem;
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+}
+.activity-builder-fields p,
+.activity-builder-fields small,
+.activity-release-review p {
+  font-weight: 400;
+}
+.activity-builder-fields small:empty {
+  display: none;
+}
+.activity-release-review h3 {
+  font-size: 1.06rem;
+  font-weight: 650;
+}
+.activity-detail code {
+  display: block;
+  margin-block: 0.3rem;
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.activity-detail .activity-confirm {
+  min-width: 0;
+  max-width: 100%;
+}
+.activity-confirm-patch {
+  max-height: 18rem;
+  overflow: auto;
+}
+.activity-detail .activity-patch pre,
+.activity-detail .activity-confirm-patch {
+  scrollbar-color: var(--task-muted) transparent;
+  background: var(--task-surface);
+}
+
+.activity-release-step strong {
+  margin-inline-end: 0.7rem;
+}
+.activity-release-step details {
+  margin-block: 0.35rem;
+}
+.activity-release-step summary,
+.activity-release-review summary {
+  color: var(--task-muted);
+  font-weight: 500;
+  font-size: 0.92rem;
+}
+.activity-detail .activity-release-step a {
+  margin-block: 0.2rem;
+}
+.activity-release-step details p,
+.activity-release-review details {
+  font-weight: 400;
+  margin-block-start: 0.5rem;
+}
+@media (max-width: 520px) {
+  .activity-detail .activity-confirm {
+    padding: 0;
+    border: 0;
+  }
+  .activity-release-review {
+    padding: 0.75rem;
+  }
+}
+
+.activity-related-draft {
+  display: grid;
+  width: 100%;
+  gap: 0.75rem;
+}
+
+.activity-health {
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--task-border);
+  border-radius: 0.75rem;
+  background: var(--task-surface);
+}
+.activity-health summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.activity-health p {
+  margin: 0.65rem 0 0.25rem;
+}
