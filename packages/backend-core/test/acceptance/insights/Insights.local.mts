@@ -28,6 +28,8 @@ const email = 'insights-test@example.invalid';
 const password = 'Gaia-1!' + randomBytes(24).toString('hex');
 const model = process.env.GAIA_MEMORY_ACCEPTANCE_MODEL ?? 'openai/gpt-5.4-mini';
 const voice = process.argv.includes('--voice');
+const activity = process.argv.includes('--activity');
+if (activity) assert(process.env.GAIA_INSIGHTS_FIXTURE_FILE, 'Supply a disposable fixture path.');
 const env: NodeJS.ProcessEnv = {
   // Deliberately exclude workstation database, auth, OAuth, and deployment credentials.
   PATH: process.env.PATH,
@@ -94,7 +96,15 @@ const env: NodeJS.ProcessEnv = {
   OPENAI_EMBEDDINGS_PROVIDER_ENABLED: process.argv.includes('--semantic') ? 'true' : 'false',
   CONVERSATION_RECALL_SEMANTIC_MODE: process.argv.includes('--semantic') ? 'auto' : 'disabled',
   GAIA_WORKER_HEALTH_PORT: String(await freePort()),
+  ...(activity && {
+    DELEGATION_MODE: 'prepare',
+    DELEGATION_CONTEXT_ENABLED: 'true',
+    DELEGATION_PLANNING_ENABLED: 'true',
+  }),
   ...(voice && {
+    GPT_LIVE_DELEGATION_MODE: process.argv.includes('--responses') ? 'responses' : 'client',
+    // Hosted Responses consumes the OpenAI model id, not GAIA's provider-qualified Run id.
+    GPT_LIVE_RESPONSES_MODEL: process.env.GPT_LIVE_RESPONSES_MODEL || model.replace(/^openai\//, ''),
     GPT_LIVE_ENABLED: 'true',
     GPT_LIVE_CLIENT_TRANSPORT: 'websocket',
     GAIA_CONFIG_voiceMedia_backendModels: JSON.stringify({ intent: model, run: model }),
@@ -102,6 +112,59 @@ const env: NodeJS.ProcessEnv = {
     VOICE_MEDIA_WORKER_MAX_SESSIONS: '1',
   }),
 };
+// Explicit provider opt-ins only. Never copy the workstation's whole environment into a fixture.
+if (process.argv.includes('--webrtc')) {
+  assert(activity && voice, 'Managed WebRTC requires --activity --voice.');
+  for (const key of [
+    'VOICE_MEDIA_LIVEKIT_API_URL',
+    'VOICE_MEDIA_LIVEKIT_WEBSOCKET_URL',
+    'VOICE_MEDIA_LIVEKIT_API_KEY',
+    'VOICE_MEDIA_LIVEKIT_API_SECRET',
+  ]) {
+    assert(process.env[key]?.trim(), 'Supply ' + key + ' for the disposable LiveKit server.');
+    env[key] = process.env[key];
+  }
+  env.GPT_LIVE_CLIENT_TRANSPORT = 'webrtc';
+  env.GPT_LIVE_WEBSOCKET_FALLBACK_ENABLED = 'false';
+  env.VOICE_MEDIA_LIVEKIT_CONNECTION_SOURCE = 'explicit';
+}
+if (activity && process.argv.includes('--google')) {
+  assert(process.env.GOOGLE_AI_API_KEY, 'Supply GOOGLE_AI_API_KEY to exercise Gemini Live.');
+  env.GOOGLE_LLM_PROVIDER_ENABLED = 'true';
+  env.GOOGLE_AI_API_KEY = process.env.GOOGLE_AI_API_KEY;
+}
+if (activity && process.argv.includes('--xai')) {
+  assert(process.env.XAI_API_KEY, 'Supply XAI_API_KEY to exercise Grok Voice.');
+  env.XAI_LLM_PROVIDER_ENABLED = 'true';
+  env.XAI_API_KEY = process.env.XAI_API_KEY;
+}
+if (activity && voice && process.argv.includes('--azure-live')) {
+  const { AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_ENDPOINT_KEY, AZURE_GPT_LIVE_DEPLOYMENT } = process.env;
+  assert(AZURE_OPENAI_ENDPOINT && AZURE_OPENAI_ENDPOINT_KEY && AZURE_GPT_LIVE_DEPLOYMENT, 'Supply the Azure Live resource and deployment.');
+  Object.assign(env, { AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_ENDPOINT_KEY, AZURE_GPT_LIVE_DEPLOYMENT });
+}
+if (activity && process.argv.includes('--azure')) {
+  const endpoint = process.env.AZURE_REALTIME_WSS_ENDPOINT;
+  const key = process.env.AZURE_REALTIME_WSS_ENDPOINT_KEY;
+  assert(endpoint && key, 'Supply the Azure Realtime deployment endpoint and key.');
+  env.AZURE_REALTIME_WSS_ENDPOINT = endpoint;
+  env.AZURE_REALTIME_WSS_ENDPOINT_KEY = key;
+  if (process.env.AZURE_REALTIME_DEPLOYMENT) env.AZURE_REALTIME_DEPLOYMENT = process.env.AZURE_REALTIME_DEPLOYMENT;
+}
+if (activity && process.argv.includes('--vertex')) {
+  const { VERTEX_PROJECT, VERTEX_LOCATION, VERTEX_REALTIME_LOCATION, GOOGLE_APPLICATION_CREDENTIALS } =
+    process.env;
+  assert(
+    VERTEX_PROJECT && VERTEX_LOCATION && VERTEX_REALTIME_LOCATION,
+    'Set the Vertex project and regions.',
+  );
+  assert(GOOGLE_APPLICATION_CREDENTIALS, 'Supply a Vertex application credential path.');
+  env.VERTEX_SPEECH_PROVIDER_ENABLED = 'true';
+  env.VERTEX_PROJECT = VERTEX_PROJECT;
+  env.VERTEX_LOCATION = VERTEX_LOCATION;
+  env.VERTEX_REALTIME_LOCATION = VERTEX_REALTIME_LOCATION;
+  env.GOOGLE_APPLICATION_CREDENTIALS = GOOGLE_APPLICATION_CREDENTIALS;
+}
 const children: ChildProcess[] = [];
 function launch(entry: 'startGaiaBackend' | 'startMemoryIndexingWorker') {
   const child = spawn(
@@ -140,7 +203,30 @@ function launch(entry: 'startGaiaBackend' | 'startMemoryIndexingWorker') {
   children.push(child);
   return child;
 }
-try {
+async function hold(file: string, token: string) {
+  await writeFile(
+    file,
+    JSON.stringify({
+      GAIA_INSIGHTS_FIXTURE_API: base + '/api/v1',
+      GAIA_INSIGHTS_FIXTURE_TOKEN: token,
+      email,
+      password,
+      directory,
+    }),
+    { mode: 0o600, flag: 'wx' },
+  );
+  console.log('Ready for client verification at ' + base);
+  const { access } = await import('node:fs/promises');
+  while (
+    await access(file).then(
+      () => true,
+      () => false,
+    )
+  )
+    await sleep(2000);
+}
+
+async function exercise() {
   await copyFile(join(app, 'config.yaml'), join(directory, 'config.yaml'));
   const backend = launch('startGaiaBackend');
   // Match the compiled HTTP smoke test's cold import and startup budgets.
@@ -164,6 +250,10 @@ try {
     return decodeURIComponent(cookie.split(';')[0].slice('gaia_access='.length));
   }
   let token = await loginOwner();
+  if (activity) {
+    await hold(process.env.GAIA_INSIGHTS_FIXTURE_FILE!, token);
+    return;
+  }
   async function write(path: string, method: string, body: object) {
     const res = await fetch(base + '/api/v1/' + path, {
       method,
@@ -238,27 +328,7 @@ try {
         ],
       });
     }
-    const file = process.env.GAIA_INSIGHTS_FIXTURE_FILE;
-    await writeFile(
-      file,
-      JSON.stringify({
-        GAIA_INSIGHTS_FIXTURE_API: base + '/api/v1',
-        GAIA_INSIGHTS_FIXTURE_TOKEN: token,
-        email,
-        password,
-        directory,
-      }),
-      { mode: 0o600, flag: 'wx' },
-    );
-    console.log('Ready for client verification at ' + base);
-    const { access } = await import('node:fs/promises');
-    while (
-      await access(file).then(
-        () => true,
-        () => false,
-      )
-    )
-      await sleep(2000);
+    await hold(process.env.GAIA_INSIGHTS_FIXTURE_FILE, token);
     // Native and multi-device sessions can outlive the initial access token.
     // Use a fresh owner session to check evidence withdrawal at teardown.
     token = await loginOwner();
@@ -270,6 +340,10 @@ try {
   );
   console.log('PASS • deleted evidence no longer rendered');
   worker.kill();
+}
+
+try {
+  await exercise();
 } finally {
   for (const child of children) if (child.exitCode === null) child.kill();
   await sleep(1500);

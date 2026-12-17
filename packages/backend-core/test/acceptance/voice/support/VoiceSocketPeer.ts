@@ -19,6 +19,7 @@ export interface VoicePeerSettings {
     tools?: Array<{ name: string }>;
     origin?: string;
     onEvent?: (event: VoiceSessionEvent) => void;
+    onRoomAudio?: (pcm: Uint8Array) => void;
     onNonSilentOutput?: (eventIndex: number, time: number) => void;
 }
 /** Uses the supported SDK protocol; it never opens a physical microphone or speaker. */
@@ -87,10 +88,7 @@ export class VoiceSocketPeer {
                     return;
                 try {
                     const silence = new Uint8Array(960);
-                    if (this.room)
-                        this.room.append(silence);
-                    else
-                        this.session.audio(silence, performance.now());
+                    this.capture(silence);
                 }
                 catch {
                     this.failure = new Error('Synthetic keepalive failed');
@@ -113,9 +111,16 @@ export class VoiceSocketPeer {
             throw this.failure;
     }
 
-    /** Sends a bounded local recording through the same PCM protocol as microphone capture. */
+    private capture(pcm: Uint8Array): void {
+        if (this.room)
+            this.room.append(pcm);
+        else
+            this.session.audio(pcm, performance.now());
+    }
+
+    /** Sends a bounded local recording over the selected client media transport. */
     async speak(pcm: Uint8Array, onInputSent?: () => void): Promise<void> {
-        assert(this.settings.transport === 'websocket', 'Synthetic speech currently qualifies WebSocket audio only');
+        assert(this.settings.transport === 'websocket' || this.room, 'WebRTC speech requires a connected room');
         assert(pcm.byteLength > 0 && pcm.byteLength <= 30 * 48000 && pcm.byteLength % 2 === 0,
             'Supply at most thirty seconds of complete PCM16 samples');
         assert(this.session.ready, 'Synthetic speech requires a ready session');
@@ -125,7 +130,7 @@ export class VoiceSocketPeer {
         try {
             for (let offset = 0; offset < pcm.byteLength; offset += 960) {
                 assert(this.session.ready && Date.now() < (this.settings.deadline ?? Infinity), 'Synthetic speech session ended');
-                this.session.audio(pcm.subarray(offset, offset + 960), performance.now());
+                this.capture(pcm.subarray(offset, offset + 960));
                 await delay(20);
             }
 
@@ -133,7 +138,7 @@ export class VoiceSocketPeer {
 
             // Send silence through the capture path so provider VAD can close the spoken turn.
             for (let frame = 0; frame < 50 && this.session.ready; frame++) {
-                this.session.audio(new Uint8Array(960), performance.now());
+                this.capture(new Uint8Array(960));
                 await delay(20);
             }
         }
@@ -197,7 +202,8 @@ export class VoiceSocketPeer {
 
     private async openRoom(grant: VoiceMediaGrant): Promise<void> {
         const { VoiceUpgradeCloudClient } = await import('../../kubernetes/voice/VoiceUpgradeCloudClient.js');
-        this.room = new VoiceUpgradeCloudClient(grant, bytes => {
+        this.room = new VoiceUpgradeCloudClient(grant, (bytes, pcm) => {
+            this.settings.onRoomAudio?.(pcm);
             this.bytes += bytes;
             if (bytes > 0) {
                 this.lastOutputAt = Date.now();

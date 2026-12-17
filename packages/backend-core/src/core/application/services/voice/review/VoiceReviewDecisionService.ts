@@ -803,7 +803,10 @@ export class VoiceReviewDecisionService {
 
     await measureLatency(this.logger, 'dependency.repository.updateDelegation', {}, () => this.repository.updateDelegation(session.identity, record));
 
-    session.context(preparedMemoryReply ? 'reply' : 'commentary', reply, null, record.delivery.commandId);
+    // A managed WebRTC call can acknowledge commentary without speaking it.
+    // Read back only the reviewed answer, never the caller's original text.
+    const readBack = preparedMemoryReply || session.identity.clientTransport === 'webrtc';
+    session.context(readBack ? 'reply' : 'commentary', reply, null, record.delivery.commandId);
 
     return true;
   }

@@ -62,6 +62,7 @@ const assignment = row.extend({
   result: text.optional(),
 });
 const capabilities = z.object({
+  planning: z.object({ enabled: z.boolean(), maxReplans: count, shadow: z.boolean() }).optional(),
   frozen: flag,
   policyRevision: count,
   metrics: z
@@ -244,14 +245,14 @@ export const delegationHttpContract = {
       get: {
         ...read(
           'getActivityContinuity',
-          'Read the destination briefing, objectives and routines',
+          'Read the destination briefing, planning limits, objectives, versioned routines and eligible outcome counts',
           continuity.state,
         ),
         parameters: Object.entries(continuity.scope.shape).map(([k, v]) => queryParameter(k, v)),
       },
       post: post(
         'updateActivityContinuity',
-        'Update a briefing or prepare a plan for separate approval',
+        'Use the current revision to change destination preferences, edit or restore a routine, or preview a plan for separate approval',
         continuity.change,
         continuity.state,
       ),

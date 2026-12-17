@@ -48,6 +48,7 @@ export interface DelegationCapabilities {
     failed: number;
     uncertain: number;
   };
+  planning?: { enabled: boolean; maxReplans: number; shadow: boolean };
   dailyChangeLimit?: number;
   dailyChangesUsed?: number;
   ownerDailyLimit?: number | null;

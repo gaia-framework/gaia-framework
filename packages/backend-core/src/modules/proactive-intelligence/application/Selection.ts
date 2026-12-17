@@ -6,7 +6,7 @@ import { checkGoals, goalCandidates, investigating } from './continuity/GoalProg
 import { investigation } from './continuity/Briefing.js';
 import { visible } from '../domain/CategoryPolicy.js';
 import type { Checks } from '../domain/continuity/Tracking.js';
-import { currentGoals } from '../domain/continuity/Continuity.js';
+import { currentGoals, currentLink } from '../domain/continuity/Continuity.js';
 import type { Account, Item, Sources, SourceDiagnostic, Repository } from './Ports.js';
 import {
   iso,
@@ -132,7 +132,8 @@ type PlanningStore = Pick<Repository, 'items' | 'clearedDigests'>;
 // Explicit dismissals, resolutions and unexpired snoozes still take priority.
 function awaitingSync(stored: Item | undefined, current: Item, candidate: Candidate, now: number) {
   if (!stored) return true;
-  if (Number(stored.snooze) > now || stored.state === 'dismissed' || stored.state === 'resolved') return false;
+  if (Number(stored.snooze) > now || stored.state === 'dismissed' || stored.state === 'resolved')
+    return false;
   if (stored.state === 'withdrawn' || stored.digest !== current.digest) return true;
   return candidate.key.startsWith('goal:') && stored.expires <= now && current.expires > now;
 }
@@ -229,6 +230,7 @@ export async function collect(
     now,
     currentGoals(a.continuity, s).filter((g) => g.state === 'active'),
     (c) => fingerprint(a, c),
+    hash,
   );
   const results = new Map(
     permitted.map((c, i) => [c, background ? investigation(planned[i], permitted) : planned[i]]),
@@ -317,7 +319,8 @@ export function prioritize(entries: Match[], a: Account, now: number, personaliz
     (currentGoals(a.continuity, c).some(
       (g) =>
         g.state === 'active' &&
-        (c.key === 'goal:' + g.id || g.links?.some((l) => !l.excluded && l.fingerprint === row.fingerprint)),
+        (c.key === 'goal:' + g.id ||
+          g.links?.some((l) => l.fingerprint === row.fingerprint && currentLink(l, row.digest))),
     )
       ? 2
       : 0) +

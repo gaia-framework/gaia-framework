@@ -84,6 +84,31 @@ describe('ElevenLabs speech requests after deferred SDK loading', () => {
     sinon.assert.notCalled(load);
   });
 
+  it('skips the SDK and network during voice discovery without a usable key', async () => {
+    const { config, logger, load, search } = fixture();
+    for (const key of [undefined, '', '   ']) {
+      config.getOptionalString.withArgs('ai.speech.providers.elevenlabs.apiKey').returns(key);
+      const provider = new ElevenLabsTextToSpeechProvider(logger, config);
+      assert.deepEqual(await provider.listVoices(), { name: 'elevenlabs', voices: [] });
+    }
+
+    sinon.assert.notCalled(load);
+    sinon.assert.notCalled(search);
+    sinon.assert.notCalled(logger.error);
+  });
+
+  it('lists configured voices with the provider label and external voice ID', async () => {
+    const { config, logger, search } = fixture();
+    search.resolves({ voices: [{ voiceId: 'sample', name: 'Sample' }] });
+    const provider = new ElevenLabsTextToSpeechProvider(logger, config);
+
+    assert.deepEqual(await provider.listVoices(), {
+      name: 'elevenlabs',
+      voices: [{ id: 'sample', name: 'Sample', language: 'Multilingual', gender: 'unknown' }],
+    });
+    sinon.assert.calledOnce(search);
+  });
+
   it('preserves TTS subscription checks, conversion arguments, signal and zero retries', async () => {
     const { config, logger, subscription, synthesis, load } = fixture();
     const provider = new ElevenLabsTextToSpeechProvider(logger, config);

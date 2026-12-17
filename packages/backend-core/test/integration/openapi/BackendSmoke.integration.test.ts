@@ -151,7 +151,14 @@ describe('Compiled candidate backend HTTP smoke', function () {
 
   it('persists private planning previews, rejects a stale proposal and never starts it implicitly', async () => {
     const route = '/me/activity/continuity';
-    const current = await assertJsonResponse<{ revision: number }>(route, 'get', await candidate.request(route));
+    const start=await assertJsonResponse<{revision:number;planning:{limit:number}}>(route,'get',await candidate.request(route));
+    assert.equal(start.planning.limit,3);
+    const choices={action:'planning',revision:start.revision,suggestPlans:true,autoReplan:true,suggestRoutines:false,maxReplans:2};
+    const invalid=await candidate.request(route,{...choices,maxReplans:4});
+    assert.equal(invalid.status,400);
+    await assertJsonResponse(route,'post',invalid);
+    const current=await assertJsonResponse<{revision:number;planning:{autoReplan:boolean}}>(route,'post',await candidate.request(route,choices));
+    assert.equal(current.planning.autoReplan,true);
     const request = {
       action: 'plan', revision: current.revision, objective: 'Prepare a handover',
       milestones: ['Confirm the source', 'Review the outcome'],

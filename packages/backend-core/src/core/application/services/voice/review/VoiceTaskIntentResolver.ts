@@ -458,6 +458,9 @@ export class VoiceTaskIntentResolver {
       const prepared = performance.now();
       let outcome = 'failed';
       let outputTokens: number | undefined;
+      if (typedInput)
+        options.instructions += '\nFor ordinary conversation, make spokenReply the answer itself. Use plain spoken words for numbers and arithmetic, without equation symbols or markup. Respect a request for just the answer. Never read back a claim of work, permission or success without evidence.';
+
       if (typedInput && (!evidence || evidence.reviewScope === 'delegated_request') && !tasks.some(t => t.pendingApproval || t.childPendingApprovals?.length)) {
         options.instructions += conversation.fresh
           ? '\nThis is a Fresh chat. If the caller asks for a saved fact unavailable in this conversation, explain briefly that saved memory is disabled here.'

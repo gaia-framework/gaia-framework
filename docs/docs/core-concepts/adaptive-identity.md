@@ -141,3 +141,7 @@ The integration suite at `packages/backend-core/test/integration/memory/Adaptive
 The reflection worker emits counts for processed jobs, model proposals, accepted entries and failed attempts. It does not log journal text. A successful job may produce zero entries. Routine questions and requests to look up old memories should not create new evidence.
 
 In a supported voice call, GAIA can start with a bounded profile and one recent eligible experience. The selection is anchored to call start. Fresh calls omit both. A recorded assistant reply establishes what was said, and a completed tool receipt establishes the recorded execution status. Neither establishes that a real-world outcome occurred.
+
+## Planning boundaries
+
+An Assistant can describe an authorized [assignment](./activity.md) in its own style. Its reflections do not verify an external effect, change permissions or enable a saved routine. Outcome learning remains a separate owner setting. [Work lookup](./work-lookup.md) requires a regular conversation in the matching destination.

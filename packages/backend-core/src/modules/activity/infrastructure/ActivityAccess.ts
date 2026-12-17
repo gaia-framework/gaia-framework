@@ -1,3 +1,4 @@
+import type { RunWorkReader } from '../../../core/application/services/runs/RunWorkReader.js';
 import type { Knex } from 'knex';
 import type { ContextScope } from '../../../core/domain/models/projects/ContextScope.js';
 import type { InsightService } from '../../proactive-intelligence/application/InsightService.js';
@@ -18,6 +19,7 @@ export class ActivityAccess {
     private readonly db: Knex,
     private readonly owner: string,
     private readonly insights: Pick<InsightService, 'validScope'>,
+    private readonly privateChats?: Pick<RunWorkReader, 'privateChats'>,
   ) {}
 
   async load(ids: (string | null | undefined)[]) {
@@ -25,10 +27,12 @@ export class ActivityAccess {
     this.checked.clear();
     const unique = new Set(ids.filter((id): id is string => !!id));
     if (!unique.size) return;
-    const records: Conversation[] = await this.db('conversations')
-      .where({ userId: this.owner, fresh: false, purpose: 'chat' })
-      .whereIn('id', [...unique])
-      .select('id', 'projectId', 'assistantId');
+    const records: Conversation[] = this.privateChats
+      ? await this.privateChats.privateChats(this.owner, [...unique])
+      : await this.db('conversations')
+          .where({ userId: this.owner, fresh: false, purpose: 'chat' })
+          .whereIn('id', [...unique])
+          .select('id', 'projectId', 'assistantId');
     for (const chat of records) this.chats.set(chat.id, chat);
   }
 
@@ -49,6 +53,10 @@ export class ActivityAccess {
     const authorized = this.checked.get(key) ?? this.insights.validScope(this.owner, scope);
     this.checked.set(key, authorized);
     if (!(await authorized)) return;
-    return { projectId: projectId ?? undefined, assistantId: assistantId ?? undefined };
+    return {
+      projectId: projectId ?? undefined,
+      assistantId: assistantId ?? undefined,
+      ...(this.privateChats && chat ? { conversationId: chat.id } : {}),
+    };
   }
 }

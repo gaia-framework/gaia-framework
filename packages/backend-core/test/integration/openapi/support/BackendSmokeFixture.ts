@@ -36,6 +36,7 @@ export async function startBackendSmokeFixture() {
     GAIA_CONFIG_openapi_enabled: 'true',
     GAIA_OPENAPI_FIXTURE: 'true',
     DELEGATION_MODE: 'prepare',
+    DELEGATION_PLANNING_ENABLED:'true',
   };
   await writeFile(join(directory, 'config.yaml'), template);
   const logPath = join(directory, 'candidate.log');

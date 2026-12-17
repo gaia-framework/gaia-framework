@@ -18,18 +18,8 @@ export class OpenAILiveMediaProvider implements VoiceProvider {
   }
 
   model() {
-    const model = this.legacy.model();
-
-    if (this.rollback)
-      return model;
-
-    model.appTransports = {
-      supported: ['websocket', 'webrtc'],
-      preferred: this.config.getOptionalString('ai.speech.live.clientTransport') === 'webrtc' ? 'webrtc' : 'websocket',
-      websocketFallbackEnabled: this.config.getOptionalBoolean('ai.speech.live.websocketFallbackEnabled') ?? true
-    };
-    model.capabilities.alignedAssistantRecording = true;
-    model.availability.configured &&= this.workers.available;
+    const model = this.legacy.model(!this.rollback);
+    if (!this.rollback) model.availability.configured &&= this.workers.available;
 
     return model;
   }

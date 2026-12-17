@@ -192,6 +192,14 @@ for (const dialect of ['sqlite', ...(postgresPort ? ['postgres'] : [])])
       await repository.create(historical);
 
       expect(await lease.admitOrRenew({ ...selected, sessionId: historical.sessionId }, 10)).to.equal(false);
+      const azure = { ...record(), sessionId: 'azure-session', modelId: 'azure:gpt-live-1.1' };
+      await repository.create(azure);
+      const azureCall = { ...selected, sessionId: azure.sessionId };
+      const saved = await db('realtime_sessions').where({ id: azure.sessionId }).first();
+      expect(saved.provider).to.equal('azure');
+      expect(await lease.admitOrRenew(azureCall, 10)).to.equal(false);
+      expect(await lease.admitOrRenew({ ...selected, model: 'azure:gpt-live-1.1' }, 10)).to.equal(false);
+      expect(await lease.admitOrRenew({ ...azureCall, model: 'azure:gpt-live-1.1' }, 10)).to.equal(true);
       expect(await lease.admitOrRenew(selected, 10)).to.equal(true);
       expect(await lease.admitOrRenew(selected, 11)).to.equal(true);
     });

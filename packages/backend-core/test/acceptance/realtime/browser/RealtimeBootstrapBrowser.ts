@@ -2,7 +2,18 @@ import { BrowserTransport } from '../../../../../browser-sdk/src/transport/Brows
 import { BrowserRealtimeClient } from '../../../../../browser-sdk/src/clients/BrowserRealtimeClient';
 import { RealtimeAudioProbe } from './RealtimeAudioProbe';
 
-export async function runBootstrap(useProvider: boolean, audio = false) {
+async function exchangeDirectly(sdp: string, secret: string): Promise<string> {
+  const reply = await fetch('https://api.openai.com/v1/realtime/calls', {
+    method: 'POST',
+    redirect: 'error',
+    headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/sdp' },
+    body: sdp,
+  });
+  if (!reply.ok) throw new Error('Direct SDP exchange failed with status ' + reply.status);
+  return reply.text();
+}
+
+export async function runBootstrap(useProvider: boolean, audio = false, direct = false) {
   const endpoint = location.origin + '/api/v1';
   const rejected = await fetch(endpoint + '/realtime/sessions', { method: 'POST' });
   const rejectedSdp = await fetch(endpoint + '/realtime', {
@@ -40,7 +51,9 @@ export async function runBootstrap(useProvider: boolean, audio = false) {
     const offer = await peer.createOffer();
     if (!offer.sdp) throw new Error('Browser did not generate an SDP offer');
     await peer.setLocalDescription(offer);
-    const answer = await client.startSession(offer.sdp);
+    const answer = direct
+      ? await exchangeDirectly(offer.sdp, browserSecret)
+      : await client.startSession(offer.sdp);
     await peer.setRemoteDescription({ type: 'answer', sdp: answer });
     await opened;
     const audioResult = await audioProbe?.run(channel);

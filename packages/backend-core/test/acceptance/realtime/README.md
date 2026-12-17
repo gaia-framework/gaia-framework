@@ -27,6 +27,12 @@ session's CSRF token. The server regression suite in `test/integration/realtime/
 invalid origins, expired/wrong-session CSRF, invalid/revoked credentials and scoped keys, asserting
 that rejected calls never reach the provider.
 
+Set `GAIA_REALTIME_BOOTSTRAP_DIRECT=true` alongside both opt-ins to have Chromium send
+the offer to OpenAI using the short-lived credential. The test verifies that GAIA never receives
+the authenticated SDP offer in this mode. The default exchanges SDP through GAIA. Both modes
+send media directly between Chromium and OpenAI. Run each separately to compare them.
+The direct mode prefixes recording and evidence filenames with `direct-`.
+
 ## Spoken audio acceptance
 
 To test a complete audio turn, supply a WAV file containing this spoken question:

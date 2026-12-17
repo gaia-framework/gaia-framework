@@ -14,19 +14,50 @@ const instant = z.iso.datetime({ offset: true });
 const alerts = z.enum(['inbox', 'important', 'all']);
 export const scope = z.strictObject({ projectId: id.optional(), assistantId: id.optional() });
 export type Destination = z.infer<typeof scope>;
+const version = z.int().positive();
+const planning = {
+  suggestPlans: z.boolean(),
+  autoReplan: z.boolean(),
+  suggestRoutines: z.boolean(),
+  maxReplans: count.max(10),
+};
+export const inputs = z.record(
+  z.string().regex(/^p[1-9]\d{0,2}$/),
+  z
+    .string()
+    .trim()
+    .max(160)
+    .regex(/^[^\r\n]*$/),
+);
+const routine = { routineId: id, version };
 const base = { ...scope.shape, revision: count };
 const ref = { assignmentId: id, assignmentRevision: z.int().positive() };
 const plan = { ...base, action: z.literal('plan') };
+// Preserve the original strict request variants for existing clients. Each extension
+// requires its distinguishing field so that the wire formats remain unambiguous.
+const objectiveRequest = z.strictObject({
+  ...base,
+  action: z.literal('objective'),
+  title,
+  milestones: z.array(line).min(1).max(50),
+  targetAt: instant.optional(),
+});
+const routinePlan = z.strictObject({ ...plan, routineId: id });
 export const change = z.union([
-  z.strictObject({ ...base, action: z.literal('seen'), asOf: instant }),
-  z.strictObject({ ...base, action: z.literal('settings'), alerts, learning: z.boolean() }),
+  z.strictObject({ ...base, action: z.literal('planning'), ...planning }),
   z.strictObject({
     ...base,
-    action: z.literal('objective'),
+    action: z.literal('editRoutine'),
+    ...routine,
     title,
-    milestones: z.array(line).min(1).max(50),
-    targetAt: instant.optional(),
+    defaults: inputs,
+    enabled: z.boolean(),
   }),
+  z.strictObject({ ...base, action: z.literal('restoreRoutine'), ...routine, restoreVersion: version }),
+  z.strictObject({ ...base, action: z.literal('seen'), asOf: instant }),
+  z.strictObject({ ...base, action: z.literal('settings'), alerts, learning: z.boolean() }),
+  objectiveRequest,
+  objectiveRequest.extend({ insightGoalId: id }),
   z.strictObject({
     ...base,
     action: z.enum(['pause', 'resume', 'finish', 'deleteGoal', 'advance']),
@@ -37,7 +68,8 @@ export const change = z.union([
   z.strictObject({ ...base, action: z.literal('forget'), lessonId: id }),
   z.strictObject({ ...plan, objective: z.string().trim().min(1).max(500), milestones: steps.optional() }),
   z.strictObject({ ...plan, goalId: id }),
-  z.strictObject({ ...plan, routineId: id }),
+  routinePlan,
+  routinePlan.extend({ inputs }),
   z.strictObject({ ...plan, ...ref }),
   z.strictObject({ ...base, action: z.literal('propose'), planId: id, steps, title }),
   z.strictObject({ ...base, action: z.literal('discard'), planId: id }),
@@ -49,6 +81,7 @@ const goal = z.object({
   id,
   title,
   milestones: strings,
+  insightGoalId: id.optional(),
   completed: count,
   targetAt: instant.optional(),
   status: z.enum(['active', 'paused', 'completed']),
@@ -67,6 +100,20 @@ const draft = z.object({
   sourceId: id.optional(),
   revision: count.optional(),
   changeLimit: count.optional(),
+});
+const parameter = z.object({ key: text, label: text, kind: text, value: text.optional() });
+const revisionSummary = z.object({
+  version,
+  title: text,
+  enabled: z.boolean().optional(),
+  parameters: z.array(parameter).optional(),
+});
+const execution = z.object({
+  assignmentId: id,
+  version,
+  title: text,
+  status: text,
+  updatedAt: instant,
 });
 const suggestion = z.object({ title: text, detail: text, assignmentId: id });
 export const state = z.object({
@@ -92,7 +139,32 @@ export const state = z.object({
   alerts,
   learning: z.boolean(),
   goals: z.array(goal),
-  routines: z.array(z.object({ id, title, steps: strings, uses: count })),
+  planning: z.object({ ...planning, limit: count }).optional(),
+  reliability: z
+    .object({
+      verified: count,
+      confirmed: count,
+      uncertain: count,
+      failed: count,
+      corrected: count,
+      reversed: count,
+    })
+    .optional(),
+  linkableGoals: z.array(z.object({ id, title: text })).optional(),
+  recommendations: z.array(z.object({ ...ref, title: text, reason: text })).optional(),
+  routines: z.array(
+    z.object({
+      id,
+      title,
+      steps: strings,
+      uses: count,
+      version: version.optional(),
+      enabled: z.boolean().optional(),
+      parameters: z.array(parameter).optional(),
+      history: z.array(revisionSummary).optional(),
+      executions: z.array(execution).max(5).optional(),
+    }),
+  ),
   lessons: z.array(suggestion.extend({ id, createdAt: instant })),
   suggestions: z.array(suggestion),
   plan: draft.optional(),

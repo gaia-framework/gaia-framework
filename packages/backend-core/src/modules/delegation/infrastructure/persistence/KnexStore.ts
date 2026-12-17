@@ -34,6 +34,11 @@ export class KnexStore implements Store {
   constructor(private readonly db: Knex) {
     this.outbox = new KnexOutbox(db);
   }
+  async planning(userId: string, scope: Assignment) {
+    const destination = [scope.projectId, scope.assistantId].join('/');
+    const row = await this.db('delegation_continuity').where({ userId, destination }).first('body');
+    return row ? JSON.parse(row.body).planning : undefined;
+  }
   metrics(userId: string, now: number) {
     return this.outbox.metrics(userId, now);
   }

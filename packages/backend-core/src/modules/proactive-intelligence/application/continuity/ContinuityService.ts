@@ -10,6 +10,7 @@ import { visible } from '../../domain/CategoryPolicy.js';
 import {
   accessible,
   currentGoals,
+  currentLink,
   emptyContinuity,
   matchesGoal,
   type ContinuityUpdate,
@@ -98,6 +99,8 @@ export class ContinuityService {
         id: goal.id,
         itemId: id,
         decision: 'confirm',
+        itemRevision: revision,
+        relation: request.relation,
       },
       matches,
       now,
@@ -246,7 +249,9 @@ export class ContinuityService {
       matches: live
         .filter((x) => {
           const link = g.links?.find((l) => l.fingerprint === x.row.fingerprint);
-          return link ? !link.excluded : resolved.get(x)?.id === g.id || matchesGoal(g, x.candidate);
+          return link
+            ? currentLink(link, x.row.digest)
+            : resolved.get(x)?.id === g.id || matchesGoal(g, x.candidate);
         })
         .map((x) => x.row.id),
     }));

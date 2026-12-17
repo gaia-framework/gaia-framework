@@ -482,3 +482,7 @@ integrations module -> App profiles and installation projection
 ~~~
 
 The domain has no Express, Knex, Octokit, or provider dependency. Application coordinates ports, infrastructure supplies adapters, and root infrastructure mounts routers and worker hosts.
+
+## Planning and work continuity
+
+The [processing diagram](../core-concepts/autonomous-planning.md#from-intent-to-evidence) shows how reviewed proposals reach the existing scheduler. Activity owns authorized aggregation and work matching. Core exposes scoped Run reads through a port. Insights owns evidence relationships, scope and goal revision data. Delegation owns the plan parser, routine resolution, approval, operation reservation, worker reconciliation and receipt verification. Its continuity repository serializes a destination revision with the corresponding proposal or routine snapshot in one transaction. API, chat and voice adapters call the same services. Voice providers never own the assignment lifecycle. [Evaluation](../core-concepts/planning-evaluation.md) uses authorized outcomes and isolated replay fixtures.

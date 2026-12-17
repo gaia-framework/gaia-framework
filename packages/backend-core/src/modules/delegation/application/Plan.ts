@@ -67,7 +67,7 @@ async function step(
   try {
     concrete = validateBindings(before, label);
   } catch {
-    throw invalid('Reference an earlier merge, tag and draft from the same repository.');
+    throw invalid('Reference a matching earlier PR draft or release step in this repository.');
   }
   const [verb, repo, ...parts] = label.split(' ');
   if (isRelease(verb.toLowerCase())) {
@@ -109,7 +109,7 @@ async function step(
   if (verb === 'checks' || verb === 'asset' || verb === 'lock') {
     const valid =
       verb === 'checks'
-        ? tracker('pr ' + repo) && /^[a-f0-9]{40}$/.test(parts[0]) && parts.length >= 2
+        ? tracker('pr ' + concrete.split(' ')[1]) && /^[a-f0-9]{40}$/.test(parts[0]) && parts.length >= 2
         : verb === 'asset'
           ? tracker('release ' + repo + ' ' + parts[0]) &&
             (parts.length === 2 || (parts.length === 3 && /^sha256:[a-f0-9]{64}$/.test(parts[2])))
@@ -217,7 +217,7 @@ export async function plan(owner: string, p: Proposal, proof: Evidence, c: Capab
         throw invalid('Only read checks and private preparations may specify dependencies.');
       for (const bound of bindings(steps, label).values()) {
         if (!dependsOn.includes(steps.indexOf(bound) + 1))
-          throw invalid('Include the referenced merge in this check’s dependencies.');
+          throw invalid('Include the referenced step in this check’s dependencies.');
       }
       parsed.dependsOn = dependsOn;
     }

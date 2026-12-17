@@ -29,12 +29,13 @@ export class RealtimeClient {
     return response.json();
   }
 
-  async startSession(sdpOffer: string, options?: RequestOptions) {
+  async startSession(sdpOffer: string, options?: RequestOptions & { voice?: string }) {
+    const voice = options?.voice?.trim();
     const response = await this.transport.request('/realtime', { 
       method: 'POST',
-      body: sdpOffer,
+      body: voice ? JSON.stringify({ offer: sdpOffer, voice }) : sdpOffer,
       headers: {
-        'Content-Type': 'application/sdp'
+        'Content-Type': voice ? 'application/json' : 'application/sdp'
       }
     }, options?.token);
 
