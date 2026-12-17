@@ -19,6 +19,8 @@ function tooLarge(item: MediaDto, limits: ImageEditingCapabilities['limits']) {
 function problem(items: MediaDto[], editor: Editor | undefined, limits?: ImageEditingCapabilities['limits']) {
   if (!items.length) return '';
   if (!editor || !limits) return 'Switch back to an image editor or remove the references.';
+  const maximum = Math.min(editor.maxInputImages, limits.maxInputImages);
+  if (items.length > maximum) return `Choose up to ${maximum} images for this editor.`;
   if (items.some(item => !editor.inputFormats.includes(item.mimeType))) return 'Choose a supported image format.';
   if (items.some(item => tooLarge(item, limits))) {
     return `Use images up to ${formatBytes(limits.maxInputBytes)} and ${limits.maxInputPixels.toLocaleString()} pixels each.`;
@@ -87,7 +89,8 @@ export function useImageReferences({
   const editor = editors.forModel(model, prefix);
   const maxInputs = editor && limits ? Math.min(limits.maxInputImages, editor.maxInputImages) : 0;
   const maxOutputs = editor && limits ? Math.min(limits.maxOutputImages, editor.maxOutputImages) : 0;
-  const tags = useReferenceTags(prefix ? items.map((_, index) => prefix + (index + 1)) : undefined, prompt, onPrompt);
+  const labels = (name?: string, selection = items) => name ? selection.map((_, index) => name + (index + 1)) : undefined;
+  const tags = useReferenceTags(items, labels(prefix), prompt, onPrompt, 'image');
   const remaining = Math.max(0, maxInputs - items.length);
 
   function add(item: MediaDto) {
@@ -97,11 +100,18 @@ export function useImageReferences({
   const uploads = useReferenceUploads({
     selected: items, slots: { image: remaining }, disabled: !editor || busy, onAdd: add, onUploaded,
   });
-  const error = problem(items, editor, limits) || tags.error;
+  const error = problem(items, editor, limits) || tags.error ||
+    (items.length && prompt.trim().length > 16_000 ? 'Shorten the edit prompt to 16,000 characters.' : '');
+
+  function remove(index: number) {
+    const next = items.filter((_, i) => i !== index);
+    tags.reassign(labels(prefix, next), next);
+    setItems(next);
+  }
 
   return {
     editor, items, maxInputs, maxOutputs, tags, error, remaining, uploads, add, loading: !!prefix && loading, failed: !!prefix && failed, retry,
-    remove: (index: number) => setItems(current => current.filter((_, i) => i !== index)),
+    remove, switchModel: (nextPrefix?: string) => tags.reassign(labels(nextPrefix)),
   };
 }
 

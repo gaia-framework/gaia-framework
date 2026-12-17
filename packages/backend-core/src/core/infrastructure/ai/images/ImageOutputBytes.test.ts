@@ -51,6 +51,39 @@ describe('Bounded image output validation', () => {
     assert(cancelled);
   });
 
+  it('allows an explicit batch budget and still caps each response and provider error', async () => {
+    // Reuse the same block so this exercises the real stream limit without allocating a full batch.
+    const block = new Uint8Array(1_000_000);
+    async function read(bytes: number, count?: number, status = 200) {
+      let remaining = bytes;
+      const fetcher = boundedImageFetch(invalid, async () => new Response(new ReadableStream<Uint8Array>({
+        pull(controller) {
+          const chunk = block.subarray(0, Math.min(remaining, block.length));
+          controller.enqueue(chunk);
+          remaining -= chunk.length;
+          if (!remaining) controller.close();
+        },
+      }), { status }), count);
+      const response = await fetcher('https://example.invalid');
+      await response.body!.pipeTo(new WritableStream());
+    }
+
+    const oneImage = 4 * Math.ceil(20_000_000 / 3);
+    const metadata = 64 * 1024;
+    await read(65_000_000, 4);
+    await read(10 * oneImage + metadata, 10);
+    await assert.rejects(read(oneImage + metadata + 1, 1), /Invalid output/);
+    await assert.rejects(read(10 * oneImage + metadata + 1, 10), /Invalid output/);
+    await assert.rejects(read(64_000_001), /Invalid output/);
+    await assert.rejects(read(64_000_001, 10, 400), /Invalid output/);
+  });
+
+  it('rejects invalid batch counts before dispatch', () => {
+    for (const count of [0, 1.5, 11, Number.NaN, Number.POSITIVE_INFINITY]) {
+      assert.throws(() => boundedImageFetch(invalid, fetch, count), /Invalid output/);
+    }
+  });
+
   it('aborts a stalled body after response headers and releases its source', async () => {
     let cancelled = false;
     const control = new AbortController();

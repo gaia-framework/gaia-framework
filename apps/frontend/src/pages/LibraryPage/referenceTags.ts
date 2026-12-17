@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { MediaDto } from '@gaia-framework/browser-sdk';
 
 export function videoTags(references: readonly MediaDto[], extending: boolean) {
@@ -14,18 +14,64 @@ export function videoTags(references: readonly MediaDto[], extending: boolean) {
   });
 }
 
-export function useReferenceTags(tags: string[] | undefined, prompt: string, onPrompt: (value: string) => void) {
+const removedSlot = /\[removed (?:image|audio|video)\]/;
+const videoMentions = /@(?:Image|Video|Audio)\d+|\bthe previous video\b/gi;
+const imageMentions = /@Image\d+\b/gi;
+
+function slotFor(tag: string) {
+  const kind = tag === 'the previous video' ? 'video' : tag.slice(1).replace(/\d+$/, '').toLowerCase();
+  return '[removed ' + kind + ']';
+}
+
+export function useReferenceTags(
+  items: readonly MediaDto[], tags: string[] | undefined, prompt: string, onPrompt: (value: string) => void,
+  kind: 'image' | 'video',
+) {
   const field = useRef<HTMLTextAreaElement>(null);
-  const mentions = prompt.match(/@(?:image|video|audio)\d+/gi) ?? [];
-  const missing = tags && mentions.find(mention => !tags.includes(mention));
+  const [paused, setPaused] = useState<Map<string, string>>();
+  const pattern = kind === 'image' ? imageMentions : videoMentions;
+  const mentions = prompt.match(pattern) ?? [];
+  const missing = tags && mentions.find(mention => mention.startsWith('@') && !tags.includes(mention));
+  const removed = prompt.match(removedSlot)?.[0];
+
+  // Rewrite all labels in one pass so a renumbered clip cannot take another clip's instructions.
+  // Keep the bindings while a different provider is selected, even if the selection changes.
+  function reassign(next: string[] | undefined, selection = items) {
+    const bound = tags ? new Map(tags.map((tag, i) => [tag, items[i].id])) : paused;
+    if (!bound) return;
+    if (!next) {
+      setPaused(bound);
+      return;
+    }
+
+    setPaused(undefined);
+    const labels = new Map(selection.map((item, i) => [item.id, next[i]]));
+    const updated = prompt.replace(pattern, mention => {
+      const tag = mention.startsWith('@') ? mention : 'the previous video';
+      const id = bound.get(tag);
+      if (!id || labels.get(id) === tag) return mention;
+      return labels.get(id) ?? slotFor(tag);
+    });
+    if (updated !== prompt) onPrompt(updated);
+  }
+
+  function validationError() {
+    if (removed && (tags || paused)) return 'Replace ' + removed + ' with a reference tag or delete it from the prompt.';
+    if (!tags && mentions.some(mention => paused?.has(mention.startsWith('@') ? mention : 'the previous video'))) {
+      return 'Switch back to a model that supports these reference tags or remove them from the prompt.';
+    }
+    return missing ? 'Attach a matching reference or update ' + missing + '. Tags are case-sensitive.' : '';
+  }
 
   function insert(tag: string) {
     const input = field.current;
     if (!input) return;
-    const before = prompt.slice(0, input.selectionStart);
-    const after = prompt.slice(input.selectionEnd);
-    const left = before + (/\S$/.test(before) ? ' ' : '') + tag;
-    const separator = !after || /^\w/.test(after) ? ' ' : '';
+    const slot = slotFor(tag);
+    const index = prompt.indexOf(slot);
+    const before = prompt.slice(0, index < 0 ? input.selectionStart : index);
+    const after = prompt.slice(index < 0 ? input.selectionEnd : index + slot.length);
+    const left = before + (index < 0 && /\S$/.test(before) ? ' ' : '') + tag;
+    const separator = index < 0 && (!after || /^\w/.test(after)) ? ' ' : '';
     const next = left + separator + after;
     if (input.maxLength >= 0 && next.length > input.maxLength) return;
 
@@ -38,8 +84,5 @@ export function useReferenceTags(tags: string[] | undefined, prompt: string, onP
     });
   }
 
-  return {
-    field, tags, insert,
-    error: missing ? `Attach a matching reference or update ${missing}. Tags are case-sensitive.` : '',
-  };
+  return { field, tags, insert, reassign, error: validationError() };
 }

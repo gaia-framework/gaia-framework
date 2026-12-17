@@ -146,7 +146,7 @@ export default function VideoComposer({
   const recordings = selected.filter(item => item.type === 'audio');
   const previous = mode === 'extend' && !!caps?.extensionUsesFirstVideo;
   const indexed = caps?.referenceTagStyle === 'indexed';
-  const tags = useReferenceTags(indexed ? videoTags(selected, previous) : undefined, prompt, setPrompt);
+  const tags = useReferenceTags(selected, indexed ? videoTags(selected, previous) : undefined, prompt, setPrompt, 'video');
   const videoSlots = Math.max(0, Math.min(remaining, videoLimit(caps, mode) - videos.length));
   const audioSlots = Math.max(0, Math.min(remaining, (limits?.maxAudio ?? 0) - recordings.length));
   const uploads = useReferenceUploads({
@@ -174,6 +174,7 @@ export default function VideoComposer({
     : [mode === 'frames' && singleFrame ? 'firstFrame' : 'reference'];
 
   function chooseMode(value: Mode) {
+    if (indexed) tags.reassign(videoTags(selected, value === 'extend' && !!caps?.extensionUsesFirstVideo));
     setMode(value);
     if ((value === 'extend' && audioMode === 'soundtrack') || (value !== 'edit' && audioMode === 'original')) {
       setAudioMode('reference');
@@ -184,6 +185,8 @@ export default function VideoComposer({
 
   function chooseModel(nextId: string) {
     const next = models.find((m) => m.id === nextId)?.capabilities;
+    tags.reassign(next?.referenceTagStyle === 'indexed'
+      ? videoTags(selected, mode === 'extend' && !!next.extensionUsesFirstVideo) : undefined);
     setModelId(nextId);
     if (!durationChosen.current || next?.automaticDuration !== caps?.automaticDuration) {
       setDuration(defaultDuration(next));
@@ -407,7 +410,10 @@ export default function VideoComposer({
                 imageRoles={imageRoles}
                 onChangeRole={(key, role) => setItems(old => old.map(item => item.key === key ? { ...item, role } : item))}
                 onRemove={key => {
-                  setItems(old => old.filter(item => item.key !== key));
+                  const next = items.filter(item => item.key !== key);
+                  const media = next.map(item => item.media);
+                  tags.reassign(indexed ? videoTags(media, previous) : undefined, media);
+                  setItems(next);
                   const source = audioMode === 'original' ? videos[0] : recordings[0];
                   if (items.find(item => item.key === key)?.media.id === source?.id) {
                     setAudioMode('reference');

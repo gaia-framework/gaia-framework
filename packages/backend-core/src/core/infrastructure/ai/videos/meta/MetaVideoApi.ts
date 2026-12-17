@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { VideoGenerationFailure } from '../../../../domain/models/videos/VideoGenerationRequest.js';
 import { trimTrailingSlashes } from '../../../../../shared/utils/trimSlashes.js';
 import { videoCreationFailure, videoProviderRequest } from '../VideoProviderRequest.js';
+import { hasCompleteMetaVideo } from './MetaVideoOutput.js';
 
 const videoJob = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
@@ -37,6 +38,27 @@ async function boundedBody(response: Response, limit: number): Promise<Buffer> {
 async function readJob(response: Response): Promise<VideoJob> {
   const body = await boundedBody(response, metadataLimit);
   return videoJob.parse(JSON.parse(body.toString('utf8')));
+}
+
+function invalidVideoOutput() {
+  return new VideoGenerationFailure('video_invalid_output', 502, 'Meta returned incomplete or invalid MP4 output.', true);
+}
+
+async function readVideo(response: Response) {
+  if (response.status !== 200 || response.headers.has('content-range')) {
+    await response.body?.cancel();
+    throw invalidVideoOutput();
+  }
+
+  const bytes = await boundedBody(response, outputLimit);
+  const size = response.headers.get('content-length');
+  const encoding = response.headers.get('content-encoding');
+  if (size !== null && (!encoding || encoding === 'identity') && Number(size) !== bytes.length) {
+    throw invalidVideoOutput();
+  }
+  if (!hasCompleteMetaVideo(bytes)) throw invalidVideoOutput();
+
+  return bytes;
 }
 
 function rejection(code: string | undefined): VideoGenerationFailure {
@@ -117,12 +139,7 @@ export class MetaVideoApi {
   }
 
   private async download(id: string, signal: AbortSignal): Promise<Buffer> {
-    const bytes = await this.read(id + '/content', 'video/mp4', response => boundedBody(response, outputLimit), signal);
-
-    if (bytes.length < 12 || bytes.toString('ascii', 4, 8) !== 'ftyp') {
-      throw new VideoGenerationFailure('video_invalid_output', 502, 'Meta returned invalid MP4 output.', true);
-    }
-
+    const bytes = await this.read(id + '/content', 'video/mp4', readVideo, signal);
     signal.throwIfAborted();
     return bytes;
   }

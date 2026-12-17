@@ -128,6 +128,7 @@ export default function ImageComposer({ models, editors, initialReference, onClo
   }
 
   function chooseModel(value: string) {
+    references.switchModel(models.find(model => model.id === value)?.capabilities?.referenceTagPrefix);
     setModelId(value);
     setCount(1);
     references.uploads.clearError();
@@ -154,7 +155,9 @@ export default function ImageComposer({ models, editors, initialReference, onClo
     return editing ? 'Save as new image' : 'Generate image';
   }
 
-  const canGenerate = !sizeError && !references.error && !references.uploads.uploading && outputCount > 0 &&
+  const usesPrompt = operation !== 'upscale' && !(operation === 'cutout' && modelId.startsWith('ideogram/'));
+  const referenceError = (usesPrompt || editing) && references.error;
+  const canGenerate = !sizeError && !referenceError && !references.uploads.uploading && outputCount > 0 &&
     (operation ? Boolean(sourceId) : Boolean(prompt.trim()));
 
   async function edit(signal: AbortSignal) {
@@ -178,7 +181,7 @@ export default function ImageComposer({ models, editors, initialReference, onClo
   async function create(signal: AbortSignal) {
     const result = await mediaService.generateImage({
       model: modelId,
-      prompt: operation === 'upscale' ? 'Upscale image' : prompt.trim(),
+      prompt: usesPrompt ? prompt.trim() : operation === 'upscale' ? 'Upscale image' : '',
       ...(operation && { operation, sourceMediaId: sourceId }),
       ...((size || operation === 'upscale') && { size: size || upscaleSizes[0] }),
       ...(quality && { quality: quality as GenerateImageParams['quality'] }),
@@ -252,7 +255,7 @@ export default function ImageComposer({ models, editors, initialReference, onClo
                 ))}
               </Form.Select>
             </Form.Group>}
-            {operation !== 'upscale' && !(operation === 'cutout' && modelId.startsWith('ideogram/')) && <Form.Group controlId={id + '-prompt'}>
+            {usesPrompt && <Form.Group controlId={id + '-prompt'}>
               <Form.Label>{operation === 'cutout' ? 'Subject to keep (optional)' : operation === 'layers' ? 'Layer instructions (optional)' : 'Prompt'}</Form.Label>
               <Form.Control as="textarea" rows={3} ref={references.tags.field}
                 placeholder={editing ? 'Describe what to change or how to combine the images…' : promptExample}
@@ -260,7 +263,7 @@ export default function ImageComposer({ models, editors, initialReference, onClo
             </Form.Group>}
             <ImageReferences references={references} sources={sources}
               loadingSources={loadingSources} more={nextCursor ? () => void loadMoreSources() : undefined} />
-            {references.error && <div role="status" className="video-validation">{references.error}</div>}
+            {referenceError && <div role="status" className="video-validation">{referenceError}</div>}
             <div className="image-output-settings">
               {!operation && !!caps?.sizes?.length && <Form.Group controlId={id + '-size'}>
                 <Form.Label>Size</Form.Label>

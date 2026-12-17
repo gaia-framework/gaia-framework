@@ -1,4 +1,7 @@
 import * as chai from "chai";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { ConfigService } from "@gaia-framework/config";
 import chaiAsPromised from "chai-as-promised";
 import sinon from "sinon";
 import { AppError } from "../../../../shared/types/errorTypes.js";
@@ -110,6 +113,30 @@ describe("MediaAppServiceImpl", () => {
 
     return bytes;
   };
+
+  it("enforces decoded duration for saved FLAC references without enabling FLAC for other models", async () => {
+    const { stdout: flac } = await promisify(execFile)(process.env.FFMPEG_PATH || 'ffmpeg', [
+      '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-f', 'flac', 'pipe:1',
+    ], { encoding: 'buffer', windowsHide: true });
+    repository.findByIdForUser.resolves(media({ type: 'audio', mimeType: 'audio/flac', fileSize: flac.length }));
+    storage.getObject.resolves(flac);
+
+    const config = sandbox.createStubInstance(ConfigService);
+    const duration = config.getOptionalNumber.withArgs('objectStorage.maxAudioDurationSeconds');
+    const scoped = new MediaAppServiceImpl(logger, repository, storage, delivery, formatPolicy, uploadService,
+      undefined, undefined, config);
+    const inspect = (formats?: string[]) =>
+      scoped.inspectVideoReferenceClip('media-1', 'user-1', flac.length, undefined, true, formats);
+
+    await expect(inspect()).to.be.rejectedWith(AppError);
+    sinon.assert.notCalled(storage.getObject);
+    duration.returns(1);
+    await expect(inspect(['audio/flac'])).to.be.rejectedWith(AppError, 'Recording exceeds the configured duration limit.');
+    duration.returns(2);
+    const result = await inspect(['audio/flac']);
+    expect(result.duration).to.equal(2);
+    expect(result.bytes).to.deep.equal(flac);
+  });
 
   it("inspects owned WAV references using the stored bytes and rejects oversized clips before reading them", async () => {
     const sampleRate = 8000;

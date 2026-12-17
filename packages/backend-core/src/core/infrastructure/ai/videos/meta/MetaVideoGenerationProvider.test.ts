@@ -5,11 +5,28 @@ import { ConfigService } from '@gaia-framework/config';
 import sinon from 'sinon';
 import { MetaVideoGenerationProvider } from './MetaVideoGenerationProvider.js';
 
+function box(type: string, data: Buffer, extended = false) {
+  const header = Buffer.alloc(extended ? 16 : 8);
+  const length = header.length + data.length;
+  header.writeUInt32BE(extended ? 1 : length);
+  header.write(type, 4);
+  if (extended) header.writeBigUInt64BE(BigInt(length), 8);
+
+  return Buffer.concat([header, data]);
+}
+
+function movie(handler: string) {
+  const payload = Buffer.concat([Buffer.alloc(8), Buffer.from(handler)]);
+  return box('moov', box('trak', box('mdia', box('hdlr', payload))));
+}
+
 describe('Meta Muse Video 2 generation', () => {
   const sandbox = sinon.createSandbox();
   const base = 'https://api.meta.ai/v1/videos';
   const job = { id: 'video_fixture', status: 'completed' };
-  const mp4 = Buffer.from('00000018667479706d703432', 'hex');
+  const fileType = box('ftyp', Buffer.from('mp42\0\0\0\0'));
+  const mediaData = box('mdat', Buffer.from([1, 2, 3]));
+  const mp4 = Buffer.concat([fileType, movie('vide'), mediaData]);
 
   afterEach(() => sandbox.restore());
 
@@ -130,6 +147,41 @@ describe('Meta Muse Video 2 generation', () => {
       await assert.rejects(provider.generateVideo({ prompt: 'Hi' }), { status: 502, uncertain: true });
     }
     sinon.assert.callCount(fetch, 7);
+  });
+
+  it('rejects partial transfers, broken boxes and audio-only output without recreating the job', async () => {
+    const { provider, fetch } = fixture();
+    const responses = [
+      new Response(mp4, { status: 206 }),
+      new Response(mp4, { headers: { 'Content-Range': 'bytes 0-78/100' } }),
+      new Response(mp4, { headers: { 'Content-Length': String(mp4.length + 1) } }),
+      new Response(Buffer.from('00000018667479706d703432', 'hex')),
+      new Response(mp4.subarray(0, -1)),
+      new Response(Buffer.concat([fileType, movie('vide'), box('mdat', Buffer.alloc(0))])),
+      new Response(Buffer.concat([fileType, movie('soun'), mediaData])),
+      new Response(Buffer.concat([fileType, mediaData])),
+      new Response(Buffer.concat([mp4, Buffer.from('000000016d646174', 'hex')])),
+    ];
+
+    for (const response of responses) {
+      fetch.onCall(fetch.callCount).resolves(Response.json(job));
+      fetch.onCall(fetch.callCount + 1).resolves(response);
+      await assert.rejects(provider.generateVideo({ prompt: 'Hi' }), {
+        code: 'video_invalid_output', status: 502, uncertain: true,
+      });
+    }
+
+    sinon.assert.callCount(fetch, responses.length * 2);
+    assert.equal(fetch.args.filter(([, init]) => init?.method === 'POST').length, responses.length);
+  });
+
+  it('accepts a complete video with extended-size boxes and metadata after the media data', async () => {
+    const { provider, fetch } = fixture();
+    const bytes = Buffer.concat([fileType, box('mdat', Buffer.from([1]), true), movie('vide')]);
+    fetch.onFirstCall().resolves(Response.json(job));
+    fetch.onSecondCall().resolves(new Response(bytes, { headers: { 'Content-Length': String(bytes.length) } }));
+
+    assert.deepEqual(await provider.generateVideo({ prompt: 'Hi' }), bytes);
   });
 
   it('distinguishes cancellation before and after submitting a job', async () => {

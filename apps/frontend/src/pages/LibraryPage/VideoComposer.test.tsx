@@ -150,6 +150,74 @@ it('distinguishes the previous clip from reference videos and prevents soundtrac
   expect(await screen.findByLabelText('Video extension')).toBeVisible();
 });
 
+it('keeps video and audio mentions bound to the same media across edit, extend and removal', async () => {
+  const user = userEvent.setup();
+  const other = { ...clip, id: 'next', fileName: 'Other.mp4' };
+  service.listMedia.mockResolvedValue({ items: [clip, other, voice] });
+  render(<VideoComposer models={[muse]} onClose={vi.fn()} />);
+  await chooseSavedMedia(user, /^Harbor/);
+  await chooseSavedMedia(user, /^Other/);
+  await chooseSavedMedia(user, /^Voice/);
+  const task = screen.getByLabelText('Task');
+  await user.selectOptions(task, 'edit');
+  const prompt = screen.getByLabelText('Prompt');
+  await user.type(prompt, 'Edit @Video1 like @Video2 with @Audio1');
+  await user.selectOptions(task, 'extend');
+  expect(prompt).toHaveValue('Edit the previous video like @Video1 with @Audio1');
+  await user.selectOptions(task, 'edit');
+  expect(prompt).toHaveValue('Edit @Video1 like @Video2 with @Audio1');
+
+  await user.click(screen.getByRole('button', { name: 'Remove Harbor.mp4' }));
+  expect(prompt).toHaveValue('Edit [removed video] like @Video1 with @Audio1');
+  expect(screen.getByText(/Replace \[removed video\]/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Insert @Video1 in prompt' }));
+  expect(prompt).toHaveValue('Edit @Video1 like @Video1 with @Audio1');
+});
+
+it('blocks removed voice instructions until an explicit replacement is chosen', async () => {
+  const user = userEvent.setup();
+  service.listMedia.mockResolvedValue({ items: [voice, { ...voice, id: 'two', fileName: 'Other.wav' }] });
+  render(<VideoComposer models={[muse]} onClose={vi.fn()} />);
+  await chooseSavedMedia(user, /^Voice/);
+  await chooseSavedMedia(user, /^Other/);
+  await user.selectOptions(screen.getByLabelText('Audio reference'), 'voice');
+  const prompt = screen.getByLabelText('Prompt');
+  await user.type(prompt, 'Match @Audio1 and mix in @Audio2');
+  await user.click(screen.getByRole('button', { name: 'Remove Voice.wav' }));
+  expect(screen.getByLabelText('Audio reference')).toHaveValue('reference');
+  expect(prompt).toHaveValue('Match [removed audio] and mix in @Audio1');
+  const submit = screen.getByRole('button', { name: 'Generate video' });
+  expect(submit).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Insert @Audio1 in prompt' }));
+  expect(prompt).toHaveValue('Match @Audio1 and mix in @Audio1');
+  expect(submit).toBeEnabled();
+});
+
+it('rechecks audio formats and remembers tag bindings while switched away from an indexed model', async () => {
+  const user = userEvent.setup();
+  const other: VideoGenerationModelInfo = {
+    ...muse, id: 'other/video', provider: 'Other',
+    capabilities: {
+      ...muse.capabilities!, referenceTagStyle: undefined, audioReferenceModes: undefined,
+      referenceLimits: { ...muse.capabilities!.referenceLimits!, audioMimeTypes: ['audio/wav'] },
+    },
+  };
+  const music = { ...voice, id: 'music', fileName: 'Music.m4a', mimeType: 'audio/mp4' };
+  service.listMedia.mockResolvedValue({ items: [voice, music] });
+  render(<VideoComposer models={[muse, other]} onClose={vi.fn()} />);
+  await chooseSavedMedia(user, /^Music/);
+  await chooseSavedMedia(user, /^Voice/);
+  const prompt = screen.getByLabelText('Prompt');
+  await user.type(prompt, 'Mix @Audio1 with @Audio2');
+  await user.selectOptions(screen.getByLabelText('Provider'), 'Other');
+  expect(screen.getByText(/Remove unsupported references/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Remove Music.m4a' }));
+  expect(screen.getByText(/Switch back to a model/)).toBeVisible();
+  await user.selectOptions(screen.getByLabelText('Provider'), 'Meta');
+  expect(prompt).toHaveValue('Mix [removed audio] with @Audio1');
+  expect(screen.getByRole('button', { name: 'Generate video' })).toBeDisabled();
+});
+
 it('validates video duration and indexed tags before submission, and resets audio features on provider change', async () => {
   const user = userEvent.setup();
   const other: VideoGenerationModelInfo = { ...muse, id: 'other/video', provider: 'Other', capabilities: undefined };

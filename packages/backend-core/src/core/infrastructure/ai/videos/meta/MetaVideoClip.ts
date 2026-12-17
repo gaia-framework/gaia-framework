@@ -66,7 +66,7 @@ async function probe(path: string, signal: AbortSignal) {
     ...movInput, '-count_packets', '-show_entries',
     'stream=index,codec_type,width,height,duration,avg_frame_rate,r_frame_rate,nb_read_packets:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation',
     '-of', 'json', path,
-  ], { signal, timeout: 15_000, windowsHide: true, maxBuffer: 64 * 1024 });
+  ], { signal, timeout: 15_000, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 64 * 1024 });
 
   const { streams = [] }: { streams?: Stream[] } = JSON.parse(stdout);
   const video = streams.find(stream => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
@@ -119,7 +119,7 @@ async function convert(path: string, output: string, info: Metadata, ratio: Meta
     '-vf', filters.join(','), '-t', String(info.duration), '-c:v', 'libx264', '-threads', '2',
     '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-crf', '18', '-maxrate', '10M', '-bufsize', '10M',
     '-c:a', 'aac', '-b:a', '160k', '-ac', '2', '-ar', '48000', '-fs', String(maxInlineClip), output,
-  ], { signal, timeout: 90_000, maxBuffer: 64 * 1024, windowsHide: true });
+  ], { signal, timeout: 90_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, windowsHide: true });
 
   if ((await stat(output)).size > maxInlineClip) throw invalidClip();
   const converted = await probe(output, signal);

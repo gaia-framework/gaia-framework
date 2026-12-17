@@ -135,24 +135,28 @@ function videoInput(clip: MetaClip) {
   return { video_url: dataUrl(clip) };
 }
 
+function remainingBudget(available: number, clip?: MetaClip) {
+  const bytes = clip?.bytes.byteLength ?? 0;
+  if (bytes > available) {
+    throw new VideoGenerationFailure('video_reference_limit', 413, 'The prepared references exceed 128 MiB. Choose smaller clips.');
+  }
+  return available - bytes;
+}
+
 async function prepareVideos(groups: Groups, ratio: MetaVideoRatio | undefined, signal: AbortSignal) {
   const previous = groups.previous ? await normalizeMetaClip(groups.previous, signal, ratio) : undefined;
   let frames = previous?.frames ?? 0;
   const clips: MetaClip[] = [];
   const imageBytes = groups.images.reduce((total, ref) => total + inlineReferenceBytes(ref).byteLength, 0);
-  let remaining = limits.maxTotalBytes - imageBytes - (previous?.bytes.byteLength ?? 0);
+  let remaining = remainingBudget(limits.maxTotalBytes - imageBytes, previous);
 
   for (const ref of groups.videos) {
     // Transcode one at a time to bound temporary space and memory per request.
     const clip = await normalizeMetaClip(ref, signal);
     frames += clip.frames;
-    remaining -= clip.bytes.byteLength;
+    remaining = remainingBudget(remaining, clip);
     if (frames > limits.maxClipSeconds * 24) throw invalid('Keep all video inputs within 30 seconds combined.');
     clips.push(clip);
-  }
-
-  if (remaining < 0) {
-    throw new VideoGenerationFailure('video_reference_limit', 413, 'The prepared references exceed 128 MiB. Choose smaller clips.');
   }
 
   return { clips, previous, remaining };

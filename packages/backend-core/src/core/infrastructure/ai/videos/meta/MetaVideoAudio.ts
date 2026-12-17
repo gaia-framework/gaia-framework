@@ -19,7 +19,7 @@ async function toOgg(input: Uint8Array, maximum: number, signal: AbortSignal): P
     '-protocol_whitelist', 'pipe', '-f', 'webm', '-i', 'pipe:0',
     '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1',
     '-c:a', 'copy', '-f', 'ogg', 'pipe:1',
-  ], { encoding: 'buffer', maxBuffer: maximum, windowsHide: true, timeout: 30_000, signal });
+  ], { encoding: 'buffer', maxBuffer: maximum, windowsHide: true, timeout: 30_000, killSignal: 'SIGKILL', signal });
 
   // ffmpeg may stop reading before the entire recording has been written.
   task.child.stdin?.on('error', () => undefined).end(input);

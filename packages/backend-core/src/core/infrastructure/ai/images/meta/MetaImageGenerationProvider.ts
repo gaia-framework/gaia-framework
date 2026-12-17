@@ -45,7 +45,8 @@ export class MetaImageGenerationProvider implements ImageGenerationProvider {
         timeout: 180_000,
         maxRetries: 0,
         logLevel: 'off',
-        fetch: boundedImageFetch(invalidImageOutput),
+        fetch: boundedImageFetch(invalidImageOutput, fetch,
+          request.model === museImage2.providerModel ? request.n : undefined),
       });
 
       // The SDK types only list OpenAI dimensions. Muse accepts exact, non-preset sizes.
@@ -56,7 +57,8 @@ export class MetaImageGenerationProvider implements ImageGenerationProvider {
       for (const image of result.data) {
         signal.throwIfAborted();
         const output = await decodeImageOutput(image.b64_json, request.output_format, invalidImageOutput);
-        images.push(`data:${output.mimeType};base64,${output.data.toString('base64')}`);
+        // The decoder verified canonical base64. Reuse it rather than allocating a second copy per image.
+        images.push(`data:${output.mimeType};base64,${image.b64_json}`);
       }
 
       signal.throwIfAborted();

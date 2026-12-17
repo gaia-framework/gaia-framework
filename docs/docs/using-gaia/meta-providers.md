@@ -81,6 +81,15 @@ See [Wonder availability](https://dev.meta.ai/docs/models#muse-wonder-availabili
 [Responses](https://dev.meta.ai/docs/protocols/responses),
 [reasoning](https://dev.meta.ai/docs/reasoning), and [tool calling](https://dev.meta.ai/docs/tool-calling).
 
+## Using references in the Media Library
+
+Choose a saved item or upload a reference in the composer. Select its tag to insert the
+reference into your prompt. For example, “Use the voice from `@Audio1` for the narrator.”
+
+| Create image with a saved poster | Create video with a sound clip |
+| --- | --- |
+| ![Muse Image 2 with a saved poster and its Image1 tag](./images/muse-image-reference.png) | ![Muse Video 2 with a WAV reference and its Audio1 tag](./images/muse-video-reference.png) |
+
 ## Muse Image
 
 Choose **Media Library → Create image → Muse Image 2**. Describe a new picture or

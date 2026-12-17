@@ -20,7 +20,7 @@ const modes = {
 };
 
 export function supportsReference(media: MediaDto, caps: Capabilities) {
-  if (caps.referenceTagStyle !== 'indexed') return true;
+  if (caps.referenceTagStyle !== 'indexed' && (media.type === 'image' || !media.mimeType)) return true;
   if (media.type === 'video') return ['video/mp4', 'video/quicktime'].includes(media.mimeType);
   if (media.type === 'audio') {
     return (caps.referenceLimits?.audioMimeTypes ?? ['audio/wav', 'audio/mpeg']).includes(media.mimeType);

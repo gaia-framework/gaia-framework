@@ -10,7 +10,7 @@ import { resolvePaintedEditSize, validateImageEditOptions } from '../../../../do
 import { prepareOpenAIMaskedEdit } from './OpenAIImageEditMask.js';
 import { REQUESTY_API_URL } from '../../llm/providers/requesty/RequestyCatalog.js';
 import { requestyImageConfig, requestyImageRoutes, requestyImageSize } from '../requesty/RequestyImageModel.js';
-import { metaImageBaseUrl, metaImageConfig, metaImageEditors } from '../meta/MetaImageModels.js';
+import { metaImageBaseUrl, metaImageConfig, metaImageEditors, museImage2 } from '../meta/MetaImageModels.js';
 import { metaSafetyIdentifier } from '../../meta/MetaSafetyIdentifier.js';
 
 const definitions = {
@@ -184,13 +184,18 @@ function invalidOutput() {
 }
 
 async function metaImageEditFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {
+  const body = init?.body;
+  const count = body instanceof FormData && body.get('model') === museImage2.providerModel
+    ? Number(body.get('n') ?? 1) : undefined;
+  const request = boundedImageFetch(invalidOutput, fetch, count);
+
   // Meta accepts repeated `image` multipart fields, not the JS SDK's `image[]` spelling.
-  if (init?.body instanceof FormData && init.body.has('image[]')) {
+  if (body instanceof FormData && body.has('image[]')) {
     const form = new FormData();
-    init.body.forEach((value, key) => form.append(key === 'image[]' ? 'image' : key, value));
-    return boundedImageFetch(invalidOutput)(input, { ...init, body: form });
+    body.forEach((value, key) => form.append(key === 'image[]' ? 'image' : key, value));
+    return request(input, { ...init, body: form });
   }
-  return boundedImageFetch(invalidOutput)(input, init);
+  return request(input, init);
 }
 
 async function boundedImageEditFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {

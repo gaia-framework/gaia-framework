@@ -218,7 +218,6 @@ export class MediaAppServiceImpl implements MediaAppService {
     const inspectRecording = media.type === 'audio' && audioMimeTypes?.includes(media.mimeType);
     const formats: Record<string, string> = {
       'video/mp4': 'mov', 'video/quicktime': 'mov', 'audio/wav': 'wav', 'audio/mpeg': 'mp3',
-      ...(inspectRecording && { 'audio/flac': 'flac' }),
     };
     const format = formats[media.mimeType];
     if ((!format && !inspectRecording) || media.fileSize > maximumBytes) throw new AppError(415, 'Unsupported reference clip.');
@@ -233,9 +232,9 @@ export class MediaAppServiceImpl implements MediaAppService {
       if (bytes.length !== media.fileSize || !bytes.length) throw new Error('Incomplete clip');
       const path = join(directory, 'source');
       await writeFile(path, bytes, { mode: 0o600, signal: abortSignal });
-      if (inspectRecording && format !== 'flac') {
+      if (inspectRecording) {
         const seconds = this.config?.getOptionalNumber('objectStorage.maxAudioDurationSeconds') ?? DEFAULT_AUDIO_DURATION;
-        const { duration } = await inspectChatAudio(path, media.mimeType, seconds, abortSignal);
+        const { duration } = await inspectChatAudio(path, media.mimeType, seconds, abortSignal, 'video-reference');
         return includeBytes ? { duration, bytes } : { duration };
       }
       const { stdout } = await promisify(execFile)(process.env.FFPROBE_PATH || 'ffprobe', [
@@ -254,7 +253,8 @@ export class MediaAppServiceImpl implements MediaAppService {
       return { ...clip, video: {codec: stream.codec_name, width: stream.width, height: stream.height,
         frameRate: numerator / denominator, audioCodec: streams.find(item => item.codec_type === 'audio')?.codec_name}};
     } catch (error) {
-      abortSignal.throwIfAborted();
+      signal?.throwIfAborted();
+      if (deadline.aborted) throw new AppError(504, 'The saved clip took too long to inspect.');
       if (error instanceof AppError) throw error;
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new AppError(503, 'Install ffprobe to use video or audio references.');
       throw new AppError(415, 'The saved clip could not be inspected.');

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ImageGenerationModelInfo } from '@gaia-framework/browser-sdk';
@@ -100,6 +100,39 @@ it('combines saved and uploaded images in order, respects server limits and retr
   }, expect.any(String), expect.any(AbortSignal));
   expect(imageService.editImage.mock.calls[1][1]).toBe(imageService.editImage.mock.calls[0][1]);
   expect(mediaService.generateImage).not.toHaveBeenCalled();
+});
+
+it('renumbers kept images without silently redirecting removed tags to another image', async () => {
+  const user = userEvent.setup();
+  mediaService.listMedia.mockResolvedValue({ items: [original, { ...original, id: 'lake', fileName: 'lake.png' }] });
+  render(<ImageComposer models={[model]} onClose={vi.fn()} onGenerated={vi.fn()} />);
+  for (const name of [/sail.png/, /lake.png/]) {
+    await user.click(await screen.findByLabelText('Reference images (optional)'));
+    await user.click(await screen.findByRole('option', { name }));
+  }
+
+  const prompt = screen.getByLabelText('Prompt');
+  await user.type(prompt, 'Repaint @Image1 like @Image2');
+  await user.click(screen.getByRole('button', { name: 'Remove sail.png' }));
+  expect(prompt).toHaveValue('Repaint [removed image] like @Image1');
+  const submit = screen.getByRole('button', { name: 'Save as new image' });
+  expect(submit).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Insert @Image1 in prompt' }));
+  expect(prompt).toHaveValue('Repaint @Image1 like @Image1');
+  expect(submit).toBeEnabled();
+});
+
+it('checks edit prompt length and treats unrelated tags as ordinary text', async () => {
+  const user = userEvent.setup();
+  render(<ImageComposer models={[model]} onClose={vi.fn()} onGenerated={vi.fn()} />);
+  await user.click(await screen.findByLabelText('Reference images (optional)'));
+  await user.click(await screen.findByRole('option', { name: /sail.png/ }));
+  const prompt = screen.getByLabelText('Prompt');
+  const submit = screen.getByRole('button', { name: 'Save as new image' });
+  fireEvent.change(prompt, { target: { value: 'a'.repeat(16_001) } });
+  expect(submit).toBeDisabled();
+  fireEvent.change(prompt, { target: { value: 'Print @Audio1, @Video1 and @Image2letters on @Image1' } });
+  expect(submit).toBeEnabled();
 });
 
 it('prevents stale references from being sent to a model without editing support', async () => {

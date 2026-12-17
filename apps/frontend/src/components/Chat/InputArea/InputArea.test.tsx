@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import InputArea from './InputArea';
 import { RunConsent } from '../Companion/RunDock';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { toast } from 'react-toastify';
 import { ComposerDraftProvider, useComposerDraft } from '../../../contexts/ComposerDrafts';
 import { voiceCallCoordinator } from '../../../services/voice/VoiceCallCoordinator';
 
@@ -75,6 +76,36 @@ vi.mock('@mui/material', () => ({
 }));
 
 describe('InputArea', () => {
+  it('accepts more than four saved references and reports the selected model’s limit', async () => {
+    const model = useModelsMock().selectedModel;
+    useModelsMock.mockReturnValue({ ...useModelsMock(), modelCatalog: [{ id: model, inputLimits: { maxAttachments: 10, maxImages: 5 } }] });
+    useServicesMock.mockReturnValue({ ...useServicesMock(), mediaService: {
+      getMedia: async (id: string) => ({ id, type: 'image', mimeType: 'image/png', signedUrl: '/' + id + '.png' }),
+    } });
+    function Chat() {
+      const navigate = useNavigate();
+      const { draft } = useComposerDraft('chat:conversation-1');
+      return <>
+        <button onClick={() => navigate('/', { state: { imageEditMediaId: 'image-' + draft.images.length } })}>Add saved image</button>
+        <InputArea />
+      </>;
+    }
+    const error = vi.spyOn(toast, 'error');
+    try {
+      render(<MemoryRouter><ComposerDraftProvider><Chat /></ComposerDraftProvider></MemoryRouter>);
+      const add = screen.getByRole('button', { name: 'Add saved image' });
+      for (let index = 1; index <= 5; index++) {
+        fireEvent.click(add);
+        await screen.findByText(index === 1 ? '1 image selected' : index + ' of 10 attachments');
+      }
+      fireEvent.click(add);
+      await waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringMatching(/up to 5 images/)));
+      expect(screen.getByText('5 of 10 attachments')).toBeVisible();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it.each([null, 'assistant-1'])('keeps the draft, attachments and instructions after conversation creation fails (assistant %s)', async assistantId => {
     useConversationMock.mockReturnValue({ ...useConversationMock(), activeConversationId: null,
       addConversation: vi.fn().mockRejectedValue(new Error('synthetic network failure')) });
