@@ -239,7 +239,13 @@ export class DelegationTool extends BaseTool {
             const values = useSavedDefaults ? {} : inputs;
             const routineId = z.uuid().safeParse(routine).data;
             if (!routineId) return this.desk.previewByTitle(userId, dest, routine, values).catch(previewInputError);
-            const ref = change.parse({ ...dest, action: 'plan', revision: 0, routineId, inputs: values });
+            const ref = change.parse({
+              ...dest,
+              action: 'plan',
+              revision: 0,
+              routineId,
+              ...(values && { inputs: values }),
+            });
             if (ref.action !== 'plan') throw unavailable();
             return this.desk.preview(userId, dest, ref).catch(previewInputError);
           }),

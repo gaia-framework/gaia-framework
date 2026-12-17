@@ -191,6 +191,13 @@ describe('Conversation and voice delegation tools', () => {
     await assert.rejects(call('use_routine', {}));
     const args = { routineId: randomUUID(), inputs: { p1: 'example/api' } };
     const normalized = { ...args, action: 'plan', projectId: row.projectId, assistantId: undefined };
+    assert.deepEqual(await call('use_routine', { routineId: args.routineId }), {
+      action: 'plan',
+      routineId: args.routineId,
+      projectId: row.projectId,
+      assistantId: undefined,
+      revision: 0,
+    });
     assert.deepEqual(await call('use_routine', args), { ...normalized, revision: 0 });
     assert.deepEqual(await call('use_routine', { routineId: args.routineId, useSavedDefaults: true }), {
       ...normalized,

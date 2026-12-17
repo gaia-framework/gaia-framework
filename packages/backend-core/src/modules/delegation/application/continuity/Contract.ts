@@ -33,6 +33,16 @@ const routine = { routineId: id, version };
 const base = { ...scope.shape, revision: count };
 const ref = { assignmentId: id, assignmentRevision: z.int().positive() };
 const plan = { ...base, action: z.literal('plan') };
+// Preserve the original strict request variants for existing clients. Each extension
+// requires its distinguishing field so that the wire formats remain unambiguous.
+const objectiveRequest = z.strictObject({
+  ...base,
+  action: z.literal('objective'),
+  title,
+  milestones: z.array(line).min(1).max(50),
+  targetAt: instant.optional(),
+});
+const routinePlan = z.strictObject({ ...plan, routineId: id });
 export const change = z.union([
   z.strictObject({ ...base, action: z.literal('planning'), ...planning }),
   z.strictObject({
@@ -46,14 +56,8 @@ export const change = z.union([
   z.strictObject({ ...base, action: z.literal('restoreRoutine'), ...routine, restoreVersion: version }),
   z.strictObject({ ...base, action: z.literal('seen'), asOf: instant }),
   z.strictObject({ ...base, action: z.literal('settings'), alerts, learning: z.boolean() }),
-  z.strictObject({
-    ...base,
-    action: z.literal('objective'),
-    title,
-    insightGoalId: id.optional(),
-    milestones: z.array(line).min(1).max(50),
-    targetAt: instant.optional(),
-  }),
+  objectiveRequest,
+  objectiveRequest.extend({ insightGoalId: id }),
   z.strictObject({
     ...base,
     action: z.enum(['pause', 'resume', 'finish', 'deleteGoal', 'advance']),
@@ -64,7 +68,8 @@ export const change = z.union([
   z.strictObject({ ...base, action: z.literal('forget'), lessonId: id }),
   z.strictObject({ ...plan, objective: z.string().trim().min(1).max(500), milestones: steps.optional() }),
   z.strictObject({ ...plan, goalId: id }),
-  z.strictObject({ ...plan, routineId: id, inputs: inputs.optional() }),
+  routinePlan,
+  routinePlan.extend({ inputs }),
   z.strictObject({ ...plan, ...ref }),
   z.strictObject({ ...base, action: z.literal('propose'), planId: id, steps, title }),
   z.strictObject({ ...base, action: z.literal('discard'), planId: id }),

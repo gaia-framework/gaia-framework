@@ -191,8 +191,9 @@ export class ContinuityService {
     }
     const routine = find(data.routines, c.routineId);
     const source = await this.source(owner, scope, routine.source);
-    if (routine.enabled === false || (!options && c.inputs)) conflict();
-    if (options) return resolveRoutine(routine, source, c.inputs);
+    const bindings = 'inputs' in c ? c.inputs : undefined;
+    if (routine.enabled === false || (!options && bindings)) conflict();
+    if (options) return resolveRoutine(routine, source, bindings);
     if (!successful(source)) conflict();
     const result = draft(routine.title, routine.steps, false);
     result.sourceId = source.id;
@@ -223,7 +224,7 @@ export class ContinuityService {
       action: 'plan',
       revision: data.revision,
       routineId: routine.id,
-      inputs,
+      ...(inputs && { inputs }),
     });
     if (result.fromBriefing?.revision !== data.revision) conflict();
     return {
@@ -486,8 +487,10 @@ export class ContinuityService {
         break;
       }
       case 'objective':
-        if (c.insightGoalId && !options) conflict();
-        if (c.insightGoalId) await this.linkedDigest(owner, scope, c.insightGoalId);
+        if ('insightGoalId' in c) {
+          if (!options) conflict();
+          await this.linkedDigest(owner, scope, c.insightGoalId);
+        }
         objective(data, c, now);
         break;
       case 'routine': {
