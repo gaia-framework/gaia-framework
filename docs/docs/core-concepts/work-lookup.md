@@ -21,7 +21,7 @@ For spoken titles, lookup also considers a complete alphabetic title when speech
 
 Set `statusOnly: true` only when the caller asks for status or counts alone. Omit it for a title, evidence or other details. With this flag and one complete assignment match, managed voice can read a short answer from the server's status, step counts and decision flag. It excludes user text, identifiers, summaries and general chat Run state. A request for details or evidence still needs the usual response path.
 
-Use a distinctive name, exact work ID or repository in `query`. Pass `includeCompleted` to include recent history. After the owner resolves an ambiguous result, send the chosen candidate ID in `query` with `includeCompleted: true`. A candidate ID is never a follow-up reference. When following up on a single match, pass the returned `reference` instead of a new query.
+Use a distinctive name, exact work ID or repository in `query`. A UUID must identify the work itself. An ID mentioned in a title or description does not count. For a specific pull request, use the full `owner/repo#number` so that similarly named repositories and other PRs are excluded. Pass `includeCompleted` to include recent history. After the owner resolves an ambiguous result, send the chosen candidate ID in `query` with `includeCompleted: true`. A candidate ID is never a follow-up reference. When following up on a single match, pass the returned `reference` instead of a new query.
 
 ```json
 {

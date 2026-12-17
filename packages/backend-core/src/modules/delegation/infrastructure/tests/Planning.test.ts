@@ -328,6 +328,15 @@ describe('Assisted planning qualification', function () {
     const submit = (input: typeof cmd & { steps?: string[] }, fingerprint?: string) =>
       desk.fromConversation(f.owner, {}, request, input, undefined, fingerprint);
     await assert.rejects(submit(cmd));
+    await assert.rejects(submit({ ...cmd, steps: preview.steps }));
+    await assert.rejects(
+      desk.fromConversation(
+        f.owner,
+        {},
+        { ...request, inputs: { p1: 'other@4.0.0' } },
+        { ...cmd, steps: ['npm other@4.0.0'] },
+      ),
+    );
     await assert.rejects(submit(cmd, '0'.repeat(64)));
     await assert.rejects(submit({ ...cmd, steps: ['npm bad@5.0.0'] }, digest));
     await assert.rejects(

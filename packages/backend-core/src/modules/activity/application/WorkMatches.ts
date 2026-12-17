@@ -30,6 +30,24 @@ const words = (text: string) =>
     .normalize('NFKC')
     .toLowerCase()
     .match(/[\p{L}\p{N}]+/gu) ?? [];
+// Compare qualified targets as units. An unqualified repository or package
+// can match one of its releases, but an explicit number must match exactly.
+function identifiers(text: string) {
+  const values = new Set<string>();
+  for (const part of text.normalize('NFKC').toLowerCase().match(/[\w./#@+-]+/g) ?? []) {
+    const token = part.endsWith('.') ? part.slice(0, -1) : part;
+    if (!/[#/@]/.test(token) && !/^v?\d+\.\d+\./.test(token)) continue;
+    values.add(token);
+    const split = Math.max(token.indexOf('#'), token.lastIndexOf('@'));
+    if (split > 0) {
+      values.add(token.slice(0, split));
+      values.add(token.slice(token[split] === '#' ? split : split + 1));
+    }
+  }
+  return values;
+}
+
+const workId = /^(?:[\w-]+:)?[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 const finished = new Set(['completed', 'cancelled', 'stopped', 'expired', 'failed']);
 
 function display({ conversationId: _chat, sameCall: _call, ...work }: Candidate) {
@@ -49,6 +67,8 @@ function rank(left: Ranked, right: Ranked) {
 // Keep only a bounded set of candidates. Neither recency nor outstanding
 // decisions break a tie between plausible targets, even for read-only use.
 export class WorkMatches {
+  private readonly requestedId?: string;
+  private readonly identifiers: string[];
   private readonly terms: string[];
   private readonly titleWords: string[];
   private readonly exactTitle?: string;
@@ -63,15 +83,21 @@ export class WorkMatches {
   ) {
     // Some speech models return a quoted title filter instead of plain text.
     this.exactTitle = /^title:\s*"([^"]+)"$/iu.exec(query.query?.trim() ?? '')?.[1];
-    this.titleWords = words(this.exactTitle ?? query.query ?? '');
-    this.terms = this.titleWords.filter((t) => !['a', 'an', 'the', 'my'].includes(t));
+    const text = query.query?.trim() ?? '';
+    if (workId.test(text)) this.requestedId = text.toLowerCase();
+    this.identifiers = [...identifiers(text)];
+    this.titleWords = words(this.exactTitle ?? text);
+    // Only discard a leading article. In “Release A”, the A identifies the release.
+    this.terms = this.titleWords.slice(['a', 'an', 'the', 'my'].includes(this.titleWords[0]) ? 1 : 0);
   }
 
   private similarity(text: string) {
     const tokens = words(text);
     const pool = new Set(tokens);
     if (!this.terms.every((t) => pool.has(t))) return 0;
-    return 1;
+    if (!this.identifiers.length) return 1;
+    const present = identifiers(text);
+    return this.identifiers.every((id) => present.has(id)) ? 1 : 0;
   }
 
   // Spoken proper names may gain or lose a space. Only accept the complete
@@ -118,6 +144,8 @@ export class WorkMatches {
   private strength(item: Candidate, aliases: string[]) {
     const key = item.type + ':' + item.id;
     if (this.key) return this.key === key ? 10 : 0;
+    if (this.requestedId)
+      return this.requestedId === key.toLowerCase() || this.requestedId === item.id.toLowerCase() ? 10 : 0;
     if (this.query.query === key || this.query.query === item.id) return 10;
     const evidence = this.evidence(item, aliases);
     if (!evidence) return 0;

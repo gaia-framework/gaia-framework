@@ -328,7 +328,9 @@ export class ContinuityService {
       (!('routineId' in source) || routineDigest(owner, scope, source.routineId, plan) !== previewDigest)
     )
       conflict();
-    if (!input.steps && !previewDigest) conflict();
+    // A legacy checklist can be verified by its exact steps. Resolved targets
+    // also need the preview's source revision, even if the steps are repeated.
+    if (!previewDigest && (!input.steps || 'inputs' in source)) conflict();
     if (input.steps && JSON.stringify(input.steps) !== JSON.stringify(plan.steps)) conflict();
     if (
       plan.permission !== input.permission ||
