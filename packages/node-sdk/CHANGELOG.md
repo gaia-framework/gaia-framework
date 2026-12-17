@@ -1,5 +1,14 @@
 # @gaia-framework/node-sdk
 
+## 2.13.1
+
+### Patch Changes
+
+- Updated dependencies [529ec7b]
+- Updated dependencies [9466cfb]
+- Updated dependencies [9466cfb]
+  - @gaia-framework/core-sdk@2.23.0
+
 ## 2.13.1-rc.0
 
 ### Patch Changes

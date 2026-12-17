@@ -1,5 +1,15 @@
 # @gaia-framework/browser-sdk
 
+## 2.14.1
+
+### Patch Changes
+
+- 9466cfb: Honor the selected voice on direct WebRTC calls. Select a live audio track in mixed streams, handle streamless audio and interrupted responses, and release the WebRTC peer when negotiation fails.
+- Updated dependencies [529ec7b]
+- Updated dependencies [9466cfb]
+- Updated dependencies [9466cfb]
+  - @gaia-framework/core-sdk@2.23.0
+
 ## 2.14.1-rc.0
 
 ### Patch Changes

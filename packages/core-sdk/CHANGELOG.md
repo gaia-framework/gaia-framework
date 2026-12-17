@@ -1,5 +1,16 @@
 # @gaia-framework/core-sdk
 
+## 2.23.0
+
+### Minor Changes
+
+- 529ec7b: Add Meta Muse Image 2 and opt-in Muse Video 2 to the Media Library and chat tools. The catalog exposes exact image sizes, ordered references, video editing and continuation, voice matching and soundtrack reuse. Existing image edit limits default to four, with configurable limits up to ten for supported models.
+- 9466cfb: Add scoped work lookup, typed Insights relationships, optional Activity planning preferences, routine versions and outcome summaries. Apply the additive migrations before enabling planning. A configured Azure OpenAI deployment can now serve GPT-Live 1.1 through the managed voice worker. Azure Realtime uses the v1 WebSocket API with optional deployment aliases for GPT-Realtime-2.1. Voice discovery skips unconfigured ElevenLabs accounts and watch builds keep the optimized SDK bundle separate from TypeScript output. Existing clients can continue using manual outlines. New previews and successor assignments require current evidence and separate approval. Read-only routine previews can request corrected values without putting a Run into recovery.
+
+### Patch Changes
+
+- 9466cfb: Honor the selected voice on direct WebRTC calls. Select a live audio track in mixed streams, handle streamless audio and interrupted responses, and release the WebRTC peer when negotiation fails.
+
 ## 2.23.0-rc.0
 
 ### Minor Changes
