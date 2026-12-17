@@ -21,6 +21,26 @@ type Choice = VideoReferenceChoice;
 type Mode = VideoStart['mode'] | 'frames';
 
 const keepAudio = "Keep @Video1's original audio unchanged.";
+const promptLimit = 32_000;
+
+function hasSoundtrackDirection(prompt: string) {
+  const line = prompt.slice(prompt.lastIndexOf('\n') + 1).trim().replace(/\.$/, '');
+  return /^copy the audio from @Audio1 (?:exactly without any changes|as is)$/i.test(line) ||
+    /^(?:keep|preserve) the audio from @Audio1 unchanged$/i.test(line) ||
+    /^(?:keep|preserve) @Audio1['’]s original audio unchanged$/i.test(line) ||
+    /^use @Audio1 as the (?:unaltered|unchanged) soundtrack$/i.test(line);
+}
+
+function exceedsPromptLimit(prompt: string, mode: GenerateVideoParams['audioReferenceMode']) {
+  // Muse adds directions after submission. Keep them out of the user's saved prompt.
+  let available = promptLimit;
+  if (mode === 'voice') available -= '\nThe speaker uses the voice from @Audio1.'.length;
+  if (mode === 'soundtrack' && !hasSoundtrackDirection(prompt)) {
+    available -= '\nCopy the audio from @Audio1 as is.'.length;
+  }
+
+  return prompt.length > available && [...prompt].length > available;
+}
 
 function nextRole(mode: Mode, items: Choice[]): VideoReference['role'] {
   if (mode !== 'frames') return 'reference';
@@ -221,7 +241,8 @@ export default function VideoComposer({
     !(duration === '-1' && automaticDuration) && !durationOptions.includes(Number(duration));
   const invalid =
     selectionError(model, mode, items) || tags.error ||
-    (indexed && submittedPrompt.length > 32000 ? 'Shorten the prompt to leave room for the audio instruction.' : '') ||
+    (indexed && exceedsPromptLimit(submittedPrompt, audioReferenceMode)
+      ? 'Shorten the prompt to leave room for the audio instruction.' : '') ||
     (durationUnavailable ? 'Choose an available duration for this model.' : '');
   useEffect(() => {
     let mounted = true;
@@ -394,7 +415,7 @@ export default function VideoComposer({
                       : 20000
                     : model.id.startsWith('minimax/')
                       ? 7000
-                      : 32000
+                      : promptLimit
                 }
                 placeholder="Describe the scene, motion and camera movement…"
                 rows={3}

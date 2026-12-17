@@ -232,13 +232,32 @@ describe('Video tool selection and canonical persistence', () => {
 
     it('cannot use an explicit saved ID to bypass a selected time range', async () => {
       const test = withAttachments();
-      const restricted = { ...context, triggerAudioIds: [], triggerVideoIds: [], rangeRestrictedMediaIds: ['voice', 'clip'] };
+      const id = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
+      const restricted = {
+        ...context,
+        triggerAudioIds: [],
+        triggerVideoIds: [],
+        rangeRestrictedMediaIds: ['voice', 'clip', id],
+      };
 
-      for (const id of ['voice', ' clip ']) {
+      for (const alias of ['voice', ' clip ', id.toUpperCase(), id.replaceAll('-', ''), `{${id}}`, 'a0ee-bc99-9c0b-4ef8-bb6d-6bb9-bd38-0a11']) {
         await rejects(test.service.generateVideo({
-          model, prompt, references: [ref(id)],
+          model, prompt, references: [ref(alias)],
         }, 'owner', restricted), { code: 'video_reference_unavailable', outcome: 'not_executed' });
       }
+
+      sinon.assert.notCalled(test.prepare);
+      sinon.assert.notCalled(test.originals.getMedia);
+      sinon.assert.notCalled(test.generateMeta);
+    });
+
+    it('rejects aliases for the same reference before reading either copy', async () => {
+      const test = withAttachments();
+      const id = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
+
+      await rejects(test.service.generateVideo({
+        model, prompt, references: [ref(id), ref(`{${id.toUpperCase()}}`)],
+      }, 'owner', context), { code: 'invalid_video_options', outcome: 'not_executed' });
 
       sinon.assert.notCalled(test.originals.getMedia);
       sinon.assert.notCalled(test.generateMeta);

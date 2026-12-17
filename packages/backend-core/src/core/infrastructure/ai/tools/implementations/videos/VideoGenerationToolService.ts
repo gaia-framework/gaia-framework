@@ -19,6 +19,7 @@ import {
   throwIfVideoAborted,
   type VideoGenerationOptions,
   VideoGenerationFailure,
+  videoReferenceKey,
 } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
 import { ToolExecutionFailure } from '../../executors/ToolExecutionFailure.js';
 
@@ -87,7 +88,8 @@ export class VideoGenerationToolService {
     const restricted = context?.rangeRestrictedMediaIds;
     if (!restricted?.length || !Array.isArray(options.references)) return;
 
-    if (options.references.some(ref => typeof ref?.mediaId === 'string' && restricted.includes(ref.mediaId.trim()))) {
+    const restrictedKeys = new Set(restricted.map(videoReferenceKey));
+    if (options.references.some(ref => typeof ref?.mediaId === 'string' && restrictedKeys.has(videoReferenceKey(ref.mediaId)))) {
       throw new VideoGenerationFailure('video_reference_unavailable', 400,
         'Attach the complete recording without a selected range to use it as a video reference.');
     }

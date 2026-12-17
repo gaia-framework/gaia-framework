@@ -79,6 +79,15 @@ export interface VideoReference {
   role: 'reference' | 'firstFrame' | 'lastFrame';
 }
 
+/** Compare UUID aliases as the media store does, without rewriting opaque IDs or lookup values. */
+export function videoReferenceKey(mediaId: string): string {
+  const id = mediaId.trim();
+  const value = id.startsWith('{') && id.endsWith('}') ? id.slice(1, -1) : id;
+  if (!/^(?:[0-9a-f]{4}-?){7}[0-9a-f]{4}$/i.test(value)) return id;
+
+  return value.replaceAll('-', '').toLowerCase();
+}
+
 export interface VideoGenerationOptions {
   operation?: 'generate' | 'edit' | 'extend';
   duration?: number;
@@ -403,7 +412,7 @@ function validateVideoReferences(
       throw invalidVideoOptions();
     }
 
-    const identity = `${reference.role}:${reference.mediaId}`;
+    const identity = `${reference.role}:${videoReferenceKey(reference.mediaId)}`;
 
     if (entries.has(identity)) {
       throw invalidVideoOptions();

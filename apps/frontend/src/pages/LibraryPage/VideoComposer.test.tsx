@@ -126,6 +126,33 @@ it('can keep the original soundtrack on edit without submitting a conflicting vo
   expect(await screen.findByLabelText('Generated video')).toBeVisible();
 });
 
+it.each([
+  ['voice', '\nThe speaker uses the voice from @Audio1.'],
+  ['soundtrack', '\nCopy the audio from @Audio1 as is.'],
+])('reserves space for the %s direction without changing the draft', async (mode, direction) => {
+  const user = userEvent.setup();
+  service.listMedia.mockResolvedValue({ items: [voice] });
+  render(<VideoComposer models={[muse]} onClose={vi.fn()} />);
+  await chooseSavedMedia(user, /^Voice\.wav/);
+  const prompt = screen.getByLabelText('Prompt');
+  const generate = screen.getByRole('button', { name: 'Generate video' });
+  const limit = 'a'.repeat(32_000 - direction.length);
+
+  fireEvent.change(prompt, { target: { value: limit + 'b' } });
+  expect(generate).toBeEnabled();
+  await user.selectOptions(screen.getByLabelText('Audio reference'), mode);
+  expect(generate).toBeDisabled();
+  expect(screen.getByText(/Shorten the prompt/)).toBeVisible();
+  expect(prompt).toHaveValue(limit + 'b');
+
+  fireEvent.change(prompt, { target: { value: limit } });
+  expect(generate).toBeEnabled();
+  if (mode === 'soundtrack') {
+    fireEvent.change(prompt, { target: { value: limit + direction } });
+    expect(generate).toBeEnabled();
+  }
+});
+
 it('distinguishes the previous clip from reference videos and prevents soundtrack copying in a continuation', async () => {
   const user = userEvent.setup();
   service.listMedia.mockResolvedValue({ items: [clip, { ...clip, id: 'next', fileName: 'Other.mp4' }, voice] });

@@ -68,7 +68,7 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
     .optional()
     .meta({
       description:
-        'Distinct references after media ID trimming. At most one firstFrame and lastFrame. Vidu accepts a first frame. Q4 also supports paired start/end frames or up to four image references. HappyWan accepts a last frame alone. Muse Video 2 accepts reference roles only. Use up to 20 images, 5 audio clips and 5 videos plus a previous clip on extension. Each video must be at least 4 seconds and total video must fit 30 seconds. Gemini Omni and MiniMax H3 accept up to four images. Wan and HappyWan accept ordered image, video and audio references, or frame images. H3 accepts either frames or reference images per request. FLUX accepts a single start frame or up to eight image, video or audio references.',
+        'Each role and media ID pair must be distinct after trimming. Equivalent UUID spellings identify the same media. At most one firstFrame and lastFrame. Vidu accepts a first frame. Q4 also supports paired start/end frames or up to four image references. HappyWan accepts a last frame alone. Muse Video 2 accepts reference roles only. Use up to 20 images, 5 audio clips and 5 videos plus a previous clip on extension. Each video must be at least 4 seconds and total video must fit 30 seconds. Gemini Omni and MiniMax H3 accept up to four images. Wan and HappyWan accept ordered image, video and audio references, or frame images. H3 accepts either frames or reference images per request. FLUX accepts a single start frame or up to eight image, video or audio references.',
       override: ({ jsonSchema }) => {
         jsonSchema.uniqueItems = true;
         jsonSchema.allOf = [
