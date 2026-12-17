@@ -96,6 +96,10 @@ export class ElevenLabsTextToSpeechProvider implements TextToSpeechProvider {
   }
 
   async listVoices(): Promise<VoicePlatform> {
+    // The shared catalog also runs during unrelated calls. Skip SDK initialization
+    // and remote discovery when this provider cannot serve speech.
+    if (!this.getModels().length) return { name: this.id, voices: [] };
+
     try {
       const voices: GetVoicesV2Response = await this.getVoices();
       const voicesList: SpeechVoice[] = voices.voices.map((voice: Voice) => {

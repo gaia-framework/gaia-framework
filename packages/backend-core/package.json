@@ -36,7 +36,7 @@
     "dev": "tsx watch src/start.ts",
     "clean": "shx rm -rf build",
     "build": "yarn run -T build:backend-dependencies",
-    "build:watch": "tsc -w",
+    "build:watch": "node scripts/bundleElevenLabsSdk.ts && tsc -w",
     "verify:prompt-package": "node scripts/verifyPromptPackage.ts",
     "start": "node build/src/start.js",
     "start:proxy": "cross-env HOST=127.0.0.1 node build/src/start.js",

@@ -464,6 +464,7 @@ const ToolCapability = z.object({
 }).passthrough();
 
 const AzureEndpoint = z.object({
+  deployment: z.string().optional(),
   endpoint: z.string().optional(),
   endpointKey: z.string().optional(),
 }).passthrough();
@@ -2295,6 +2296,11 @@ const AiSchema = z.object({
     }).strict().optional(),
     live: z.object({
       enabled: zBool.default(false),
+      azure: z.object({
+        deployment: z.string().trim().max(128).optional(),
+        endpoint: z.string().trim().optional(),
+        apiKey: z.string().trim().optional(),
+      }).strict().optional(),
       familiar: z.object({
         enabled: zBool.default(false),
         apiKey: z.string().trim().optional(),
@@ -2508,6 +2514,11 @@ export const BackendConfigSchema = z.object({
     ).default('none'),
     releases: zBool.default(false),
     suspendWrites: zBool.default(false),
+    planning: z.object({
+      enabled: zBool.default(false),
+      maxReplansPerProblem: zNum.pipe(z.number().int().min(0).max(10)).default(3),
+      shadow: zBool.default(false),
+    }).optional(),
     dailyChangeLimit: zNum.pipe(z.number().int().min(0).max(1000)).default(20),
     drafts: zBool.default(false),
     context: zBool.default(false),

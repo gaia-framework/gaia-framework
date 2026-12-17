@@ -25,6 +25,7 @@ export function objective(data: RecordState, change: Extract<Change, { action: '
     id: randomUUID(),
     title: change.title,
     milestones: change.milestones,
+    insightGoalId: change.insightGoalId,
     completed: 0,
     status: 'active',
     assignmentIds: [],

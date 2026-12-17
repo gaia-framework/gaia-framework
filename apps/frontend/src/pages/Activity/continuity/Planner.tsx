@@ -10,28 +10,42 @@ const lines = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-function Planner({ act, onDirty }: { act: Act; onDirty: (value: boolean) => void }) {
+function lineIssue(steps: string[], limit: number, name: 'milestone' | 'step') {
+  if (steps.length > limit) return 'Use at most ' + limit + ' ' + name + 's.';
+  const tooLong = steps.findIndex((line) => line.length > 300);
+  if (tooLong !== -1) return 'Shorten ' + name + ' ' + (tooLong + 1) + ' to 300 characters or fewer.';
+  if (new Set(steps).size !== steps.length) return 'Give each ' + name + ' a distinct name.';
+}
+
+type Links = { id: string; title: string }[];
+function Planner({ act, onDirty, links }: { links?: Links; act: Act; onDirty: (value: boolean) => void }) {
   const [objective, setObjective] = useState('');
   const [steps, setSteps] = useState('');
   const [ongoing, setOngoing] = useState(false);
   const [target, setTarget] = useState('');
-  const dirty = !!(objective || steps || target);
+  const [linked, link] = useState('');
+  const dirty = !!(objective || steps || target || linked);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const zone = deviceZone();
   const instant = useMemo(() => targetInstant(target, zone), [target, zone]);
   const invalidTime = ongoing && !!target && (instant === undefined || instant <= Date.now());
   const milestones = lines(steps);
   const limit = ongoing ? 50 : 16;
+  const issue = ongoing && objective.length > 200
+    ? 'Shorten the objective to 200 characters or fewer.'
+    : lineIssue(milestones, limit, 'milestone');
+  const cannotSubmit = !objective.trim() || invalidTime || !!issue || (ongoing && !milestones.length);
   return (
     <form
       className="activity-card"
       onSubmit={(e) => {
         e.preventDefault();
-        if (invalidTime) return;
+        if (cannotSubmit) return;
         const action: ActivityAction = ongoing
           ? {
               action: 'objective',
               title: objective,
+              insightGoalId: linked || undefined,
               milestones,
               targetAt: instant === undefined ? undefined : new Date(instant).toISOString(),
             }
@@ -41,6 +55,7 @@ function Planner({ act, onDirty }: { act: Act; onDirty: (value: boolean) => void
           setObjective('');
           setSteps('');
           setTarget('');
+          link('');
         });
       }}
     >
@@ -70,9 +85,21 @@ function Planner({ act, onDirty }: { act: Act; onDirty: (value: boolean) => void
           placeholder={ongoing ? 'One milestone per line' : 'Leave blank for a suggested outline'}
         />
       </label>
-      {new Set(milestones).size !== milestones.length && (
-        <small role="alert">Give each milestone a distinct name.</small>
+      {ongoing && !!(links?.length || linked) && (
+        <label>
+          Link an Insights goal (optional)
+          <select value={linked} onChange={(e) => link(e.target.value)}>
+            <option value="">No linked goal</option>
+            {links?.map((g) => (
+              <option value={g.id} key={g.id}>
+                {g.title}
+              </option>
+            ))}
+          </select>
+          <small>If this goal changes, GAIA pauses work for your review.</small>
+        </label>
       )}
+      {issue && <small role="alert">{issue}</small>}
       <small>
         {milestones.length} of {limit} · One step per line, up to 300 characters each. Plain text needs your
         confirmation.
@@ -94,14 +121,7 @@ function Planner({ act, onDirty }: { act: Act; onDirty: (value: boolean) => void
       <button
         type="submit"
         className="activity-primary"
-        disabled={
-          !objective.trim() ||
-          invalidTime ||
-          (ongoing && (objective.length > 200 || !milestones.length)) ||
-          new Set(milestones).size !== milestones.length ||
-          milestones.length > limit ||
-          milestones.some((m) => m.length > 300)
-        }
+        disabled={cannotSubmit}
       >
         {ongoing ? 'Save objective' : 'Preview plan'}
       </button>
@@ -158,6 +178,7 @@ export function Preview({
     onChange(title === plan.title && text === original ? undefined : { id: plan.id, title, text });
   };
   const steps = lines(text);
+  const issue = lineIssue(steps, 16, 'step');
   return (
     <section className="activity-card">
       <span className="activity-type">
@@ -206,7 +227,7 @@ export function Preview({
           onChange={(e) => edit(title, e.target.value)}
         />
       </label>
-      {new Set(steps).size !== steps.length && <small role="alert">Give each step a distinct name.</small>}
+      {issue && <small role="alert">{issue}</small>}
       <small>
         {steps.length} of 16 · Each line can contain up to 300 characters. You’ll review sources and
         permissions before starting.
@@ -214,13 +235,7 @@ export function Preview({
       <div className="briefing-actions">
         <button
           className="activity-primary"
-          disabled={
-            !title.trim() ||
-            new Set(steps).size !== steps.length ||
-            !steps.length ||
-            steps.length > 16 ||
-            steps.some((s) => s.length > 300)
-          }
+          disabled={!title.trim() || !steps.length || !!issue}
           onClick={() => void act({ action: 'propose', planId: plan.id, title, steps })}
         >
           Continue to approval
@@ -241,10 +256,12 @@ export function Preview({
 
 export function Objectives({
   goals,
+  links,
   act,
   onDirty,
 }: {
   goals: OngoingObjective[];
+  links?: Links;
   act: Act;
   onDirty: (value: boolean) => void;
 }) {
@@ -256,7 +273,7 @@ export function Objectives({
   return (
     <div>
       {goals.filter((goal) => goal.status !== 'completed').map(renderGoal)}
-      <Planner act={act} onDirty={onDirty} />
+      <Planner links={links} act={act} onDirty={onDirty} />
       {!!finished.length && (
         <details>
           <summary>Completed objectives ({finished.length})</summary>
@@ -278,6 +295,7 @@ function Objective({ goal, act }: { goal: OngoingObjective; act: Act }) {
         {goal.milestones.length === 1 ? 'milestone' : 'milestones'}
       </span>
       <h2>{goal.title}</h2>
+      {goal.insightGoalId && <Link to="/insights">Linked to Insights</Link>}
       <progress value={goal.completed} max={goal.milestones.length} aria-label={goal.title} />
       {goal.targetAt && <small>Target {new Date(goal.targetAt).toLocaleString()}</small>}
       {goal.next && <p>Next · {goal.next}</p>}

@@ -74,6 +74,7 @@ const CoreTypes = {
   UserEventSequenceGenerator: Symbol.for('UserEventSequenceGenerator'),
   UserConversationEventPublisher: Symbol.for('UserConversationEventPublisher'),
   RunsDao: Symbol.for('RunsDao'),
+  RunWorkReader: Symbol.for('RunWorkReader'),
   RunRepository: Symbol.for('RunRepository'),
   RunEventRepository: Symbol.for('RunEventRepository'),
   RunAppService: Symbol.for('RunAppService'),

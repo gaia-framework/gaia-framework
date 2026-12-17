@@ -35,13 +35,13 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
   }, [isLive, call.connectionStatus, call.realtimeSessionId, onApprovalSessionChange, submitToolApprovalDecision]);
   const idle = call.connectionStatus === 'Disconnected';
 
-  return <section className="voice-call-inline-panel" aria-label="Voice call">
+  return <section className="voice-call-inline-panel" data-setup={idle || undefined} aria-label="Voice call">
     <div className="voice-call-inline-main">
       <div className="voice-call-inline-title-row">
         <HeadsetMicIcon fontSize="small" /><span className="voice-call-inline-title">Voice Call</span>
-        <span className={`voice-call-inline-status ${call.connectionStatus === 'Ready' ? 'ready' : idle ? 'disconnected' : 'configuring'}`}>
+        {!idle && <span role="status" className={`voice-call-inline-status ${call.connectionStatus === 'Ready' ? 'ready' : 'configuring'}`}>
           {call.connectionStatus}
-        </span>
+        </span>}
         <CallDuration startedAt={startedAt} />
         {isLive && !idle && <>
           {onMinimize && <MinimizeCall onClick={onMinimize} />}
@@ -51,9 +51,12 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
           <Button size="sm" variant="outline-secondary" aria-label="Call settings" onClick={() => setSettingsOpen(true)}><SettingsIcon fontSize="small" /></Button>
           <Button className="voice-call-end" size="sm" variant="danger" onClick={call.disconnect}>End Call</Button>
         </>}
+        {!onMinimize && <button type="button" className="voice-call-inline-close" onClick={onClose} aria-label="Close voice call">
+          <CloseIcon fontSize="small" />
+        </button>}
       </div>
-      {(idle || !isLive) && <div className="voice-call-inline-controls">
-        <VoiceModelPicker selection={selection} disabled={!idle || call.preparing} />
+      {(idle || !isLive) && <div className="voice-call-inline-controls voice-call-connect">
+        <VoiceModelPicker selection={selection} disabled={!idle || call.preparing} labelled className="voice-call-selectors" />
         {idle
           ? <Button size="sm" variant="success" onClick={call.connect} disabled={selection.loading || call.preparing || !selection.model || !selection.voice}>
             {call.preparing ? 'Creating conversation…' : 'Connect'}
@@ -87,9 +90,6 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
         </Modal.Body>
       </Modal>
     </div>
-    {!onMinimize && <button type="button" className="voice-call-inline-close" onClick={onClose} aria-label="Close voice call">
-      <CloseIcon fontSize="small" />
-    </button>}
   </section>;
 };
 export default VoiceCallInlinePanel;

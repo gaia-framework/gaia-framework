@@ -9,6 +9,104 @@ Use the [Live guide](../../core-concepts/live.md) for configuration, behavior an
 storage, container and Helm choices. Live is disabled by default. Current intake, request context
 and task coordination apply together when it is enabled; there are no rollout-policy switches.
 
+## Checking previous work during a call
+
+Offer [work lookup](../../core-concepts/work-lookup.md) through the normal function catalog in an
+eligible private chat. GPT-Live client and hosted Responses delegations can request `find_work`
+after a new connection. Realtime uses its existing tool and approval support. A new session
+can query the same destination. It cannot inherit a previous call's authority.
+
+An optional Personal Activity offer uses the Insights delivery checks. Enable voice offers,
+spoken briefings and assignment alerts. Check the interruption limit, quiet hours, current
+source permissions and existing Insights offers before diagnosing a missing invitation.
+Fresh calls are ineligible. The invitation is generic. Accept within 60 seconds in the same
+call and conversation. GAIA verifies the owner, offer, call and assignment revisions again.
+A declined, consumed or stale offer yields no private readout. After acceptance the response
+can contain private `briefing` text with `announcement: null`. Speak that text only through
+the authorized client playback path. A spoken answer does not authorize a change.
+
+For verification, check returned audio independently of captions. A completed Run alone
+does not establish that playback happened. The repository's Insights acceptance guide
+includes the synthetic microphone, received audio and Fresh call checks.
+
+### Which features travel between calls?
+
+An assignment belongs to its owner and destination. Its identifier and status can survive
+a call ending. The next provider can look up the assignment if the owner and destination
+still match and the function is available. A provider session, outstanding tool request or
+approval cannot be transferred this way. A caller who changes models can ask “What happened
+to the release checklist?” without resuming the old voice session.
+
+| Call path | Lookup and planning | Decisions and continuity |
+| --- | --- | --- |
+| GPT-Live with client delegation | The backend Run can use `find_work`, `get_briefing`, `plan_next_steps` and `use_routine`. | An admitted Run can continue after hang-up. Saving a proposal needs its own exact approval. Starting it is a separate decision. Use normal Run recovery for pending approvals. |
+| GPT-Live with hosted Responses | Uses the authorized hosted function catalog. | Preserves the original provider call and Run approval correlation. Check the saved outcome before retrying a request after a disconnect. |
+| OpenAI Realtime and Azure OpenAI Realtime through GAIA | An authorized socket can read status and preview work through the selected tools. | Read-only tracking controls require an in-app decision for this call. Draft and replacement operations requiring a durable Run are excluded. |
+| Gemini Live through Google AI or Vertex AI | Uses the selected Google Live declarations. The backend validates original argument contracts. | Tracking requires an in-app decision. Extended Thinking can speak before a tool finishes. Wait for the final answer and check the result. |
+| Grok Voice through xAI | Uses the same selected-function boundary as OpenAI Realtime. | Tracking requires an in-app decision. Acknowledge each playback continuation only after draining its audio. |
+| OpenAI client secret or ephemeral direct session | The bootstrap omits owner-scoped assignment tools. | Ask again via a GAIA-managed connection or use Activity. |
+| Translation or transcription only | No assignment lookup. | No assignment decisions. |
+
+On managed Runs, `use_routine` previews a saved routine. When the owner explicitly requests
+a draft with its saved defaults, `propose_routine` requires the exact title, version and
+identifier plus review of the proposed arguments. A successful result saves a proposal.
+It cannot start the assignment, publish a release or reuse earlier approvals. To change
+values, preview the customized plan again and review it before saving. Provider sockets
+exclude `propose_routine` and `propose_delegation`. Use Activity to save a plan there.
+
+On provider sockets the accepted function names are the ones actually offered for that
+connection. A guessed name cannot open a review card. An authenticated tracking decision
+binds the exact owner, conversation, call and displayed arguments. It can only start,
+pause, resume or stop eligible read-only tracking. Spoken consent does not substitute for
+that decision. Release permissions, external changes and reviews remain in Activity.
+
+When a status question fails, check the destination and Fresh setting first, then confirm
+`delegation.mode` is enabled and `find_work` is in the selected tool catalog. A partial or
+ambiguous result needs clarification. Never infer completion from an acknowledgment or
+silence. Ending a provider call does not stop an already accepted assignment.
+
+When a call fails during setup, verify the provider deployment separately. If Azure
+rejects the Realtime operation as unsupported, verify the deployed model and deployment
+name for the configured endpoint. For Vertex, check that
+the configured Application Default Credentials can refresh and that the selected region
+supports the model. Avoid logging credentials, query strings or tokens. A successful
+Google AI or OpenAI session does not verify the corresponding Vertex or Azure route.
+
+## Azure GPT-Live 1.1
+
+Deploy `gpt-live-1.1` on an Azure OpenAI resource. Set the same Live configuration on
+the API and its media workers. The default deployment is empty. Adding an Azure chat
+or Realtime deployment alone does not enable Live.
+
+```yaml
+ai:
+  speech:
+    live:
+      enabled: true
+      azure:
+        deployment: gpt-live-1.1
+```
+
+The stock configuration reads the deployment from `AZURE_GPT_LIVE_DEPLOYMENT`, the HTTPS
+resource root from `AZURE_OPENAI_ENDPOINT` (for example,
+`https://example.openai.azure.com/`) and its key from `AZURE_OPENAI_ENDPOINT_KEY`.
+Override `ai.speech.live.azure.endpoint` and `apiKey` together for a separate resource.
+Keep keys in the server's secret store. Use the actual deployment name if it
+differs from the model name.
+
+Select **GPT-Live-1.1 (Azure)**. Clients send `azure:gpt-live-1.1` to GAIA over
+`/live`. The worker creates the [Azure WebRTC session](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live-webrtc)
+and attaches the control channel to the same resource. The app can still use WebSocket.
+No automatic switch to OpenAI or to the older Azure Realtime socket occurs on failure.
+Deploy compatible media workers before enabling the new route. Primary WebSocket
+rollback disables the Azure Live choice.
+
+Start with client delegation. GAIA runs tasks with its configured backend models,
+which may use a different provider. Hosted Responses requires a compatible
+Responses deployment on the same Azure resource. Azure speaks task results through
+the active call without separate transcription or synthesis deployments. Check the
+saved task result for the authoritative outcome. Spoken words alone cannot confirm a write.
+
 ## Build and configuration
 
 Use Node 24 and the normal monorepo commands:

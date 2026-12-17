@@ -16,10 +16,27 @@ Realtime providers publish structured model metadata separately from GAIA's gene
 For OpenAI and Azure OpenAI conversational sessions, GAIA supports only `gpt-realtime-2.1`,
 which is also the default. For an OpenAI GPT-Live call, select `openai:gpt-live-1.1` from the voice catalog.
 
-Retired Realtime model IDs are rejected before connecting to the provider; update saved model
-selections to `gpt-realtime-2.1`. Azure's configured Realtime endpoint must provide a deployment
-named `gpt-realtime-2.1` backed by that model. This is GAIA's supported model set, not a claim
-about provider deprecation.
+Retired Realtime model IDs are rejected before connecting. Update saved model selections to
+`gpt-realtime-2.1`. This is GAIA's supported model set.
+
+### Azure Realtime
+
+Set `AZURE_REALTIME_WSS_ENDPOINT` to the HTTPS or WSS Azure OpenAI resource root and
+`AZURE_REALTIME_WSS_ENDPOINT_KEY` to the key for **that same resource**. The previous
+`/openai/realtime` endpoint and the current `/openai/v1/realtime` endpoint are both accepted.
+Omit the query string. For a custom deployment name, set `AZURE_REALTIME_DEPLOYMENT`
+or `ai.llm.providers.azure.endpoints.realtimeWss.deployment`. The default is `gpt-realtime-2.1`.
+Only the server needs the deployment name. Clients select `azure:gpt-realtime-2.1`.
+
+GAIA connects using [Azure's Realtime v1 WebSocket API](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/realtime-audio-websockets)
+and authenticates with the `api-key` header. GAIA checks the backing model before sharing
+instructions or tools and waits for `session.updated` before replaying history or signaling readiness.
+
+If Azure returns `OperationNotSupported`, verify the resource, deployment name, underlying
+model and deployment status together. A valid key can belong to a different resource that
+does not host this deployment. A preview API error indicates the backend still uses the old
+protocol. Update the backend before retrying. [Azure GPT-Live](../using-gaia/live/live-voice-operations.md#azure-gpt-live-11)
+has independent configuration and can use a different resource.
 
 The conversational model is distinct from the audio transcription model. OpenAI sessions use `gpt-realtime-whisper` internally to produce live input transcripts. OpenAI translation sessions use `gpt-realtime-translate` as their session model and the same realtime transcription model for incoming audio. Ordinary request-based speech recognition remains available through `/audio/speech/stt/recognize` and its separate speech-to-text model catalog.
 
@@ -39,6 +56,11 @@ The Web, Windows, Android and iOS chat apps use GAIA's conversation sockets (`/r
 media worker. The two HTTP bootstrap methods above are available to custom clients through
 the SDK. A direct provider call made with them has no GAIA conversation ID or transcript.
 Use a GAIA conversation socket for [opt-in learning from caller speech and Fresh chat controls](./memory.md#fresh-chats).
+
+For example, `await client.createRealtimeWebRtcSession(stream, 'cedar')` on the browser
+Realtime client selects a live audio track and sends the offer and voice as JSON. Omitting the
+voice preserves the raw `application/sdp` exchange and the provider default. Close the returned
+peer connection when finished. The caller owns the input stream and stops its tracks.
 
 Use your configured API prefix if it differs from `/api/v1`. Both endpoints accept a valid GAIA
 bearer session or a full API key. Browser cookie sessions also require an allowed `Origin` and the

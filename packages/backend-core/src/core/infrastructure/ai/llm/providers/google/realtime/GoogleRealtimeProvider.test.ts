@@ -484,6 +484,26 @@ describe('GoogleRealtimeProvider', () => {
     sinon.assert.notCalled(tools.getSchemasForReferences);
   });
 
+  for (const name of ['propose_delegation', 'propose_routine']) {
+    it('rejects a hidden ' + name + ' even when the provider invents a function call', async () => {
+      tools.resolveForUser.resolves([{ name: 'find_work' }, { name }]);
+      tools.getApprovalPolicyForFunction.withArgs(name).returns({ mode: 'always', mandatory: true });
+      tools.getSchemasForFunctionNames.withArgs(['find_work']).returns([{ name: 'find_work', description: 'Lookup' }]);
+
+      const setup = await open();
+      expect(setup.tools[0].functionDeclarations.map((item: { name: string }) => item.name)).to.deep.equal(['find_work']);
+      await provider.handleIncomingMessage(JSON.stringify({
+        toolCall: { functionCalls: [{ name, args: {}, id: 'unexpected' }] },
+      }), 'one');
+
+      sinon.assert.notCalled(executor.execute);
+      expect(responses.args.some(([event]) => event.data.contentItem?.pendingApproval)).to.equal(false);
+      const result = JSON.parse(socket.send.lastCall.args[0] as string).toolResponse.functionResponses[0];
+      expect(result.id).to.equal('unexpected');
+      expect(result.response).to.have.property('error');
+    });
+  }
+
   it('decodes fragmented and ArrayBuffer fallback events', async () => {
     await open();
 

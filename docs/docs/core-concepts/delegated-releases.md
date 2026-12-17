@@ -95,3 +95,9 @@ GAIA requests `make_latest: false` when publishing. GitHub can still show the fi
 Use separate `published`, `asset`, `artifact`, `npm`, `dependency`, `build` and `sync` steps as appropriate. A successful workflow alone cannot prove delivery to registries, stores or deployment environments. Use a linked output for the supported operations below. For a future PR number, new approval, patch or other unbound input, start a separate plan once the target is known.
 
 A lost workflow dispatch ID, branch confirmation or publication response leaves that operation uncertain. Where supported, GAIA can reconstruct a result from correlated evidence such as an actor-bound commit. It never automatically repeats an uncertain write. Follow the [recovery runbook](./activity-recovery.md) for worker outages and restores.
+
+## Check a pull request created by an earlier step
+
+For a pull request opened by step one, use `checks example/client#@1 HEAD_SHA validate`. The step number is one-based. Replace HEAD_SHA with the full lowercase commit hash. The same read binding works in `ready` and `merged`. If you supply explicit dependencies, include the earlier draft step. The server requires the reviewed draft's authorization, a verified receipt, an exact numeric PR number and the same repository. A future PR cannot become an authorized merge target through this reference. Review the actual PR separately.
+
+For a dependency on a verified merge, use `dependency example/client @1 . @example/core@2.0.0` after the merge of that repository. A release step can only establish what its receipt verifies. Place required dependency, lockfile and CI checks **before** publication. A later check can detect an issue but cannot undo an earlier publication. See [planning and replanning](./autonomous-planning.md).

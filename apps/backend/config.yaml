@@ -1013,6 +1013,10 @@ workflows:
     privateKeyFile: ${WORKFLOWS_TEMPORAL_CLOUD_KEY_FILE:-}
 
 delegation:
+  planning:
+    enabled: ${DELEGATION_PLANNING_ENABLED:-false}
+    maxReplansPerProblem: ${DELEGATION_MAX_REPLANS:-3}
+    shadow: ${DELEGATION_PLANNING_SHADOW:-false}
   mode: ${DELEGATION_MODE:-off}
   workflows: ${DELEGATION_WORKFLOWS_ENABLED:-false}
   reminders: ${DELEGATION_REMINDERS_ENABLED:-false}
@@ -1340,6 +1344,7 @@ ai:
           realtimeWss:
             endpoint: ${AZURE_REALTIME_WSS_ENDPOINT:-""}
             endpointKey: ${AZURE_REALTIME_WSS_ENDPOINT_KEY:-""}
+            deployment: ${AZURE_REALTIME_DEPLOYMENT:-gpt-realtime-2.1}
 
       cerebras:
         enabled: ${CEREBRAS_LLM_PROVIDER_ENABLED:-false}
@@ -1586,6 +1591,11 @@ ai:
       maxTotalBytes: ${VOICE_CLONE_MAX_TOTAL_BYTES:-31457280}
     live:
       enabled: ${GPT_LIVE_ENABLED:-false}
+      # Optional deployment of gpt-live-1.1 on an Azure OpenAI resource.
+      azure:
+        deployment: ${AZURE_GPT_LIVE_DEPLOYMENT:-""}
+        endpoint: ${AZURE_OPENAI_ENDPOINT:-""}
+        apiKey: ${AZURE_OPENAI_ENDPOINT_KEY:-""}
       familiar:
         enabled: ${FAMILIAR_IO_LIVE_ENABLED:-false}
         apiKey: ${FAMILIAR_IO_API_KEY:-""}

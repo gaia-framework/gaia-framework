@@ -89,6 +89,19 @@ export interface Assignment extends Scope {
   releaseGrant?: { policyRevision: number; fingerprint: string; at: string };
   reminderGrant?: { policyRevision: number; label: string; at: string };
   outcomeAt?: string;
+  planningDecision?: {
+    version: 1;
+    at: string;
+    evidence: string;
+    revision: number;
+    reason: string;
+    steps?: string[];
+    shadow: boolean;
+    previousSteps: number;
+    removed: number;
+  };
+  replanDepth?: number;
+  routine?: { id: string; version: number };
   continuation?: { id: string; revision: number; origin: 'successor' | 'routine' };
   replaces?: { id: string; revision: number };
   requests: { id: string; key: string }[];
@@ -150,6 +163,14 @@ export function transition(a: Assignment, now: number, status: Status, detail: s
   a.detail = detail;
   a.nextCheckAt = terminal(a) ? undefined : time(Math.min(Date.parse(a.expiresAt), due ?? Infinity));
 }
+// Stopping follow-up clears its alert, but cannot erase the evidence.
+export function outcomeConcern(a: Assignment) {
+  const latest = a.audits?.[0];
+  if (latest?.changed) return 'reversed';
+  if (latest?.unknown || a.auditWarning) return 'uncertain';
+  return undefined;
+}
+
 export function item(a: Assignment) {
   const { id, detail, updatedAt, revision, projectId, assistantId, status } = a;
   const nextCheckAt = ['monitoring', 'running', 'uncertain', 'completed'].includes(status)
@@ -166,7 +187,7 @@ export function item(a: Assignment) {
     revision,
     actions: actions(a),
     needsYou:
-      !!a.auditWarning ||
+      !!outcomeConcern(a) ||
       (status === 'paused' && (!!a.changeBlocked || atChangeLimit(a))) ||
       ['review', 'uncertain', 'proposed'].includes(status) ||
       (status === 'waiting' && pending(a)?.kind === 'manual'),

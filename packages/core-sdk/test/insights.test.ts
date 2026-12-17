@@ -24,7 +24,9 @@ test('situation edits are revision checked and keep the selected project, Assist
   const budget = { ...scope, revision: 8, action: 'settings', investigationLimit: 0 } as const;
   assert.deepEqual((await client.updateContinuity(edit)).situations, []);
   assert.equal((await client.updateContinuity(budget)).investigationLimit, 0);
-  assert.deepEqual(commands, [edit, budget]);
+  const link = { ...edit, revision: 9, decision: 'confirm', relation: 'blocks', itemRevision: 3 } as const;
+  await client.updateContinuity(link);
+  assert.deepEqual(commands, [edit, budget, link]);
 });
 
 test('uses account scheduling hours in the revision-checked continuity contract', async () => {

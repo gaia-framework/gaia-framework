@@ -8,6 +8,7 @@ import type { Evidence } from '../../../application/Ports.js';
 import type { Assignment } from '../../../domain/Assignment.js';
 import { KnexStore } from '../../persistence/KnexStore.js';
 import * as assignments from '../../persistence/db/knex/migrations/delegations/20261215000001_delegations.js';
+import * as routines from '../../persistence/db/knex/migrations/delegations/20261216000001_routine_revisions.js';
 import * as spoken from '../../persistence/db/knex/migrations/delegations/20261215000008_voice.js';
 import * as continuity from '../../persistence/db/knex/migrations/delegations/20261215000007_continuity.js';
 import * as delivery from '../../persistence/db/knex/migrations/delegations/20261215000006_delivery.js';
@@ -40,7 +41,17 @@ export async function fixture() {
   const location = { schema, directory };
   const db = connection(location);
   const other = connection(location);
-  const migrations = [assignments, context, policy, allowance, controls, delivery, continuity, spoken];
+  const migrations = [
+    assignments,
+    context,
+    policy,
+    allowance,
+    controls,
+    delivery,
+    continuity,
+    spoken,
+    routines,
+  ];
   if (process.env.GAIA_ACTIVITY_TEST_POSTGRES) await db.schema.createSchema(schema);
   await db.schema.createTable('users', (t) => t.string('id').primary());
   const owner = randomUUID();

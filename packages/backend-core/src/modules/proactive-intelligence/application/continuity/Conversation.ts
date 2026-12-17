@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { InsightService } from '../InsightService.js';
 import type { Scope } from '../../domain/Insight.js';
+import { relationTypes } from '../../domain/continuity/Continuity.js';
 import { reserved } from '../../domain/continuity/Tracking.js';
 import { AppError } from '../../../../shared/types/errorTypes.js';
 
@@ -9,6 +10,12 @@ export const inquiry = z.strictObject({
   goalId: z.uuid().optional(),
 });
 const pinnedUpdate = z.strictObject({
+  relation: z
+    .enum(relationTypes)
+    .optional()
+    .describe(
+      'Only include a relationship the owner explicitly requested. dependsOn means the goal depends on the update. Labels never prove completion or grant permissions.',
+    ),
   itemId: z.uuid(),
   itemRevision: z.number().int().positive(),
   revision: z

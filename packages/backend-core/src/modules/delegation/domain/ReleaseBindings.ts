@@ -9,6 +9,7 @@ const heads: Record<string, number> = {
   publish: 4,
   published: 3,
   build: 2,
+  dependency: 2,
   sync: 2,
   provenance: 4,
 };
@@ -32,6 +33,21 @@ export function bindings(before: Step[], label: string) {
   const [kind, repo, arg, fourth] = fields;
   const slot = Object.hasOwn(heads, kind) ? heads[kind] : undefined;
   const result = new Map<number, Step>();
+  // A PR number identifies a read target only. Never bind a merge/write
+  // to a future PR whose contents have not been reviewed.
+  if (['checks', 'ready', 'merged'].includes(kind) && repo?.includes('#@')) {
+    const [name, ref, ...extra] = repo.split('#');
+    const draft = before[Number(ref.slice(1)) - 1];
+    if (
+      extra.length ||
+      !reference.test(ref) ||
+      draft?.kind !== 'draft-pr' ||
+      draft.label.split(' ')[1] !== name
+    )
+      throw invalid();
+    result.set(1, draft);
+    return result;
+  }
   if (!slot || !fields[slot]?.startsWith('@')) return result;
   const ref = fields[slot];
   result.set(slot, source(before, ref, 'merge', repo));
@@ -49,7 +65,7 @@ export function bindings(before: Step[], label: string) {
 }
 
 export function resolvedLabel(steps: Step[], step: Step): string {
-  if (!step.label.includes(' @')) return step.label;
+  if (!step.label.includes(' @') && !step.label.includes('#@')) return step.label;
   const index = steps.indexOf(step);
   const before = steps.slice(0, index === -1 ? 0 : index);
   const fields = step.label.split(' ');
@@ -62,13 +78,18 @@ export function resolvedLabel(steps: Step[], step: Step): string {
       !pattern.test(dependency.executionId)
     )
       throw invalid();
-    fields[position] = dependency.executionId;
+    if (dependency.kind === 'draft-pr') {
+      if (dependency.executionId.length > 9) throw invalid();
+      fields[position] = fields[position].split('#')[0] + '#' + dependency.executionId;
+    } else fields[position] = dependency.executionId;
   }
   return fields.join(' ');
 }
 
 export function validateBindings(before: Step[], label: string) {
   const fields = label.split(' ');
-  for (const [position] of bindings(before, label)) fields[position] = '0'.repeat(40);
+  for (const [position, source] of bindings(before, label)) {
+    fields[position] = source.kind === 'draft-pr' ? fields[position].split('#')[0] + '#1' : '0'.repeat(40);
+  }
   return fields.join(' ');
 }

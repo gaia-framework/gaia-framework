@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Form } from 'react-bootstrap';
+import { speechProviderName } from '../../../utils/speechProviderName';
 import type { useVoiceSelection } from '../../../hooks/voice/useVoiceSelection';
 
 export function VoiceModelPicker({ selection, disabled, labelled = false, className }: {
@@ -12,7 +13,8 @@ export function VoiceModelPicker({ selection, disabled, labelled = false, classN
       disabled={disabled || selection.loading} onChange={event => selection.selectModel(event.target.value)}>
       {!selection.model && <option value="">Select a voice model</option>}
       {selection.models.map(model => <option key={model.id} value={model.id}>
-        {model.displayName} · {model.provider}
+        {model.displayName}{!model.displayName.toLowerCase().includes(model.provider.toLowerCase()) &&
+          (model.provider === 'azure' ? ' (Azure)' : ' · ' + speechProviderName(model.provider))}
       </option>)}
     </Form.Select>;
   const voicePicker = <Form.Select id={`${id}-voice`} size="sm" aria-label="Voice" value={selection.voice?.id ?? ''}

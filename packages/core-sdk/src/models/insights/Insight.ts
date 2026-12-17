@@ -247,6 +247,8 @@ export interface InsightGoal {
   matches: string[];
 }
 export type InsightRelationship = 'verified' | 'confirmed' | 'suggested' | 'excluded' | 'available';
+export type InsightRelation =
+  'relatesTo' | 'dependsOn' | 'blocks' | 'supports' | 'verifies' | 'supersedes' | 'fulfills';
 export interface InsightSituation {
   outlook?: {
     status: 'on_track' | 'at_risk' | 'behind' | 'uncertain';
@@ -263,7 +265,22 @@ export interface InsightSituation {
   title: string;
   summary: string;
   updatedAt: string;
-  links: { itemId: string; title: string; reason: string; relationship: InsightRelationship }[];
+  linkReview?: {
+    verified: number;
+    confirmed: number;
+    suggested: number;
+    needsReview: number;
+    excluded: number;
+  };
+  links: {
+    itemId: string;
+    title: string;
+    reason: string;
+    relationship: InsightRelationship;
+    relation?: InsightRelation;
+    itemRevision?: number;
+    needsReview?: boolean;
+  }[];
   history: { at: string; detail: string }[];
   plan?: string;
   investigation?: string;
@@ -321,7 +338,14 @@ export type InsightContinuityChange =
       spokenBriefings?: boolean;
       briefingLength?: 'brief' | 'detailed';
     } & Partial<InsightLearning>)
-  | { action: 'situation_link'; id: string; itemId: string; decision: 'confirm' | 'exclude' | 'restore' }
+  | {
+      action: 'situation_link';
+      id: string;
+      itemId: string;
+      decision: 'confirm' | 'exclude' | 'restore';
+      relation?: InsightRelation;
+      itemRevision?: number;
+    }
   | {
       action: 'save_goal';
       targetAt?: string | null;

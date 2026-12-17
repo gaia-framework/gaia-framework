@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 import { OpenAILiveResponsesDelegation } from './OpenAILiveResponsesDelegation.js';
 import { OpenAILiveReceiptPlayback, parseCommittedReceipt, renderOpenAIReceipt, type synthesizeOpenAIReceipt } from './OpenAILiveReceiptPlayback.js';
-import { assertLiveContextBudget, liveReadbackInstructions } from './OpenAILiveTextEncoding.js';
+import { assertLiveContextBudget } from './OpenAILiveTextEncoding.js';
 import type { VoiceMediaPeer, VoiceMediaPeerFactory, VoiceMediaPeerState } from '../../../../../../domain/ports/speech/VoiceMediaPeer.js';
 import type { VoiceContextKind, VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart } from '../../../../../../domain/ports/speech/VoiceProvider.js';
 import { mapLiveRtcEvent } from './OpenAILiveRtcEventMapper.js';
@@ -14,7 +14,8 @@ interface LiveRtcOptions {
   standbyTimeoutSeconds?: number;
   observe?: VoiceConnectionObserver;
   synthesizeReceipt?: typeof synthesizeOpenAIReceipt;
-  /** The local comparison fixture can measure native speech. Deployed workers use verified playback. */
+  azureDeployment?: string;
+  /** Azure uses its own session for speech without assuming separate TTS and transcription deployments. */
   receiptReadback?: 'active_call';
 }
 
@@ -50,7 +51,8 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
     options: LiveRtcOptions = {}
   ): OpenAILiveRtcConnection {
     const connection = new OpenAILiveRtcConnection(client, input, factory, sink, options);
-    void connection.start().catch(error => connection.fail(liveStartupFailure(error, connection.startupStage)));
+    const provider = options.azureDeployment ? 'azure' : 'openai';
+    void connection.start().catch(error => connection.fail(liveStartupFailure(error, connection.startupStage, provider)));
 
     return connection;
   }
@@ -106,7 +108,7 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
     this.startupStage = 'create';
     const created = await this.client.live.create({
       session: {
-        model: this.input.model,
+        model: this.options.azureDeployment ?? this.input.model,
         store: false,
         ...(this.options.standbyTimeoutSeconds !== undefined && {
           wake_policy: { type: 'speech' as const },
@@ -129,7 +131,8 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
       return;
     }
 
-    this.sideband = new OpenAILiveSideband(this.client, created.session.id, event => this.receive(event), value => this.onAcknowledgment(value));
+    this.sideband = new OpenAILiveSideband(this.client, created.session.id, event => this.receive(event), value => this.onAcknowledgment(value),
+      this.options.azureDeployment && this.client.apiKey ? { 'api-key': this.client.apiKey } : undefined);
     this.startupStage = 'sideband';
 
     await this.sideband.connect();
@@ -160,8 +163,9 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
       if (this.ready || this.closing)
         return;
 
-      if (event.providerSessionId !== this.providerSessionId || event.model !== this.input.model
-        || event.voice !== this.input.voice) {
+      const matchesModel = event.model === this.input.model
+        || (this.options.azureDeployment && event.model === this.options.azureDeployment);
+      if (event.providerSessionId !== this.providerSessionId || !matchesModel || event.voice !== this.input.voice) {
         this.fail('live_configuration_mismatch');
 
         return;
@@ -258,7 +262,7 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
   private shareReceipt(text: string, delegationId: string | null, commandId: string, useActiveCall = false): void {
     const delegation = this.responses ? null : delegationId;
     if (useActiveCall || this.options.receiptReadback === 'active_call') {
-      const instruction = liveReadbackInstructions(text);
+      const instruction = this.receipts.captions.instructions(text);
       this.send({ type: 'session.instructions.append', content: instruction, delegation_id: delegation, event_id: commandId }, commandId);
 
       return;

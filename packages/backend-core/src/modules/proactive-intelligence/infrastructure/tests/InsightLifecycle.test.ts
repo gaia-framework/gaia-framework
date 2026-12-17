@@ -355,7 +355,9 @@ describe('Insights lifecycle with a real SQL lease', () => {
     });
     // A provider outage can let the original row expire before a revised
     // deadline arrives. The owner's confirmed relationship still applies.
-    await db('insight_items').where({ id: item.id }).update({ state: 'expired', expires: now - 1 });
+    await db('insight_items')
+      .where({ id: item.id })
+      .update({ state: 'expired', expires: now - 1 });
     initial.effortHistory = { minutes: 60, samples: 3 };
     initial.summary = 'Changed commitment time';
     initial.confirmedDueAt = '2026-03-09T11:00:00.000Z';
@@ -1470,7 +1472,9 @@ describe('Insights lifecycle with a real SQL lease', () => {
       assert.ok(update.revision > request.itemRevision);
       await assert.rejects(link(request), /changed/);
       assert.equal((await read()).revision, request.revision);
-      const receipt = await link({ ...request, itemRevision: update.revision });
+      const receipt = await link({ ...request, itemRevision: update.revision, relation: 'dependsOn' });
+      const linked = (await read()).situations[0].links.find((entry) => entry.itemId === request.itemId);
+      assert.equal(linked?.relation, 'dependsOn');
       assert.equal(receipt.goalId, request.goalId);
       assert.equal(receipt.linked, true);
     });
@@ -1627,6 +1631,57 @@ describe('Insights lifecycle with a real SQL lease', () => {
       const after = await waiting();
       assert.deepEqual(after.situations?.find((entry) => entry.id === goalId)?.links, []);
       assert.equal(after.situations?.find((entry) => entry.id === second.id)?.links[0].itemId, itemId);
+    });
+
+    it('suspends a typed relationship when evidence changes and requires a fresh review', async () => {
+      const { revision, goalId, itemId, itemRevision } = await create();
+      const action = {
+        action: 'situation_link',
+        id: goalId,
+        itemId,
+        itemRevision,
+        decision: 'confirm',
+        relation: 'blocks',
+      } as const;
+      const first = await api.continuity.update(owner, { ...action, revision });
+      const update = (view: typeof first) => view.situations[0].links.find((l) => l.itemId === itemId)!;
+      assert.equal(update(first).relation, 'blocks');
+      assert.equal(update(first).relationship, 'confirmed');
+      assert.equal(first.situations[0].linkReview.confirmed, 1);
+      const saved = (await repo.account(owner)).continuity?.goals[0].links?.[0];
+      assert.equal(saved?.relation, 'blocks');
+      assert.ok(saved?.sourceDigest);
+      assert.ok(!JSON.stringify(saved).includes(candidates[0].summary));
+
+      candidates[0].summary = 'A changed observatory briefing';
+      await tick();
+      const changed = await read();
+      assert.equal(update(changed).relationship, 'suggested');
+      assert.equal(update(changed).needsReview, true);
+      assert.equal(changed.situations[0].linkReview.needsReview, 1);
+      assert.ok(!changed.goals[0].matches.includes(itemId));
+      const speech = await briefing(api, owner, personal, { focus: 'blockers', goalId });
+      assert.deepEqual(speech.situations?.[0].links, []);
+      await assert.rejects(
+        api.continuity.update(owner, { ...action, revision: changed.revision }),
+        /changed/,
+      );
+      const reviewed = await api.continuity.update(owner, {
+        ...action,
+        revision: changed.revision,
+        relation: 'fulfills',
+        itemRevision: update(changed).itemRevision,
+      });
+      assert.equal(update(reviewed).relationship, 'confirmed');
+      assert.equal(update(reviewed).relation, 'fulfills');
+      assert.equal(reviewed.goals[0].state, 'active');
+      assert.equal(reviewed.situations[0].linkReview.needsReview, 0);
+
+      const [revoked] = candidates.splice(0, 1);
+      const hidden = await read();
+      assert.ok(!update(hidden));
+      assert.equal(hidden.situations[0].linkReview.confirmed, 0);
+      assert.ok(!JSON.stringify(hidden.situations).includes(revoked.summary));
     });
 
     it('never elevates a negated topic or silently re-links an excluded insight', async () => {

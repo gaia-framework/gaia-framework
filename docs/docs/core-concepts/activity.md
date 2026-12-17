@@ -167,6 +167,10 @@ If the response includes `partial: ["insight"]`, check **Insights → Settings**
 
 The briefing combines authorized assignments, interactive runs awaiting decisions, scheduled tasks, watchers, workflow runs, Insights goals and current Insights cards. Those cards can include evidence from memory, Adaptive Identity and connected services when enabled. The briefing uses the same visibility checks as the source and does not grant access to a provider.
 
+### Optional assisted planning
+
+With [planning enabled](./autonomous-planning.md), select planning preferences in the destination briefing. You can request checks for explicit targets, link an active Insights goal and choose how often to suggest a revised plan. [Parameterized routines](./parameterized-routines.md) support one-time inputs, versioned defaults and restore. [Outcome history](./planning-evaluation.md) separates externally verified steps from confirmations, feedback and uncertain effects. In another private conversation, [work lookup](./work-lookup.md) can find the same assignment with its current status.
+
 ### From an outline to an assignment
 
 1. Enter an objective. Use one milestone per line to specify the steps yourself. If you leave the steps blank, GAIA can suggest a bounded outline for common goals such as meeting preparation or a release. For less structured work, ask in chat or voice for a breakdown and inspect the resulting draft.
@@ -180,7 +184,7 @@ Refresh after a conflict before submitting another action. Bind milestone confir
 
 ### Learning and control
 
-Learning is off by default per destination. Enabling it considers new assignments started from proposals created during enrollment. Lessons summarize up to 100 recent outcomes, including explicit corrections, changed evidence and elapsed time including waits. Two successful matching step patterns can suggest a routine. Saving a routine is an owner action. Reuse starts a new preview, with prompts for fresh targets when the original contained commands, dates or changing identifiers. A prompt is a manual step until you replace it with a supported check. Use a new explicit plan for external changes.
+Learning is off by default per destination. Enabling it considers new assignments started from proposals created during enrollment. Lessons summarize up to 100 recent outcomes, including explicit corrections, changed evidence and elapsed time including waits. Two successful matching step patterns can suggest a routine. Saving a routine is an owner action. Reuse starts a new preview, with prompts for fresh targets when the original contained commands, dates or changing identifiers. A prompt is a manual step until you replace it with a supported check. With planning enabled, supply typed values for supported targets. Review every resulting external change in a new proposal.
 
 Follow the source link to inspect an outcome. Forgetting a lesson removes it from suggestions and plan advice. Turning learning off clears the learning window. Neither action deletes assignments or explicitly saved routines. This evidence remains in Activity and does not create personal facts, change the Assistant's personality or expand its permissions.
 

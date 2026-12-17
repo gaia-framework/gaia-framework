@@ -29,6 +29,8 @@ export function CallDuration({ startedAt }: { startedAt?: number }) {
     tick();
     return () => window.clearTimeout(timer);
   }, [startedAt]);
+  // Keep the final duration visible after disconnect. The setup screen has no elapsed time yet.
+  if (startedAt === undefined && seconds === 0) return null;
   return <span className="voice-call-inline-duration">
     {Math.floor(seconds / 60).toString().padStart(2, '0')}:{(seconds % 60).toString().padStart(2, '0')}
   </span>;

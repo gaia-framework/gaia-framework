@@ -13,7 +13,8 @@ import type { LoggerService } from '../../../core/domain/ports/services/LoggerSe
 import { FamiliarLiveConnection } from '../../../core/infrastructure/ai/llm/providers/familiar/live/FamiliarLiveConnection.js';
 import { familiarLiveEnabled, FAMILIAR_LIVE_BASE_URL, FAMILIAR_LIVE_MODEL, FAMILIAR_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/familiar/live/FamiliarLiveConfig.js';
 import { OpenAILiveRtcConnection } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveRtcConnection.js';
-import { OPENAI_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveConfig.js';
+import { AZURE_LIVE_ID, azureLiveConfig } from '../../../core/infrastructure/ai/llm/providers/azure/live/AzureLiveConfig.js';
+import { OPENAI_LIVE_MODEL, OPENAI_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveConfig.js';
 import CoreTypes from '../../../core/infrastructure/di/types.js';
 import { SharedTypes } from '../../../shared/di/types.js';
 import { startVoiceMediaHost } from './VoiceMediaHost.js';
@@ -77,6 +78,13 @@ export async function startVoiceMediaHostFromContainer(
 
   const openAIKey = config.getOptionalString('ai.llm.providers.openai.apiKey');
   const client = openAIKey ? new OpenAI({ apiKey: openAIKey, maxRetries: 0, timeout: 15000 }) : undefined;
+  const azure = azureLiveConfig(config);
+  const azureClient = azure && new OpenAI({
+    baseURL: azure.baseURL, apiKey: azure.apiKey, maxRetries: 0, timeout: 15000,
+    organization: null, project: null,
+    defaultHeaders: { Authorization: null, 'api-key': azure.apiKey },
+    fetchOptions: { redirect: 'error' }
+  });
   const standbyTimeoutSeconds = config.getOptionalNumber('voiceMedia.standbyTimeoutSeconds');
   const familiarKey = familiarLiveEnabled(config)
     ? config.getOptionalString('ai.speech.live.familiar.apiKey')?.trim()
@@ -87,7 +95,13 @@ export async function startVoiceMediaHostFromContainer(
     if (input.model === FAMILIAR_LIVE_MODEL && familiarKey && !input.responsesPlan)
       return FamiliarLiveConnection.connect(familiarUrl, familiarKey, input, peer, sink);
 
-    if (input.model !== FAMILIAR_LIVE_MODEL && client)
+    if (input.model === AZURE_LIVE_ID && azureClient && azure)
+      return OpenAILiveRtcConnection.connect(azureClient, { ...input, model: OPENAI_LIVE_MODEL }, peer, sink, {
+        azureDeployment: azure.deployment, receiptReadback: 'active_call',
+        standbyTimeoutSeconds, observe: voiceConnectionObserver(logger, input.session, metrics)
+      });
+
+    if (input.model === OPENAI_LIVE_MODEL && client)
       return OpenAILiveRtcConnection.connect(client, input, peer, sink, {
         standbyTimeoutSeconds, observe: voiceConnectionObserver(logger, input.session, metrics)
       });

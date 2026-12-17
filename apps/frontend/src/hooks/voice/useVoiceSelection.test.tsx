@@ -299,6 +299,20 @@ describe.each(['modal', 'inline'] as const)('%s call lifecycle', surface => {
   const content = () => surface === 'modal' ? modal()
     : <ConversationVoiceCall display="inline" backendUrl="ws://localhost/realtime" onClose={() => undefined} />;
 
+  it('selects the Azure route independently of an OpenAI deployment with the same base model', async () => {
+    const model = 'gpt-live-1.1';
+    const azure = { ...live, id: 'azure:' + model, providerModel: model, provider: 'azure', displayName: 'GPT-Live-1.1 (Azure)' };
+    const openai = { ...live, id: 'openai:' + model, providerModel: model, displayName: 'GPT-Live-1.1' };
+    fixture.listModels.mockResolvedValue({ protocolVersions: [1], models: [openai, azure] } satisfies VoiceCatalog);
+    render(content());
+    await waitFor(() => expect(picker()).toHaveValue(openai.id));
+    fireEvent.change(picker(), { target: { value: azure.id } });
+    expect(picker()).toHaveValue(azure.id);
+    expect(screen.getByRole('option', { name: azure.displayName })).toBeInTheDocument();
+    expect(fixture.setPlatform).toHaveBeenLastCalledWith('azure');
+    expect(connect()).toBeEnabled();
+  });
+
   it('uses the available Live model when Realtime is unavailable', async () => {
     fixture.listModels.mockResolvedValue({
       protocolVersions: [0, 1],

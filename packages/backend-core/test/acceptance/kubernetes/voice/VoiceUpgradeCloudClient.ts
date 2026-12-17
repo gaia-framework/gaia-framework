@@ -14,7 +14,7 @@ export interface UpgradeMediaGrant {
 export class VoiceUpgradeCloudClient {
     private readonly room: LiveKitVoiceRoom;
 
-    constructor(grant: UpgradeMediaGrant, receive: (nonSilentBytes: number) => void, state: (value: string) => void) {
+    constructor(grant: UpgradeMediaGrant, receive: (nonSilentBytes: number, pcm: Uint8Array) => void, state: (value: string) => void) {
         this.room = new LiveKitVoiceRoom({ url: grant.url, token: grant.token, room: grant.room,
             identity: grant.identity, microphoneIdentity: grant.assistantIdentity,
             microphoneTrack: grant.assistantTrack, assistantTrack: grant.microphoneTrack }, {
@@ -24,7 +24,7 @@ export class VoiceUpgradeCloudClient {
                 for (let offset = 0; offset < view.byteLength; offset += 2)
                     if (Math.abs(view.getInt16(offset, true)) > 100)
                         nonSilent += 2;
-                receive(nonSilent);
+                receive(nonSilent, pcm);
             },
             state,
             dropped: samples => state(`dropped:${samples}`)
