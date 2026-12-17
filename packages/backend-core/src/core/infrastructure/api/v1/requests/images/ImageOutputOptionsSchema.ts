@@ -11,6 +11,7 @@ export const imageOutputOptionsSchema = {
 };
 
 export const imageOutputCapabilitiesSchema = z.object({
+  referenceTagPrefix: z.string().optional(),
   qualities: z.array(z.string()).optional(),
   backgrounds: z.array(z.string()).optional(),
   outputFormats: z.array(z.string()).optional(),
@@ -26,6 +27,7 @@ export const imageOutputCapabilitiesSchema = z.object({
   customSize: z
     .object({
       multiple: z.number(),
+      pixelRounding: z.int().positive().optional(),
       maxEdge: z.number(),
       minPixels: z.number(),
       maxPixels: z.number(),

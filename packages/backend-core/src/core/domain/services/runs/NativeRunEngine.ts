@@ -1310,10 +1310,21 @@ export class NativeRunEngine implements RunEngine {
       throw classifyStoredAIExecutionFailure('provider_request_rejected');
     }
 
-    // A selected listening range does not authorize sending the entire file to a music model.
-    const triggerAudioIds = input.audioUnderstanding ? [] :
-      trigger?.content.flatMap(item => item.type === 'audio' ? [item.mediaId] : []);
-    return { triggerImageIds, triggerAudioIds };
+    // A selection does not authorize a generation tool to send the entire file.
+    const audio = trigger?.content.flatMap(item => item.type === 'audio' ? [item.mediaId] : []);
+    const video = trigger?.content.flatMap(item => item.type === 'video' ? [item.mediaId] : []);
+    const partialVideo = input.videoUnderstanding?.review === 'range';
+    const rangeRestrictedMediaIds = [
+      ...(input.audioUnderstanding ? audio ?? [] : []),
+      ...(partialVideo ? video ?? [] : []),
+    ];
+
+    return {
+      triggerImageIds,
+      triggerAudioIds: input.audioUnderstanding ? [] : audio,
+      triggerVideoIds: partialVideo ? [] : video,
+      ...(rangeRestrictedMediaIds.length && { rangeRestrictedMediaIds }),
+    };
   }
 
   private async workflowWritesSuspended(run: Run): Promise<boolean> {

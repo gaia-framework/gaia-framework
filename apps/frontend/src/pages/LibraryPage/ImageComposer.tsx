@@ -1,14 +1,18 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Alert, Button, Form, Modal, Spinner } from 'react-bootstrap';
-import type { GenerateImageParams, ImageGenerationModelInfo, MediaDto } from '@gaia-framework/browser-sdk';
+import type { EditImageParams, GenerateImageParams, ImageGenerationModelInfo, MediaDto } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../hooks/useServices';
 import SavedMediaPicker from './SavedMediaPicker';
+import { ImageReferences, useImageReferences, type ImageStart, type useImageEditors } from './ImageReferences';
 import { useTheme } from '../../hooks/useTheme';
 
 type Props = {
   models: ImageGenerationModelInfo[];
+  editors: ReturnType<typeof useImageEditors>;
+  initialReference?: ImageStart;
   onClose: () => void;
   onGenerated: () => void;
+  onUploaded?: () => void;
 };
 
 const operations = {
@@ -17,11 +21,29 @@ const operations = {
   cutout: { label: 'Isolate a subject', action: 'Create cutout' },
 } as const;
 
-export default function ImageComposer({ models, onClose, onGenerated }: Readonly<Props>) {
-  const { mediaService } = useServices();
+function sizeIssue(value: string, caps: ImageGenerationModelInfo['capabilities']) {
+  const limits = caps?.customSize;
+  if (!value || value === 'auto' || !limits?.pixelRounding) return '';
+  if (!/^[1-9]\d{0,4}x[1-9]\d{0,4}$/.test(value)) return 'Enter width and height in pixels, for example 1280x720.';
+
+  const [width, height] = value.split('x').map(Number);
+  if (Math.max(width, height) / Math.min(width, height) > limits.maxAspectRatio) {
+    return `Choose an aspect ratio from 1:${limits.maxAspectRatio} to ${limits.maxAspectRatio}:1.`;
+  }
+
+  const step = limits.pixelRounding;
+  const pixels = Math.ceil(width / step) * Math.ceil(height / step) * step ** 2;
+  if (pixels < limits.minPixels || pixels > limits.maxPixels || Math.max(width, height) > limits.maxEdge) {
+    return `Use ${limits.minPixels.toLocaleString()}–${limits.maxPixels.toLocaleString()} pixels. Each side rounds up to a multiple of ${step} for this check.`;
+  }
+  return '';
+}
+
+export default function ImageComposer({ models, editors, initialReference, onClose, onGenerated, onUploaded }: Readonly<Props>) {
+  const { mediaService, imageService } = useServices();
   const { theme } = useTheme();
   const id = useId();
-  const [modelId, setModelId] = useState(models[0]?.id ?? '');
+  const [modelId, setModelId] = useState(initialReference?.model.id ?? models[0]?.id ?? '');
   const [operation, setOperation] = useState<GenerateImageParams['operation']>();
   const [sources, setSources] = useState<MediaDto[]>([]);
   const [nextCursor, setNextCursor] = useState<string>();
@@ -33,15 +55,34 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
   const [background, setBackground] = useState('');
   const [format, setFormat] = useState('');
   const [quality, setQuality] = useState('');
+  const [count, setCount] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
+  const editRequest = useRef<{ signature: string; key: string }>(null);
   const caps = models.find(model => model.id === modelId)?.capabilities;
+  const references = useImageReferences({
+    model: modelId, prefix: caps?.referenceTagPrefix, editors, initial: initialReference?.media, busy, prompt, onPrompt: setPrompt,
+    onUploaded(item) {
+      setSources(current => [item, ...current.filter(source => source.id !== item.id)]);
+      onUploaded?.();
+    },
+  });
+  const editing = references.items.length > 0;
+  const canReference = !!references.editor;
+  const maximum = editing ? references.maxOutputs : caps?.maxOutputImages ?? 1;
+  const outputCount = Math.min(maximum, count);
+  const sizeError = sizeIssue(size, caps);
+
+  // Removing the last reference should never silently increase the billed count.
+  useEffect(() => {
+    if (maximum > 0) setCount(current => Math.min(maximum, current));
+  }, [maximum]);
 
   useEffect(() => () => active.current?.abort(), []);
 
   useEffect(() => {
-    if (!operation) return;
+    if (!operation && !canReference) return;
     const request = new AbortController();
     sourceRequest.current = request;
     setNextCursor(undefined);
@@ -49,12 +90,15 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
     setSources([]);
     setSourceId('');
     void mediaService.listMedia({ type: 'image', limit: 100 }).then(page => {
-      if (!request.signal.aborted) { setSources(page.items); setNextCursor(page.nextCursor ?? undefined); }
+      if (!request.signal.aborted) {
+        setSources(previous => [...previous, ...page.items.filter(item => !previous.some(source => source.id === item.id))]);
+        setNextCursor(page.nextCursor ?? undefined);
+      }
     }).catch(() => {
       if (!request.signal.aborted) setError('Could not load your saved images.');
     }).finally(() => { if (!request.signal.aborted) setLoadingSources(false); });
     return () => request.abort();
-  }, [mediaService, operation]);
+  }, [mediaService, operation, canReference]);
 
   async function loadMoreSources() {
     if (loadingSources || !nextCursor) return;
@@ -85,6 +129,8 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
 
   function chooseModel(value: string) {
     setModelId(value);
+    setCount(1);
+    references.uploads.clearError();
     setOperation(undefined);
     setSize('');
     setQuality('');
@@ -101,7 +147,47 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
   const selectedSource = sources.find(source => source.id === sourceId);
   const upscaleSizes = caps?.upscaleSizes ?? ['2048x2048', '4096x4096', '8192x8192'];
 
-  const canGenerate = operation ? Boolean(sourceId) : Boolean(prompt.trim());
+  function submitLabel() {
+    if (operation === 'cutout' && modelId.startsWith('ideogram/')) return 'Remove background';
+    if (operation) return operations[operation].action;
+    if (outputCount > 1) return editing ? `Save as ${outputCount} new images` : `Generate ${outputCount} images`;
+    return editing ? 'Save as new image' : 'Generate image';
+  }
+
+  const canGenerate = !sizeError && !references.error && !references.uploads.uploading && outputCount > 0 &&
+    (operation ? Boolean(sourceId) : Boolean(prompt.trim()));
+
+  async function edit(signal: AbortSignal) {
+    const params: EditImageParams = {
+      model: modelId,
+      prompt: prompt.trim(),
+      inputMediaIds: references.items.map(item => item.id),
+      ...(size && { size: size as EditImageParams['size'] }),
+      ...(format && { outputFormat: format as EditImageParams['outputFormat'] }),
+      ...(outputCount > 1 && { numberOfImages: outputCount }),
+    };
+    // Retrying the same edit after a network interruption should not bill twice.
+    const signature = JSON.stringify(params);
+    if (editRequest.current?.signature !== signature) {
+      editRequest.current = { signature, key: crypto.randomUUID() };
+    }
+    const response = await imageService.editImage(params, editRequest.current.key, signal);
+    return response.images?.length;
+  }
+
+  async function create(signal: AbortSignal) {
+    const result = await mediaService.generateImage({
+      model: modelId,
+      prompt: operation === 'upscale' ? 'Upscale image' : prompt.trim(),
+      ...(operation && { operation, sourceMediaId: sourceId }),
+      ...((size || operation === 'upscale') && { size: size || upscaleSizes[0] }),
+      ...(quality && { quality: quality as GenerateImageParams['quality'] }),
+      ...(background && { background: background as GenerateImageParams['background'] }),
+      ...(format && { outputFormat: format as GenerateImageParams['outputFormat'] }),
+      ...(!operation && outputCount > 1 && { numberOfImages: outputCount }),
+    }, signal);
+    return result.media?.length;
+  }
 
   async function generate() {
     if (active.current || !canGenerate) return;
@@ -110,16 +196,8 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
     setBusy(true);
     setError('');
     try {
-      const result = await mediaService.generateImage({
-        model: modelId,
-        prompt: operation === 'upscale' ? 'Upscale image' : prompt.trim(),
-        ...(operation && { operation, sourceMediaId: sourceId }),
-        ...((size || operation === 'upscale') && { size: size || upscaleSizes[0] }),
-        ...(quality && { quality: quality as GenerateImageParams['quality'] }),
-        ...(background && { background: background as GenerateImageParams['background'] }),
-        ...(format && { outputFormat: format as GenerateImageParams['outputFormat'] }),
-      }, request.signal);
-      if (!result.media?.length) throw new Error('The server returned no saved image. Check the library before retrying.');
+      const saved = await (editing ? edit(request.signal) : create(request.signal));
+      if (!saved) throw new Error('The server returned no saved image. Check the library before retrying.');
       if (!request.signal.aborted) {
         onGenerated();
         onClose();
@@ -135,9 +213,9 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
   return (
     <Modal show centered scrollable dialogClassName="library-dialog library-composer-dialog" onHide={onClose} data-bs-theme={theme} aria-labelledby={id}>
       <Modal.Header closeButton><Modal.Title id={id}>Create image</Modal.Title></Modal.Header>
-      <Modal.Body>
+      <Modal.Body onPaste={references.uploads.paste}>
         <Form id={id + '-form'} onSubmit={event => { event.preventDefault(); void generate(); }}>
-          <fieldset disabled={busy} className="video-composer-fields">
+          <fieldset disabled={busy || references.uploads.uploading} className="video-composer-fields">
             <Form.Group controlId={id + '-model'}>
               <Form.Label>Model</Form.Label>
               <Form.Select value={modelId} onChange={event => chooseModel(event.target.value)}>
@@ -176,15 +254,23 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
             </Form.Group>}
             {operation !== 'upscale' && !(operation === 'cutout' && modelId.startsWith('ideogram/')) && <Form.Group controlId={id + '-prompt'}>
               <Form.Label>{operation === 'cutout' ? 'Subject to keep (optional)' : operation === 'layers' ? 'Layer instructions (optional)' : 'Prompt'}</Form.Label>
-              <Form.Control as="textarea" rows={3} placeholder={promptExample} required={!operation} value={prompt} onChange={event => setPrompt(event.target.value)} />
+              <Form.Control as="textarea" rows={3} ref={references.tags.field}
+                placeholder={editing ? 'Describe what to change or how to combine the images…' : promptExample}
+                required={!operation} value={prompt} onChange={event => setPrompt(event.target.value)} />
             </Form.Group>}
+            <ImageReferences references={references} sources={sources}
+              loadingSources={loadingSources} more={nextCursor ? () => void loadMoreSources() : undefined} />
+            {references.error && <div role="status" className="video-validation">{references.error}</div>}
             <div className="image-output-settings">
               {!operation && !!caps?.sizes?.length && <Form.Group controlId={id + '-size'}>
                 <Form.Label>Size</Form.Label>
                 <Form.Control as={caps.customSize ? 'input' : 'select'} list={caps.customSize ? id + '-sizes' : undefined}
-                  placeholder="Model default" value={size} onChange={event => setSize(event.target.value)}>
+                  placeholder="Model default" value={size} isInvalid={!!sizeError}
+                  onChange={event => setSize(event.target.value.replace(/[×X]/, 'x'))}>
                   {caps.customSize ? undefined : <><option value="">Model default</option>{caps.sizes.map(value => <option key={value}>{value}</option>)}</>}
                 </Form.Control>
+                {sizeError && <Form.Control.Feedback type="invalid" role="status">{sizeError}</Form.Control.Feedback>}
+                {caps.customSize?.pixelRounding && !sizeError && <Form.Text>Choose a preset or enter exact pixels, e.g. 1280x720.</Form.Text>}
                 {size === '8192x8192' && <Form.Text>An 8K PNG can exceed the server’s media limit. JPEG produces smaller opaque images.</Form.Text>}
                 {caps.customSize && <datalist id={id + '-sizes'}>{caps.sizes.map(value => <option key={value} value={value} />)}</datalist>}
               </Form.Group>}
@@ -213,6 +299,12 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
                     <option key={value} value={value}>{value.toUpperCase()}</option>)}
                 </Form.Select>
               </Form.Group>}
+              {!operation && maximum > 1 && <Form.Group controlId={id + '-count'} className="image-count">
+                <Form.Label>Images</Form.Label>
+                <Form.Select value={outputCount} onChange={event => setCount(Number(event.target.value))}>
+                  {Array.from({ length: maximum }, (_, index) => <option key={index + 1}>{index + 1}</option>)}
+                </Form.Select>
+              </Form.Group>}
             </div>
           </fieldset>
           {busy && <p className="video-status mt-3 mb-0" role="status">Creating your image. Keep this dialog open until it’s saved.</p>}
@@ -222,7 +314,7 @@ export default function ImageComposer({ models, onClose, onGenerated }: Readonly
       <Modal.Footer>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         <Button type="submit" form={id + '-form'} disabled={busy || !canGenerate}>
-          {busy && <Spinner size="sm" className="me-2" />}{operation === 'cutout' && modelId.startsWith('ideogram/') ? 'Remove background' : operation ? operations[operation].action : 'Generate image'}
+          {busy && <Spinner size="sm" className="me-2" />}{submitLabel()}
         </Button>
       </Modal.Footer>
     </Modal>

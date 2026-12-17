@@ -21,7 +21,17 @@ export interface ImageOutputCapabilities {
     minFrameDurationMs: number;
     maxFrameDurationMs: number;
   };
-  customSize?: { multiple: number; maxEdge: number; minPixels: number; maxPixels: number; maxAspectRatio: number };
+  /** Ordered references may be named with this prefix and a one-based index. */
+  referenceTagPrefix?: string;
+  customSize?: {
+    multiple: number;
+    /** Round each edge up for the pixel budget only. The requested dimensions stay exact. */
+    pixelRounding?: number;
+    maxEdge: number;
+    minPixels: number;
+    maxPixels: number;
+    maxAspectRatio: number;
+  };
 }
 
 export class ImageOutputValidationError extends Error {
@@ -66,10 +76,28 @@ export function validateImageSize(size: string, sizes: readonly string[], custom
   const match = /^(\d{1,5})x(\d{1,5})$/.exec(size);
   if (!custom || !match) throw new ImageOutputValidationError('The selected image model does not support this size.');
   const width = Number(match[1]), height = Number(match[2]);
+  const unit = custom.pixelRounding ?? 1;
+  const pixels = Math.ceil(width / unit) * Math.ceil(height / unit) * unit * unit;
+
   if (!width || !height || width % custom.multiple || height % custom.multiple
     || Math.max(width, height) > custom.maxEdge || Math.max(width, height) / Math.min(width, height) > custom.maxAspectRatio
-    || width * height < custom.minPixels || width * height > custom.maxPixels) {
+    || pixels < custom.minPixels || pixels > custom.maxPixels) {
     throw new ImageOutputValidationError('Image dimensions exceed the selected model size limits.');
+  }
+}
+
+/** Numeric reference labels are one-based and case-sensitive. Plain prompts remain valid. */
+export function validateImageReferenceTags(prompt: string, count: number, prefix?: string): void {
+  if (!prefix) return;
+
+  for (const [, label, index] of prompt.matchAll(/(@[A-Za-z]+)(\d+)\b/g)) {
+    if (label.toLowerCase() !== prefix.toLowerCase()) continue;
+    if (count === 0) {
+      throw new ImageOutputValidationError('Select reference images before using image tags.');
+    }
+    if (label !== prefix || index.startsWith('0') || Number(index) > count) {
+      throw new ImageOutputValidationError(`Use ordered image tags starting at ${prefix}1 for the selected references.`);
+    }
   }
 }
 

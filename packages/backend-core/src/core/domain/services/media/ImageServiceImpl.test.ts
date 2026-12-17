@@ -39,7 +39,7 @@ describe("ImageServiceImpl", () => {
 
       const result = await imageService.generateImages(prompt);
       sinon.assert.calledOnceWithExactly(factoryMock.getService, "default-image-model");
-      sinon.assert.calledOnceWithExactly(providerMock.generateImages, { prompt, model: "default-image-model", numberOfImages: undefined });
+      sinon.assert.calledOnceWithExactly(providerMock.generateImages, { prompt, model: "default-image-model", numberOfImages: undefined }, undefined);
       expect(result).to.deep.equal(images);
       expect(result[0]).to.match(/^https?:\/\//);
     });
@@ -55,9 +55,9 @@ describe("ImageServiceImpl", () => {
       factoryMock.getService.withArgs(model).returns(providerMock);
       providerMock.generateImages.resolves(images);
 
-      const result = await imageService.generateImages(prompt, model, numberOfImages);
+      const result = await imageService.generateImages(prompt, model, numberOfImages, undefined, "owner");
       sinon.assert.calledOnceWithExactly(factoryMock.getService, model);
-      sinon.assert.calledOnceWithExactly(providerMock.generateImages, { prompt, model, numberOfImages});
+      sinon.assert.calledOnceWithExactly(providerMock.generateImages, { prompt, model, numberOfImages }, "owner");
       expect(result).to.deep.equal(images);
       expect(result[0]).to.match(/^data:image\/png;base64,/);
     });

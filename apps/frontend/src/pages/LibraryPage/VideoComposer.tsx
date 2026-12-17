@@ -1,7 +1,10 @@
-import { useEffect, useId, useRef, useState, type ClipboardEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Alert, Button, Form, Modal, Spinner } from 'react-bootstrap';
-import { imageUploadError, IMAGE_UPLOAD_TYPES, mediaTitle } from './mediaPresentation';
-import FileUploadOutlined from '@mui/icons-material/FileUploadOutlined';
+import { ReferenceUploads, useReferenceUploads } from './ReferenceUploads';
+import { useReferenceTags, videoTags } from './referenceTags';
+import {
+  AudioReferenceOptions, IndexedVideoHints, referenceIssue, supportsReference, type AudioChoice, type VideoStart,
+} from './VideoReferenceOptions';
 import type {
   GenerateVideoParams,
   MediaDto,
@@ -15,7 +18,10 @@ import SavedMediaPicker from './SavedMediaPicker';
 import { VideoReferenceList, type VideoReferenceChoice } from './VideoReferenceList';
 
 type Choice = VideoReferenceChoice;
-type Mode = 'reference' | 'frames' | 'edit' | 'extend';
+type Mode = VideoStart['mode'] | 'frames';
+
+const keepAudio = "Keep @Video1's original audio unchanged.";
+
 function nextRole(mode: Mode, items: Choice[]): VideoReference['role'] {
   if (mode !== 'frames') return 'reference';
   return items.some(({ role }) => role === 'firstFrame') ? 'lastFrame' : 'firstFrame';
@@ -28,6 +34,15 @@ function preferredModel(models: VideoGenerationModelInfo[], provider = models[0]
 
 function startFrameOnly(caps: VideoGenerationModelInfo['capabilities']) {
   return caps?.startFrameOnly || (!!caps?.imageToVideo && !caps.firstLastFrames && !caps.referenceImages);
+}
+
+function defaultDuration(caps: VideoGenerationModelInfo['capabilities']) {
+  return caps?.automaticDuration ? '-1' : String(caps?.durationSeconds?.textToVideo.default ?? 5);
+}
+
+function videoLimit(caps: VideoGenerationModelInfo['capabilities'], mode: Mode) {
+  const extra = mode === 'extend' && caps?.extensionUsesFirstVideo ? 1 : 0;
+  return (caps?.referenceLimits?.maxVideos ?? 0) + extra;
 }
 
 function selectionError(model: VideoGenerationModelInfo | undefined, mode: Mode, items: Choice[]) {
@@ -60,7 +75,7 @@ function selectionError(model: VideoGenerationModelInfo | undefined, mode: Mode,
     if (
       limits &&
       (count('image') > limits.maxImages ||
-        count('video') > limits.maxVideos ||
+        count('video') > videoLimit(caps, mode) ||
         count('audio') > limits.maxAudio)
     )
       return 'The selected references exceed this model’s limit.';
@@ -68,7 +83,7 @@ function selectionError(model: VideoGenerationModelInfo | undefined, mode: Mode,
     if (mode === 'extend' && caps?.extensionVideoOnly && count('video') !== items.length)
       return 'HappyWan accepts only video references for extension.';
   }
-  return '';
+  return caps && limits ? referenceIssue(items.map(item => item.media), caps, limits) : '';
 }
 
 export default function VideoComposer({
@@ -79,7 +94,7 @@ export default function VideoComposer({
   models,
 }: Readonly<{
   models: VideoGenerationModelInfo[];
-  initialReference?: { image: MediaDto; model: VideoGenerationModelInfo };
+  initialReference?: VideoStart;
   onClose: () => void;
   onGenerated?: () => void;
   onUploaded?: () => void;
@@ -93,25 +108,23 @@ export default function VideoComposer({
   const [library, setLibrary] = useState<MediaDto[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [items, setItems] = useState<Choice[]>(() => initialReference
-    ? [{ media: initialReference.image, role: 'reference', key: 0 }]
+    ? [{ media: initialReference.media, role: 'reference', key: 0 }]
     : [],
   );
-  const [mode, setMode] = useState<Mode>('reference');
+  const [mode, setMode] = useState<Mode>(initialReference?.mode ?? 'reference');
   const [prompt, setPrompt] = useState('');
   const [ratio, setRatio] = useState('adaptive');
   const [resolution, setResolution] = useState('480p');
-  const [duration, setDuration] = useState(() => initialModel?.capabilities?.automaticDuration ? '-1' : '5');
+  const [duration, setDuration] = useState(() => defaultDuration(initialModel?.capabilities));
+  const durationChosen = useRef(false);
+  const [audioMode, setAudioMode] = useState<AudioChoice>('reference');
   const [renderMode, setRenderMode] = useState<NonNullable<GenerateVideoParams['renderMode']>>('quality');
   const [audio, setAudio] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState('');
   const [result, setResult] = useState<{ media: MediaDto; extension: boolean }>();
   const active = useRef<AbortController | null>(null);
-  const upload = useRef<AbortController | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const nextChoiceKey = useRef(1);
   const model = models.find((m) => m.id === modelId);
   const caps = model?.capabilities;
@@ -128,13 +141,56 @@ export default function VideoComposer({
   const imageSlots = onlyExtensionVideo ? 0 : Math.max(0, Math.min(remaining,
     mode !== 'frames' && limits ? limits.maxImages - items.filter(({ media }) => media.type === 'image').length : remaining,
   ));
+  const selected = items.map(item => item.media);
+  const videos = selected.filter(item => item.type === 'video');
+  const recordings = selected.filter(item => item.type === 'audio');
+  const previous = mode === 'extend' && !!caps?.extensionUsesFirstVideo;
+  const indexed = caps?.referenceTagStyle === 'indexed';
+  const tags = useReferenceTags(indexed ? videoTags(selected, previous) : undefined, prompt, setPrompt);
+  const videoSlots = Math.max(0, Math.min(remaining, videoLimit(caps, mode) - videos.length));
+  const audioSlots = Math.max(0, Math.min(remaining, (limits?.maxAudio ?? 0) - recordings.length));
+  const uploads = useReferenceUploads({
+    selected, capabilities: caps, onUploaded,
+    disabled: !canReference || onlyExtensionVideo || busy || !!result,
+    slots: {
+      image: imageSlots,
+      video: caps?.uploadPartBytes && caps.maxVideoUploadBytes && limits?.maxVideos ? videoSlots : undefined,
+      audio: caps?.uploadPartBytes && caps.maxAudioUploadBytes && limits?.maxAudio ? audioSlots : undefined,
+    },
+    onAdd(media) {
+      setLibrary(current => [media, ...current.filter(({ id }) => id !== media.id)]);
+      addLibraryItem(media);
+    },
+  });
+  const { uploading } = uploads;
+  const allowOriginalAudio = indexed && mode === 'edit' && !!videos.length && !!caps?.audioReferenceModes?.includes('soundtrack');
+  const audioReferenceMode = audioMode !== 'original' && audioMode !== 'reference' && recordings.length &&
+    caps?.audioReferenceModes?.includes(audioMode) ? audioMode : undefined;
+  const applyOriginalAudio = allowOriginalAudio && audioMode === 'original' && !prompt.trimEnd().endsWith(keepAudio);
+  const submittedPrompt = applyOriginalAudio ? prompt.trim() + '\n' + keepAudio : prompt.trim();
+  const fixedResolution = indexed && caps?.resolutions.length === 1 ? caps.resolutions[0] : undefined;
   const imageRoles: VideoReference['role'][] = caps?.firstLastFrames && !singleFrame
     ? ['reference', 'firstFrame', 'lastFrame']
     : [mode === 'frames' && singleFrame ? 'firstFrame' : 'reference'];
+
+  function chooseMode(value: Mode) {
+    setMode(value);
+    if ((value === 'extend' && audioMode === 'soundtrack') || (value !== 'edit' && audioMode === 'original')) {
+      setAudioMode('reference');
+    }
+    uploads.clearError();
+    setError('');
+  }
+
   function chooseModel(nextId: string) {
     const next = models.find((m) => m.id === nextId)?.capabilities;
     setModelId(nextId);
-    if (next?.automaticDuration !== caps?.automaticDuration) setDuration(next?.automaticDuration ? '-1' : '5');
+    if (!durationChosen.current || next?.automaticDuration !== caps?.automaticDuration) {
+      setDuration(defaultDuration(next));
+      durationChosen.current = false;
+    }
+    uploads.clearError();
+    setAudioMode('reference');
     if (
       (mode === 'edit' && !next?.videoEditing) ||
       (mode === 'extend' && !next?.videoExtension) ||
@@ -161,7 +217,8 @@ export default function VideoComposer({
   const durationUnavailable = !!caps?.durationControl && !smartEdit &&
     !(duration === '-1' && automaticDuration) && !durationOptions.includes(Number(duration));
   const invalid =
-    selectionError(model, mode, items) ||
+    selectionError(model, mode, items) || tags.error ||
+    (indexed && submittedPrompt.length > 32000 ? 'Shorten the prompt to leave room for the audio instruction.' : '') ||
     (durationUnavailable ? 'Choose an available duration for this model.' : '');
   useEffect(() => {
     let mounted = true;
@@ -185,70 +242,17 @@ export default function VideoComposer({
       });
     return () => {
       mounted = false;
-      upload.current?.abort();
     };
   }, [mediaService]);
 
   function addLibraryItem(media: MediaDto) {
     const key = nextChoiceKey.current++;
-    setUploadError('');
+    uploads.clearError();
     setItems(previous => [...previous, { media, key, role: nextRole(mode, previous) }]);
   }
 
-  async function uploadImages(files: File[]) {
-    if (!canReference || onlyExtensionVideo || active.current || upload.current || !files.length) return;
-    if (files.length > imageSlots) {
-      setUploadError(imageSlots < 1 ? 'Remove a reference before adding another image.' :
-        `Add up to ${imageSlots} more ${imageSlots === 1 ? 'image' : 'images'} for this model.`);
-      return;
-    }
-
-    const request = new AbortController();
-    upload.current = request;
-    setUploading(true);
-    setUploadError('');
-    const failures: string[] = [];
-    const selected = new Set(items.map(({ media }) => media.id));
-    try {
-      for (const file of files) {
-        try {
-          const validation = imageUploadError(file);
-          if (validation) throw new Error(validation);
-
-          const media = await mediaService.uploadImage(file, request.signal);
-          if (request.signal.aborted) return;
-          setLibrary(previous => [media, ...previous.filter(({ id }) => id !== media.id)]);
-          onUploaded?.();
-          if (selected.has(media.id)) {
-            failures.push(`${mediaTitle(media, 56)} is already selected.`);
-            continue;
-          }
-          selected.add(media.id);
-          const key = nextChoiceKey.current++;
-          setItems(previous => [...previous, { media, key, role: nextRole(mode, previous) }]);
-        } catch (cause) {
-          if (request.signal.aborted) return;
-          failures.push(cause instanceof Error ? cause.message : 'Could not upload the image.');
-        }
-      }
-    } finally {
-      upload.current = null;
-      if (!request.signal.aborted) {
-        setUploading(false);
-        setUploadError([...new Set(failures)].join(' '));
-      }
-    }
-  }
-
-  function pasteImages(event: ClipboardEvent<HTMLElement>) {
-    const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
-    if (!images.length || busy || !canReference || onlyExtensionVideo) return;
-    event.preventDefault();
-    void uploadImages(images);
-  }
-
   async function generate() {
-    if (!model || invalid || active.current || upload.current) return;
+    if (!model || invalid || !prompt.trim() || active.current || uploading) return;
     const request = new AbortController();
     active.current = request;
     setBusy(true);
@@ -258,10 +262,11 @@ export default function VideoComposer({
       const response = await libraryRenderService.generate(
         {
           model: modelId,
-          prompt: prompt.trim(),
+          prompt: submittedPrompt,
           ...((mode === 'edit' || mode === 'extend') && { operation: mode }),
           ...(caps?.durationControl && { duration: smartEdit ? -1 : Number(duration) }),
-          ...(caps?.outputAudio && { audio }),
+          ...(caps?.outputAudio && !caps.audioAlwaysOn && { audio }),
+          ...(audioReferenceMode && { audioReferenceMode }),
           ...(caps?.renderModes?.includes(renderMode) && { renderMode }),
           ...(!fixedFrameRatio &&
             selectedRatio && { aspectRatio: selectedRatio as GenerateVideoParams['aspectRatio'] }),
@@ -282,7 +287,7 @@ export default function VideoComposer({
         );
         return;
       }
-      setResult({ media: saved, extension: mode === 'extend' && !!caps?.extensionVideoOnly });
+      setResult({ media: saved, extension: previous || onlyExtensionVideo });
       onGenerated?.();
       setLibrary((old) => [...response.media, ...old]);
     } catch (e) {
@@ -321,7 +326,7 @@ export default function VideoComposer({
       <Modal.Header closeButton>
         <Modal.Title id={title}>Create video</Modal.Title>
       </Modal.Header>
-      <Modal.Body onPaste={pasteImages}>
+      <Modal.Body onPaste={uploads.paste}>
         {loading && <Spinner size="sm" role="status" aria-label="Loading saved media" />}
         {!loading && !model && !error && <p>No video models are available.</p>}
         {error && (
@@ -364,7 +369,7 @@ export default function VideoComposer({
             {(caps && (singleFrame || caps.firstLastFrames || caps.videoEditing || caps.videoExtension)) && (
               <label>
                 Task
-                <Form.Select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+                <Form.Select value={mode} onChange={(e) => chooseMode(e.target.value as Mode)}>
                   <option value="reference">{singleFrame && !caps.referenceImages ? 'Generate from text' : 'Generate from text or references'}</option>
                   {singleFrame && <option value="frames">Animate a start frame</option>}
                   {caps.firstLastFrames && <option value="frames">Start/end frames</option>}
@@ -377,9 +382,10 @@ export default function VideoComposer({
               Prompt
               <Form.Control
                 as="textarea"
+                ref={tags.field}
                 value={prompt}
                 maxLength={
-                  limits && !limits.clipLimitPerReference
+                  limits && !limits.clipLimitPerReference && !indexed
                     ? limits.standaloneLastFrame
                       ? 25000
                       : 20000
@@ -393,41 +399,20 @@ export default function VideoComposer({
               />
             </label>
             <div className="video-references">
-              {canReference && !onlyExtensionVideo && (
-                <div className="video-reference-upload">
-                  <Button
-                    variant="outline-secondary"
-                    size="sm"
-                    disabled={!imageSlots}
-                    onClick={() => fileInput.current?.click()}
-                  >
-                    <FileUploadOutlined fontSize="small" aria-hidden="true" /> Upload images
-                  </Button>
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    aria-label="Upload reference images"
-                    accept={IMAGE_UPLOAD_TYPES.join(',')}
-                    hidden
-                    multiple={imageSlots > 1}
-                    onChange={event => {
-                      const files = Array.from(event.currentTarget.files ?? []);
-                      event.currentTarget.value = '';
-                      void uploadImages(files);
-                    }}
-                  />
-                  {imageSlots > 0 && <small>Or paste an image. Uploads are saved to your library.</small>}
-                </div>
-              )}
-              {uploading && <small role="status">Saving images…</small>}
-              {uploadError && <Alert className="mb-0" variant="warning" role="alert">{uploadError}</Alert>}
+              {canReference && !onlyExtensionVideo && <ReferenceUploads uploads={uploads} />}
               <VideoReferenceList
                 items={items}
+                tags={tags.tags}
+                onInsert={tags.insert}
                 imageRoles={imageRoles}
                 onChangeRole={(key, role) => setItems(old => old.map(item => item.key === key ? { ...item, role } : item))}
                 onRemove={key => {
                   setItems(old => old.filter(item => item.key !== key));
-                  setUploadError('');
+                  const source = audioMode === 'original' ? videos[0] : recordings[0];
+                  if (items.find(item => item.key === key)?.media.id === source?.id) {
+                    setAudioMode('reference');
+                  }
+                  uploads.clearError();
                 }}
               />
               {canReference && (
@@ -435,6 +420,7 @@ export default function VideoComposer({
                   label="Saved media"
                   options={library.filter(media => {
                     if (onlyExtensionVideo) return media.type === 'video';
+                    if (caps && !supportsReference(media, caps)) return false;
                     if (media.type === 'image') return true;
                     if (!limits || mode === 'frames') return false;
                     return (media.type === 'video' && limits.maxVideos > 0)
@@ -444,6 +430,8 @@ export default function VideoComposer({
                   disabled={!remaining || busy || uploading}
                   unavailable={media => {
                     if (media.type === 'image' && !imageSlots) return true;
+                    if (media.type === 'video' && !videoSlots) return true;
+                    if (media.type === 'audio' && !audioSlots) return true;
                     const selected = items.filter(item => item.media.id === media.id).length;
                     return selected >= (mode === 'frames' ? 2 : 1);
                   }}
@@ -480,7 +468,13 @@ export default function VideoComposer({
               {canReference && !limits && mode === 'reference' && (
                 <small>Up to {caps?.maxReferences} images.</small>
               )}
-              {limits && mode !== 'frames' && !(mode === 'extend' && caps?.extensionVideoOnly) && (
+              {(!!recordings.length || allowOriginalAudio) && !!caps?.audioReferenceModes?.length && (
+                <AudioReferenceOptions options={caps.audioReferenceModes} value={audioMode}
+                  onChange={setAudioMode} extending={mode === 'extend'} original={allowOriginalAudio}
+                  hasAudio={!!recordings.length} />
+              )}
+              {limits && indexed && <IndexedVideoHints limits={limits} extending={previous} selected={selected} />}
+              {limits && !indexed && mode !== 'frames' && !onlyExtensionVideo && (
                 <small>
                   {limits.clipLimitPerReference
                     ? `Up to ${caps?.maxReferences} images, videos, or audio clips in total. Only the first ${limits.maxClipSeconds} seconds of each clip are used.`
@@ -500,7 +494,7 @@ export default function VideoComposer({
                   </Form.Select>
                 </label>
               )}
-              {!!caps?.resolutions.length && (
+              {!!caps?.resolutions.length && !fixedResolution && (
                 <label>
                   Resolution
                   <Form.Select
@@ -535,7 +529,10 @@ export default function VideoComposer({
                   <Form.Select
                     disabled={!!smartEdit}
                     value={smartEdit ? '-1' : duration}
-                    onChange={(e) => setDuration(e.target.value)}
+                    onChange={(e) => {
+                      durationChosen.current = true;
+                      setDuration(e.target.value);
+                    }}
                   >
                     {durationUnavailable && (
                       <option value={duration} disabled>
@@ -552,7 +549,11 @@ export default function VideoComposer({
                 </label>
               )}
             </div>
-            {caps?.outputAudio && (
+            {caps?.audioAlwaysOn && <small className="music-notice">
+              {fixedResolution ? `Output is ${fixedResolution} with audio.` : 'Audio is included in every video.'}
+              {indexed && mode === 'edit' && ' Choose the output duration and aspect ratio above. They can differ from the original clip.'}
+            </small>}
+            {caps?.outputAudio && !caps.audioAlwaysOn && (
               <Form.Check
                 id={title + '-soundtrack'}
                 label="Generate soundtrack"

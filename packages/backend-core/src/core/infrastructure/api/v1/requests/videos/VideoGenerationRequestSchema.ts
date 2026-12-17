@@ -6,6 +6,7 @@ export const VideoGenerationRequestSchema = z
     model: z.string().optional(),
     operation: z.enum(['generate', 'edit', 'extend']).optional(),
     audio: z.boolean().optional(),
+    audioReferenceMode: z.enum(['reference', 'voice', 'soundtrack']).optional(),
     renderMode: z.enum(['fast', 'quality']).optional(),
     duration: z.union([z.literal(-1), z.number().int().min(1).max(45)]).optional(),
     aspectRatio: z.enum(['adaptive', '16:9', '9:16', '21:9', '1:1', '4:3', '3:4', '2:1', '9:21']).optional(),

@@ -1,5 +1,12 @@
 import { ideogramVideoModels } from './IdeogramVideoModels.js';
 import {
+  META_VIDEO_ASPECT_RATIOS,
+  META_VIDEO_DURATION,
+  META_VIDEO_MAX_REFERENCES,
+  META_VIDEO_MODEL,
+  META_VIDEO_RESOLUTION,
+} from './MetaVideoModels.js';
+import {
   SAND_MAGI_VIDEO_ASPECT_RATIOS,
   SAND_MAGI_VIDEO_DURATION,
   SAND_MAGI_VIDEO_MAX_REFERENCES,
@@ -57,6 +64,7 @@ export function supportsSavedVideoReferences(model: string): boolean {
     model === FLUX_VIDEO_MODEL ||
     isViduVideoModel(model) ||
     ideogramVideoModels.has(model) ||
+    model === META_VIDEO_MODEL ||
     model === SAND_MAGI_VIDEO_MODEL ||
     wanVideoModels.has(model) ||
     isOmniVideoModel(model) ||
@@ -75,6 +83,8 @@ export interface VideoGenerationOptions {
   operation?: 'generate' | 'edit' | 'extend';
   duration?: number;
   audio?: boolean;
+  /** How the first audio clip is used. Omit to follow the prompt. */
+  audioReferenceMode?: 'reference' | 'voice' | 'soundtrack';
   renderMode?: 'fast' | 'quality';
   aspectRatio?: 'adaptive' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9' | '2:1' | '9:21';
   resolution?: '360p' | '480p' | '720p' | '1080p' | '1440p' | '4k';
@@ -140,6 +150,12 @@ export function throwIfVideoAborted(signal?: AbortSignal, uncertain = false): vo
 }
 
 export function validateVideoOptions(model: string, options: VideoGenerationOptions): void {
+  if (model === META_VIDEO_MODEL) {
+    validateMetaVideoOptions(options);
+    return;
+  }
+  if (options.audioReferenceMode !== undefined) throw invalidVideoOptions();
+
   if (model === FLUX_VIDEO_MODEL) {
     validateFluxVideoOptions(options);
     return;
@@ -287,6 +303,34 @@ function validateSandVideoOptions(options: VideoGenerationOptions): void {
     || (options.aspectRatio !== undefined && !SAND_MAGI_VIDEO_ASPECT_RATIOS.some(ratio => ratio === options.aspectRatio))
     || (options.resolution !== undefined && options.resolution !== SAND_MAGI_VIDEO_RESOLUTION)) {
     throw invalidVideoOptions();
+  }
+}
+
+function validateMetaVideoOptions(options: VideoGenerationOptions): void {
+  const { operation = 'generate', duration = META_VIDEO_DURATION.default, audioReferenceMode, references = [] } = options;
+  const extending = operation === 'extend';
+  validateVideoReferences(references, META_VIDEO_MAX_REFERENCES - (extending ? 0 : 1));
+
+  if (options.audio !== undefined || options.renderMode !== undefined ||
+      (options.resolution !== undefined && options.resolution !== META_VIDEO_RESOLUTION) ||
+      (options.aspectRatio !== undefined && !META_VIDEO_ASPECT_RATIOS.some(ratio => ratio === options.aspectRatio)) ||
+      !['generate', 'edit', 'extend'].includes(operation)) {
+    throw invalidVideoOptions();
+  }
+
+  if (!Number.isInteger(duration) || duration < META_VIDEO_DURATION.min || duration > META_VIDEO_DURATION.max) {
+    throw new VideoGenerationFailure('invalid_video_options', 400, 'Muse Video 2 accepts 4–30 whole seconds.');
+  }
+
+  if (references.some(ref => ref.role !== 'reference') || (!references.length && operation !== 'generate')) {
+    throw new VideoGenerationFailure('invalid_video_options', 400, 'Use the reference role and include a video to edit or continue.');
+  }
+
+  if (audioReferenceMode !== undefined && (!references.length || !['reference', 'voice', 'soundtrack'].includes(audioReferenceMode))) {
+    throw invalidVideoOptions();
+  }
+  if (extending && audioReferenceMode === 'soundtrack') {
+    throw new VideoGenerationFailure('invalid_video_options', 400, 'A continuation cannot copy a soundtrack. Use an audio reference instead.');
   }
 }
 

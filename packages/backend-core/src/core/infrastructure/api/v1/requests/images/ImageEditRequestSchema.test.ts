@@ -20,6 +20,18 @@ describe('image edit request limits', () => {
     assert.equal(ImageEditRequestSchema.safeParse({ ...request, size: '100000x100000' }).success, false);
   });
 
+  it('accepts ten references and outputs only when both deployment and editor allow them', () => {
+    const inputMediaIds = Array.from({ length: 10 }, (_, index) => `ref-${index}`);
+    const parsed = ImageEditRequestSchema.parse({ ...request, inputMediaIds, numberOfImages: 10 });
+    const batch = { maxInputImages: 10, maxOutputImages: 10 };
+
+    assert.throws(() => validateImageEditRequest(parsed, defaultImageEditLimits), { code: 'image_edit_invalid_request' });
+    validateImageEditRequest(parsed, { ...defaultImageEditLimits, ...batch });
+    validateImageEditOptions(parsed, { ...editor, ...batch });
+    assert.equal(ImageEditRequestSchema.safeParse({ ...parsed, numberOfImages: 11 }).success, false);
+    assert.equal(ImageEditRequestSchema.safeParse({ ...parsed, inputMediaIds: [...inputMediaIds, 'extra'] }).success, false);
+  });
+
   it('enforces the selected editor limits even when a request fits the deployment limits', () => {
     for (const options of [{ numberOfImages: 2 }, { inputMediaIds: ['first', 'second', 'third'] }]) {
       const parsed = ImageEditRequestSchema.parse({ ...request, ...options });

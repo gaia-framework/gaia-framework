@@ -32,8 +32,14 @@ export class ImageEditingAppServiceImpl implements ImageEditingAppService {
       limits[key] = this.config.getOptionalNumber(`ai.images.editing.${key}`) ?? limits[key];
     }
     const enabled = this.config.getOptionalBoolean('ai.images.editing.enabled') === true;
+    const models = enabled ? this.providers.getModels().map(model => ({
+      ...model,
+      maxInputImages: Math.min(model.maxInputImages, limits.maxInputImages),
+      maxOutputImages: Math.min(model.maxOutputImages, limits.maxOutputImages),
+    })) : [];
+
     return { enabled, defaultModel: this.config.getOptionalString('ai.images.editing.defaultModel') ?? 'openai/gpt-image-2.5-sunburst',
-      models: enabled ? this.providers.getModels() : [], limits };
+      models, limits };
   }
 
   async uploadMask(userId: string, sourceId: string, dataUrl: string, signal: AbortSignal) {
@@ -116,7 +122,7 @@ export class ImageEditingAppServiceImpl implements ImageEditingAppService {
         const inputs = await this.inputs.read(mask ? [...sources, mask] : sources, capabilities.limits, signal);
         await execution.authorizeDispatch?.();
         const outputs = await provider.editImages({ ...normalized, images: mask ? inputs.slice(0, -1) : inputs,
-          ...(mask ? { mask: inputs.at(-1)! } : {}), abortSignal: signal });
+          ...(mask ? { mask: inputs.at(-1)! } : {}), abortSignal: signal }, userId);
         signal.throwIfAborted();
         if (outputs.length !== normalized.numberOfImages) throw new ImageEditingError('image_edit_invalid_output', 'The provider returned an incomplete image edit.', 502);
         for (const [index, output] of outputs.entries()) {

@@ -13,7 +13,7 @@ export interface ImageEditingProvider {
     numberOfImages: number;
     size: ImageEditSize;
     abortSignal: AbortSignal;
-  }): Promise<ImageEditBytes[]>;
+  }, userId?: string): Promise<ImageEditBytes[]>;
 }
 
 export interface ImageEditingProviderFactory {

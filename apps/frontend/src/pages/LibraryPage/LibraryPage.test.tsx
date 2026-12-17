@@ -36,7 +36,8 @@ it('refreshes the library when a video finishes after the original page was clos
   }
 });
 
-const { mediaService } = vi.hoisted(() => ({
+const { mediaService, imageService } = vi.hoisted(() => ({
+  imageService: { getEditingCapabilities: vi.fn() },
   mediaService: {
     listMedia: vi.fn(),
     uploadRecording: vi.fn(),
@@ -51,7 +52,7 @@ const libraryRenderService = vi.hoisted(() => {
   const snapshot = { pending: [], revision: 0, notice: '' };
   return { subscribe: () => () => {}, getSnapshot: () => snapshot, generateMusic: vi.fn() };
 });
-vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService, libraryRenderService }) }));
+vi.mock('../../hooks/useServices', () => ({ useServices: () => ({ mediaService, imageService, libraryRenderService }) }));
 vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 
 const musicModel = {
@@ -392,4 +393,75 @@ it('starts a video from a saved image using a model that accepts references', as
   expect(composer.getByLabelText('Video model')).toHaveValue('ref');
   expect(composer.getByRole('list', { name: 'Selected media' })).toHaveTextContent('GAIA.png');
   expect(composer.getByRole('button', { name: 'Generate video' })).toBeDisabled();
+});
+
+const indexedVideo = {
+  id: 'meta/muse-video-2.0', provider: 'Meta', displayName: 'Muse Video 2',
+  capabilities: {
+    videoEditing: true, videoExtension: true, extensionUsesFirstVideo: true, referenceTagStyle: 'indexed',
+    referenceImages: true, maxReferences: 31, resolutions: [], aspectRatios: [],
+    audioReferenceModes: ['reference', 'voice', 'soundtrack'],
+    referenceLimits: { maxImages: 20, maxVideos: 5, maxAudio: 5, minVideoSeconds: 4, maxClipSeconds: 30 },
+  },
+};
+
+it.each([
+  ['Edit video', 'edit', 'Insert @Video1 in prompt'],
+  ['Extend video', 'extend', 'Insert the previous video in prompt'],
+])('opens %s directly from an eligible clip and clears it after closing', async (action, mode, tag) => {
+  mediaService.listVideoModels.mockResolvedValueOnce({ models: [indexedVideo] });
+  mediaService.listMedia.mockResolvedValue({ items: [
+    { ...song, id: 'film', type: 'video', fileName: 'Film.mp4', mimeType: 'video/mp4', duration: 10 },
+    { ...song, id: 'short', type: 'video', fileName: 'Short.mp4', mimeType: 'video/mp4', duration: 2 },
+  ] });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'More actions for Short.mp4' }));
+  expect(within(await screen.findByRole('menu')).queryByRole('menuitem', { name: action })).toBeNull();
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'More actions for Film.mp4' }));
+  await user.click(await screen.findByRole('menuitem', { name: action }));
+  const composer = within(await screen.findByRole('dialog', { name: 'Create video' }));
+  expect(composer.getByLabelText('Task')).toHaveValue(mode);
+  expect(composer.getByRole('button', { name: tag })).toBeVisible();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await user.click(screen.getByRole('button', { name: 'Create video' }));
+  expect(screen.queryByRole('list', { name: 'Selected media' })).toBeNull();
+});
+
+it('starts a video with a saved audio reference and offers soundtrack controls', async () => {
+  mediaService.listVideoModels.mockResolvedValueOnce({ models: [indexedVideo] });
+  mediaService.listMedia.mockResolvedValue({ items: [song] });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'More actions for song.mp3' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Use in video' }));
+  expect(await screen.findByLabelText('Audio reference')).toHaveValue('reference');
+  expect(screen.getByRole('option', { name: 'Copy soundtrack' })).toBeInTheDocument();
+});
+
+it('loads a library image into a supported editor while keeping the chat action available', async () => {
+  const model = {
+    id: 'meta/muse-image-2.0', provider: 'Meta', displayName: 'Muse Image 2',
+    capabilities: { referenceTagPrefix: '@Image' },
+  };
+  mediaService.listImageModels.mockResolvedValueOnce({ models: [model] });
+  imageService.getEditingCapabilities.mockResolvedValueOnce({
+    enabled: true,
+    models: [{ ...model, inputFormats: ['image/png'], maxInputImages: 10, maxOutputImages: 10 }],
+    limits: { maxInputImages: 3, maxOutputImages: 1, maxInputBytes: 10000, maxTotalInputBytes: 20000 },
+  });
+  mediaService.listMedia.mockResolvedValue({ items: [
+    { id: 'poster', type: 'image', fileName: 'Poster.png', mimeType: 'image/png', origin: 'uploaded', fileSize: 3100 },
+  ] });
+  const user = userEvent.setup();
+  render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'More actions for Poster.png' }));
+  expect(await screen.findByRole('menuitem', { name: 'Edit in chat' })).toBeVisible();
+  await user.click(screen.getByRole('menuitem', { name: 'Edit image' }));
+  const composer = within(await screen.findByRole('dialog', { name: 'Create image' }));
+  expect(composer.getByRole('button', { name: 'Insert @Image1 in prompt' })).toBeVisible();
+  expect(composer.getByRole('list', { name: 'Selected media' })).toHaveTextContent('Poster.png');
+  expect(composer.getByRole('button', { name: 'Save as new image' })).toBeDisabled();
 });

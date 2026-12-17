@@ -37,6 +37,7 @@ describe("ImageAppServiceImpl", () => {
 
     const signal = new AbortController().signal;
     const result = await service.generateImages("user-1", "A cat", undefined, undefined, { abortSignal: signal });
+    sinon.assert.calledOnceWithExactly(imageService.generateImages, "A cat", undefined, undefined, { abortSignal: signal }, "user-1");
 
     expect(result.urls).to.deep.equal(["https://delivery.example/media-1"]);
     expect(result.media[0]).to.include({ id: "media-1", type: "image" });

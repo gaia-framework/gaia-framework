@@ -4,6 +4,7 @@ import { VideoGenerationProvider } from '../../../../../domain/ports/ai/videos/V
 import { collectProviderModels } from '../../../../../domain/services/models/ProviderCatalog.js';
 import { VideoGenerationProviderRegistryImpl } from '../../../videos/VideoGenerationProviderRegistryImpl.js';
 import { SAND_MAGI_VIDEO_MODEL } from '../../../../../domain/models/videos/SandVideoModel.js';
+import { META_VIDEO_MODEL } from '../../../../../domain/models/videos/MetaVideoModels.js';
 import type { LoggerService } from '../../../../../domain/ports/services/LoggerService.js';
 import type { ContentMediaService } from '../../../../../domain/ports/services/media/ContentMediaService.js';
 import type { MediaRepository } from '../../../../../domain/ports/repositories/media/MediaRepository.js';
@@ -60,9 +61,8 @@ export class VideoGenerationToolService {
     try {
       const { service, selectedModel } = await this.selectModel(params.model);
       const usesSavedReferences = supportsSavedVideoReferences(selectedModel);
-      const options = usesSavedReferences
-        ? this.withTriggerImage(params, selectedModel, context?.triggerImageIds, _context?.imageData)
-        : params;
+      const options = this.resolveToolReferences(params, selectedModel, context, _context?.imageData);
+      this.checkSelectedRanges(options, context);
       const prepared = await this.requests.prepare(prompt, selectedModel, options, {
         userId: owner,
         abortSignal: context?.abortSignal,
@@ -83,8 +83,46 @@ export class VideoGenerationToolService {
     }
   }
 
-  private withTriggerImage(options: VideoGenerationOptions, model: string, imageIds: readonly string[] | undefined, adapterImage: unknown): VideoGenerationOptions {
-    if (options.references !== undefined) return options;
+  private checkSelectedRanges(options: VideoGenerationOptions, context?: ToolExecutionContext): void {
+    const restricted = context?.rangeRestrictedMediaIds;
+    if (!restricted?.length || !Array.isArray(options.references)) return;
+
+    if (options.references.some(ref => typeof ref?.mediaId === 'string' && restricted.includes(ref.mediaId.trim()))) {
+      throw new VideoGenerationFailure('video_reference_unavailable', 400,
+        'Attach the complete recording without a selected range to use it as a video reference.');
+    }
+  }
+
+  private resolveToolReferences(
+    options: VideoGenerationOptions,
+    model: string,
+    context: ToolExecutionContext | undefined,
+    adapterImage: unknown,
+  ): VideoGenerationOptions {
+    if (!supportsSavedVideoReferences(model)) return options;
+    const imageIds = context?.triggerImageIds;
+
+    if (options.references !== undefined) {
+      if (model !== META_VIDEO_MODEL || !Array.isArray(options.references)) return options;
+      const attachments = new Map([
+        ['image', imageIds], ['audio', context?.triggerAudioIds], ['video', context?.triggerVideoIds],
+      ]);
+      const references = options.references.map(ref => {
+        const match = /^attached:(image|audio|video):([1-9]\d*)$/.exec(ref?.mediaId);
+        if (!match) return ref;
+        const mediaId = attachments.get(match[1])?.[Number(match[2]) - 1];
+        if (!mediaId) {
+          throw new VideoGenerationFailure('video_reference_unavailable', 400,
+            'Attach the requested file to this message without a selected range.');
+        }
+        return { ...ref, mediaId };
+      });
+      return { ...options, references };
+    }
+    if (model === META_VIDEO_MODEL && imageIds?.length) {
+      return { ...options, references: imageIds.map(mediaId => ({ mediaId, role: 'reference' })) };
+    }
+
     if (imageIds?.length === 1) {
       const role = model === SAND_MAGI_VIDEO_MODEL ? 'reference' : 'firstFrame';
       return { ...options, references: [{ mediaId: imageIds[0], role }] };

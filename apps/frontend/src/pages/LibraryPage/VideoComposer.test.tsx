@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import type { VideoGenerationModelInfo } from '@gaia-framework/browser-sdk';
 import VideoComposer from './VideoComposer';
 
 vi.mock('../../hooks/useNotifications', () => ({ useNotifications: () => ({ createNotification: vi.fn() }) }));
@@ -9,6 +10,7 @@ const service = vi.hoisted(() => ({
   listMedia: vi.fn(),
   generateVideo: vi.fn(),
   uploadImage: vi.fn(),
+  uploadRecording: vi.fn(),
 }));
 vi.mock('../../hooks/useServices', () => ({ useServices: () => ({
   mediaService: service,
@@ -16,10 +18,183 @@ vi.mock('../../hooks/useServices', () => ({ useServices: () => ({
 }) }));
 vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 
-async function chooseSavedMedia(user: ReturnType<typeof userEvent.setup>, name: string) {
+async function chooseSavedMedia(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
   await user.click(await screen.findByRole('combobox', { name: 'Saved media' }));
   await user.click(await screen.findByRole('option', { name }));
 }
+
+const videoRange = { min: 4, max: 30, default: 10 };
+const muse: VideoGenerationModelInfo = {
+  type: 'video', provider: 'Meta', id: 'meta/muse-video-2.0', providerModel: 'muse-video-2.0', displayName: 'Muse Video 2',
+  capabilities: {
+    textToVideo: true, imageToVideo: true, referenceImages: true, firstLastFrames: false,
+    maxReferences: 31, videoEditing: true, videoExtension: true, durationControl: true,
+    durationSeconds: { textToVideo: videoRange, imageToVideo: videoRange },
+    resolutions: ['720p'], aspectRatios: ['16:9', '9:16'], extensionUsesFirstVideo: true,
+    audioAlwaysOn: true, audioReferenceModes: ['reference', 'voice', 'soundtrack'], referenceTagStyle: 'indexed',
+    uploadPartBytes: 1024, maxVideoUploadBytes: 65536, maxAudioUploadBytes: 16384,
+    referenceLimits: {
+      maxImages: 20, maxVideos: 5, maxAudio: 5, maxClipSeconds: 30, minVideoSeconds: 4, standaloneLastFrame: false,
+      maxAudioBytes: 16384, maxTotalBytes: 65536,
+      audioMimeTypes: ['audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/ogg', 'audio/webm', 'audio/flac'],
+    },
+  },
+};
+
+const clip = { id: 'clip', type: 'video', fileName: 'Harbor.mp4', mimeType: 'video/mp4', fileSize: 1024, duration: 10 };
+const voice = { id: 'voice', type: 'audio', fileName: 'Voice.wav', mimeType: 'audio/wav', fileSize: 1024 };
+
+it('offers compatible uploads and accepts advertised saved formats beyond the resumable uploader', async () => {
+  const user = userEvent.setup();
+  const audio = { ...voice, id: 'music', fileName: 'Music.m4a', mimeType: 'audio/mp4' };
+  service.uploadRecording.mockResolvedValueOnce(audio);
+  service.listMedia.mockResolvedValue({ items: [
+    { ...voice, fileName: 'Vocal.flac', mimeType: 'audio/flac' },
+    { ...clip, fileName: 'Film.mov', mimeType: 'video/quicktime' },
+  ] });
+  render(<VideoComposer models={[muse]} onClose={vi.fn()} />);
+
+  const uploader = screen.getByLabelText<HTMLInputElement>('Upload reference audio');
+  expect(uploader.accept).toContain('.m4a');
+  expect(uploader.accept).toContain('.webm');
+  expect(uploader.accept).toContain('.ogg');
+  expect(uploader.accept).not.toContain('.flac');
+  const file = new File(['test'], 'Music.m4a', { type: 'audio/mp4' });
+  await user.upload(uploader, file);
+  expect(service.uploadRecording).toHaveBeenCalledWith(file, 'audio/mp4', 1024, expect.any(AbortSignal), expect.any(Function));
+  await chooseSavedMedia(user, /^Vocal\.flac/);
+  await chooseSavedMedia(user, /^Film\.mov/);
+  expect(screen.getByRole('button', { name: 'Insert @Audio2 in prompt' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Insert @Video1 in prompt' })).toBeVisible();
+});
+
+it('uploads clips and voice references, labels inputs independently and sends an ordered edit', async () => {
+  const user = userEvent.setup();
+  const onUploaded = vi.fn();
+  service.listMedia.mockResolvedValue({ items: [{ type: 'image', id: 'sail', fileName: 'Sail.png', mimeType: 'image/png' }] });
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'new', signedUrl: '/video.mp4' }] });
+  service.uploadRecording.mockResolvedValueOnce(clip).mockResolvedValueOnce(voice);
+  render(<VideoComposer models={[muse]} onClose={vi.fn()} onUploaded={onUploaded} />);
+  await user.selectOptions(screen.getByLabelText('Task'), 'edit');
+  expect(screen.getByLabelText('Duration')).toHaveDisplayValue('10 seconds');
+  expect(screen.queryByLabelText('Generate soundtrack')).toBeNull();
+  expect(screen.queryByLabelText('Audio reference')).toBeNull();
+  const mp4 = new File(['clip'], 'Harbor.mp4', { type: 'video/mp4' });
+  const wav = new File(['voice'], 'Voice.wav', { type: 'audio/wav' });
+  await user.upload(screen.getByLabelText('Upload reference video'), mp4);
+  await chooseSavedMedia(user, /^Sail\.png/);
+  await user.upload(screen.getByLabelText('Upload reference audio'), wav);
+  expect(onUploaded).toHaveBeenCalledTimes(2);
+  expect(service.uploadRecording).toHaveBeenCalledWith(wav, 'audio/wav', 1024, expect.any(AbortSignal), expect.any(Function));
+  await user.selectOptions(await screen.findByLabelText('Audio reference'), 'voice');
+  await user.type(screen.getByLabelText('Prompt'), 'Restyle @Video1 like @Image1 with ');
+  await user.click(screen.getByRole('button', { name: 'Insert @Audio1 in prompt' }));
+  await user.selectOptions(screen.getByLabelText('Duration'), '30');
+  await user.selectOptions(screen.getByLabelText('Aspect ratio'), '9:16');
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+  expect(service.generateVideo).toHaveBeenLastCalledWith({
+    model: muse.id, prompt: 'Restyle @Video1 like @Image1 with @Audio1', operation: 'edit',
+    duration: 30, aspectRatio: '9:16', audioReferenceMode: 'voice',
+    references: ['clip', 'sail', 'voice'].map(mediaId => ({ mediaId, role: 'reference' })),
+  }, expect.any(AbortSignal));
+  expect(await screen.findByLabelText('Generated video')).toBeVisible();
+});
+
+it('can keep the original soundtrack on edit without submitting a conflicting voice option', async () => {
+  const user = userEvent.setup();
+  service.listMedia.mockResolvedValue({ items: [clip, voice] });
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'new', signedUrl: '/video.mp4' }] });
+  render(<VideoComposer models={[muse]} onClose={vi.fn()} />);
+  await chooseSavedMedia(user, /^Harbor\.mp4/);
+  await chooseSavedMedia(user, /^Voice\.wav/);
+  expect(screen.queryByRole('option', { name: 'Keep original audio' })).toBeNull();
+  await user.selectOptions(screen.getByLabelText('Task'), 'edit');
+  await user.selectOptions(screen.getByLabelText('Audio reference'), 'voice');
+  await user.selectOptions(screen.getByLabelText('Audio reference'), 'original');
+  await user.selectOptions(screen.getByLabelText('Task'), 'extend');
+  expect(screen.getByLabelText('Audio reference')).toHaveValue('reference');
+  expect(screen.queryByRole('option', { name: 'Keep original audio' })).toBeNull();
+  await user.selectOptions(screen.getByLabelText('Task'), 'edit');
+  await user.selectOptions(screen.getByLabelText('Audio reference'), 'original');
+  await user.click(screen.getByRole('button', { name: 'Remove Voice.wav' }));
+  await user.type(screen.getByLabelText('Prompt'), 'Paint the boat blue');
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+  expect(service.generateVideo).toHaveBeenLastCalledWith({
+    model: muse.id, prompt: "Paint the boat blue\nKeep @Video1's original audio unchanged.", operation: 'edit',
+    duration: 10, references: [{ mediaId: clip.id, role: 'reference' }],
+  }, expect.any(AbortSignal));
+  expect(await screen.findByLabelText('Generated video')).toBeVisible();
+});
+
+it('distinguishes the previous clip from reference videos and prevents soundtrack copying in a continuation', async () => {
+  const user = userEvent.setup();
+  service.listMedia.mockResolvedValue({ items: [clip, { ...clip, id: 'next', fileName: 'Other.mp4' }, voice] });
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'new', signedUrl: '/video.mp4' }] });
+  render(<VideoComposer models={[muse]} onClose={vi.fn()} />);
+  await chooseSavedMedia(user, /^Harbor\.mp4/);
+  await chooseSavedMedia(user, /^Other\.mp4/);
+  await chooseSavedMedia(user, /^Voice\.wav/);
+  await user.selectOptions(screen.getByLabelText('Audio reference'), 'soundtrack');
+  expect(screen.getByRole('button', { name: 'Insert @Video2 in prompt' })).toBeVisible();
+  await user.selectOptions(screen.getByLabelText('Task'), 'extend');
+  expect(screen.getByRole('button', { name: 'Insert the previous video in prompt' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Insert @Video2 in prompt' })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'Copy soundtrack' })).toBeNull();
+  expect(screen.getByLabelText('Audio reference')).toHaveValue('reference');
+  await user.type(screen.getByLabelText('Prompt'), 'Continue the previous video using @Video1');
+  await user.click(screen.getByRole('button', { name: 'Generate video' }));
+  expect(service.generateVideo).toHaveBeenLastCalledWith({
+    model: muse.id, prompt: 'Continue the previous video using @Video1', operation: 'extend', duration: 10,
+    references: ['clip', 'next', 'voice'].map(mediaId => ({ mediaId, role: 'reference' })),
+  }, expect.any(AbortSignal));
+  expect(await screen.findByLabelText('Video extension')).toBeVisible();
+});
+
+it('validates video duration and indexed tags before submission, and resets audio features on provider change', async () => {
+  const user = userEvent.setup();
+  const other: VideoGenerationModelInfo = { ...muse, id: 'other/video', provider: 'Other', capabilities: undefined };
+  service.listMedia.mockResolvedValue({ items: [{ ...clip, duration: 2 }, voice] });
+  render(<VideoComposer models={[muse, other]} onClose={vi.fn()} />);
+  await user.type(screen.getByLabelText('Prompt'), 'A boat with @Audio1');
+  const submit = screen.getByRole('button', { name: 'Generate video' });
+  expect(submit).toBeDisabled();
+  await chooseSavedMedia(user, /^Voice\.wav/);
+  await user.selectOptions(screen.getByLabelText('Audio reference'), 'soundtrack');
+  expect(submit).toBeEnabled();
+  await chooseSavedMedia(user, /^Harbor\.mp4/);
+  expect(screen.getByText(/at least 4 seconds long/)).toBeVisible();
+  expect(submit).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Remove Harbor.mp4' }));
+  await user.selectOptions(screen.getByLabelText('Provider'), 'Other');
+  expect(screen.queryByLabelText('Audio reference')).toBeNull();
+  expect(screen.queryByLabelText('Upload reference video')).toBeNull();
+  expect(submit).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText('Provider'), 'Meta');
+  expect(screen.getByLabelText('Audio reference')).toHaveValue('reference');
+});
+
+it('sends soundtrack reuse with a saved audio clip and enforces video-only cumulative duration', async () => {
+  const user = userEvent.setup();
+  service.listMedia.mockResolvedValue({
+    items: [clip, { ...clip, id: 'long', fileName: 'Long.mp4', duration: 21 }, { ...voice, duration: 60 }],
+  });
+  service.generateVideo.mockResolvedValue({ media: [{ id: 'new', signedUrl: '/video.mp4' }] });
+  render(<VideoComposer models={[muse]} onClose={vi.fn()} />);
+  await chooseSavedMedia(user, /^Harbor\.mp4/);
+  await chooseSavedMedia(user, /^Long\.mp4/);
+  await chooseSavedMedia(user, /^Voice\.wav/);
+  await user.selectOptions(screen.getByLabelText('Audio reference'), 'soundtrack');
+  await user.type(screen.getByLabelText('Prompt'), 'Lakeside');
+  const submit = screen.getByRole('button', { name: 'Generate video' });
+  expect(submit).toBeDisabled();
+  expect(screen.getByText(/Use up to 30 seconds/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Remove Long.mp4' }));
+  await user.click(submit);
+  expect(service.generateVideo).toHaveBeenLastCalledWith({
+    model: muse.id, prompt: 'Lakeside', duration: 10, audioReferenceMode: 'soundtrack',
+    references: ['clip', 'voice'].map(mediaId => ({ mediaId, role: 'reference' })),
+  }, expect.any(AbortSignal));
+});
 
 it('shows saved, uploaded and pasted images as thumbnail rows and submits their media IDs', async () => {
   service.listMedia.mockResolvedValue({

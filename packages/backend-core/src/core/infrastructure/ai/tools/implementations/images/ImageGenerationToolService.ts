@@ -34,7 +34,7 @@ export class ImageGenerationToolService {
       if ((params.operation || params.sourceMediaId) && !this.sourceGeneration) throw new Error('Source image generation is unavailable.');
       const generated = this.sourceGeneration && (params.operation || params.sourceMediaId)
         ? await this.sourceGeneration.generate(userId, params, scope)
-        : await provider.generateImages({ ...params, model: selectedModel });
+        : await provider.generateImages({ ...params, model: selectedModel }, userId);
       params.abortSignal?.throwIfAborted();
       const stored = await this.contentMediaService.storeContentMedia(
         generated.map(url => ({ type: "image", url }) satisfies ResolvedImageContentItem),

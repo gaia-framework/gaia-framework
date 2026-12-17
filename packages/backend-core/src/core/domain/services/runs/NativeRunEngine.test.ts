@@ -1815,13 +1815,14 @@ describe("NativeRunEngine", () => {
   }
 
   for (const range of [false, true]) {
-    it(`only offers complete audio from the triggering message to tools (selected range: ${range})`, async () => {
+    it(`only offers complete clips from the triggering message to tools (selected range: ${range})`, async () => {
       const { input } = workspaceAttachmentFixture();
       input.trimmedMessageHistory = [
         { id: 'old', role: 'user', content: [{ type: 'audio', mediaId: 'historical-audio' }] },
         { id: input.triggerMessageId, role: 'user', content: [
           { type: 'image', mediaId: 'photo' },
           { type: 'audio', mediaId: 'instrumental' },
+          { type: 'video', mediaId: 'movie' },
         ] },
         { id: 'continuation', role: 'user', content: [{ type: 'audio', mediaId: 'later-audio' }] },
       ];
@@ -1829,10 +1830,13 @@ describe("NativeRunEngine", () => {
       await engine.startRun({
         ...input,
         audioUnderstanding: range ? { review: 'range', startSeconds: 0, endSeconds: 3 } : undefined,
+        videoUnderstanding: { review: range ? 'range' : 'full', ...(range && { startSeconds: 0, endSeconds: 3 }) },
       });
 
       const request = chatService.executeEvents.firstCall.args[0];
       expect(request.triggerAudioIds).to.deep.equal(range ? [] : ['instrumental']);
+      expect(request.triggerVideoIds).to.deep.equal(range ? [] : ['movie']);
+      expect(request.rangeRestrictedMediaIds).to.deep.equal(range ? ['instrumental', 'movie'] : undefined);
       expect(request.triggerImageIds).to.deep.equal(['photo']);
     });
   }

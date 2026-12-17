@@ -4,7 +4,8 @@ import { ConfigService } from '@gaia-framework/config';
 import { ImageEditingAppServiceImpl } from './ImageEditingAppServiceImpl.js';
 import { ImageEditInputServiceImpl } from '../../../infrastructure/services/media/ImageEditInputServiceImpl.js';
 import { ImageEditingProviderFactoryImpl } from '../../../infrastructure/ai/images/editing/ImageEditingProviderFactoryImpl.js';
-import { OpenAIImageEditingProvider } from '../../../infrastructure/ai/images/editing/OpenAICompatibleImageEditingProvider.js';
+import { ImageEditingTool } from '../../../infrastructure/ai/tools/implementations/images/ImageEditingTool.js';
+import { MetaImageEditingProvider, OpenAIImageEditingProvider } from '../../../infrastructure/ai/images/editing/OpenAICompatibleImageEditingProvider.js';
 import { BlackForestLabsImageEditingProvider } from '../../../infrastructure/ai/images/blackforestlabs/BlackForestLabsImageEditingProvider.js';
 import sharp from 'sharp';
 import { KnexImageEditOperationRepository } from '../../../infrastructure/persistence/repositories/media/KnexImageEditOperationRepository.js';
@@ -40,6 +41,32 @@ describe('Image editing application safety', () => {
     return { service, config, inputs, providers, provider, operations, uploads, mediaApp, media, logger };
   }
   const request = { inputMediaIds: ['source'], prompt: 'Make it blue' };
+
+  it('exposes the intersection of editor and deployment limits to the library and edit_image', () => {
+    const f = fixture();
+    f.config.getOptionalString.withArgs('ai.images.providers.meta.apiKey').returns('test-key');
+    f.providers.getModels.returns(new MetaImageEditingProvider(f.config).getModels());
+    const tool = new ImageEditingTool(f.service, f.config);
+
+    for (const [inputs, outputs] of [[4, 4], [10, 7], [3, 1]]) {
+      f.config.getOptionalNumber.withArgs('ai.images.editing.maxInputImages').returns(inputs);
+      f.config.getOptionalNumber.withArgs('ai.images.editing.maxOutputImages').returns(outputs);
+      const [legacy, current] = f.service.getCapabilities().models;
+      assert.equal(current.maxInputImages, inputs);
+      assert.equal(current.maxOutputImages, outputs);
+      assert.equal(legacy.maxInputImages, Math.min(inputs, 4));
+      assert.equal(legacy.maxOutputImages, Math.min(outputs, 4));
+
+      const { schema, approval } = tool.getFunctions()[0];
+      assert.equal(approval?.mode, 'always');
+      const fields = schema.parameters?.properties;
+      assert.ok(fields);
+      assert.equal(fields.inputMediaIds.maxItems, inputs);
+      assert.equal(fields.numberOfImages.maximum, outputs);
+      assert.match(fields.prompt.description ?? '', /@Image1/);
+    }
+  });
+
   const execution = { idempotencyKey: 'key', scope: { runId: 'run', conversationId: 'conversation', messageIds: ['message'] } };
   const selection = { model: 'openai/gpt-image-2', maskMediaId: 'mask', maskSourceMediaId: 'source' };
   const maskMedia = { ...fixtureMedia('mask'), metadata: { kind: 'image_edit_mask', sourceMediaId: 'source', sourceContentHash: 'a'.repeat(64) } };
@@ -66,7 +93,7 @@ describe('Image editing application safety', () => {
     f.inputs.read.resolves([original, painted]);
     const edit = { ...request, maskMediaId: selection.maskMediaId, model: selection.model };
     const result = await f.service.edit('owner', edit, execution);
-    sinon.assert.calledOnceWithMatch(f.provider.editImages, { images: [original], mask: painted });
+    sinon.assert.calledOnceWithMatch(f.provider.editImages, { images: [original], mask: painted }, 'owner');
     const claim = f.operations.claim.firstCall.args[0];
     assert.deepEqual(claim.sourceIds, ['source', 'mask']);
     f.operations.find.resolves({ ...claim, status: 'completed', result });

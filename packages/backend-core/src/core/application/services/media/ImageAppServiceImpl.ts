@@ -34,7 +34,7 @@ export class ImageAppServiceImpl implements ImageAppService {
     if ((options?.operation || options?.sourceMediaId) && !this.sourceGeneration) throw new Error('Source image generation is unavailable.');
     const generated = this.sourceGeneration && (options?.operation || options?.sourceMediaId)
       ? await this.sourceGeneration.generate(userId, { ...options, prompt, model, numberOfImages })
-      : await this.imageService.generateImages(prompt, model, numberOfImages, options);
+      : await this.imageService.generateImages(prompt, model, numberOfImages, options, userId);
     options?.abortSignal?.throwIfAborted();
     const stored = await this.contentMediaService.storeContentMedia(
       generated.map(url => ({ type: "image", url }) satisfies ResolvedImageContentItem),

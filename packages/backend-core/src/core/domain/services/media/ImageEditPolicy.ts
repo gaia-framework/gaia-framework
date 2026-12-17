@@ -1,5 +1,5 @@
 import { ImageEditingError, imageEditSizePattern, type ImageEditLimits, type ImageEditRequest, type ImageEditModelInfo, type ImageEditSelection, type ImageEditSize } from '../../models/images/ImageEditing.js';
-import { ImageOutputValidationError, validateImageOutputOptions, validateImageSize, type ImageOutputOptions } from '../../models/images/ImageOutputOptions.js';
+import { ImageOutputValidationError, validateImageOutputOptions, validateImageReferenceTags, validateImageSize, type ImageOutputOptions } from '../../models/images/ImageOutputOptions.js';
 import type { Media } from '../../models/media/Media.js';
 
 /** Add the user's saved selection to the checkpoint before computing the approval hash. */
@@ -30,13 +30,20 @@ export function resolvePaintedEditSize(requested: ImageEditSize, model: ImageEdi
 }
 
 export function validateImageEditOptions(
-  request: ImageOutputOptions & { size?: string; numberOfImages?: number; inputMediaIds?: readonly string[]; maskMediaId?: string },
+  request: ImageOutputOptions & {
+    prompt?: string;
+    size?: string;
+    numberOfImages?: number;
+    inputMediaIds?: readonly string[];
+    maskMediaId?: string;
+  },
   model: ImageEditModelInfo,
+  referenceCount = request.inputMediaIds?.length,
 ): void {
   if (request.maskMediaId && (!model.supportsMask || request.outputFormat === 'gif')) {
     throw new ImageEditingError('image_edit_mask_unsupported', 'Choose an image editor and a static output format that support painted selections.');
   }
-  if (request.inputMediaIds && request.inputMediaIds.length > model.maxInputImages) {
+  if (referenceCount !== undefined && referenceCount > model.maxInputImages) {
     throw new ImageEditingError('image_edit_invalid_request', `Too many reference images for ${model.id} (maximum ${model.maxInputImages}).`);
   }
   if ((request.numberOfImages ?? 1) > model.maxOutputImages) {
@@ -44,6 +51,9 @@ export function validateImageEditOptions(
   }
   try {
     validateImageOutputOptions(request, model.capabilities);
+    if (request.prompt && referenceCount !== undefined) {
+      validateImageReferenceTags(request.prompt, referenceCount, model.capabilities?.referenceTagPrefix);
+    }
     validateImageSize(request.size ?? 'auto', model.sizes,
       request.outputFormat === 'gif' ? undefined : model.capabilities?.customSize);
   } catch (error) {

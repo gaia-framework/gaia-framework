@@ -25,6 +25,7 @@ describe('Image editing provider protocol', () => {
     const config = sandbox.createStubInstance(ConfigService);
     config.getOptionalBoolean.returns(true);
     config.getOptionalString.returns('fixture-secret');
+    config.getOptionalString.withArgs('ai.images.providers.meta.apiUrl').returns(undefined);
     config.getOptionalString.withArgs('ai.images.providers.requesty.apiUrl').returns('https://router.eu.requesty.ai/v1');
 
     const adapter = new OpenAICompatibleImageEditingProvider(config, provider);

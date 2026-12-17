@@ -9,6 +9,7 @@ import { GoogleVideoGenerationProvider } from '../../../videos/google/GoogleVide
 import { ViduVideoGenerationProvider } from '../../../videos/vidu/ViduVideoGenerationProvider.js';
 import { AzureVideoGenerationProvider } from '../../../videos/azure/AzureVideoGenerationProvider.js';
 import { MiniMaxVideoGenerationProvider } from '../../../videos/minimax/MiniMaxVideoGenerationProvider.js';
+import { MetaVideoGenerationProvider } from '../../../videos/meta/MetaVideoGenerationProvider.js';
 import { SandVideoGenerationProvider } from '../../../videos/sand/SandVideoGenerationProvider.js';
 import { DefaultContentMediaService } from '../../../../../application/services/media/DefaultContentMediaService.js';
 import { AppError } from '../../../../../../shared/types/errorTypes.js';
@@ -17,6 +18,7 @@ import { VideoGenerationRequestService } from '../../../../../application/servic
 import { MediaRepositoryImpl } from '../../../../persistence/repositories/media/MediaRepositoryImpl.js';
 import { WinstonLoggerService } from '../../../../services/logging/WinstonLoggerService.js';
 import { OMNI_VIDEO_MODEL } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
+import { META_VIDEO_MODEL } from '../../../../../domain/models/videos/MetaVideoModels.js';
 import { VideoGenerationFailure } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
 import { toModelVisibleToolFailure } from '../../executors/ToolExecutionFailure.js';
 import { videoGenerationToolSchemas } from './schemas.js';
@@ -99,6 +101,11 @@ describe('Video tool selection and canonical persistence', () => {
     sand.getModels.returns(new SandVideoGenerationProvider(config, { fetch: sandbox.stub() }).getModels());
     sand.generateVideo.resolves(new Uint8Array([1, 2]));
 
+    config.getOptionalBoolean.withArgs('ai.videos.providers.meta.enabled').returns(true);
+    config.getOptionalString.withArgs('ai.videos.providers.meta.apiKey').returns('test-key');
+    const meta = new MetaVideoGenerationProvider(config);
+    const generateMeta = sandbox.stub(meta, 'generateVideo').resolves(new Uint8Array([1, 2]));
+
     const media = sandbox.createStubInstance(DefaultContentMediaService);
 
     media.storeContentMedia.resolves([{ type: 'video', mediaId: 'saved-video' }]);
@@ -116,7 +123,7 @@ describe('Video tool selection and canonical persistence', () => {
 
     return {
       service: new VideoGenerationToolService(
-        [google, azure, miniMax, vidu, sand, ...(includeAlibaba ? [alibaba] : [])],
+        [google, azure, miniMax, vidu, sand, meta, ...(includeAlibaba ? [alibaba] : [])],
         media,
         repository,
         logger,
@@ -125,6 +132,7 @@ describe('Video tool selection and canonical persistence', () => {
       google,
       azure,
       miniMax,
+      generateMeta,
       vidu,
       sand,
       media,
@@ -134,6 +142,127 @@ describe('Video tool selection and canonical persistence', () => {
       alibaba,
     };
   }
+
+  describe('Muse Video 2 attachments', () => {
+    const model = META_VIDEO_MODEL;
+    const prompt = 'Animate the boat and match the voice in @Audio1';
+    const context = {
+      userId: 'owner',
+      triggerImageIds: ['boat', 'lake'],
+      triggerVideoIds: ['clip'],
+      triggerAudioIds: ['music', 'voice'],
+    };
+    const ref = (mediaId: string) => ({ mediaId, role: 'reference' as const });
+
+    function withAttachments() {
+      const test = setup();
+      type Media = Awaited<ReturnType<MediaAppServiceImpl['getMedia']>>;
+
+      for (const [id, type, mimeType] of [
+        ['boat', 'image', 'image/png'],
+        ['lake', 'image', 'image/png'],
+        ['saved', 'image', 'image/png'],
+        ['clip', 'video', 'video/mp4'],
+        ['voice', 'audio', 'audio/webm'],
+      ] as const) {
+        test.originals.getMedia.withArgs(id, 'owner').resolves({
+          id, type, mimeType, fileSize: 2, signedUrl: 'https://media.example/private',
+        } as Media);
+      }
+
+      test.originals.inspectVideoReferenceClip.resolves({ duration: 6, bytes: Buffer.from([3, 4]) });
+      return test;
+    }
+
+    it('resolves mixed aliases by type and position, preserving explicit order and saved IDs', async () => {
+      const test = withAttachments();
+      const references = ['attached:video:1', 'attached:image:2', 'saved', 'attached:audio:2'].map(ref);
+
+      const result = await test.service.generateVideo({
+        model, prompt, operation: 'edit', audioReferenceMode: 'voice', references,
+        _context: { imageData: 'unrelated-projection' },
+      }, 'owner', context);
+
+      sinon.assert.calledOnce(test.generateMeta);
+      const input = test.generateMeta.firstCall.args[0];
+      expect(input).to.include({
+        userId: 'owner', model, operation: 'edit', audioReferenceMode: 'voice', input_reference: undefined,
+      });
+      expect(input.references).to.deep.equal([
+        { ...ref('clip'), mimeType: 'video/mp4', bytes: Buffer.from([3, 4]) },
+        { ...ref('lake'), mimeType: 'image/png', bytes: Buffer.from([1, 2]) },
+        { ...ref('saved'), mimeType: 'image/png', bytes: Buffer.from([1, 2]) },
+        { ...ref('voice'), mimeType: 'audio/webm', bytes: Buffer.from([3, 4]) },
+      ]);
+      expect(references[0].mediaId).to.equal('attached:video:1');
+      expect(result.videos).to.deep.equal([{ type: 'video', mediaId: 'saved-video' }]);
+      sinon.assert.calledOnceWithExactly(test.repository.updateGenerationDetails, 'saved-video', {
+        prompt, generationModel: model,
+      });
+    });
+
+    it('uses only current images by default and respects an explicit empty list', async () => {
+      const test = withAttachments();
+      const request = { model, prompt: 'Animate the scene' };
+
+      await test.service.generateVideo(request, 'owner', context);
+      await test.service.generateVideo({ ...request, references: [] }, 'owner', context);
+
+      expect(test.prepare.firstCall.args[2].references).to.deep.equal([ref('boat'), ref('lake')]);
+      expect(test.generateMeta.secondCall.args[0].references).to.deep.equal([]);
+      sinon.assert.calledTwice(test.originals.downloadImage);
+      sinon.assert.notCalled(test.originals.inspectVideoReferenceClip);
+    });
+
+    it('rejects unavailable or duplicate turn references before reading media or generating', async () => {
+      const test = setup();
+
+      await rejects(test.service.generateVideo({
+        model, prompt, references: [ref('attached:image:1'), ref('attached:audio:1')],
+      }, 'owner', { ...context, triggerAudioIds: [] }), {
+        code: 'video_reference_unavailable', outcome: 'not_executed', retryable: false,
+      });
+      await rejects(test.service.generateVideo({
+        model, prompt, references: [ref('lake'), ref('attached:image:2')],
+      }, 'owner', context), { code: 'invalid_video_options', outcome: 'not_executed' });
+
+      sinon.assert.notCalled(test.originals.getMedia);
+      sinon.assert.notCalled(test.generateMeta);
+    });
+
+    it('cannot use an explicit saved ID to bypass a selected time range', async () => {
+      const test = withAttachments();
+      const restricted = { ...context, triggerAudioIds: [], triggerVideoIds: [], rangeRestrictedMediaIds: ['voice', 'clip'] };
+
+      for (const id of ['voice', ' clip ']) {
+        await rejects(test.service.generateVideo({
+          model, prompt, references: [ref(id)],
+        }, 'owner', restricted), { code: 'video_reference_unavailable', outcome: 'not_executed' });
+      }
+
+      sinon.assert.notCalled(test.originals.getMedia);
+      sinon.assert.notCalled(test.generateMeta);
+    });
+
+    it('rejects copying a soundtrack during an extension and using Muse audio modes on other models', async () => {
+      const test = setup(true, true);
+
+      for (const selected of [model, OMNI_VIDEO_MODEL, 'alibaba/happywan', 'azure/sora-2']) {
+        await rejects(test.service.generateVideo({
+          model: selected, prompt, audioReferenceMode: 'soundtrack',
+          ...(selected === model && { operation: 'extend' as const }),
+          references: [ref('clip'), ref('voice')],
+        }, 'owner'), { code: 'invalid_video_options', outcome: 'not_executed' });
+      }
+
+      sinon.assert.notCalled(test.originals.getMedia);
+      sinon.assert.notCalled(test.originals.downloadImage);
+      sinon.assert.notCalled(test.generateMeta);
+      sinon.assert.notCalled(test.google.generateVideo);
+      sinon.assert.notCalled(test.alibaba.generateVideo);
+      sinon.assert.notCalled(test.azure.generateVideo);
+    });
+  });
 
   it('passes the requested Vidu duration with the current user’s first frame', async () => {
     const test = setup();
