@@ -1,5 +1,23 @@
 # @gaia-framework/backend-core
 
+## 7.12.0
+
+### Minor Changes
+
+- baafed9: Azure Foundry deployments can now use the `gpt-6.3-astra` Responses template with a custom deployment name. GAIA respects its 1,050,000-token window, 922,000-token input limit and 128,000-token output limit.
+- 2516e12: New task Runs use automatic context management by default and load authorized conversation history without a five-message cutoff. The stock YAML sets `mode: auto`. Explicit and inherited automatic settings both use local token estimates when provider context information is missing. Selected Azure, NVIDIA, Groq, Cloudflare and xAI models now have individual context windows. Selected Perplexity Agent routes use a larger local estimate when metadata is missing. Set `ai.llm.options.execution.context.mode` to `disabled` to keep token-based trimming without automatic compaction. Native provider extensions that call `prepareRequest` should supply a context adapter and a known input window. Longer inputs and provider compaction can increase usage.
+- 529ec7b: Add Meta Muse Image 2 and opt-in Muse Video 2 to the Media Library and chat tools. The catalog exposes exact image sizes, ordered references, video editing and continuation, voice matching and soundtrack reuse. Existing image edit limits default to four, with configurable limits up to ten for supported models.
+- 9466cfb: Add scoped work lookup, typed Insights relationships, optional Activity planning preferences, routine versions and outcome summaries. Apply the additive migrations before enabling planning. A configured Azure OpenAI deployment can now serve GPT-Live 1.1 through the managed voice worker. Azure Realtime uses the v1 WebSocket API with optional deployment aliases for GPT-Realtime-2.1. Voice discovery skips unconfigured ElevenLabs accounts and watch builds keep the optimized SDK bundle separate from TypeScript output. Existing clients can continue using manual outlines. New previews and successor assignments require current evidence and separate approval. Read-only routine previews can request corrected values without putting a Run into recovery.
+
+## 7.12.0-rc.0
+
+### Minor Changes
+
+- baafed9: Azure Foundry deployments can now use the `gpt-6.3-astra` Responses template with a custom deployment name. GAIA respects its 1,050,000-token window, 922,000-token input limit and 128,000-token output limit.
+- 2516e12: New task Runs use automatic context management by default and load authorized conversation history without a five-message cutoff. The stock YAML sets `mode: auto`. Explicit and inherited automatic settings both use local token estimates when provider context information is missing. Selected Azure, NVIDIA, Groq, Cloudflare and xAI models now have individual context windows. Selected Perplexity Agent routes use a larger local estimate when metadata is missing. Set `ai.llm.options.execution.context.mode` to `disabled` to keep token-based trimming without automatic compaction. Native provider extensions that call `prepareRequest` should supply a context adapter and a known input window. Longer inputs and provider compaction can increase usage.
+- 529ec7b: Add Meta Muse Image 2 and opt-in Muse Video 2 to the Media Library and chat tools. The catalog exposes exact image sizes, ordered references, video editing and continuation, voice matching and soundtrack reuse. Existing image edit limits default to four, with configurable limits up to ten for supported models.
+- 9466cfb: Add scoped work lookup, typed Insights relationships, optional Activity planning preferences, routine versions and outcome summaries. Apply the additive migrations before enabling planning. A configured Azure OpenAI deployment can now serve GPT-Live 1.1 through the managed voice worker. Azure Realtime uses the v1 WebSocket API with optional deployment aliases for GPT-Realtime-2.1. Voice discovery skips unconfigured ElevenLabs accounts and watch builds keep the optimized SDK bundle separate from TypeScript output. Existing clients can continue using manual outlines. New previews and successor assignments require current evidence and separate approval. Read-only routine previews can request corrected values without putting a Run into recovery.
+
 ## 7.11.0
 
 ### Minor Changes
