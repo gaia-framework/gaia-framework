@@ -7,6 +7,7 @@ export interface ImageOutputOptions {
   frameDurationMs?: number;
 }
 export interface ImageOutputCapabilities {
+  referenceTagPrefix?: string;
   qualities?: readonly string[];
   backgrounds?: readonly string[];
   outputFormats?: readonly string[];
@@ -17,5 +18,12 @@ export interface ImageOutputCapabilities {
     minFrameDurationMs: number;
     maxFrameDurationMs: number;
   };
-  customSize?: { multiple: number; maxEdge: number; minPixels: number; maxPixels: number; maxAspectRatio: number };
+  customSize?: {
+    multiple: number;
+    maxEdge: number;
+    minPixels: number;
+    maxPixels: number;
+    maxAspectRatio: number;
+    pixelRounding?: number;
+  };
 }

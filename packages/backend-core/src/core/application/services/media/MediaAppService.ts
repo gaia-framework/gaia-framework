@@ -67,7 +67,10 @@ export interface MediaAppService {
   uploadVideo(userId: string, input: { path: string; size: number; fileName: string }, signal: AbortSignal): Promise<MediaDto>;
   uploadImage(userId: string, input: { bytes: Buffer; mimeType: string; fileName: string }, signal?: AbortSignal): Promise<MediaDto>;
   getMedia(id: string, userId: string): Promise<MediaDto>;
-  inspectVideoReferenceClip(id: string, userId: string, maximumBytes: number, signal?: AbortSignal, includeBytes?: boolean): Promise<VideoReferenceClipInfo>;
+  inspectVideoReferenceClip(
+    id: string, userId: string, maximumBytes: number, signal?: AbortSignal,
+    includeBytes?: boolean, audioMimeTypes?: readonly string[],
+  ): Promise<VideoReferenceClipInfo>;
   downloadImage(
     id: string,
     userId: string,

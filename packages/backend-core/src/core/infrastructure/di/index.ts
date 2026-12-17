@@ -390,6 +390,7 @@ import { VideoGenerationProvider } from '../../domain/ports/ai/videos/VideoGener
 import { TogetherVideoGenerationProvider } from '../ai/videos/togetherai/TogetherVideoGenerationProvider.js';
 import { IdeogramImageGenerationProvider, IdeogramImageEditingProvider } from '../ai/images/ideogram/IdeogramImages.js';
 import { SandVideoGenerationProvider } from '../ai/videos/sand/SandVideoGenerationProvider.js';
+import { MetaVideoGenerationProvider } from '../ai/videos/meta/MetaVideoGenerationProvider.js';
 import { IdeogramVideoGenerationProvider } from '../ai/videos/ideogram/IdeogramVideoGenerationProvider.js';
 import { ViduImageGenerationProvider, ViduImageEditingProvider } from '../ai/images/vidu/ViduImages.js';
 import { BlackForestLabsVideoProvider } from '../ai/videos/blackforestlabs/BlackForestLabsVideoProvider.js';
@@ -901,6 +902,9 @@ export function registerCore(container: Container) {
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AzureVideoGenerationProvider).inSingletonScope();
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AlibabaVideoProvider).inSingletonScope();
 
+  if (configService.getOptionalBoolean('ai.videos.providers.meta.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(MetaVideoGenerationProvider).inSingletonScope();
+  }
   if (configService.getOptionalBoolean('ai.videos.providers.sand-ai.enabled')) {
     container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(SandVideoGenerationProvider).inSingletonScope();
   }

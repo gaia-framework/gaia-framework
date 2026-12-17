@@ -12,7 +12,7 @@ import { useSettings } from '../../../hooks/useSettings';
 import { RunConsent } from '../Companion/RunDock';
 import { useComposerDraft } from '../../../contexts/ComposerDrafts';
 import AudioAttachmentRecorder from './AudioAttachmentRecorder';
-import { attachmentCapacity, chatAttachmentIssue, chatAttachmentTypes } from '../../../utils/chatAttachments';
+import { attachmentCapacity, attachmentLimitIssue, attachmentSize, chatAttachmentIssue, chatAttachmentTypes } from '../../../utils/chatAttachments';
 import { AudioReview, useAudioReview } from './AudioReview';
 import { ProcessingSetting, prepareAttachments, recordingUploadError, useVideoReview, VideoReview } from './VideoReview';
 import { useFileAttachments } from '../../../hooks/useFileAttachments';
@@ -99,13 +99,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
   const key = draftConversationId ? `chat:${draftConversationId}` : `new:${activeAssistantId ?? ''}`;
   const { store, entry, draft } = useComposerDraft(key);
   const { text: input, files: selectedFiles, images: imageReferences } = draft;
-  const selectImageReference = useCallback((image: SelectedImageReference) => {
-    const images = entry.get().images;
-    if (images.length < 4 && !images.some(item => item.mediaId === image.mediaId)) {
-      entry.update({ images: [...images, image] });
-    }
-    requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [entry]);
   const updatePaintedArea = (sourceId: string, area?: PaintedArea) => {
     const { images, submitting } = entry.get();
     if (submitting || images[0]?.mediaId !== sourceId) return;
@@ -190,6 +183,17 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
   const attachmentIssueId = useId();
   const mediaTray = useRef<HTMLDivElement>(null);
   const limits = voiceInput.active ? undefined : inputModel?.inputLimits;
+  const selectImageReference = useCallback((image: SelectedImageReference) => {
+    const { images, files } = entry.get();
+    if (!images.some(item => item.mediaId === image.mediaId)) {
+      const issue = attachmentLimitIssue(files.map(attachmentSize), images.length + 1, limits);
+      if (voiceInput.active && images.length + files.length >= 4) toast.error('Voice mode accepts up to four images.');
+      else if (issue) toast.error(issue);
+      else if (!limits?.maxAttachments && !limits?.maxImages && images.length >= 4) toast.error('Choose up to four saved images.');
+      else entry.update({ images: [...images, image] });
+    }
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }, [entry, limits, voiceInput.active]);
   const { append, handleAttachment, removeFile, handlePaste } = useFileAttachments(entry, limits);
   const capacity = attachmentCapacity(limits, imageReferences.length);
   const historyVideo = !!activeConversationId && !!messages?.get(activeConversationId)?.some(message =>

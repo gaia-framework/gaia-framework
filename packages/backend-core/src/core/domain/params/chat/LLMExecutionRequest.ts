@@ -27,6 +27,8 @@ export interface LLMExecutionRequest {
   /** Canonical image IDs attached to the message that started this Run. */
   triggerImageIds?: readonly string[];
   triggerAudioIds?: readonly string[];
+  triggerVideoIds?: readonly string[];
+  rangeRestrictedMediaIds?: readonly string[];
   runId?: string;
   leaseOwnerId?: string;
   userId: string;

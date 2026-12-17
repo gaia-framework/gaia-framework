@@ -4,6 +4,10 @@ import { hasPngAnimation } from '../../services/media/PngAnimation.js';
 
 export const imageMimeTypes = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' } as const;
 
+const maxImageBytes = 20_000_000;
+const defaultResponseBytes = 64_000_000;
+const maxResponseMetadataBytes = 64 * 1024;
+
 /** Decode every pixel to reject corrupt/truncated images, but preserve the provider's encoded bytes and metadata. */
 export async function decodeImageOutput(encoded: string | undefined, format: keyof typeof imageMimeTypes, invalid: () => Error): Promise<ImageEditBytes> {
   if (!encoded || encoded.length > 28_000_000 || encoded.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
@@ -21,7 +25,7 @@ export async function decodeImageOutput(encoded: string | undefined, format: key
 
 export async function validateImageOutputBytes(data: Buffer, format: keyof typeof imageMimeTypes,
   invalid: () => Error, maxStaticPixels = 16_000_000): Promise<ImageEditBytes> {
-  if (!data.length || data.length > 20_000_000) throw invalid();
+  if (!data.length || data.length > maxImageBytes) throw invalid();
   try {
     const animated = format === 'gif';
     const decoder = sharp(data, {
@@ -74,15 +78,25 @@ async function validateAnimation(decoder: Sharp, metadata: Metadata, invalid: ()
   }
 }
 
-export function boundedImageFetch(invalid: () => Error, upstream: typeof fetch = fetch): typeof fetch {
+/** Opt in only for endpoints returning the requested batch as one base64 JSON response. */
+export function boundedImageFetch(invalid: () => Error, upstream: typeof fetch = fetch, batchCount?: number): typeof fetch {
+  if (batchCount !== undefined && (!Number.isInteger(batchCount) || batchCount < 1 || batchCount > 10)) {
+    throw invalid();
+  }
+
+  // Each image is padded independently. Reserve a fixed allowance for the JSON envelope and metadata.
+  const batchBytes = batchCount === undefined ? defaultResponseBytes :
+    batchCount * 4 * Math.ceil(maxImageBytes / 3) + maxResponseMetadataBytes;
+
   return async (input, init) => {
     const response = await upstream(input, init);
     if (!response.body) return response;
+    const limit = response.ok ? batchBytes : Math.min(defaultResponseBytes, batchBytes);
     let bytes = 0;
     const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         bytes += chunk.length;
-        if (bytes > 64_000_000) throw invalid();
+        if (bytes > limit) throw invalid();
         controller.enqueue(chunk);
       },
     }), { signal: init?.signal ?? undefined });

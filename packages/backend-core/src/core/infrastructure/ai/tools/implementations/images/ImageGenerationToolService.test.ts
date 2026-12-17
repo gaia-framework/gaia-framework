@@ -26,7 +26,7 @@ describe('Image generation tool controls and cancellation', () => {
     const f = fixture();
     assert.deepEqual(await f.service.generateImage({ prompt: 'test', quality: 'low', outputFormat: 'png' }, 'owner'),
       { images: [{ type: 'image', mediaId: 'saved' }] });
-    sinon.assert.calledOnceWithMatch(f.generateImages, { model: f.model, quality: 'low', outputFormat: 'png' });
+    sinon.assert.calledOnceWithMatch(f.generateImages, { model: f.model, quality: 'low', outputFormat: 'png' }, 'owner');
   });
 
   it('forwards validated GIF animation controls without changing canonical results', async () => {

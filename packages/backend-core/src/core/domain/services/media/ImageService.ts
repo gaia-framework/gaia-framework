@@ -7,6 +7,7 @@ export interface ImageService {
     model?: string,
     numberOfImages?: number,
     options?: ImageOutputOptions & { size?: string; abortSignal?: AbortSignal },
+    userId?: string,
   ): Promise<string[]>;
   getModels(): ImageGenerationModelInfo[];
   getDefaultModel(): string;

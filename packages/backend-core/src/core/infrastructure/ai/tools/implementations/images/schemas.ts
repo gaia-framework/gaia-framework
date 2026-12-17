@@ -1,5 +1,5 @@
 import { defineFunctionToolSchemas } from "../../../../../domain/models/tools/schemas/FunctionToolSchema.js";
-import { imageOutputToolProperties } from './ImageOutputToolProperties.js';
+import { imageOutputToolProperties, museImageSizeGuide } from './ImageOutputToolProperties.js';
 
 export const imageGenerationToolSchemas = defineFunctionToolSchemas({
   generate_image: {
@@ -20,7 +20,8 @@ export const imageGenerationToolSchemas = defineFunctionToolSchemas({
             "MiniMax H3 Image (minimax/MiniMax-H3-Image or minimax/MiniMax-H3-Image-Highspeed) generates PNG, JPEG or WebP.",
             "Alibaba Cloud Qwen Image 3.0 (alibaba/qwen-image-3.0) generates one PNG.",
             "Black Forest Labs FLUX 3.1 Image (bfl/flux-3.1-image) generates a single JPEG or PNG.",
-            "OpenAI GPT Image 2.6 Flare/Sunburst support static images and GIF animation. GPT Image 2.5 Flare/Sunburst, GPT Image 2, and Muse Image remain available.",
+            "OpenAI GPT Image 2.6 Flare/Sunburst support static images and GIF animation. GPT Image 2.5 Flare/Sunburst and GPT Image 2 remain available.",
+            "For Meta use meta/muse-image-2.0 or meta/muse-image-1.0. For reference images, use edit_image instead.",
           ].join(" "),
         },
         "prompt": {
@@ -28,8 +29,10 @@ export const imageGenerationToolSchemas = defineFunctionToolSchemas({
           "description": "The prompt to generate the image from"
         },
         "numberOfImages": {
-          "type": "number",
-          "description": "The number of images to generate"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Number of images to generate. Defaults to one. Meta supports up to ten. Respect the selected model's limit."
         },
         "size": {
           "type": "string",
@@ -37,6 +40,7 @@ export const imageGenerationToolSchemas = defineFunctionToolSchemas({
             "auto or a supported WIDTHxHEIGHT. MiniMax H3 Image accepts 655360 to 20000000 pixels and aspect ratios up to 3:1.",
             "FLUX 3.1 supports 250000 to 16822272 pixels and aspect ratios up to 8:1.",
             "GPT Image 2/2.5/2.6 static output allows multiples of 16, edges <=3840, aspect ratio <=3:1, and 655360 to 8294400 pixels.",
+            museImageSizeGuide,
             "GIF uses auto or a listed preset size. Qwen Image 3.0 supports 262144 to 4194304 pixels and up to 8:1. Other models use their preset sizes.",
           ].join(" "),
         }

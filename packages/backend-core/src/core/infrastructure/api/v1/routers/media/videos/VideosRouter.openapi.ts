@@ -33,6 +33,13 @@ import {
 } from '../../../../../../domain/models/videos/SandVideoModel.js';
 import { ideogramVideoModels } from '../../../../../../domain/models/videos/IdeogramVideoModels.js';
 import { wanVideoModels } from '../../../../../../domain/models/videos/WanVideoModels.js';
+import {
+  META_VIDEO_ASPECT_RATIOS,
+  META_VIDEO_DURATION,
+  META_VIDEO_MAX_REFERENCES,
+  META_VIDEO_MODEL,
+  META_VIDEO_RESOLUTION,
+} from '../../../../../../domain/models/videos/MetaVideoModels.js';
 
 const videoReference = VideoGenerationRequestSchema.shape.references.unwrap().element;
 const role = (value: string) => ({
@@ -47,6 +54,9 @@ function durationBounds(model: string, mode: 'textToVideo' | 'imageToVideo') {
 }
 
 const videoHttpRequest = VideoGenerationRequestSchema.extend({
+  audioReferenceMode: VideoGenerationRequestSchema.shape.audioReferenceMode.describe(
+    'Muse Video 2 only. Use audio as guidance or match the first voice or copy the first soundtrack. Copying is unavailable when continuing a clip.',
+  ),
   prompt: describeTrimmedNonblankText(VideoGenerationRequestSchema.shape.prompt),
   references: z
     .array(
@@ -58,7 +68,7 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
     .optional()
     .meta({
       description:
-        'Distinct references after media ID trimming. At most one firstFrame and lastFrame. Vidu accepts a first frame. Q4 also supports paired start/end frames or up to four image references. Only HappyWan accepts a last frame alone. Gemini Omni and MiniMax H3 accept up to four images. Wan and HappyWan accept ordered image, video and audio references, or frame images. H3 accepts either frames or reference images per request. FLUX accepts a single start frame or up to eight image, video or audio references.',
+        'Each role and media ID pair must be distinct after trimming. Equivalent UUID spellings identify the same media. At most one firstFrame and lastFrame. Vidu accepts a first frame. Q4 also supports paired start/end frames or up to four image references. HappyWan accepts a last frame alone. Muse Video 2 accepts reference roles only. Use up to 20 images, 5 audio clips and 5 videos plus a previous clip on extension. Each video must be at least 4 seconds and total video must fit 30 seconds. Gemini Omni and MiniMax H3 accept up to four images. Wan and HappyWan accept ordered image, video and audio references, or frame images. H3 accepts either frames or reference images per request. FLUX accepts a single start frame or up to eight image, video or audio references.',
       override: ({ jsonSchema }) => {
         jsonSchema.uniqueItems = true;
         jsonSchema.allOf = [
@@ -73,6 +83,37 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
 }).meta({
   override: ({ jsonSchema }) => {
     jsonSchema.allOf = [
+      {
+        if: { required: ['model'], properties: { model: { const: META_VIDEO_MODEL } } },
+        then: {
+          properties: {
+            audio: false,
+            duration: { minimum: META_VIDEO_DURATION.min, maximum: META_VIDEO_DURATION.max },
+            aspectRatio: { enum: [...META_VIDEO_ASPECT_RATIOS] },
+            resolution: { const: META_VIDEO_RESOLUTION },
+            references: {
+              description: 'Ordered by kind. Up to 20 images, five audio clips and five video clips. For extend, the first video is a separate previous clip.',
+              maxItems: META_VIDEO_MAX_REFERENCES,
+              items: role('reference'),
+            },
+          },
+          allOf: [
+            {
+              if: { required: ['operation'], properties: { operation: { const: 'extend' } } },
+              then: { properties: { audioReferenceMode: { enum: ['reference', 'voice'] } } },
+              else: { properties: { references: { maxItems: META_VIDEO_MAX_REFERENCES - 1 } } },
+            },
+            {
+              if: { anyOf: [
+                { required: ['operation'], properties: { operation: { enum: ['edit', 'extend'] } } },
+                { required: ['audioReferenceMode'], properties: { audioReferenceMode: {} } },
+              ] },
+              then: { required: ['references'], properties: { references: { minItems: 1 } } },
+            },
+          ],
+        },
+        else: { additionalProperties: true, properties: { audioReferenceMode: false } },
+      },
       {
         if: { required: ['model'], properties: { model: { const: FLUX_VIDEO_MODEL } } },
         then: {
@@ -93,7 +134,7 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
         else: { additionalProperties: true, properties: { renderMode: false } },
       },
       {
-        if: { required: ['model'], properties: { model: { enum: [FLUX_VIDEO_MODEL, SAND_MAGI_VIDEO_MODEL, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
+        if: { required: ['model'], properties: { model: { enum: [FLUX_VIDEO_MODEL, META_VIDEO_MODEL, SAND_MAGI_VIDEO_MODEL, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
         else: {
           additionalProperties: true,
           properties: {
@@ -175,7 +216,7 @@ const videoHttpRequest = VideoGenerationRequestSchema.extend({
       })),
       {
         if: { required: ['duration', 'model'], properties: { duration: {}, model: {} } },
-        then: { properties: { model: { enum: [FLUX_VIDEO_MODEL, SAND_MAGI_VIDEO_MODEL, ...viduVideoModels, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
+        then: { properties: { model: { enum: [FLUX_VIDEO_MODEL, META_VIDEO_MODEL, SAND_MAGI_VIDEO_MODEL, ...viduVideoModels, ...wanVideoModels.keys(), ...ideogramVideoModels.keys()] } } },
       },
       {
         if: { required: ['model'], properties: { model: { enum: [...wanVideoModels.keys()] } } },
@@ -218,7 +259,7 @@ export const videosHttpContract: HttpApiContract = {
           aspectRatio: '16:9',
         }),
         description:
-          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Sand AI MAGI-2 supports text, saved reference images and optional soundtrack at 1080p. Ideogram offers text generation, frame pairs and model-specific reference images, duration, resolution and audio settings. Omit aspect ratio for Ideogram, H3 and Vidu frame inputs. Wan models support saved image, audio and video references, editing and extension. Only HappyWan supports a standalone end frame. FLUX 3.1 Video supports Fast or Quality rendering, text and mixed references, a single opening frame, or editing a saved clip. It always includes audio. By default, client disconnection stops local work. With delivery=library, the server continues while its process is running and sends an inbox notification. If the response includes completionNotified=true, the client should not send a duplicate notification. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
+          'The HTTP response waits for the provider. Gemini Omni accepts aspect ratio, resolution and saved references. MiniMax H3 accepts aspect ratio and saved references at a fixed 768p resolution. Vidu defaults to five seconds at 720p. Sand AI MAGI-2 supports text, saved reference images and optional soundtrack at 1080p. Ideogram offers text generation, frame pairs and model-specific reference images, duration, resolution and audio settings. Omit aspect ratio for Ideogram, H3 and Vidu frame inputs. Wan and Muse Video 2 support saved image, audio and video references, editing and extension. Muse always generates sound, supports matching voices, and can copy a soundtrack when generating or editing. Only HappyWan supports a standalone end frame. FLUX 3.1 Video supports Fast or Quality rendering, text and mixed references, a single opening frame, or editing a saved clip. It always includes audio. By default, client disconnection stops local work. With delivery=library, the server continues while its process is running and sends an inbox notification. If the response includes completionNotified=true, the client should not send a duplicate notification. A submitted provider job may continue, with uncertain=true when its outcome cannot be established.',
         responses: {
           200: jsonResponse(
             z.object({

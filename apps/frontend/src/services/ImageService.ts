@@ -1,4 +1,4 @@
-import { GaiaFrameworkClient, type ImageEditingCapabilities } from '@gaia-framework/browser-sdk';
+import { GaiaFrameworkClient, type EditImageParams, type ImageEditingCapabilities } from '@gaia-framework/browser-sdk';
 import { convertFileToBase64 } from '../utils/fileUtils';
 
 export function availableMaskEditors(capabilities: ImageEditingCapabilities | undefined, inputCount: number) {
@@ -12,6 +12,10 @@ export class ImageService {
 
   getEditingCapabilities(signal?: AbortSignal) {
     return this.client.images.getEditingCapabilities({ signal });
+  }
+
+  editImage(params: EditImageParams, idempotencyKey: string, signal: AbortSignal) {
+    return this.client.images.editImage(params, { idempotencyKey, signal });
   }
 
   async preparePaintedSelection(sourceId: string, png: Blob, model: string, inputCount: number, signal: AbortSignal) {

@@ -210,13 +210,17 @@ export class MediaAppServiceImpl implements MediaAppService {
     }
   }
 
-  async inspectVideoReferenceClip(id: string, userId: string, maximumBytes: number, signal?: AbortSignal, includeBytes = false): Promise<VideoReferenceClipInfo> {
+  async inspectVideoReferenceClip(
+    id: string, userId: string, maximumBytes: number, signal?: AbortSignal,
+    includeBytes = false, audioMimeTypes?: readonly string[],
+  ): Promise<VideoReferenceClipInfo> {
     const media = await this.requireOwnedMedia(id, userId);
+    const inspectRecording = media.type === 'audio' && audioMimeTypes?.includes(media.mimeType);
     const formats: Record<string, string> = {
       'video/mp4': 'mov', 'video/quicktime': 'mov', 'audio/wav': 'wav', 'audio/mpeg': 'mp3',
     };
     const format = formats[media.mimeType];
-    if (!format || media.fileSize > maximumBytes) throw new AppError(415, 'Unsupported reference clip.');
+    if ((!format && !inspectRecording) || media.fileSize > maximumBytes) throw new AppError(415, 'Unsupported reference clip.');
     const deadline = AbortSignal.timeout(30_000);
     const abortSignal = signal ? AbortSignal.any([deadline, signal]) : deadline;
     if (this.activeClipInspections >= 2) throw new AppError(429, 'Too many clip inspections. Try again shortly.');
@@ -228,8 +232,14 @@ export class MediaAppServiceImpl implements MediaAppService {
       if (bytes.length !== media.fileSize || !bytes.length) throw new Error('Incomplete clip');
       const path = join(directory, 'source');
       await writeFile(path, bytes, { mode: 0o600, signal: abortSignal });
-      const { stdout } = await promisify(execFile)('ffprobe', [
+      if (inspectRecording) {
+        const seconds = this.config?.getOptionalNumber('objectStorage.maxAudioDurationSeconds') ?? DEFAULT_AUDIO_DURATION;
+        const { duration } = await inspectChatAudio(path, media.mimeType, seconds, abortSignal, 'video-reference');
+        return includeBytes ? { duration, bytes } : { duration };
+      }
+      const { stdout } = await promisify(execFile)(process.env.FFPROBE_PATH || 'ffprobe', [
         '-v', 'error', '-protocol_whitelist', 'file', '-f', format,
+        ...(format === 'mov' ? ['-enable_drefs', '0', '-use_absolute_path', '0'] : []),
         '-show_entries', 'stream=codec_type,codec_name,width,height,avg_frame_rate:format=duration', '-of', 'json', path,
       ], { signal: abortSignal, windowsHide: true, maxBuffer: 64 * 1024 });
       const result = JSON.parse(stdout);
@@ -243,7 +253,9 @@ export class MediaAppServiceImpl implements MediaAppService {
       return { ...clip, video: {codec: stream.codec_name, width: stream.width, height: stream.height,
         frameRate: numerator / denominator, audioCodec: streams.find(item => item.codec_type === 'audio')?.codec_name}};
     } catch (error) {
-      abortSignal.throwIfAborted();
+      signal?.throwIfAborted();
+      if (deadline.aborted) throw new AppError(504, 'The saved clip took too long to inspect.');
+      if (error instanceof AppError) throw error;
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new AppError(503, 'Install ffprobe to use video or audio references.');
       throw new AppError(415, 'The saved clip could not be inspected.');
     } finally {

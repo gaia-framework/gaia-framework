@@ -5,7 +5,7 @@ import type { ToolFunctionSpec } from '../../base/ToolSpec.js';
 import type { ImageEditingAppService } from '../../../../../application/services/media/ImageEditingAppService.js';
 import { ConfigService } from '@gaia-framework/config';
 import { ImageEditingError } from '../../../../../domain/models/images/ImageEditing.js';
-import { imageOutputToolProperties } from './ImageOutputToolProperties.js';
+import { imageOutputToolProperties, museImageSizeGuide } from './ImageOutputToolProperties.js';
 import { bindImageEditSelection } from '../../../../../domain/services/media/ImageEditPolicy.js';
 
 @injectable()
@@ -21,13 +21,23 @@ export class ImageEditingTool extends BaseTool {
   }
 
   getFunctions(): ToolFunctionSpec[] {
+    const { models, defaultModel } = this.editing.getCapabilities();
+    const maxInputs = Math.max(1, ...models.map(model => model.maxInputImages));
+    const maxOutputs = Math.max(1, ...models.map(model => model.maxOutputImages));
+    const referenceGuides = models.flatMap(model => {
+      const prefix = model.capabilities?.referenceTagPrefix;
+      return prefix
+        ? [`${model.id} allows up to ${model.maxInputImages} inputs and ${model.maxOutputImages} outputs. Name references ${prefix}1, ${prefix}2 and so on, in inputMediaIds order.`]
+        : [];
+    });
+
     return [{ schema: { name: 'edit_image', description: 'Edit existing GAIA images. Use exact GAIA image references from the conversation or attached selection. Preserve originals. Ask which image if ambiguous. Select only a listed editing model; never substitute a chat model. GAIA displays the resulting images automatically; do not print media IDs or GAIA image-reference labels in your reply.',
       parameters: { type: 'object', properties: {
         ...imageOutputToolProperties,
-        inputMediaIds: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 4, description: 'Ordered GAIA media IDs of the reference images.' },
-        prompt: { type: 'string', description: 'Requested changes and what must remain unchanged.' },
-        model: { type: 'string', enum: this.editing.getCapabilities().models.map(model => model.id), description: `Image editing model. Default: ${this.editing.getCapabilities().defaultModel}.` },
-        numberOfImages: { type: 'integer', minimum: 1, maximum: 4 },
+        inputMediaIds: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: maxInputs, description: 'Ordered GAIA media IDs of the reference images.' },
+        prompt: { type: 'string', description: ['Requested changes and what must remain unchanged.', ...referenceGuides].join(' ') },
+        model: { type: 'string', enum: models.map(model => model.id), description: `Image editing model. Default: ${defaultModel}.` },
+        numberOfImages: { type: 'integer', minimum: 1, maximum: maxOutputs, description: 'Defaults to one. Respect the selected editor’s limit.' },
         size: {
           type: 'string',
           description: [
@@ -35,7 +45,8 @@ export class ImageEditingTool extends BaseTool {
             'MiniMax H3 Image accepts 655360 to 20000000 pixels and aspect ratios up to 3:1.',
             'FLUX 3.1 defaults to the first image’s dimensions and accepts exact sizes from 250000 to 16822272 pixels with aspect ratios up to 8:1.',
             'OpenAI GPT Image 2/2.5/2.6 static output supports custom multiples of 16, edges <=3840, aspect ratio <=3:1, and 655360 to 8294400 pixels.',
-            'GIF uses auto or a listed preset. Qwen Image 3.0 supports 262144 to 4194304 pixels at up to 8:1. Meta uses preset aspect ratios.',
+            'GIF uses auto or a listed preset. Qwen Image 3.0 supports 262144 to 4194304 pixels at up to 8:1.',
+            museImageSizeGuide,
           ].join(' '),
         },
       }, required: ['inputMediaIds', 'prompt'], additionalProperties: false } },

@@ -20,6 +20,8 @@ import type {
   ResolvedVideoReference,
 } from '../../../domain/models/videos/VideoGenerationRequest.js';
 import { readFluxVideoReference } from './readFluxVideoReference.js';
+import { readMetaVideoReferences } from './readMetaVideoReferences.js';
+import { META_VIDEO_MODEL } from '../../../domain/models/videos/MetaVideoModels.js';
 import { AppError } from '../../../../shared/types/errorTypes.js';
 
 @injectable()
@@ -45,21 +47,42 @@ export class VideoGenerationRequestService {
       };
     }
 
-    const references: NonNullable<GenerateVideoParams['references']> = [];
     throwIfVideoAborted(context.abortSignal);
+    const references = await this.resolveReferences(normalized, options, context);
+    throwIfVideoAborted(context.abortSignal);
+
+    return {
+      prompt,
+      model: normalized,
+      ...(options.operation !== undefined && { operation: options.operation }),
+      ...(options.duration !== undefined && { duration: options.duration }),
+      ...(options.audio !== undefined && { audio: options.audio }),
+      ...(options.audioReferenceMode !== undefined && { audioReferenceMode: options.audioReferenceMode }),
+      ...(options.renderMode !== undefined && { renderMode: options.renderMode }),
+      aspectRatio: options.aspectRatio,
+      resolution: options.resolution,
+      references,
+      ...context,
+    };
+  }
+
+  private async resolveReferences(
+    normalized: string, options: VideoGenerationOptions, context: VideoGenerationContext,
+  ): Promise<ResolvedVideoReference[] | undefined> {
+    if (!options.references?.length) return options.references ? [] : undefined;
+    if (!context.userId) {
+      throw new VideoGenerationFailure('video_reference_unavailable', 401, 'Authentication is required.');
+    }
+    if (normalized === META_VIDEO_MODEL) {
+      return readMetaVideoReferences(this.media, options, context.userId, context.abortSignal);
+    }
+
+    const references: ResolvedVideoReference[] = [];
     const counts = {image: 0, audio: 0, video: 0};
     let total = 0;
 
-    for (const reference of options.references ?? []) {
+    for (const reference of options.references) {
       throwIfVideoAborted(context.abortSignal);
-
-      if (!context.userId) {
-        throw new VideoGenerationFailure(
-          'video_reference_unavailable',
-          401,
-          'Authentication is required.',
-        );
-      }
 
       if (normalized === FLUX_VIDEO_MODEL) {
         const source = await readFluxVideoReference(this.media, reference, context.userId, total, context.abortSignal);
@@ -89,18 +112,7 @@ export class VideoGenerationRequestService {
       references.push({ ...reference, bytes: source.bytes, mimeType: source.mimeType });
     }
 
-    return {
-      prompt,
-      model: normalized,
-      ...(options.operation !== undefined && { operation: options.operation }),
-      ...(options.duration !== undefined && { duration: options.duration }),
-      ...(options.audio !== undefined && { audio: options.audio }),
-      ...(options.renderMode !== undefined && { renderMode: options.renderMode }),
-      aspectRatio: options.aspectRatio,
-      resolution: options.resolution,
-      references: options.references === undefined ? undefined : references,
-      ...context,
-    };
+    return references;
   }
 
   private async readWanReference(

@@ -30,6 +30,8 @@ export interface CreateToolExecutionContextInput {
   readonly workingContext?: ToolWorkingContext;
   readonly triggerImageIds?: readonly string[];
   readonly triggerAudioIds?: readonly string[];
+  readonly triggerVideoIds?: readonly string[];
+  readonly rangeRestrictedMediaIds?: readonly string[];
 }
 
 export function resolveToolWorkingContext(
@@ -91,6 +93,8 @@ export function createToolExecutionContext(
     ...(input.imageEditSelection ? { imageEditSelection: Object.freeze({ ...input.imageEditSelection }) } : {}),
     ...(input.triggerImageIds ? { triggerImageIds: Object.freeze([...input.triggerImageIds]) } : {}),
     ...(input.triggerAudioIds ? { triggerAudioIds: Object.freeze([...input.triggerAudioIds]) } : {}),
+    ...(input.triggerVideoIds ? { triggerVideoIds: Object.freeze([...input.triggerVideoIds]) } : {}),
+    ...(input.rangeRestrictedMediaIds?.length ? { rangeRestrictedMediaIds: Object.freeze([...input.rangeRestrictedMediaIds]) } : {}),
     ...(input.selectedFunctionNames ? { selectedFunctionNames: Object.freeze([...input.selectedFunctionNames]) } : {}),
 
 

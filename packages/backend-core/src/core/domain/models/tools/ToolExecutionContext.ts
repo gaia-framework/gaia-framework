@@ -22,6 +22,9 @@ export interface ToolExecutionContext {
   /** Images on the triggering user message, before provider projection or continuation. */
   readonly triggerImageIds?: readonly string[];
   readonly triggerAudioIds?: readonly string[];
+  readonly triggerVideoIds?: readonly string[];
+  /** An explicit ID must not bypass the user's selection of a partial recording. */
+  readonly rangeRestrictedMediaIds?: readonly string[];
   readonly selectedFunctionNames?: readonly string[];
 
   readonly subagentCoordination?: true;

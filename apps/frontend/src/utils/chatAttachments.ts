@@ -1,7 +1,7 @@
 import type { LLMInfo, ModelInputLimits } from '@gaia-framework/browser-sdk';
 import type { Base64File } from '../types';
 
-const audioFormats = new Map([
+export const audioFormats: ReadonlyMap<string, string> = new Map([
   ['audio/mpeg', 'mp3'],
   ['audio/wav', 'wav'],
   ['audio/mp4', 'm4a'],

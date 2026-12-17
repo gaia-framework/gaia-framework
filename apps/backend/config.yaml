@@ -1489,8 +1489,8 @@ ai:
     editing:
       enabled: ${IMAGE_EDITING_ENABLED:-false}
       defaultModel: ${IMAGE_EDITING_DEFAULT_MODEL:-openai/gpt-image-2.5-sunburst}
-      maxInputImages: 4
-      maxOutputImages: 4
+      maxInputImages: ${IMAGE_EDITING_MAX_INPUT_IMAGES:-4}
+      maxOutputImages: ${IMAGE_EDITING_MAX_OUTPUT_IMAGES:-4}
       maxInputBytes: 10485760
       maxTotalInputBytes: 26214400
       maxInputPixels: 16822272
@@ -1519,6 +1519,7 @@ ai:
       meta:
         enabled: ${META_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${META_API_KEY:-""}
+        apiUrl: ${META_API_URL:-https://api.meta.ai/v1}
       google:
         enabled: ${GOOGLE_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
@@ -1544,6 +1545,10 @@ ai:
 
   videos:
     providers:
+      meta:
+        enabled: ${META_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${META_API_KEY:-""}
+        apiUrl: ${META_API_URL:-https://api.meta.ai/v1}
       sand-ai:
         enabled: ${SAND_AI_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${SAND_AI_API_KEY:-""}

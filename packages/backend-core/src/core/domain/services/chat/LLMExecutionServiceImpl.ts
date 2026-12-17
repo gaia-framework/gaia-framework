@@ -248,6 +248,8 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
       workingContext: resolveToolWorkingContext(messages, request.conversationId),
       triggerImageIds: request.triggerImageIds,
       triggerAudioIds: request.triggerAudioIds,
+      triggerVideoIds: request.triggerVideoIds,
+      rangeRestrictedMediaIds: request.rangeRestrictedMediaIds,
       imageEditSelection: request.imageEditSelection,
     });
 

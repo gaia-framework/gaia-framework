@@ -10,13 +10,14 @@ import { resolvePaintedEditSize, validateImageEditOptions } from '../../../../do
 import { prepareOpenAIMaskedEdit } from './OpenAIImageEditMask.js';
 import { REQUESTY_API_URL } from '../../llm/providers/requesty/RequestyCatalog.js';
 import { requestyImageConfig, requestyImageRoutes, requestyImageSize } from '../requesty/RequestyImageModel.js';
+import { metaImageBaseUrl, metaImageConfig, metaImageEditors, museImage2 } from '../meta/MetaImageModels.js';
+import { metaSafetyIdentifier } from '../../meta/MetaSafetyIdentifier.js';
 
 const definitions = {
   requesty: { config: requestyImageConfig, baseURL: REQUESTY_API_URL },
   openai: { id: 'openai/gpt-image-2', model: 'gpt-image-2', displayName: 'GPT Image 2',
     baseURL: 'https://api.openai.com/v1', config: 'ai.llm.providers.openai' },
-  meta: { id: 'meta/muse-image-1.0', model: 'muse-image-1.0', displayName: 'Muse Image 1.0',
-    baseURL: 'https://api.meta.ai/v1', config: 'ai.images.providers.meta' },
+  meta: { config: metaImageConfig },
 } as const;
 
 const editorDisplayNames: Record<string, string> = {
@@ -54,23 +55,29 @@ export class OpenAICompatibleImageEditingProvider implements ImageEditingProvide
       }));
     }
 
-    const models = this.provider === 'openai' ? openAIEditModels : [definitions.meta.model];
+    if (this.provider === 'meta') return [...metaImageEditors];
 
-    return models.map(model => ({
+    return openAIEditModels.map(model => ({
       id: `${this.provider}/${model}`,
       provider: this.provider,
-      displayName: this.provider === 'openai' ? (editorDisplayNames[model] ?? model) : definitions.meta.displayName,
+      displayName: editorDisplayNames[model] ?? model,
       sizes: imageEditSizes,
-      sizeBehavior: this.provider === 'meta' ? 'aspect_ratio' : 'dimensions',
-      ...(this.provider !== 'meta' ? { supportsMask: true } : {}),
-      capabilities: this.provider === 'openai' ? openAIImageCapabilities(model) : { outputFormats: ['png'] },
+      sizeBehavior: 'dimensions',
+      supportsMask: true,
+      capabilities: openAIImageCapabilities(model),
       inputFormats: ['image/png', 'image/jpeg', 'image/webp'],
       maxInputImages: 4,
       maxOutputImages: 4,
     }));
   }
 
-  async editImages(input: Parameters<ImageEditingProvider['editImages']>[0]): Promise<ImageEditBytes[]> {
+  private baseUrl(): string {
+    if (this.provider === 'meta') return metaImageBaseUrl(this.config);
+    if (this.provider === 'requesty') return this.config.getOptionalString(requestyImageConfig + '.apiUrl') || REQUESTY_API_URL;
+    return definitions.openai.baseURL;
+  }
+
+  async editImages(input: Parameters<ImageEditingProvider['editImages']>[0], userId?: string): Promise<ImageEditBytes[]> {
     const definition = definitions[this.provider];
     const model = this.getModels().find(model => model.id === input.model);
 
@@ -78,9 +85,9 @@ export class OpenAICompatibleImageEditingProvider implements ImageEditingProvide
       throw new ImageEditingError('image_edit_unavailable', 'The selected image editor is not configured and available.', 503);
     }
 
-    validateImageEditOptions(input, model);
+    validateImageEditOptions(input, model, input.images.length);
 
-    if (input.images.length < 1 || input.images.length > model.maxInputImages
+    if (!input.prompt?.trim() || input.images.length < 1
       || !Number.isInteger(input.numberOfImages) || input.numberOfImages < 1 || input.numberOfImages > model.maxOutputImages) {
       throw new ImageEditingError('image_edit_invalid_request', 'Unsupported image editing size or image count.');
     }
@@ -93,9 +100,7 @@ export class OpenAICompatibleImageEditingProvider implements ImageEditingProvide
 
     const client = new OpenAI({
       apiKey: this.config.getOptionalString(`${definition.config}.apiKey`)!.trim(),
-      baseURL: this.provider === 'requesty'
-        ? this.config.getOptionalString(requestyImageConfig + '.apiUrl') || REQUESTY_API_URL
-        : definition.baseURL,
+      baseURL: this.baseUrl(),
       maxRetries: 0,
       timeout: 180_000,
       logLevel: 'off',
@@ -120,7 +125,11 @@ export class OpenAICompatibleImageEditingProvider implements ImageEditingProvide
         ...(this.provider === 'requesty' ? { response_format: 'b64_json' as const } : {}),
         n: input.numberOfImages,
         size: this.provider === 'requesty' ? requestyImageSize(providerModel, size) : size,
-        ...(this.provider === 'meta' ? { response_format: 'b64_json' as const, output_format: 'png' as const } : openAIImageOutputParams(input)),
+        ...(this.provider === 'meta' ? {
+          response_format: 'b64_json' as const,
+          output_format: input.outputFormat ?? 'png',
+          safety_identifier: metaSafetyIdentifier(userId),
+        } : openAIImageOutputParams(input)),
       };
 
       // The installed SDK predates some documented GPT Image quality and animation fields.
@@ -175,13 +184,18 @@ function invalidOutput() {
 }
 
 async function metaImageEditFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {
+  const body = init?.body;
+  const count = body instanceof FormData && body.get('model') === museImage2.providerModel
+    ? Number(body.get('n') ?? 1) : undefined;
+  const request = boundedImageFetch(invalidOutput, fetch, count);
+
   // Meta accepts repeated `image` multipart fields, not the JS SDK's `image[]` spelling.
-  if (init?.body instanceof FormData && init.body.has('image[]')) {
+  if (body instanceof FormData && body.has('image[]')) {
     const form = new FormData();
-    init.body.forEach((value, key) => form.append(key === 'image[]' ? 'image' : key, value));
-    return boundedImageFetch(invalidOutput)(input, { ...init, body: form });
+    body.forEach((value, key) => form.append(key === 'image[]' ? 'image' : key, value));
+    return request(input, { ...init, body: form });
   }
-  return boundedImageFetch(invalidOutput)(input, init);
+  return request(input, init);
 }
 
 async function boundedImageEditFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {
