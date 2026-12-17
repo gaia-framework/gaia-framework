@@ -85,6 +85,14 @@ describe('Briefing controls', () => {
     fireEvent.click(screen.getByText('Go to first missing input'));
     expect(missing.closest('details')?.open).toBe(true);
     expect(document.activeElement).toBe(screen.getByLabelText('Target 24'));
+    const invalid = screen.getByLabelText('Target 18');
+    fireEvent.change(invalid, { target: { value: 'x'.repeat(161) } });
+    fireEvent.click(screen.getByText('Inputs · Shorten input'));
+    fireEvent.click(screen.getByText('Go to first invalid input'));
+    expect(invalid.closest('details')?.open).toBe(true);
+    expect(document.activeElement).toBe(invalid);
+    fireEvent.change(invalid, { target: { value: 'demo@1.0.0' } });
+    expect(screen.getByText('Go to first missing input')).toBeTruthy();
     fireEvent.click(screen.getByText('Recent assignments (1)'));
     expect(screen.getByText('Checked package').closest('a')?.getAttribute('href')).toBe('/activity/result');
     fireEvent.click(screen.getByText('Version 1 · Original'));
@@ -118,6 +126,7 @@ describe('Briefing controls', () => {
     fireEvent.change(input, { target: { value: '2027-02-30T10:00:00Z' } });
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Inputs · Check date and time')).toBeTruthy();
+    expect(screen.getByText(/This date does not exist/)).toBeTruthy();
     fireEvent.change(input, { target: { value: '2028-02-29T23:59:00-05:00' } });
     expect(input.getAttribute('aria-invalid')).toBe('false');
     expect((screen.getByText('Preview routine') as HTMLButtonElement).disabled).toBe(false);

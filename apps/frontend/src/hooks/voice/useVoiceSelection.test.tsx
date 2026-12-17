@@ -433,6 +433,34 @@ describe.each(['modal', 'inline'] as const)('%s call lifecycle', surface => {
     expect(picker()).toHaveValue(live.id);
   });
 
+  it('recovers from unavailable or empty catalogs without starting a call', async () => {
+    fixture.listModels
+      .mockRejectedValueOnce(new Error('provider details'))
+      .mockResolvedValueOnce({ protocolVersions: [0], models: [] })
+      .mockResolvedValueOnce({ protocolVersions: [0], models: [{ ...fallback, voices: [] }] });
+    render(content());
+    const retry = () => screen.getByRole('button', { name: 'Retry loading models' });
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Unable to load voice models.'));
+    expect(connect()).toBeDisabled();
+    expect(picker()).toBeDisabled();
+    fireEvent.click(retry());
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No voice models'));
+    expect(connect()).toBeDisabled();
+    fireEvent.click(retry());
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No voices'));
+    expect(screen.getByRole('combobox', { name: 'Voice' })).toBeDisabled();
+    expect(connect()).toBeDisabled();
+    fireEvent.click(retry());
+
+    await waitFor(() => expect(connect()).toBeEnabled());
+    expect(picker()).toHaveValue(fallback.id);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(fixture.connect).not.toHaveBeenCalled();
+  });
+
   it('shows a refresh failure and reenables Connect with the retained valid selection', async () => {
     const view = render(content());
 

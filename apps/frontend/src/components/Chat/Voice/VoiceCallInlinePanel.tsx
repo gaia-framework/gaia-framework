@@ -18,7 +18,7 @@ interface VoiceCallInlinePanelProps extends VoiceCallView {
 }
 
 const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
-  call, selection, sessionInstructions, setSessionInstructions, onClose, onSwitch, onMinimize, onApprovalSessionChange, controls, startedAt,
+  call, selection, retryModels, sessionInstructions, setSessionInstructions, onClose, onSwitch, onMinimize, onApprovalSessionChange, controls, startedAt,
 }) => {
   const guidanceId = useId();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -56,7 +56,7 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
         </button>}
       </div>
       {(idle || !isLive) && <div className="voice-call-inline-controls voice-call-connect">
-        <VoiceModelPicker selection={selection} disabled={!idle || call.preparing} labelled className="voice-call-selectors" />
+        <VoiceModelPicker selection={selection} onRetry={retryModels} disabled={!idle || call.preparing} labelled className="voice-call-selectors" />
         {idle
           ? <Button size="sm" variant="success" onClick={call.connect} disabled={selection.loading || call.preparing || !selection.model || !selection.voice}>
             {call.preparing ? 'Creating conversation…' : 'Connect'}
@@ -74,7 +74,7 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
       </details>}
       {idle && isLive && selection.model?.defaultDelegationMode && <VoiceToolHandling value={call.delegationMode}
         inherited={selection.defaultDelegationMode} disabled={call.preparing} onChange={call.setDelegationMode} />}
-      {(selection.error || call.connectError) && <div className="voice-call-inline-error" role="alert">{selection.error || call.connectError}</div>}
+      {call.connectError && !selection.error && <div className="voice-call-inline-error" role="alert">{call.connectError}</div>}
       {call.effectiveModel && call.effectiveModel !== selection.model?.providerModel &&
         <small className="voice-call-inline-model">Connected model: {call.effectiveModel}</small>}
       {controls}

@@ -1,13 +1,20 @@
 import { useState } from 'react';
 import { deviceZone, targetInstant, wallTime } from '../../Insights/timeZones';
 
-export function validTimestamp(value: string) {
-  if (!value) return true;
-  if (value.length > 160) return false;
+function timestampError(value: string) {
+  if (!value) return;
+  if (value.length > 160) return 'Use at most 160 characters.';
   const date = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
-  if (!date || !Number.isFinite(Date.parse(value))) return false;
-  // Date.parse silently rolls February 30 into March. Check the calendar day before applying the offset.
-  return new Date(date[1]).toISOString().startsWith(date[1]);
+  if (!date) return 'Include seconds and Z or a UTC offset, for example 2027-03-21T10:00:00Z.';
+  // Check the calendar day before applying any offset. Date.parse can roll February 30 into March.
+  const day = new Date(date[1]);
+  if (!Number.isFinite(day.getTime()) || !day.toISOString().startsWith(date[1]))
+    return 'This date does not exist. Check the month, day and year.';
+  if (!Number.isFinite(Date.parse(value))) return 'Check the time and UTC offset.';
+}
+
+export function validTimestamp(value: string) {
+  return !timestampError(value);
 }
 
 function localMinute(value: string, zone: string) {
@@ -25,7 +32,8 @@ export function RoutineTime({ label, value, change }: Props) {
   const local = localMinute(value, zone);
   // Retain exact seconds and offsets, even for stored times in a repeated hour.
   const [exact, setExact] = useState(local === undefined);
-  const valid = validTimestamp(value);
+  const error = timestampError(value);
+  const valid = !error;
   const raw = exact || (valid && local === undefined);
   const update = (input: string) => {
     if (raw || !input) return change(input);
@@ -49,9 +57,7 @@ export function RoutineTime({ label, value, change }: Props) {
       </label>
       {!valid && (
         <small role="alert">
-          {raw
-            ? 'Include seconds and Z or a UTC offset, for example 2027-03-21T10:00:00Z.'
-            : 'Choose a time that occurs exactly once, or specify its UTC offset.'}
+          {raw ? error : 'Choose a time that occurs exactly once, or specify its UTC offset.'}
         </small>
       )}
       {(!raw || local !== undefined) && (

@@ -245,11 +245,12 @@ export function RoutineEditor({
     if (missing) return missingCount + ' missing';
     return r.parameters?.length + ' ready';
   };
-  const focusMissing = () => {
+  const focusInput = () => {
     const panel = fieldsPanel.current;
     if (!panel) return;
     panel.open = true;
-    panel.querySelector<HTMLInputElement>('input[data-empty]')?.focus();
+    const target = invalid ? 'input[aria-invalid="true"]' : 'input[data-empty]';
+    panel.querySelector<HTMLInputElement>(target)?.focus();
   };
   const reset = () => {
     setFields(saved);
@@ -295,12 +296,12 @@ export function RoutineEditor({
           </div>
         </details>
       )}
-      {missing && (
+      {(invalid || missing) && (
         <div className="briefing-actions">
-          <button type="button" onClick={focusMissing}>
-            Go to first missing input
+          <button type="button" onClick={focusInput}>
+            {invalid ? 'Go to first invalid input' : 'Go to first missing input'}
           </button>
-          <small>With blank inputs, GAIA can only preview a manual checklist.</small>
+          {missing && !invalid && <small>With blank inputs, GAIA can only preview a manual checklist.</small>}
         </div>
       )}
       {stale && <p role="alert">This routine changed on another device. Reload it before continuing.</p>}
