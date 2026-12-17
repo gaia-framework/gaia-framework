@@ -15,7 +15,7 @@ function wallClock(date: number, time: string, zone: string) {
   return uniqueInstant(iso(date).slice(0, 10), hour, minute, zone);
 }
 
-function workingDays(now: number, until: number, zone: string, shifts: WorkShift[]) {
+function workingDays(now: number, until: number, zone: string, shifts: WorkShift[], exactStart: boolean) {
   if (until <= now) return [];
   const first = Date.parse(localTime(now, zone).date);
   const last = Date.parse(localTime(until, zone).date);
@@ -30,7 +30,7 @@ function workingDays(now: number, until: number, zone: string, shifts: WorkShift
     const to = wallClock(endDate, shift.end, zone);
     // A missing or ambiguous local boundary cannot safely supply work time.
     if (from === undefined || to === undefined) continue;
-    const start = Math.max(Math.ceil(now / minute) * minute, from),
+    const start = Math.max(exactStart ? now : Math.ceil(now / minute) * minute, from),
       end = Math.min(until, to);
     if (start < end) windows.push({ start, end });
   }
@@ -57,11 +57,12 @@ export function workCalendar(
   busy: Interval[],
   travel: number,
   shifts = defaultSchedule(),
+  exactStart = false,
 ) {
   const occupied = busy
     .map((b) => ({ start: b.start - travel * minute, end: b.end }))
     .sort((a, b) => a.start - b.start);
-  return workingDays(now, until, zone, shifts).flatMap((w) => openings(w, occupied));
+  return workingDays(now, until, zone, shifts, exactStart).flatMap((w) => openings(w, occupied));
 }
 
 // Jobs are considered by descending deadline. Reserve the latest minutes

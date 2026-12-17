@@ -16,7 +16,7 @@ import { deadlineScenario } from '../../domain/reliability/DeadlineScenario.js';
 import { confirmedPublications, progress } from './GoalProgress.js';
 import { resolveSituations } from './Situations.js';
 
-type Estimates = Map<string, { minutes: number; samples: number }>;
+export type Estimates = Map<string, { minutes: number; samples: number }>;
 type Step = { label: string; minutes: number; startAt?: string; finishAt?: string };
 type Status = 'on_track' | 'at_risk' | 'behind' | 'uncertain';
 export interface Outlook {
@@ -30,7 +30,7 @@ export interface Outlook {
   next: string;
   evidenceIds: string[];
 }
-interface Work {
+export interface Work {
   id: string;
   due: number;
   steps: Step[];
@@ -39,8 +39,10 @@ interface Work {
   dependency?: 'unavailable' | 'pending' | 'review';
   usedDefault?: boolean;
   history?: string[];
+  positions?: number[];
+  commitment?: Match;
 }
-type Calendar = Availability & { selected: boolean; shifts: WorkShift[]; zoneSupported: boolean };
+export type Calendar = Availability & { selected: boolean; shifts: WorkShift[]; zoneSupported: boolean };
 const provider: Record<string, string> = {
   github: 'GitHub',
   mail: 'Mail',
@@ -57,7 +59,7 @@ const dueTime = (item: Match) =>
   item.candidate.kind === 'commitment' && item.candidate.classification !== 'suggestion'
     ? Date.parse(item.candidate.confirmedDueAt ?? '')
     : Number.NaN;
-const format = (time: number, zone: string) =>
+export const formatPlanTime = (time: number, zone: string) =>
   new Intl.DateTimeFormat('en-US', {
     timeZone: zone,
     month: 'short',
@@ -67,7 +69,7 @@ const format = (time: number, zone: string) =>
     timeZoneName: 'short',
   }).format(time);
 
-function permittedChecks(account: Account, checks: Checks, enabled: boolean) {
+export function permittedChecks(account: Account, checks: Checks, enabled: boolean) {
   const { categories, sources } = account.settings;
   if (!enabled || !categories.includes('dependency')) return;
   const allowed: Checks = new Map();
@@ -99,7 +101,7 @@ function dependencyState(account: Account, goal: Goal, checks?: Checks): Work['d
   }
 }
 
-function workload(
+export function workload(
   goals: Goal[],
   items: Match[],
   account: Account,
@@ -110,15 +112,15 @@ function workload(
   const fallback = account.settings.reliability?.effortMinutes ?? 30;
   const rows = items.filter(active);
   const links = resolveSituations(rows, goals, enabled);
-  const covered = new Set<Match>();
   const jobs: Work[] = [];
   for (const goal of goals) {
     const linked = rows.filter((m) => links.get(m) === goal);
     const dates = linked.map(dueTime).filter(Number.isFinite);
     const due = goal.targetAt ? Date.parse(goal.targetAt) : Math.min(...dates);
-    const pending = progress(goal, checks ?? new Map(), !!checks).flatMap((step, i) =>
-      step.done ? [] : [goal.steps[i]],
+    const positions = progress(goal, checks ?? new Map(), !!checks).flatMap((step, i) =>
+      step.done ? [] : [i],
     );
+    const pending = positions.map(i => goal.steps[i]);
     if (!pending.length) continue;
     const history: string[] = [];
     const steps = pending.map(({ label, minutes }) => {
@@ -134,21 +136,31 @@ function workload(
       goal,
       due,
       steps,
+      positions,
       linked,
       dependency: dependencyState(account, goal, checks),
       history,
       usedDefault: pending.some((s) => !s.minutes && !estimates.has(s.label)),
     });
-    for (const item of linked) if (dueTime(item) === due) covered.add(item);
   }
+  return jobs.concat(remainingCommitments(jobs, rows, fallback));
+}
+
+// A confirmed deadline is represented by its linked goal only while both
+// dates coincide. Re-evaluate this on the private copy when moving a target.
+export function remainingCommitments(goals: Work[], items: Match[], fallback: number) {
+  const covered = new Set(goals.flatMap(job => job.linked.filter(item => dueTime(item) === job.due)));
+  const jobs: Work[] = [];
   const seen = new Set<string>();
-  for (const item of rows) {
+  for (const item of items) {
+    if (!active(item)) continue;
     const due = dueTime(item);
     const key = JSON.stringify([due, item.candidate.summary.trim().toLowerCase()]);
     if (!Number.isFinite(due) || covered.has(item) || seen.has(key)) continue;
     seen.add(key);
     jobs.push({
       id: item.row.fingerprint,
+      commitment: item,
       due,
       steps: [{ label: '', minutes: item.candidate.effortHistory?.minutes ?? fallback }],
       linked: [],
@@ -157,7 +169,7 @@ function workload(
   return jobs;
 }
 
-async function calendar(
+export async function calendar(
   a: Account,
   s: Scope,
   sources: Pick<Sources, 'calendarWindow'>,
@@ -186,7 +198,7 @@ function factsFor(job: Work, zone: string) {
   const facts: string[] = [];
   if (Number.isFinite(job.due))
     facts.push(
-      (job.goal?.targetAt ? 'Goal target' : 'Earliest linked deadline') + ' · ' + format(job.due, zone),
+      (job.goal?.targetAt ? 'Goal target' : 'Earliest linked deadline') + ' · ' + formatPlanTime(job.due, zone),
     );
   for (const { candidate: c } of job.linked.slice(0, 8)) {
     const labels = [...new Set(c.evidence.map((e) => provider[e.source.split(':')[0]] ?? 'Source'))];
@@ -194,7 +206,7 @@ function factsFor(job: Work, zone: string) {
   }
   return facts.concat(job.history ?? []);
 }
-function blockedBy(m: Match) {
+export function blockedBy(m: Match) {
   const c = m.candidate;
   if (c.kind === 'failure' || c.kind === 'conflict') return true;
   if (c.kind !== 'dependency' || c.key.startsWith('goal:')) return false;
@@ -233,13 +245,13 @@ function risksFor(job: Work, cal: Calendar, competing: boolean, zone: string) {
   if (job.usedDefault) risks.push('Missing estimates use your default preparation time.');
   return risks;
 }
-function workMinutes(job: Work) {
+export function workMinutes(job: Work) {
   return job.steps.reduce((n, step) => n + step.minutes, 0);
 }
 
 // Protect earlier deadlines when the whole workload cannot fit. All steps may
 // be split, so cumulative open time is sufficient for this admission pass.
-function feasibleJobs(jobs: Work[], free: Availability['busy']) {
+export function feasibleJobs(jobs: Work[], free: Availability['busy']) {
   const accepted = new Set<Work>();
   let capacity = 0;
   let index = 0;
@@ -257,7 +269,7 @@ function feasibleJobs(jobs: Work[], free: Availability['busy']) {
   return accepted;
 }
 
-function schedule(job: Work, calendar: Availability['busy']) {
+export function schedule(job: Work, calendar: Availability['busy']) {
   // A job with a deficit must not take slots from feasible competing work.
   const free = calendar.map((block) => ({ ...block }));
   const steps = job.steps.map((step) => ({ ...step }));
@@ -273,7 +285,7 @@ function schedule(job: Work, calendar: Availability['busy']) {
   job.steps = steps;
   return true;
 }
-function assessment(
+export function assessment(
   job: Work,
   cal: Calendar,
   now: number,
@@ -322,7 +334,10 @@ function assessment(
       'GAIA will recalculate when the target enters the window.',
     );
   const meetings = cal.busy.filter((b) => b.start < job.due && b.end > now);
-  if (meetings.length) facts.push(meetings.length + ' busy calendar blocks before the target.');
+  if (meetings.length) {
+    const unit = meetings.length === 1 ? 'block' : 'blocks';
+    facts.push(meetings.length + ' busy calendar ' + unit + ' before the target.');
+  }
   const work = workMinutes(job);
   const scenario = deadlineScenario(
     job.linked.map((m) => m.candidate),
@@ -361,7 +376,7 @@ function assessment(
       'The remaining steps no longer fit before the target.',
       'Move the target or check which steps can run in parallel.',
     );
-  const message = 'Estimated latest start · ' + format(Date.parse(startBy!), zone) + '.';
+  const message = 'Estimated latest start · ' + formatPlanTime(Date.parse(startBy!), zone) + '.';
   if (cal.incomplete)
     return outlook('uncertain', message, 'Reconnect the calendar and check the schedule again.');
   const blocked = job.linked.some(
@@ -373,8 +388,10 @@ function assessment(
   );
   if (blocked || job.dependency)
     return outlook('at_risk', message, 'Check the linked evidence before depending on this schedule.');
-  if (Date.parse(startBy!) - now < day)
+  if (Date.parse(startBy!) - now < day) {
+    risks.unshift('The estimated latest start is less than 24 hours away.');
     return outlook('at_risk', message, 'Start the first open step soon or revise its estimate.');
+  }
   return outlook('on_track', message, 'Review the first step and update the estimate if the work changes.');
 }
 
@@ -396,9 +413,7 @@ export async function outlooks(
   if (!goals.length || (!planning && !enabled)) return result;
   const jobs = workload(goals, items, a, permittedChecks(a, checks, enabled), enabled, estimates);
   const zoneSupported = supportedTimeZone(p.timeZone);
-  const inRange = (job: Work) =>
-    planning && zoneSupported && job.due > now && job.due <= now + horizonDays * day;
-  const until = Math.max(now, ...jobs.filter((j) => j.goal && inRange(j)).map((j) => j.due));
+  const until = planning && zoneSupported ? forecastEnd(jobs, now) : now;
   const travel = policy?.travelMinutes ?? 0;
   const shifts = a.continuity?.workSchedule ?? defaultSchedule();
   const cal = {
@@ -407,15 +422,54 @@ export async function outlooks(
     zoneSupported,
   };
   cal.busy = cal.busy.map((b) => ({ start: b.start - travel * 60000, end: b.end }));
-  const free = cal.zoneSupported ? workCalendar(now, until, p.timeZone, cal.busy, 0, shifts) : [];
-  const relevant = jobs.filter((j) => j.goal || j.due <= until);
-  const pending = relevant.filter(inRange);
+  return forecastJobs(jobs, cal, now, until, p.timeZone, planning);
+}
+
+export function forecastEnd(jobs: Work[], now: number) {
+  const limit = now + horizonDays * day;
+  return jobs.reduce((end, job) => job.goal && job.due <= limit ? Math.max(end, job.due) : end, now);
+}
+
+interface Constraint {
+  selected: string;
+  earliest?: number;
+  before?: number;
+}
+
+function reserve(job: Work, free: Availability['busy'], earliest?: number) {
+  if (earliest === undefined) return schedule(job, free);
+  const slots = free.map(slot => ({ ...slot }));
+  const proposal = { ...job };
+  if (!schedule(proposal, slots) || Date.parse(proposal.steps[0].startAt!) < earliest) return false;
+  job.steps = proposal.steps;
+  free.splice(0, free.length, ...slots);
+  return true;
+}
+
+/** Ordinary and hypothetical plans use identical competition, rounding and
+ * feasibility rules. Scheduling mutates only the supplied working set. */
+export function forecastJobs(
+  jobs: Work[], cal: Calendar, now: number, until: number, zone: string, planning: boolean,
+  constraint?: Constraint,
+) {
+  const result = new Map<string, Outlook>();
+  const free = cal.zoneSupported ? workCalendar(now, until, zone, cal.busy, 0, cal.shifts) : [];
+  const relevant = jobs.filter(j => j.goal || j.due <= until);
+  const selected = relevant.find(job => job.id === constraint?.selected);
+  const target = selected?.due;
+  if (selected && constraint?.before !== undefined)
+    selected.due = Math.min(selected.due, constraint.before);
+  const pending = relevant.filter(j => planning && cal.zoneSupported && j.due > now && j.due <= until);
   const feasible = feasibleJobs(pending, free);
-  const competing = pending.length > 1;
+  // A constrained job has both a release time and a deadline. Reserve its
+  // latest possible block first so flexible jobs can move into earlier gaps.
+  const constrained = constraint?.earliest === undefined ? undefined : selected;
+  const reserved = constrained && feasible.has(constrained) && reserve(constrained, free, constraint?.earliest);
   for (const job of relevant.sort((x, y) => y.due - x.due || x.id.localeCompare(y.id))) {
-    const fit = feasible.has(job) && schedule(job, free);
-    if (!job.goal || (!Number.isFinite(job.due) && job.linked.length < 2)) continue;
-    result.set(job.id, assessment(job, cal, now, fit, p.timeZone, competing, planning));
+    const fit = job === constrained ? !!reserved : feasible.has(job) && schedule(job, free);
+    if (job === selected && target !== undefined) job.due = target;
+    if (!job.goal || (!constraint && !Number.isFinite(job.due) && job.linked.length < 2)) continue;
+    result.set(job.id, assessment(job, cal, now, fit, zone, pending.length > 1, planning));
   }
   return result;
 }

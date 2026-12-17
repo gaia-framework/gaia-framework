@@ -53,6 +53,7 @@ const mapConversationSummary = (item: any, existing?: Conversation | null): Conv
   assistantId: item.assistantId,
   projectId: item.projectId,
   fresh: item.fresh,
+  workUpdates: item.workUpdates,
   delegation: item.delegation,
   tools: item.tools,
   source: item.source,
@@ -602,14 +603,16 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     model: string,
     instructions?: string,
     assistantId?: string | null,
-    options?: { activate?: boolean; fresh?: boolean; delegation?: { enabled: boolean }; projectId?: string }
+    options?: { activate?: boolean; fresh?: boolean; workUpdates?: 'inherit' | 'on_request'; delegation?: { enabled: boolean }; projectId?: string }
   ) => {
     logger.log(`Creating conversation with model: ${model}`);
     const clientMutationId = createClientMutationId();
     if (clientMutationId) pendingCreateMutationIdsRef.current.add(clientMutationId);
 
     try {
-      const creationOptions: [delegation?: { enabled: boolean }, projectId?: string, fresh?: boolean] = options?.fresh !== undefined
+      const creationOptions: [delegation?: { enabled: boolean }, projectId?: string, fresh?: boolean, workUpdates?: 'inherit' | 'on_request'] =
+        options?.workUpdates !== undefined ? [options.delegation, options.projectId, options.fresh, options.workUpdates]
+        : options?.fresh !== undefined
         ? [options.delegation, options.projectId, options.fresh] : options?.projectId
         ? [options.delegation, options.projectId]
         : options?.delegation ? [options.delegation] : [];
@@ -651,12 +654,13 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     }
   };
 
-  const updateConversation = (id: string, title: string, model: string, instructions?: string | null, delegation?: UpdateConversationParams['delegation'], fresh?: boolean) => {
+  const updateConversation = (id: string, title: string, model: string, instructions?: string | null, delegation?: UpdateConversationParams['delegation'], fresh?: boolean, workUpdates?: 'inherit' | 'on_request') => {
     const hydratedInstructions = instructions ?? undefined;
     const applySettings = (conversation: Conversation): Conversation => {
       if (conversation.id !== id) return conversation;
       const updated = { ...conversation, title, model, instructions: hydratedInstructions };
       if (fresh !== undefined) updated.fresh = fresh;
+      if (workUpdates !== undefined) updated.workUpdates = workUpdates;
       if (delegation === null) delete updated.delegation;
       else if (delegation !== undefined) updated.delegation = delegation;
       return updated;

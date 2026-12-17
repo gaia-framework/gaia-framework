@@ -41,6 +41,29 @@ describe("ToolRegistry", () => {
     }
   };
 
+  it('keeps supporting facts separate from direct readback and rejects hidden or invalid results', () => {
+    const weather = new WeatherTool({} as never);
+    const project = sinon.stub().returns('Observed rain');
+    const functions = weather.getFunctions().map(fn => ({ ...fn, voiceAnswer: undefined, voiceEvidence: project }));
+    sinon.stub(weather, 'getFunctions').returns(functions);
+    registry.refreshTools([weather]);
+    const item = {
+      type: 'tool_invocation' as const, toolInvocationId: 'inv', status: 'completed' as const,
+      toolId: weather.id, functionName: 'get_current_weather', displayResult: { value: 'rain' },
+    };
+    expect(registry.readVoiceAnswer(item)).to.be.undefined;
+    expect(registry.readVoiceEvidence(item)).to.equal('Observed rain');
+    expect(registry.readVoiceEvidence({ ...item, status: 'failed' })).to.be.undefined;
+    expect(registry.readVoiceEvidence({ ...item, toolId: 'other' })).to.be.undefined;
+    const redactions = [{ path: '$', reason: 'policy' as const }];
+    expect(registry.readVoiceEvidence({ ...item, displayResult: { value: 'rain', redactions } })).to.be.undefined;
+    sinon.assert.calledOnce(project);
+    project.returns('x'.repeat(321));
+    expect(registry.readVoiceEvidence(item)).to.be.undefined;
+    project.throws();
+    expect(registry.readVoiceEvidence(item)).to.be.undefined;
+  });
+
   it('speaks only visible successful outcomes registered by the matching tool', () => {
     const weather = new WeatherTool({} as never);
     const calculator = new ApprovalDemoTool({} as never);

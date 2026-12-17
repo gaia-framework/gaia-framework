@@ -177,6 +177,9 @@ export class OpenAIRealtimeEventHandlerRegistry {
   private readonly approvalCueResponseIdsByConnectionId = new Map<string, string>();
   private readonly pendingHistoryReplayItemsByConnectionId = new Map<string, RealtimeConversationHistoryReplayItem[]>();
   private readonly canonicalMessageIdsByProviderItemKey = new Map<string, string>();
+  // A previous tool can finish after a new user turn but before a playback
+  // waiter exists. Keep its actual result, suppress only the stale follow-up.
+  private readonly responsePlayback = new Map<string, Map<string, boolean>>();
   private readonly pendingClientPlaybackContinuationsById = new Map<string, PendingClientPlaybackContinuation>();
   private readonly directToolOutputTurnBindingsByProviderCallId = new Map<string, RealtimeTurnBinding>();
   private readonly displayContentBuilder: OpenAIRealtimeDisplayContentBuilder;
@@ -254,7 +257,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
     }
   }
 
-  public async continueAfterClientPlayback(connectionId: string, continuationId: string): Promise<void> {
+  public async continueAfterClientPlayback(connectionId: string, continuationId: string, cancelled = false): Promise<void> {
     const continuation = this.pendingClientPlaybackContinuationsById.get(continuationId);
     if (!continuation) {
       this.loggerService.debug(`Ignoring unknown realtime playback continuation: ${continuationId}`);
@@ -267,6 +270,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
     }
 
     this.pendingClientPlaybackContinuationsById.delete(continuationId);
+    if (cancelled || Date.now() - Date.parse(continuation.createdAt) > 35_000) return;
     this.webSocketService.sendMessage(connectionId, { type: 'response.create' });
   }
 
@@ -307,6 +311,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
     this.realtimeWorkingContextRegistry.clear(connectionId);
     this.realtimeTimelineProjector.clearConnection(connectionId);
 
+    this.responsePlayback.delete(connectionId);
     const directToolOutputBindingKeyPrefix = `${connectionId}:`;
 
     for (const providerCallKey of this.directToolOutputTurnBindingsByProviderCallId.keys()) {
@@ -1629,6 +1634,14 @@ export class OpenAIRealtimeEventHandlerRegistry {
    * Handler for the 'input_audio_buffer.speech_started' event.
    */
   private async handleInputAudioBufferSpeechStarted(event: InputAudioBufferSpeechStartedEvent, connectionId: string): Promise<void> {
+    const playback = this.responsePlayback.get(connectionId);
+    if (playback) {
+      for (const id of playback.keys()) playback.set(id, false);
+    }
+    // A late playback acknowledgment from a previous turn cannot restart it.
+    for (const [id, pending] of this.pendingClientPlaybackContinuationsById) {
+      if (pending.connectionId === connectionId) this.pendingClientPlaybackContinuationsById.delete(id);
+    }
     this.loggerService.debug(`Speech started in input audio buffer for session ID: ${event.event_id} & request ID: ${connectionId}`);
     this.emitResponse({ connectionId: connectionId, data: event });
   }
@@ -1730,11 +1743,20 @@ export class OpenAIRealtimeEventHandlerRegistry {
     this.emitResponse({ connectionId: connectionId, data: event });
   }
 
-  /**
-   * Handler for the 'response.created' event.
-   */
+  // Some compatible providers send an audio delta before response.created.
+  // Remember that response too, without linking anonymous legacy frames to it.
+  private observePlayback(connectionId: string, responseId: string): boolean {
+    if (!responseId) return true;
+    const playback = this.responsePlayback.get(connectionId) ?? new Map<string, boolean>();
+    if (playback.has(responseId)) return playback.get(responseId) === true;
+    playback.set(responseId, true);
+    this.responsePlayback.set(connectionId, playback);
+    return true;
+  }
+
   private async handleResponseCreated(event: ResponseCreatedEvent, connectionId: string): Promise<void> {
     this.loggerService.debug(`Response created with ID: ${event.response.id} & request ID: ${connectionId}`);
+    this.observePlayback(connectionId, event.response.id);
     this.bindPendingApprovalCueResponse(connectionId, event.response.id);
     this.emitResponse({ connectionId: connectionId, data: event });
   }
@@ -1752,6 +1774,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
     this.emitResponse({ connectionId: connectionId, data: event });
 
     if (event.response.status !== 'completed') {
+      this.responsePlayback.get(connectionId)?.delete(event.response.id);
       const timelineMetadata = this.getAssistantTimelineMetadata(connectionId, {
         providerResponseId: event.response.id,
       });
@@ -1765,6 +1788,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
       return;
     }
 
+    this.observePlayback(connectionId, event.response.id);
     const hasCompletedFunctionCalls = event.response.output.some(
       item => item.type === "function_call" && item.status === "completed"
     );
@@ -1818,6 +1842,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
 
       await this.executeCompletedFunctionCalls(event, connectionId);
     } finally {
+      this.responsePlayback.get(connectionId)?.delete(event.response.id);
       await this.audioArchive.abortResponse(connectionId, event.response.id);
       this.clearOutputItemsForResponse(connectionId, event.response.id, event.response.output);
       this.clearAssistantTextOutputsForResponse(connectionId, event.response.id);
@@ -2038,6 +2063,8 @@ export class OpenAIRealtimeEventHandlerRegistry {
       return;
     }
 
+    // Keep the tool result, but let the new caller turn own the next reply.
+    if (!this.responsePlayback.get(connectionId)?.get(event.response.id)) return;
     this.requestProviderResponseContinuation(connectionId, {
       responseId: event.response.id,
       reason: 'tool_outputs_ready',
@@ -2065,6 +2092,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
       connectionId,
       data: {
         type: 'realtime.response.continuation.waiting_for_playback',
+        playbackCancellation: true,
         continuationId,
         responseId: context.responseId ?? null,
         reason: context.reason,
@@ -2245,6 +2273,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
    * Handler for the 'response.output_audio_transcript.delta' event.
    */
   private async handleResponseOutputAudioTranscriptDelta(event: ResponseOutputAudioTranscriptDeltaEvent, connectionId: string): Promise<void> {
+    if (!this.observePlayback(connectionId, event.response_id)) return;
     this.loggerService.debug(`Response output audio transcript delta received for response ID: ${event.response_id} & request ID: ${connectionId}`);
     this.recordAssistantTextDelta(event, connectionId, 'audio');
     this.emitResponse({ connectionId: connectionId, data: { ...event, type: 'response.output_audio_transcript.delta' } });
@@ -2265,6 +2294,7 @@ export class OpenAIRealtimeEventHandlerRegistry {
    * Handler for the 'response.output_audio.delta' event.
    */
   private async handleResponseOutputAudioDelta(event: ResponseOutputAudioDeltaEvent, connectionId: string): Promise<void> {
+    if (!this.observePlayback(connectionId, event.response_id)) return;
     this.emitResponse({ connectionId: connectionId, data: { ...event, type: 'response.output_audio.delta' } });
 
     const conversationId = this.connectionContextService.getConversationId(connectionId);

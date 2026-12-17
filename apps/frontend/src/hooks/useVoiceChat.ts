@@ -294,9 +294,20 @@ export function useVoiceChat({
     },
   });
 
+  const {
+    accept: liveAccept,
+    open: liveOpen,
+    transportClosed: liveTransportClosed,
+    stopMedia: liveStopMedia,
+    sendText: liveSendText,
+    close: liveClose,
+    preparePlayback: livePreparePlayback,
+    begin: liveBegin,
+  } = live;
+
   const handleTextMessage = useCallback((data: string) => {
     if (isLive) {
-      live.accept(data);
+      liveAccept(data);
 
       return;
     }
@@ -562,10 +573,15 @@ export function useVoiceChat({
 
           acknowledgedContinuationIdsRef.current.add(continuationId);
           void (async () => {
-            await waitForPlaybackCompletion();
+            const result = await waitForPlaybackCompletion();
+            if (!acknowledgedContinuationIdsRef.current.has(continuationId)) return;
+            const cancelled = result !== 'completed';
+            if (cancelled && jsonData.playbackCancellation !== true) return;
 
             sendJsonMessageRef.current({
-              type: 'realtime.response.continuation.playback_completed',
+              type: cancelled
+                ? 'realtime.response.continuation.playback_cancelled'
+                : 'realtime.response.continuation.playback_completed',
               continuationId,
             });
           })();
@@ -744,7 +760,7 @@ export function useVoiceChat({
     }
   }, [
     isLive,
-    live.accept,
+    liveAccept,
     appendMessage,
     appendAudioMessage,
     clearAssistantOutput,
@@ -816,7 +832,7 @@ export function useVoiceChat({
     appendMessage('WebSocket connection opened.', 'info');
 
     if (isLive && sessionModel && conversationId) {
-      live.open(sessionModel, conversationId, sessionVoice, data => rawSendRef.current(data),
+      liveOpen(sessionModel, conversationId, sessionVoice, data => rawSendRef.current(data),
         () => bufferedAmountRef.current(), () => closeRef.current(), buildRealtimeConfigureMessage().payload.tools,
         sessionInstructions?.trim() || undefined, delegationMode);
 
@@ -837,12 +853,12 @@ export function useVoiceChat({
     sessionVoice,
     sessionInstructions,
     delegationMode,
-    live.open
+    liveOpen
   ]);
 
   const onClose = useCallback((reason: string) => {
     if (isLive) {
-      live.transportClosed();
+      liveTransportClosed();
 
       return;
     }
@@ -861,12 +877,12 @@ export function useVoiceChat({
     resetRealtimeSessionState,
     stopRecording,
     isLive,
-    live.transportClosed
+    liveTransportClosed
   ]);
 
   const onError = useCallback((error: { message: string }) => {
     if (isLive) {
-      live.stopMedia();
+      liveStopMedia();
 
       return;
     }
@@ -875,7 +891,7 @@ export function useVoiceChat({
     setConnectionStatus('Error');
     clearPlayer();
     stopRecording();
-  }, [appendMessage, clearPlayer, stopRecording, isLive, live.stopMedia]);
+  }, [appendMessage, clearPlayer, stopRecording, isLive, liveStopMedia]);
 
   const { connect, close, sendJsonMessage, sendBinaryMessage, sendRawMessage, getBufferedAmount } = useWebSocket({
     backendUrl: sessionModel ? new URL(sessionModel.websocketRoute, backendUrl).toString() : backendUrl,
@@ -907,13 +923,13 @@ export function useVoiceChat({
       return;
 
     if (isLive)
-      return live.sendText(text);
+      return liveSendText(text);
 
     const jsonData = { text: text.trim(), platform };
 
     sendRawMessage(JSON.stringify(jsonData));
     appendMessage(jsonData.text, 'sent');
-  }, [platform, sendRawMessage, appendMessage, isLive, live.sendText]);
+  }, [platform, sendRawMessage, appendMessage, isLive, liveSendText]);
 
   const submitToolApprovalDecision = useCallback((approvalRequestId: string, decision: 'approve' | 'reject') => {
     sendRawMessage(JSON.stringify({
@@ -928,7 +944,7 @@ export function useVoiceChat({
     clearPlayer();
 
     if (isLive)
-      live.close(); else
+      liveClose(); else
       close();
 
     stopRecording();
@@ -939,16 +955,16 @@ export function useVoiceChat({
     resetRealtimeSessionState();
     setConnectionStatus('Disconnected');
     setActive(false);
-  }, [clearAssistantOutput, clearPlayer, close, resetRealtimeSessionState, stopRecording, isLive, live.close]);
+  }, [clearAssistantOutput, clearPlayer, close, resetRealtimeSessionState, stopRecording, isLive, liveClose]);
 
   const startSession = useCallback(() => {
     if (isLive) {
-      live.preparePlayback(sessionModel);
-      live.begin(() => connectRef.current());
+      livePreparePlayback(sessionModel);
+      liveBegin(() => connectRef.current());
     }
 
     setActive(true);
-  }, [isLive, sessionModel, live.preparePlayback, live.begin]);
+  }, [isLive, sessionModel, livePreparePlayback, liveBegin]);
 
   const endSessionRef = useRef(endSession);
 

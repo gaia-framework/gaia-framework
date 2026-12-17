@@ -85,10 +85,16 @@ export class MemoryContextAppServiceImpl implements MemoryContextAppService {
     // Only the existing interactive composition path calls this. Keep failures independent from saved facts.
     if (this.learned && options?.includeLearned !== false) {
       try {
-        const [facts,preferences,open,episodes,procedures]=await Promise.all([
-          this.learned.list(userId,contextScope,'semantic'),this.learned.list(userId,contextScope,'user_model'),
-          this.learned.list(userId,contextScope,'prospective',undefined,false,undefined,'open'),
-          this.learned.list(userId,contextScope,'episodic'),this.learned.list(userId,contextScope,'procedural',undefined,false,undefined,'verified')
+        // Conversation startup and voice reauthorization share this baseline.
+        // Work stays available through an explicit lookup in an on-request chat.
+        const [facts, preferences, open, episodes, procedures] = await Promise.all([
+          this.learned.list(userId, contextScope, 'semantic'),
+          this.learned.list(userId, contextScope, 'user_model'),
+          contextScope.workUpdates === 'on_request'
+            ? []
+            : this.learned.list(userId, contextScope, 'prospective', undefined, false, undefined, 'open'),
+          this.learned.list(userId, contextScope, 'episodic'),
+          this.learned.list(userId, contextScope, 'procedural', undefined, false, undefined, 'verified'),
         ]);
         const seen=new Set<string>();
         const selected=[...open.slice(0,2),...procedures.slice(0,1),...episodes.slice(0,1),...facts.slice(0,2),...preferences.slice(0,2)]

@@ -59,6 +59,7 @@ export const ConversationSchema = z
     id: z.string().optional(),
     title: z.string(),
     userId: z.string(),
+    workUpdates: z.enum(['inherit', 'on_request']).optional().describe('Only on request suppresses unsolicited work updates in this chat. Fresh always wins.'),
     fresh: z.boolean().optional(),
     delegation: z.object({ enabled: z.boolean() }).optional(),
     model: z.string(),

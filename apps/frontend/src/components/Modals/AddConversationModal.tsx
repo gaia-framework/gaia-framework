@@ -1,3 +1,5 @@
+import { useServices } from '../../hooks/useServices';
+import { WorkUpdatesField, type WorkUpdates } from './WorkUpdates';
 import React, { useState } from 'react';
 import { Button, Modal, Form } from 'react-bootstrap';
 import './AddConversationModal.css';
@@ -9,7 +11,7 @@ interface AddConversationModalProps {
   show: boolean;
   onHide: () => void;
   onExited?: () => void;
-  addConversation: (title: string, model: string, instructions?: string, assistantId?: string, options?: { fresh?: boolean; delegation?: { enabled: boolean } }) => void;
+  addConversation: (title: string, model: string, instructions?: string, assistantId?: string, options?: { fresh?: boolean; workUpdates?: 'inherit' | 'on_request'; delegation?: { enabled: boolean } }) => void;
 }
 
 const AddConversationModal: React.FC<AddConversationModalProps> = ({ show, onHide, onExited, addConversation }) => {
@@ -17,6 +19,20 @@ const AddConversationModal: React.FC<AddConversationModalProps> = ({ show, onHid
   const [customInstructions, setCustomInstructions] = useState('');
   const [memoryMode, setMemoryMode] = useState('default');
   const [delegationEnabled, setDelegationEnabled] = useState(false);
+  const { memoryService } = useServices();
+  const [workUpdates, setWorkUpdates] = useState<WorkUpdates>('inherit');
+  const [defaultFresh, setDefaultFresh] = useState<boolean>();
+  React.useEffect(() => {
+    let active = true;
+    if (show) {
+      setDefaultFresh(undefined);
+      void memoryService.getChatDefault().then(settings => {
+        if (active && settings.workUpdatesSupported) setDefaultFresh(settings.fresh);
+      }).catch(() => undefined);
+    }
+    return () => { active = false; };
+  }, [show, memoryService]);
+  const showWork = defaultFresh !== undefined && (memoryMode === 'regular' || (memoryMode === 'default' && !defaultFresh));
   const { theme } = useTheme();
   const { selectedModel } = useModels();
 
@@ -25,8 +41,13 @@ const AddConversationModal: React.FC<AddConversationModalProps> = ({ show, onHid
 
     if (newConvoTitle && newConvoTitle !== "") {
       logger.log(`Adding new conversation with model ${selectedModel}`);
-      addConversation(newConvoTitle, selectedModel, customInstructions, undefined, { delegation: { enabled: delegationEnabled }, ...(memoryMode === 'default' ? {} : { fresh: memoryMode === 'fresh' }) });
+      addConversation(newConvoTitle, selectedModel, customInstructions, undefined, {
+        delegation: { enabled: delegationEnabled },
+        ...(showWork && workUpdates === 'on_request' && { workUpdates }),
+        ...(memoryMode === 'default' ? {} : { fresh: memoryMode === 'fresh' }),
+      });
       setMemoryMode('default');
+      setWorkUpdates('inherit');
       setDelegationEnabled(false);
       setNewConvoTitle('');
       onHide();
@@ -46,7 +67,7 @@ const AddConversationModal: React.FC<AddConversationModalProps> = ({ show, onHid
       <Modal.Header closeButton>
         <div className="creation-modal-heading">
           <Modal.Title>New chat</Modal.Title>
-          <p>Choose how GAIA uses memory.</p>
+          <p>Choose how GAIA uses memory and offers work updates.</p>
         </div>
       </Modal.Header>
       <Modal.Body>
@@ -81,14 +102,17 @@ const AddConversationModal: React.FC<AddConversationModalProps> = ({ show, onHid
               value={memoryMode}
               onChange={event => setMemoryMode(event.target.value)}
             >
-              <option value="default">Use account default</option>
+              <option value="default">
+                Use account default{defaultFresh === undefined ? '' : defaultFresh ? ' · Fresh chat' : ' · Use memory'}
+              </option>
               <option value="fresh">Fresh chat</option>
               <option value="regular">Use memory</option>
             </Form.Select>
             <Form.Text id="new-chat-memory-help">
-              Fresh chats keep their transcript and skip saved memories, cross-chat recall and background learning.
+              Fresh chats keep their transcript and skip saved memories, cross-chat recall, background learning and work updates.
             </Form.Text>
           </Form.Group>
+          {showWork && <WorkUpdatesField value={workUpdates} change={setWorkUpdates} />}
           <Form.Check
             className="mt-3"
             type="switch"

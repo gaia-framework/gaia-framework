@@ -55,7 +55,8 @@ export interface SpeechAppService {
   continueRealtimeResponseAfterClientPlayback(
     connectionId: string,
     platform: string | undefined,
-    continuationId: string
+    continuationId: string,
+    cancelled?: boolean,
   ): Promise<void>;
   openTranslationConnectionToProvider(
     connectionId: string,

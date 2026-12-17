@@ -572,7 +572,7 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
     });
   });
 
-  it("can wait for client playback before continuing after realtime tool outputs", async () => {
+  async function beginPlayback(mode: 'immediate' | 'after_client_playback' = 'after_client_playback') {
     const playbackDispatcher = new EventDispatcher<OpenAIRealtimeEventHandlerMap, ServerEvent>(
       loggerService,
       event => event.type
@@ -592,13 +592,13 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
       contentMediaService,
       conversationResponseNotificationService,
       realtimeWorkingContextRegistry,
-      { toolContinuationMode: "after_client_playback" }
+      { toolContinuationMode: mode }
     );
 
     await playbackRegistry.register();
     playbackRegistry.configureToolSelection('conn-1', weatherTools);
 
-    await playbackDispatcher.dispatch({
+    const completion = playbackDispatcher.dispatch({
       type: "response.done",
       event_id: "event-playback-gated-tool",
       response: {
@@ -620,6 +620,12 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
       },
     } as any, "conn-1");
 
+    return { playbackRegistry, playbackDispatcher, playbackResponses, completion };
+  }
+
+  async function pendingPlayback() {
+    const { playbackRegistry, playbackDispatcher, playbackResponses, completion } = await beginPlayback();
+    await completion;
     sinon.assert.calledOnce(webSocketService.sendMessage);
     expect(webSocketService.sendMessage.firstCall.args).to.deep.equal(["conn-1", {
       type: "conversation.item.create",
@@ -635,20 +641,87 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
     expect(waitingEvent?.data).to.deep.include({
       responseId: "resp-playback-gated-tool",
       reason: "tool_outputs_ready",
+      playbackCancellation: true,
     });
     expect(waitingEvent?.data.continuationId).to.be.a("string");
+    const continuationId: string = waitingEvent.data.continuationId;
+    return { playbackRegistry, playbackDispatcher, continuationId };
+  }
 
-    await playbackRegistry.continueAfterClientPlayback("conn-1", waitingEvent.data.continuationId);
+  it("can wait for client playback before continuing after realtime tool outputs", async () => {
+    const { playbackRegistry, continuationId } = await pendingPlayback();
+    await playbackRegistry.continueAfterClientPlayback("other-connection", continuationId, true);
+    sinon.assert.calledOnce(webSocketService.sendMessage);
+    await playbackRegistry.continueAfterClientPlayback("conn-1", continuationId);
 
     sinon.assert.calledTwice(webSocketService.sendMessage);
     expect(webSocketService.sendMessage.secondCall.args).to.deep.equal(["conn-1", {
       type: "response.create",
     }]);
 
-    await playbackRegistry.continueAfterClientPlayback("conn-1", waitingEvent.data.continuationId);
+    await playbackRegistry.continueAfterClientPlayback("conn-1", continuationId);
 
     sinon.assert.calledTwice(webSocketService.sendMessage);
   });
+
+  for (const mode of ['immediate', 'after_client_playback'] as const) {
+    it("settles an in-flight tool without re-opening playback when the caller interrupts in " + mode + " mode", async () => {
+      let release!: () => void;
+      let started!: () => void;
+      const running = new Promise<void>(resolve => { started = resolve; });
+      const blocked = new Promise<void>(resolve => { release = resolve; });
+      toolExecutor.execute.callsFake(async () => {
+        started();
+        await blocked;
+        return { temperature: 72, conditions: "Sunny" };
+      });
+      const { playbackDispatcher, playbackResponses, completion } = await beginPlayback(mode);
+      await running;
+      await playbackDispatcher.dispatch({
+        type: "input_audio_buffer.speech_started",
+        event_id: "mid-tool-interrupt",
+        item_id: "next-user-turn",
+        audio_start_ms: 80,
+      }, "conn-1");
+      release();
+      await completion;
+
+      sinon.assert.calledOnce(toolExecutor.execute);
+      sinon.assert.calledOnce(webSocketService.sendMessage);
+      expect(webSocketService.sendMessage.firstCall.args[1]).to.include({ type: "conversation.item.create" });
+      expect(playbackResponses.map(event => event.data?.type)).not.to.include("realtime.response.continuation.waiting_for_playback");
+    });
+  }
+
+  for (const interruption of ["client cancellation", "caller speech", "disconnect", "expiry"]) {
+    it("cannot restart a previous turn after " + interruption, async () => {
+      const { playbackRegistry, playbackDispatcher, continuationId } = await pendingPlayback();
+      switch (interruption) {
+        case "client cancellation":
+          await playbackRegistry.continueAfterClientPlayback("conn-1", continuationId, true);
+          break;
+        case "caller speech":
+          await playbackDispatcher.dispatch({
+            type: "input_audio_buffer.speech_started",
+            event_id: "speech-interrupt",
+            item_id: "next-user-turn",
+            audio_start_ms: 120,
+          }, "conn-1");
+          break;
+        case "disconnect":
+          playbackRegistry.clearConnection("conn-1");
+          break;
+        case "expiry":
+          sandbox.stub(Date, "now").returns(new Date().getTime() + 36_000);
+          break;
+      }
+
+      await playbackRegistry.continueAfterClientPlayback("conn-1", continuationId);
+      await playbackRegistry.continueAfterClientPlayback("conn-1", continuationId);
+      sinon.assert.calledOnce(webSocketService.sendMessage);
+      sinon.assert.calledOnce(toolExecutor.execute);
+    });
+  }
 
   it("can directly submit approved tool outputs for UI approval decisions", async () => {
     const directDispatcher = new EventDispatcher<OpenAIRealtimeEventHandlerMap, ServerEvent>(
@@ -1696,6 +1769,33 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
     expect(responses.some(response => response.data.type === "message.text.delta")).to.equal(false);
     expect(responses.some(response => response.data.type === "message.intermediate.delta")).to.equal(false);
     sinon.assert.notCalled(messageAppService.saveMessage);
+  });
+
+  it("drops interrupted frames and captions while allowing the next response", async () => {
+    const send = (responseId: string, transcript = false) => dispatcher.dispatch({
+      type: transcript ? "response.output_audio_transcript.delta" : "response.output_audio.delta",
+      event_id: "output-" + responseId,
+      response_id: responseId,
+      item_id: "item-" + responseId,
+      output_index: 0,
+      content_index: 0,
+      delta: transcript ? "late caption" : "AAAA",
+    } as any, "conn-1");
+
+    await send("old");
+    await dispatcher.dispatch({
+      type: "input_audio_buffer.speech_started",
+      event_id: "interruption",
+      audio_start_ms: 10,
+      item_id: "caller",
+    }, "conn-1");
+    await send("old");
+    await send("old", true);
+    await send("new");
+    const frames = responses.filter(event => event.data?.type === "response.output_audio.delta");
+    expect(frames.map(event => event.data.response_id)).to.deep.equal(["old", "new"]);
+    expect(responses.some(event => event.data?.delta === "late caption")).to.equal(false);
+    sinon.assert.calledTwice(audioArchive.append);
   });
 
   it("emits realtime audio deltas before queuing archival", async () => {

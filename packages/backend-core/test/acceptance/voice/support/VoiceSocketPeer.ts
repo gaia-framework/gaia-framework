@@ -164,9 +164,9 @@ export class VoiceSocketPeer {
         await this.disconnect();
     }
 
-    async waitForOutputQuiet(afterEventIndex = 0): Promise<void> {
+    async waitForOutputQuiet(afterEventIndex = 0, timeoutMs = 45000): Promise<void> {
         await this.wait(() => this.lastOutputEventIndex >= afterEventIndex && this.lastOutputAt > 0
-            && Date.now() - this.lastOutputAt >= 2000, 'non-silent output followed by a quiet interval', 45000);
+            && Date.now() - this.lastOutputAt >= 2000, 'non-silent output followed by a quiet interval', timeoutMs);
     }
 
     private receivedAudio(pcm: Uint8Array): void {

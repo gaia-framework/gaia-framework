@@ -1,5 +1,5 @@
-import { sameContextScope } from '../../../domain/models/projects/ContextScope.js';
-import { freshChatGuidance } from '../../../domain/services/memory/FreshChatPolicy.js';
+import { sameVoiceScope } from '../../../domain/models/projects/ContextScope.js';
+import { freshChatGuidance, onRequestGuidance } from '../../../domain/services/memory/FreshChatPolicy.js';
 import { liveMemoryCheck } from '../../../domain/ports/services/RunMemoryContext.js';
 import type { ContextScopeResolver } from '../../../domain/ports/services/ContextScopeResolver.js';
 import { inject, injectable } from "inversify";
@@ -41,7 +41,7 @@ export class RealtimeConversationContextServiceImpl implements RealtimeConversat
       (question ? '\n\n' + question : '');
 
     const checkMemory=liveMemoryCheck(instructions,()=>this.getFinalInstructions(input, scope, voiceStartedAt),
-      async () => sameContextScope(await this.scopes!.resolve(input.userId, input.conversationId), scope)
+      async () => sameVoiceScope(await this.scopes!.resolve(input.userId, input.conversationId), scope)
         && (!question || await datePolicy() === question));
     const monitor=checkMemory ? {checkMemory} : {};
     if (!input.conversationId) {
@@ -102,7 +102,8 @@ export class RealtimeConversationContextServiceImpl implements RealtimeConversat
       useUserInstructions: input.useUserInstructions ?? false,
     });
     const context = await this.memoryContextAppService.composeInstructions(input.userId, instructions, scope, { includeLearned: true, conversationId: input.conversationId ?? undefined, voiceStartedAt });
-    return scope.fresh ? context + '\n\n' + freshChatGuidance : context;
+    const policy = scope.fresh ? freshChatGuidance : scope.workUpdates ? onRequestGuidance : '';
+    return policy ? context + '\n\n' + policy : context;
   }
 
   private async trimHistory(

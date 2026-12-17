@@ -367,20 +367,11 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
         await store.captureRealtimeSpeech(reopened!,final);
         expect(await db('memory_sources').pluck('messageId')).to.deep.equal([next.entry.messageId]);
       });
-      async function consolidateSplitSpeech({
-        firstSequence = 1,
-        secondSequence = 2,
-        session = call.sessionId,
-        gap = 2000,
-      }: { firstSequence?: number | null; secondSequence?: number; session?: string; gap?: number } = {}) {
+      async function openCaller() {
         const permit = await store.openRealtimeSpeech(call.userId, call.conversationId);
         assert.ok(permit);
         time = Math.max(time, permit.openedAt);
-        const first = 'I will rehearse the';
-        const second =
-          'alpine presentation tomorrow. That is the firm commitment. Please just acknowledge that in one sentence.';
-        const admit = async (sequence: number | null, text: string, sessionId: string) => {
-          const id = randomUUID();
+        const admit = async (sequence: number | null, text: string, sessionId: string, id = randomUUID()) => {
           const entryId = randomUUID();
           await db('messages').insert({
             id,
@@ -395,6 +386,62 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
           await store.captureRealtimeSpeech(permit, { sessionId, entryId, text });
           return id;
         };
+        return admit;
+      }
+
+      it('keeps a spoken hypothetical out of the ledger even if the provider splits off the qualifier', async () => {
+        const admit = await openCaller();
+        const hypothetical = 'What if';
+        const statement = 'I promise to review the release tomorrow.';
+        // Fill the shared evidence budget with closer lexical matches from another call.
+        const earlier = randomUUID();
+        for (let sequence = 1; sequence <= 6; sequence++) {
+          await admit(sequence, 'Review the release process tomorrow.', earlier);
+          time += 1000;
+        }
+        await admit(7, hypothetical, call.sessionId);
+        time += 1500;
+        await admit(8, statement, call.sessionId);
+        const worker = new MemoryConsolidation(
+          store,
+          { propose: async ({ text }) => ({ items: text === statement ? [{ ...claims[3], quote: statement }] : [] }) },
+          () => time,
+        );
+        const run = () => worker.runCycle(new AbortController().signal, 16);
+        expect(await run()).to.deep.equal({ processed: 8, failed: 0 });
+        expect(await store.list(call.userId, personal)).to.be.empty;
+
+        time += 6000;
+        await admit(9, statement, call.sessionId);
+        expect(await run()).to.deep.equal({ processed: 1, failed: 0 });
+        expect((await store.list(call.userId, personal)).map((entry) => entry.quote)).to.deep.equal([statement]);
+      });
+
+      it('keeps adjacent hypothetical captions together when timestamps tie and message IDs sort in reverse', async () => {
+        const admit = await openCaller();
+        const [second, first] = [randomUUID(), randomUUID()].sort();
+        const statement = 'I promise to review the release tomorrow.';
+        await admit(1, 'What if', call.sessionId, first);
+        await admit(2, statement, call.sessionId, second);
+        const worker = new MemoryConsolidation(
+          store,
+          { propose: async ({ text }) => ({ items: text === statement ? [{ ...claims[3], quote: statement }] : [] }) },
+          () => time,
+        );
+        expect(await worker.runCycle(new AbortController().signal)).to.deep.equal({ processed: 2, failed: 0 });
+        expect(await store.list(call.userId, personal)).to.be.empty;
+      });
+
+      async function consolidateSplitSpeech({
+        firstSequence = 1,
+        secondSequence = 2,
+        session = call.sessionId,
+        gap = 2000,
+      }: { firstSequence?: number | null; secondSequence?: number; session?: string; gap?: number } = {}) {
+        const admit = await openCaller();
+        const first = 'I will rehearse the';
+        const second =
+          'alpine presentation tomorrow. That is the firm commitment. Please just acknowledge that in one sentence.';
         const firstId = await admit(firstSequence, first, call.sessionId);
         time += gap;
         const secondId = await admit(secondSequence, second, session);

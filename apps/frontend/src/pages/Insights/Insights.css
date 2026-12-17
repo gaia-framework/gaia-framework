@@ -4,7 +4,7 @@
 }
 .insights-page :is(button, select, textarea, input:where(:not(.form-check-input))) {
   color: inherit;
-  background: var(--task-surface);
+  background-color: var(--task-surface);
   border: 1px solid var(--task-border);
   border-radius: 0.6rem;
   padding: 0.5rem 0.85rem;

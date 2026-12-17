@@ -3,6 +3,7 @@ import { ToolReference } from "../../models/tools/ToolReference.js";
 
 export interface CreateConversationParams {
   id?: string;
+  workUpdates?: 'inherit' | 'on_request';
   fresh?: boolean;
   delegation?: { enabled: boolean };
   title: string;

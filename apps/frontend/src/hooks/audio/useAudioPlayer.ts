@@ -14,6 +14,7 @@ export function useAudioPlayer({ onPlayError }: UseAudioPlayerParams) {
   useEffect(() => {
     playerRef.current = new WebAudioPlayer();
     return () => {
+      playbackGenerationRef.current += 1;
       playerRef.current?.clear();
     };
   }, []);
@@ -59,8 +60,11 @@ export function useAudioPlayer({ onPlayError }: UseAudioPlayerParams) {
   }, []);
 
   const waitForPlaybackCompletion = useCallback(async () => {
-    await schedulingChainRef.current.catch(() => undefined);
-    await playerRef.current?.waitForPlaybackCompletion();
+    const generation = playbackGenerationRef.current;
+    await schedulingChainRef.current;
+    if (!playerRef.current || generation !== playbackGenerationRef.current) return 'interrupted';
+    const result = await playerRef.current.waitForPlaybackCompletion();
+    return generation === playbackGenerationRef.current ? result : 'interrupted';
   }, []);
 
   return {

@@ -1,3 +1,4 @@
+import * as planning from '../../application/continuity/PlanningContract.js';
 import { z } from 'zod';
 import type { HttpApiContract } from '../../../../shared/http/openapi/HttpApiContract.js';
 import {
@@ -118,6 +119,8 @@ const sampleContinuity = {
   reflections: [],
 };
 const examples: Record<string, unknown> = {
+  recommendNextAction: { revision: 1, asOf: sampleTime, limitations: [], availableMinutes: 20, status: 'no_fit' },
+  comparePlanningScenario: { revision: 1, asOf: sampleTime, limitations: [], assumption: 'Allow 30 minutes for step 1.', affected: [] },
   getInsightContinuity: sampleContinuity,
   updateInsightContinuity: { ...sampleContinuity, revision: 2, smartCatchUp: true },
   getInsightCatchUp: {
@@ -269,6 +272,15 @@ export const insightsHttpContract = {
         ...read('listInsights', 'List eligible suggestions', feed, { items: [], nextCursor: null }),
         parameters: paging,
       },
+    },
+    '/planning/next': {
+      post: write('recommendNextAction', 'Find a next step for the current time window',
+        planning.nextResponse, planning.nextRequest, { revision: 1, availableMinutes: 20 }),
+    },
+    '/planning/scenario': {
+      post: write('comparePlanningScenario', 'Compare a temporary change with the current forecast',
+        planning.comparison, planning.compareRequest, { revision: 1, goalId: sampleId,
+          scenario: { type: 'effort', step: 1, minutes: 30 } }),
     },
     '/continuity': {
       get: {

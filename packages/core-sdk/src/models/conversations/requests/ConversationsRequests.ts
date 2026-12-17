@@ -1,6 +1,7 @@
 import type { DelegationSettings } from '../../subagents/DelegationSettings.js';
 
 export interface CreateConversationParams {
+  workUpdates?: 'inherit' | 'on_request';
   fresh?: boolean;
   delegation?: DelegationSettings;
   title: string;
@@ -13,6 +14,7 @@ export interface CreateConversationParams {
 }
 
 export interface UpdateConversationParams {
+  workUpdates?: 'inherit' | 'on_request';
   fresh?: boolean;
   /** Omit to preserve the override; null clears it and uses the Assistant default. */
   delegation?: DelegationSettings | null;

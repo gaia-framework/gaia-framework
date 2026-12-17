@@ -176,7 +176,12 @@ export async function collect(
   config: InsightSettings,
   report?: (event: SourceDiagnostic) => void,
   checked?: Checks,
-  context?: { db: PlanningStore; plans?: Map<string, Outlook> },
+  context?: {
+    db: PlanningStore;
+    plans?: Map<string, Outlook>;
+    onIncomplete?: () => void;
+    snapshot?: (matches: Match[], estimates: Map<string, { minutes: number; samples: number }>) => void;
+  },
 ) {
   const p = a.settings;
   if (!config.enabled || !p.enabled || p.paused || !p.sources.length || !(await sources.valid(a.userId, s)))
@@ -193,6 +198,7 @@ export async function collect(
     config.memoryEnabled && visible(config, 'commitment') && p.categories.includes('commitment')
       ? estimates
       : undefined,
+    ...(context?.onIncomplete ? [context.onIncomplete] : []),
   );
   const background = !config.shadow && investigating(a);
   const steps =
@@ -236,6 +242,10 @@ export async function collect(
     permitted.map((c, i) => [c, background ? investigation(planned[i], permitted) : planned[i]]),
   );
   const output = accepted.map((c) => results.get(c) ?? c);
+  if (context?.snapshot) {
+    context.snapshot(await planningInputs(context.db, a, s, Array.from(results.values()), now), estimates);
+    return output;
+  }
   const activeGoals = currentGoals(a.continuity, s).filter((g) => g.state === 'active');
   if (
     !context ||
@@ -344,6 +354,8 @@ export function prioritize(entries: Match[], a: Account, now: number, personaliz
         (b.candidate.urgent && a.candidate.urgent ? a.row.expires - b.row.expires : 0) ||
         score(b) - score(a) ||
         b.row.createdAt - a.row.createdAt ||
-        a.row.id.localeCompare(b.row.id),
+        (a.pendingSync ? a.row.fingerprint : a.row.id).localeCompare(
+          b.pendingSync ? b.row.fingerprint : b.row.id,
+        ),
     );
 }

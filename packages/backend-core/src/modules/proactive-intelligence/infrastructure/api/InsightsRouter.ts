@@ -1,3 +1,5 @@
+import { nextRequest, compareRequest } from '../../application/continuity/PlanningContract.js';
+import { destination } from '../../application/Selection.js';
 import express from 'express';
 import { z } from 'zod';
 import type { AuthenticatedRequest } from '../../../../shared/types/authTypes.js';
@@ -32,6 +34,16 @@ export class InsightsRouter {
     });
     this.router.get('/status', async (req, res) => {
       res.json(await service.status(owner(req)));
+    });
+    this.router.post('/planning/next', async (req, res) => {
+      const userId = owner(req);
+      const request = parse(nextRequest, req.body);
+      res.json(await service.continuity.planning(userId, destination(request), request));
+    });
+    this.router.post('/planning/scenario', async (req, res) => {
+      const userId = owner(req);
+      const request = parse(compareRequest, req.body);
+      res.json(await service.continuity.planning(userId, destination(request), request));
     });
     this.router.get('/continuity', async (req, res) => {
       res.json(await service.continuity.read(owner(req), parse(inputs.scope, req.query)));

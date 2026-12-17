@@ -14,6 +14,7 @@ import { RunCompanionShell } from '../Companion/RunCompanionShell';
 import { RunDock } from '../Companion/RunDock';
 
 const fixture = vi.hoisted(() => ({
+  routed: undefined as { id: string; fresh?: boolean; workUpdates?: 'on_request' } | undefined,
   display: 'inline', start: vi.fn(), end: vi.fn(), mute: vi.fn(), speak: vi.fn(), stop: vi.fn(),
   mount: vi.fn(), persist: vi.fn(), callback: vi.fn(), notify: vi.fn(), info: vi.fn(), dismiss: vi.fn(),
 }));
@@ -28,7 +29,9 @@ const selection = {
 };
 
 vi.mock('../../../hooks/voice/useVoiceSelection', () => ({ useVoiceSelection: () => selection }));
-vi.mock('../../../hooks/useConversation', () => ({ useConversation: () => ({ markConversationActivity: fixture.persist }) }));
+vi.mock('../../../hooks/useConversation', () => ({
+  useConversation: () => ({ markConversationActivity: fixture.persist, currentConversation: fixture.routed, conversations: [] }),
+}));
 vi.mock('../../../hooks/useSettings', () => ({ useSettings: () => ({ settings: { realtimeCallDisplayMode: fixture.display } }) }));
 vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ realtimeService: {} }) }));
 vi.mock('../../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
@@ -105,10 +108,25 @@ function start() {
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  fixture.routed = undefined;
   fixture.display = 'inline';
   fixture.mount.mockResolvedValue(vi.fn());
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+
+it.each([{ fresh: true }, { workUpdates: 'on_request' as const }])(
+  'ends a call after a privacy change on a directly opened chat outside the list (%o)',
+  (policy) => {
+    fixture.routed = { id: 'a' };
+    const view = start();
+    fixture.routed = { id: 'b', ...policy };
+    view.rerender(app());
+    expect(fixture.end).not.toHaveBeenCalled();
+    fixture.routed = { id: 'a', ...policy };
+    view.rerender(app());
+    expect(fixture.end).toHaveBeenCalledTimes(1);
+  },
+);
 
 it('labels both selectors before connecting and omits the inactive timer', () => {
   render(app());

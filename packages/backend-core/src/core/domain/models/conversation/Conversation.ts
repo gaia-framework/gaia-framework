@@ -10,6 +10,7 @@ export type ConversationActivityType =
 
 export interface Conversation {
   purpose?: 'chat' | 'subagent';
+  workUpdates?: 'inherit' | 'on_request';
   fresh?: boolean;
   delegation?: DelegationSettings;
   id?: string;

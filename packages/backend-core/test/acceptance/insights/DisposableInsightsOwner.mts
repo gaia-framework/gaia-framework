@@ -49,6 +49,19 @@ export async function api(path: string, body?: object, method = body ? 'POST' : 
   return result.status === 204 ? {} : result.json();
 }
 
+const planningState = z.object({
+  revision: z.int().nonnegative(),
+  goals: z.array(z.object({
+    title: z.string(),
+    steps: z.array(z.object({ label: z.string(), done: z.boolean() })),
+  })),
+  situations: z.array(z.object({ summary: z.string() })),
+});
+
+export async function readPlanningState() {
+  return planningState.parse(await api(root + '/continuity'));
+}
+
 export async function waitFor<T>(read: () => Promise<T | undefined>, name: string): Promise<T> {
   for (let attempt = 0; attempt < 90; attempt++) {
     const value = await read();

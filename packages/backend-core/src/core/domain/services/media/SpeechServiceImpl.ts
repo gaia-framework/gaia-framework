@@ -208,6 +208,7 @@ export class SpeechServiceImpl implements SpeechService {
     connectionId: string,
     platform: string | undefined,
     continuationId: string,
+    cancelled?: boolean,
   ): Promise<void> {
     const realtimeProvider = this.speechProviderFactory.getRealtimeSpeechProvider(
       platform ?? this.defaultRealtimePlatform,
@@ -218,7 +219,7 @@ export class SpeechServiceImpl implements SpeechService {
       );
     }
 
-    await realtimeProvider.continueAfterClientPlayback(connectionId, continuationId);
+    await realtimeProvider.continueAfterClientPlayback(connectionId, continuationId, ...(cancelled ? [true] : []));
   }
 
   async openConnectionToProvider(

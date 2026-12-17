@@ -136,8 +136,8 @@ export class XAIRealtimeProvider extends BaseRealtimeProvider {
     await this.eventHandlerRegistry.submitToolApprovalDecision(connectionId, input);
   }
 
-  public async continueAfterClientPlayback(connectionId: string, continuationId: string): Promise<void> {
-    await this.eventHandlerRegistry.continueAfterClientPlayback(connectionId, continuationId);
+  public async continueAfterClientPlayback(connectionId: string, continuationId: string, cancelled?: boolean): Promise<void> {
+    await this.eventHandlerRegistry.continueAfterClientPlayback(connectionId, continuationId, ...(cancelled ? [true] : []));
   }
 
   private resolveInstructions(instructions?: string | null): string {

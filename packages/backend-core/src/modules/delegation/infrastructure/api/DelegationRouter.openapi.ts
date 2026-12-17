@@ -138,6 +138,7 @@ const preview = {
   suggestions: [],
 };
 const responses: Record<string, unknown> = {
+  getDelegationAdvice: { revision: 1 },
   selectActivityContext: {
     selectionId: selection.selectionId,
     expiresAt: '2026-12-15T10:01:00.000Z',
@@ -191,6 +192,7 @@ const responses: Record<string, unknown> = {
   revokeDelegation: { revoked: true },
 };
 const requests: Record<string, unknown> = {
+  getDelegationAdvice: { revision: 1, steps: ['Review release notes'] },
   selectActivityContext: {
     deviceSessionId: selection.deviceSessionId,
     sequence: 1,
@@ -240,6 +242,10 @@ export const delegationHttpContract = {
         ),
         parameters: Object.entries(input.page.shape).map(([k, v]) => queryParameter(k, v)),
       },
+    },
+    '/delegations/advice': {
+      post: post('getDelegationAdvice', 'Review evidence from comparable assignments',
+        continuity.adviceRequest, continuity.adviceResponse),
     },
     '/activity/continuity': {
       get: {

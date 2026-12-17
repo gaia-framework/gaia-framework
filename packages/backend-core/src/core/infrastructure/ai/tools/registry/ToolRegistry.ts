@@ -216,13 +216,22 @@ export class ToolRegistry {
   }
 
   readVoiceAnswer(item: ToolInvocationContentItem): string | undefined {
+    return this.voiceProjection(item, 'voiceAnswer');
+  }
+
+  readVoiceEvidence(item: ToolInvocationContentItem): string | undefined {
+    return this.voiceProjection(item, 'voiceEvidence');
+  }
+
+  private voiceProjection(item: ToolInvocationContentItem, field: 'voiceAnswer' | 'voiceEvidence') {
     if (item.status !== 'completed' || !item.displayResult || item.displayResult.redactions?.length
       || item.displayResult.collapsed?.length) return undefined;
 
     const owner = this.findToolForFunction(item.functionName);
     if (!owner || owner.id !== item.toolId) return undefined;
     try {
-      const answer = this.voiceAnswerFor(item.functionName)?.(item.displayResult.value)?.trim();
+      const project = owner.getFunctions?.().find(fn => fn.schema.name === item.functionName)?.[field];
+      const answer = project?.(item.displayResult.value)?.trim();
       return answer && answer.length <= 320 ? answer : undefined;
     } catch {
       return undefined;

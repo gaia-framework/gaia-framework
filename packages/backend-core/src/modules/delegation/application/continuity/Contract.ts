@@ -43,6 +43,23 @@ const objectiveRequest = z.strictObject({
   targetAt: instant.optional(),
 });
 const routinePlan = z.strictObject({ ...plan, routineId: id });
+export const adviceRequest = z.union([
+  z.strictObject({ ...base, routineId: id }),
+  z.strictObject({ ...base, assignmentId: id }),
+  z.strictObject({ ...base, steps, planId: id.optional() }),
+]);
+export type AdviceRequest = z.infer<typeof adviceRequest>;
+export const adviceResponse = z.strictObject({
+  revision: count,
+  advice: z.strictObject({
+    id,
+    title: z.string(),
+    detail: z.string(),
+    check: line.optional(),
+    examples: z.array(z.strictObject({ assignmentId: id, title: z.string() })),
+  }).optional(),
+});
+
 export const change = z.union([
   z.strictObject({ ...base, action: z.literal('planning'), ...planning }),
   z.strictObject({
@@ -65,6 +82,7 @@ export const change = z.union([
   }),
   z.strictObject({ ...base, action: z.literal('routine'), title, ...ref }),
   z.strictObject({ ...base, action: z.literal('deleteRoutine'), routineId: id }),
+  z.strictObject({ ...base, action: z.literal('dismissAdvice'), adviceId: id }),
   z.strictObject({ ...base, action: z.literal('forget'), lessonId: id }),
   z.strictObject({ ...plan, objective: z.string().trim().min(1).max(500), milestones: steps.optional() }),
   z.strictObject({ ...plan, goalId: id }),
@@ -137,6 +155,7 @@ export const state = z.object({
     }),
   ),
   alerts,
+  contextualAdvice: z.boolean().optional(),
   learning: z.boolean(),
   goals: z.array(goal),
   planning: z.object({ ...planning, limit: count }).optional(),

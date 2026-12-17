@@ -84,6 +84,16 @@ describe("RealtimeConversationContextServiceImpl", () => {
     sandbox.restore();
   });
 
+  it('withdraws voice guidance and access when work updates change during a call', async () => {
+    const scope = { version: 1, mode: 'default', projectId: null } as const;
+    scopes.resolve.resolves({ ...scope, workUpdates: 'on_request' });
+    const context = await service.prepareContext({ userId: 'user-1', conversationId: 'conversation-1' });
+    expect(context.instructions).to.contain('Only discuss or look up outstanding work');
+    expect(await context.checkMemory!()).to.equal(true);
+    scopes.resolve.resolves(scope);
+    expect(await context.checkMemory!()).to.equal(false);
+  });
+
   it('uses the trusted project scope for realtime memory and fails closed before history on revoked access', async () => {
     const strict = { version: 1, projectId: 'project-a', mode: 'project-only' } as const;
     scopes.resolve.resolves(strict);

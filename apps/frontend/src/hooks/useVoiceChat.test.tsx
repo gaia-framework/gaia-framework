@@ -208,7 +208,7 @@ describe('useVoiceChat', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     voiceSettings.showToolInvocations = true;
-    waitForPlaybackCompletionMock.mockResolvedValue(undefined);
+    waitForPlaybackCompletionMock.mockResolvedValue('completed');
     connectMock.mockImplementation(() => {
       capturedWebSocketProps.current?.onOpen();
     });
@@ -912,8 +912,8 @@ describe('useVoiceChat', () => {
 
   it('acknowledges realtime continuation only after playback completion', async () => {
     let resolvePlayback: (() => void) | undefined;
-    waitForPlaybackCompletionMock.mockReturnValueOnce(new Promise<void>((resolve) => {
-      resolvePlayback = resolve;
+    waitForPlaybackCompletionMock.mockReturnValueOnce(new Promise<'completed'>((resolve) => {
+      resolvePlayback = () => resolve('completed');
     }));
 
     render(<HookHarness />);
@@ -957,6 +957,56 @@ describe('useVoiceChat', () => {
       }));
     });
 
+    expect(sendJsonMessageMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['interrupted', 'timed_out'])('cancels %s playback once only when supported by the peer', async outcome => {
+    render(<HookHarness />);
+    fireEvent.click(screen.getByText('Start'));
+    await waitFor(() => expect(connectMock).toHaveBeenCalledOnce());
+    sendJsonMessageMock.mockClear();
+    waitForPlaybackCompletionMock.mockResolvedValue(outcome);
+    const wait = {
+      type: 'realtime.response.continuation.waiting_for_playback',
+      continuationId: 'ticket',
+      playbackCancellation: true,
+    };
+    await act(async () => {
+      capturedWebSocketProps.current.onTextMessage(JSON.stringify(wait));
+      capturedWebSocketProps.current.onTextMessage(JSON.stringify(wait));
+      capturedWebSocketProps.current.onTextMessage(JSON.stringify({
+        type: wait.type, continuationId: 'older-server',
+      }));
+      if (outcome === 'interrupted') {
+        capturedWebSocketProps.current.onTextMessage(JSON.stringify({ type: 'input_audio_buffer.speech_started' }));
+      }
+    });
+    if (outcome === 'interrupted') expect(clearPlayerMock).toHaveBeenCalledOnce();
+    expect(waitForPlaybackCompletionMock).toHaveBeenCalledTimes(2);
+    expect(sendJsonMessageMock.mock.calls).toEqual([[{
+      type: 'realtime.response.continuation.playback_cancelled',
+      continuationId: 'ticket',
+    }]]);
+  });
+
+  it.each(['completed', 'interrupted'])('ignores %s playback from a closed session', async result => {
+    let finish: (value: string) => void = () => { throw new Error('Missing playback wait'); };
+    waitForPlaybackCompletionMock.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; }));
+    render(<HookHarness />);
+    fireEvent.click(screen.getByText('Start'));
+    await waitFor(() => expect(connectMock).toHaveBeenCalledOnce());
+    act(() => {
+      capturedWebSocketProps.current.onTextMessage(JSON.stringify({
+        type: 'realtime.response.continuation.waiting_for_playback',
+        continuationId: 'prior-call',
+        playbackCancellation: true,
+      }));
+      capturedWebSocketProps.current.onClose('closed');
+    });
+    act(() => capturedWebSocketProps.current.onOpen());
+    sendJsonMessageMock.mockClear();
+    await act(async () => finish(result));
+    expect(waitForPlaybackCompletionMock).toHaveBeenCalledOnce();
     expect(sendJsonMessageMock).not.toHaveBeenCalled();
   });
 

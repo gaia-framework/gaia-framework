@@ -10,6 +10,7 @@ export type ConversationActivityType =
   | 'system_message';
 
 export interface BaseConversation {
+  workUpdates?: 'inherit' | 'on_request';
   fresh?: boolean;
   delegation?: DelegationSettings;
   id: string;

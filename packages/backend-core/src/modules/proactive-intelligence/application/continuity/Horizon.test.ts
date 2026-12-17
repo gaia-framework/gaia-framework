@@ -10,7 +10,9 @@ import { reference } from '../Selection.js';
 import type { Account, Sources } from '../Ports.js';
 import { update } from '../Inputs.js';
 import { command } from './Contract.js';
-import { outlooks, planInsight } from './Horizon.js';
+import { compareScenario } from './Scenario.js';
+import { defaultSchedule } from '../../domain/reliability/WorkSchedule.js';
+import { outlooks, planInsight, workload } from './Horizon.js';
 import { resolveSituations } from './Situations.js';
 
 const now = Date.parse('2026-12-14T08:00:00Z');
@@ -74,6 +76,68 @@ function entry(key: string, kind: Candidate['kind'], extra?: string) {
   return { candidate: c, row: reference(account, c, now) };
 }
 describe('long-range planning and linked evidence', () => {
+  it('keeps linked commitments at their original deadline when previewing a target change', () => {
+    const commitment = entry('release', 'commitment');
+    const original = dayAt(14, 9) + 30 * 60_000;
+    const moved = dayAt(14, 9) + 40 * 60_000;
+    commitment.candidate.confirmedDueAt = iso(original);
+    const release: Goal = {
+      ...goal,
+      targetAt: iso(original),
+      steps: [{ label: 'Check build', minutes: 20, done: false }],
+      links: [{
+        fingerprint: commitment.row.fingerprint,
+        sourceDigest: commitment.row.digest,
+        kind: 'commitment',
+        source: 'learned',
+        excluded: false,
+        at: now,
+      }],
+    };
+    const jobs = workload([release], [commitment], account, undefined, false, new Map());
+    assert.equal(jobs.length, 1);
+    const snapshot = {
+      now,
+      jobs,
+      end: now + day,
+      zone: 'UTC',
+      buffer: 0,
+      ranked: [commitment],
+      commitments: [commitment],
+      fallbackMinutes: 30,
+      priorities: [],
+      estimates: new Map(),
+      revision: 1,
+      limitations: [],
+      incomplete: false,
+      cal: { selected: true, shifts: defaultSchedule(), zoneSupported: true, busy: [], incomplete: false },
+    };
+    const result = compareScenario(snapshot, goal.id, { type: 'target', targetAt: iso(moved) });
+    assert.ok(result.current?.startBy);
+    assert.equal(result.proposed?.status, 'behind');
+    assert.match(result.assumption, /9:40 AM UTC/);
+    assert.equal(snapshot.jobs.length, 1);
+    assert.equal(snapshot.jobs[0].due, original);
+    assert.equal(commitment.candidate.confirmedDueAt, iso(original));
+
+    const separate = workload(
+      [{ ...release, targetAt: iso(moved) }],
+      [commitment],
+      account,
+      undefined,
+      false,
+      new Map(),
+    );
+    assert.equal(separate.length, 2);
+    const aligned = compareScenario({ ...snapshot, jobs: separate }, goal.id, {
+      type: 'target',
+      targetAt: iso(original),
+    });
+    assert.equal(aligned.current?.status, 'behind');
+    assert.equal(aligned.proposed?.startBy, result.current.startBy);
+    assert.equal(separate.length, 2);
+  });
+
   it('uses the same named zones for settings and working hours, never a raw offset', () => {
     for (const timeZone of [
       'UTC',
