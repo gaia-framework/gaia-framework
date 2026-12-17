@@ -113,6 +113,8 @@ describe('Briefing controls', () => {
     expect(input.value).toBe(new Date(2027, 3, 21, 10).toISOString());
     fireEvent.change(input, { target: { value: '2027-04-21T10:00' } });
     expect((screen.getByText('Preview routine') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: '2027-04-21T10:00Z' } });
+    expect(input.getAttribute('aria-invalid')).toBe('true');
     fireEvent.change(input, { target: { value: '2027-02-30T10:00:00Z' } });
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Inputs · Check date and time')).toBeTruthy();
@@ -120,6 +122,34 @@ describe('Briefing controls', () => {
     expect(input.getAttribute('aria-invalid')).toBe('false');
     expect((screen.getByText('Preview routine') as HTMLButtonElement).disabled).toBe(false);
     expect(api.updateContinuity).not.toHaveBeenCalled();
+  });
+
+  it('keeps long routine inputs visible without previewing or saving a truncated target', async () => {
+    const routine = {
+      id: 'r',
+      title: 'Check package',
+      uses: 0,
+      steps: ['Review'],
+      version: 1,
+      parameters: [{ key: 'p1', label: 'Target', value: 'demo@1.0.0', kind: 'package' }],
+    };
+    open({ ...state, planning, routines: [routine] });
+    fireEvent.click(await screen.findByText('Check package · 0 proposals'));
+    fireEvent.click(screen.getByText('Manage versions'));
+    const input = screen.getByLabelText('Target') as HTMLInputElement;
+    expect(input.hasAttribute('maxlength')).toBe(false);
+    const pasted = 'a'.repeat(155) + '@1.0.0';
+    fireEvent.change(input, { target: { value: pasted } });
+    expect(input.value).toBe(pasted);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    for (const label of ['Preview routine', 'Save new version']) {
+      const button = screen.getByText(label) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+    }
+    expect(api.updateContinuity).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: pasted.slice(1) } });
+    expect((screen.getByText('Preview routine') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('keeps alert changes local across refresh and rejects a stale save', async () => {

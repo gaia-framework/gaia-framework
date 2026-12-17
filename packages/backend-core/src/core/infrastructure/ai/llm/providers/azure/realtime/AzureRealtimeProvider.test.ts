@@ -159,6 +159,17 @@ describe('AzureRealtimeProvider', () => {
     });
   }
 
+  it('preserves the gateway prefix and trims repeated slashes on a preview endpoint', async () => {
+    configService.getOptional.withArgs(endpointPath).returns({
+      endpoint: `https://${resource}/gateway/openai/realtime////`,
+      endpointKey,
+    });
+    const connection = provider.openConnectionIfNotExists('gateway', { tools: [] });
+    await provider.fakeWebSocket.ready();
+    await connection;
+    expect(provider.requestedUrl).to.equal(`wss://${resource}/gateway/openai/v1/realtime?model=gpt-realtime-2.1`);
+  });
+
   for (const url of [`https://${resource}/`, `wss://${resource}/openai/realtime`, `wss://${resource}/openai/v1/realtime`]) {
     it(`maps a deployment on ${url} without changing the public model ID`, async () => {
       configService.getOptional.withArgs(endpointPath).returns({

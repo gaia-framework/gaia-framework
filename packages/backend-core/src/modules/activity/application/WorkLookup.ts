@@ -148,7 +148,7 @@ export class WorkLookup {
           });
       }),
     ]);
-    return partial.sort();
+    return partial.sort((a, b) => a.localeCompare(b));
   }
 
   async find(owner: string, origin: Origin, query: WorkQuery) {

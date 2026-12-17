@@ -127,6 +127,17 @@ async function realtime(fresh: boolean) {
   }
 }
 
+async function finishCall(peer: VoiceSocketPeer, path: string, failed: boolean) {
+  try {
+    if (peer.session.ready) await peer.end();
+  } catch (error) {
+    if (!failed) throw error;
+    console.warn('Voice cleanup failed after the primary acceptance error.');
+  } finally {
+    await Promise.all([peer.disconnect(), rm(path, { force: true })]);
+  }
+}
+
 async function speech(fresh: boolean) {
   const { id: conversationId } = await chat(fresh);
   const path = join(fixture.directory, randomUUID() + '.wav');
@@ -220,16 +231,7 @@ async function speech(fresh: boolean) {
     failed = true;
     throw error;
   } finally {
-    try {
-      // A missed handoff can consume the call deadline. Preserve that failure if teardown also times out.
-      if (peer.session.ready) await peer.end();
-    } catch (error) {
-      if (!failed) throw error;
-      console.warn('Voice cleanup failed after the primary acceptance error.');
-    } finally {
-      await peer.disconnect();
-      await rm(path, { force: true });
-    }
+    await finishCall(peer, path, failed);
   }
 }
 try {

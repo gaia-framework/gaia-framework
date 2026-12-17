@@ -14,7 +14,10 @@ export function azureRealtimeConfig(config: ConfigService) {
 
   // Accept both the resource root and the previously documented preview path.
   // Preserve any gateway prefix before /openai.
-  const path = url.pathname.replace(/\/+$/, '');
+  const { pathname } = url;
+  let end = pathname.length;
+  while (end > 0 && pathname[end - 1] === '/') end--;
+  const path = pathname.slice(0, end);
   url.protocol = 'wss:';
   url.pathname = path.replace(/\/openai(?:\/v1)?(?:\/realtime)?$/, '') + '/openai/v1/realtime';
   url.searchParams.set('model', deployment);

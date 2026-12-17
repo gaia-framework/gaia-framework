@@ -234,8 +234,17 @@ export function RoutineEditor({
   const fieldsPanel = useRef<HTMLDetailsElement>(null);
   const emptyFields = (r.parameters ?? []).filter((p) => !inputs[p.key]?.trim());
   const invalidDate = r.parameters?.some((p) => p.kind === 'date' && !validTimestamp(inputs[p.key] ?? ''));
+  const tooLong = (key: string) => (inputs[key]?.trim().length ?? 0) > 160;
+  const oversized = r.parameters?.some((p) => tooLong(p.key));
+  const invalid = invalidDate || oversized;
   const missingCount = emptyFields.length;
   const missing = missingCount > 0;
+  const inputStatus = () => {
+    if (oversized) return 'Shorten input';
+    if (invalidDate) return 'Check date and time';
+    if (missing) return missingCount + ' missing';
+    return r.parameters?.length + ' ready';
+  };
   const focusMissing = () => {
     const panel = fieldsPanel.current;
     if (!panel) return;
@@ -254,7 +263,7 @@ export function RoutineEditor({
       {!!r.parameters?.length && (
         <details ref={fieldsPanel} className="routine-inputs" open={r.parameters.length <= 3 || undefined}>
           <summary>
-            Inputs · {invalidDate ? 'Check date and time' : missing ? missingCount + ' missing' : r.parameters.length + ' ready'}
+            Inputs · {inputStatus()}
           </summary>
           <p>Changes apply to this preview. Save a version to reuse them as defaults.</p>
           <div className="routine-fields" data-long={r.parameters.length > 6 || undefined}>
@@ -273,12 +282,13 @@ export function RoutineEditor({
                     spellCheck={false}
                     autoCapitalize="none"
                     autoComplete="off"
-                    maxLength={160}
+                    aria-invalid={tooLong(p.key)}
                     placeholder={examples[p.kind]}
                     data-empty={!inputs[p.key]?.trim() || undefined}
                     value={inputs[p.key] ?? ''}
                     onChange={(e) => update({ inputs: { ...inputs, [p.key]: e.target.value } })}
                   />
+                  {tooLong(p.key) && <small role="alert">Use at most 160 characters.</small>}
                 </label>
               ),
             )}
@@ -297,7 +307,7 @@ export function RoutineEditor({
       <div className="briefing-actions">
         {r.enabled !== false && (
           <button
-            disabled={stale || invalidDate}
+            disabled={stale || invalid}
             className="activity-primary"
             onClick={() => void act({ action: 'plan', routineId: r.id, inputs })}
           >
@@ -318,7 +328,7 @@ export function RoutineEditor({
           Allow previews
         </label>
         <button
-          disabled={!dirty || stale || invalidDate || !title.trim()}
+          disabled={!dirty || stale || invalid || !title.trim()}
           onClick={() =>
             void act({
               action: 'editRoutine',
