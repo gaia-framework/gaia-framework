@@ -11,8 +11,12 @@ const formats = new Map([
   ['audio/webm', ['matroska', 'webm']],
 ]);
 
-export function audioSource(path: string, mime: string) {
-  const format = formats.get(mime);
+type AudioUse = 'chat' | 'video-reference';
+
+export function audioSource(path: string, mime: string, use: AudioUse = 'chat') {
+  const format = use === 'video-reference' && mime === 'audio/flac'
+    ? ['flac', 'flac']
+    : formats.get(mime);
   if (!format) throw new AppError(415, 'Choose a WAV, MP3, M4A, Ogg or WebM recording.');
   const [demuxer, extension] = format;
   const args = ['-v', 'error', '-max_alloc', '134217728', '-protocol_whitelist', 'file', '-f', demuxer];
@@ -21,8 +25,10 @@ export function audioSource(path: string, mime: string) {
 }
 
 /** Measure decoded sample time. WebM recorders often omit duration and container metadata can lie. */
-export async function inspectChatAudio(path: string, mime: string, maxSeconds: number, signal?: AbortSignal) {
-  const { extension, input } = audioSource(path, mime);
+export async function inspectChatAudio(
+  path: string, mime: string, maxSeconds: number, signal?: AbortSignal, use: AudioUse = 'chat',
+) {
+  const { extension, input } = audioSource(path, mime, use);
   const options = { signal, timeout: 120_000, windowsHide: true, maxBuffer: 512 * 1024, killSignal: 'SIGKILL' } as const;
   try {
     const probe = await run(process.env.FFPROBE_PATH || 'ffprobe', [

@@ -1,4 +1,4 @@
-import { matchesGoal, type Goal } from '../continuity/Continuity.js';
+import { currentLink, matchesGoal, type Goal } from '../continuity/Continuity.js';
 import { day, sameDestination, type Candidate, type Preferences, type Scope } from '../Insight.js';
 import type { Statement } from '../MemoryRules.js';
 import { typicalDay, type WorkShift } from './WorkSchedule.js';
@@ -148,9 +148,10 @@ function describe(
   count: number,
   total: number,
   goals: Goal[],
-  fingerprint?: string,
+  source: { fingerprint?: string; digest?: string },
   hint?: string,
 ) {
+  const { fingerprint, digest } = source;
   const { item, effort } = deadline;
   const parts: string[] = hint ? [hint] : [];
   if (total > free) {
@@ -176,7 +177,7 @@ function describe(
     else parts.push('Allowing your default of ' + effort + ' min for this commitment.');
   }
   const decision = (goal: Goal) => goal.links?.find((link) => link.fingerprint === fingerprint);
-  if (goals.some((g) => decision(g)?.excluded === false))
+  if (goals.some((g) => currentLink(decision(g), digest)))
     parts.push('A goal you linked has an open step. Check whether it affects this deadline.');
   else if (goals.some((g) => !decision(g) && matchesGoal(g, item)))
     parts.push('A possibly related goal has an open step. Verify that it applies to this deadline.');
@@ -234,6 +235,7 @@ function planScope(
   now: number,
   goals: Goal[],
   fingerprint?: (item: Candidate) => string,
+  digest?: (item: Candidate) => string,
 ) {
   const related = dependencies(items, p, goals);
   const deadlines = scopeWindows(items, policy, now).sort((a, b) => a.due - b.due);
@@ -259,7 +261,7 @@ function planScope(
       counted.size,
       total,
       related,
-      fingerprint?.(record.item),
+      { fingerprint: fingerprint?.(record.item), digest: digest?.(record.item) },
       hint,
     );
     if (note) notes.set(record.item, note);
@@ -274,6 +276,7 @@ export function planDeadlines(
   now: number,
   goals: Goal[],
   fingerprint?: (item: Candidate) => string,
+  digest?: (item: Candidate) => string,
 ): Candidate[] {
   const policy = p.reliability;
   if (!policy?.planning || !p.enabled || p.paused) return candidates;
@@ -290,7 +293,8 @@ export function planDeadlines(
   const notes = new Map<Candidate, string>();
   for (const items of scopes.values()) {
     const local = goals.filter((goal) => sameDestination(goal, items[0]));
-    for (const [item, note] of planScope(items, p, policy, now, local, fingerprint)) notes.set(item, note);
+    for (const [item, note] of planScope(items, p, policy, now, local, fingerprint, digest))
+      notes.set(item, note);
   }
   return candidates.map((item) => (notes.has(item) ? { ...item, planningNote: notes.get(item) } : item));
 }

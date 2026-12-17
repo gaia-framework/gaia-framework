@@ -29,6 +29,8 @@ export function imageEditContextContent(content: ContentItem[]): ContentItem[] {
   const images = collectImageReferences(content);
   const ordinary = content.filter(item => !['reasoning_text', 'intermediate_text', 'tool_invocation'].includes(item.type));
   const existing = new Set(ordinary.filter(item => item.type === 'image').map(item => item.mediaId));
+  const labels = new Set(ordinary.flatMap(item => item.type === 'text' ? [item.text] : []));
+  const missing = images.map(image => `[GAIA image reference: ${image.mediaId}]`).filter(label => !labels.has(label));
   return [...ordinary, ...images.filter(image => !existing.has(image.mediaId)),
-    ...images.map(image => ({ type: 'text' as const, text: `[GAIA image reference: ${image.mediaId}]` }))];
+    ...missing.map(text => ({ type: 'text' as const, text }))];
 }

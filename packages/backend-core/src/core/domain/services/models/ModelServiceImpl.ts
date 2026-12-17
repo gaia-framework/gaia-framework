@@ -3,7 +3,7 @@ import { LLMInfo } from "../../models/llms/LLMInfo.js";
 import { LoggerService } from "../../ports/services/LoggerService.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { discoverProviderModels } from "./ProviderCatalog.js";
-import { ModelService } from "./ModelService.js";
+import { accountedOutputTokens, defaultOutputReservation, type ModelService } from "./ModelService.js";
 import { ConfigService } from "@gaia-framework/config";
 import { getRoutableProviderModels } from '../runs/ProviderRunTurn.js';
 import { LLMProvider } from "../../ports/ai/llm/LLMProvider.js";
@@ -12,8 +12,6 @@ import { AppError } from "../../../../shared/types/errorTypes.js";
 
 const MODEL_CATALOG_TTL_MS = 300_000;
 const UNKNOWN_MODEL_CONTEXT_LENGTH = 32_768;
-const MAX_DEFAULT_OUTPUT_RESERVATION = 4_096;
-const DEFAULT_OUTPUT_CONTEXT_DIVISOR = 4;
 
 interface ModelCatalogCacheEntry {
   models: LLMInfo[];
@@ -130,6 +128,8 @@ export default class ModelServiceImpl implements ModelService {
   async getMaxTokensForModel(
     model: string,
     requestedMaxOutputTokens?: number,
+    contextWindowTokens?: number,
+    automaticSettings?: LLMSettings,
   ): Promise<number> {
     const modelInfo = await this.getModelInfo(model);
 
@@ -137,18 +137,27 @@ export default class ModelServiceImpl implements ModelService {
       throw new Error(`Model ${model} not found`);
     }
 
-    const maxContextLength = modelInfo.maxContextLength
-      ?? this.getUnknownModelContextLength(modelInfo);
+    const maxContextLength = contextWindowTokens === undefined
+      ? modelInfo.maxContextLength ?? this.getUnknownModelContextLength(modelInfo)
+      : Math.min(contextWindowTokens, modelInfo.maxContextLength ?? contextWindowTokens);
 
-    const configuredMaxOutputTokens =
-      requestedMaxOutputTokens
-      ?? modelInfo.defaultSettings?.maxTokens
-      ?? Math.min(
-        MAX_DEFAULT_OUTPUT_RESERVATION,
-        Math.max(1, Math.floor(maxContextLength / DEFAULT_OUTPUT_CONTEXT_DIVISOR)),
-      );
+    // Match the provider's accounted output cap before selecting history. A
+    // model without a usable adapter window keeps the local admission estimate.
+    const fallback = defaultOutputReservation(maxContextLength);
+    let configuredMaxOutputTokens = requestedMaxOutputTokens ?? modelInfo.defaultSettings?.maxTokens ?? fallback;
+    if (automaticSettings && (modelInfo.maxContextLength !== undefined || contextWindowTokens !== undefined)) {
+      const provider = this.findProviderForModel(model);
+      const effective = provider?.resolveRequestSettings?.(model, automaticSettings) ?? automaticSettings;
+      const reserve = accountedOutputTokens(modelInfo, effective);
+      if (maxContextLength - reserve >= fallback || contextWindowTokens !== undefined) {
+        configuredMaxOutputTokens = reserve;
+      }
+    }
 
-    const maxTokensForInput = maxContextLength - configuredMaxOutputTokens;
+    const maxTokensForInput = Math.min(
+      maxContextLength - configuredMaxOutputTokens,
+      modelInfo.maxInputTokens ?? maxContextLength,
+    );
 
     if (maxTokensForInput <= 0) {
       throw new Error(`Configured output tokens exceed or match total context window.`);
@@ -196,6 +205,10 @@ export default class ModelServiceImpl implements ModelService {
   }
 
   private getUnknownModelContextLength(modelInfo: LLMInfo): number {
+    const estimate = this.findProviderForModel(modelInfo.id)?.estimateContextWindow?.(modelInfo.id);
+    const fallback = estimate !== undefined && Number.isSafeInteger(estimate) && estimate > 0
+      ? estimate : UNKNOWN_MODEL_CONTEXT_LENGTH;
+
     if (!this.warnedMissingContextModels.has(modelInfo.id)) {
       this.warnedMissingContextModels.add(modelInfo.id);
       this.loggerService.warn(
@@ -203,12 +216,12 @@ export default class ModelServiceImpl implements ModelService {
         {
           model: modelInfo.id,
           provider: modelInfo.provider,
-          fallbackContextLength: UNKNOWN_MODEL_CONTEXT_LENGTH,
+          fallbackContextLength: fallback,
         },
       );
     }
 
-    return UNKNOWN_MODEL_CONTEXT_LENGTH;
+    return fallback;
   }
 
   private findProviderForModel(model: string): LLMProvider | undefined {

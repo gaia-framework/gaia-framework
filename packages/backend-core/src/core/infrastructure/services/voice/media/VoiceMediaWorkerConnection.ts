@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { z } from 'zod';
+import { voiceDiagnosticStages } from '../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
 import type { VoiceContextKind, VoiceProviderConnection, VoiceProviderEvent } from '../../../../domain/ports/speech/VoiceProvider.js';
 import { decodeVoiceMediaFrame, encodeVoiceMediaFrame } from '../../../../../shared/utils/voice/VoiceMediaFrame.js';
 import type { MediaAdmission } from './VoiceMediaWorkerSession.js';
@@ -39,7 +40,12 @@ const eventSchema = z.discriminatedUnion('type', [
     message: z.string(),
     fatal: z.boolean(),
     recoverable: z.boolean().optional(),
-    commandId: z.string().optional()
+    commandId: z.string().optional(),
+    // Keep the failure actionable even if a newer worker reports an unfamiliar stage.
+    diagnostic: z.object({
+      stage: z.enum(voiceDiagnosticStages),
+      httpStatus: z.number().int().min(100).max(599).optional()
+    }).optional().catch(undefined)
   }),
   z.object({
     type: z.literal('archive_state'),

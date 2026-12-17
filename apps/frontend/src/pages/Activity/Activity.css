@@ -400,3 +400,21 @@
 .activity-health p {
   margin: 0.65rem 0 0.25rem;
 }
+
+.activity-confirm-target {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 0.25rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--task-border);
+}
+.activity-confirm-target small {
+  color: var(--task-muted);
+}
+
+/* Keep the single refresh action beside a short assignment title. */
+.activity-page:has(.activity-detail) .workspace-heading {
+  flex-basis: 12rem;
+}

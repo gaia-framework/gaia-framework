@@ -70,7 +70,7 @@
 
 /* The header uses the chat composer. Keep any unfinished modal draft intact. */
 .voice-call-inline-panel .voice-input-disclosure { display: none; }
-.voice-call-inline-close { flex-shrink: 0; }
+.voice-call-inline-close { flex-shrink: 0; margin-inline-start: auto; }
 
 @container chat-column (max-width: 38rem) {
   .voice-call-inline-panel {
@@ -116,10 +116,6 @@
   font-weight: 700;
 }
 
-.voice-call-inline-status.disconnected {
-  background: rgba(148, 163, 184, 0.18);
-}
-
 .voice-call-inline-status.configuring {
   background: rgba(245, 158, 11, 0.2);
 }
@@ -142,7 +138,7 @@
 .voice-call-inline-error {
   font-size: 0.9rem;
   line-height: 1.35;
-  color: #fca5a5;
+  color: #a62136;
   overflow-wrap: anywhere;
 }
 
@@ -206,3 +202,90 @@
   color-scheme: dark;
 }
 .voice-call-settings.dark .voice-call-settings-hint { color: #bfc4cc; }
+
+/* Bootstrap's default chevron is nearly invisible on the dark call surface. */
+.App.dark .voice-call-inline-controls .form-select,
+.voice-call-settings.dark .form-select,
+.voice-call-modal.dark .form-select {
+  --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23c4c9d0' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m3 6 5 5 5-5'/%3e%3c/svg%3e");
+}
+
+.voice-call-inline-panel {
+  scrollbar-color: color-mix(in srgb, currentColor 42%, transparent) transparent;
+}
+.voice-call-inline-controls :is(.form-select, .btn) {
+  min-height: 2.375rem;
+  border-radius: .5rem;
+}
+@media (pointer: coarse) {
+  .voice-call-inline-panel :is(.form-select, .btn, summary),
+  .voice-call-settings .form-select,
+  .voice-call-modal .form-select {
+    min-height: 44px;
+    align-content: center;
+  }
+  .voice-call-inline-panel .voice-call-media-controls > .btn {
+    min-width: 44px;
+  }
+}
+
+.App.dark .voice-call-inline-error { color: #ffadb5; }
+
+.voice-call-connect {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+  align-items: end;
+}
+.voice-call-selectors { display: contents; }
+.voice-call-selectors .form-label {
+  font-size: .85rem;
+  font-weight: 600;
+  margin-bottom: .3rem;
+}
+.voice-call-selectors > div { min-width: 0; }
+.voice-call-selectors .form-select {
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  text-overflow: ellipsis;
+}
+.voice-call-connect > .btn {
+  grid-column: 3;
+  grid-row: 1;
+  min-width: 6rem;
+}
+.voice-call-inline-panel[data-setup] .voice-call-media-controls > button[aria-pressed]:disabled {
+  display: none;
+}
+.voice-call-inline-panel summary:focus-visible,
+.voice-call-inline-close:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.voice-call-inline-panel details > summary { cursor: pointer; }
+.voice-call-inline-panel[data-setup] .voice-inline-guidance,
+.voice-call-inline-panel[data-setup] details:has(.form-select) {
+  font-size: .92rem;
+  font-weight: 500;
+}
+
+@container chat-column (max-width: 34rem) {
+  .voice-call-connect { grid-template-columns: minmax(0, 1fr); }
+  .voice-call-connect > .btn {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+@media (pointer: coarse) {
+  .voice-call-inline-close {
+    min-width: 44px;
+    min-height: 44px;
+    margin-block: -.5rem;
+    margin-inline-end: -.4rem;
+  }
+  .voice-call-inline-panel .voice-call-inline-title-row > .btn,
+  .voice-call-inline-panel .voice-call-media-controls > .btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

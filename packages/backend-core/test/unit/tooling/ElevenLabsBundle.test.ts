@@ -14,9 +14,9 @@ describe('production ElevenLabs SDK bundle', () => {
     const temporary = await mkdtemp(resolve(root, '.elevenlabs-bundle-test-'));
 
     try {
-      const result = await bundleElevenLabsSdk(resolve(temporary, 'ElevenLabsSdk.js'));
+      const result = await bundleElevenLabsSdk(resolve(temporary, 'ElevenLabsSdk.bundle.js'));
 
-      assert.match(await readFile(resolve(temporary, 'ElevenLabsSdk.js.LICENSE.txt'), 'utf8'), /MIT License/);
+      assert.match(await readFile(resolve(temporary, 'ElevenLabsSdk.bundle.js.LICENSE.txt'), 'utf8'), /MIT License/);
       assert(Object.keys(result.metafile!.inputs).some(path => path.includes('elevenlabs-js/serialization/')));
       await build({
         entryPoints: [resolve(root, 'src/core/infrastructure/ai/speech/ElevenLabsClientLoader.ts')],

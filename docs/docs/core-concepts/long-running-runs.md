@@ -88,7 +88,7 @@ ai:
           targetRatio: 0.5
 ```
 
-The example leaves rounds and task duration unlimited and enables automatic context
+These defaults leave rounds and task duration unlimited and enable automatic context
 management. Configure positive `maxToolCallRounds` or `maxDurationMs` values for finite
 defaults. Optional `maximumToolCallRounds` and `maximumDurationMs` fields impose mandatory
 operator ceilings. An explicit request above a ceiling, including `null`, is rejected.
@@ -236,8 +236,10 @@ deadlines also apply during attachment.
 
 Conversation history, execution records and the model's working context are separate.
 Compaction replaces the working context only. It does not delete earlier messages,
-tool results or approval decisions. Durable automatic context management loads the
-authorized conversation history instead of relying on the short recent-message cache.
+tool results or approval decisions. Both context modes load the authorized conversation for ordinary chat, scheduled
+Runs and subagent turns. They apply the model budget after selecting history. A Run
+can therefore see an early message even after many short exchanges. Watcher Runs
+still use their own instruction and evidence. Live voice startup has a separate budget.
 
 When preparing a later durable text Run, GAIA includes recorded tool activity from
 earlier assistant messages as labelled historical data. These records include the
@@ -254,24 +256,63 @@ Canonical conversation messages and execution records remain unchanged.
 
 ### When compaction runs
 
-Automatic compaction requires `execution.context.mode: 'auto'`,
-either requested for that Run or inherited from `ai.llm.options.execution.context`.
-Context mode defaults to `disabled`; checkpointed execution alone does not enable it.
-With context mode disabled, GAIA does not automatically compact the working input.
-Token-aware tool-result delivery can still count the complete request to choose between
-full results and retained references; it does not enable history compaction.
+New Runs default to `execution.context.mode: 'auto'`. A request can override the
+operator setting at `ai.llm.options.execution.context.mode`. GAIA saves the effective
+settings at admission, so a worker restart preserves the policy of an existing Run.
 
-The accepted mode values are exactly `disabled` and `auto`. `disabled` keeps checkpointing,
-recovery, tool-result retention and execution limits; it only disables automatic working-context
-compaction. `auto` enables counting and threshold-based compaction through the selected provider
-adapter. It does not guarantee that every provider, model or media format can be counted.
+| Configuration | How GAIA prepares the working input |
+| --- | --- |
+| `auto` (default) | GAIA estimates the input budget at admission and trims the oldest messages if needed. It also counts and compacts through the adapter when supported. |
+| `disabled` | GAIA estimates input cost, reserves room for tools, instructions and output, and trims oldest messages as necessary. Checkpoints, tool-result retention and execution limits still apply. |
+
+The stock YAML sets `mode: auto`. An explicit `auto` in an override or request has
+the same behavior as inheriting it. At admission, GAIA uses `tiktoken` to estimate
+text and instructions locally, accounts for tools and reserves space for output.
+Models that support tools also need room for GAIA's Run result and media readers,
+even with an empty user tool list. Models without tool support skip the implicit
+tool catalog.
+With a usable window, automatic Runs reserve the output cap used for the
+model request, including provider settings and model defaults. If the model has
+no default, its maximum output can consume a large part of the window. Set a
+smaller supported output limit to leave more space for history. GAIA uses the
+catalog window or an operator override, taking the smaller value when both exist. With neither, GAIA first checks for a provider estimate for the
+exact model ID. Otherwise it budgets 32,768 tokens. With the default 4,096-token
+output allowance this leaves 28,672 tokens for the whole input. When adding older
+messages, automatic mode also allows for message structure and framing. GAIA
+keeps the latest input intact or reports that it cannot fit. Only the provider
+can enforce its actual limit.
+
+- Azure deployment settings override template values. Check your deployment against
+  [Microsoft's model specifications](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure).
+- NVIDIA discovery takes precedence over the [NVIDIA Build](https://build.nvidia.com/)
+  specifications stored for selected IDs. A new ID never inherits another model's window.
+- [Perplexity Agent](https://docs.perplexity.ai/docs/agent-api/models) discovery can
+  omit limits. GAIA budgets 128,000 tokens locally for selected long-context IDs
+  reviewed against the [Orchestrator table](https://docs.perplexity.ai/docs/orchestrator/models)
+  or upstream specifications. This estimate only affects history selection. It
+  does not certify an Agent limit or enable summarization on its own.
+
+If an adapter or its window is missing, GAIA can send the locally budgeted history
+without provider compaction. The same applies when the adapter's output reservation
+leaves less input space than the default reply allowance (one quarter of the
+window, capped at 4,096 tokens). A configured `contextWindowTokens` lets a capable
+adapter compact even if the catalog lacks a window. It cannot raise a known limit.
+
+Each skipped provider count increments `contextCountingSkips`. GAIA leaves the
+model, output settings, approvals and saved transcript intact. An unavailable
+counting service, invalid count or failed summary can still stop the Run.
+
+A larger history can increase input cost and latency. Some providers use additional
+requests to count or summarize input. Automatic compaction preserves a working summary
+or provider state and cannot guarantee verbatim recall. If the provider rejects a request,
+check the Run's recovery status and the adapter's capabilities.
 
 `context.unsupportedContent` is a separate compatibility policy, not another mode:
 
 | Value | Behavior when the adapter cannot count this request's content |
 | --- | --- |
-| `pause` (the fallback when neither request nor operator specifies a policy) | Preserve the checkpoint and report a recoverable context-management failure. |
-| `preserve` | Keep the prepared working input and continue without automatic text compaction for this preparation. |
+| `pause` | Preserve the checkpoint and report a recoverable context-management failure. |
+| `preserve` (default for new automatic Runs) | Keep the prepared working input and continue without automatic text compaction for this preparation. |
 | `compact_text` | Reduce older text and completed exchanges while retaining uncountable recent media; record that total input size remains unknown. |
 
 Omitting this field inherits the operator's policy. Portable media retention runs before
@@ -283,7 +324,7 @@ For example, an operator can configure `ai.llm.options.execution.context` as
 `{ mode: 'auto', unsupportedContent: 'compact_text' }`. Countable requests still compact
 normally. Native media counts are used where supported; the compatibility path applies
 only when the content counter explicitly reports unsupported content. It does not suppress
-authentication, rate-limit, transport, unknown-window, invalid-budget or summary-validation
+authentication, rate-limit, transport, invalid-budget or summary-validation
 failures. An uncountable summary is not accepted after compaction.
 
 Each persisted compatibility preparation increments `contextCountingSkips`, exposed by
@@ -326,6 +367,11 @@ with audio or video. Recheck the draft after
 a model switch and keep it available for corrections. The server validates the
 new message before dispatch. Exceeding an advertised count or inline byte limit
 returns HTTP 422 with `media_input_too_large`.
+
+New attachments take priority. GAIA retains the newest earlier images, audio
+and videos within each type's remaining allowance. If the selected model
+explicitly excludes images, earlier images become text notes for this request.
+Switching models leaves the saved attachments intact.
 
 On models advertising `videoUnderstanding`, use `allowedExecutionModes`,
 `defaultExecutionMode` and `reviewModes` from the expanded catalog. Pass
@@ -422,13 +468,17 @@ If reduction cannot produce a smaller input, or the retry is also rejected, the 
 checkpoint for recovery. It does not repeatedly submit the same oversized input or delete saved
 messages. The recovery marker survives worker restart.
 
-Execution settings are captured when a Run is admitted. A request can explicitly choose its
-context mode; otherwise it inherits the configured policy. Changing the operator default does
-not rewrite the settings of existing Runs. An acceptance test that explicitly requests `auto`
-can therefore compact successfully while ordinary requests on the same installation still
-inherit `disabled`.
+### Upgrading an existing installation
 
-Before enabling `auto` for an installation, qualify both a real compaction and its ordinary
+Upgrade the API and workers together. Keep `mode: auto` in your YAML. If an older
+override sets `mode: disabled`, change it to `auto` to enable compaction. Restart
+the services. Existing Runs keep their saved settings. Start a new Run to verify
+the change. Ask it to recall a synthetic value from the
+first message after at least six more messages. Check the saved Run settings and history
+if the answer is ambiguous. This checks history selection. Test threshold compaction
+separately with a smaller window in a disposable deployment.
+
+Qualify both real compaction and your application's ordinary
 input formats. Text success does not establish image, file or audio compatibility. In particular,
 an Azure deployment that rejects native token counting can use a local text estimate, but that
 fallback cannot infer decoded media cost from an image URL, file identifier or audio reference.
@@ -436,7 +486,7 @@ The strict `pause` policy stops with an unsupported-context error in those cases
 `compact_text` instead reduces eligible history and retires recoverable older media while
 retaining the current inputs. Neither policy treats media references as a complete token count.
 
-Before each model request, GAIA counts the proposed input and calculates:
+When counting is available, GAIA calculates the budget before each model request.
 
 ```text
 usable input budget = effective model context window - reserved output tokens
@@ -461,9 +511,13 @@ but waiting until the window is full leaves no room for the next tool result, ou
 reserve or compaction instructions. Provider-specific input limits also apply, even
 when the advertised total context window is larger.
 
-Input below the trigger continues unchanged. Input at or above the trigger is compacted
-before the next model request, provided it still fits the usable budget. Already oversized
-input fails explicitly instead of attempting a request that may exceed the provider limit.
+Input below the trigger continues unchanged. When input reaches the trigger, GAIA
+tries to compact it before the next model request. A new automatic Run can keep
+the current input if it still fits and the portable adapter has no older history
+to summarize, or if the retained items, output cap or summary request budget
+leave fewer than 128 tokens for a summary. This lets a long first message through.
+Oversized input, invalid counts and invalid summaries still fail. The exception
+does not apply to recovery after a provider rejects an oversized request.
 The target must be greater than zero and below the trigger, and the trigger must be below
 one. The target guides compaction; accepted output must be smaller than the original input
 and below the trigger, but is not required to land exactly at or below the target.
@@ -490,30 +544,27 @@ settings and tool-choice settings. An explicit unsupported-model/operation respo
 local fallback for that execution's counter; authentication, throttling, missing deployments,
 invalid payloads and transient failures are not cached as unsupported capabilities.
 
-For a base model recognized by the installed `tiktoken` mapping or its published upstream
-GPT-5 family mapping, the fallback tokenizes the
-complete serialized text request using that model's encoding, adds 10% framing margin and
-64 tokens, and still applies the Run's separate context headroom. Azure deployment aliases
-are not tokenizer names: encoding selection uses resolved base-model metadata. Literal
-special-token strings are counted as ordinary text. This is a local estimate, not an exact
-count of the provider's internal framing or billed usage. Actual response usage remains
-separately reconciled in the usage ledger.
+For plain text, GAIA estimates the complete serialized request with the base
+model's known `tiktoken` encoding, including the published GPT-5 family mapping.
+It looks up the base model independently of the Azure deployment name. When no
+mapping exists, including GPT-6 in the installed version, the local estimate uses
+`o200k_base`. Other portable text counters use the same fallback. This choice
+does not identify the provider's actual tokenizer. GAIA counts literal tokenizer
+markers as ordinary text, adds 10% plus 64 tokens for framing and keeps the Run's
+output reserve. The usage ledger reconciles actual provider usage separately.
 
-An unknown model mapping (including GPT-6 in the currently installed mapping) or opaque
-reasoning/compaction state retains the conservative UTF-8 byte estimate plus framing
-headroom. GAIA does not silently substitute the GPT-4o encoding for GPT-6. Local estimates
-reject decoded media and input references whose cost cannot be established; a supported
-native endpoint can count those inputs. Ciphertext length is not a strict bound on decoded
-token cost. Keep context headroom and qualify the actual deployment with its instructions
-and tools. On the legacy native-compaction path, serialized bytes can increase even while
-model context decreases; a small window can reject that result.
-GAIA retains the original context and completed work instead of relaxing that validation.
+Opaque reasoning and compaction state still use a UTF-8 byte estimate plus
+framing headroom. Ciphertext length cannot bound the decoded cost reliably.
+Local counters decline media and input references whose cost they cannot
+establish. A supported native endpoint can count those inputs. On the legacy
+native-compaction path, serialized bytes can increase even while model context
+decreases. If validation fails, GAIA retains the original context and completed
+work.
 
-A model with a million-token context can use that capacity when its resolved/configured
-window permits it. The result-delivery threshold remains below the usable input window
-after reserving output. A known tokenizer improves utilization relative to counting every
-byte as a token; the GPT-6 fallback does not establish efficient use of the full million-token
-window. See the [OpenAI token-counting guidance](https://developers.openai.com/api/docs/guides/token-counting)
+The result-delivery threshold stays below the usable input window after reserving
+output. Check your deployment with representative instructions, tools and data
+before relying on the full advertised window. See the
+[OpenAI token-counting guidance](https://developers.openai.com/api/docs/guides/token-counting)
 for the distinction between native request counts and local tokenization.
 
 Durable Responses context and tool-approval continuations bind the qualified model route,
@@ -613,11 +664,11 @@ The current built-in provider support is:
 | Provider path | Context management | Requirements |
 | --- | --- | --- |
 | OpenAI Responses | Bounded portable summaries for accounted Runs; native compaction for the legacy unaccounted adapter | Native request counting; the legacy path also requires compact API support |
-| Azure Responses deployments | Bounded portable summaries for accounted Runs; shared native compaction for the legacy unaccounted adapter | Native request counting where supported, known-model tokenizer estimates otherwise, and conservative byte fallback for unknown mappings; see the limitations above |
+| Azure Responses deployments | Bounded portable summaries for accounted Runs; shared native compaction for the legacy unaccounted adapter | Native request counting where supported, local text estimates otherwise. Opaque state uses the byte estimate described above |
 | OpenAI Chat Completions | Portable summary | Text input and a known model window or operator-supplied limit |
 | Google | Portable summary with native token counting | A known model window or operator-supplied limit |
 | Anthropic | Portable summary with native token counting | A known model window or operator-supplied limit |
-| Groq chat | Portable summary | Text input and an operator-supplied context window; legacy LLaVA is excluded |
+| Groq chat | Portable summary | Text input and a catalog or operator-supplied window for compaction. Legacy LLaVA is excluded |
 | Azure Chat Completions / Messages | Portable summary through the selected transport | A supported model route and known model window; media counting depends on the adapter |
 | DeepSeek, Cerebras, Foundry Local, Mistral, NVIDIA, OpenCode, OpenRouter and xAI | Shared portable chat summary | A known model window or operator-supplied limit; selected model and transport must support the requested tools and content |
 | Ollama and LM Studio | Portable summary through the local chat adapter | Local model metadata/output limits and a valid context budget; model-specific tool support still applies |
@@ -703,7 +754,7 @@ listing's own subsequent tool calls cannot extend it indefinitely. Start a fresh
 to discover newer results. Cursor positions do not grant access: every page checks the
 authenticated owner and current Run.
 
-Unknown context windows, unsupported adapters, invalid budgets, oversized input, invalid
+With `auto`, invalid budgets, oversized input, invalid
 summary structure or compacted windows, and provider failures produce `context_management_failed`
 with a specific reason. An unreadable saved continuation reports `continuation_unavailable`.
 The durable Run parks as `waiting_for_recovery`; GAIA does not silently discard history,

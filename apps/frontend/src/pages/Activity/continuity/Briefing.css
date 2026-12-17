@@ -129,3 +129,144 @@
     min-height: 44px;
   }
 }
+
+.briefing-counts,
+.routine-editor {
+  display: grid;
+  gap: 0.75rem;
+}
+.briefing-counts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+.briefing-counts div {
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--task-border);
+  border-radius: 0.75rem;
+}
+.briefing-counts dt {
+  font-weight: 400;
+  font-size: 0.875rem;
+}
+.briefing-counts dd {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.routine-editor article {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.routine-fields,
+.routine-previous dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.875rem;
+}
+
+.routine-inputs,
+.routine-steps,
+.routine-previous,
+.routine-runs {
+  min-width: 0;
+  background: color-mix(in srgb, var(--task-muted) 6%, transparent);
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--task-border);
+  border-radius: 0.75rem;
+}
+.routine-previous {
+  flex: 1 1 16rem;
+}
+.routine-previous[open] {
+  flex-basis: 100%;
+}
+.routine-previous dd {
+  margin: 0.25rem 0 0;
+}
+.routine-previous dt {
+  color: var(--task-muted);
+  font-weight: 500;
+  font-size: 0.86rem;
+}
+.routine-fields label,
+.routine-fields input {
+  min-width: 0;
+}
+.routine-editor {
+  min-width: 0;
+}
+.routine-editor .briefing-item {
+  border-color: var(--task-border);
+}
+.briefing :is(summary, a):focus-visible {
+  outline: 2px solid var(--task-accent);
+  outline-offset: 0.2rem;
+}
+
+/* Keep the preview and version controls reachable on large release plans.
+   On touch screens use the page scroll, without a nested scroll target. */
+@media (min-width: 64rem) and (pointer: fine) {
+  .routine-fields[data-long] {
+    max-height: min(50vh, 30rem);
+    overflow-y: auto;
+    padding: 0.25rem 0.75rem 0.25rem 0.25rem;
+    scrollbar-color: var(--task-muted) transparent;
+    scrollbar-gutter: stable;
+    scroll-padding-block: 0.5rem;
+  }
+}
+
+.routine-fields input[data-empty] {
+  border-style: dashed;
+  border-color: var(--task-muted);
+}
+
+@media (pointer: coarse) {
+  .briefing summary,
+  .briefing .briefing-check {
+    min-height: 44px;
+    align-content: center;
+  }
+  .briefing .briefing-actions > button {
+    min-height: 44px;
+  }
+}
+
+.routine-time {
+  display: grid;
+  align-content: start;
+  gap: .5rem;
+  min-width: 0;
+}
+
+.routine-time button {
+  justify-self: start;
+}
+
+.routine-time input {
+  color-scheme: inherit;
+  max-width: 100%;
+}
+
+.App.dark .routine-time input {
+  color-scheme: dark;
+}
+
+.briefing .briefing-options p,
+.briefing .routine-inputs p {
+  font-size: 0.92rem;
+  font-weight: 400;
+}
+.briefing .routine-time input[aria-invalid='true'] {
+  border-color: var(--bs-danger-text-emphasis, #ad3448);
+}
+.activity-page .briefing :is(small[role='alert'], p[role='alert'], .routine-delete:not(:disabled)) {
+  color: #af3040;
+}
+.activity-page.dark .briefing :is(small[role='alert'], p[role='alert'], .routine-delete:not(:disabled)) {
+  color: #ffadb5;
+}

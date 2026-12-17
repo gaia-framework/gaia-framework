@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { relationTypes } from '../../domain/continuity/Continuity.js';
 import { clockPattern, validSchedule } from '../../domain/reliability/WorkSchedule.js';
 import { savedZone, scope, timeZone } from '../Inputs.js';
 const state = z.enum(['active', 'paused', 'completed']);
@@ -66,6 +67,10 @@ const choices = z.strictObject({
   reviewBehavior: z.boolean(),
 });
 const limit = z.number().int().min(0).max(12);
+const relation = z
+  .enum(relationTypes)
+  .describe('Relationship to this goal. A label alone never proves completion or grants authority.');
+const itemRevision = z.number().int().positive();
 const situation = z.strictObject({
   id: z.uuid(),
   title: z.string(),
@@ -74,11 +79,26 @@ const situation = z.strictObject({
   outlook: outlook.optional(),
   plan: z.string().optional(),
   investigation: z.string().optional(),
+  linkReview: z
+    .strictObject({
+      verified: count,
+      confirmed: count,
+      suggested: count,
+      needsReview: count,
+      excluded: count,
+    })
+    .optional(),
   links: z.array(
     z.strictObject({
       itemId: z.uuid(),
       title: z.string(),
       reason: z.string(),
+      relation: relation.optional(),
+      itemRevision: itemRevision.optional(),
+      needsReview: z
+        .boolean()
+        .optional()
+        .describe('The reviewed evidence changed. This link is suspended until confirmed again.'),
       relationship: z.enum(['verified', 'confirmed', 'suggested', 'excluded', 'available']),
     }),
   ),
@@ -95,12 +115,19 @@ export const command = z.discriminatedUnion('action', [
     briefingLength: lengthChoice.optional(),
     investigationLimit: limit.optional(),
   }),
-  base.extend({
-    action: z.literal('situation_link'),
-    id: z.uuid(),
-    itemId: z.uuid(),
-    decision: z.enum(['confirm', 'exclude', 'restore']),
-  }),
+  base
+    .extend({
+      action: z.literal('situation_link'),
+      id: z.uuid(),
+      itemId: z.uuid(),
+      decision: z.enum(['confirm', 'exclude', 'restore']),
+      relation: relation.optional(),
+      itemRevision: itemRevision.optional(),
+    })
+    .refine(
+      (link) => !link.relation || (link.decision === 'confirm' && link.itemRevision !== undefined),
+      'Choose a relationship only when confirming a specific update revision.',
+    ),
   base.extend({
     action: z.literal('save_goal'),
     id: z.uuid().optional(),

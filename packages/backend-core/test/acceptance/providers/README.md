@@ -14,6 +14,7 @@ skips all external cases unless an explicit flag is set:
 | `ClaudeProviders.acceptance.ts` | `GAIA_RUN_CLAUDE_PROVIDER_ACCEPTANCE=true` | Selected direct/Foundry credentials, explicit models and an absolute private evidence directory; `GAIA_CLAUDE_ACCEPTANCE_REQUEST_LIMIT` (default 32, maximum 200) sets the request ceiling of a new ledger |
 | `SpeechProviders.acceptance.ts` | `GAIA_RUN_SPEECH_PROVIDER_ACCEPTANCE=true` | `GOOGLE_AI_API_KEY` and absolute private `GAIA_SPEECH_PROVIDER_OUTPUT_DIRECTORY` |
 | `VideoProviders.acceptance.ts` | `GAIA_RUN_VIDEO_PROVIDER_ACCEPTANCE=true` | Google key and an absolute private evidence directory |
+| `VideoProviders.acceptance.ts` | `GAIA_RUN_MUSE_VIDEO_ACCEPTANCE=true` | Meta key and an absolute private evidence directory |
 | `SubagentProviders.acceptance.ts` | `GAIA_RUN_SUBAGENT_ACCEPTANCE=true` | Azure project credentials and the `azure/gpt-6.1-sol` deployment |
 | `SubagentParallel.acceptance.ts` | `GAIA_RUN_SUBAGENT_PARALLEL_ACCEPTANCE=true` | Azure project credentials and the `azure/gpt-6.1-sol` deployment |
 | `SubagentProviderMatrix.acceptance.ts` | `GAIA_RUN_SUBAGENT_MULTI_PROVIDER_ACCEPTANCE=true` | Explicit Google and Anthropic keys; optional existing Docker workspace image |
@@ -68,6 +69,10 @@ It downloads and decodes both PNGs and checks the requested color change. Use
 private files and persistent budget ledger. The default matrix still selects
 OpenAI, Meta and Google. Set the provider to `openai`, `meta` or `google` to run
 only that provider's cases.
+
+Set `GAIA_IMAGE_ACCEPTANCE_PROVIDER=meta` to include Muse Image 2 generation
+and editing in WebP. Add `--grep "muse-image-2[.]0"` to run just those two
+requests. The default multi-provider matrix retains its original budget.
 
 ## Retained workers and progress
 
@@ -262,6 +267,13 @@ creation, and never automatically retries failures or uncertain outcomes. An
 existing exhausted budget must not be reset to obtain more requests. Output
 MP4s and credentials stay outside Git. Automated MP4 validation does not prove
 physical audio quality or detailed reference fidelity.
+
+Muse Video 2 is independently gated. Set `META_API_KEY`, `GAIA_RUN_MUSE_VIDEO_ACCEPTANCE=true`
+and `GAIA_VIDEO_PROVIDER_OUTPUT_DIRECTORY` to an absolute private path. Run
+`yarn test:provider-acceptance --grep "Meta Muse Video 2"` to request one four-second MP4.
+Optionally set `GAIA_MUSE_VIDEO_FOLLOW_UP=edit` or `extend` to submit the result as
+the source for a second four-second render. The same two-request budget applies.
+Source clips require ffprobe and may require FFmpeg.
 
 API authentication, ownership, approvals, concurrent execution, saved-history
 recovery and original-byte delivery are provider-free coverage in

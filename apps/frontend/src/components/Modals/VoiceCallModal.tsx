@@ -15,7 +15,7 @@ interface VoiceCallModalProps extends VoiceCallView {
 }
 
 const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
-  conversationId, call, selection, onClose, onSwitch, onMinimize, controls, sessionInstructions, setSessionInstructions,
+  conversationId, call, selection, retryModels, onClose, onSwitch, onMinimize, controls, sessionInstructions, setSessionInstructions,
 }) => {
   const { theme } = useTheme();
   const [textInput, setTextInput] = useState('');
@@ -61,9 +61,9 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
       </Button>}
     </Modal.Header>
     <Modal.Body className="voice-call-body">
-      {(selection.error || call.connectError) && <div className="voice-call-alert" role="alert">{selection.error || call.connectError}</div>}
+      {call.connectError && !selection.error && <div className="voice-call-alert" role="alert">{call.connectError}</div>}
       {idle ? <section className="voice-call-setup">
-        <VoiceModelPicker selection={selection} disabled={call.preparing} labelled className="voice-call-picker" />
+        <VoiceModelPicker selection={selection} onRetry={retryModels} disabled={call.preparing} labelled className="voice-call-picker" />
         <Form.Group controlId={guidanceId}>
           <Form.Label>{isLive ? 'Voice guidance' : 'Call Instructions'} <span className="voice-call-optional">Optional</span></Form.Label>
           <Form.Control as="textarea" rows={2} value={sessionInstructions}

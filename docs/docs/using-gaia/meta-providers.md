@@ -13,28 +13,30 @@ GAIA supports the following **Standard** Meta models.
 | `meta/muse-ember-1.1` | Text/image input, text output, function tools | `POST https://api.meta.ai/v1/responses` |
 | `meta/muse-ember-1.0` | Text/image input, text output, function tools | `POST https://api.meta.ai/v1/responses` |
 | `meta/muse-image-1.0` | Image generation; separately enabled byte-based editing | `/v1/images/generations`, `/v1/images/edits` |
+| `meta/muse-image-2.0` | Image generation and multi-image editing | `/v1/images/generations`, `/v1/images/edits` |
+| `meta/muse-video-2.0` | Video generation, editing and continuation with sound | `/v1/videos` |
 | `meta/muse-voice-transcribe-1.0` | File and live speech-to-text | `/v1/asr/transcribe`, `wss://api.meta.ai/v1/asr/realtime` |
 
 These IDs refer to the Standard models. Your Meta account must have access to the relevant capability. See [Meta’s model catalog](https://dev.meta.ai/docs/models).
 
 ## Configuration
 
-Provide `META_API_KEY` securely. The tracked templates expose three independent, disabled-by-default
-switches, sharing the key:
+Provide `META_API_KEY` securely. The following switches share the key. Enable just the services you need.
 
 ```dotenv
 META_LLM_PROVIDER_ENABLED=true
 META_IMAGES_PROVIDER_ENABLED=true
+META_VIDEOS_PROVIDER_ENABLED=true
 META_SPEECH_PROVIDER_ENABLED=true
 ```
 
-Their typed configuration paths are `ai.llm.providers.meta`, `ai.images.providers.meta`, and
-`ai.speech.providers.meta`; each accepts `enabled` and `apiKey`. A missing key fails clearly; Meta
-never falls back to OpenAI credentials or another model. Use ignored `config.local.yaml` for local
+Their typed configuration paths are `ai.llm.providers.meta`, `ai.images.providers.meta`,
+`ai.videos.providers.meta` and `ai.speech.providers.meta`. Each accepts `enabled` and `apiKey`.
+Images and videos also accept `apiUrl` (`META_API_URL`, default `https://api.meta.ai/v1`).
+Use only a trusted HTTPS endpoint. Use ignored `config.local.yaml` for local
 overrides, or the existing environment-variable configuration mechanism. Do not commit keys.
 
-The existing OpenAI SDK is reused; no new SDK or global Node-version change is necessary. File
-conversion uses the same FFmpeg executable as GAIA's other audio operations.
+Chat and images use the existing OpenAI SDK. Video uses Meta’s JSON API directly.
 
 ## Muse Wonder, Muse Spark, and Muse Ember
 
@@ -79,26 +81,92 @@ See [Wonder availability](https://dev.meta.ai/docs/models#muse-wonder-availabili
 [Responses](https://dev.meta.ai/docs/protocols/responses),
 [reasoning](https://dev.meta.ai/docs/reasoning), and [tool calling](https://dev.meta.ai/docs/tool-calling).
 
+## Using references in the Media Library
+
+Choose a saved item or upload a reference in the composer. Select its tag to insert the
+reference into your prompt. For example, “Use the voice from `@Audio1` for the narrator.”
+
+| Create image with a saved poster | Create video with a sound clip |
+| --- | --- |
+| ![Muse Image 2 with a saved poster and its Image1 tag](./images/muse-image-reference.png) | ![Muse Video 2 with a WAV reference and its Audio1 tag](./images/muse-video-reference.png) |
+
 ## Muse Image
 
-The existing `generate_image` function in the `imageGeneration` tool accepts optional
-`model: "meta/muse-image-1.0"`. The authenticated
-`POST /api/v1/images` request and SDK `images.generate` also accept `model`, `numberOfImages` and
-`size`. Omitting the model preserves the existing image-generation default.
+Choose **Media Library → Create image → Muse Image 2**. Describe a new picture or
+add ordered PNG, JPEG or WebP references to edit or combine. Insert tags from the reference list.
+For example, “Use the boat from `@Image1` and the sky from `@Image2`. Make the boat bright yellow.”
+Each edit saves a new image and leaves the originals available.
 
-GAIA supports counts 1–10 and sizes `auto`, `1024x1024`, `1536x1024`, `1024x1536`, `1792x1024`, and
-`1024x1792`. **Size requests an aspect ratio, not guaranteed pixel dimensions.** The normal Meta
-generation behavior is preserved; there are no incremental preview claims. The separate
-[image-editing feature](image-editing.md) can send GAIA-owned reference bytes to `/images/edits`.
-It requires its own enable flag and tool permission, does not retain provider generation IDs, and
-does not turn Muse Image into a conversational chat model or replace Nano Banana's native editing.
+- `meta/muse-image-2.0` supports PNG (GAIA default), JPEG or WebP. Choose `auto`, a preset,
+  or exact dimensions such as `1280x720`. The aspect ratio can range from 1:4 to 4:1.
+  Each side rounds up to a multiple of 16 **for the pixel budget** of 262,144–4,608,000 pixels.
+- `meta/muse-image-1.0` keeps its previous PNG workflow. Its sizes select an aspect ratio.
+  Describe the inputs in words. Indexed image tags are specific to Muse Image 2.
+- Generate 1–10 images. [Editing](image-editing.md) defaults to four inputs and four outputs.
+  To allow up to ten of each on Muse Image 2, set `IMAGE_EDITING_MAX_INPUT_IMAGES=10`
+  and `IMAGE_EDITING_MAX_OUTPUT_IMAGES=10`. Per-model, byte and chat attachment limits still apply.
+  Muse does not expose painted masks, layers or a dedicated upscale operation.
 
-Requests ask for PNG/base64, with a 120-second timeout and no automatic SDK retries. Responses are
-bounded to 64 MB; individual encoded images and decoded pixel counts are also capped. GAIA checks
-image count, PNG bytes and decode validity before the existing durable Media pipeline persists them.
-Canonical media links are GAIA-owned, not temporary provider URLs. Missing/filtered/malformed output
-fails explicitly. SDK callers can supply an optional abort signal; HTTP disconnects cancel generation.
-See [Meta image generation](https://dev.meta.ai/docs/image-generation).
+For chat, enable `IMAGE_GENERATION_TOOL_ENABLED`, `IMAGE_EDITING_ENABLED` and
+`IMAGE_EDITING_TOOL_ENABLED`, then select `generate_image` and `edit_image` in **Settings → Tools**.
+Use **Use for edit** on a result, describe the change and approve the edit.
+The same operations are available through `POST /api/v1/images` and `POST /api/v1/images/edits`.
+Pass the model explicitly to override the deployment default. Edits require an idempotency key.
+GAIA validates and saves the returned bytes. See [Meta’s image guide](https://dev.meta.ai/docs/muse-image).
+
+## Muse Video 2
+
+Enable `META_VIDEOS_PROVIDER_ENABLED`. In **Media Library → Create video**, choose
+**Meta → Muse Video 2**. Start with text, select saved references, or upload images, MP4 video
+or audio (WAV, MP3, Ogg, M4A or WebM). Uploads are saved to the library. For a chat model that
+supports tools, enable `VIDEO_GENERATION_TOOL_ENABLED` and select `generate_video`
+and `get_video_models` in **Settings → Tools**.
+
+| Task | How to guide the model |
+| --- | --- |
+| Generate | Describe a shot. For an opening composition, ask to start on `@Image1`. |
+| Edit | Add a clip and describe what to change in `@Video1`. Choose the output length and aspect ratio. Select **Keep original audio** for a clip with sound. |
+| Extend | The first video becomes “the previous video”. Additional clips start at `@Video1`. The result contains only the new footage. |
+| Match voice | Add an authorized voice sample as `@Audio1`, choose **Match voice** and provide dialogue. Voice similarity can vary. |
+| Copy soundtrack | Use the first audio clip for the soundtrack of a new video or edit. Extensions always generate new sound. |
+
+`POST /api/v1/videos` and `generate_video` share these options. Replace the example IDs
+with your own saved media IDs.
+
+```json
+{
+  "model": "meta/muse-video-2.0",
+  "prompt": "Restyle @Video1 in the colors of @Image1. Keep the camera still.",
+  "operation": "edit",
+  "references": [
+    { "role": "reference", "mediaId": "saved-clip" },
+    { "role": "reference", "mediaId": "saved-poster" },
+    { "role": "reference", "mediaId": "saved-music" }
+  ],
+  "audioReferenceMode": "soundtrack",
+  "duration": 6,
+  "aspectRatio": "16:9"
+}
+```
+
+- Use `generate`, `edit` or `extend`. Tags are case-sensitive and numbered independently by type.
+  `audioReferenceMode` accepts `reference`, `voice` or `soundtrack` with a separate audio clip.
+  To keep an edited video's own audio, omit that option and end the prompt with
+  “Keep @Video1's original audio unchanged.”
+- The **chat tool** also accepts `attached:image:1`, `attached:video:1` and `attached:audio:1`
+  as media IDs for complete attachments on the current message. The chat model must accept
+  the attachment type. Omitting references includes current images only. Send `[]` to use none.
+  A selected time range does not authorize sending the complete recording.
+- Each render produces one 720p video with sound, 4–30 seconds (default 10).
+  Choose 16:9, 9:16, 4:3, 3:4, 1:1 or 21:9. Omit `audio` and frame roles.
+- Use up to 20 images, five audio clips and five videos, plus a previous clip for extensions.
+  Each video must be at least four seconds. All video inputs together must fit 30 seconds.
+  GAIA caps combined references at 128 MiB before and after preparation. Deployment upload limits
+  also apply. Install FFmpeg and ffprobe for clip inspection and conversion to 24 fps.
+- GAIA checks access and sends the referenced bytes to Meta. It polls the job and saves the MP4
+  in GAIA storage. A failed or interrupted submission is never automatically submitted again.
+  [Meta’s video guide](https://dev.meta.ai/docs/muse-video) describes a 30-day retention period
+  for completed videos on its service.
 
 ## Muse Voice Transcribe
 

@@ -12,6 +12,8 @@ import { OpenAIRealtimeProvider } from '../../../src/core/infrastructure/ai/llm/
 // Explicit opt-in: the optional real-provider mode issues short-lived credentials and opens one WebRTC call.
 assert.equal(process.env.GAIA_RUN_REALTIME_BOOTSTRAP_ACCEPTANCE, 'true');
 const realProvider = process.env.GAIA_REALTIME_BOOTSTRAP_OPENAI === 'true';
+const direct = process.env.GAIA_REALTIME_BOOTSTRAP_DIRECT === 'true';
+assert(!direct || realProvider, 'Direct SDP exchange requires explicit real-provider opt-in');
 const audioFile = process.env.GAIA_REALTIME_BOOTSTRAP_AUDIO_FILE;
 assert(!audioFile || realProvider, 'Audio acceptance requires the real OpenAI provider');
 const audioInput = audioFile ? await readFile(audioFile) : undefined;
@@ -64,7 +66,7 @@ try {
   await page.goto(fixture.origin);
   await page.addScriptTag({ url: `${fixture.origin}/sdk.js` });
   // Browser execution uses actual HttpOnly cookies, Origin/Fetch Metadata and the SDK's CSRF bootstrap.
-  const result = await page.evaluate(`GaiaBootstrap.runBootstrap(${realProvider}, ${!!audioInput})`) as {
+  const result = await page.evaluate(`GaiaBootstrap.runBootstrap(${realProvider}, ${!!audioInput}, ${direct})`) as {
     csrfRejection: number; sdpCsrfRejection: number; connected: boolean; bootstrap: boolean;
     audio?: {
       transcript: string; sentBytes: number; receivedBytes: number;
@@ -74,6 +76,8 @@ try {
   assert.equal(result.csrfRejection, 403);
   assert.equal(result.sdpCsrfRejection, 403);
   assert.equal(result.bootstrap, true);
+  assert.equal(fixture.provider.handleWebRtcOffer.callCount, direct ? 0 : 1);
+  if (direct) console.log('PASS: browser exchanged SDP directly using its ephemeral credential');
   assert.equal(result.connected, realProvider);
   console.log(`PASS: Chromium cookie/CSRF bootstrap and SDP exchange (${realProvider ? 'OpenAI WebRTC data channel opened' : 'controlled provider'})`);
   if (audioInput) {
@@ -81,8 +85,9 @@ try {
     const { recordingBase64, ...evidence } = result.audio;
     const artifacts = new URL('../../../../../artifacts/realtime-bootstrap/', import.meta.url);
     await mkdir(artifacts, { recursive: true });
-    await writeFile(new URL('spoken-response.webm', artifacts), Buffer.from(recordingBase64, 'base64'));
-    await writeFile(new URL('audio-evidence.json', artifacts), JSON.stringify(evidence, null, 2) + '\n');
+    const prefix = direct ? 'direct-' : '';
+    await writeFile(new URL(prefix + 'spoken-response.webm', artifacts), Buffer.from(recordingBase64, 'base64'));
+    await writeFile(new URL(prefix + 'audio-evidence.json', artifacts), JSON.stringify(evidence, null, 2) + '\n');
     assert(evidence.sentBytes > 0 && evidence.receivedBytes > 0, 'Expected bidirectional audio RTP');
     assert(evidence.durationSeconds > 1 && evidence.rms > 0.001, 'Expected decoded, non-silent remote audio');
     assert.match(evidence.transcript, /391|three hundred (?:and )?ninety[ -]one/i);

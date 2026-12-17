@@ -5,6 +5,8 @@ import type { Container } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
 import type { UserEventDispatcher } from '../../../../core/domain/services/user-events/UserEventDispatcher.js';
 import CoreTypes from '../../../../core/infrastructure/di/types.js';
+import { WorkLookup } from '../../../activity/application/WorkLookup.js';
+import type { RunWorkReader } from '../../../../core/application/services/runs/RunWorkReader.js';
 import { Activity } from '../../../activity/application/Activity.js';
 import { feeds } from '../../../activity/infrastructure/GaiaActivity.js';
 import { InsightService } from '../../../proactive-intelligence/application/InsightService.js';
@@ -93,6 +95,11 @@ export function registerDelegationModule(container: Container) {
           ),
         ),
         {
+          planning: {
+            enabled: config.getOptionalBoolean('delegation.planning.enabled') ?? false,
+            maxReplans: config.getOptionalNumber('delegation.planning.maxReplansPerProblem') ?? 3,
+            shadow: config.getOptionalBoolean('delegation.planning.shadow') ?? false,
+          },
           releaseActions,
           releases: releaseActions.length > 0 && !!config.getOptionalBoolean('delegation.releases'),
           resolverAvailable: githubEnabled && !!resolverImage,
@@ -147,6 +154,24 @@ export function registerDelegationModule(container: Container) {
   container
     .bind(ContextService)
     .toDynamicValue((ctx) => new ContextService(ctx.get(ContextStore), ctx.get(DelegationService)))
+    .inSingletonScope();
+  container
+    .bind(WorkLookup)
+    .toDynamicValue((ctx) => {
+      const runs = ctx.get<RunWorkReader>(CoreTypes.RunWorkReader);
+      const service = ctx.get(DelegationService);
+      const privateActivity = new Activity(service, feeds(container, runs), (a) =>
+        JSON.stringify([a.projectId, a.assistantId, a.calendarGrants, a.repositoryGrants]),
+      );
+      return new WorkLookup(
+        privateActivity,
+        runs,
+        new ContinuityStore(ctx.get(CoreTypes.KnexClient)),
+        ctx.get(InsightService),
+        service,
+        ctx.get(ContextStore),
+      );
+    })
     .inSingletonScope();
   container
     .bind(ContinuityService)

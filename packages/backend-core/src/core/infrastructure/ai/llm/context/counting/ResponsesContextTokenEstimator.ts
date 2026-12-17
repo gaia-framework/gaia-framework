@@ -1,5 +1,6 @@
 import { RunContextContentUnsupportedError } from '../../../../../domain/errors/RunContextContentUnsupportedError.js';
 import type { ResponsesTokenCountRequest } from '../OpenAIResponsesContextAdapter.js';
+import { estimateTextRequestTokens } from './TextRequestTokenEstimator.js';
 
 const unsupportedContentTypes = new Set([
   'input_image', 'input_file', 'input_audio', 'input_video', 'image_url',
@@ -7,17 +8,18 @@ const unsupportedContentTypes = new Set([
 ]);
 
 /**
- * Azure's Responses token-count endpoint does not support every deployed model.
- * Count the complete text envelope in UTF-8 bytes with framing headroom instead.
- * Opaque reasoning/compaction ciphertext is counted as serialized bytes: its
- * decoded token cost is unknown, so operators must retain model-window headroom.
- * This estimate is not an exact count or a strict bound for opaque provider state.
+ * Validate media before estimating the complete text envelope. Opaque provider
+ * state retains the byte estimate because its decoded cost is unknown.
  */
 export function estimateResponsesRequestTokens(request: ResponsesTokenCountRequest, signal?: AbortSignal): number {
+  return estimateResponsesModelTokens(request, undefined, signal);
+}
+
+export function estimateResponsesModelTokens(request: ResponsesTokenCountRequest, baseModel?: string, signal?: AbortSignal): number {
   signal?.throwIfAborted();
   if (containsUncountableContent(request)) throw new RunContextContentUnsupportedError();
 
-  return Buffer.byteLength(JSON.stringify(request), 'utf8') + 64;
+  return estimateTextRequestTokens(request, baseModel, signal);
 }
 
 function containsUncountableContent(value: unknown): boolean {

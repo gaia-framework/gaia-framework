@@ -1,3 +1,4 @@
+import { accountedOutputTokens } from '../models/ModelService.js';
 import { assertRecordingSupport } from './ChatMediaInputPolicy.js';
 import { voiceProposalHash } from '../../models/voice/VoiceFirstToolProposal.js';
 import { readVoiceToolReceipt } from '../../models/voice/VoiceToolReceipt.js';
@@ -5,7 +6,7 @@ import { waitForSharedPromise } from '../../../../shared/runtime/waitForSharedPr
 import { measureLatency, observeLatency } from '../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import type { ContextScopeResolver } from '../../ports/services/ContextScopeResolver.js';
 import { inject, injectable, optional } from "inversify";
-import { RUN_TOOL_RESULT_FUNCTIONS } from '../runs/RunToolResultContext.js';
+import { withRunResultTools } from '../runs/RunToolResultContext.js';
 import { LoggerService } from "../../ports/services/LoggerService.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { ContentItem, IntermediateTextContentItem, LLMInputContentItem, Message, MessageContentInput, TextContentItem, ToolInvocationContentItem } from "../../models/messages/Message.js";
@@ -167,7 +168,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     const settings = accounted
       ? {
         ...effective,
-        maxTokens: effective?.maxTokens ?? model?.defaultSettings?.maxTokens ?? model?.maxOutputTokens ?? 8_192
+        maxTokens: accountedOutputTokens(model, effective)
       } : request.settings;
     let reservationId: string | undefined;
     const reserveModelRequest = accounted ? async () => {
@@ -247,6 +248,8 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
       workingContext: resolveToolWorkingContext(messages, request.conversationId),
       triggerImageIds: request.triggerImageIds,
       triggerAudioIds: request.triggerAudioIds,
+      triggerVideoIds: request.triggerVideoIds,
+      rangeRestrictedMediaIds: request.rangeRestrictedMediaIds,
       imageEditSelection: request.imageEditSelection,
     });
 
@@ -384,12 +387,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     // continuation support. Preserve an explicit empty selection for those models.
     if (toolsUnsupported) return tools;
 
-    const resultTools = RUN_TOOL_RESULT_FUNCTIONS.filter(name =>
-      request.execution?.context?.mode === 'auto' || !name.startsWith('run_media_'));
-
-    return tools
-      ? [...tools, ...resultTools.filter(name => !tools.some(tool => tool.name === name)).map(name => ({ name }))]
-      : tools;
+    return tools ? withRunResultTools(tools, request.execution.context?.mode === 'auto') : tools;
   }
 
   private async *normalizeProviderEvents(
@@ -889,7 +887,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
       options.abortSignal?.throwIfAborted();
       const resolved = provider.resolveRequestSettings?.(options.model, options.settings) ?? options.settings;
       const settings = accounted ? { ...resolved,
-        maxTokens: resolved?.maxTokens ?? model?.defaultSettings?.maxTokens ?? model?.maxOutputTokens ?? 8192 } : options.settings;
+        maxTokens: accountedOutputTokens(model, resolved) } : options.settings;
       const reserve = async (maxTokens = settings?.maxTokens ?? 8192) => {
         if (!options.runId || !this.subagents || !Number.isSafeInteger(maxTokens) || maxTokens < 1)
           throw createAIExecutionFailure('provider_request_rejected');

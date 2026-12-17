@@ -81,6 +81,9 @@ export class GaiaEvidence implements Evidence {
       goal.title,
       goal.targetAt,
       goal.steps.map(({ label, done, minutes }) => [label, done, minutes]),
+      ...(goal.links?.length
+        ? [goal.links.map((link) => [link.fingerprint, link.sourceDigest, link.relation, link.excluded])]
+        : []),
     ];
     return createHash('sha256').update(JSON.stringify(content)).digest('hex');
   }

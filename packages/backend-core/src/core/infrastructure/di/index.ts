@@ -41,6 +41,7 @@ import { Container } from 'inversify';
 import { VoiceToolSelection } from '../../application/services/voice/review/VoiceToolSelection.js';
 import { RegisteredToolSelectionCatalog } from '../services/tools/RegisteredToolSelectionCatalog.js';
 import { FamiliarLiveProvider } from '../ai/llm/providers/familiar/live/FamiliarLiveProvider.js';
+import { AzureLiveProvider } from '../ai/llm/providers/azure/live/AzureLiveProvider.js';
 import { OpenAILiveMediaProvider } from '../ai/llm/providers/openai/live/OpenAILiveMediaProvider.js';
 import { VoiceMediaWorkerDirectory } from '../services/voice/media/VoiceMediaWorkerDirectory.js';
 import { KnexVoiceClipRepository } from '../persistence/repositories/voice/KnexVoiceClipRepository.js';
@@ -389,6 +390,7 @@ import { VideoGenerationProvider } from '../../domain/ports/ai/videos/VideoGener
 import { TogetherVideoGenerationProvider } from '../ai/videos/togetherai/TogetherVideoGenerationProvider.js';
 import { IdeogramImageGenerationProvider, IdeogramImageEditingProvider } from '../ai/images/ideogram/IdeogramImages.js';
 import { SandVideoGenerationProvider } from '../ai/videos/sand/SandVideoGenerationProvider.js';
+import { MetaVideoGenerationProvider } from '../ai/videos/meta/MetaVideoGenerationProvider.js';
 import { IdeogramVideoGenerationProvider } from '../ai/videos/ideogram/IdeogramVideoGenerationProvider.js';
 import { ViduImageGenerationProvider, ViduImageEditingProvider } from '../ai/images/vidu/ViduImages.js';
 import { BlackForestLabsVideoProvider } from '../ai/videos/blackforestlabs/BlackForestLabsVideoProvider.js';
@@ -553,6 +555,8 @@ import { RunExecutionSnapshotRepository } from '../../domain/ports/repositories/
 import { RunApprovalRepository } from '../../domain/ports/repositories/runs/RunApprovalRepository.js';
 import { ToolInvocationRepository } from '../../domain/ports/repositories/tools/ToolInvocationRepository.js';
 import { RunProcessingLeaseRepository } from '../../domain/ports/repositories/runs/RunProcessingLeaseRepository.js';
+import { RunWorkReader } from '../../application/services/runs/RunWorkReader.js';
+import { KnexRunWorkReader } from '../persistence/repositories/runs/KnexRunWorkReader.js';
 import { RunRepositoryImpl } from '../persistence/repositories/runs/RunRepositoryImpl.js';
 import { RunExecutionSnapshotRepositoryImpl } from '../persistence/repositories/runs/RunExecutionSnapshotRepositoryImpl.js';
 import { RunApprovalRepositoryImpl } from '../persistence/repositories/runs/RunApprovalRepositoryImpl.js';
@@ -898,6 +902,9 @@ export function registerCore(container: Container) {
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AzureVideoGenerationProvider).inSingletonScope();
   container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(AlibabaVideoProvider).inSingletonScope();
 
+  if (configService.getOptionalBoolean('ai.videos.providers.meta.enabled')) {
+    container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(MetaVideoGenerationProvider).inSingletonScope();
+  }
   if (configService.getOptionalBoolean('ai.videos.providers.sand-ai.enabled')) {
     container.bind<VideoGenerationProvider>(CoreTypes.VideoGenerationProvider).to(SandVideoGenerationProvider).inSingletonScope();
   }
@@ -1067,6 +1074,7 @@ export function registerCore(container: Container) {
   // App Services
   container.bind(CoreTypes.VoiceMediaWorkerDirectory).to(VoiceMediaWorkerDirectory).inSingletonScope();
   container.bind(CoreTypes.LiveVoiceProvider).to(OpenAILiveMediaProvider).inSingletonScope();
+  container.bind(CoreTypes.LiveVoiceProvider).to(AzureLiveProvider).inSingletonScope();
   container.bind(CoreTypes.LiveVoiceProvider).to(FamiliarLiveProvider).inSingletonScope();
   container.bind(CoreTypes.VoiceClipRepository).toDynamicValue(context => new KnexVoiceClipRepository(
     context.get(CoreTypes.KnexClient), context.get(CoreTypes.MediaReferenceRecorder))).inSingletonScope();
@@ -1350,6 +1358,7 @@ export function registerCore(container: Container) {
   container.bind<AssistantRepository>(CoreTypes.AssistantRepository).to(AssistantRepositoryImpl).inSingletonScope();
   container.bind<MediaRepository>(CoreTypes.MediaRepository).to(MediaRepositoryImpl).inSingletonScope();
   container.bind<PromptsRepository>(CoreTypes.PromptsRepository).to(PromptRepositoryImpl).inSingletonScope();
+  container.bind<RunWorkReader>(CoreTypes.RunWorkReader).to(KnexRunWorkReader).inSingletonScope();
   container.bind<RunRepository>(CoreTypes.RunRepository).to(RunRepositoryImpl).inSingletonScope();
   container.bind<VoiceRepository>(CoreTypes.VoiceRepository).to(VoiceRepositoryImpl).inSingletonScope();
   container.bind<RunEventRepository>(CoreTypes.RunEventRepository).to(RunEventRepositoryImpl).inSingletonScope();

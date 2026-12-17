@@ -14,7 +14,25 @@ export interface Milestone {
   done: boolean;
 }
 export type GoalState = 'active' | 'paused' | 'completed';
+export const relationTypes = [
+  'relatesTo',
+  'dependsOn',
+  'blocks',
+  'supports',
+  'verifies',
+  'supersedes',
+  'fulfills',
+] as const;
+export type LinkRelation = (typeof relationTypes)[number];
+
+// Legacy choices apply to a record. A specific assertion belongs to the reviewed evidence only.
+export function currentLink(choice: LinkChoice | undefined, digest?: string) {
+  return !!choice && !choice.excluded && (!choice.sourceDigest || choice.sourceDigest === digest);
+}
+
 export interface LinkChoice {
+  relation?: LinkRelation;
+  sourceDigest?: string;
   fingerprint: string;
   source: string;
   kind: Category;

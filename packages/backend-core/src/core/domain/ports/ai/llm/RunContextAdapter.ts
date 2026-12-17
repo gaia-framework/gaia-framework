@@ -25,7 +25,7 @@ export interface RunContextAdapter<T> {
 
 export interface RunContextSettings {
   readonly mode: 'disabled' | 'auto';
-  /** Strict pause by default; preserve or compact text with explicit unknown-media accounting. */
+  /** New automatic Runs preserve uncountable content by default. Older snapshots retain strict pause. */
   readonly unsupportedContent?: 'pause' | 'preserve' | 'compact_text';
   readonly contextWindowTokens?: number;
   readonly triggerRatio?: number;

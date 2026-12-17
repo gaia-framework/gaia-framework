@@ -42,6 +42,7 @@ export function resolveRunExecutionSettings(
     maxDurationMs: duration,
     ...(deadline === undefined ? {} : { deadlineAt: new Date(deadline).toISOString() }),
     context,
+    ...(context.mode === 'auto' && { defaultContextBudget: true as const }),
     ...(Object.keys(budget).length ? { budget } : {}),
   };
 }
@@ -74,7 +75,7 @@ function resolveContext(requested?: RunContextSettings, configured?: RunContextS
   }
 
   const result: RunContextSettings = {
-    mode: 'disabled',
+    mode: 'auto',
     triggerRatio: 0.75,
     targetRatio: 0.5,
     ...configured,

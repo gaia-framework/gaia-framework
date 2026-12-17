@@ -1,7 +1,9 @@
 import { UnappliedSituation } from './UnappliedSituation.js';
 import { iso, sameDestination, type Scope } from '../../domain/Insight.js';
 import {
+  currentLink,
   matchesGoal,
+  type LinkRelation,
   type Goal,
   type Continuity,
   type LinkChoice,
@@ -22,12 +24,41 @@ const explanation: Record<Relation, string> = {
   excluded: 'Excluded by you. Automatic matching is off.',
   available: 'From this destination. No verified connection.',
 };
+const meaning: Record<LinkRelation, string> = {
+  relatesTo: 'This update relates to the goal.',
+  dependsOn: 'The goal depends on this update.',
+  blocks: 'This update blocks the goal.',
+  supports: 'This update supports the goal.',
+  verifies: 'This update verifies a result.',
+  supersedes: 'This update replaces a previous result.',
+  fulfills: 'This update fulfills a commitment.',
+};
 const trusted = (relation: Relation) => relation === 'verified' || relation === 'confirmed';
 
 function eligible(m: Match, goal: Goal) {
   return (
-    sameDestination(goal, m.candidate) && !m.candidate.historical && !m.candidate.key.startsWith('goal:')
+    sameDestination(goal, m.candidate) &&
+    sameDestination(m.row, m.candidate) &&
+    !m.candidate.historical &&
+    !m.candidate.key.startsWith('goal:')
   );
+}
+
+function validateDecision(cmd: LinkCommand, item: Match, goal: Goal, relation: Relation) {
+  if (cmd.relation && (cmd.decision !== 'confirm' || cmd.itemRevision === undefined))
+    throw new UnappliedSituation(400, 'A relationship requires a specific update revision.');
+  if (cmd.itemRevision !== undefined && cmd.itemRevision !== item.row.revision)
+    throw new UnappliedSituation(409, 'This update changed. Refresh and review the evidence.');
+  const prior = goal.links?.find((choice) => choice.fingerprint === item.row.fingerprint);
+  if (cmd.decision === 'confirm' && prior?.sourceDigest && !cmd.relation)
+    throw new UnappliedSituation(409, 'Review the changed evidence and confirm its relationship.');
+  const allowed = {
+    confirm: cmd.relation ? ['suggested', 'available', 'verified', 'confirmed'] : ['suggested', 'available'],
+    exclude: ['suggested', 'confirmed', 'verified'],
+    restore: ['excluded'],
+  };
+  if (!allowed[cmd.decision].includes(relation))
+    throw new UnappliedSituation(409, 'That relationship changed. Refresh and review it.');
 }
 
 export function changeLink(
@@ -53,13 +84,7 @@ export function changeLink(
   )
     throw new UnappliedSituation(409, 'The situation or source is no longer available.');
   const relation = relationship(goal, item, resolveSituations(matches, next.goals, automaticLinks));
-  const allowed = {
-    confirm: ['suggested', 'available'],
-    exclude: ['suggested', 'confirmed', 'verified'],
-    restore: ['excluded'],
-  };
-  if (!allowed[cmd.decision].includes(relation))
-    throw new UnappliedSituation(409, 'That relationship changed. Refresh and review it.');
+  validateDecision(cmd, item, goal, relation);
   const { fingerprint } = item.row;
   const links = (goal.links ?? []).filter((v) => v.fingerprint !== fingerprint);
   if (cmd.decision !== 'restore') {
@@ -76,6 +101,7 @@ export function changeLink(
       source: item.candidate.evidence[0].source,
       kind: item.candidate.kind,
       excluded: cmd.decision === 'exclude',
+      ...(cmd.relation && { relation: cmd.relation, sourceDigest: item.row.digest }),
       at: now,
     });
   }
@@ -86,9 +112,28 @@ export function changeLink(
 
 function relationship(goal: Goal, m: Match, links: Map<Match, Goal>): Relation {
   const choice = goal.links?.find((v) => v.fingerprint === m.row.fingerprint);
-  if (choice) return choice.excluded ? 'excluded' : 'confirmed';
+  if (choice?.excluded) return 'excluded';
+  if (choice) return currentLink(choice, m.row.digest) ? 'confirmed' : 'suggested';
   if (links.get(m)?.id === goal.id) return 'verified';
   return matchesGoal(goal, m.candidate) ? 'suggested' : 'available';
+}
+
+function reviewLink(m: Match, status: Relation, choice?: LinkChoice) {
+  const { title, summary } = m.candidate;
+  const relation = choice?.relation ?? (trusted(status) ? 'relatesTo' : undefined);
+  const needsReview = !!choice && status === 'suggested';
+  let reason = explanation[status];
+  if (needsReview) reason = 'Evidence changed. Review this update before using it again.';
+  else if (choice?.relation) reason += ' ' + meaning[choice.relation];
+  return {
+    itemId: m.row.id,
+    itemRevision: m.row.revision,
+    title: title === summary ? title : title + ' · ' + summary.slice(0, 180),
+    relationship: status,
+    relation,
+    needsReview,
+    reason,
+  };
 }
 
 const description = {
@@ -156,24 +201,26 @@ export function situationBoard(
   );
   if (forecast) records.push(forecast);
   const important: Match[] = [];
+  const linkReview = { verified: 0, confirmed: 0, suggested: 0, needsReview: 0, excluded: 0 };
   const links = items
     .filter((m) => eligible(m, goal))
     .map((m) => {
       const relation = relationship(goal, m, resolved);
       if (trusted(relation)) important.push(m);
       if (trusted(relation) || relation === 'excluded') records.push(m);
-      const { title, summary } = m.candidate;
-      return {
-        itemId: m.row.id,
-        title: title === summary ? title : title + ' · ' + summary.slice(0, 180),
-        relationship: relation,
-        reason: explanation[relation],
-      };
+      const link = reviewLink(m, relation, choices.get(m.row.fingerprint));
+      if (link.needsReview) linkReview.needsReview++;
+      else if (relation !== 'available') linkReview[relation]++;
+      return link;
     });
   const steps = progress(goal, checks, enabled);
   const history = timeline(goal, choices, records);
   const pending = important.filter((m) => m.row.state === 'active' && !m.candidate.covered);
-  const blockers = pending.filter((m) => ['failure', 'conflict', 'dependency'].includes(m.candidate.kind));
+  const blockers = pending.filter(
+    (m) =>
+      choices.get(m.row.fingerprint)?.relation === 'blocks' ||
+      ['failure', 'conflict', 'dependency'].includes(m.candidate.kind),
+  );
   const deadline = pending
     .filter((m) => m.candidate.planningNote)
     .sort((a, b) => (a.candidate.confirmedDueAt ?? '').localeCompare(b.candidate.confirmedDueAt ?? ''))[0];
@@ -182,6 +229,7 @@ export function situationBoard(
       ? 'Goal ' + goal.state + '.'
       : [
           goalHeadline(steps),
+          linkReview.needsReview ? 'Changed evidence needs review (' + linkReview.needsReview + ').' : '',
           blockers.length ? 'Review ' + blockers.length + ' linked updates for possible blockers.' : '',
         ]
           .filter(Boolean)
@@ -193,6 +241,7 @@ export function situationBoard(
     summary,
     updatedAt: history[0].at,
     links,
+    linkReview,
     history,
     ...(goal.state === 'active' &&
       deadline && { plan: deadline.candidate.summary + ' ' + deadline.candidate.planningNote }),

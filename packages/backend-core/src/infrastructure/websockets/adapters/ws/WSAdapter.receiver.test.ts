@@ -12,6 +12,32 @@ import { LiveTranscriptionAppService } from '../../../../core/application/servic
 import { ConfigService } from '@gaia-framework/config';
 
 describe('WSAdapter Live receiver scheduling', () => {
+  it('admits the Azure platform hint from web clients without relaxing Live authentication', async () => {
+    const fixture = await receiverFixture(false, '?platform=azure');
+    try {
+      const received = new Promise<void>(resolve => {
+        fixture.adapter.onMessage(async () => resolve());
+      });
+      fixture.client.send(JSON.stringify({ type: 'voice.input.text' }));
+      await received;
+      sinon.assert.called(fixture.auth.validateUserToken);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  for (const query of ['?platform=unknown', '?platform=azure&token=fixture']) {
+    it('rejects invalid Live connection options ' + query, async () => {
+      const fixture = await receiverFixture(false, query);
+      try {
+        const [code] = await once(fixture.client, 'close');
+        expect(code).to.equal(1008);
+      } finally {
+        await fixture.close();
+      }
+    });
+  }
+
   it('dispatches a coalesced TCP batch without overflowing while a typed command is waiting', async () => {
     const fixture = await receiverFixture();
     let releaseInput!: () => void;
@@ -217,7 +243,7 @@ function sendBatch(client: WebSocket, count: number): void {
   transport.uncork();
 }
 
-async function receiverFixture(throwWarning = false) {
+async function receiverFixture(throwWarning = false, query = '') {
   const server = createServer();
   const warnings: unknown[][] = [];
   const logger = {
@@ -244,7 +270,7 @@ async function receiverFixture(throwWarning = false) {
   if (!address || typeof address === 'string')
     throw new Error('Expected disposable loopback port');
 
-  const client = new WebSocket(`ws://127.0.0.1:${address.port}/live`, {
+  const client = new WebSocket(`ws://127.0.0.1:${address.port}/live${query}`, {
     headers: { Authorization: 'Bearer fixture-only' }, perMessageDeflate: false,
   });
 

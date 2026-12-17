@@ -85,6 +85,36 @@ describe('Media application results match HTTP contracts', () => {
   const sandbox = sinon.createSandbox();
   afterEach(() => sandbox.restore());
 
+  it('describes Muse Video references, audio modes and limits without widening other models', () => {
+    const validate = validator(videosHttpContract, '/', 'requestBody/content/application~1json/schema');
+    const references = Array.from({ length: 31 }, (_, index) => ({
+      mediaId: 'saved-' + index, role: 'reference',
+    }));
+    const request = {
+      model: 'meta/muse-video-2.0', prompt: 'Continue the previous video.',
+      operation: 'extend', aspectRatio: '3:4', duration: 30, resolution: '720p',
+      references, audioReferenceMode: 'voice',
+    };
+
+    assert.equal(validate(request), true, JSON.stringify(validate.errors));
+    assert.equal(validate({ ...request, audioReferenceMode: 'soundtrack' }), false);
+    assert.equal(validate({ ...request, operation: 'edit' }), false);
+    const edit = { ...request, operation: 'edit', references: references.slice(0, 30), audioReferenceMode: 'soundtrack' };
+    assert.equal(validate(edit), true, JSON.stringify(validate.errors));
+
+    for (const invalid of [
+      { duration: 3 }, { duration: 31 }, { audio: false }, { renderMode: 'fast' },
+      { resolution: '1080p' }, { aspectRatio: 'adaptive' }, { references: [] },
+      { references: [{ mediaId: 'first', role: 'firstFrame' }] },
+    ]) {
+      assert.equal(validate({ ...edit, ...invalid }), false, JSON.stringify(invalid));
+    }
+
+    const wan = { model: 'alibaba/happywan', prompt: 'Animate', references: references.slice(0, 1) };
+    assert.equal(validate(wan), true, JSON.stringify(validate.errors));
+    assert.equal(validate({ ...wan, audioReferenceMode: 'voice' }), false);
+  });
+
   it('keeps video delivery flags optional and typed on the shared media error', () => {
     const validate = validator(videosHttpContract, '/', 'responses/400/content/application~1json/schema');
     const failure = { error: 'Video request rejected' };

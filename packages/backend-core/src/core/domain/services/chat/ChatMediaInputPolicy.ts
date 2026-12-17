@@ -6,12 +6,17 @@ type InputMessage = Pick<Message<MessageContentInput>, 'content'>;
 type Modalities = readonly string[] | undefined;
 
 const historyNotes = {
+  image: '[GAIA omitted an earlier image. The current model cannot inspect it directly. Use earlier replies for reported findings.]',
   video: '[GAIA omitted the original video from this request after a model switch. Earlier replies may come from a video-capable model. Use their reported findings for follow-ups. The current model cannot inspect the clip directly.]',
   audio: '[GAIA omitted the original audio from this request after a model switch. Earlier replies may come from an audio-capable model. Use their reported findings for follow-ups. The current model cannot listen to the recording directly.]',
 };
 
-function isRecording(type: string): type is keyof typeof historyNotes {
+function isRecording(type: string): type is 'audio' | 'video' {
   return type === 'audio' || type === 'video';
+}
+
+function isChatAttachment(type: string): type is keyof typeof historyNotes {
+  return type === 'image' || isRecording(type);
 }
 
 export function hasRecording(message: InputMessage): boolean {
@@ -19,7 +24,7 @@ export function hasRecording(message: InputMessage): boolean {
 }
 
 export function hasChatAttachment(message: InputMessage): boolean {
-  return message.content.some(item => item.type === 'image' || isRecording(item.type));
+  return message.content.some(item => isChatAttachment(item.type));
 }
 
 /** Apply intake limits to newly submitted media only, before storage or provider dispatch. */
@@ -60,20 +65,26 @@ export function projectMediaHistory(
   limits?: ModelInputLimits,
   trigger?: InputMessage,
 ): Message[] {
-  // Per-request recording counts include history. Keep the newest clips that fit after the current turn.
-  const remaining = { audio: limits?.maxAudioFiles ?? Infinity, video: limits?.maxVideos ?? Infinity };
+  // Keep the newest attachments that fit after the current turn.
+  const remaining = {
+    image: limits?.maxImages ?? Infinity,
+    audio: limits?.maxAudioFiles ?? Infinity,
+    video: limits?.maxVideos ?? Infinity,
+  };
   for (const part of trigger?.content ?? []) {
-    if (isRecording(part.type)) remaining[part.type]--;
+    if (isChatAttachment(part.type)) remaining[part.type]--;
   }
 
   return [...history].reverse().map(message => {
-    if (!hasRecording(message)) return message;
+    if (!hasChatAttachment(message)) return message;
 
     return {
       ...message,
       content: [...message.content].reverse().map(item => {
-        if (!isRecording(item.type)) return item;
-        if (!modalities?.includes(item.type)) return { type: 'text' as const, text: historyNotes[item.type] };
+        if (!isChatAttachment(item.type)) return item;
+        // Older providers may accept images without declaring modalities. Recordings always require explicit support.
+        const supported = modalities?.includes(item.type) ?? item.type === 'image';
+        if (!supported) return { type: 'text' as const, text: historyNotes[item.type] };
         if (remaining[item.type]-- > 0) return item;
 
         return { type: 'text' as const, text: `[Earlier ${item.type} omitted to fit the model’s attachment limit.]` };

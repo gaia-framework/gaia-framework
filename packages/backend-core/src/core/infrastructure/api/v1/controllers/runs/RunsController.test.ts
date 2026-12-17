@@ -94,11 +94,32 @@ describe('RunsController', () => {
     req.userId = 'owner';
     req.params = { runId: 'run' };
     req.body = { idempotencyKey: 'change', expectedRevision: 2, limits: { maxToolCallRounds: null } };
-    runAppService.extendExecutionPolicy!.resolves({ revision: 3, settings: { durable: true, maxToolCallRounds: null } });
+    const settings = { durable: true, maxToolCallRounds: null, defaultContextBudget: true as const };
+    runAppService.extendExecutionPolicy!.resolves({ revision: 3, settings });
     await controller.extendBudget(req as AuthenticatedRequest, res, 'execution');
 
     sinon.assert.calledOnceWithExactly(runAppService.extendExecutionPolicy!, 'run', 'owner', req.body);
     expect(res.statusCode).to.equal(200);
+    expect(JSON.parse(JSON.stringify((res as any)._json))).to.deep.equal({
+      revision: 3, settings: { durable: true, maxToolCallRounds: null },
+    });
+    expect(settings.defaultContextBudget).to.equal(true);
+  });
+
+  it('reports the effective context and skip count without the internal admission guard', async () => {
+    req.userId = 'owner';
+    req.params = { runId: 'run' };
+    const settings = { durable: true, maxToolCallRounds: null, context: { mode: 'auto' as const } };
+    runAppService.getRunExecutionStatus!.resolves({
+      runId: 'run', settings: { ...settings, defaultContextBudget: true },
+      consumedToolRounds: 0, compactions: 0, contextCountingSkips: 1, recoveryRequired: false,
+      budgetRequired: false, policyRevision: 0, uncertainToolCallIds: [],
+    });
+
+    await controller.getRunExecutionStatus(req as AuthenticatedRequest, res);
+    const response = JSON.parse(JSON.stringify((res as any)._json));
+    expect(response.settings).to.deep.equal(settings);
+    expect(response.contextCountingSkips).to.equal(1);
   });
 
   for (const body of [

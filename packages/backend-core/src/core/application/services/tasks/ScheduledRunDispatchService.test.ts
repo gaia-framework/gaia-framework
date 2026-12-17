@@ -16,7 +16,6 @@ import { RunExecutionSnapshotRepositoryImpl } from "../../../infrastructure/pers
 import { RunRepositoryImpl } from "../../../infrastructure/persistence/repositories/runs/RunRepositoryImpl.js";
 import { TelemetryMetricsService } from "../../../infrastructure/services/telemetry/TelemetryMetricsService.js";
 import { WinstonLoggerService } from "../../../infrastructure/services/logging/WinstonLoggerService.js";
-import { ConversationContextServiceImpl } from "../../../domain/services/chat/ConversationContextServiceImpl.js";
 import { MessageContextService } from "../../../domain/services/chat/MessageContextService.js";
 import ModelServiceImpl from "../../../domain/services/models/ModelServiceImpl.js";
 import { InMemoryRunEventBus } from "../../../infrastructure/events/run-events/InMemoryRunEventBus.js";
@@ -38,7 +37,6 @@ describe("ScheduledRunDispatchService", () => {
   let modelService: sinon.SinonStubbedInstance<ModelServiceImpl>;
   let instructionResolver: sinon.SinonStubbedInstance<InstructionResolver>;
   let messageContextService: sinon.SinonStubbedInstance<MessageContextService>;
-  let chatSessionService: sinon.SinonStubbedInstance<ConversationContextServiceImpl>;
   let runEventBus: sinon.SinonStubbedInstance<InMemoryRunEventBus>;
   let loggerService: sinon.SinonStubbedInstance<WinstonLoggerService>;
   let metricsService: sinon.SinonStubbedInstance<TelemetryMetricsService>;
@@ -126,8 +124,6 @@ describe("ScheduledRunDispatchService", () => {
     messageContextService = sinon.createStubInstance(MessageContextService);
     messageContextService.trimToContextLimit.callsFake(async (_userId, history) => history);
 
-    chatSessionService = sinon.createStubInstance(ConversationContextServiceImpl);
-    chatSessionService.getRecentMessages.resolves([]);
 
     runEventBus = sinon.createStubInstance(InMemoryRunEventBus);
     runEventBus.publish.resolves();
@@ -172,7 +168,6 @@ describe("ScheduledRunDispatchService", () => {
       modelService,
       instructionResolver,
       messageContextService,
-      chatSessionService,
       runEventBus,
       loggerService,
       metricsService,
@@ -189,10 +184,22 @@ describe("ScheduledRunDispatchService", () => {
     sinon.restore();
   });
 
+  it('keeps a text-only scheduled follow-up usable after a model switch away from image support', async () => {
+    messageRepository.getMessages.resolves([{ role: 'user', content: [{ type: 'image', mediaId: 'old-photo' }] }]);
+    modelService.getModelInfo.resolves({
+      id: 'test/text', type: 'llm', provider: 'test', providerModel: 'text', displayName: 'Text',
+      inputModalities: ['text'],
+    });
+    await service.dispatch(task, execution, 'conv-1');
+
+    const history = runExecutionSnapshotRepository.save.firstCall.args[1].trimmedMessageHistory;
+    expect(JSON.stringify(history[0])).to.include('cannot inspect it directly').and.not.include('old-photo');
+    expect(history.at(-1)?.content).to.deep.equal(task.payload.content);
+  });
+
   it('pins the processing default for an earlier video before queueing a scheduled run', async () => {
     const video = { type: 'video' as const, mediaId: 'owned-clip' };
     const history = [{ role: 'user' as const, content: [video], conversationId: 'conv-1', id: 'old' }];
-    chatSessionService.getRecentMessages.resolves(history);
     messageRepository.getMessages.resolves(history);
     modelService.getModelInfo.resolves({
       id: 'test/video', type: 'llm', provider: 'test', providerModel: 'video', displayName: 'Video',
@@ -276,8 +283,7 @@ describe("ScheduledRunDispatchService", () => {
       }
     }, execution, 'conv-1');
     sinon.assert.calledWith(messageRepository.getMessages, 'conv-1');
-    sinon.assert.notCalled(chatSessionService.getRecentMessages);
-    sinon.assert.notCalled(messageContextService.trimToContextLimit);
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection).to.equal(true);
     const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
 
     expect(snapshot.trimmedMessageHistory[0].id).to.equal('old');
@@ -351,10 +357,10 @@ describe("ScheduledRunDispatchService", () => {
     expect(updatedRun.engineExecutionId).to.equal("engine-1");
   });
 
-  it("does not duplicate the scheduled trigger message when cached history already includes it", async () => {
+  it("does not duplicate the scheduled trigger message when canonical history already includes it", async () => {
     const triggerMessageId = uuidv5(execution.id, TRIGGER_MESSAGE_NAMESPACE);
 
-    chatSessionService.getRecentMessages.resolves([
+    messageRepository.getMessages.resolves([
       {
         id: triggerMessageId,
         role: "user",
@@ -365,7 +371,11 @@ describe("ScheduledRunDispatchService", () => {
 
     await service.dispatch(task, execution, "conv-1");
 
-    const trimmedHistory = (messageContextService.trimToContextLimit as sinon.SinonStub).firstCall.args[1];
+    const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
+    expect(snapshot.execution?.context?.mode).to.equal('auto');
+    expect(snapshot.execution?.defaultContextBudget).to.equal(true);
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection).to.equal(true);
+    const trimmedHistory = snapshot.trimmedMessageHistory;
 
     expect(trimmedHistory).to.have.length(1);
     expect(trimmedHistory[0].id).to.equal(triggerMessageId);

@@ -26,11 +26,22 @@ export interface VideoGenerationModelInfo extends BaseModelInfo {
     renderModes?: ('fast' | 'quality')[];
     editPreservesDuration?: boolean;
     extensionVideoOnly?: boolean;
+    extensionUsesFirstVideo?: boolean;
+    audioAlwaysOn?: boolean;
+    audioReferenceModes?: ('reference' | 'voice' | 'soundtrack')[];
+    referenceTagStyle?: 'indexed';
+    uploadPartBytes?: number;
+    maxAudioUploadBytes?: number;
+    maxVideoUploadBytes?: number;
     referenceLimits?: {
       maxImages: number;
       maxVideos: number;
       maxAudio: number;
       maxClipSeconds: number;
+      minVideoSeconds?: number;
+      maxAudioBytes?: number;
+      audioMimeTypes?: readonly string[];
+      maxTotalBytes?: number;
       clipLimitPerReference?: boolean;
       standaloneLastFrame: boolean;
     };

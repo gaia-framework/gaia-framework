@@ -27,6 +27,8 @@ export interface AzureModelTemplate {
   supportsTools?: boolean;
   supportedApis?: AzureSupportedApi[];
   maxContextLength?: number;
+  /** When input is independently limited, deployment overrides can only narrow the model's limits. */
+  maxInputTokens?: number;
   maxOutputTokens?: number;
   defaultSettings?: AzureModelDefaultSettings;
 }
@@ -137,6 +139,10 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "claude-opus-4-7": createAdaptiveClaudeTemplate("claude-opus-4-7", "Claude Opus 4.7 (Azure)"),
   "claude-opus-4-6": createAdaptiveClaudeTemplate("claude-opus-4-6", "Claude Opus 4.6 (Azure)"),
   "claude-sonnet-4-6": createAdaptiveClaudeTemplate("claude-sonnet-4-6", "Claude Sonnet 4.6 (Azure)"),
+  "gpt-6.3-astra": {
+    ...createGpt6ResponsesTemplate("gpt-6.3-astra", "GPT-6.3 Astra (Azure)"),
+    maxInputTokens: 922_000,
+  },
   "gpt-6.2-astra": createGpt6ResponsesTemplate("gpt-6.2-astra", "GPT-6.2 Astra (Azure)"),
   "gpt-6.2-sol": createGpt6ResponsesTemplate("gpt-6.2-sol", "GPT-6.2 Sol (Azure)"),
   "gpt-6.1-sol": createGpt6ResponsesTemplate("gpt-6.1-sol", "GPT-6.1 Sol (Azure)"),
@@ -179,6 +185,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-4o": {
     key: "gpt-4o",
     baseModel: "gpt-4o",
+    maxContextLength: 128_000,
     displayName: "GPT 4o (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -190,6 +197,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-5.1": {
     key: "gpt-5.1",
     baseModel: "gpt-5.1",
+    maxContextLength: 400_000,
     displayName: "GPT-5.1 (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -197,12 +205,14 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "Phi-4-mini-reasoning": {
     key: "Phi-4-mini-reasoning",
     baseModel: "Phi-4-mini-reasoning",
+    maxContextLength: 128_000,
     displayName: "Phi 4 Mini Reasoning (Azure)",
     supportedApis: ["chat_completions"],
   },
   "gpt-5.1-codex": {
     key: "gpt-5.1-codex",
     baseModel: "gpt-5.1-codex",
+    maxContextLength: 400_000,
     displayName: "GPT-5.1 Codex (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -210,6 +220,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-5.1-codex-max": {
     key: "gpt-5.1-codex-max",
     baseModel: "gpt-5.1-codex-max",
+    maxContextLength: 400_000,
     displayName: "GPT-5.1 Codex Max (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -217,6 +228,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-5.2": {
     key: "gpt-5.2",
     baseModel: "gpt-5.2",
+    maxContextLength: 400_000,
     displayName: "GPT-5.2 (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -224,6 +236,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-5.4": {
     key: "gpt-5.4",
     baseModel: "gpt-5.4",
+    maxContextLength: 1_050_000,
     displayName: "GPT-5.4 (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -231,6 +244,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "gpt-5.4-pro": {
     key: "gpt-5.4-pro",
     baseModel: "gpt-5.4-pro",
+    maxContextLength: 1_050_000,
     displayName: "GPT-5.4 Pro (Azure)",
     supportsTools: true,
     supportedApis: ["responses"],
@@ -254,6 +268,7 @@ export const azureModelTemplates: Record<string, AzureModelTemplate> = {
   "grok-4-1-fast-reasoning": {
     key: "grok-4-1-fast-reasoning",
     baseModel: "grok-4-1-fast-reasoning",
+    maxContextLength: 128_000,
     displayName: "Grok 4.1 Fast Reasoning (Azure)",
     supportedApis: ["chat_completions"],
   }
@@ -312,8 +327,8 @@ export function getAzureModelInfo(configService: ConfigService): AzureAIModelInf
         supportsTools = deploymentConfig.supportsTools ?? template.supportsTools;
         supportedApis = deploymentConfig.supportedApis ?? template.supportedApis;
         api = deploymentConfig.api;
-        maxContextLength = deploymentConfig.maxContextLength ?? template.maxContextLength;
-        maxOutputTokens = deploymentConfig.maxOutputTokens ?? template.maxOutputTokens;
+        maxContextLength = resolveDeploymentLimit(template, deploymentConfig, "maxContextLength");
+        maxOutputTokens = resolveDeploymentLimit(template, deploymentConfig, "maxOutputTokens");
       } else {
         // No template: use deployment config only
         defaultSettings = deploymentConfig.defaultSettings;
@@ -356,6 +371,10 @@ export function getAzureModelInfo(configService: ConfigService): AzureAIModelInf
         model.maxContextLength = maxContextLength;
       }
 
+      if (template?.maxInputTokens !== undefined) {
+        model.maxInputTokens = template.maxInputTokens;
+      }
+
       if (maxOutputTokens !== undefined) {
         model.maxOutputTokens = maxOutputTokens;
       }
@@ -366,6 +385,21 @@ export function getAzureModelInfo(configService: ConfigService): AzureAIModelInf
 
       return model;
     });
+}
+
+function resolveDeploymentLimit(
+  template: AzureModelTemplate,
+  deployment: AzureDeploymentConfig,
+  field: "maxContextLength" | "maxOutputTokens",
+): number | undefined {
+  const configured = deployment[field];
+  const limit = template[field];
+
+  if (template.maxInputTokens === undefined || configured === undefined || limit === undefined) {
+    return configured ?? limit;
+  }
+
+  return Math.min(configured, limit);
 }
 
 /** Resolves the catalog model behind an Azure deployment without exposing it publicly. */

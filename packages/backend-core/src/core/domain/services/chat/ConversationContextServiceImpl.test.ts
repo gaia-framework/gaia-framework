@@ -59,7 +59,7 @@ describe("ConversationContextServiceImpl", () => {
     sinon.assert.notCalled(messages.getMessages);
   });
 
-  it("keeps the same five planning messages when a later spoken acknowledgment arrives", async () => {
+  it("keeps the same planning messages when a later spoken acknowledgment arrives", async () => {
     const logger = sinon.createStubInstance(WinstonLoggerService);
     const messages = sinon.createStubInstance(MessageServiceImpl);
     const cache = sinon.createStubInstance(InMemoryConversationContextCache);
@@ -70,12 +70,12 @@ describe("ConversationContextServiceImpl", () => {
     const ack = { role: 'assistant' as const, sequence: 6, voice, content: [{ type: 'text' as const, text: 'Okay.' }] };
     messages.getMessages.resolves([...prior, trigger, ack]);
     expect(await service.getRecentMessages('user', 'room', trigger)).to.deep.equal([...prior, trigger]);
-    const acknowledgments = Array.from({ length: 12 }, (_, index) => ({ ...ack, sequence: 6 + index }));
+    const acknowledgments = Array.from({ length: 270 }, (_, index) => ({ ...ack, sequence: 6 + index }));
     const laterInput = { ...trigger, sequence: 7, content: [{ type: 'text' as const, text: 'Actually, change it.' }] };
     const conversation = [...prior, trigger, ...acknowledgments.map(item => item.sequence === 7 ? laterInput : item)];
     messages.getMessages.callsFake(async (_id, filters) => conversation
       .filter(message => message.sequence < (filters.beforeSequence ?? Infinity)).slice(-filters.limit));
-    expect(await service.getRecentMessages('user', 'room', trigger)).to.deep.equal([...prior.slice(1), trigger, laterInput]);
+    expect(await service.getRecentMessages('user', 'room', trigger)).to.deep.equal([...prior, trigger, laterInput]);
 
     messages.getMessages.resolves([...prior, trigger, { ...ack, role: 'user' }]);
     expect((await service.getRecentMessages('user', 'room', trigger)).at(-1)?.sequence).to.equal(6);
@@ -92,7 +92,7 @@ describe("ConversationContextServiceImpl", () => {
     const service = new ConversationContextServiceImpl(logger, messages, cache);
 
     expect(await service.getRecentMessages("user-1", "conversation-1")).to.deep.equal(expected);
-    sinon.assert.calledWithExactly(messages.getMessages, "conversation-1", { limit: 5 });
+    sinon.assert.calledWithExactly(messages.getMessages, "conversation-1", { limit: 128 });
     sinon.assert.calledWithExactly(cache.set, "user-1", "conversation-1", expected);
   });
 

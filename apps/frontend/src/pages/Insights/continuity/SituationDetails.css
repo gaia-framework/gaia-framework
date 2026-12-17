@@ -43,6 +43,7 @@
   padding-inline-start: 0;
 }
 .situation-details input,
+.situation-link select,
 .goal-limit select {
   color: inherit;
   background: var(--task-surface, Canvas);

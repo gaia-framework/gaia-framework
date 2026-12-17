@@ -4,7 +4,7 @@ import { BrowserRealtimeClient } from '../dist/index.js';
 
 test('a blocked fallback player can be resumed without creating another peer or taking ownership of custom tracks', async t => {
   const track = {} as RTCTrackEvent;
-  const stream = { getTracks: () => [{}] } as unknown as MediaStream;
+  const stream = { getAudioTracks: () => [{ readyState: 'live' }] } as unknown as MediaStream;
   class Peer {
     ontrack?: (event: RTCTrackEvent) => void;
     addTrack() {}

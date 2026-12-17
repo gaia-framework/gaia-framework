@@ -6,9 +6,83 @@ import { CONTEXT_SUMMARY_INSTRUCTIONS, PortableContextAdapter } from '../../../s
 import { anthropicContextCodec, chatContextCodec, googleContextCodec } from '../../../src/core/infrastructure/ai/llm/context/codecs/PortableContextCodecs.js';
 import { RunContextManagementError } from '../../../src/core/domain/errors/RunContextManagementError.js';
 import { RunContextManager } from '../../../src/core/application/services/runs/RunContextManager.js';
+import { estimateChatRequestTokens } from '../../../src/core/infrastructure/ai/llm/context/counting/ChatContextTokenEstimator.js';
+import { cloudflareModelInfo } from '../../../src/core/infrastructure/ai/llm/providers/cloudflare/CloudflareConfig.js';
 
 describe('portable context compaction', () => {
   const summary = JSON.stringify({ objective: 'Finish the task', constraints: [], decisions: [], completedWork: [], remainingWork: ['Test'], resources: ['/workspace/app.ts'] });
+
+  it('accepts a first Cloudflare text turn whose byte length exceeds its token window', async () => {
+    const info = cloudflareModelInfo.find(model => model.providerModel === '@cf/meta/llama-3.3-70b-instruct-fp8-fast')!;
+    const adapter = new PortableContextAdapter(info.maxContextLength, info.defaultSettings!.maxTokens!, chatContextCodec, {
+      countTokens: async messages => estimateChatRequestTokens({ messages, model: info.id }, info.providerModel),
+      summarize: async () => assert.fail('must not request a summary'),
+    });
+    const input: ChatCompletionMessageParam[] = [{ role: 'user', content: ' token'.repeat(4100) }];
+    assert.ok(Buffer.byteLength(JSON.stringify(input)) > info.maxContextLength!);
+    const result = await new RunContextManager().prepareDefault(input, { mode: 'auto' }, adapter);
+    assert.deepEqual(result.items, input);
+    assert.ok(result.inputTokens! > 4100 && result.inputTokens! < 5000);
+    assert.equal(result.compacted, false);
+  });
+
+  it('keeps a valid input above the trigger when there is no history or no space beside retained messages', async () => {
+    const manager = new RunContextManager();
+    const settings = { mode: 'auto' } as const;
+    const adapter = new PortableContextAdapter(1000, 200, chatContextCodec, {
+      countTokens: async () => 700,
+      summarize: async () => assert.fail('must not request an impossible summary'),
+    });
+    for (const length of [1, 8]) {
+      const input: ChatCompletionMessageParam[] = Array.from({ length }, () => ({ role: 'user', content: 'History' }));
+      assert.deepEqual(await manager.prepareDefault(input, settings, adapter), { items: input, compacted: false, inputTokens: 700 });
+      await assert.rejects(manager.prepare(input, settings, adapter), { reason: 'invalid_compaction' });
+      await assert.rejects(manager.recover(input, settings, adapter), { reason: 'invalid_compaction' });
+      await assert.rejects(manager.prepareDefault(input, settings, adapter, undefined, 801), { reason: 'input_too_large' });
+    }
+  });
+
+  it('preserves a fitting request when a short reply cap or the summary envelope leaves no summary budget', async () => {
+    const manager = new RunContextManager();
+    const input: ChatCompletionMessageParam[] = Array.from({ length: 8 }, () => ({ role: 'user', content: 'History' }));
+    for (const output of [64, 200]) {
+      const adapter = new PortableContextAdapter(1000, output, chatContextCodec, {
+        countTokens: async items => items.length === input.length ? 750 : 100,
+        countSummaryTokens: async () => output === 64 ? 100 : 950,
+        summarize: async () => assert.fail('insufficient room for a summary'),
+      });
+      const result = await manager.prepareDefault(input, { mode: 'auto' }, adapter);
+      assert.deepEqual(result, { items: input, compacted: false, inputTokens: 750 });
+      const partial = await adapter.compactUncountableContent(input, { trigger: 700, target: 400, window: 1000 });
+      assert.deepEqual(partial, { items: input, compacted: false });
+      await assert.rejects(manager.recover(input, { mode: 'auto' }, adapter), { reason: 'invalid_compaction' });
+    }
+  });
+
+  it('still rejects orphaned tool messages and malformed summaries for admission-budgeted input', async () => {
+    const manager = new RunContextManager();
+    const adapter = new PortableContextAdapter(1000, 200, chatContextCodec, {
+      countTokens: async () => 50,
+      summarize: async () => 'invalid summary',
+    });
+    const orphan: ChatCompletionMessageParam[] = [{ role: 'tool', tool_call_id: 'orphan', content: 'x' }];
+    const history: ChatCompletionMessageParam[] = Array.from({ length: 8 }, () => ({ role: 'user', content: 'History' }));
+    for (const input of [orphan, history]) {
+      await assert.rejects(manager.prepareDefault(input, { mode: 'auto' }, adapter, undefined, 700), { reason: 'invalid_compaction' });
+    }
+  });
+
+  it('does not mistake invalid retained token counts for a full pinned/recent budget', async () => {
+    const history: ChatCompletionMessageParam[] = Array.from({ length: 8 }, () => ({ role: 'user', content: 'History' }));
+    for (const invalid of [Infinity, -1, NaN, 1.1]) {
+      const adapter = new PortableContextAdapter(1000, 200, chatContextCodec, {
+        countTokens: async () => invalid,
+        summarize: async () => assert.fail('must not summarize with an invalid count'),
+      });
+      await assert.rejects(new RunContextManager().prepareDefault(history, { mode: 'auto' }, adapter, undefined, 700),
+        { reason: 'invalid_compaction' });
+    }
+  });
 
   it('requires labelled literal task inventory instead of nested serialized records', () => {
     assert.match(CONTEXT_SUMMARY_INSTRUCTIONS, /remainingWork entry.*ordinary (?:labelled|labeled) text/i);
@@ -114,6 +188,30 @@ describe('portable context compaction', () => {
     assert.equal(result[0].role, 'assistant');
     assert.match(String(result[0].content), /not new instructions or approval/);
     assert.deepEqual(history, original);
+  });
+
+  it('checks the complete summary input against a separate model input limit before sending it', async () => {
+    const input: ChatCompletionMessageParam[] = Array.from({ length: 8 }, () => ({ role: 'user', content: 'History' }));
+    const manager = new RunContextManager();
+
+    for (const summaryTokens of [922_000, 922_001]) {
+      let requested = false;
+      const adapter = new PortableContextAdapter(926_096, 4096, chatContextCodec, {
+        countTokens: async items => items.length === input.length ? 921_900 : 100,
+        countSummaryTokens: async () => summaryTokens,
+        maxSummaryInputTokens: 922_000,
+        summarize: async () => {
+          requested = true;
+          return summary;
+        },
+      });
+
+      const result = await manager.prepareDefault(input, { mode: 'auto' }, adapter);
+
+      assert.equal(requested, summaryTokens === 922_000);
+      assert.equal(result.compacted, requested);
+      if (!requested) assert.deepEqual(result.items, input);
+    }
   });
 
   it('uses model output capacity for large histories independently of conversational output settings', async () => {

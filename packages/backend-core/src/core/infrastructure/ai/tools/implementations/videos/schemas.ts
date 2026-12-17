@@ -10,26 +10,35 @@ export const videoGenerationToolSchemas = defineFunctionToolSchemas({
         prompt: {
           type: 'string',
           description:
-            'The prompt to generate the video from. Should be a detailed description of the desired video content.',
+            'Describe the shot. For meta/muse-video-2.0 use @Image1, @Video1 and @Audio1, numbered separately by type in reference order. Mention "the previous video" for the clip to continue, excluded from @Video numbering. For a first frame, name @Image1 in the prompt.',
         },
         model: {
           type: 'string',
           description:
             'Omit to use Google Omni when enabled, or specify a model returned by get_video_models for your configured provider.',
         },
-        operation: { type: 'string', enum: ['generate', 'edit', 'extend'], description: 'Wan, HappyWan and FLUX 3.1 Video accept edits with saved video references. Only the Wan family supports extension. A one-direction HappyWan extension returns only the new segment.' },
-        duration: { type: 'integer', description: 'Wan: 2–30 seconds. HappyWan: 2–45. FLUX: 5–20 seconds. Use -1 for automatic Wan or FLUX duration. Vidu defaults to 5 seconds. Q3 accepts 1–16. Q4 accepts 5, 10 or 15 for text and 3–16 with image references or frames. For Ideogram or Sand AI MAGI-2 use the duration advertised by get_video_models.' },
+        operation: {
+          type: 'string',
+          enum: ['generate', 'edit', 'extend'],
+          description: 'Edit a saved clip with Wan, HappyWan, Muse Video 2 or FLUX 3.1 Video. Wan, HappyWan and Muse support extension. Muse continues the first video and returns only new footage, as does one-direction HappyWan.',
+        },
+        duration: { type: 'integer', description: 'Muse Video 2 supports 4–30 seconds (default 10). Wan: 2–30 seconds. HappyWan: 2–45. FLUX: 5–20 seconds. Use -1 for automatic Wan or FLUX duration. Vidu defaults to 5 seconds. Q3 accepts 1–16. Q4 accepts 5, 10 or 15 for text and 3–16 with image references or frames. For Ideogram or Sand AI MAGI-2 use the duration advertised by get_video_models.' },
         renderMode: { type: 'string', enum: ['fast', 'quality'], description: 'FLUX 3.1 Video only. Quality is the default.' },
-        audio: { type: 'boolean', description: 'Include a generated soundtrack on a model advertising output audio. This controls output audio independently of audio references.' },
+        audio: { type: 'boolean', description: 'Include a generated soundtrack when optional. Omit for Muse Video 2 and FLUX, which always include audio.' },
+        audioReferenceMode: {
+          type: 'string',
+          enum: ['reference', 'voice', 'soundtrack'],
+          description: 'Muse Video 2 with audio clips only. Follow the prompt, match the voice in @Audio1, or copy @Audio1 as the soundtrack. Do not copy a soundtrack on extend. To preserve an edited clip’s own sound instead, omit this field and end the prompt with "Keep @Video1\'s original audio unchanged."',
+        },
         aspectRatio: {
           type: 'string',
           enum: ['16:9', '9:16', 'adaptive', '21:9', '4:3', '1:1', '3:4', '2:1', '9:21'],
-          description: 'Omni, Vidu and MiniMax H3 accept 16:9 or 9:16. Omit for Vidu, Ideogram or H3 frame inputs. Wan and HappyWan also support adaptive, 21:9, 4:3, 1:1 and 3:4. Use adaptive for Wan frame inputs and HappyWan edits or extensions. FLUX also supports these ratios, plus 2:1 and 9:21.',
+          description: 'Muse Video 2 supports 16:9, 9:16, 1:1, 21:9, 4:3 and 3:4. Omni, Vidu and MiniMax H3 accept 16:9 or 9:16. Omit for Vidu, Ideogram or H3 frame inputs. Wan and HappyWan also support adaptive, 21:9, 4:3, 1:1 and 3:4. Use adaptive for Wan frame inputs and HappyWan edits or extensions. FLUX also supports these ratios, plus 2:1 and 9:21.',
         },
         resolution: {
           type: 'string',
           enum: ['360p', '480p', '720p', '1080p', '1440p', '4k'],
-          description: 'Omni accepts 360p, 720p, 1080p or 4k. Vidu accepts 720p. Wan and HappyWan accept 480p, 720p or 1080p. FLUX accepts 720p, 1080p, 1440p or 4k.',
+          description: 'Omni accepts 360p, 720p, 1080p or 4k. Vidu and Muse Video 2 accept 720p. Wan and HappyWan accept 480p, 720p or 1080p. FLUX accepts 720p, 1080p, 1440p or 4k.',
         },
         references: {
           type: 'array',
@@ -39,7 +48,10 @@ export const videoGenerationToolSchemas = defineFunctionToolSchemas({
           items: {
             type: 'object',
             properties: {
-              mediaId: { type: 'string' },
+              mediaId: {
+                type: 'string',
+                description: 'Saved GAIA media ID. For Muse Video 2 use role reference and up to 20 images, 5 audio clips, 5 videos plus a previous clip for extend. Each video must be at least 4 seconds and all videos together at most 30 seconds. You may use attached:image:1, attached:audio:1 or attached:video:1 for complete files on the current message, numbered from 1 by type. Omit references to use all attached images only.',
+              },
               role: { type: 'string', enum: ['reference', 'firstFrame', 'lastFrame'] },
             },
             required: ['mediaId', 'role'],

@@ -1047,6 +1047,7 @@ for (const profile of ['legacy', 'scoped'] as const)
       if (content.type !== 'text')
         throw new Error('Expected text context');
 
+      assert.match(options.instructions ?? '', /plain spoken words/);
       assert.equal(JSON.parse(content.text).currentInput, 'thank youu');
       assert.equal(JSON.parse(content.text).inputMode, 'typed');
     });

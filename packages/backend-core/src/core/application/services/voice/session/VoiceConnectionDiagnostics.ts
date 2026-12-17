@@ -13,9 +13,10 @@ export type VoiceConnectionObserver = (stage: Stage, fields: Fields) => void;
 export type VoiceMetrics = Pick<MetricsService, 'incrementCounter' | 'recordHistogram'>;
 
 // Provider error codes can contain arbitrary text. Only emit known categories in connection traces.
-const diagnosticStages = new Set([
+export const voiceDiagnosticStages = [
   'offer', 'create', 'sideband', 'answer', 'provider_ready', 'receipt_synthesis', 'receipt_transcription', 'receipt_mismatch'
-]);
+] as const;
+const diagnosticStages = new Set<string>(voiceDiagnosticStages);
 const closeReasons = new Set([
   'startup', 'duration_limit', 'end_call', 'connection_lost', 'service_restart', 'client_audio_timeout',
   'voice_memory_changed', 'voice_audio_overload', 'voice_startup_audio_overload', 'voice_invalid_provider_audio',

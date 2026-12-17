@@ -1,3 +1,4 @@
+import { resolveRunExecutionSettings } from '../../../src/core/application/services/runs/ResolveRunExecutionSettings.js';
 import assert from 'node:assert/strict';
 import knex, { type Knex } from 'knex';
 import sinon from 'sinon';
@@ -130,58 +131,63 @@ describe('Durable Run continuation against persisted claims', () => {
     return { toolName: 'write', toolArguments: { path: 'note.txt' }, providerToolCallId: callId, context };
   }
 
-  it('resumes two approval decisions with a fresh chat adapter and keeps the declined function out of later requests', async () => {
-    approvalEnabled = true;
-    const registry = sinon.createStubInstance(ToolRegistry);
-    const functions = ['write', 'note', 'read'].map(name => ({
-      name, description: name, parameters: { type: 'object' as const, properties: {} },
-    }));
-    registry.getSchemasForReferences.callsFake(names => names.includes('notes') ? functions : functions.filter(fn => names.includes(fn.name)));
-    const model = { id: 'fixture/model', provider: 'fixture', providerModel: 'model', type: 'llm' as const, displayName: 'Fixture', maxContextLength: 128_000 };
-    const executed = sinon.stub().resolves('saved');
-    const fetch = sinon.stub(globalThis, 'fetch');
-    const offered: string[][] = [];
-    fetch.callsFake(async (_url, init) => {
-      const request = JSON.parse(String(init?.body)) as { tools: { function: { name: string } }[] };
-      offered.push(request.tools.map(tool => tool.function.name));
-      const name = ['write', 'note'][offered.length - 1];
-      const message = name
-        ? { role: 'assistant', content: null, tool_calls: [{ id: name + '-call', type: 'function', function: { name, arguments: '{}' } }] }
-        : { role: 'assistant', content: 'Saved the note.' };
-      return Response.json({ choices: [{ index: 0, finish_reason: name ? 'tool_calls' : 'stop', message }] });
-    });
-
-    const attempt = async () => {
-      const sessions = new RunExecutionSessionFactoryImpl(new KnexRunContinuationRepository(db, media), service, protector, contentMedia as never);
-      const executionSession = await sessions.create({
-        authority, userId: context.userId, signal: new AbortController().signal,
-        settings: { durable: true, maxToolCallRounds: null, context: { mode: 'auto' } },
+  for (const knownWindow of [true, false]) {
+    it(`resumes two approval decisions and keeps declined tools out with a ${knownWindow ? 'known' : 'missing'} window`, async () => {
+      const settings = resolveRunExecutionSettings({ context: { mode: 'auto' } });
+      approvalEnabled = true;
+      const registry = sinon.createStubInstance(ToolRegistry);
+      const functions = ['write', 'note', 'read'].map(name => ({
+        name, description: name, parameters: { type: 'object' as const, properties: {} },
+      }));
+      registry.getSchemasForReferences.callsFake(names => names.includes('notes') ? functions : functions.filter(fn => names.includes(fn.name)));
+      const model = { id: 'fixture/model', provider: 'fixture', providerModel: 'model', type: 'llm' as const, displayName: 'Fixture', maxContextLength: knownWindow ? 128_000 : undefined };
+      const executed = sinon.stub().resolves('saved');
+      const fetch = sinon.stub(globalThis, 'fetch');
+      const offered: string[][] = [];
+      fetch.callsFake(async (_url, init) => {
+        const request = JSON.parse(String(init?.body)) as { tools: { function: { name: string } }[] };
+        offered.push(request.tools.map(tool => tool.function.name));
+        const name = ['write', 'note'][offered.length - 1];
+        const message = name
+          ? { role: 'assistant', content: null, tool_calls: [{ id: name + '-call', type: 'function', function: { name, arguments: '{}' } }] }
+          : { role: 'assistant', content: 'Saved the note.' };
+        return Response.json({ choices: [{ index: 0, finish_reason: name ? 'tool_calls' : 'stop', message }] });
       });
-      const chat = new ChatCompletionService(sinon.createStubInstance(WinstonLoggerService), executor(executed), new ToolProcessor(registry), service);
 
-      return executeCompatibleToolChat({
-        userId: context.userId, runId: authority.runId, model: model.id, messages: [], tools: [{ name: 'notes' }],
-        toolExecutionContext: { ...context, executionSession }, approvalResumeCheckpoint: await dao.getActiveCheckpointForRun(authority.runId),
-      }, model, [], chat, 'https://fixture.invalid', 'fixture');
-    };
+      const attempt = async () => {
+        const sessions = new RunExecutionSessionFactoryImpl(new KnexRunContinuationRepository(db, media), service, protector, contentMedia as never);
+        const executionSession = await sessions.create({
+          authority, userId: context.userId, signal: new AbortController().signal,
+          settings,
+        });
+        const chat = new ChatCompletionService(sinon.createStubInstance(WinstonLoggerService), executor(executed), new ToolProcessor(registry), service);
 
-    try {
-      const first = await attempt();
-      assert.ok('approvalRequestId' in first);
-      await service.reject(authority.runId, first.approvalRequestId, context.userId);
-      const second = await attempt();
-      assert.ok('approvalRequestId' in second);
-      await service.approve(authority.runId, second.approvalRequestId, context.userId);
-      const final = await attempt();
-      assert.ok('content' in final);
-      assert.deepEqual(final.content, [{ type: 'text', text: 'Saved the note.' }]);
-      assert.deepEqual(offered, [['write', 'note', 'read'], ['note', 'read'], ['note', 'read']]);
-      sinon.assert.calledOnceWithMatch(executed, { toolName: 'note' });
-      assert.equal((await service.getRejectedToolNames('another-run')).size, 0);
-    } finally {
-      fetch.restore();
-    }
-  });
+        return executeCompatibleToolChat({
+          userId: context.userId, runId: authority.runId, model: model.id, messages: [], tools: [{ name: 'notes' }],
+          toolExecutionContext: { ...context, executionSession }, approvalResumeCheckpoint: await dao.getActiveCheckpointForRun(authority.runId),
+        }, model, [], chat, 'https://fixture.invalid', 'fixture');
+      };
+
+      try {
+        const first = await attempt();
+        assert.ok('approvalRequestId' in first);
+        await service.reject(authority.runId, first.approvalRequestId, context.userId);
+        const second = await attempt();
+        assert.ok('approvalRequestId' in second);
+        await service.approve(authority.runId, second.approvalRequestId, context.userId);
+        const final = await attempt();
+        assert.ok('content' in final);
+        assert.deepEqual(final.content, [{ type: 'text', text: 'Saved the note.' }]);
+        assert.deepEqual(offered, [['write', 'note', 'read'], ['note', 'read'], ['note', 'read']]);
+        sinon.assert.calledOnceWithMatch(executed, { toolName: 'note' });
+        assert.equal((await service.getRejectedToolNames('another-run')).size, 0);
+      } finally {
+        fetch.restore();
+      }
+      const saved = await new KnexRunContinuationRepository(db, media).get(authority.runId);
+      assert.equal(saved?.contextCountingSkips, knownWindow ? 0 : 3);
+    });
+  }
 
   it('rejects stale worker cancellation without consuming the successor checkpoint', async () => {
     const saved = await checkpoint();

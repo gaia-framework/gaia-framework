@@ -3682,54 +3682,58 @@ describe('Voice task recovery after audio teardown', () => {
     sinon.assert.notCalled(s.messages.save);
   });
 
-  it('elicits one spoken reply to typed conversation without promoting its text to instructions or starting a Run', async () => {
-    const clock = sandbox.useFakeTimers();
-    const s = fixture('awaiting_context');
+  for (const [transport, expectedKind] of [['websocket', 'commentary'], ['webrtc', 'reply']] as const) {
+    it(`speaks one reviewed typed answer over ${transport} without starting a Run or replaying on recovery`, async () => {
+      const clock = sandbox.useFakeTimers();
+      const s = fixture('awaiting_context');
 
-    s.session.status = 'active';
-    s.records()[0].epoch = 2;
-    s.records()[0].providerDelegationId = 'gaia-text:typed-command';
-    s.runs.getRun.resolves(null);
-    const context = sandbox.spy();
-    const session = {
-      identity: s.session,
-      contextRevision: 3,
-      entries: () => [],
-      context,
-      emit: sandbox.spy()
-    };
+      s.session.status = 'active';
+      s.session.clientTransport = transport;
+      s.records()[0].epoch = 2;
+      s.records()[0].providerDelegationId = 'gaia-text:typed-command';
+      s.runs.getRun.resolves(null);
+      const context = sandbox.spy();
+      const session = {
+        identity: s.session,
+        contextRevision: 3,
+        entries: () => [],
+        context,
+        emit: sandbox.spy()
+      };
 
-    await s.coordinator.attach(session);
-    await clock.tickAsync(400);
+      await s.coordinator.attach(session);
+      await clock.tickAsync(400);
 
-    const replies = context.getCalls().filter(call => call.args[0] === 'commentary');
+      const replies = context.getCalls().filter(call => ['commentary', 'reply'].includes(call.args[0]));
 
-    assert.equal(replies.length, 1);
-    assert.equal(replies[0].args[1], "You're welcome!");
+      assert.equal(replies.length, 1);
+      assert.equal(replies[0].args[0], expectedKind);
+      assert.equal(replies[0].args[1], "You're welcome!");
 
-    assert(!replies[0].args[1].includes('Check the task status'), 'User words remain context data');
+      assert(!replies[0].args[1].includes('Check the task status'), 'User words remain context data');
 
-    assert.equal(replies[0].args[2], null);
-    assert.equal(s.records()[0].delivery?.state, 'sent');
-    assert.equal(s.records()[0].resultDelivered, false);
+      assert.equal(replies[0].args[2], null);
+      assert.equal(s.records()[0].delivery?.state, 'sent');
+      assert.equal(s.records()[0].resultDelivered, false);
 
-    await s.coordinator.acknowledged(session, replies[0].args[3]);
+      await s.coordinator.acknowledged(session, replies[0].args[3]);
 
-    assert.equal(s.records()[0].delivery?.state, 'accepted');
+      assert.equal(s.records()[0].delivery?.state, 'accepted');
 
-    s.coordinator.detach(session);
+      s.coordinator.detach(session);
 
-    await s.coordinator.attach(session);
-    await clock.tickAsync(400);
+      await s.coordinator.attach(session);
+      await clock.tickAsync(400);
 
-    assert.equal(context.getCalls().filter(call => call.args[0] === 'commentary').length, 1);
+      assert.equal(context.getCalls().filter(call => ['commentary', 'reply'].includes(call.args[0])).length, 1);
 
-    s.coordinator.detach(session);
+      s.coordinator.detach(session);
 
-    sinon.assert.notCalled(s.dispatches.dispatch);
-    sinon.assert.notCalled(s.messages.save);
-    sinon.assert.notCalled(s.runs.approveRunApproval);
-  });
+      sinon.assert.notCalled(s.dispatches.dispatch);
+      sinon.assert.notCalled(s.messages.save);
+      sinon.assert.notCalled(s.runs.approveRunApproval);
+    });
+  }
 
   for (const closed of [false, true])
     it(`does not elicit typed conversation for ${closed ? 'an ended call' : 'spoken backchannels'}`, async () => {

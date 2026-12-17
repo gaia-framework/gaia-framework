@@ -25,7 +25,7 @@ override that boundary. A native failure stays a native failure: there is no sil
 
 1. Use **Use for edit** beneath a saved assistant image, a completed tool image result, or in Library. It adds a
    reference to the composer, not a new upload, model selection or immediate API request.
-2. Describe the change and send the message. Up to four references can be selected or removed.
+2. Describe the change and send the message. The default limit is four references. The server, editor and chat model can each limit the selection.
 3. With Nano Banana selected, continue editing naturally. No editing-tool permission is required.
 4. With a tool-capable chat model, enable **Image Editing (`edit_image`)** in **Settings → Tools**,
    choose the editor in your request, and review its approval before continuing. The web composer
@@ -117,7 +117,7 @@ is needed. Discovery lists configured editors, not a guarantee of upstream accou
 
 The editing catalog contains `openai/gpt-image-2.6-flare`, `openai/gpt-image-2.6-sunburst`,
 `openai/gpt-image-2.5-flare`, `openai/gpt-image-2.5-sunburst`, `openai/gpt-image-2` and
-`meta/muse-image-1.0` and `bfl/flux-3.1-image`. GPT Image 2.5 Sunburst is still the fallback editing default;
+`meta/muse-image-1.0`, [`meta/muse-image-2.0`](meta-providers.md#muse-image) and `bfl/flux-3.1-image`. GPT Image 2.5 Sunburst is still the fallback editing default;
 an explicit configuration (including an existing GPT Image 2 choice) takes precedence. An unavailable explicit or
 default editor fails clearly; GAIA never substitutes another model or credentials. The tool also
 requires a chat provider with GAIA's existing durable approval support. Each edit requires approval;
@@ -197,7 +197,9 @@ a timeout/cancellation: the provider may already have performed work or charged 
 
 Defaults are four ordered sources, four outputs, 10 MiB per source, 25 MiB total source bytes,
 16,822,272 pixels per source, two concurrent edits **per backend instance**, and a 180-second deadline
-bounded by Run cancellation/deadline. Configuration may reduce these limits. PNG, JPEG and WebP
+bounded by Run cancellation/deadline. Set `IMAGE_EDITING_MAX_INPUT_IMAGES` and
+`IMAGE_EDITING_MAX_OUTPUT_IMAGES` to change the counts (1–10). Each model keeps its own maximum.
+PNG, JPEG and WebP
 inputs must actually decode as single-frame images with matching MIME and bounded dimensions;
 filename or metadata alone is not trusted. Animated GIF remains output-only. Object-storage reads
 and upstream response bodies are bounded.
@@ -206,9 +208,9 @@ Presets are `auto`, `1024x1024` (square), `1536x1024` (landscape), and `1024x153
 GPT Image 2, 2.5 and static 2.6 output also accept capability-validated custom dimensions. OpenAI
 editors support PNG, JPEG and WebP with model-specific quality/background/compression controls.
 GPT Image 2.6 can additionally produce a validated animated GIF from still references when the
-account has preview access. For masked OpenAI edits, GAIA prepares a matching PNG source and alpha mask. Meta
-remains PNG-only; its sizes request an
-**aspect ratio**, not guaranteed pixel dimensions. All output is decoded and validated;
+account has preview access. For masked OpenAI edits, GAIA prepares a matching PNG source and alpha mask.
+Muse Image 1 returns PNG and uses the size to select an aspect ratio. Muse Image 2 supports exact
+dimensions and PNG, JPEG or WebP. All output is decoded and validated;
 missing, filtered, malformed or incomplete counts fail instead of being presented as complete.
 
 FLUX 3.1 accepts up to four ordered references in GAIA and returns one PNG (default) or JPEG.

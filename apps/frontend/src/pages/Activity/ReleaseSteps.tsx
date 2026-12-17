@@ -279,7 +279,7 @@ function targetLink(s: Delegation['steps'][number]) {
   }
 }
 
-export function ReleaseStep({ step: s }: { step: Delegation['steps'][number] }) {
+export function ReleaseStep({ step: s, current }: { step: Delegation['steps'][number]; current: boolean }) {
   const [, repo, x, y, z] = s.label.split(' ');
   const caption: Record<string, string> = {
     branch: y,
@@ -303,7 +303,7 @@ export function ReleaseStep({ step: s }: { step: Delegation['steps'][number] }) 
       <p>
         {repo} · {caption[s.kind]}
       </p>
-      <details open={s.status === 'pending'}>
+      <details open={current && s.status === 'pending'}>
         <summary>Target and permissions</summary>
         <p>{s.detail}</p>
         <code>{s.label}</code>

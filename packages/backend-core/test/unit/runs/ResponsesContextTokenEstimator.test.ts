@@ -9,6 +9,13 @@ describe('ResponsesContextTokenEstimator', () => {
     input: [{ role: 'user', content: 'Task' }],
   };
 
+  it('estimates ordinary text even without a model mapping', () => {
+    const count = estimateResponsesRequestTokens({
+      ...request, input: [{ role: 'user', content: ' token'.repeat(4100) }],
+    });
+    assert.ok(count > 4100 && count < 5000);
+  });
+
   it('counts UTF-8 bytes of instructions, tools and the entire unchanged native window', () => {
     const input: ResponsesTokenCountRequest = {
       ...request,

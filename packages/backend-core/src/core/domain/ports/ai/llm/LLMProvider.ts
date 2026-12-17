@@ -84,6 +84,9 @@ export interface LLMProvider {
   /** Loads execution limits and settings for a single catalog-confirmed model. */
   getModelDetails?(model: string): Promise<Pick<LLMInfo, "maxContextLength" | "maxOutputTokens" | "defaultSettings" | "supportedReasoningEfforts">>;
 
+  /** Optional local admission estimate for a qualified ID with no catalog or configured window. */
+  estimateContextWindow?(model: string): number | undefined;
+
   /** Validates whether the given model identifier is supported. */
   isValidModel(model: string): Promise<boolean>;
 

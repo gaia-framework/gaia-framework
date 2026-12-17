@@ -3,64 +3,49 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Alert } from 'react-bootstrap';
 import type {
   ActivityContinuity,
-  AssignmentAlerts,
+  ActivityAction,
   ActivityDestination,
   Delegation,
 } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../../hooks/useServices';
 import { Objectives, Preview, type Act, type PlanEdits } from './Planner';
+import { Assistance, Results, RoutineEditor } from './Assistance';
+import { Delivery, type DeliveryDraft } from './Delivery';
 import { Choices } from './Destinations';
 import { canLeaveBriefing, useBriefingEdits } from './useBriefingEdits';
 import './Briefing.css';
 
-function Delivery({ state, act, assistant }: { state: ActivityContinuity; act: Act; assistant: boolean }) {
-  const [alerts, setAlerts] = useState(state.alerts);
-  const [learning, setLearning] = useState(state.learning);
-  return (
-    <details className="briefing-options">
-      <summary>Alerts and learning</summary>
-      <label>
-        Assignment alerts
-        <select
-          value={alerts}
-          onChange={(e) => setAlerts(e.target.value as AssignmentAlerts)}
-          disabled={assistant}
-        >
-          <option value="inbox">Inbox only</option>
-          <option value="important">Decisions and issues</option>
-          <option value="all">Decisions, issues and completions</option>
-        </select>
-      </label>
-      <p>
-        {assistant
-          ? 'Assistant updates stay in your inbox.'
-          : 'Enable push in Insights for device alerts. Projects also need source access and project alerts. Personal calls require voice and spoken briefings. Quiet hours, availability and daily limits apply.'}{' '}
-        <Link to="/insights?view=settings">Insights settings</Link>
-      </p>
-      <label className="briefing-check">
-        <input type="checkbox" checked={learning} onChange={(e) => setLearning(e.target.checked)} />
-        Learn from future assignments here
-      </label>
-      <p>
-        {!learning && state.learning
-          ? 'Saving will clear lessons and suggestions. Your saved routines stay.'
-          : 'Use outcomes and feedback to suggest steps and routines in this destination. Permissions stay unchanged.'}
-      </p>
-      <button
-        disabled={alerts === state.alerts && learning === state.learning}
-        onClick={() => void act({ action: 'settings', alerts, learning })}
-      >
-        Save preferences
-      </button>
-    </details>
-  );
+const planningConflict =
+  'The briefing changed before your preferences were saved. Review your choices and try again.';
+
+const alertConflict = 'Activity changed before your preferences were saved. Review alerts and learning and try again.';
+
+function conflictMessage(action: ActivityAction['action']) {
+  switch (action) {
+    case 'settings':
+      return alertConflict;
+    case 'planning':
+      return planningConflict;
+    case 'routine':
+      return 'Check whether the routine was already saved or the assignment outcome changed.';
+    case 'restoreRoutine':
+    case 'editRoutine':
+    case 'deleteRoutine':
+      return 'The routine has changed. Review its latest version before continuing.';
+    default:
+      return 'The assignment or draft changed. Review the latest version before continuing.';
+  }
 }
 
 function Library({
   state,
   act,
   save,
+  onEdit,
+  editing,
 }: {
+  editing: Map<string, number>;
+  onEdit: (id: string, dirty: boolean) => void;
   state: ActivityContinuity;
   act: Act;
   save: (id: string, title: string) => void;
@@ -76,21 +61,34 @@ function Library({
           <summary>
             {r.title} · {r.uses} {r.uses === 1 ? 'proposal' : 'proposals'}
           </summary>
-          <ol>
-            {r.steps.map((s, i) => (
-              <li key={i}>{s}</li>
-            ))}
-          </ol>
+          <details className="routine-steps">
+            <summary>
+              {r.steps.length} {r.steps.length === 1 ? 'step' : 'steps'}
+            </summary>
+            <ol>
+              {r.steps.map((s, i) => (
+                <li key={i}>{s}</li>
+              ))}
+            </ol>
+          </details>
+          {state.planning && (
+            <RoutineEditor routine={r} act={act} key={editing.get(r.id) ?? r.version ?? 1} onEdit={onEdit} />
+          )}
           <div className="briefing-actions">
-            <button onClick={() => void act({ action: 'plan', routineId: r.id })}>Use routine</button>
+            {!state.planning && r.enabled !== false && (
+              <button onClick={() => void act({ action: 'plan', routineId: r.id })}>Preview checklist</button>
+            )}
             <button
+              className="routine-delete"
+              disabled={editing.has(r.id)}
               onClick={() => {
-                if (window.confirm('Delete this routine? Existing assignments will stay.'))
+                if (window.confirm('Delete “' + r.title + '”? Existing assignments will stay.'))
                   void act({ action: 'deleteRoutine', routineId: r.id });
               }}
             >
-              Delete
+              Delete routine
             </button>
+            {editing.has(r.id) && <small>Save or discard edits before deleting.</small>}
           </div>
         </details>
       ))}
@@ -134,7 +132,17 @@ export default function Briefing({ assignment, scope, update, destination, onDir
   const [edits, setEdits] = useState<PlanEdits>();
   const [planning, setPlanning] = useState(false);
   const [routine, setRoutine] = useState<{ id: string; title: string }>();
-  const dirty = !!(edits || planning || routine);
+  const [delivery, setDelivery] = useState<DeliveryDraft>();
+  const [preferences, setPreferences] = useState<string>();
+  const [editing, setEditing] = useState(new Map<string, number>());
+  const onEdit = (id: string, dirty: boolean) =>
+    setEditing((current) => {
+      const next = new Map(current);
+      if (dirty) next.set(id, current.get(id) ?? state?.routines.find((r) => r.id === id)?.version ?? 1);
+      else next.delete(id);
+      return next;
+    });
+  const dirty = !!(edits || planning || delivery || preferences || routine || editing.size);
   useBriefingEdits(dirty, onDirtyChange);
   const request = useRef(0);
   const [loadError, setLoadError] = useState<number>();
@@ -169,6 +177,9 @@ export default function Briefing({ assignment, scope, update, destination, onDir
           setState(undefined);
           setEdits(undefined);
           setPlanning(false);
+          setDelivery(undefined);
+          setPreferences(undefined);
+          setEditing(new Map());
           setRoutine(undefined);
         }
       });
@@ -182,7 +193,11 @@ export default function Briefing({ assignment, scope, update, destination, onDir
       !window.confirm('Replace the current draft in this destination?')
     )
       return false;
-    if (action.action === 'propose' && !canLeaveBriefing(planning || !!routine)) return false;
+    if (
+      action.action === 'propose' &&
+      !canLeaveBriefing(planning || !!delivery || !!preferences || !!routine || !!editing.size)
+    )
+      return false;
     setBusy(true);
     setError('');
     setNotice('');
@@ -195,6 +210,8 @@ export default function Briefing({ assignment, scope, update, destination, onDir
         return true;
       }
       if (action.action === 'discard' || action.action === 'plan') setEdits(undefined);
+      if (action.action === 'deleteRoutine') onEdit(action.routineId, false);
+      if (!result.planning) setPreferences(undefined);
       setState(result);
       setNotice(action.action === 'plan' ? 'Plan ready for review.' : 'Changes saved.');
       if (action.action === 'plan') requestAnimationFrame(() => preview.current?.focus());
@@ -203,9 +220,7 @@ export default function Briefing({ assignment, scope, update, destination, onDir
       const status = (e as { status?: number }).status;
       setError(
         status === 409
-          ? action.action === 'routine'
-            ? 'Check whether the routine was already saved or the assignment outcome changed.'
-            : 'The assignment or draft changed. Review the latest version before continuing.'
+          ? conflictMessage(action.action)
           : status === 400
             ? 'Check the steps, timing and permission level. Choose distinct steps.'
             : 'Couldn’t complete this action. Check access and review the latest state.',
@@ -254,7 +269,9 @@ export default function Briefing({ assignment, scope, update, destination, onDir
       {loadError !== undefined && (
         <Alert variant="warning">Showing the last update. Refresh Activity to resume editing.</Alert>
       )}
-      {error && <Alert variant="warning">{error}</Alert>}
+      {error && (error !== planningConflict || preferences === JSON.stringify(state.planning)) && (
+        <Alert variant="warning">{error}</Alert>
+      )}
       {notice && loadError === undefined && <p role="status">{notice}</p>}
       {routine && (
         <form
@@ -353,11 +370,27 @@ export default function Briefing({ assignment, scope, update, destination, onDir
           {state.total > state.items.length && (
             <small>Showing three highlights. Review the remaining updates in Activity and Insights.</small>
           )}
+          <Results state={state} act={act} />
+          {state.planning && (
+            <Assistance
+              key={preferences ?? JSON.stringify(state.planning)}
+              options={state.planning}
+              act={act}
+              onEdit={(base) => {
+                setPreferences(base);
+                if (error === planningConflict) setError('');
+              }}
+            />
+          )}
           <Delivery
-            key={String(state.learning) + state.alerts}
+            draft={delivery}
+            onChange={(draft) => {
+              if (error === alertConflict) setError('');
+              setDelivery(draft);
+            }}
             state={state}
             act={act}
-            assistant={!!assistantId}
+            scope={assistantId ? 'assistant' : projectId ? 'project' : 'personal'}
           />
         </section>
       )}
@@ -371,8 +404,8 @@ export default function Briefing({ assignment, scope, update, destination, onDir
       </div>
       {!assignment && (
         <div className="activity-detail">
-          <Objectives goals={state.goals} act={act} onDirty={setPlanning} />
-          <Library state={state} act={act} save={save} />
+          <Objectives links={state.linkableGoals} goals={state.goals} act={act} onDirty={setPlanning} />
+          <Library editing={editing} onEdit={onEdit} state={state} act={act} save={save} />
         </div>
       )}
     </fieldset>

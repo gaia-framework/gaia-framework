@@ -283,6 +283,16 @@ const EmperoProvider = Enabled.extend({
   apiUrl: z.url({ protocol: /^https$/ }).default('https://api.empero.org/v1'),
 }).strict();
 
+const MetaMediaProvider = Enabled.extend({
+  apiKey: z.string().optional(),
+  apiUrl: z.url({ protocol: /^https$/ })
+    .refine(value => {
+      const url = URL.parse(value);
+      return url !== null && !url.username && !url.password && !/[?#]/.test(value);
+    }, 'Use a Meta API base URL without credentials, a query, or a fragment.')
+    .default('https://api.meta.ai/v1'),
+});
+
 const IdeogramProvider = Enabled.extend({
   apiKey: z.string().optional(),
   apiUrl: z.url({ protocol: /^https$/ }).default('https://api.ideogram.ai'),
@@ -464,6 +474,7 @@ const ToolCapability = z.object({
 }).passthrough();
 
 const AzureEndpoint = z.object({
+  deployment: z.string().optional(),
   endpoint: z.string().optional(),
   endpointKey: z.string().optional(),
 }).passthrough();
@@ -2143,7 +2154,7 @@ const AiSchema = z.object({
           maxReservedCostMicroUnits: zNum.pipe(z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)).nullable().optional(),
         }).strict().optional(),
         context: z.object({
-          mode: z.enum(['disabled', 'auto']).default('disabled'),
+          mode: z.enum(['disabled', 'auto']).default('auto'),
           unsupportedContent: z.enum(['pause', 'preserve', 'compact_text']).optional(),
           contextWindowTokens: zNum.pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).optional(),
           triggerRatio: zNum.pipe(z.number().gt(0).lt(1)).default(0.75),
@@ -2220,7 +2231,7 @@ const AiSchema = z.object({
     editing: z.object({
       enabled: zBool.default(false),
       defaultModel: z.enum(['openai/gpt-image-2', 'openai/gpt-image-2.5-flare', 'openai/gpt-image-2.5-sunburst',
-        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'bfl/flux-3.1-image', 'alibaba/qwen-image-3.0',
+        'openai/gpt-image-2.6-flare', 'openai/gpt-image-2.6-sunburst', 'meta/muse-image-1.0', 'meta/muse-image-2.0', 'bfl/flux-3.1-image', 'alibaba/qwen-image-3.0',
         'requesty/openai/gpt-image-2', 'requesty/azure/openai/gpt-image-1', 'requesty/azure/openai/gpt-image-1.5',
         'requesty/azure/openai/gpt-image-2', 'requesty/azure/mai-image-2.5',
         'requesty/openai/gpt-image-2.5-flare', 'requesty/openai/gpt-image-2.5-sunburst',
@@ -2229,8 +2240,8 @@ const AiSchema = z.object({
         'ideogram/gpt-image-2-5-flare', 'ideogram/gpt-image-2-5-sunburst', 'ideogram/gpt-image-2',
         'ideogram/nano-banana-2', 'ideogram/nano-banana-2-1', 'ideogram/nano-banana-pro'])
         .default('openai/gpt-image-2.5-sunburst'),
-      maxInputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
-      maxOutputImages: zNum.pipe(z.number().int().min(1).max(4)).default(4),
+      maxInputImages: zNum.pipe(z.number().int().min(1).max(10)).default(4),
+      maxOutputImages: zNum.pipe(z.number().int().min(1).max(10)).default(4),
       maxInputBytes: zNum.pipe(z.number().int().min(1024).max(10_485_760)).default(10_485_760),
       maxTotalInputBytes: zNum.pipe(z.number().int().min(1024).max(26_214_400)).default(26_214_400),
       maxInputPixels: zNum.pipe(z.number().int().min(1).max(defaultImageEditLimits.maxInputPixels)).default(defaultImageEditLimits.maxInputPixels),
@@ -2238,7 +2249,7 @@ const AiSchema = z.object({
       concurrency: zNum.pipe(z.number().int().min(1).max(2)).default(2),
     }).optional(),
     providers: z.object({
-      meta: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
+      meta: MetaMediaProvider.passthrough().optional(),
       google: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
       alibaba: AlibabaWorkspaceProvider.optional(),
       togetherai: Enabled.extend({ apiKey: z.string().optional() }).strict().optional(),
@@ -2266,6 +2277,7 @@ const AiSchema = z.object({
 
   videos: z.object({
     providers: z.object({
+      meta: MetaMediaProvider.strict().optional(),
       'sand-ai': Enabled.extend({
         apiKey: z.string().optional(),
         apiUrl: z.url({ protocol: /^https$/ }).default('https://api.sand.ai'),
@@ -2295,6 +2307,11 @@ const AiSchema = z.object({
     }).strict().optional(),
     live: z.object({
       enabled: zBool.default(false),
+      azure: z.object({
+        deployment: z.string().trim().max(128).optional(),
+        endpoint: z.string().trim().optional(),
+        apiKey: z.string().trim().optional(),
+      }).strict().optional(),
       familiar: z.object({
         enabled: zBool.default(false),
         apiKey: z.string().trim().optional(),
@@ -2508,6 +2525,11 @@ export const BackendConfigSchema = z.object({
     ).default('none'),
     releases: zBool.default(false),
     suspendWrites: zBool.default(false),
+    planning: z.object({
+      enabled: zBool.default(false),
+      maxReplansPerProblem: zNum.pipe(z.number().int().min(0).max(10)).default(3),
+      shadow: zBool.default(false),
+    }).optional(),
     dailyChangeLimit: zNum.pipe(z.number().int().min(0).max(1000)).default(20),
     drafts: zBool.default(false),
     context: zBool.default(false),

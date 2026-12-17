@@ -105,6 +105,19 @@ describe("AzureConfig", () => {
 
   }
 
+  it("uses Foundry windows while preserving deployment-specific limits", () => {
+    (configService.getOptional as sinon.SinonStub).returns({
+      "gpt-4o": {}, "gpt-5.1-codex-max": {}, "gpt-5.4": {},
+      "private": { template: "gpt-5.4", maxContextLength: 65_536 },
+    });
+    const windows = Object.fromEntries(getAzureModelInfo(configService).map(model => [model.id, model.maxContextLength]));
+
+    expect(windows).to.deep.equal({
+      "azure/gpt-4o": 128_000, "azure/gpt-5.1-codex-max": 400_000,
+      "azure/gpt-5.4": 1_050_000, "azure/private": 65_536,
+    });
+  });
+
   it("includes the Azure GPT-5.5 context and output limits", () => {
     (configService.getOptional as sinon.SinonStub).returns({
       "gpt-5.5": {
@@ -123,7 +136,25 @@ describe("AzureConfig", () => {
     });
   });
 
-  for (const baseModel of ["gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"]) {
+  it("keeps the Azure Astra 6.3 limits when an alias requests a larger window or response", () => {
+    (configService.getOptional as sinon.SinonStub).returns({
+      "team-astra": {
+        template: "gpt-6.3-astra",
+        maxContextLength: 2_000_000,
+        maxOutputTokens: 256_000,
+      },
+    });
+
+    const [model] = getAzureModelInfo(configService);
+
+    expect(model).to.include({
+      maxContextLength: 1_050_000,
+      maxInputTokens: 922_000,
+      maxOutputTokens: 128_000,
+    });
+  });
+
+  for (const baseModel of ["gpt-6.3-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"]) {
     it(`preserves configured overrides for shared ${baseModel} template metadata`, () => {
       (configService.getOptional as sinon.SinonStub).returns({
         "team-model": {
@@ -158,6 +189,8 @@ describe("AzureConfig", () => {
     ["team-sol", "gpt-6.1-sol"],
     ["team-astra-62", "gpt-6.2-astra"],
     ["team-sol-62", "gpt-6.2-sol"],
+    ["gpt-6.3-astra", "gpt-6.3-astra"],
+    ["team-astra-63", "gpt-6.3-astra"],
   ]) {
     it(`resolves ${template} capabilities independently of deployment name ${modelKey}`, () => {
       (configService.getOptional as sinon.SinonStub).returns({
@@ -184,6 +217,7 @@ describe("AzureConfig", () => {
         maxOutputTokens: 128_000,
         samplingParameters: "never",
       });
+      expect(model.maxInputTokens).to.equal(template === "gpt-6.3-astra" ? 922_000 : undefined);
       expect(model.supportedApis).to.deep.equal(["responses"]);
       expect(model.supportedReasoningEfforts).to.deep.equal(["low", "medium", "high", "xhigh", "max"]);
       expect(model.inputModalities).to.deep.equal(["text", "image"]);

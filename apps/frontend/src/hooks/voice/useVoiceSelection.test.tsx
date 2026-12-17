@@ -299,6 +299,20 @@ describe.each(['modal', 'inline'] as const)('%s call lifecycle', surface => {
   const content = () => surface === 'modal' ? modal()
     : <ConversationVoiceCall display="inline" backendUrl="ws://localhost/realtime" onClose={() => undefined} />;
 
+  it('selects the Azure route independently of an OpenAI deployment with the same base model', async () => {
+    const model = 'gpt-live-1.1';
+    const azure = { ...live, id: 'azure:' + model, providerModel: model, provider: 'azure', displayName: 'GPT-Live-1.1 (Azure)' };
+    const openai = { ...live, id: 'openai:' + model, providerModel: model, displayName: 'GPT-Live-1.1' };
+    fixture.listModels.mockResolvedValue({ protocolVersions: [1], models: [openai, azure] } satisfies VoiceCatalog);
+    render(content());
+    await waitFor(() => expect(picker()).toHaveValue(openai.id));
+    fireEvent.change(picker(), { target: { value: azure.id } });
+    expect(picker()).toHaveValue(azure.id);
+    expect(screen.getByRole('option', { name: azure.displayName })).toBeInTheDocument();
+    expect(fixture.setPlatform).toHaveBeenLastCalledWith('azure');
+    expect(connect()).toBeEnabled();
+  });
+
   it('uses the available Live model when Realtime is unavailable', async () => {
     fixture.listModels.mockResolvedValue({
       protocolVersions: [0, 1],
@@ -417,6 +431,34 @@ describe.each(['modal', 'inline'] as const)('%s call lifecycle', surface => {
     // The socket may still report Disconnected before its first open callback.
     expect(fixture.listModels).toHaveBeenCalledTimes(1);
     expect(picker()).toHaveValue(live.id);
+  });
+
+  it('recovers from unavailable or empty catalogs without starting a call', async () => {
+    fixture.listModels
+      .mockRejectedValueOnce(new Error('provider details'))
+      .mockResolvedValueOnce({ protocolVersions: [0], models: [] })
+      .mockResolvedValueOnce({ protocolVersions: [0], models: [{ ...fallback, voices: [] }] });
+    render(content());
+    const retry = () => screen.getByRole('button', { name: 'Retry loading models' });
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Unable to load voice models.'));
+    expect(connect()).toBeDisabled();
+    expect(picker()).toBeDisabled();
+    fireEvent.click(retry());
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No voice models'));
+    expect(connect()).toBeDisabled();
+    fireEvent.click(retry());
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No voices'));
+    expect(screen.getByRole('combobox', { name: 'Voice' })).toBeDisabled();
+    expect(connect()).toBeDisabled();
+    fireEvent.click(retry());
+
+    await waitFor(() => expect(connect()).toBeEnabled());
+    expect(picker()).toHaveValue(fallback.id);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(fixture.connect).not.toHaveBeenCalled();
   });
 
   it('shows a refresh failure and reenables Connect with the retained valid selection', async () => {

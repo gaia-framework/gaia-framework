@@ -25,6 +25,22 @@ describe("NvidiaCatalog", () => {
     assert.equal(models.get("nvidia/mistralai/mistral-large-4-1t-a52b")?.displayName, "Mistral Large 4");
   });
 
+  it("uses exact model specifications and prefers live context windows", async () => {
+    sinon.stub(globalThis, "fetch").resolves(Response.json({ data: [
+      { id: "nvidia/nemotron-3.5-lightning-30b-a3b", context_window: 65_536 },
+      { id: "minimaxai/minimax-m3.1-flash" },
+      { id: "other/minimax-m3.1-flash", model_type: "llm", supports_tools: true },
+    ] }));
+
+    const models = await new NvidiaCatalog().list();
+
+    assert.equal(models.get("nvidia/nvidia/nemotron-3.5-bolt-e4b")?.maxContextLength, 65_536);
+    assert.equal(models.get("nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b")?.maxContextLength, 262_144);
+    assert.equal(models.get("nvidia/nvidia/nemotron-3.5-lightning-30b-a3b")?.maxContextLength, 65_536);
+    assert.equal(models.get("nvidia/minimaxai/minimax-m3.1-flash")?.maxContextLength, 262_144);
+    assert.equal(models.get("nvidia/other/minimax-m3.1-flash")?.maxContextLength, undefined);
+  });
+
   it("keeps the built-ins on a cold failure and the last good list on a later outage", async () => {
     const clock = sinon.useFakeTimers({ toFake: ["Date"] });
     const fetch = sinon.stub(globalThis, "fetch");

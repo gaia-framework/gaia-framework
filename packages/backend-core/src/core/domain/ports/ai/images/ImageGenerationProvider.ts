@@ -66,7 +66,8 @@ export interface ImageGenerationProvider {
     source: import('./ImageEditingProvider.js').ImageEditBytes,
   ): Promise<string[]>;
 
-  generateImages(params: GenerateImageParams): Promise<string[]>;
+  /** Pass the authenticated owner separately from model-supplied fields. Never send the raw ID upstream. */
+  generateImages(params: GenerateImageParams, userId?: string): Promise<string[]>;
 
   /**
    * Returns metadata for all available image generation models supported by this provider.

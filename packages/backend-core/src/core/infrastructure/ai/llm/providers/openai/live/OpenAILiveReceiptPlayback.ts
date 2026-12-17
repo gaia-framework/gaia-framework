@@ -1,4 +1,5 @@
 import OpenAI, { toFile } from 'openai';
+import { OpenAILiveReadbackCaptions } from './OpenAILiveReadbackCaptions.js';
 import { synthesizeLiveReceipt } from './OpenAILiveReceiptSpeech.js';
 import { maxReceiptAudioBytes, synthesizeRealtimeReceipt } from './OpenAIRealtimeReceiptSpeech.js';
 import { pcmToWav } from '../../../../../../../shared/utils/index.js';
@@ -144,6 +145,8 @@ export class OpenAILiveReceiptPlayback {
   private latestMediaMs = 0;
   private readonly seen = new Set<string>();
 
+  readonly captions = new OpenAILiveReadbackCaptions(event => this.sink(event));
+
   constructor(private readonly render: Renderer, private readonly sink: Sink) { }
 
   observe(event: VoiceProviderEvent): void {
@@ -161,6 +164,8 @@ export class OpenAILiveReceiptPlayback {
       }
       this.latestMediaMs = Math.max(this.latestMediaMs, event.endMs);
       if (event.speaker === 'assistant' && this.withheld(event.startMs, event.endMs)) return;
+      this.captions.accept(event);
+      return;
     }
     if (event.type === 'archive_audio') {
       this.latestMediaMs = Math.max(this.latestMediaMs, event.endMs);
@@ -296,6 +301,7 @@ export class OpenAILiveReceiptPlayback {
   }
 
   close(): void {
+    this.captions.flush();
     this.closed = true;
     this.resume();
   }

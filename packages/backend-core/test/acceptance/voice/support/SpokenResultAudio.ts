@@ -122,7 +122,7 @@ function alignedPhrase(pcm: Buffer, rate: number, offset: number,
 }
 
 /** Transcribe the whole captured browser turn without a prompt. Word times are aligned to the speaker clock. */
-export async function observeNativeCartReceipt(capture: { start: number; rate: number; pcm: string }) {
+export async function observeRenderedSpeech(capture: { start: number; rate: number; pcm: string }) {
   const pcm = Buffer.from(capture.pcm, 'base64');
   const blocks = [...audibleBlocks(pcm, capture.rate, 0, pcm.length / 2)];
   const lastBlock = blocks.at(-1);
@@ -132,9 +132,9 @@ export async function observeNativeCartReceipt(capture: { start: number; rate: n
   const wav = pcmToWav(pcm.subarray(2 * from, 2 * to), { numChannels: 1, sampleRate: capture.rate, bitDepth: 16 });
   const transcriber = new OpenAI({ maxRetries: 0, timeout: 30000 });
   const result = await transcriber.audio.transcriptions.create({
-    file: await toFile(wav, 'browser-cart.wav'), model: 'whisper-1', response_format: 'verbose_json', timestamp_granularities: ['word']
+    file: await toFile(wav, 'browser-speech.wav'), model: 'whisper-1', response_format: 'verbose_json', timestamp_granularities: ['word']
   });
-  assert.equal(result.language, 'english', 'Unexpected language in cart readback: ' + result.text);
+  assert.equal(result.language, 'english', 'Unexpected language in spoken reply');
   const words = (result.words ?? []).map(({ word, start, end }) => {
     const sample = from + Math.floor(start * capture.rate);
     const limit = Math.min(to, from + Math.ceil(end * capture.rate));
@@ -145,6 +145,8 @@ export async function observeNativeCartReceipt(capture: { start: number; rate: n
 
   return { text: result.text, words, wav };
 }
+
+export { observeRenderedSpeech as observeNativeCartReceipt };
 
 /** Native playback may acknowledge the caller before reading the complete saved receipt. */
 export function nativeCartReceiptQuantity(

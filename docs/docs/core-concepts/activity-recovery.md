@@ -69,3 +69,11 @@ Use consented aggregate measurements per operation. Include the sample period, d
 - Record duplicate effects, unauthorized actions, false completions, unknown results, missed obligations, user corrections and cost per independently verified outcome. Separate planned deferrals, outages and later changes at the destination.
 - Measure foreground recovery after reconnect, online time to agreement and provider latency separately. The candidate targets are ten seconds after a healthy reconnect and five seconds after an online change.
 - Freeze the affected action class on any unauthorized disclosure, duplicate write or false verified completion. Keep low-volume operations under review until representative independent evidence supports expansion. Passing deterministic fixtures alone cannot establish field accuracy.
+
+## Upgrade or roll back planning
+
+Apply the additive delegation migrations with the existing migration runner before enabling planning on the API and scheduling hosts. Back up the continuity and delegation tables together. Versioned defaults are stored in `delegation_routine_revisions`. Existing unversioned routines remain checklists. A missing planning block means the client should use the existing briefing controls.
+
+To roll back, disable planning on every host. Suspend writes and drain or stop assignments with new typed references before switching to a worker that cannot interpret them. Review uncertain effects at their original destinations. Keep the additive tables while older processes are running. Removing the revisions table discards restore history. Re-enable only after verifying migration status, the owner's destination, current access and outstanding reservations.
+
+When no new plan appears, check the deployment ceiling, shadow setting, destination opt-in and successor depth. Review the most recent source revision and any unknown effect first. Reconnect a missing source before reusing its routine. See [reliability checks](./planning-evaluation.md).

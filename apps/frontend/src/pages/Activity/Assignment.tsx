@@ -51,12 +51,12 @@ function describeStep(step: Delegation['steps'][number]) {
   return step.label;
 }
 
-function StepSummary({ step }: { step: Delegation['steps'][number] }) {
+function StepSummary({ step, current }: { step: Delegation['steps'][number]; current: boolean }) {
   const scheduled = ['wait', 'remind'].includes(step.kind);
   return (
     <>
       {releaseName(step.kind) ? (
-        <ReleaseStep step={step} />
+        <ReleaseStep step={step} current={current} />
       ) : (
         <>
           <strong>{describeStep(step)}</strong>
@@ -221,7 +221,7 @@ export default function Assignment({
         <ol>
           {a.steps.map((s, index) => (
             <li key={s.label}>
-              <StepSummary step={s} />
+              <StepSummary step={s} current={s === current} />
               {s.kind === 'patch' &&
                 s.patch &&
                 a.status === 'completed' &&
@@ -256,6 +256,14 @@ export default function Assignment({
         {error && <p role="alert">{error}</p>}
         {decision && decision.revision === a.revision ? (
           <div className="activity-confirm" role="group" aria-label="Confirm decision">
+            {decision.command === 'approve' && current && releaseName(current.kind) && (
+              <div className="activity-confirm-target">
+                <small>
+                  Step {a.steps.indexOf(current) + 1} of {a.steps.length} · {releaseName(current.kind)}
+                </small>
+                <strong>{current.label.split(' ')[1]}</strong>
+              </div>
+            )}
             {decision.command === 'authorize' && a.permission === 'release' ? (
               <ReviewRelease plan={a} />
             ) : (
@@ -279,9 +287,7 @@ export default function Assignment({
               </p>
             )}
             {decision.command === 'approve' && current?.patch && (
-              <pre className="activity-confirm-patch">
-                {current.patch}
-              </pre>
+              <pre className="activity-confirm-patch">{current.patch}</pre>
             )}
             <button
               className={['stop', 'reject'].includes(decision.command) ? '' : 'activity-primary'}

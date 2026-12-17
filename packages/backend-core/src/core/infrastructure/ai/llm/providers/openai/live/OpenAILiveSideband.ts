@@ -17,7 +17,8 @@ export class OpenAILiveSideband {
     private readonly client: OpenAI,
     private readonly sessionId: string,
     private readonly receive: (event: VoiceProviderEvent) => void,
-    private readonly acknowledge: (value: unknown) => void
+    private readonly acknowledge: (value: unknown) => void,
+    private readonly headers?: Record<string, string>
   ) {}
 
   async connect(): Promise<void> {
@@ -25,6 +26,7 @@ export class OpenAILiveSideband {
       throw new Error('Sideband closed');
 
     const socket = this.socket = new SidebandWS(this.client, { session_id: this.sessionId }, {
+      ...(this.headers && { headers: this.headers }),
       reconnect: null,
       maxQueueSize: 65536,
       maxPayload: 512000,

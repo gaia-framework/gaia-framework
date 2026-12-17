@@ -16,13 +16,17 @@ const labels: Record<Role, string> = {
 
 export function VideoReferenceList({
   items,
-  imageRoles,
+  tags,
+  onInsert,
+  imageRoles = ['reference'],
   onChangeRole,
   onRemove,
 }: Readonly<{
   items: VideoReferenceChoice[];
-  imageRoles: readonly Role[];
-  onChangeRole: (key: number, role: Role) => void;
+  tags?: string[];
+  onInsert?: (tag: string) => void;
+  imageRoles?: readonly Role[];
+  onChangeRole?: (key: number, role: Role) => void;
   onRemove: (key: number) => void;
 }>) {
   const list = useRef<HTMLUListElement>(null);
@@ -39,9 +43,12 @@ export function VideoReferenceList({
 
   return (
     <ul ref={list} aria-live="polite" className="video-reference-list" aria-label="Selected media">
-      {items.map(({ media, role, key }) => {
+      {items.map(({ media, role, key }, index) => {
         const title = mediaTitle(media, 56);
         const roleAvailable = imageRoles.includes(role);
+        const tag = tags?.[index];
+        const insertTag = tag && onInsert && role === 'reference';
+        const chooseRole = !insertTag && onChangeRole && media.type === 'image' && (imageRoles.length > 1 || !roleAvailable);
         return (
           <li key={key} className="video-reference-row">
             <div className="video-reference-identity">
@@ -49,7 +56,11 @@ export function VideoReferenceList({
               <span className="video-reference-name" title={media.fileName}>{title}</span>
             </div>
             <div className="video-reference-actions">
-              {media.type === 'image' && (imageRoles.length > 1 || !roleAvailable) ? (
+              {insertTag && (
+                <Button type="button" variant="link" size="sm" className="reference-tag"
+                  aria-label={`Insert ${tag} in prompt`} onClick={() => onInsert(tag)}>{tag}</Button>
+              )}
+              {chooseRole && (
                 <Form.Select
                   size="sm"
                   aria-label={`Role for ${title}`}
@@ -61,8 +72,10 @@ export function VideoReferenceList({
                     <option key={value} value={value}>{labels[value]}</option>
                   ))}
                 </Form.Select>
-              ) : <span className="video-reference-role">{labels[role]}</span>}
+              )}
+              {!insertTag && !chooseRole && <span className="video-reference-role">{labels[role]}</span>}
               <Button
+                type="button"
                 size="sm"
                 variant="outline-secondary"
                 aria-label={`Remove ${title}`}

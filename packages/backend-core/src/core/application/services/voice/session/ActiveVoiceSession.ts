@@ -621,7 +621,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     this.initialSpokenHandoff = undefined;
     try {
       this.context('thinking',
-        'GAIA has not supplied a saved task result in this call. If work has already been delegated, wait for its outcome. If the caller’s request requires a tool or other backend work and you have not delegated it, delegate once. Continue ordinary conversation naturally.',
+        'No task has been received for this turn yet. If you just sent a delegation, wait for its result. Otherwise, if the request requires a tool or other backend work, delegate it now, once. Saying you are checking does not start a task. Never claim work is underway without confirmation. For ordinary conversation or unclear requests, continue naturally.',
         null, `handoff-state:${this.identity.epoch}`);
     } catch {
       this.dependencies.logger?.warn('Voice provider could not accept the initial handoff reminder', {

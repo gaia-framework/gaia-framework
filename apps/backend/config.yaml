@@ -1013,6 +1013,10 @@ workflows:
     privateKeyFile: ${WORKFLOWS_TEMPORAL_CLOUD_KEY_FILE:-}
 
 delegation:
+  planning:
+    enabled: ${DELEGATION_PLANNING_ENABLED:-false}
+    maxReplansPerProblem: ${DELEGATION_MAX_REPLANS:-3}
+    shadow: ${DELEGATION_PLANNING_SHADOW:-false}
   mode: ${DELEGATION_MODE:-off}
   workflows: ${DELEGATION_WORKFLOWS_ENABLED:-false}
   reminders: ${DELEGATION_REMINDERS_ENABLED:-false}
@@ -1313,8 +1317,9 @@ ai:
         # Task Runs always use checkpointed execution. null leaves the optional policy unlimited.
         maxToolCallRounds: null
         maxDurationMs: null
+        # Auto uses local token estimates when the provider has no usable context window.
         context:
-          mode: disabled
+          mode: auto
           triggerRatio: 0.75
           targetRatio: 0.5
     providers:
@@ -1339,6 +1344,7 @@ ai:
           realtimeWss:
             endpoint: ${AZURE_REALTIME_WSS_ENDPOINT:-""}
             endpointKey: ${AZURE_REALTIME_WSS_ENDPOINT_KEY:-""}
+            deployment: ${AZURE_REALTIME_DEPLOYMENT:-gpt-realtime-2.1}
 
       cerebras:
         enabled: ${CEREBRAS_LLM_PROVIDER_ENABLED:-false}
@@ -1483,8 +1489,8 @@ ai:
     editing:
       enabled: ${IMAGE_EDITING_ENABLED:-false}
       defaultModel: ${IMAGE_EDITING_DEFAULT_MODEL:-openai/gpt-image-2.5-sunburst}
-      maxInputImages: 4
-      maxOutputImages: 4
+      maxInputImages: ${IMAGE_EDITING_MAX_INPUT_IMAGES:-4}
+      maxOutputImages: ${IMAGE_EDITING_MAX_OUTPUT_IMAGES:-4}
       maxInputBytes: 10485760
       maxTotalInputBytes: 26214400
       maxInputPixels: 16822272
@@ -1513,6 +1519,7 @@ ai:
       meta:
         enabled: ${META_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${META_API_KEY:-""}
+        apiUrl: ${META_API_URL:-https://api.meta.ai/v1}
       google:
         enabled: ${GOOGLE_IMAGES_PROVIDER_ENABLED:-false}
         apiKey: ${GOOGLE_AI_API_KEY:-""}
@@ -1538,6 +1545,10 @@ ai:
 
   videos:
     providers:
+      meta:
+        enabled: ${META_VIDEOS_PROVIDER_ENABLED:-false}
+        apiKey: ${META_API_KEY:-""}
+        apiUrl: ${META_API_URL:-https://api.meta.ai/v1}
       sand-ai:
         enabled: ${SAND_AI_VIDEOS_PROVIDER_ENABLED:-false}
         apiKey: ${SAND_AI_API_KEY:-""}
@@ -1585,6 +1596,11 @@ ai:
       maxTotalBytes: ${VOICE_CLONE_MAX_TOTAL_BYTES:-31457280}
     live:
       enabled: ${GPT_LIVE_ENABLED:-false}
+      # Optional deployment of gpt-live-1.1 on an Azure OpenAI resource.
+      azure:
+        deployment: ${AZURE_GPT_LIVE_DEPLOYMENT:-""}
+        endpoint: ${AZURE_OPENAI_ENDPOINT:-""}
+        apiKey: ${AZURE_OPENAI_ENDPOINT_KEY:-""}
       familiar:
         enabled: ${FAMILIAR_IO_LIVE_ENABLED:-false}
         apiKey: ${FAMILIAR_IO_API_KEY:-""}

@@ -20,6 +20,19 @@ const knownChat = new Map([
   ["stepfun-ai/step-5-preview", "Step 5 Preview"],
   ["thinkingmachines/inkling-2-small", "Inkling 2 Small"],
 ]);
+// NVIDIA Build model specifications for exact IDs (December 2026). Live limits take precedence.
+const modelWindows = new Map([
+  ["minimaxai/minimax-m3.1-flash", 262_144],
+  ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", 262_144],
+  ["nvidia/nemotron-3-ultra-550b-a55b", 1_048_576],
+  ["nvidia/nemotron-3.5-bolt-e4b", 65_536],
+  ["nvidia/nemotron-3.5-lightning-30b-a3b", 1_048_576],
+  ["nvidia/nemotron-3.5-super-vl-120b-a12b", 262_144],
+  ["poolside/laguna-xs-2.1", 262_144],
+  ["stepfun-ai/step-5-preview", 1_048_576],
+  ["thinkingmachines/inkling-2-small", 1_048_576],
+  ["z-ai/glm-5.3-flash", 1_048_576],
+]);
 const envelope = z.object({ data: z.array(z.unknown()) });
 const entry = z.object({
   id: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
@@ -31,6 +44,7 @@ const entry = z.object({
 function modelInfo(providerModel: string, displayName: string): LLMInfo {
   return {
     id: "nvidia/" + providerModel, providerModel, displayName, provider: "Nvidia", type: "llm",
+    maxContextLength: modelWindows.get(providerModel),
     supportsTools: true, defaultSettings: { maxTokens: 1024, temperature: 0.2 },
   };
 }

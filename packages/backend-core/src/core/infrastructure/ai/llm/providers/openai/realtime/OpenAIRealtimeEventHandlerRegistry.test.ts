@@ -24,6 +24,7 @@ import { RealtimeWorkingContextRegistry } from "../../../../../../application/se
 import { NewsTool } from '../../../../tools/implementations/search/NewsTool.js';
 
 describe("OpenAIRealtimeEventHandlerRegistry", () => {
+  const weatherTools = ['get_current_weather', 'submit_tool_approval_decision'];
   let sandbox: sinon.SinonSandbox;
   let loggerService: sinon.SinonStubbedInstance<LoggerService>;
   let dispatcher: EventDispatcher<OpenAIRealtimeEventHandlerMap, ServerEvent>;
@@ -113,6 +114,7 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
     );
 
     await registry.register();
+    registry.configureToolSelection('conn-1', weatherTools);
   });
 
   afterEach(() => {
@@ -136,7 +138,30 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
     expect(messageAppService.saveMessage.lastCall.args[0].content.some(item => item.type === 'text')).to.equal(true);
   });
 
+  for (const name of ['propose_delegation', 'propose_routine', 'control_tracking', 'find_work']) {
+    it('rejects an unoffered ' + name + ' before dispatch or approval', async () => {
+      registry.configureToolSelection('conn-1', name === 'find_work' ? [] : ['find_work']);
+      if (name !== 'find_work')
+        toolRegistry.getApprovalPolicyForFunction.withArgs(name).returns({ mode: 'always', mandatory: true });
+
+      await dispatcher.dispatch({
+        type: 'response.done', event_id: 'not-offered', response: {
+          id: 'unavailable', status: 'completed', output: [{
+            id: 'hidden-item', type: 'function_call', status: 'completed', name,
+            call_id: 'hidden-call', arguments: '{"command":"start"}',
+          }],
+        },
+      } as ServerEvent, 'conn-1');
+
+      sinon.assert.notCalled(toolExecutor.execute);
+      expect(responses.some(event => event.data?.contentItem?.pendingApproval)).to.equal(false);
+      const result = webSocketService.sendMessage.firstCall.args[1] as { item: { output: string } };
+      expect(JSON.parse(result.item.output)).to.deep.equal({ error: 'This tool is unavailable in this call.' });
+    });
+  }
+
   it('persists a later standalone response after a Workspace tool output', async () => {
+    registry.configureToolSelection('conn-1', ['gmail_read_message']);
     await dispatcher.dispatch({
       type: 'response.done', event_id: 'read', response: {
         id: 'read', status: 'completed', output: [{
@@ -336,7 +361,7 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
       toolName: "get_current_weather",
       toolArguments: "{\"location\":\"Las Vegas, NV\",\"unit\":\"fahrenheit\"}",
       providerToolCallId: "call-weather",
-      context: { userId: "user-1", selectedFunctionNames: [], conversation: { id: "conv-1" } },
+      context: { userId: "user-1", selectedFunctionNames: weatherTools, conversation: { id: "conv-1" } },
     });
     sinon.assert.calledTwice(webSocketService.sendMessage);
     expect(webSocketService.sendMessage.firstCall.args).to.deep.equal(["conn-1", {
@@ -455,7 +480,7 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
       providerToolCallId: "call-context-tool",
       context: {
         userId: "user-1",
-        selectedFunctionNames: [],
+        selectedFunctionNames: weatherTools,
         conversation: {
           id: "conv-1",
           workingContext: { messageIds: ["message-1", "message-2"] },
@@ -571,6 +596,7 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
     );
 
     await playbackRegistry.register();
+    playbackRegistry.configureToolSelection('conn-1', weatherTools);
 
     await playbackDispatcher.dispatch({
       type: "response.done",
@@ -651,6 +677,7 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
     );
 
     await directRegistry.register();
+    directRegistry.configureToolSelection('conn-1', weatherTools);
 
     toolRegistry.getApprovalPolicyForFunction.withArgs("get_current_weather").returns({
       mode: "always",
@@ -737,7 +764,7 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
       toolName: "get_current_weather",
       toolArguments: "{\"location\":\"Las Vegas, NV\",\"unit\":\"fahrenheit\"}",
       providerToolCallId: "call-weather-direct-gated",
-      context: { userId: "user-1", selectedFunctionNames: [], conversation: { id: "conv-1" } },
+      context: { userId: "user-1", selectedFunctionNames: weatherTools, conversation: { id: "conv-1" } },
     });
     sinon.assert.calledOnce(webSocketService.sendMessage);
     expect(webSocketService.sendMessage.firstCall.args[1]).to.deep.equal({
@@ -980,7 +1007,7 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
       toolName: "get_current_weather",
       toolArguments: "{\"location\":\"Las Vegas, NV\",\"unit\":\"fahrenheit\"}",
       providerToolCallId: "call-weather-gated",
-      context: { userId: "user-1", selectedFunctionNames: [], conversation: { id: "conv-1" } },
+      context: { userId: "user-1", selectedFunctionNames: weatherTools, conversation: { id: "conv-1" } },
     });
     expect(webSocketService.sendMessage.firstCall.args[1]).to.deep.include({
       type: "conversation.item.create",
@@ -1280,7 +1307,7 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
       toolName: "get_current_weather",
       toolArguments: "{\"location\":\"Las Vegas, NV\",\"unit\":\"fahrenheit\"}",
       providerToolCallId: "call-weather-ui-gated",
-      context: { userId: "user-1", selectedFunctionNames: [], conversation: { id: "conv-1" } },
+      context: { userId: "user-1", selectedFunctionNames: weatherTools, conversation: { id: "conv-1" } },
     });
     sinon.assert.calledTwice(webSocketService.sendMessage);
     expect(webSocketService.sendMessage.firstCall.args[1].item).to.deep.include({
@@ -1566,7 +1593,7 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
       toolName: "get_current_weather",
       toolArguments: "{\"location\":\"Atlantis\",\"unit\":\"fahrenheit\"}",
       providerToolCallId: "call-weather-failed",
-      context: { userId: "user-1", selectedFunctionNames: [], conversation: { id: "conv-1" } },
+      context: { userId: "user-1", selectedFunctionNames: weatherTools, conversation: { id: "conv-1" } },
     });
     sinon.assert.calledTwice(webSocketService.sendMessage);
     const toolOutput = JSON.parse(webSocketService.sendMessage.firstCall.args[1].item.output);

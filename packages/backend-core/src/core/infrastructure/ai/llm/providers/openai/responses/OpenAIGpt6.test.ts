@@ -20,7 +20,7 @@ describe("OpenAI GPT-6 Responses routing", () => {
   ] as const;
 
   for (const { model, effort, sampling } of cases) {
-    const providers = model === "gpt-6.1-terra" || model === "gpt-6.3-astra"
+    const providers = model === "gpt-6.1-terra"
       ? ["openai"] as const
       : ["openai", "azure"] as const;
 
@@ -62,13 +62,14 @@ describe("OpenAI GPT-6 Responses routing", () => {
         );
         const catalog = provider === "azure" ? getAzureModelInfo(config) : undefined;
         const params = {
+          userId: "fixture-user",
           model: provider === "azure" ? "azure/team-model" : `openai/${model}`,
           messages: [{ role: "user" as const, content: "Hello" }],
           settings: { reasoningEffort: effort, temperature: 0, topP: 0.8 },
         };
 
         try {
-          const result = await service.getResponse({ ...params, userId: "fixture-user" }, undefined, catalog);
+          const result = await service.getResponse(params, undefined, catalog);
           const stream = await service.getResponseStream(params, undefined, catalog);
           for await (const _event of stream) { /* consume fixture */ }
 
@@ -88,6 +89,18 @@ describe("OpenAI GPT-6 Responses routing", () => {
             }
           }
           expect(requests[1].stream).to.equal(true);
+
+          const inputLimit = provider === "azure" && model === "gpt-6.3-astra" ? 922_000 : 1_050_000 - 4096;
+          for (const toolExecutionContext of [undefined, { userId: params.userId, subagentBudget: true }] as const) {
+            const adapter = service.createContextAdapter({
+              ...params,
+              toolExecutionContext,
+              settings: { ...params.settings, maxTokens: 4096 },
+            }, undefined, catalog);
+
+            expect(adapter.reservedOutputTokens).to.equal(4096);
+            expect(adapter.contextWindowTokens).to.equal(inputLimit + adapter.reservedOutputTokens);
+          }
         } finally {
           sandbox.restore();
         }

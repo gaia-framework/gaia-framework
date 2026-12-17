@@ -9,11 +9,13 @@ import { useServices } from '../../hooks/useServices';
 import DeleteItemDialog from '../../components/Modals/DeleteItemDialog';
 import LayerEditor from '../../components/Media/LayerEditor/LayerEditor';
 import ImageComposer from './ImageComposer';
+import { useImageEditors, type ImageStart } from './ImageReferences';
 import LibraryImageUpload from './LibraryImageUpload';
 import MusicComposer from './MusicComposer';
 import SavedAudio from './SavedAudio';
 import MusicNoteOutlined from '@mui/icons-material/MusicNoteOutlined';
 import VideoComposer from './VideoComposer';
+import { videoShortcuts, type VideoStart } from './VideoReferenceOptions';
 import MediaDetails from './MediaDetails';
 import { useSearchParams } from 'react-router-dom';
 import PhotoViewer from './PhotoViewer';
@@ -80,7 +82,8 @@ const LibraryPage: React.FC = () => {
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [imageModels, setImageModels] = useState<ImageGenerationModelInfo[]>([]);
   const [layerSource, setLayerSource] = useState<MediaDto>();
-  const [imageComposer, setImageComposer] = useState(false);
+  const [imageComposer, setImageComposer] = useState<{ start?: ImageStart }>();
+  const editors = useImageEditors(imageModels);
   const [musicModels, setMusicModels] = useState<MusicGenerationModelInfo[]>([]);
   const [musicComposer, setMusicComposer] = useState<{ edit?: MediaDto }>();
   const [videoModels, setVideoModels] = useState<VideoGenerationModelInfo[]>([]);
@@ -97,10 +100,7 @@ const LibraryPage: React.FC = () => {
     }).catch(() => { if (active) setVideoModels([]); });
     return () => { active = false; };
   }, [mediaService]);
-  const [videoComposer, setVideoComposer] = useState<{ image?: MediaDto }>();
-  const referenceModel = videoModels.find(({ capabilities }) =>
-    capabilities?.referenceImages && capabilities.maxReferences > 0 && (capabilities.referenceLimits?.maxImages ?? 1) > 0,
-  );
+  const [videoComposer, setVideoComposer] = useState<{ start?: VideoStart }>();
   const [detailItem, setDetailItem] = useState<MediaDto>();
   const selectedMedia = linkedMediaId ? (clip?.id === linkedMediaId ? clip : undefined) : detailItem;
   const [deleteTarget, setDeleteTarget] = useState<MediaDto | null>(null);
@@ -293,7 +293,10 @@ const LibraryPage: React.FC = () => {
             }}
             onEditLayers={item.type === 'image' && imageModels.some(m => m.id === item.generationModel && m.capabilities?.supportsLayerEditor)
               ? () => setLayerSource(item) : undefined}
-            onUseInVideo={referenceModel ? () => setVideoComposer({ image: item }) : undefined}
+            imageEdit={editors.forMedia(item)}
+            videoActions={videoShortcuts(item, videoModels)}
+            onEditImage={start => setImageComposer({ start })}
+            onCreateVideo={start => setVideoComposer({ start })}
             onOpenImage={() => setViewerIndex(imageItems.findIndex(image => image.id === item.id))}
             onRefresh={(failedUrl) => refreshMedia(item.id, failedUrl)}
             onDeliveryReady={() => mediaRecoveryGate.current.markDeliveryReady(item.id)}
@@ -312,7 +315,7 @@ const LibraryPage: React.FC = () => {
         <WorkspacePageHeader title="Media Library">
           <LibraryImageUpload onSaved={() => setLibraryRevision(value => value + 1)} />
           {imageModels.length > 0 && (
-            <button type="button" className="library-create-video" onClick={() => setImageComposer(true)}>
+            <button type="button" className="library-create-video" onClick={() => setImageComposer({})}>
               <ImageOutlined aria-hidden="true" fontSize="small" />Create image
             </button>
           )}
@@ -393,12 +396,13 @@ const LibraryPage: React.FC = () => {
       )}
       {musicComposer && <MusicComposer models={musicModels} edit={musicComposer.edit}
         onClose={() => setMusicComposer(undefined)} onUploaded={() => setLibraryRevision(value => value + 1)} />}
-      {imageComposer && <ImageComposer models={imageModels} onClose={() => setImageComposer(false)}
+      {imageComposer && <ImageComposer models={imageModels} editors={editors} initialReference={imageComposer.start}
+        onClose={() => setImageComposer(undefined)}
+        onUploaded={() => setLibraryRevision(value => value + 1)}
         onGenerated={() => setLibraryRevision(value => value + 1)} />}
       {videoComposer && (
         <VideoComposer models={videoModels}
-          initialReference={videoComposer.image && referenceModel
-            ? { image: videoComposer.image, model: referenceModel } : undefined}
+          initialReference={videoComposer.start}
           onClose={() => setVideoComposer(undefined)}
           onUploaded={() => setLibraryRevision(value => value + 1)} />
       )}
@@ -427,7 +431,10 @@ interface MediaCardProps {
   item: MediaDto;
   onOpenImage: () => void;
   onDetails: () => void;
-  onUseInVideo?: () => void;
+  imageEdit?: ImageStart;
+  videoActions: ReturnType<typeof videoShortcuts>;
+  onEditImage: (start: ImageStart) => void;
+  onCreateVideo: (start: VideoStart) => void;
   onEditLayers?: () => void;
   onRefresh: (failedUrl?: string) => Promise<MediaDto | null>;
   onDeliveryReady: () => void;
@@ -437,7 +444,7 @@ interface MediaCardProps {
 }
 
 const MediaCard: React.FC<MediaCardProps> = ({
-  item, onOpenImage, onUseInVideo, onDetails, onEditLayers, onRefresh,
+  item, onOpenImage, imageEdit, videoActions, onEditImage, onCreateVideo, onDetails, onEditLayers, onRefresh,
   onDeliveryReady, onDownload, onRemove, onDelete,
 }) => {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
@@ -449,6 +456,10 @@ const MediaCard: React.FC<MediaCardProps> = ({
   const title = mediaTitle(item);
   const origin = item.origin.replaceAll('_', ' ');
   const created = new Date(item.createdAt);
+  function pausePreview() {
+    if (inlineAudio.current && !inlineAudio.current.paused) inlineAudio.current.pause();
+    if (inlinePlayer.current && !inlinePlayer.current.paused) inlinePlayer.current.pause();
+  }
   const closeAndRun = (action: () => void) => {
     setAnchor(null);
     action();
@@ -494,8 +505,7 @@ const MediaCard: React.FC<MediaCardProps> = ({
         </div>
         <button className="media-details-button" type="button" aria-haspopup="dialog" aria-label={`Details for ${title}`}
           onClick={() => {
-            if (inlineAudio.current && !inlineAudio.current.paused) inlineAudio.current.pause();
-            if (inlinePlayer.current && !inlinePlayer.current.paused) inlinePlayer.current.pause();
+            pausePreview();
             onDetails();
           }}>
           <InfoOutlined fontSize="small" aria-hidden="true" /> Details
@@ -518,10 +528,18 @@ const MediaCard: React.FC<MediaCardProps> = ({
             {item.type === 'video' && <MenuItem onClick={() => closeAndRun(async () => {
               if (await onRefresh()) setVideoRevision(revision => revision + 1);
             })}>Reload video</MenuItem>}
-            {item.type === 'image' && IMAGE_UPLOAD_TYPES.includes(item.mimeType) && [
-              <MenuItem key="edit" onClick={() => closeAndRun(() => selectImage(item.id))}>Use for edit</MenuItem>,
-              onUseInVideo && <MenuItem key="video" onClick={() => closeAndRun(onUseInVideo)}>Use in video</MenuItem>,
-            ]}
+            {imageEdit && <MenuItem onClick={() => closeAndRun(() => onEditImage(imageEdit))}>Edit image</MenuItem>}
+            {item.type === 'image' && IMAGE_UPLOAD_TYPES.includes(item.mimeType) && (
+              <MenuItem onClick={() => closeAndRun(() => selectImage(item.id))}>
+                {imageEdit ? 'Edit in chat' : 'Use for edit'}
+              </MenuItem>
+            )}
+            {videoActions.map(({ label, start }) => (
+              <MenuItem key={start.mode} onClick={() => closeAndRun(() => {
+                pausePreview();
+                onCreateVideo(start);
+              })}>{label}</MenuItem>
+            ))}
             <MenuItem onClick={() => closeAndRun(onRemove)}>
               <span>Remove from Library<small>Keep the file in existing conversations.</small></span>
             </MenuItem>

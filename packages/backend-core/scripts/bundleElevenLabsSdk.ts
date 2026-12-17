@@ -8,7 +8,7 @@ const packageRoot = fileURLToPath(new URL('../', import.meta.url));
 const sdkBoundary = 'src/core/infrastructure/ai/speech/ElevenLabsSdk';
 
 export async function bundleElevenLabsSdk(
-  outfile = resolve(packageRoot, `build/${sdkBoundary}.js`),
+  outfile = resolve(packageRoot, `build/${sdkBoundary}.bundle.js`),
 ) {
   const require = createRequire(import.meta.url);
   const sdk = require('@elevenlabs/elevenlabs-js/package.json') as {

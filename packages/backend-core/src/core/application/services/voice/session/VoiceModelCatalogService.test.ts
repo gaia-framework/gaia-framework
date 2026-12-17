@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { ConfigService } from '@gaia-framework/config';
 import { SpeechProviderFactory } from '../../../../domain/factories/speech/SpeechProviderFactory.js';
+import { AzureLiveProvider } from '../../../../infrastructure/ai/llm/providers/azure/live/AzureLiveProvider.js';
 import { AzureRealtimeProvider } from '../../../../infrastructure/ai/llm/providers/azure/realtime/AzureRealtimeProvider.js';
 import { FamiliarLiveProvider } from '../../../../infrastructure/ai/llm/providers/familiar/live/FamiliarLiveProvider.js';
 import { OpenAILiveProvider } from '../../../../infrastructure/ai/llm/providers/openai/live/OpenAILiveProvider.js';
@@ -20,6 +21,7 @@ describe('VoiceModelCatalogService supported OpenAI models', () => {
       for (const [provider, id] of [[openai, 'openai'], [azure, 'azure']] as const) {
         Reflect.set(provider, 'id', id);
         Reflect.set(provider, 'DEFAULT_VOICE', 'marin');
+        Reflect.set(provider, 'configService', config);
       }
       const factory = new SpeechProviderFactory([], [], [], [openai, azure], []);
       const live = new OpenAILiveProvider(config);
@@ -33,6 +35,14 @@ describe('VoiceModelCatalogService supported OpenAI models', () => {
       ]);
       expect(models.map(model => model.websocketRoute)).to.deep.equal(['/realtime', '/realtime', '/live']);
       expect(models.map(model => model.capabilities.delegatedWork)).to.deep.equal([false, false, true]);
+      expect(models[0].availability.configured).to.equal(false);
+      config.getOptional.withArgs('ai.llm.providers.azure.endpoints.realtimeWss').returns({
+        endpoint: 'https://example.openai.azure.com/', endpointKey: 'private-key', deployment: 'private-deployment',
+      });
+      const [configuredAzure] = catalog.list();
+      expect(configuredAzure.availability.configured).to.equal(true);
+      expect(configuredAzure.providerModel).to.equal('gpt-realtime-2.1');
+      assert.doesNotMatch(JSON.stringify(configuredAzure), /private-|example\.openai/);
       expect(models[2].availability.configured).to.equal(false);
       expect(() => catalog.resolveLive(models[2].id)).to.throw('unavailable');
 
@@ -87,6 +97,52 @@ describe('VoiceModelCatalogService Familiar models', () => {
       expect(() => catalog.resolveLive('openai:gpt-live-1.1')).to.throw('model is unavailable');
     } finally {
       available.restore();
+    }
+  });
+});
+
+describe('Azure GPT-Live admission', () => {
+  it('keeps the deployment private and selects the Azure worker independently of the OpenAI API key', () => {
+    const sandbox = sinon.createSandbox();
+    const config = sandbox.createStubInstance(ConfigService);
+    const workers = new VoiceMediaWorkerDirectory();
+    const available = sandbox.stub(workers, 'available').get(() => true);
+    try {
+      const azure = new AzureLiveProvider(config, workers);
+      const openai = new OpenAILiveProvider(config);
+      const factory = new SpeechProviderFactory([], [], [], [], []);
+      const catalog = new VoiceModelCatalogService(factory, [openai, azure]);
+      const id = 'azure:gpt-live-1.1';
+      const denied = () => assert.throws(() => catalog.resolveLive(id), { code: 'voice_model_unavailable' });
+      config.getOptionalBoolean.withArgs('ai.speech.live.enabled').returns(true);
+      config.getOptionalString.withArgs('ai.speech.live.azure.apiKey').returns('private-key');
+      config.getOptionalString.withArgs('ai.speech.live.azure.deployment').returns('private-deployment');
+      const endpoint = config.getOptionalString.withArgs('ai.speech.live.azure.endpoint');
+      for (const url of ['', 'http://example.openai.azure.com', 'https://example.openai.azure.com.other.invalid',
+        'https://example.openai.azure.com/openai/realtime', 'https://user@example.openai.azure.com']) {
+        endpoint.returns(url);
+        denied();
+      }
+      endpoint.returns('https://example.openai.azure.com/');
+      const { model, voice, provider } = catalog.resolveLive(id);
+      assert.equal(provider, azure);
+      assert.equal(model.providerModel, 'gpt-live-1.1');
+      assert.equal(model.websocketRoute, '/live');
+      assert.equal(voice, 'marin');
+      assert.doesNotMatch(JSON.stringify(catalog.list()), /private-|example\.openai/);
+      assert.throws(() => catalog.resolveLive('openai:gpt-live-1.1'));
+      config.getOptionalString.withArgs('ai.llm.providers.openai.apiKey').returns('private-openai');
+      assert.equal(catalog.resolveLive('openai:gpt-live-1.1').provider, openai);
+      assert.throws(() => azure.connect({
+        model: model.providerModel, voice, instructions: '', history: [], signal: new AbortController().signal
+      }, () => undefined));
+      available.get(() => false);
+      denied();
+      available.get(() => true);
+      config.getOptionalBoolean.withArgs('voiceMedia.primaryWebSocketRollback').returns(true);
+      denied();
+    } finally {
+      sandbox.restore();
     }
   });
 });

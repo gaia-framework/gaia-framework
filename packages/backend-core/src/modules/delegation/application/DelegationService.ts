@@ -1,3 +1,4 @@
+import { reconsiderOnSave } from './continuity/Assistance.js';
 import { DeliveryWorker } from './Delivery.js';
 import { isRelease, actionSummary } from '../domain/ReleaseOperation.js';
 import { validRelease, grantRelease, currentGrant } from './ReleaseGrant.js';
@@ -7,6 +8,7 @@ import { AppError } from '../../../shared/types/errorTypes.js';
 import {
   actions,
   atChangeLimit,
+  outcomeConcern,
   changeLimit,
   item,
   effect,
@@ -259,6 +261,11 @@ export class DelegationService {
   private async save(owner: string, a: Assignment, lease?: string) {
     a.revision++;
     a.updatedAt = time(this.clock());
+    // An optional suggestion must never interfere with recording a receipt.
+    if (this.capabilities.planning?.enabled)
+      await reconsiderOnSave(owner, a, this.store, this.capabilities).catch(() => {
+        delete a.planningDecision;
+      });
     if (!(await this.store.save(owner, a, lease))) throw stale();
     await this.notify(owner, a);
   }
@@ -299,7 +306,9 @@ export class DelegationService {
     }
     if (c.command === 'stop' && a.status === 'completed') {
       delete a.auditEnabled;
-      a.detail = 'Follow-up stopped. The original report is unchanged.';
+      a.detail = outcomeConcern(a)
+        ? 'Follow-up stopped. The latest check did not confirm the original outcome.'
+        : 'Follow-up stopped. The original report is unchanged.';
       delete a.auditWarning;
       delete a.nextCheckAt;
       a.events.unshift({

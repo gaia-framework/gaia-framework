@@ -44,7 +44,16 @@ try {
   await page.goto(url);
   await page.waitForSelector('.situation-details');
   await toggle('Manage links');
+  const typed = initial.situations[0].links[0].itemRevision !== undefined;
+  if (typed) await page.select('.situation-link select', 'blocks');
   await change('Link to goal', 'confirmed');
+  if (typed) {
+    assert.equal((await api(route)).situations[0].links[0].relation, 'blocks');
+    await toggle('Linked updates');
+    await page.select('.situation-link select', 'supports');
+    await change('Save relationship', 'confirmed');
+    assert.equal((await api(route)).situations[0].links[0].relation, 'supports');
+  }
   for (const theme of ['light', 'dark']) {
     await page.evaluate((t) => {
       const settings = JSON.parse(localStorage.getItem('userSettings') ?? '{}');

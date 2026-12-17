@@ -15,7 +15,7 @@ export function isIdentityFunction(name: string): boolean {
 const memoryReferences = new Set([
   ...identityFunctions,
   'delegation', 'get_briefing', 'plan_next_steps', 'use_routine',
-  'list_activity', 'control_tracking', 'get_delegation', 'propose_delegation', 'explain_outcome', 'request_delegation_change',
+  'list_activity', 'find_work', 'control_tracking', 'get_delegation', 'propose_delegation', 'propose_routine', 'explain_outcome', 'request_delegation_change',
   'insights', 'list_insights', 'get_insight_briefing', 'review_situations', 'track_situation_update', 'start_situation', 'show_insight',
   'record_insight_feedback', 'preview_insight_action', 'apply_insight_automation', 'read_linked_commitment',
   'memory', 'create_memory', 'query_memory', 'search_memories', 'update_memory', 'delete_memory',

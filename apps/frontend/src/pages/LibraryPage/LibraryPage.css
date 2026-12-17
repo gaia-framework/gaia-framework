@@ -580,6 +580,10 @@
 
 .image-output-settings > :only-child { grid-column: 1 / -1; }
 
+.image-output-settings:has(.image-count) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
 .image-source-preview {
   display: block;
   margin: .75rem auto 0;
@@ -641,6 +645,52 @@
   background: var(--bs-body-bg);
 }
 
+.library-dialog .reference-hints {
+  display: grid;
+  gap: .35rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.library-dialog .reference-hints small {
+  color: var(--gaia-dialog-muted);
+  font-size: .8125rem;
+}
+
+.library-dialog .reference-hints summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--gaia-dialog-primary);
+  font-size: .8125rem;
+  font-weight: 600;
+}
+
+.library-dialog .reference-hints details small {
+  display: block;
+  margin-top: .25rem;
+}
+
+.library-dialog .video-reference-list:has(.reference-tag) {
+  max-block-size: min(18rem, 36dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: .25rem;
+  margin: -.25rem;
+}
+
+.library-dialog .reference-tag {
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--gaia-dialog-primary);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.library-dialog .reference-tag:hover {
+  color: var(--gaia-dialog-primary);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
 .video-validation, .video-status {
   font-size: .875rem;
   color: var(--bs-emphasis-color);
@@ -654,6 +704,10 @@
   .video-references { padding: .75rem; }
   .video-references .btn { min-height: 40px; }
   .video-reference-actions { flex: 1 1 auto; justify-content: space-between; }
+  .video-reference-upload button { flex: 1 1 auto; }
+  .video-reference-upload:has(button ~ button) .reference-upload-verb { display: none; }
+  .video-reference-upload:has(button ~ button) button > span { text-transform: capitalize; }
+  .image-output-settings:has(.image-count) > :has(input[list]) { grid-column: 1 / -1; }
   .video-composer-fields :is(.form-select, .form-control) { font-size: 1rem; }
 }
 

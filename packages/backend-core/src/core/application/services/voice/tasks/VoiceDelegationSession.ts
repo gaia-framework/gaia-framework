@@ -8,7 +8,7 @@ export interface PersistedVoiceInput {
 }
 
 export interface VoiceDelegationSession {
-  readonly identity: VoiceIdentity & Pick<VoiceSessionRecord, 'tools'>;
+  readonly identity: VoiceIdentity & Pick<VoiceSessionRecord, 'tools' | 'clientTransport'>;
   readonly contextRevision: number;
   imageReceipt?(receipt: VoiceImageReceipt): void;
   entries(): VoiceTranscriptEntry[];

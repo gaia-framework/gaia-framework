@@ -264,3 +264,7 @@ For a question such as “Which provider did Zephyr use on March 1, 2026?”, th
 Supported evidence includes a full ISO or English calendar date with a year, a dated event, and explicitly dated ranges. “Through” includes the named final day. “Until” excludes it. GAIA conservatively omits the ambiguous final day of “to” and stops ongoing statements at their observation date. Unresolved relative dates, scheduled intentions and undated claims do not establish a calendar answer. A date query with no evidence returns `unknown`. It does not substitute recent memories. Large result sets carry a truncation flag. If the search reaches its limit without finding dated evidence, the result is `incomplete`.
 
 In Web, Windows, Android and iOS memory settings, choose **Personal** or a named project and select **Organize now**. Background learning must be enabled and available. The receipt counts eligible pending turns prioritized in that scope. The existing worker processes them. A zero count is normal when it has already caught up. Organize does not import old chats, include Fresh chats, reset retry delays or turn learning on.
+
+## Work continuity
+
+Use [work lookup](./work-lookup.md) for current work and [Activity](./activity.md) for assignment outcomes. A retained preference can help interpret a request, but completion and permission come from the assignment and its current evidence. Forgetting an outcome lesson affects the Activity learning window. Manage saved memories and routines separately. Fresh chats cannot use retained work lookup.

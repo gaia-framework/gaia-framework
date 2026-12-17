@@ -24,6 +24,10 @@ export interface Metrics {
   uncertain: number;
 }
 export interface Store {
+  planning?(
+    owner: string,
+    scope: Scope,
+  ): Promise<import('./continuity/Repository.js').RecordState['planning']>;
   readonly outbox?: Outbox;
   metrics?(owner: string, now: number): Promise<Metrics>;
   policy(
@@ -80,6 +84,7 @@ export interface Evidence {
   cancel(owner: string, id: string, s: Step): Promise<void>;
 }
 export interface Capabilities {
+  planning?: { enabled: boolean; maxReplans: number; shadow: boolean };
   releases?: boolean;
   releaseActions?: string[];
   resolverAvailable?: boolean;

@@ -89,6 +89,35 @@ Existing installations use `runtime.deploymentMode: standalone` and
 events, and dedicated worker modes. See [Multi-Instance Backend](../deployment/multi-instance.md)
 for service dependencies, readiness checks, migrations and Helm settings.
 
+## Conversation history
+
+Ordinary chats use automatic context management by default. GAIA considers the
+saved conversation even when it spans many turns. Personal memory and semantic
+search have separate settings. The stock YAML below has the same behavior as
+leaving the context block unset. An explicit `auto` in a request also uses this
+policy. GAIA estimates text tokens locally with `tiktoken`. If neither the provider
+nor the operator supplies a window, GAIA uses a model-specific estimate when
+available, then falls back to 32,768 tokens including output.
+When the adapter cannot count the request, GAIA can keep the estimated input
+and skip provider compaction. Inspect `contextCountingSkips` on the Run.
+
+```yaml
+ai:
+  llm:
+    options:
+      execution:
+        context:
+          mode: auto
+          triggerRatio: 0.75
+          targetRatio: 0.5
+```
+
+GAIA reserves output space first. At 75% of the remaining budget, it asks the
+provider adapter to compact toward 50%. Longer inputs and summary requests can
+increase costs. Select `disabled` to trim older messages to the input budget
+without automatic summaries. See [History and compaction](../core-concepts/long-running-runs.md#history-and-compaction)
+for provider requirements, recovery and existing installations.
+
 ## Required
 
 ### Memory Context And Search

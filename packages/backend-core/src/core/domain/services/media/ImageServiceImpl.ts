@@ -19,12 +19,13 @@ export class ImageServiceImpl implements ImageService {
     model?: string,
     numberOfImages?: number,
     options?: ImageOutputOptions & { size?: string; abortSignal?: AbortSignal },
+    userId?: string,
   ): Promise<string[]> {
     let modelToUse = model ?? this.imageGenerationServiceFactory.getDefaultModel();
 
     const service: ImageGenerationProvider = this.imageGenerationServiceFactory.getService(modelToUse);
     if (options) validateGenerationOutputOptions(options, service.getModels()?.find(model => model.id === modelToUse)?.capabilities);
-    return service.generateImages({prompt, model: modelToUse, numberOfImages, ...options});
+    return service.generateImages({ prompt, model: modelToUse, numberOfImages, ...options }, userId);
   }
 
   getModels(): ImageGenerationModelInfo[] {

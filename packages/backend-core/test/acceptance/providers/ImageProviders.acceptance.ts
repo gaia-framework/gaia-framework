@@ -29,6 +29,7 @@ interface ImageCase {
     model: string;
     format: ImageOutputFormat;
     edit: boolean;
+    explicitSelectionOnly?: boolean;
 }
 
 const cases: readonly ImageCase[] = [
@@ -40,6 +41,7 @@ const cases: readonly ImageCase[] = [
     { provider: 'openai', model: 'openai/gpt-image-2.6-flare', format: 'gif', edit: true },
     { provider: 'openai', model: 'openai/gpt-image-2.6-sunburst', format: 'gif', edit: true },
     { provider: 'meta', model: 'meta/muse-image-1.0', format: 'png', edit: true },
+    { provider: 'meta', model: 'meta/muse-image-2.0', format: 'webp', edit: true, explicitSelectionOnly: true },
     { provider: 'google', model: 'google/nano-banana-2', format: 'png', edit: false },
     { provider: 'google', model: 'google/nano-banana-2.1', format: 'png', edit: false },
     { provider: 'bfl', model: 'bfl/flux-3.1-image', format: 'png', edit: true },
@@ -102,6 +104,7 @@ providerSuite('Image provider generation and byte editing', function () {
         await writeFile(join(output, `${label}.${acceptanceImageExtension(metadata.format)}`), bytes);
     }
     for (const scenario of cases.filter(candidate => providers.includes(candidate.provider))) {
+        if (scenario.explicitSelectionOnly && providers.length !== 1) continue;
         const label = `${scenario.model.replaceAll('/', '-')}-${scenario.format}`;
         it(`generates validated ${scenario.format} bytes with ${scenario.model}`, async () => {
             providerCredential(scenario.provider, process.env);
