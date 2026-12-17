@@ -19,7 +19,7 @@ const videoMentions = /@(?:Image|Video|Audio)\d+|\bthe previous video\b/gi;
 const imageMentions = /@Image\d+\b/gi;
 
 function slotFor(tag: string) {
-  const kind = tag === 'the previous video' ? 'video' : tag.slice(1).replace(/\d+$/, '').toLowerCase();
+  const kind = tag === 'the previous video' ? 'video' : tag.slice(1).replaceAll(/\d/g, '').toLowerCase();
   return '[removed ' + kind + ']';
 }
 
