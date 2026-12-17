@@ -193,13 +193,26 @@ const continuityInput = command.meta({
       if (
         !fields ||
         typeof action !== 'object' ||
-        (action.const !== 'settings' && action.const !== 'save_goal')
+        (action.const !== 'settings' && action.const !== 'save_goal' && action.const !== 'situation_link')
       )
         continue;
       const extended = structuredClone(variant);
       if (action.const === 'settings') {
         for (const key of ['timeZone', 'workSchedule', 'spokenBriefings', 'briefingLength'])
           delete fields[key];
+      } else if (action.const === 'situation_link') {
+        const { relation, itemRevision } = fields;
+        delete fields.relation;
+        delete fields.itemRevision;
+        extended.allOf = [
+          {
+            if: { properties: { relation }, required: ['relation'] },
+            then: {
+              properties: { decision: { const: 'confirm' }, itemRevision },
+              required: ['itemRevision'],
+            },
+          },
+        ];
       } else {
         delete fields.targetAt;
         const steps = fields.steps;

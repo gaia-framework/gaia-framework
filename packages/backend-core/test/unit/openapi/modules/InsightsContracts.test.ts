@@ -48,6 +48,23 @@ describe('Insights request compatibility', () => {
     accepts('continuity', { ...goal, spokenBriefings: true }, false);
   });
 
+  it('keeps legacy link decisions separate from revision-bound labels', () => {
+    const link = {
+      action: 'situation_link',
+      revision: 3,
+      id: 'd130b865-7083-4567-9a9c-6959c3105b76',
+      itemId: '07e0d572-5c3d-4129-a355-8d130e94e778',
+      decision: 'confirm',
+    };
+    accepts('continuity', link);
+    accepts('continuity', { ...link, decision: 'restore', itemRevision: 4 });
+    accepts('continuity', { ...link, relation: 'dependsOn', itemRevision: 4 });
+    accepts('continuity', { ...link, relation: 'blocks' }, false);
+    accepts('continuity', { ...link, relation: 'blocks', decision: 'exclude', itemRevision: 4 }, false);
+    accepts('continuity', { ...link, relation: 'unknown', itemRevision: 4 }, false);
+    accepts('continuity', { ...link, relation: 'fulfills', itemRevision: 0 }, false);
+  });
+
   it('keeps call identifiers mandatory and separates opt-in offers from replies', () => {
     const call = { conversationId: 'conversation', sessionId: 'session' };
     const reply = { offerId: 'd130b865-7083-4567-9a9c-6959c3105b76', answer: 'accept' };

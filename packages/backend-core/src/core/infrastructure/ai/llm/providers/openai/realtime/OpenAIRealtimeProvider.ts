@@ -10,7 +10,7 @@ import { ServerEvent } from "./types.js";
 import { OpenAIRealtimeEventHandlerMap } from "./OpenAIRealtimeEventHandlerMap.js";
 import { OpenAIRealtimeEventHandlerRegistry } from "./OpenAIRealtimeEventHandlerRegistry.js";
 import { ConfigService } from "@gaia-framework/config";
-import { LLMTool, RealtimeApiTool } from "../../../../../../domain/models/tools/LLMTool.js";
+import { RealtimeApiTool } from "../../../../../../domain/models/tools/LLMTool.js";
 import CoreTypes from "../../../../../di/types.js";
 import { WebSocketServiceImpl } from "../../../../../services/websocket/WebSocketServiceImpl.js";
 import { LoggerService } from "../../../../../../domain/ports/services/LoggerService.js";
@@ -113,7 +113,7 @@ export class OpenAIRealtimeProvider extends BaseRealtimeProvider {
     };
   }
 
-  private toTools(toolReferences?: ToolReference[] | null, authenticated = true): LLMTool[] {
+  private toTools(toolReferences?: ToolReference[] | null, authenticated = true): RealtimeApiTool[] {
     if (Array.isArray(toolReferences) && toolReferences.length === 0) {
       return [];
     }
@@ -199,7 +199,7 @@ export class OpenAIRealtimeProvider extends BaseRealtimeProvider {
     return new Promise((resolve, reject) => {
       const useAudio = config?.useAudio ?? true;
       const tools = this.toTools(authorizedTools);
-      this.eventHandlerRegistry.configureToolSelection(connectionId, authorizedTools.map(tool => tool.name));
+      this.eventHandlerRegistry.configureToolSelection(connectionId, tools.map(tool => tool.name));
       const instructions = this.resolveInstructions(config?.instructions);
       const voice = this.resolveVoice(config);
 

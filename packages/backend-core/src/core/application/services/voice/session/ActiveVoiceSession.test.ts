@@ -213,6 +213,8 @@ describe('Active Live session teardown', () => {
         assert.equal(updates.length, unclaimed ? 1 : 0);
         if (unclaimed) {
           assert.equal(updates[0].args[0], 'thinking');
+          assert.match(updates[0].args[1], /No task has been received/);
+          assert.match(updates[0].args[1], /just sent a delegation, wait/);
           assert.equal(updates[0].args[2], null);
           sinon.assert.notCalled(s.delegations.created);
         }

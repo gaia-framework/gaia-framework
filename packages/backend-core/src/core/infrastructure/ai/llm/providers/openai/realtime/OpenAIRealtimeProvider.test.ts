@@ -189,13 +189,15 @@ describe('OpenAIRealtimeProvider model configuration', () => {
   for (const method of ['createRealtimeSession', 'generateEphemeralSessionToken'] as const) {
     it(`omits account-bound and mandatory tools from ${method} bootstrap`, async () => {
       const provider = createProviderWithoutDependencies();
-      const schemas = ['calculator', 'gmail_read_message', 'gmail_send'].map(name => ({
+      const privateTools = ['gmail_read_message', 'find_work', 'get_briefing', 'use_routine', 'control_tracking'];
+      const schemas = ['calculator', ...privateTools, 'gmail_send', 'propose_delegation', 'propose_routine'].map(name => ({
         name, description: name, parameters: { type: 'object', properties: {} },
       }));
       Reflect.set(provider, 'toolRegistry', {
         getAllSchemas: () => schemas,
-        getApprovalPolicyForFunction: (name: string) => name === 'gmail_send' ? { mandatory: true } : undefined,
-        findToolForFunction: (name: string) => name === 'gmail_read_message' ? { isAvailableForUser: () => true } : undefined,
+        getApprovalPolicyForFunction: (name: string) =>
+          ['gmail_send', 'propose_delegation', 'propose_routine', 'control_tracking'].includes(name) ? { mandatory: true } : undefined,
+        findToolForFunction: (name: string) => privateTools.includes(name) ? { isAvailableForUser: () => true } : undefined,
       });
       const fetchStub = sandbox.stub(globalThis, 'fetch').resolves(Response.json({
         value: 'secret', client_secret: { value: 'secret' },

@@ -367,9 +367,10 @@ describe('XAIRealtimeProvider', () => {
       mode: 'always',
       summary: 'Approve calculator',
     } as any);
+    toolRegistry.getAllSchemas.returns([{ name: 'approval_required_calculator', description: 'Calculate' }]);
     const openPromise = provider.openConnectionIfNotExists('connection-1', {
       useAudio: true,
-      tools: [],
+      tools: [{ name: 'approval_required_calculator' }],
       voice: 'ara',
     });
 
@@ -441,7 +442,7 @@ describe('XAIRealtimeProvider', () => {
       providerToolCallId: 'call-original-tool',
       context: {
         userId: 'user-1',
-        selectedFunctionNames: [],
+        selectedFunctionNames: ['approval_required_calculator', 'submit_tool_approval_decision'],
         conversation: {
           id: 'conversation-1',
           workingContext: { messageIds: [] },

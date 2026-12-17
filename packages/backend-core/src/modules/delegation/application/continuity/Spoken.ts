@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import type { VoiceRequest } from '../../../proactive-intelligence/application/continuity/SpokenBriefing.js';
 import type { DelegationService } from '../DelegationService.js';
-import type { Assignment } from '../../domain/Assignment.js';
+import { external, outcomeConcern, type Assignment } from '../../domain/Assignment.js';
 import { matches, type Repository } from './Repository.js';
 import { enabled, noticeId } from './Notices.js';
 
@@ -14,6 +14,20 @@ export interface Offer {
 }
 const none: Offer = { announcement: null };
 const digest = (input: unknown) => createHash('sha256').update(JSON.stringify(input)).digest('hex');
+
+function progress(a: Assignment) {
+  if (outcomeConcern(a) || a.status === 'uncertain') return ' Check the evidence in Activity before continuing.';
+  const verified = a.steps.filter((s) => s.status === 'verified' && s.verifiedAt && external(s)).length;
+  const confirmed = a.steps.filter((s) => s.status === 'confirmed').length;
+  const proof = verified ? ' I verified ' + verified + ' of ' + a.steps.length + ' steps.' : '';
+  const owner = confirmed ? ' You confirmed ' + confirmed + (confirmed === 1 ? ' step.' : ' steps.') : '';
+  const next = a.steps.find((s) => s.status !== 'verified' && s.status !== 'confirmed');
+  if (next?.status === 'blocked' || next?.status === 'failed')
+    return proof + owner + ' A step needs review in Activity.';
+  if (a.status === 'waiting' && next?.kind === 'manual')
+    return proof + owner + ' A step is waiting for your confirmation in Activity.';
+  return proof + owner + ' Open Activity to review the evidence.';
+}
 
 export async function spoken(
   store: Repository,
@@ -53,7 +67,7 @@ export async function spoken(
       .replace(/https?:\/\/\S+/gi, 'link in Activity')
       .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
       .slice(0, 135);
-    const status = a.auditWarning
+    const status = outcomeConcern(a)
       ? 'needs another check'
       : a.status === 'uncertain'
         ? 'has an unconfirmed result'
@@ -62,7 +76,7 @@ export async function spoken(
           : 'needs your attention';
     return {
       announcement: null,
-      briefing: 'Your assignment “' + title + '” ' + status + '. Open Activity to review the evidence.',
+      briefing: 'Your assignment “' + title + '” ' + status + '.' + progress(a),
     };
   }
   if (!(await reserve(key, current))) return none;

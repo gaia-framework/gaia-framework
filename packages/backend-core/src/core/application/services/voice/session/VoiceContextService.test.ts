@@ -92,10 +92,12 @@ describe('Live restoration context', () => {
     s.memory.composeInstructions.callsFake(async (_, label, scope) =>
       scope?.fresh ? label! : label + '<memory>outside fact</memory>');
     const first = await s.service.prepare('owner', 'conversation', 'regular');
+    assert.doesNotMatch(first.instructions, /saved Activity assignments/);
     assert(first.history.some(item => item.text.includes('outside fact')));
     fresh = true;
     assert.equal(await first.checkMemory!(), false);
     const next = await s.service.prepare('owner', 'conversation', 'fresh');
+    assert.match(next.instructions, /saved Activity assignments and routines are unavailable/);
     assert.deepEqual(next.history, [{role: 'user', text: 'We just discussed the microphone.'}]);
     assert.equal(await next.checkMemory!(), true);
   });

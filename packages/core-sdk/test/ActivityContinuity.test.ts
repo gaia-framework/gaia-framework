@@ -25,3 +25,40 @@ test('briefings preserve both destination identifiers and submit exactly one rev
     { url: '/me/activity/continuity', method: 'POST', body: change },
   ]);
 });
+
+test('planning reuses the scoped mutation with typed routine values and optimistic versions', async () => {
+  const sent: unknown[] = [];
+  const api = new ActivityClient({
+    async request(url, init) {
+      assert.equal(url, '/me/activity/continuity');
+      sent.push(JSON.parse(String(init.body)));
+      return Response.json({ revision: sent.length });
+    },
+  });
+  const scope = { assistantId: 'assistant', projectId: 'project' };
+  const actions = [
+    {
+      ...scope,
+      action: 'planning',
+      suggestPlans: true,
+      autoReplan: true,
+      suggestRoutines: false,
+      maxReplans: 2,
+      revision: 0,
+    },
+    {
+      ...scope,
+      action: 'editRoutine',
+      routineId: 'r',
+      version: 1,
+      title: 'New',
+      enabled: true,
+      defaults: { p1: 'org/repo' },
+      revision: 1,
+    },
+    { ...scope, action: 'restoreRoutine', routineId: 'r', version: 2, restoreVersion: 1, revision: 2 },
+    { ...scope, action: 'plan', routineId: 'r', inputs: { p1: 'other/repo' }, revision: 3 },
+  ] as const;
+  for (const action of actions) await api.updateContinuity(action);
+  assert.deepEqual(sent, actions);
+});

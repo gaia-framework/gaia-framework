@@ -1,3 +1,4 @@
+import type { RunWorkReader } from '../../../core/application/services/runs/RunWorkReader.js';
 import type { Container } from 'inversify';
 import type { Knex } from 'knex';
 import CoreTypes from '../../../core/infrastructure/di/types.js';
@@ -217,6 +218,12 @@ function tasks(db: Knex, owner: string, access: ActivityAccess, incomplete: Inco
       const origin = await access.destination(t.originConversationId);
       const target = await access.destination(t.targetConversationId);
       if (!origin || !target) return;
+      if (
+        origin.conversationId &&
+        target.conversationId &&
+        (origin.projectId !== target.projectId || origin.assistantId !== target.assistantId)
+      )
+        return;
       const payload = typeof t.payload === 'string' ? JSON.parse(t.payload) : t.payload;
       const title = payload.kind === 'message' ? payload.subject || 'Scheduled reminder' : 'Scheduled task';
       const base = row(
@@ -279,21 +286,22 @@ function workflows(
   );
 }
 
-export function feeds(container: Container): Sources {
+export function feeds(container: Container, privateChats?: RunWorkReader): Sources {
   function source(read: typeof runs) {
     return (owner: string, incomplete: Incomplete, history: boolean) => {
       const db = container.get<Knex>(CoreTypes.KnexClient);
       return read(
         db,
         owner,
-        new ActivityAccess(db, owner, container.get(InsightService)),
+        new ActivityAccess(db, owner, container.get(InsightService), privateChats),
         incomplete,
         history,
       );
     };
   }
   return {
-    run: source(runs),
+    // Work lookup uses the more restrictive interactive Run projection instead.
+    ...(privateChats ? {} : { run: source(runs) }),
     watcher: source(watchers),
     task: source(tasks),
     workflow: source(workflows),

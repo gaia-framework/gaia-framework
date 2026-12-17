@@ -1853,6 +1853,21 @@ export class OpenAIRealtimeEventHandlerRegistry {
         continue;
       }
 
+      // Reject unavailable calls before creating an approval card or rendering
+      // their arguments. A cleared connection has no remaining tool selection.
+      if (!this.selectedFunctions.get(connectionId)?.includes(toolName)) {
+        this.webSocketService.sendMessage(connectionId, {
+          type: 'conversation.item.create',
+          item: {
+            type: 'function_call_output',
+            call_id: functionCallItem.call_id,
+            output: JSON.stringify({ error: 'This tool is unavailable in this call.' }),
+          },
+        });
+        completedFunctionCallCount += 1;
+        continue;
+      }
+
       const startedToolInvocation = this.displayContentBuilder.buildRealtimeToolInvocationContentItem({
         responseId: event.response.id,
         providerOutputItemId: functionCallItem.id,

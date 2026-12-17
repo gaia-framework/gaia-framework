@@ -24,18 +24,31 @@ export class BrowserRealtimeClient extends RealtimeClient {
   }
 
   async createRealtimeWebRtcSession(inStream: MediaStream, voice?: string, callbacks?: RealtimeSessionCallbacks) {
-    if (voice) {
-      // Ignore voice for nows
+    const input = inStream.getAudioTracks().find(track => track.readyState !== 'ended');
+    if (!input) {
+      const error = new Error('Realtime voice requires a live audio track');
+      callbacks?.onError?.(error);
+      throw error;
     }
-    
+
     const pc = new RTCPeerConnection();
-    
+    try {
+      await this.connect(pc, input, voice, callbacks);
+      return pc;
+    } catch (error) {
+      pc.close();
+      callbacks?.onError?.(error instanceof Error ? error : new Error('WebRTC negotiation failed'));
+      throw error;
+    }
+  }
+
+  private async connect(pc: RTCPeerConnection, input: MediaStreamTrack, voice?: string, callbacks?: RealtimeSessionCallbacks) {
     pc.ontrack = e => {
       if (callbacks?.onTrack) {
         callbacks.onTrack(e);
       } else {
         const audio = new Audio();
-        audio.srcObject = e.streams[0];
+        audio.srcObject = e.streams[0] ?? new MediaStream([e.track]);
         void audio.play().catch((error: unknown) => {
           if (error instanceof DOMException && error.name === 'NotAllowedError' && callbacks?.onPlaybackBlocked) {
             callbacks.onPlaybackBlocked(audio);
@@ -46,41 +59,33 @@ export class BrowserRealtimeClient extends RealtimeClient {
       }
     }
 
-    pc.addTrack(inStream.getTracks()[0])
+    pc.addTrack(input);
 
     const dc = pc.createDataChannel("oai-events");
     dc.addEventListener("message", async (e) => {
       try {
         const eventData = JSON.parse(e.data);
 
-        // Usage event
-        if (eventData.type === 'response.done' && eventData.response?.usage) {
-          const { usage } = eventData.response;
-          const inputDetails = usage.input_token_details;
-          const outputDetails = usage.output_token_details;
-          const cachedDetails = inputDetails.cached_tokens_details;
-
-          const currentStats: TokenUsageData = {
-            audioInputTokens: inputDetails.audio_tokens - cachedDetails.audio_tokens,
-            textInputTokens: inputDetails.text_tokens - cachedDetails.text_tokens,
-            cachedInputTokens: inputDetails.cached_tokens,
-            audioOutputTokens: outputDetails.audio_tokens,
-            textOutputTokens: outputDetails.text_tokens
-          };
-
-          if (callbacks?.onUsage) {
-            callbacks.onUsage(currentStats);
+        if (eventData.type === 'response.done') {
+          const usage = eventData.response?.usage;
+          if (usage && callbacks?.onUsage) {
+            const inputDetails = usage.input_token_details;
+            const outputDetails = usage.output_token_details;
+            const cachedDetails = inputDetails?.cached_tokens_details;
+            callbacks.onUsage({
+              audioInputTokens: Math.max(0, (inputDetails?.audio_tokens ?? 0) - (cachedDetails?.audio_tokens ?? 0)),
+              textInputTokens: Math.max(0, (inputDetails?.text_tokens ?? 0) - (cachedDetails?.text_tokens ?? 0)),
+              cachedInputTokens: inputDetails?.cached_tokens ?? 0,
+              audioOutputTokens: outputDetails?.audio_tokens ?? 0,
+              textOutputTokens: outputDetails?.text_tokens ?? 0
+            });
           }
-        }
 
-        // Tool function call
-        if (eventData.type === "response.done" && eventData.response.output[0].type === "function_call" && eventData.response.output[0].status === "completed") {
-          const toolName = eventData.response.output[0].name;
-          const toolArgs = eventData.response.output[0].arguments;
-          const toolCallId = eventData.response.output[0].call_id;
-
-          if (callbacks?.onToolCall) {
-            await callbacks.onToolCall(toolName, toolArgs, toolCallId, dc);
+          // An interrupted response can have no output. A completed one can have several tool calls.
+          for (const item of eventData.response?.output ?? []) {
+            if (item.type === 'function_call' && item.status === 'completed') {
+              await callbacks?.onToolCall?.(item.name, item.arguments, item.call_id, dc);
+            }
           }
         }
 
@@ -99,18 +104,12 @@ export class BrowserRealtimeClient extends RealtimeClient {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
 
-    if (!offer?.sdp) {
-      const error = new Error('Failed to create offer');
-      callbacks?.onError?.(error);
-      throw error;
-    }
+    if (!offer?.sdp) throw new Error('Failed to create offer');
 
-    const answer = await this.startSession(offer.sdp);
+    const answer = await this.startSession(offer.sdp, { voice });
     await pc.setRemoteDescription({
       type: 'answer',
       sdp: answer
     });
-
-    return pc;
   }
 }

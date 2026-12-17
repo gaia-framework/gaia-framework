@@ -110,6 +110,15 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
+it('labels both selectors before connecting and omits the inactive timer', () => {
+  render(app());
+  click('Start');
+  expect(screen.getByLabelText('Voice model')).toBeVisible();
+  expect(screen.getByLabelText('Voice')).toBeVisible();
+  expect(screen.queryByText('00:00')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Close voice call' })).toBeVisible();
+});
+
 it('keeps the call clock aligned and has one way to hang up in the connected header', () => {
   vi.useFakeTimers();
   try {

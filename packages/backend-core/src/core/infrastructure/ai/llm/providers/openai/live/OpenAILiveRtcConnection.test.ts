@@ -41,7 +41,7 @@ describe('OpenAI RTC startup and command ownership', () => {
     };
     const abort = new AbortController();
 
-    const start = (responsesBackend?: VoiceResponsesBackend) => OpenAILiveRtcConnection.connect(client, {
+    const start = (responsesBackend?: VoiceResponsesBackend, azureDeployment?: string) => OpenAILiveRtcConnection.connect(client, {
       responsesBackend,
       model: 'gpt-live-1.1',
       voice: 'marin',
@@ -53,7 +53,7 @@ describe('OpenAI RTC startup and command ownership', () => {
         engine = sink;
 
         return peer;
-      }, event => events.push(event), { standbyTimeoutSeconds, receiptReadback, observe });
+      }, event => events.push(event), { standbyTimeoutSeconds, receiptReadback, observe, azureDeployment });
 
     return {
       create,
@@ -485,7 +485,7 @@ describe('OpenAI RTC startup and command ownership', () => {
     sinon.assert.calledOnce(f.peer.close as sinon.SinonStub);
   });
 
-  for (const failure of [
+  const startupFailures = [
     {
       status: 429,
       code: 'credit_balance_exhausted',
@@ -524,6 +524,12 @@ describe('OpenAI RTC startup and command ownership', () => {
       retry: false
     },
     {
+      status: 422,
+      code: 'invalid_voice',
+      expected: 'live_provider_configuration_invalid',
+      retry: false
+    },
+    {
       status: 429,
       code: 'rate_limit_exceeded',
       expected: 'live_provider_rate_limited',
@@ -535,8 +541,14 @@ describe('OpenAI RTC startup and command ownership', () => {
       expected: 'live_rtc_startup_failed',
       retry: true
     },
-  ])
-    it(`classifies ${failure.status}/${failure.code} without leaking provider error bodies`, async () => {
+  ];
+
+  const cases = startupFailures.flatMap(failure => [
+    { failure, provider: 'OpenAI', azureDeployment: undefined },
+    { failure, provider: 'Azure', azureDeployment: 'private-deployment' }
+  ]);
+  for (const { failure, provider, azureDeployment } of cases) {
+    it(`classifies ${provider} ${failure.status}/${failure.code} without leaking provider details`, async () => {
       const f = fixture();
       f.create.rejects(OpenAI.APIError.generate(failure.status, {
         error: {
@@ -545,7 +557,7 @@ describe('OpenAI RTC startup and command ownership', () => {
           message: 'Sensitive provider response sk-secret-test'
         }
       }, undefined, new Headers()));
-      const connection = f.start();
+      const connection = f.start(undefined, azureDeployment);
 
       await settled();
       await connection.close();
@@ -558,7 +570,12 @@ describe('OpenAI RTC startup and command ownership', () => {
       assert.equal(errors[0].recoverable, failure.retry);
       assert.deepEqual(errors[0].diagnostic, { stage: 'create', httpStatus: failure.status });
 
-      assert(!JSON.stringify(errors).includes('sk-secret-test'));
+      assert.doesNotMatch(JSON.stringify(errors), /sk-secret-test|private-deployment/);
+      if (failure.expected !== 'live_rtc_startup_failed') {
+        assert.ok(errors[0].message.includes(provider));
+        if (azureDeployment && failure.expected === 'live_provider_configuration_invalid')
+          assert.match(errors[0].message, /deployment/);
+      }
 
       sinon.assert.calledOnce(f.create);
       sinon.assert.notCalled(f.attach);
@@ -566,4 +583,5 @@ describe('OpenAI RTC startup and command ownership', () => {
       sinon.assert.notCalled(f.peer.acceptAnswer as sinon.SinonStub);
       sinon.assert.calledOnce(f.peer.close as sinon.SinonStub);
     });
+  }
 });

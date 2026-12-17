@@ -30,6 +30,7 @@ export interface VoiceCallView {
   setSessionInstructions: (value: string) => void;
   onClose: () => void;
   onSwitch?: () => void;
+  retryModels: () => void;
   onMinimize?: () => void;
   controls: ReactNode;
 }
@@ -75,6 +76,7 @@ function VoiceSession({
     sessionVoice: selection.voice?.id, onRealtimeMessagePersisted, onConversationCreated, onNewChat: clearDrafts,
   });
   const { refresh, model } = selection;
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
   const { setPlatform, connectionStatus } = call;
   const isLive = model?.runtime === 'live';
   const ready = connectionStatus === 'Ready';
@@ -102,7 +104,7 @@ function VoiceSession({
   useEffect(() => { if (model) setPlatform(model.provider); }, [model, setPlatform]);
   useEffect(() => {
     if (show && idle) return refresh();
-  }, [show, idle, refresh]);
+  }, [show, idle, refresh, catalogAttempt]);
   useEffect(() => {
     if (idle) setStartedAt(undefined);
     if (ready) setStartedAt(previous => previous ?? performance.now());
@@ -122,6 +124,7 @@ function VoiceSession({
   };
   const common: VoiceCallView = {
     call, selection, sessionInstructions, setSessionInstructions, onClose: close,
+    retryModels: () => setCatalogAttempt(previous => previous + 1),
     controls: hasControls && <div className="voice-controls-slot" ref={dock} />,
     onMinimize: pinned ? placement?.minimize : undefined,
     onSwitch: isLive && ready ? () => setView(view === 'inline' ? 'modal' : 'inline') : undefined,

@@ -1,5 +1,5 @@
 import { sameDestination, type Candidate, type Evidence } from '../../domain/Insight.js';
-import type { Goal } from '../../domain/continuity/Continuity.js';
+import { currentLink, type Goal } from '../../domain/continuity/Continuity.js';
 import type { Match } from '../Selection.js';
 
 export function pendingUpdate({ row, candidate }: Match) {
@@ -58,7 +58,11 @@ function resolveItem(
   const choice = (g: Goal) => g.links?.find((v) => v.fingerprint === row.fingerprint);
   const confirmed = allowed.filter((g) => choice(g)?.excluded === false);
   // A single user confirmation resolves otherwise ambiguous evidence.
-  if (confirmed.length) return confirmed.length === 1 ? confirmed[0] : undefined;
+  if (confirmed.length) {
+    // A stale decision still suppresses automatic matches until the owner reviews it.
+    const current = confirmed.filter((g) => currentLink(choice(g), row.digest));
+    return current.length === 1 ? current[0] : undefined;
+  }
 
   const supported = new Set<Goal>();
   for (const [anchor, goal] of anchors) {

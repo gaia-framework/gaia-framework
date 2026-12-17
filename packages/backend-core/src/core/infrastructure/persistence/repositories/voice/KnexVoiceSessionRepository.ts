@@ -183,7 +183,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
         id: record.sessionId,
         conversationId: record.conversationId,
         userId: record.userId,
-        provider: 'openai',
+        provider: record.modelId.split(':', 1)[0],
         model: record.modelId,
         voice: record.voice,
         status: record.status,

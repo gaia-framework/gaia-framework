@@ -1,10 +1,11 @@
+import { azureRealtimeConfig, azureRealtimeStartupError, azureSessionUpdate } from './AzureRealtimeConfig.js';
 import { trackingControl } from '../../../../tools/registry/TrackingDecision.js';
 import { inject, injectable } from "inversify";
 import WebSocket from 'ws';
-import { FunctionToolSchema } from "../../../../../../domain/models/tools/schemas/FunctionToolSchema.js";
+import { directRealtimeToolSchemas } from "../../../../tools/registry/DirectRealtimeToolPolicy.js";
 import { ToolExecutor } from "../../../../tools/base/ToolExecutor.js";
 import { ToolRegistry } from "../../../../tools/registry/ToolRegistry.js";
-import { LLMTool, RealtimeApiTool } from "../../../../../../domain/models/tools/LLMTool.js";
+import { RealtimeApiTool } from "../../../../../../domain/models/tools/LLMTool.js";
 import { ConfigService } from "@gaia-framework/config";
 import { BaseRealtimeProvider } from "../../../base/realtime/BaseRealtimeProvider.js";
 import { EventDispatcher } from "../../../base/realtime/RealtimeEventDispatcher.js";
@@ -52,7 +53,7 @@ export class AzureRealtimeProvider extends BaseRealtimeProvider {
     @inject(CoreTypes.GaiaPromptTemplates) private readonly promptTemplates: GaiaPromptTemplates,
   ) {
     super(loggerService);
-    
+
     this.eventDispatcher = new EventDispatcher<OpenAIRealtimeEventHandlerMap, ServerEvent>(
       loggerService,
       (event: ServerEvent) => event.type
@@ -106,14 +107,12 @@ export class AzureRealtimeProvider extends BaseRealtimeProvider {
     };
   }
 
-  private toTools(toolReferences?: ToolReference[] | null): LLMTool[] {
+  private toTools(toolReferences?: ToolReference[] | null): RealtimeApiTool[] {
     if (Array.isArray(toolReferences) && toolReferences.length === 0) {
       return [];
     }
 
-    const toolSchemas: FunctionToolSchema[] = Array.isArray(toolReferences)
-      ? this.toolRegistry.getSchemasForReferences(toolReferences.map(tool => tool.name))
-      : this.toolRegistry.getAllSchemas();
+    const toolSchemas = directRealtimeToolSchemas(this.toolRegistry, toolReferences);
 
     const tools: RealtimeApiTool[] = toolSchemas.filter(fn => (fn.name === trackingControl || !this.toolRegistry.getApprovalPolicyForFunction(fn.name)?.mandatory)).map(fn => ({
       type: "function" as const,
@@ -152,7 +151,7 @@ export class AzureRealtimeProvider extends BaseRealtimeProvider {
   public getProviderInfo(): RealtimeProviderInfo {
     return {
       name: this.id,
-      enabled: true,
+      enabled: !!azureRealtimeConfig(this.configService),
       defaultModel: DEFAULT_OPENAI_REALTIME_MODEL,
       models: this.getModels(),
       defaultVoice: this.DEFAULT_VOICE,
@@ -162,7 +161,7 @@ export class AzureRealtimeProvider extends BaseRealtimeProvider {
 
   /**
    * Lazily open a WebSocket connection to Azure for the given connectionId.
-   * @param connectionId 
+   * @param connectionId
    */
   public openConnectionIfNotExists(connectionId: string, config?: RealtimeSessionConfig): Promise<WebSocket> {
     return this.openConnectionOnce(connectionId, signal => this.openAuthorizedConnection(connectionId, signal, config));
@@ -186,109 +185,83 @@ export class AzureRealtimeProvider extends BaseRealtimeProvider {
     const authorizedTools = await this.toolRegistry.resolveForUser(this.connectionContextService.getUserId(connectionId), config?.tools, this.connectionContextService.getConversationId(connectionId));
     signal.throwIfAborted();
 
+    const endpoint = azureRealtimeConfig(this.configService);
+    if (!endpoint) throw new Error('Azure Realtime requires a configured endpoint and key.');
+
+    const tools = this.toTools(authorizedTools);
+    const update = azureSessionUpdate(
+      config?.useAudio ?? true,
+      this.resolveVoice(config),
+      this.resolveInstructions(config?.instructions),
+      tools,
+    );
+    const socket = this.createWebSocket(endpoint.url, {
+      headers: { 'api-key': endpoint.apiKey },
+      handshakeTimeout: 15000,
+      followRedirects: false,
+    });
+    this.eventHandlerRegistry.configureToolSelection(connectionId, tools.map(tool => tool.name));
+    this.wsMap.set(connectionId, socket);
+
     return new Promise((resolve, reject) => {
-      const azureRealtime = this.configService.get('ai.llm.providers.azure.endpoints.realtimeWss') as { endpoint: string; endpointKey: string };
-      const useAudio = config?.useAudio ?? true;
-      const tools = this.toTools(authorizedTools);
-      this.eventHandlerRegistry.configureToolSelection(connectionId, authorizedTools.map(tool => tool.name));
-      const instructions = this.resolveInstructions(config?.instructions);
-      const voice = this.resolveVoice(config);
-      let url = `${azureRealtime.endpoint}?api-version=2024-10-01-preview&deployment=${model}&api-key=${azureRealtime.endpointKey}`;
-      const azureWs = this.createWebSocket(url);
+      let phase: 'starting' | 'configuring' | 'ready' = 'starting';
+      const current = () => this.wsMap.get(connectionId) === socket;
+      const timeout = setTimeout(() => fail(new Error('Azure Realtime session setup timed out.')), 20000);
 
-      this.wsMap.set(connectionId, azureWs);
-      const isCurrentSocket = () => !signal.aborted && this.wsMap.get(connectionId) === azureWs;
-      const abortConnection = () => {
-        if (this.wsMap.get(connectionId) === azureWs) this.wsMap.delete(connectionId);
+      const fail = (error: Error) => {
+        clearTimeout(timeout);
+        signal.removeEventListener('abort', abort);
+        if (!current()) return;
 
-        azureWs.close();
-        reject(new Error('Realtime connection was closed.'));
-      };
-      signal.addEventListener('abort', abortConnection, { once: true });
-
-      azureWs.on('open', () => {
-        if (!isCurrentSocket()) return;
-
-        this.loggerService.info(`Connected to Azure OpenAI with connectionId: ${connectionId}`);
-
-        if (useAudio) {
-          azureWs.send(JSON.stringify({
-            type: "session.update",
-            session: {
-              turn_detection: { type: "server_vad" },
-              input_audio_transcription: { model: "whisper-1" },
-              voice,
-              tools,
-              tool_choice: 'auto',
-              instructions,
-            }
-          }));
-        } else {
-          azureWs.send(JSON.stringify({
-            type: "session.update",
-            session: {
-              modalities: ["text"],
-              tools,
-              tool_choice: 'auto',
-              instructions,
-            }
-          }));
-        }
-
-        // Don't resolve until session here. Wait till it is created
-        // from Azure with a session.created event
-      });
-
-      azureWs.on('message', async (data: any) => {
-        if (!isCurrentSocket()) return;
-
-        this.loggerService.info(`Received message with connectionId: ${connectionId}`);
-
-        let message;
-
-        try {
-          message = JSON.parse(data.toString());
-        } catch (error) {
-          this.loggerService.error('Failed to parse incoming realtime message', {
-            connectionId,
-            errorName: error instanceof Error ? error.name : 'UnknownError',
-          });
-
-          return;
-        }
-
-        if (message.type === 'session.created') {
-          this.loggerService.info(`Session created for connectionId: ${connectionId}`);
-          const replayedItems = this.conversationHistorySender.send(azureWs, config?.conversationHistory);
-          this.eventHandlerRegistry.registerProviderHistoryReplayItems(connectionId, replayedItems);
-          resolve(azureWs);
-        }
-
-        await this.handleIncomingMessage(data, connectionId);
-      });
-
-      azureWs.on('close', () => {
-        signal.removeEventListener('abort', abortConnection);
-        if (!isCurrentSocket()) return;
-
-        this.loggerService.warn(`Azure WebSocket closed with connectionId: ${connectionId}`);
-        this.wsMap.delete(connectionId);
-        this.eventHandlerRegistry.clearConnection(connectionId);
-        reject(new Error('WebSocket closed'));
-      });
-
-      azureWs.on('error', (error) => {
-        signal.removeEventListener('abort', abortConnection);
-        if (!isCurrentSocket()) return;
-
-        this.loggerService.error('Azure realtime WebSocket error', {
-          connectionId,
-          errorName: error instanceof Error ? error.name : 'UnknownError',
-        });
         this.wsMap.delete(connectionId);
         this.eventHandlerRegistry.clearConnection(connectionId);
         reject(error);
+        socket.close();
+      };
+      const abort = () => fail(new Error('Realtime connection was closed.'));
+      signal.addEventListener('abort', abort, { once: true });
+
+      socket.on('message', (data: WebSocket.Data) => {
+        if (!current() || signal.aborted) return;
+
+        if (phase !== 'ready') {
+          try {
+            const event = JSON.parse(data.toString());
+            if (event.type === 'error') {
+              fail(new Error('Azure Realtime rejected the session configuration. Verify the deployment and voice settings.'));
+              return;
+            }
+            if (phase === 'starting' && event.type === 'session.created') {
+              // Check the backing model before sharing instructions, tools or conversation history.
+              const actual = event.session?.model;
+              if (actual !== model && !(typeof actual === 'string' && actual.startsWith(model + '-') && /^\d{4}-\d{2}-\d{2}$/.test(actual.slice(model.length + 1)))) {
+                fail(new Error('The selected Azure deployment must serve gpt-realtime-2.1.'));
+                return;
+              }
+              phase = 'configuring';
+              socket.send(JSON.stringify(update));
+            } else if (phase === 'configuring' && event.type === 'session.updated') {
+              clearTimeout(timeout);
+              const replayedItems = this.conversationHistorySender.send(socket, config?.conversationHistory);
+              this.eventHandlerRegistry.registerProviderHistoryReplayItems(connectionId, replayedItems);
+              phase = 'ready';
+              resolve(socket);
+            }
+          } catch {
+            fail(new Error('Could not initialize the Azure Realtime session.'));
+            return;
+          }
+        }
+
+        void this.handleIncomingMessage(data, connectionId);
       });
+
+      socket.on('unexpected-response', (_request, response) => {
+        response.resume();
+        fail(azureRealtimeStartupError(response.statusCode));
+      });
+      socket.on('close', () => fail(new Error('WebSocket closed')));
+      socket.on('error', () => fail(azureRealtimeStartupError()));
     });
   }
 
@@ -297,8 +270,8 @@ export class AzureRealtimeProvider extends BaseRealtimeProvider {
     this.eventHandlerRegistry.clearConnection(connectionId);
   }
 
-  protected createWebSocket(url: string): WebSocket {
-    return new WebSocket(url);
+  protected createWebSocket(url: string, options: WebSocket.ClientOptions): WebSocket {
+    return new WebSocket(url, options);
   }
 
   private normalizeServerEvent(event: Record<string, unknown>): ServerEvent {
@@ -368,7 +341,7 @@ export class AzureRealtimeProvider extends BaseRealtimeProvider {
     azureWs.send(JSON.stringify({
       type: "response.create",
       response: {
-        modalities: ["text"],
+        output_modalities: ["text"],
       }
     }));
   }

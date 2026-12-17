@@ -135,6 +135,54 @@ describe('Voice media direct channels', () => {
     }
   });
 
+  it('carries only recognized voice diagnostics across the worker channel without dropping errors', async () => {
+    const secret = 's'.repeat(32);
+    const received: VoiceProviderEvent[] = [];
+    const host = await startVoiceMediaHost({
+      sharedSecret: secret,
+      maxSessions: 1,
+      authorize: async () => true,
+      provider: (_input, emit) => {
+        const diagnostics = [
+          { stage: 'create', httpStatus: 404, body: 'private response', credentials: 'private key' },
+          { stage: 'sideband' },
+          { stage: 'private context', httpStatus: 401 },
+          { stage: 'create', httpStatus: 700 },
+          { stage: 'answer', httpStatus: 400.5 }
+        ];
+        queueMicrotask(() => {
+          for (const diagnostic of diagnostics)
+            emit({ type: 'error', code: 'live_provider_configuration_invalid', message: 'Check the deployment.', fatal: false, diagnostic });
+        });
+
+        return {
+          appendAudio: () => {},
+          appendContext: () => {},
+          setMicrophoneMuted: () => {},
+          close: async () => emit({ type: 'closed' })
+        };
+      }
+    });
+    const connection = new VoiceMediaWorkerConnection(host.endpoint, secret, {
+      version: 1, type: 'start', sessionId: randomUUID(), userId: 'owner', ownerId: 'api',
+      epoch: 1, generation: 1, model: 'azure:gpt-live-1.1', voice: 'marin',
+      instructions: '', history: [], transport: 'websocket', mediaGeneration: 1
+    }, new AbortController().signal, event => received.push(event));
+
+    try {
+      await until(() => received.length >= 5);
+      const errors = received.filter(event => event.type === 'error');
+      expect(errors.map(event => event.diagnostic)).to.deep.equal([
+        { stage: 'create', httpStatus: 404 }, { stage: 'sideband' }, undefined, undefined, undefined
+      ]);
+      expect(errors.every(event => event.code === 'live_provider_configuration_invalid')).to.equal(true);
+      expect(JSON.stringify(received)).not.to.contain('private');
+    } finally {
+      await connection.close();
+      await host.stop();
+    }
+  });
+
   it('rejects stale ownership before connecting a provider', async () => {
     let created = false;
     const host = await startVoiceMediaHost({

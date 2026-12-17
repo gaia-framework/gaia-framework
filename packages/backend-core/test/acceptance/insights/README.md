@@ -206,6 +206,90 @@ node --import tsx "$tests/InsightsReliabilityBrowser.acceptance.mts" --disposabl
 
 The 180-day personalization replay compares fixed ordering, short-lived feedback, seven-day feedback, 30-day opt-in feedback, stated priorities and a no-hold control. The opt-in run has a 90% usefulness gate. Stated priorities have a 98% gate. It asserts that urgent choices survive and remembered feedback never reduces useful deliveries versus the two baseline modes in each synthetic profile. This is a regression check. Measure real owner satisfaction separately.
 
+## Activity in chat and voice
+
+Use the disposable paths and ports above. For a blank Activity owner, start the fixture with
+`--activity --voice`. Append `--responses` to use hosted Responses delegation on a separate
+run. Hosted Responses uses the OpenAI model ID without the GAIA provider prefix. Set
+`GPT_LIVE_RESPONSES_MODEL` to override it. This enables local planning and context references with preparation permissions.
+No external write permissions are needed. The managed voice tests use a synthetic microphone.
+
+```powershell
+$tests = 'packages/backend-core/test/acceptance/insights'
+node --import tsx "$tests/Insights.local.mts" --activity --voice
+```
+
+In the other shell, run these individually. Use a new fixture for each to avoid old titles,
+pending reviews or an already spent interruption budget. `--listen` needs `OPENAI_API_KEY`
+in the test shell to independently transcribe received audio. These cases use live providers
+and can incur charges. Browser readout additionally requires the matching React preview.
+
+```powershell
+node --import tsx "$tests/ActivityConversation.acceptance.mts" --disposable-owner --lookup
+node --import tsx "$tests/ActivityConversation.acceptance.mts" --disposable-owner --lookup --voice --listen
+node --import tsx "$tests/ActivityConversation.acceptance.mts" --disposable-owner --lookup --realtime --listen
+node --import tsx "$tests/RoutinePreview.acceptance.mts" --disposable-owner
+node --import tsx "$tests/RoutinePreview.acceptance.mts" --disposable-owner --package-release
+node --import tsx "$tests/InsightsBrowserVoice.acceptance.mts" --assignments --spoken-reply
+```
+
+The first three checks compare a private lookup with a Fresh request. The routine test
+creates a completed timer, previews an explicit replacement date and uses a second Live call
+to check the source. With `--package-release`, this test enables dependency investigations on
+the disposable owner, verifies the public npm release of Express 5.0.1 and previews a read-only
+check for Express 5.1.0. Neither variant may change assignments, saved drafts or routine use
+counts during preview. The browser test checks a generic offer and local playback after acceptance.
+Stop the fixture by removing its temporary credential file, as above.
+
+### Managed WebRTC on GPT-Live
+
+Use a disposable LiveKit instance. Set `VOICE_MEDIA_LIVEKIT_API_URL`,
+`VOICE_MEDIA_LIVEKIT_WEBSOCKET_URL`, `VOICE_MEDIA_LIVEKIT_API_KEY` and
+`VOICE_MEDIA_LIVEKIT_API_SECRET` in the fixture shell. Keep secrets out of logs.
+Start a new fixture and run the second command in the test shell after it is ready.
+
+```sh
+node --import tsx "$tests/Insights.local.mts" --activity --voice --webrtc
+node --expose-gc --import tsx "$tests/ActivityConversation.acceptance.mts" --disposable-owner --lookup --voice --webrtc --listen
+```
+
+Append `--azure-live` to both commands to use the configured Azure deployment.
+The fixture disables WebSocket media fallback. This verifies the GAIA conversation
+and its Fresh counterpart through the media worker. The direct SDK bootstrap checks
+use a separate provider session without Activity tools.
+
+### Cross-provider voice checks
+
+Start `Insights.local.mts --activity --voice` with the optional flags below. The fixture
+uses `OPENAI_API_KEY` for managed voice and synthesis. These checks send synthetic audio
+to the chosen services. They use no private conversation data.
+
+| Provider | Fixture flag | Acceptance profile | Environment |
+| --- | --- | --- | --- |
+| OpenAI | None | `openai` (default) | `OPENAI_API_KEY` |
+| Azure OpenAI | `--azure` | `azure` | `AZURE_REALTIME_WSS_ENDPOINT` and `AZURE_REALTIME_WSS_ENDPOINT_KEY` for the same resource. Set `AZURE_REALTIME_DEPLOYMENT` when the GPT-Realtime-2.1 deployment has a custom name. |
+| Google AI | `--google` | `google`, `google-3.8`, `google-thinking` | `GOOGLE_AI_API_KEY` |
+| Vertex AI | `--vertex` | `vertex` | `VERTEX_PROJECT`, `VERTEX_LOCATION`, `VERTEX_REALTIME_LOCATION` and a valid `GOOGLE_APPLICATION_CREDENTIALS` file |
+| xAI | `--xai` | `xai`, `xai-thinking` | `XAI_API_KEY` |
+
+```powershell
+node --import tsx "$tests/ActivityConversation.acceptance.mts" --disposable-owner --lookup --realtime --voice-first --profile=google --listen
+node --import tsx "$tests/TrackingControl.acceptance.mts" --disposable-owner --realtime --profile=xai
+```
+
+The first command asks GPT-Live about a synthetic assignment, ends that
+call, then asks in a separate provider conversation. With `--listen`, the lookup requires
+the complete title in the regular reply. It uses a second independent transcription
+if the first misses the title. For Fresh, both transcripts must omit the private title.
+To save verified audio, point `GAIA_ACTIVITY_AUDIO_CAPTURE` to an empty, private directory
+outside the repository. The script writes `managed.wav` or `realtime.wav` for regular
+calls and `managed-fresh.wav` or `realtime-fresh.wav` for Fresh. It never overwrites a capture.
+
+The tracking case checks an exact in-app
+decision for a read-only timer, first starting and then pausing it. Use `--reject`
+to exercise denial instead. A model that fails to request the control is a failed scenario.
+Inspect the current assignment revision before repeating it.
+
 ## Interpreting results
 
 The paired ranking replay uses four synthetic owners with one interruption per available day. Each owner has 180 days, 17 held days and 163 selections. A selection counts as useful when it matches that day's hidden preference or selects an urgent item. The test alternates which ordinary item is newer, checks the urgent choices separately and allows negative feedback on two out of three days. The stated-preference run supplies a recognized preference record three days after a change. It does not test recognition of arbitrary text.
@@ -213,3 +297,17 @@ The paired ranking replay uses four synthetic owners with one interruption per a
 Report this metric as useful selections out of 652. It does not measure detection recall, successful push delivery or whether the owner read an alert. The SQL lifecycle suite separately covers competing Personal and project alerts, enforced limits, acknowledgments and retries.
 
 The managed voice exercise checks the caller transcript, response audio and memory attribution. The browser exercise checks one generic announcement, playback events and Fresh suppression in a muted browser. Neither proves physical speaker output. Use separate native device checks for audible speech, accessibility, background handling, deep links and OS push. Provider sandboxes, signed push delivery, simultaneous device testing and independent held-out incident sets are separate release checks.
+
+### Azure GPT-Live acceptance
+
+For an isolated owner, supply the existing OpenAI test key for synthetic speech, grading
+and backend tasks plus the Azure resource settings from the Live voice operations guide.
+Pass `--activity --voice --azure-live` to `Insights.local.mts`. Wait for readiness,
+then run `ActivityConversation.acceptance.mts --disposable-owner --lookup --voice --listen --azure-live`
+with the same `GAIA_INSIGHTS_FIXTURE_FILE`. This checks title readback and Fresh exclusion.
+To exercise cold voice discovery, start the disposable backend without opening a client.
+Add `--overlap-voices` to the acceptance command. It lists speech voices concurrently with
+reading the active session and keeps the normal 30-second HTTP limit. If the read times
+out, check API responsiveness separately from the media worker and the returned audio.
+Use `RoutinePreview.acceptance.mts --disposable-owner --azure-live` for a read-only
+preview and a second call. The existing `--azure` fixture flag targets legacy Realtime.

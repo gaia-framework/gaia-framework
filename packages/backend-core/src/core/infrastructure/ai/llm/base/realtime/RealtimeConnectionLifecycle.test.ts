@@ -20,7 +20,7 @@ class PendingSocket extends EventEmitter {
 
 for (const [name, Provider, readyEvent, voice] of [
   ['OpenAI', OpenAIRealtimeProvider, 'session.created', 'marin'],
-  ['Azure', AzureRealtimeProvider, 'session.created', 'marin'],
+  ['Azure', AzureRealtimeProvider, 'session.updated', 'marin'],
   ['xAI', XAIRealtimeProvider, 'session.updated', 'ara'],
 ] as const) {
   describe(`${name} asynchronous connection lifecycle`, () => {
@@ -38,7 +38,9 @@ for (const [name, Provider, readyEvent, voice] of [
       registry.getSchemasForReferences.returns([]);
       history.send.returns([]);
       config.getString.returns('test-key');
-      config.get.returns({ endpoint: 'wss://azure.example/realtime', endpointKey: 'test-key' });
+      config.getOptional.withArgs('ai.llm.providers.azure.endpoints.realtimeWss').returns({
+        endpoint: 'wss://example.openai.azure.com/openai/realtime', endpointKey: 'test-key',
+      });
       const sockets: PendingSocket[] = [];
       const createSocket = sandbox.stub().callsFake(() => {
         const socket = new PendingSocket();
@@ -62,13 +64,24 @@ for (const [name, Provider, readyEvent, voice] of [
       Reflect.set(provider, 'configService', config);
       Reflect.set(provider, 'promptTemplates', { defaultSystemMessage: 'Test instructions' });
       Reflect.set(provider, 'createWebSocket', createSocket);
-      Reflect.set(provider, 'handleIncomingMessage', dispatch);
+      if (name === 'Azure') {
+        // After configuration the shared message handler parses frames and sanitizes malformed payloads.
+        Reflect.set(provider, 'eventDispatcher', { dispatch });
+        Reflect.set(provider, 'emitError', sandbox.stub());
+      } else {
+        Reflect.set(provider, 'handleIncomingMessage', dispatch);
+      }
 
       return { provider, registry, events, history, createSocket, dispatch, sockets, map, logger };
     }
 
     function ready(socket: PendingSocket) {
       socket.emit('open');
+      if (name === 'Azure') {
+        socket.emit('message', Buffer.from(JSON.stringify({
+          type: 'session.created', session: { model: 'gpt-realtime-2.1' },
+        })));
+      }
       socket.emit('message', Buffer.from(JSON.stringify({ type: readyEvent })));
     }
 

@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { AZURE_LIVE_ID } from '../../../ai/llm/providers/azure/live/AzureLiveConfig.js';
 import { FAMILIAR_LIVE_MODEL } from '../../../ai/llm/providers/familiar/live/FamiliarLiveConfig.js';
 import type { MediaAdmission } from '../../../services/voice/media/VoiceMediaWorkerSession.js';
 import type { VoiceSessionRecord } from '../../../../domain/models/voice/VoiceSession.js';
@@ -32,7 +33,9 @@ export class KnexVoiceMediaLease {
 
       const provider = input.model === FAMILIAR_LIVE_MODEL ? 'familiar' : 'openai';
 
-      if (session.modelId !== `${provider}:${input.model}` || session.voice !== input.voice
+      const modelId = input.model === AZURE_LIVE_ID ? AZURE_LIVE_ID : `${provider}:${input.model}`;
+
+      if (session.modelId !== modelId || session.voice !== input.voice
         || (session.clientTransport ?? 'websocket') !== input.transport
         || (session.mediaGeneration ?? session.generation) !== input.mediaGeneration)
         return false;
