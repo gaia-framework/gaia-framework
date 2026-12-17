@@ -1,7 +1,7 @@
 import type { ToolInvocationContentItem } from '../../../../domain/models/messages/Message.js';
 import type { ContextScopeResolver } from '../../../../domain/ports/services/ContextScopeResolver.js';
 import type { ContextScope } from '../../../../domain/models/projects/ContextScope.js';
-import { isIdentityFunction } from '../../../../domain/services/memory/FreshChatPolicy.js';
+import { isIdentityFunction, isMemoryToolReference } from '../../../../domain/services/memory/FreshChatPolicy.js';
 import { inject, injectable, multiInject } from 'inversify';
 import { Tool } from '../base/Tool.js';
 import type { ToolAvailabilityRequest } from '../base/Tool.js';
@@ -13,6 +13,13 @@ import { ConfigService } from '@gaia-framework/config';
 import { ToolApprovalPolicy } from '../../../../domain/services/runs/RunApprovalService.js';
 import { ToolArgumentDisplayPolicy } from '../../../../domain/models/tools/ToolArgumentDisplay.js';
 import type { ToolResultDisplayProjector } from '../base/ToolSpec.js';
+
+// Check both function and group names after assistant selections are expanded.
+// An unavailable GAIA tool must also stay out of provider-native fallback.
+function allowedInChat(scope: ContextScope | undefined, name: string, owner?: Tool): boolean {
+  if (!scope?.fresh) return true;
+  return !isMemoryToolReference(name) && (!owner || !isMemoryToolReference(owner.id));
+}
 
 /**
  * The ToolRegistry class is responsible for managing and retrieving tools and their schemas.
@@ -48,7 +55,11 @@ export class ToolRegistry {
     conversationId?: string,
     contextScope?: ContextScope,
   ): Promise<{ name: string }[]> {
-    const scope = conversationId ? await this.scopes!.resolve(userId, conversationId, contextScope) : contextScope;
+    // Realtime can open without a saved conversation. Use the same inherited
+    // account policy as instruction composition, unless the caller captured one.
+    const scope = conversationId
+      ? await this.scopes!.resolve(userId, conversationId, contextScope)
+      : contextScope ?? await this.scopes?.resolve(userId);
     const request = createAvailabilityRequest(userId, conversationId, scope);
     const schemas = references == null
       ? this.getAllSchemas()
@@ -57,7 +68,8 @@ export class ToolRegistry {
     const owners = this.functionOwners();
     const available = await Promise.all(schemas.map(async schema => {
       const owner = owners.get(schema.name);
-      if (!owner || scope?.mode === 'project-only' && ['store_user_fact', 'get_user_facts'].includes(schema.name)) return;
+      if (!owner || !allowedInChat(scope, schema.name, owner)) return;
+      if (scope?.mode === 'project-only' && ['store_user_fact', 'get_user_facts'].includes(schema.name)) return;
       if (owner.isAvailableForUser && !await owner.isAvailableForUser(schema.name, userId, request)) return;
 
       return { name: schema.name };
@@ -71,7 +83,8 @@ export class ToolRegistry {
       ...Object.keys(tool.getFunctionMappings()),
     ]));
     const providerReferences = references?.filter(reference =>
-      !registeredReferences.has(reference.name) && !isIdentityFunction(reference.name)) ?? [];
+      !registeredReferences.has(reference.name) && !isIdentityFunction(reference.name)
+      && allowedInChat(scope, reference.name)) ?? [];
 
     return [
       ...available.filter((reference): reference is { name: string } => reference !== undefined),
@@ -85,7 +98,7 @@ export class ToolRegistry {
     request?: ToolAvailabilityRequest
   ): Promise<boolean> {
     const tool = this.findToolForFunction(functionName);
-    if (!tool) return false;
+    if (!tool || !allowedInChat(request?.contextScope, functionName, tool)) return false;
 
     return tool.isAvailableForUser ? tool.isAvailableForUser(functionName, userId, request) : true;
   }

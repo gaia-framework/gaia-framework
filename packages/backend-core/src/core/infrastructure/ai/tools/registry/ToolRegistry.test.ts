@@ -5,6 +5,8 @@ import { SubagentReportTool } from '../implementations/subagents/SubagentReportT
 import { expect } from "chai";
 import sinon from "sinon";
 import { ToolRegistry } from "./ToolRegistry.js";
+import { PERSONAL_CONTEXT_SCOPE } from '../../../../domain/models/projects/ContextScope.js';
+import { createAvailabilityRequest } from '../base/ToolAvailabilityRequest.js';
 import { Tool } from "../base/Tool.js";
 import { FunctionToolSchema } from "../../../../domain/models/tools/schemas/FunctionToolSchema.js";
 import { NewsTool } from "../implementations/search/NewsTool.js";
@@ -158,6 +160,66 @@ describe("ToolRegistry", () => {
       .to.deep.equal([{ name: 'get_news' }]);
     expect(await registry.resolveForUser('owner', []))
       .to.deep.equal([]);
+  });
+
+  it('keeps memory and outstanding work out of Fresh catalogs, including assistant and provider references', async () => {
+    const fresh = { ...PERSONAL_CONTEXT_SCOPE, fresh: true as const };
+    const allowed = sinon.stub<[string, string], Promise<boolean>>().resolves(true);
+    toolB.isAvailableForUser = allowed;
+    toolB.id = 'insights';
+    toolB.getFunctionMappings.returns({ list_insights: async () => [], related_read: async () => [] });
+    toolB.getSchemas.returns([{ ...schemaB, name: 'list_insights' }, { ...schemaB, name: 'related_read' }]);
+    const scoped = new ToolRegistry(sinon.createStubInstance(ConfigService), [toolA, toolB], {
+      ...personalContextScopes,
+      resolve: async () => fresh,
+    });
+
+    const selection = ['get_weather', 'insights', 'list_insights', 'query_memory', 'find_work', 'conversationRecall',
+      'get_adaptive_identity', 'web_search_preview'].map(name => ({ name }));
+    expect(await scoped.resolveForUser('owner', undefined, 'fresh-chat')).to.deep.equal([{ name: 'get_weather' }]);
+    expect(await scoped.resolveForUser('owner', selection, 'fresh-chat')).to.deep.equal([
+      { name: 'get_weather' }, { name: 'web_search_preview' },
+    ]);
+    const request = createAvailabilityRequest('owner', 'fresh-chat', fresh);
+    expect(await scoped.isAvailableForUser('list_insights', 'owner', request)).to.equal(false);
+    expect(await scoped.isAvailableForUser('related_read', 'owner', request)).to.equal(false);
+    expect(await scoped.isAvailableForUser('get_weather', 'owner', request)).to.equal(true);
+    sinon.assert.notCalled(allowed);
+  });
+
+  it('honors the account Fresh default before a Realtime call has a conversation ID', async () => {
+    toolB.id = 'memory';
+    toolB.getFunctionMappings.returns({ query_memory: async () => [] });
+    toolB.getSchemas.returns([{ ...schemaB, name: 'query_memory' }]);
+    const scoped = new ToolRegistry(sinon.createStubInstance(ConfigService), [toolA, toolB], {
+      ...personalContextScopes,
+      resolve: async (_userId, conversationId) => conversationId
+        ? PERSONAL_CONTEXT_SCOPE
+        : { ...PERSONAL_CONTEXT_SCOPE, fresh: true },
+    });
+
+    expect(await scoped.resolveForUser('owner')).to.deep.equal([{ name: 'get_weather' }]);
+    const assistant = [{ name: 'memory' }];
+    expect(await scoped.resolveForUser('owner', assistant)).to.deep.equal([]);
+    expect(await scoped.resolveForUser('owner', assistant, 'regular-chat')).to.deep.equal([{ name: 'query_memory' }]);
+    expect(await scoped.resolveForUser('owner', assistant, undefined, PERSONAL_CONTEXT_SCOPE))
+      .to.deep.equal([{ name: 'query_memory' }]);
+  });
+
+  it('retains authorized explicit tool lookup in both ordinary and on-request chats', async () => {
+    const allowed = sinon.stub<[string, string], Promise<boolean>>().resolves(true);
+    toolB.isAvailableForUser = allowed;
+    toolB.id = 'memory';
+    toolB.getFunctionMappings.returns({ query_memory: async () => [] });
+    toolB.getSchemas.returns([{ ...schemaB, name: 'query_memory' }]);
+
+    for (const scope of [PERSONAL_CONTEXT_SCOPE, { ...PERSONAL_CONTEXT_SCOPE, workUpdates: 'on_request' as const }]) {
+      expect(await registry.resolveForUser('owner', [{ name: 'memory' }], 'chat', scope))
+        .to.deep.equal([{ name: 'query_memory' }]);
+      expect(await registry.isAvailableForUser('query_memory', 'owner', createAvailabilityRequest('owner', 'chat', scope)))
+        .to.equal(true);
+    }
+    sinon.assert.callCount(allowed, 4);
   });
 
   it('rechecks changing account eligibility without mutating the singleton catalog', async () => {

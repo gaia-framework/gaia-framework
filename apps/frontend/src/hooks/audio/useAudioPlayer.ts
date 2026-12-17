@@ -8,7 +8,7 @@ interface UseAudioPlayerParams {
 
 export function useAudioPlayer({ onPlayError }: UseAudioPlayerParams) {
   const playerRef = useRef<WebAudioPlayer | null>(null);
-  const schedulingChainRef = useRef<Promise<void>>(Promise.resolve());
+  const schedulingChainRef = useRef(Promise.resolve(true));
   const playbackGenerationRef = useRef(0);
 
   useEffect(() => {
@@ -23,10 +23,11 @@ export function useAudioPlayer({ onPlayError }: UseAudioPlayerParams) {
     const playbackGeneration = playbackGenerationRef.current;
     const scheduledPlayback = schedulingChainRef.current.then(async () => {
       const player = playerRef.current;
-      if (!player) return;
+      if (!player || playbackGeneration !== playbackGenerationRef.current) return false;
 
       const binaryString = atob(base64Audio);
       const len = binaryString.length;
+      if (!len || len % 2) throw new Error('Invalid PCM16 audio frame');
       const bytes = new Uint8Array(len);
       for (let i = 0; i < len; i++) {
         bytes[i] = binaryString.charCodeAt(i);
@@ -37,25 +38,21 @@ export function useAudioPlayer({ onPlayError }: UseAudioPlayerParams) {
       const inputSampleRate = 24000;
       const outputSampleRate = player.audioContext.sampleRate;
       const resampledFloat32 = await resampleBuffer(float32, inputSampleRate, outputSampleRate);
-      if (playbackGeneration !== playbackGenerationRef.current) {
-        return;
-      }
-
-      try {
-        player.playResampledBuffer(resampledFloat32);
-      } catch (error) {
-        onPlayError?.(error as Error);
-      }
+      if (playbackGeneration !== playbackGenerationRef.current) return false;
+      player.playResampledBuffer(resampledFloat32);
+      return true;
     }).catch((error) => {
-      onPlayError?.(error as Error);
+      if (playbackGeneration === playbackGenerationRef.current) onPlayError?.(error as Error);
+      return false;
     });
 
-    schedulingChainRef.current = scheduledPlayback.catch(() => undefined);
+    schedulingChainRef.current = scheduledPlayback;
     return scheduledPlayback;
   }, [onPlayError]);
 
   const clearPlayer = useCallback(() => {
     playbackGenerationRef.current += 1;
+    schedulingChainRef.current = Promise.resolve(true);
     playerRef.current?.clear();
   }, []);
 

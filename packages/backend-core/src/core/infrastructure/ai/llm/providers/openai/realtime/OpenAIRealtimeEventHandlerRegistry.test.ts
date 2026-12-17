@@ -648,6 +648,27 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
     return { playbackRegistry, playbackDispatcher, continuationId };
   }
 
+  it("claims a terminal event once even while its tool is still running", async () => {
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    toolExecutor.execute.callsFake(async () => {
+      await blocked;
+      return { temperature: 72 };
+    });
+
+    const { playbackDispatcher, playbackResponses, completion } = await beginPlayback();
+    const done = playbackResponses.find(event => event.data?.type === "response.done").data;
+    const replay = () => playbackDispatcher.dispatch({ ...done, event_id: "replay" }, "conn-1");
+    const duplicate = replay();
+    release();
+    await Promise.all([completion, duplicate]);
+    await replay();
+
+    sinon.assert.calledOnce(toolExecutor.execute);
+    sinon.assert.calledOnce(webSocketService.sendMessage);
+    expect(playbackResponses.filter(event => event.data?.type === "response.done")).to.have.length(1);
+  });
+
   it("can wait for client playback before continuing after realtime tool outputs", async () => {
     const { playbackRegistry, continuationId } = await pendingPlayback();
     await playbackRegistry.continueAfterClientPlayback("other-connection", continuationId, true);
@@ -1791,7 +1812,14 @@ describe("OpenAIRealtimeEventHandlerRegistry", () => {
     }, "conn-1");
     await send("old");
     await send("old", true);
+    await dispatcher.dispatch({
+      type: "response.done",
+      event_id: "cancelled",
+      response: { id: "old", status: "cancelled", output: [] },
+    } as any, "conn-1");
     await send("new");
+    await send("old");
+    await send("old", true);
     const frames = responses.filter(event => event.data?.type === "response.output_audio.delta");
     expect(frames.map(event => event.data.response_id)).to.deep.equal(["old", "new"]);
     expect(responses.some(event => event.data?.delta === "late caption")).to.equal(false);

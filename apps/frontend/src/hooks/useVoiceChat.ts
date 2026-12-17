@@ -1,5 +1,6 @@
 import { hasViewableWebSources } from '../utils/messageWebSources';
 import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react';
+import { RealtimePlayback } from '../lib/audio/RealtimePlayback';
 import { useAudioSession } from './audio/useAudioSession';
 import { useWebSocket } from './useWebSocket';
 import logger from '../utils/logger';
@@ -107,7 +108,7 @@ export function useVoiceChat({
   });
   const textByContentItemIdRef = useRef<Map<string, string>>(new Map());
   const userTranscriptItemIdsRef = useRef<Set<string>>(new Set());
-  const acknowledgedContinuationIdsRef = useRef<Set<string>>(new Set());
+  const playbackRef = useRef(new RealtimePlayback());
 
   const getRealtimeMessageOptions = useCallback((jsonData: any) => {
     const options: {
@@ -233,7 +234,7 @@ export function useVoiceChat({
     realtimeCanonicalSessionActiveRef.current = false;
     textByContentItemIdRef.current.clear();
     userTranscriptItemIdsRef.current.clear();
-    acknowledgedContinuationIdsRef.current.clear();
+    playbackRef.current = new RealtimePlayback();
   }, []);
 
   const handleBinaryMessage = useCallback((data: ArrayBuffer) => {
@@ -334,6 +335,15 @@ export function useVoiceChat({
       setRealtimeSessionId(jsonData.sessionId);
     }
 
+    const playback = playbackRef.current;
+    const identifier = jsonData.response_id ?? jsonData.responseId ?? jsonData.response?.id;
+    const responseId = typeof identifier === 'string' ? identifier : undefined;
+    const entryId = jsonData.entryId ?? jsonData.timelineItemId;
+    const clearPlayback = () => {
+      clearAssistantOutput();
+      clearPlayer();
+    };
+
     switch (jsonData.type) {
       case 'realtime.model':
         setEffectiveModel(jsonData.model);
@@ -357,8 +367,12 @@ export function useVoiceChat({
         appendMessage('Provider session created.', 'info');
         break;
 
+      case 'response.created':
+        playback.observe(responseId);
+        break;
+
       case 'response.output_audio_transcript.delta':
-        if (realtimeCanonicalSessionActiveRef.current) {
+        if (realtimeCanonicalSessionActiveRef.current || !playback.observe(responseId)) {
           break;
         }
 
@@ -406,7 +420,7 @@ export function useVoiceChat({
 
       case 'conversation.entry.delta':
         {
-          if (!conversationId || !jsonData.delta || !hasRealtimeMessageMetadata(jsonData)) {
+          if (!conversationId || !jsonData.delta || !hasRealtimeMessageMetadata(jsonData) || !playback.acceptsEntry(entryId)) {
             break;
           }
 
@@ -513,6 +527,9 @@ export function useVoiceChat({
             break;
           }
 
+          // Keep tool results and saved messages after the spoken reply was cut short.
+          if (contentItem.type === 'text' && !playback.acceptsEntry(entryId)) break;
+
           if (entryRole === 'assistant' || jsonData.role === 'tool') {
             updateStreamingAssistantContentItem(
               conversationId,
@@ -528,7 +545,7 @@ export function useVoiceChat({
         {
           const entryData = hasRealtimeMessageMetadata(jsonData) ? jsonData : jsonData.item;
 
-          if (!conversationId || !hasRealtimeMessageMetadata(entryData)) {
+          if (!entryData || !hasRealtimeMessageMetadata(entryData)) {
             break;
           }
 
@@ -546,16 +563,20 @@ export function useVoiceChat({
             break;
           }
 
-          registerRealtimeMessageItem(conversationId, role, getRealtimeMessageOptions(entryData));
+          const id = entryData.entryId ?? entryData.timelineItemId;
+          if (!playback.acceptsEntry(id)) break;
+          if (role === 'assistant') playback.entry(id);
+          if (conversationId) registerRealtimeMessageItem(conversationId, role, getRealtimeMessageOptions(entryData));
           break;
         }
 
+      case 'conversation.entry.interrupted':
+      case 'conversation.item.interrupted':
+        if (playback.interruptEntry(entryId)) clearPlayback();
+        break;
+
       case 'response.output_audio.delta':
-        if (jsonData.delta) {
-          void playAudioFromBase64(jsonData.delta);
-        } else {
-          logger.warn('No audio data found in response.output_audio.delta event.');
-        }
+        playback.schedule(responseId, () => playAudioFromBase64(typeof jsonData.delta === 'string' ? jsonData.delta : ''));
 
         break;
 
@@ -567,35 +588,31 @@ export function useVoiceChat({
 
           const continuationId = jsonData.continuationId;
 
-          if (acknowledgedContinuationIdsRef.current.has(continuationId)) {
-            break;
-          }
-
-          acknowledgedContinuationIdsRef.current.add(continuationId);
-          void (async () => {
-            const result = await waitForPlaybackCompletion();
-            if (!acknowledgedContinuationIdsRef.current.has(continuationId)) return;
-            const cancelled = result !== 'completed';
-            if (cancelled && jsonData.playbackCancellation !== true) return;
-
+          void playback.receipt(continuationId, responseId, waitForPlaybackCompletion, jsonData.reason).then(result => {
+            if (!result || playback !== playbackRef.current) return;
+            if (result === 'cancelled' && jsonData.playbackCancellation !== true) return;
             sendJsonMessageRef.current({
-              type: cancelled
-                ? 'realtime.response.continuation.playback_cancelled'
-                : 'realtime.response.continuation.playback_completed',
+              type: 'realtime.response.continuation.playback_' + result,
               continuationId,
             });
-          })();
+          });
           break;
         }
 
       case 'input_audio_buffer.speech_started':
         appendAudioMessage('<< Speech Started >>', 'info');
-        clearAssistantOutput();
-        clearPlayer();
+        playback.interrupt();
+        clearPlayback();
         break;
 
       case 'response.done':
-        appendMessage('Response completed.', 'info');
+        if (['failed', 'cancelled', 'incomplete'].includes(jsonData.response?.status)) {
+          if (playback.interrupt(responseId)) clearPlayback();
+          appendMessage('Response stopped.', 'info');
+        } else {
+          playback.complete(responseId);
+          appendMessage('Response completed.', 'info');
+        }
         break;
 
       case 'conversation.entry.completed':
