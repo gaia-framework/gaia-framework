@@ -33,11 +33,11 @@ function eligible(job: Work, snapshot: Snapshot, minutes: number) {
 
 // Remove only the first step from the selected job, then test whether any
 // previously feasible, earlier deadline would lose its place.
-function protectsDeadlines(snapshot: Snapshot, candidate: Work) {
+function protectsDeadlines(snapshot: Snapshot, candidate: Work, breakTie: (a: Work, b: Work) => number) {
   const { jobs, now, end } = snapshot;
   const pending = jobs.filter((j) => j.due > now && j.due <= end && j.due <= candidate.due);
   const free = openings(snapshot);
-  const protectedJobs = feasibleJobs(pending, free);
+  const protectedJobs = feasibleJobs(pending, free, breakTie);
   const after = now + candidate.steps[0].minutes * minute;
   const other = pending.filter((j) => protectedJobs.has(j) && j !== candidate);
   if (protectedJobs.has(candidate) && candidate.steps.length > 1)
@@ -100,15 +100,14 @@ export function nextAction(snapshot: Snapshot, input: Budget) {
   const candidates = snapshot.jobs.filter(
     (job) => (!input.goalId || job.id === input.goalId) && eligible(job, snapshot, availableMinutes),
   );
-  candidates.sort(
-    (a, b) =>
-      a.due - b.due ||
-      ownerPriority(snapshot, a) - ownerPriority(snapshot, b) ||
-      priority(snapshot, a) - priority(snapshot, b) ||
-      a.steps[0].minutes - b.steps[0].minutes ||
-      a.id.localeCompare(b.id),
-  );
-  const selected = candidates.find((job) => protectsDeadlines(snapshot, job));
+  // When only one tied job can fit, protect the same work we would recommend.
+  const breakTie = (a: Work, b: Work) =>
+    ownerPriority(snapshot, a) - ownerPriority(snapshot, b) ||
+    priority(snapshot, a) - priority(snapshot, b) ||
+    a.steps[0].minutes - b.steps[0].minutes ||
+    a.id.localeCompare(b.id);
+  candidates.sort((a, b) => a.due - b.due || breakTie(a, b));
+  const selected = candidates.find((job) => protectsDeadlines(snapshot, job, breakTie));
   if (!selected) return { ...result, status: 'no_fit' };
   const recommendation = recommend(snapshot, selected);
   return { ...result, status: 'recommended', recommendation };

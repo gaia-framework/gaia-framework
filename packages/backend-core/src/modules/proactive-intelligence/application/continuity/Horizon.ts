@@ -251,11 +251,15 @@ export function workMinutes(job: Work) {
 
 // Protect earlier deadlines when the whole workload cannot fit. All steps may
 // be split, so cumulative open time is sufficient for this admission pass.
-export function feasibleJobs(jobs: Work[], free: Availability['busy']) {
+export function feasibleJobs(
+  jobs: Work[],
+  free: Availability['busy'],
+  breakTie: (a: Work, b: Work) => number = (a, b) => a.id.localeCompare(b.id),
+) {
   const accepted = new Set<Work>();
   let capacity = 0;
   let index = 0;
-  for (const job of jobs.sort((a, b) => a.due - b.due || a.id.localeCompare(b.id))) {
+  for (const job of jobs.sort((a, b) => a.due - b.due || breakTie(a, b))) {
     while (index < free.length && free[index].end <= job.due) {
       capacity += free[index].end - free[index].start;
       index++;
@@ -460,13 +464,20 @@ export function forecastJobs(
   if (selected && constraint?.before !== undefined)
     selected.due = Math.min(selected.due, constraint.before);
   const pending = relevant.filter(j => planning && cal.zoneSupported && j.due > now && j.due <= until);
-  const feasible = feasibleJobs(pending, free);
+  let feasible = feasibleJobs(pending, free);
   // A constrained job has both a release time and a deadline. Reserve its
   // latest possible block first so flexible jobs can move into earlier gaps.
   const constrained = constraint?.earliest === undefined ? undefined : selected;
-  const reserved = constrained && feasible.has(constrained) && reserve(constrained, free, constraint?.earliest);
+  if (constrained && feasible.has(constrained) && !reserve(constrained, free, constraint?.earliest)) {
+    // The first pass charged this job's time before checking its release time.
+    // A failed reservation leaves all slots free for the remaining deadlines.
+    feasible = feasibleJobs(
+      pending.filter((job) => job !== constrained),
+      free,
+    );
+  }
   for (const job of relevant.sort((x, y) => y.due - x.due || x.id.localeCompare(y.id))) {
-    const fit = job === constrained ? !!reserved : feasible.has(job) && schedule(job, free);
+    const fit = feasible.has(job) && (job === constrained || schedule(job, free));
     if (job === selected && target !== undefined) job.due = target;
     if (!job.goal || (!constraint && !Number.isFinite(job.due) && job.linked.length < 2)) continue;
     result.set(job.id, assessment(job, cal, now, fit, zone, pending.length > 1, planning));

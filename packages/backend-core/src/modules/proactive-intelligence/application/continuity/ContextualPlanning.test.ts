@@ -54,8 +54,8 @@ function input(...jobs: Work[]): Snapshot {
   };
 }
 
-const next = (s: Snapshot, minutes: number) =>
-  nextResponse.parse(nextAction(s, { availableMinutes: minutes }));
+const next = (s: Snapshot, minutes: number, goalId?: string) =>
+  nextResponse.parse(nextAction(s, { availableMinutes: minutes, goalId }));
 
 describe('Contextual planning', () => {
   it('uses the uninterrupted window, including seconds, with either form of budget', () => {
@@ -85,6 +85,8 @@ describe('Contextual planning', () => {
 
   it('preserves a feasible earlier deadline even for an explicitly focused goal', () => {
     const s = input(work(id, 14, 15), work(second, 5));
+    s.jobs[1].goal!.title = 'Windows release';
+    s.priorities = ['Windows'];
     assert.equal(nextAction(s, { goalId: second, availableMinutes: 5 }).status, 'no_fit');
     assert.equal(next(s, 20).recommendation?.goalId, id);
   });
@@ -147,6 +149,15 @@ describe('Contextual planning', () => {
     assert.equal(next(s, 20).recommendation?.goalId, second);
   });
 
+  it('breaks ties by preference and duration when only one goal can fit by the shared deadline', () => {
+    const s = input(work(id, 30, 60), work(second, 45, 60));
+    s.jobs[1].goal!.title = 'Windows release';
+    s.priorities = ['Windows'];
+    assert.equal(next(s, 60).recommendation?.goalId, second);
+    assert.equal(next(s, 60, second).recommendation?.goalId, second);
+    assert.equal(next(input(work(id, 45, 60), work(second, 30, 60)), 60).recommendation?.goalId, second);
+  });
+
   it('does not charge a second estimate for a hypothetically cleared tracked step', () => {
     const job = work(id, 10, 61);
     job.dependency = 'pending';
@@ -167,6 +178,39 @@ describe('Contextual planning', () => {
     assert.ok(result.proposed?.startBy);
     assert.ok(Date.parse(result.proposed.startBy) >= at(30));
     assert.equal(result.affected[0].goalId, second);
+  });
+
+  it('releases time for other goals when a delayed start makes the selected deadline impossible', () => {
+    const s = input(work(id, 60, 61), work(second, 45, 91));
+    const delayed = compareScenario(s, id, { type: 'delay_start', startAt: iso(at(30)) });
+    assert.ok(delayed.current?.startBy);
+    assert.equal(delayed.proposed?.status, 'behind');
+    assert.equal(delayed.proposed?.startBy, undefined);
+    assert.equal(delayed.affected[0]?.goalId, second);
+    const longer = compareScenario(s, id, { type: 'effort', step: 1, minutes: 61 });
+    assert.deepEqual(delayed.affected, longer.affected);
+  });
+
+  it('reconsiders competing work after a late dependency clearance without displacing earlier deadlines', () => {
+    const urgent = work('6cccb36e-6c3b-4390-ac00-3595133bc4f9', 20, 21);
+    const job = work(id, 40, 71);
+    const wait = { label: 'npm test@1.0.0', minutes: 10 };
+    job.dependency = 'pending';
+    job.positions = [0, 1];
+    job.steps.unshift(wait);
+    job.goal!.steps.unshift({ ...wait, done: false });
+    const s = input(job, work(second, 45, 96), urgent);
+    const original = structuredClone(s);
+    const late = compareScenario(s, id, { type: 'dependency', availableAt: iso(at(35)) });
+    assert.equal(late.proposed?.status, 'behind');
+    assert.deepEqual(
+      late.affected.map((change) => change.goalId),
+      [second],
+    );
+    const early = compareScenario(s, id, { type: 'dependency', availableAt: iso(at(25)) });
+    assert.ok(early.proposed?.startBy);
+    assert.deepEqual(early.affected, []);
+    assert.deepEqual(s, original);
   });
 
   it('keeps the ordinary forecast horizon when another commitment falls after the last goal', () => {

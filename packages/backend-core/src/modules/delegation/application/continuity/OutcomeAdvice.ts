@@ -153,7 +153,7 @@ export function outcomeAdvice(history: Assignment[], target: Target, dismissed: 
     JSON.stringify([
       result.title,
       target.routine ?? target.steps.map(shape),
-      samples.map((a) => a.id).sort(),
+      samples.map((a) => a.id).sort((left, right) => left.localeCompare(right, 'en')),
     ]),
     uuid.URL,
   );

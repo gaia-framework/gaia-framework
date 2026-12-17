@@ -407,7 +407,11 @@ export function PlanningAssistant({ data, scope, zone }: Props) {
           {compare && !['effort', 'prioritize'].includes(kind) && 'Choose a time in the next six weeks. '}
           Uses your planning hours and permitted sources. Nothing will be scheduled or saved.
         </small>
-        <button className="insight-primary planning-wide" disabled={pending || (compare && !goal)}>
+        <button
+          type="submit"
+          className="insight-primary planning-wide"
+          disabled={pending || (compare && !goal)}
+        >
           {pending ? 'Checking…' : compare ? 'Compare forecasts' : 'Find a next step'}
         </button>
       </form>
