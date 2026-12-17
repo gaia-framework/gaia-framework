@@ -18,6 +18,15 @@ interface Props {
   zone: string;
 }
 
+export const tracker = /^(?:pr|release|npm|consumer)\s/;
+
+function canSimulateClearance(goal: InsightContinuity['goals'][number]) {
+  const remaining = goal.steps.filter((step) => !step.done);
+  return (
+    remaining.some((step) => tracker.test(step.label)) && remaining.some((step) => !tracker.test(step.label))
+  );
+}
+
 const changes = {
   target: 'Move the target',
   delay_start: 'Start later',
@@ -81,6 +90,30 @@ function planningError(error: unknown, kind?: PlanScenario['type']) {
   return 'Unable to calculate this estimate. Check the dates and dependencies, then refresh your goals and try again.';
 }
 
+function startDifference(delta: number) {
+  if (!delta) return 'unchanged';
+  const minutes = Math.round(Math.abs(delta) / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  const parts = [];
+  if (hours) parts.push(hours + ' hr');
+  if (remainder) parts.push(remainder + ' min');
+  const duration = minutes ? parts.join(' ') : 'less than a minute';
+  return duration + (delta < 0 ? ' earlier' : ' later');
+}
+
+function LatestStartChange({ current, proposed }: Readonly<ForecastComparison>) {
+  if (!current?.startBy || !proposed?.startBy) return null;
+  if (current.status === 'uncertain' || proposed.status === 'uncertain') return null;
+  const delta = Date.parse(proposed.startBy) - Date.parse(current.startBy);
+  if (!Number.isFinite(delta)) return null;
+  return (
+    <div className="planning-step">
+      <span>Estimated latest start · <strong>{startDifference(delta)}</strong></span>
+    </div>
+  );
+}
+
 interface ResultProps {
   result: NextAction | ForecastComparison;
   zone: string;
@@ -106,8 +139,8 @@ function Result({ result, zone, goalTitle }: ResultProps) {
               ? 'Suggested next step'
               : result.status === 'no_fit'
                 ? 'No uninterrupted step fits right now'
-                : 'Needs review'}{' '}
-            · {result.availableMinutes} min available
+                : 'Needs review'}
+            {result.status !== 'uncertain' && ' · ' + result.availableMinutes + ' min available'}
           </strong>
           {result.recommendation && (
             <>
@@ -134,6 +167,7 @@ function Result({ result, zone, goalTitle }: ResultProps) {
             {goalTitle && <strong>{goalTitle} · </strong>}
             {result.assumption}
           </div>
+          <LatestStartChange {...result} />
           <div className="forecast-comparison">
             {result.current && (
               <div>
@@ -331,8 +365,7 @@ export function PlanningAssistant({ data, scope, zone }: Props) {
                       value={key}
                       disabled={
                         (key === 'prioritize' && goals.length < 2) ||
-                        (key === 'dependency' &&
-                          !goal.steps.some((s) => !s.done && /^(pr|release|consumer|npm) /.test(s.label)))
+                        (key === 'dependency' && !canSimulateClearance(goal))
                       }
                     >
                       {text}

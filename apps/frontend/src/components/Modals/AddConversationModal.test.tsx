@@ -77,7 +77,7 @@ describe('AddConversationModal', () => {
     );
     expect(onHide).toHaveBeenCalledTimes(1);
     expect(title).toHaveValue('');
-    expect(instructions).toHaveValue('Keep answers concise.');
+    expect(instructions).toHaveValue('');
   });
   it.each([['fresh', true], ['regular', false]] as const)('sends the explicit %s override', async (mode, fresh) => {
     const add = vi.fn();
@@ -87,6 +87,19 @@ describe('AddConversationModal', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create' }));
     expect(add).toHaveBeenCalledWith('Research', 'model-current', '', undefined, { delegation: { enabled: false }, fresh });
   });
+  it('does not prefill the next chat with the instructions from a submitted Fresh chat', async () => {
+    const user = userEvent.setup();
+    const add = vi.fn();
+    render(<AddConversationModal show onHide={vi.fn()} addConversation={add} />);
+    await user.type(screen.getByLabelText('Title'), 'One-off');
+    await user.type(screen.getByLabelText(/Instructions/), 'Use private draft terms');
+    await user.selectOptions(screen.getByLabelText('Memory'), 'fresh');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await user.type(screen.getByLabelText('Title'), 'Next chat');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(add.mock.calls.map((call) => call[2])).toEqual(['Use private draft terms', '']);
+  });
+
   it('saves explicit delegation opt-in', async () => {
     const addConversation = vi.fn();
     render(<AddConversationModal show onHide={vi.fn()} addConversation={addConversation} />);

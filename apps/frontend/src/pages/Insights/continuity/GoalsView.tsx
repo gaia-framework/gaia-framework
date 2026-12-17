@@ -1,4 +1,4 @@
-import { PlanningAssistant } from './PlanningAssistant';
+import { PlanningAssistant, tracker } from './PlanningAssistant';
 import type { InsightDestination } from '@gaia-framework/browser-sdk';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -31,7 +31,6 @@ type Props = {
   voiceAvailable: boolean;
   settings: (section?: 'channels' | 'schedule') => void;
 };
-const tracker = /^(?:pr|release|npm|consumer)\s/;
 const describe = (v: string) => v.replaceAll('_', ' ');
 const actions: Record<string, string> = {
   prefer_voice: 'Preferred speech',
@@ -487,7 +486,14 @@ export default function GoalsView(props: Readonly<Props>) {
         </div>
         {!editing && data.contextualPlanning && (
           <PlanningAssistant
-            key={[props.scope?.projectId, props.scope?.assistantId, data.revision, timeZone].join(':')}
+            key={JSON.stringify([
+              props.scope?.projectId,
+              props.scope?.assistantId,
+              data.revision,
+              timeZone,
+              // External milestones can finish without a settings revision.
+              data.goals.map((goal) => [goal.id, goal.steps.map((step) => step.done)]),
+            ])}
             data={data}
             scope={props.scope ?? {}}
             zone={timeZone}

@@ -50,6 +50,7 @@ const AddConversationModal: React.FC<AddConversationModalProps> = ({ show, onHid
       setWorkUpdates('inherit');
       setDelegationEnabled(false);
       setNewConvoTitle('');
+      setCustomInstructions('');
       onHide();
     }
   };

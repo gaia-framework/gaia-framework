@@ -148,6 +148,7 @@ it.each([
   expect(result).toHaveTextContent(heading);
   expect(result).toHaveTextContent('No calendar coverage');
   expect(result).not.toHaveTextContent('Suggested next step');
+  if (status === 'uncertain') expect(result).not.toHaveTextContent('min available');
 });
 
 it('can focus the recommendation on one active goal', async () => {
@@ -181,6 +182,46 @@ it('resets a custom duration and prevents dependency changes on a goal without p
     { ...scope, revision: 7, availableMinutes: 30 },
     { signal: expect.any(AbortSignal) },
   );
+});
+
+it('requires remaining work beyond a tracked prerequisite to simulate clearance', () => {
+  const goal = { ...data.goals[0], steps: [steps[0], steps[2]] };
+  render(<PlanningAssistant data={{ ...data, goals: [goal] }} zone={zone} scope={scope} />);
+  fireEvent.click(screen.getByText('Plan my time'));
+  change(/^Question/, 'compare');
+  expect(screen.getByRole('option', { name: 'Assume dependencies clear' })).toBeDisabled();
+});
+
+it.each([
+  ['2028-01-24T13:40:00Z', '20 min earlier'],
+  ['2028-01-24T15:30:00Z', '1 hr 30 min later'],
+  ['2028-01-24T14:00:00Z', 'unchanged'],
+])('summarizes the change in latest start for %s', async (startBy, difference) => {
+  api.comparePlanningScenario.mockResolvedValue({
+    ...comparison,
+    current: { ...forecast, startBy: '2028-01-24T14:00:00Z' },
+    proposed: { ...forecast, startBy },
+  });
+  open();
+  change(/^Question/, 'compare');
+  change(/^Explore a change/, 'prioritize');
+  fireEvent.click(screen.getByText('Compare forecasts'));
+  expect(await screen.findByRole('status')).toHaveTextContent('Estimated latest start · ' + difference);
+});
+
+it('does not claim a time saving when a forecast lacks reliable coverage', async () => {
+  api.comparePlanningScenario.mockResolvedValue({
+    ...comparison,
+    current: { ...forecast, startBy: '2028-01-24T14:00:00Z' },
+    proposed: { ...forecast, status: 'uncertain', startBy: '2028-01-24T15:00:00Z' },
+  });
+  open();
+  change(/^Question/, 'compare');
+  change(/^Explore a change/, 'prioritize');
+  fireEvent.click(screen.getByText('Compare forecasts'));
+  const result = await screen.findByRole('status');
+  expect(result).toHaveTextContent('Needs review');
+  expect(result).not.toHaveTextContent('1 hr later');
 });
 
 const start = '2028-01-24T15:15:00.000Z';
@@ -260,11 +301,11 @@ it('hides unsupported planning and discards late results when the destination ch
     push: false,
   };
   const onChange = vi.fn();
-  const page = (projectId: string, contextualPlanning?: boolean) => (
+  const page = (projectId: string, contextualPlanning?: boolean, goals = data.goals) => (
     <MemoryRouter>
       <GoalsView
         scope={{ projectId }}
-        data={{ ...data, contextualPlanning }}
+        data={{ ...data, goals, contextualPlanning }}
         prefs={prefs}
         onChange={onChange}
         settings={vi.fn()}
@@ -282,8 +323,18 @@ it('hides unsupported planning and discards late results when the destination ch
   fireEvent.click(screen.getByText('Find a next step'));
   expect(screen.getByText('Checking…')).toBeDisabled();
   const signal: AbortSignal = api.recommendNextAction.mock.calls[0][1].signal;
-  view.rerender(page('another', true));
+  // A tracker may complete without the account settings revision changing.
+  const refreshed = data.goals.map((goal) => ({
+    ...goal,
+    steps: goal.steps.map((step) => (step.label.startsWith('pr ') ? { ...step, done: true } : step)),
+  }));
+  view.rerender(page('release', true, refreshed));
   expect(signal.aborted).toBe(true);
+  fireEvent.click(screen.getByText('Plan my time'));
+  fireEvent.click(screen.getByText('Find a next step'));
+  const second: AbortSignal = api.recommendNextAction.mock.calls[1][1].signal;
+  view.rerender(page('another', true));
+  expect(second.aborted).toBe(true);
   await act(async () => request.resolve(next));
   expect(screen.queryByText('Unblocks another review.')).toBeNull();
   expect(onChange).not.toHaveBeenCalled();
