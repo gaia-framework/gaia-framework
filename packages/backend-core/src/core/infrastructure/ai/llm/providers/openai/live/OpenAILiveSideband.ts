@@ -3,7 +3,7 @@ import { SidebandWS } from 'openai/resources/live/sideband/ws';
 import type { VoiceProviderEvent } from '../../../../../../domain/ports/speech/VoiceProvider.js';
 import { parseReflectedAudio } from './OpenAILiveRtcEventMapper.js';
 
-/** Archival observer and command sender. It never projects reflected captions or dispatches work. */
+/** Command sender with optional audio archival. It never projects reflected captions or dispatches work. */
 export class OpenAILiveSideband {
   private socket?: SidebandWS;
   private stopped = false;
@@ -16,7 +16,7 @@ export class OpenAILiveSideband {
   constructor(
     private readonly client: OpenAI,
     private readonly sessionId: string,
-    private readonly receive: (event: VoiceProviderEvent) => void,
+    private readonly archive: ((event: VoiceProviderEvent) => void) | undefined,
     private readonly acknowledge: (value: unknown) => void,
     private readonly headers?: Record<string, string>
   ) {}
@@ -33,36 +33,12 @@ export class OpenAILiveSideband {
       perMessageDeflate: false,
       handshakeTimeout: 10000,
     });
-    let connected = false;
-    let reflectedEnd = -1;
+
+    if (this.archive)
+      this.observeArchive(socket, this.archive);
 
     socket.on('event', (value: unknown) => {
-      if (this.stopped)
-        return;
-
-      const audio = parseReflectedAudio(value);
-
-      if (audio) {
-        if (socket === this.socket && audio.endMs > reflectedEnd) {
-          reflectedEnd = audio.endMs;
-          this.lastReflectedAt = Date.now();
-
-          if (!connected) {
-            connected = true;
-            this.receive({ type: 'archive_state', status: 'connected' });
-          }
-        }
-
-        // Terminating a stalled socket can release buffered frames. They still
-        // belong to this provider session; only its current socket owns health.
-        this.receive(audio);
-      }
-      else if (socket === this.socket && value && typeof value === 'object' && 'type' in value && value.type === 'session.output_audio.delta') {
-        connected = false;
-        this.receive({ type: 'archive_state', status: 'interrupted', reason: 'invalid_reflected_audio' });
-      }
-
-      if (socket === this.socket)
+      if (!this.stopped && socket === this.socket)
         this.acknowledge(value);
     });
     socket.on('error', () => { /* Transport close owns reattachment; provider errors arrive as events. */ });
@@ -75,10 +51,13 @@ export class OpenAILiveSideband {
           return;
         }
 
-        this.lastReflectedAt = Date.now();
-        clearInterval(this.watchTimer);
-        this.watchTimer = setInterval(() => this.checkProgress(), 1000);
-        this.watchTimer.unref();
+        if (this.archive) {
+          this.lastReflectedAt = Date.now();
+          clearInterval(this.watchTimer);
+          this.watchTimer = setInterval(() => this.checkProgress(), 1000);
+          this.watchTimer.unref();
+        }
+
         resolve();
       });
       socket.socket.on('close', () => {
@@ -106,8 +85,40 @@ export class OpenAILiveSideband {
     return true;
   }
 
+  private observeArchive(socket: SidebandWS, archive: (event: VoiceProviderEvent) => void): void {
+    let connected = false;
+    let reflectedEnd = -1;
+
+    socket.on('event', (value: unknown) => {
+      if (this.stopped)
+        return;
+
+      const audio = parseReflectedAudio(value);
+
+      if (audio) {
+        if (socket === this.socket && audio.endMs > reflectedEnd) {
+          reflectedEnd = audio.endMs;
+          this.lastReflectedAt = Date.now();
+
+          if (!connected) {
+            connected = true;
+            archive({ type: 'archive_state', status: 'connected' });
+          }
+        }
+
+        // Terminating a stalled socket can release buffered frames. They still
+        // belong to this provider session; only its current socket owns health.
+        archive(audio);
+      }
+      else if (socket === this.socket && value && typeof value === 'object' && 'type' in value && value.type === 'session.output_audio.delta') {
+        connected = false;
+        archive({ type: 'archive_state', status: 'interrupted', reason: 'invalid_reflected_audio' });
+      }
+    });
+  }
+
   observePrimaryAudio(pcm: Uint8Array): void {
-    if (this.stopped)
+    if (this.stopped || !this.archive)
       return;
 
     const samples = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
@@ -135,7 +146,7 @@ export class OpenAILiveSideband {
     const socket = this.socket;
     this.socket = undefined;
     socket?.socket.platformSocket.terminate();
-    this.receive({ type: 'archive_state', status: 'interrupted', reason });
+    this.archive?.({ type: 'archive_state', status: 'interrupted', reason });
 
     if (this.stopped || this.retries >= 2)
       return;

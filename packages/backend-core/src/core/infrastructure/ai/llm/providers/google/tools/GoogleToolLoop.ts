@@ -1,4 +1,5 @@
-import { getToolRoundBudget } from '../../../../../../domain/services/runs/ToolRoundBudget.js';
+import { GEMINI_REPLAY_THOUGHT_SIGNATURE } from '../../../../../mappers/chat/google/GeminiChatMessageMapper.js';
+import { getToolRoundBudget, type ToolRoundBudget } from '../../../../../../domain/services/runs/ToolRoundBudget.js';
 import { randomUUID } from 'node:crypto';
 import { openContextManagedStream, withContextOverflowRecovery } from '../../../execution/ContextOverflowRecovery.js';
 import { settleToolBatch } from '../../../../tools/executors/SettleToolBatch.js';
@@ -42,6 +43,7 @@ interface GoogleToolExecutionOptions {
   readonly baseMessageCount?: number;
   readonly beforeFinalCandidate?: (candidate: Content, remainingToolTurns: number) => Promise<LLMFinalCandidateDecision>;
   readonly requireCompleteOutput?: boolean;
+  readonly voice?: { call: GoogleFunctionCall; allowAnswer: boolean } | { answer: string };
 }
 
 export interface GoogleBufferedToolLoopOptions extends GoogleToolExecutionOptions {
@@ -65,6 +67,26 @@ export type GoogleToolLoopUpdate =
   | { readonly kind: "approval_required"; readonly event: ApprovalRequiredEvent }
   | { readonly kind: "completed"; readonly content: Content; readonly finalMessage?: Message<MessageContentInput> };
 
+async function prepareGeneration(
+  options: GoogleToolExecutionOptions,
+  context: Content[],
+  first: boolean,
+): Promise<Content[]> {
+  const { toolExecutionContext } = options;
+
+  toolExecutionContext.abortSignal?.throwIfAborted();
+
+  if (!first) await toolExecutionContext.beforeModelContinuation?.();
+
+  const prepared = await options.prepareContext?.(context) ?? context;
+
+  toolExecutionContext.abortSignal?.throwIfAborted();
+
+  if (first) await toolExecutionContext.beforeFirstModelRequest?.();
+
+  return prepared;
+}
+
 async function validateGoogleBufferedResponse(options: GoogleBufferedToolLoopOptions, response: GenerateContentResponse): Promise<void> {
   if (!hasGooglePhysicalUsage(response)) await options.toolExecutionContext.onModelUsage?.(googleUsage(response.usageMetadata));
 
@@ -74,17 +96,20 @@ async function validateGoogleBufferedResponse(options: GoogleBufferedToolLoopOpt
 export async function* streamGoogleBufferedToolLoop(
   options: GoogleBufferedToolLoopOptions,
 ): AsyncGenerator<GoogleToolLoopUpdate> {
-  let context = [...options.contents];
   const visibleParts: Part[] = [];
 
   const budget = getToolRoundBudget(options.maxIterations, options.toolExecutionContext);
+  const initial = yield* startGoogleToolLoop(options, budget);
+
+  if (!initial) return;
+
+  let context = initial;
   let rejectedPair: RejectedFinalCandidatePair<Content> | undefined;
-  let requestCount = 0;
+  let firstRequest = true;
 
   while (true) {
-    if (requestCount++ > 0) await options.toolExecutionContext.beforeModelContinuation?.();
-
-    context = await options.prepareContext?.(context) ?? context;
+    context = await prepareGeneration(options, context, firstRequest);
+    firstRequest = false;
 
     const response = await withContextOverflowRecovery(options.toolExecutionContext, () => options.request(context),
       reduced => { context = [...reduced] as Content[]; });
@@ -131,7 +156,7 @@ export async function* streamGoogleBufferedToolLoop(
 
     if (!result) return;
 
-    context.push(result);
+    context.push(result.content);
 
   }
 
@@ -140,18 +165,21 @@ export async function* streamGoogleBufferedToolLoop(
 export async function* streamGoogleNativeToolLoop(
   options: GoogleStreamingToolLoopOptions,
 ): AsyncGenerator<GoogleToolLoopUpdate> {
-  let context = [...options.contents];
   const visibleParts: Part[] = [];
   let reasoningIndex = 0;
 
   const budget = getToolRoundBudget(options.maxIterations, options.toolExecutionContext);
+  const initial = yield* startGoogleToolLoop(options, budget);
+
+  if (!initial) return;
+
+  let context = initial;
   let rejectedPair: RejectedFinalCandidatePair<Content> | undefined;
-  let requestCount = 0;
+  let firstRequest = true;
 
   while (true) {
-    if (requestCount++ > 0) await options.toolExecutionContext.beforeModelContinuation?.();
-
-    context = await options.prepareContext?.(context) ?? context;
+    context = await prepareGeneration(options, context, firstRequest);
+    firstRequest = false;
 
     const stream = await openContextManagedStream(options.toolExecutionContext, () => options.request(context),
       reduced => { context = [...reduced] as Content[]; });
@@ -196,7 +224,7 @@ export async function* streamGoogleNativeToolLoop(
 
     if (!result) return;
 
-    context.push(result);
+    context.push(result.content);
 
   }
 
@@ -280,12 +308,80 @@ interface GoogleTurn {
   readonly calls: readonly GoogleFunctionCall[];
 }
 
+/** A validated voice proposal takes the normal approval path before any generation request. */
+async function* startGoogleToolLoop(
+  options: GoogleBufferedToolLoopOptions | GoogleStreamingToolLoopOptions,
+  budget: ToolRoundBudget,
+): AsyncGenerator<GoogleToolLoopUpdate, Content[] | null> {
+  let context = [...options.contents];
+  const { voice, toolExecutionContext, toolInvocationService } = options;
+
+  if (!voice) return context;
+
+  toolExecutionContext.abortSignal?.throwIfAborted();
+
+  let answer: string | undefined;
+
+  if ("call" in voice) {
+    context = await options.prepareContext?.(context) ?? context;
+    toolExecutionContext.abortSignal?.throwIfAborted();
+    budget.consume();
+
+    const { call } = voice;
+    const content: Content = {
+      role: "model",
+      parts: [{
+        thoughtSignature: GEMINI_REPLAY_THOUGHT_SIGNATURE,
+        functionCall: { id: call.providerId, name: call.name, args: call.args },
+      }],
+    };
+
+    context.push(content);
+
+    const turn = { responseId: call.internalId, calls: [call], content };
+    const result = yield* processGoogleToolTurn(turn, context, options);
+
+    if (!result) return null;
+
+    context.push(result.content);
+
+    const invocation = result.completed;
+
+    if (voice.allowAnswer && invocation?.status === "completed" && invocation.functionName === call.name) {
+      answer = toolInvocationService?.readVoiceAnswer?.(invocation)
+        ?? toolInvocationService?.readVoiceReceipt?.(invocation)?.confirmation;
+    }
+  } else {
+    answer = voice.answer;
+  }
+
+  toolExecutionContext.abortSignal?.throwIfAborted();
+
+  if (!answer) return context;
+
+  const content: Content = { role: "model", parts: [{ text: answer }] };
+  const decision = await reviewFinalCandidate(options, content, budget.remaining);
+
+  if (decision?.kind === "continue") {
+    budget.consume();
+    context.push({ role: "user", parts: [{ text: decision.instruction }] });
+
+    return context;
+  }
+
+  yield { kind: "completed", content, finalMessage: decision?.message };
+
+  return null;
+}
+
 async function* processGoogleToolTurn(
   turn: GoogleTurn,
   context: readonly Content[],
   options: GoogleToolExecutionOptions,
-): AsyncGenerator<GoogleToolLoopUpdate, Content | null> {
+): AsyncGenerator<GoogleToolLoopUpdate, { content: Content; completed?: ToolInvocationContentItem | null } | null> {
   yield* invocationUpdates(await recordStartedCalls(turn, options));
+
+  options.toolExecutionContext.abortSignal?.throwIfAborted();
 
   const approval = await evaluateApproval(turn, context, options);
 
@@ -296,11 +392,16 @@ async function* processGoogleToolTurn(
     return null;
   }
 
+  options.toolExecutionContext.abortSignal?.throwIfAborted();
+
   const execution = await executeCalls(turn, options);
 
   yield* invocationUpdates(execution.terminal);
 
-  return toFunctionResponseContent(execution.outcomes);
+  const completed = execution.outcomes.length === 1 && execution.outcomes[0].status === "completed"
+    ? execution.terminal[0] : undefined;
+
+  return { content: toFunctionResponseContent(execution.outcomes), completed };
 }
 
 function* invocationUpdates(

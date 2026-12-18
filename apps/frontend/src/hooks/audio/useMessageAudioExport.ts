@@ -43,7 +43,7 @@ export function useMessageAudioExport(sessionId: string, entryId?: string) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
       if (!controller.signal.aborted)
-        setError('This message audio is preparing or unavailable. Try again shortly.');
+        setError('This reply isn’t available separately right now. Check Call recordings & export for saved GAIA audio.');
     } finally {
       if (request.current === controller) {
         request.current = undefined;

@@ -200,6 +200,20 @@ for (const dialect of ['sqlite', ...(postgresPort ? ['postgres'] : [])])
       expect(await lease.admitOrRenew(azureCall, 10)).to.equal(false);
       expect(await lease.admitOrRenew({ ...selected, model: 'azure:gpt-live-1.1' }, 10)).to.equal(false);
       expect(await lease.admitOrRenew({ ...azureCall, model: 'azure:gpt-live-1.1' }, 10)).to.equal(true);
+
+      for (const model of ['gemini-live-1', 'gemini-live-duplex-1'] as const) {
+        const google = { ...record(), sessionId: model, modelId: `google:${model}`, voice: 'Fola' };
+        await repository.create(google);
+        const call = { ...selected, sessionId: google.sessionId, model, voice: google.voice };
+        const otherModel = model === 'gemini-live-1' ? 'gemini-live-duplex-1' : 'gemini-live-1';
+
+        expect(await lease.admitOrRenew({ ...call, model: otherModel }, 10)).to.equal(false);
+        expect(await lease.admitOrRenew({ ...call, model: 'azure:gpt-live-1.1' }, 10)).to.equal(false);
+        expect(await lease.admitOrRenew({ ...call, sessionId: azure.sessionId, voice: azure.voice }, 10)).to.equal(false);
+        expect(await lease.admitOrRenew(call, 10)).to.equal(true);
+        expect(await lease.admitOrRenew(call, 11)).to.equal(true);
+      }
+
       expect(await lease.admitOrRenew(selected, 10)).to.equal(true);
       expect(await lease.admitOrRenew(selected, 11)).to.equal(true);
     });

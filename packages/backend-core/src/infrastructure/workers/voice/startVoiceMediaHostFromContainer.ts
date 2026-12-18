@@ -10,6 +10,8 @@ import type { VoiceMediaPeerFactory } from '../../../core/domain/ports/speech/Vo
 import type { VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart } from '../../../core/domain/ports/speech/VoiceProvider.js';
 import type { VoiceSessionRepository } from '../../../core/domain/ports/repositories/voice/VoiceSessionRepository.js';
 import type { LoggerService } from '../../../core/domain/ports/services/LoggerService.js';
+import { GoogleLiveConnection } from '../../../core/infrastructure/ai/llm/providers/google/live/GoogleLiveConnection.js';
+import { googleLiveKey, googleVideoEnabled, GOOGLE_LIVE_VOICES, isGoogleLiveModel } from '../../../core/infrastructure/ai/llm/providers/google/live/GoogleLiveConfig.js';
 import { FamiliarLiveConnection } from '../../../core/infrastructure/ai/llm/providers/familiar/live/FamiliarLiveConnection.js';
 import { familiarLiveEnabled, FAMILIAR_LIVE_BASE_URL, FAMILIAR_LIVE_MODEL, FAMILIAR_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/familiar/live/FamiliarLiveConfig.js';
 import { OpenAILiveRtcConnection } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveRtcConnection.js';
@@ -76,6 +78,7 @@ export async function startVoiceMediaHostFromContainer(
 
   listener.signal?.throwIfAborted();
 
+  const googleKey = googleLiveKey(config);
   const openAIKey = config.getOptionalString('ai.llm.providers.openai.apiKey');
   const client = openAIKey ? new OpenAI({ apiKey: openAIKey, maxRetries: 0, timeout: 15000 }) : undefined;
   const azure = azureLiveConfig(config);
@@ -92,6 +95,18 @@ export async function startVoiceMediaHostFromContainer(
   const familiarUrl = config.getOptionalString('ai.speech.live.familiar.apiUrl') ?? FAMILIAR_LIVE_BASE_URL;
 
   const connect: VoiceWorkerProviderFactory = providerFactory ?? ((input, peer, sink) => {
+    if (isGoogleLiveModel(input.model)) {
+      if (!googleKey || input.responsesPlan || input.responsesBackend)
+        throw new Error('Google Live is unavailable.');
+
+      return new GoogleLiveConnection({
+        key: googleKey,
+        observe: voiceConnectionObserver(logger, input.session, metrics),
+        video: googleVideoEnabled(config),
+        thinking: config.getOptional('ai.speech.live.google.thinkingLevel'),
+      }, input, sink);
+    }
+
     if (input.model === FAMILIAR_LIVE_MODEL && familiarKey && !input.responsesPlan)
       return FamiliarLiveConnection.connect(familiarUrl, familiarKey, input, peer, sink);
 
@@ -148,6 +163,11 @@ export async function startVoiceMediaHostFromContainer(
     host: listener.host ?? '127.0.0.1',
     failed: code => logger.warn('Voice media cleanup deferred to recovery', { code }),
     authorize: async identity => {
+      if (isGoogleLiveModel(identity.model)) {
+        return !!googleKey && !identity.responsesPlan && GOOGLE_LIVE_VOICES.some(voice => voice.id === identity.voice)
+          && await ownership.admitOrRenew(identity);
+      }
+
       const validVoice = identity.model === FAMILIAR_LIVE_MODEL
         ? !!familiarKey && !identity.responsesPlan && FAMILIAR_LIVE_VOICES.some(voice => voice === identity.voice)
         : OPENAI_LIVE_VOICES.some(voice => voice === identity.voice);
@@ -166,15 +186,22 @@ export async function startVoiceMediaHostFromContainer(
 
       const recordingState = new VoiceRecordingState();
       const recordsSpeech = admission.model !== FAMILIAR_LIVE_MODEL;
-      const archiveEnabled = storageEnabled && recordsSpeech;
+      const saveAssistant = storageEnabled && recordsSpeech;
+      const sessionAudio = saveAssistant && record.assistantRecordingScope === 'session';
+      // An untimed session uses only the primary output track. The microphone is
+      // admitted exclusively to the independently enabled stereo recording.
       const fullCall = new VoiceRecordingWriter(
         record,
-        { ...recordingOptions, fullCallAllowed: recordsSpeech && recordingOptions.fullCallAllowed },
+        {
+          ...recordingOptions,
+          assistantEnabled: sessionAudio,
+          fullCallAllowed: recordsSpeech && recordingOptions.fullCallAllowed
+        },
         media,
         sessions,
         update => receive({ type: 'recording', update: recordingState.update('full_call', update) })
       );
-      const archive: TimedVoiceArchive | undefined = archiveEnabled
+      const archive: TimedVoiceArchive | undefined = saveAssistant && !sessionAudio
         ? new TimedVoiceArchive(
           record, clips, media, sessions, recordingOptions,
           update => receive({ type: 'recording', update: recordingState.update('assistant', update) }),
@@ -186,7 +213,7 @@ export async function startVoiceMediaHostFromContainer(
         record, clips, sessions, extractor,
         () => archive?.seal() ?? Promise.resolve(),
         (entry, clip) => receive({ type: 'clip', entry, clip }),
-        { logger, enabled: archiveEnabled, groupingMs: config.getNumber('ai.speech.live.transcriptGroupingMs') }
+        { logger, enabled: saveAssistant, groupingMs: config.getNumber('ai.speech.live.transcriptGroupingMs') }
       );
 
       const recoverCaptions = async () => {

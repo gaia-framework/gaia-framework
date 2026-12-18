@@ -36,8 +36,10 @@ import { GeminiChatMessageMapper } from "../../../../mappers/chat/google/GeminiC
 import { GeminiChatMessageTransformer } from "../../../../transformers/google/GeminiChatMessageTransformer.js";
 import { BaseLLMProvider } from "../../base/BaseLLMProvider.js";
 import type { DefaultToolExecutor } from "../../../tools/executors/DefaultToolExecutor.js";
+import type { GoogleModelProfile } from "./GoogleConfig.js";
 import { GoogleAIService } from "./GoogleAIService.js";
-import { GoogleApprovalCoordinator } from "./tools/GoogleApprovalCoordinator.js";
+import { resumedVoiceAnswer, voiceProposedTool } from "../../execution/VoiceProposedTool.js";
+import { GoogleApprovalCoordinator, type GoogleApprovalResolution } from "./tools/GoogleApprovalCoordinator.js";
 import { classifyGoogleErrorForLogging, normalizeGoogleError } from "./GoogleErrorPolicy.js";
 import { googleStructuredOutputConfig, supportsGoogleStructuredOutput } from './GoogleStructuredOutputPolicy.js';
 import {
@@ -105,10 +107,26 @@ export class GoogleLLMProvider extends BaseLLMProvider {
     return completed;
   }
 
-  async *getResponseEvents(options: LLMResponseOptions): AsyncGenerator<LLMExecutionEvent> {
+  supportsVoiceFirstTool(model: string): boolean {
+    return this.googleService.getProfile(model)?.supportsFunctionCalling === true;
+  }
+
+  getResponseEvents(options: LLMResponseOptions): AsyncGenerator<LLMExecutionEvent> {
+    return this.responseEvents(options, false);
+  }
+
+  getResponseStream(options: LLMResponseOptions): AsyncGenerator<LLMExecutionEvent> {
+    return this.responseEvents(options, true);
+  }
+
+  private async *responseEvents(
+    options: LLMResponseOptions,
+    stream: boolean,
+  ): AsyncGenerator<LLMExecutionEvent> {
     googleStructuredOutputConfig(options.model, options.outputSchema, !!options.tools?.length);
 
     const profile = this.requireProfile(options.model);
+    const streaming = stream && profile.supportsNativeStreaming;
     let contents = await this.mapMessages(options.messages);
     const baseMessageCount = contents.length;
     const builder = new AssistantResponseEventBuilder(options.assistantContentPrefix);
@@ -128,155 +146,139 @@ export class GoogleLLMProvider extends BaseLLMProvider {
       this.googleService.route,
     );
 
-    if (options.approvalResumeCheckpoint) {
-      const resumed = await approvalCoordinator.resume(
-        options.approvalResumeCheckpoint,
-        toolExecutionContext,
-      );
+    let sequenceNumber = 1;
+    let resumed: GoogleApprovalResolution | undefined;
 
+    options.abortSignal?.throwIfAborted();
+    toolExecutionContext.abortSignal?.throwIfAborted();
+
+    if (options.approvalResumeCheckpoint) {
+      resumed = await approvalCoordinator.resume(options.approvalResumeCheckpoint, toolExecutionContext);
       contents = this.resumedContents(contents, resumed.contents, options, toolExecutionContext);
 
       for (const invocation of resumed.toolInvocations) {
         const event = builder.upsertToolInvocation(invocation);
 
-        if (event) yield event;
+        if (!event) continue;
+        if (streaming) event.sequence_number = sequenceNumber++;
+
+        yield event;
       }
     }
 
     try {
-      for await (const update of streamGoogleBufferedToolLoop({
-        contents,
-        prepareContext: this.contextPreparation(options, toolExecutionContext),
-        maxIterations: this.configService.getNumber("ai.llm.options.maxToolCallIterations"),
-        toolExecutionContext,
-        provider: this.id,
-        toolExecutor: this.toolExecutor,
-        toolInvocationService: this.toolInvocationService,
-        loggerService: this.loggerService,
-        approvalCoordinator,
-        baseMessageCount,
-        beforeFinalCandidate: this.finalCandidatePolicy(options),
-        requireCompleteOutput: options.requireCompleteOutput,
-        request: context => this.googleService.getModelResponse(context, options.model, {
-          tools: profile.supportsFunctionCalling ? options.tools : [],
-          instructions: this.resolveInstructions(options),
-          settings: options.settings,
-          abortSignal: options.abortSignal,
-          outputFormat: options.outputFormat,
-          outputSchema: options.outputSchema,
-          ...(isAccountedModelRequest(toolExecutionContext) ? {
-            disableRetries: true,
-            reserveAdditionalModelRequest: toolExecutionContext.reserveAdditionalModelRequest,
-            onPhysicalModelUsage: toolExecutionContext.onModelUsage
-          } : {}),
-          toolExecutionContext,
-        }),
-      })) {
+      const updates = this.toolUpdates(options, profile, toolExecutionContext, {
+        contents, baseMessageCount, approvalCoordinator, resumed, streaming,
+      });
+
+      for await (const update of updates) {
         const event = this.toExecutionEvent(update, builder, options);
 
-        if (event) yield event;
+        if (!event) continue;
+        if (streaming) event.sequence_number = sequenceNumber++;
+
+        yield event;
 
         if (isTerminalUpdate(update)) return;
       }
 
-      throw new LLMResponseIncompleteError("google_response_missing_terminal_message");
+      throw new LLMResponseIncompleteError(streaming ? "google_stream_missing_terminal_message" : "google_response_missing_terminal_message");
     } catch (error) {
-      this.handleFailure("Google response generation failed.", error, options.abortSignal);
+      this.handleFailure(streaming ? "Google response stream failed." : "Google response generation failed.", error, options.abortSignal);
     }
   }
 
-  async *getResponseStream(options: LLMResponseOptions): AsyncGenerator<LLMExecutionEvent> {
-    googleStructuredOutputConfig(options.model, options.outputSchema, !!options.tools?.length);
-
-    const profile = this.requireProfile(options.model);
-
-    if (!profile.supportsNativeStreaming) {
-      yield* this.getResponseEvents(options);
-
-      return;
-    }
-
-    let contents = await this.mapMessages(options.messages);
-    const baseMessageCount = contents.length;
-    const builder = new AssistantResponseEventBuilder(options.assistantContentPrefix);
-    const toolExecutionContext = options.toolExecutionContext ?? createToolExecutionContext({
-      userId: options.userId,
-      runId: options.runId,
-      conversationId: options.conversationId,
+  private toolUpdates(
+    options: LLMResponseOptions,
+    profile: GoogleModelProfile,
+    toolExecutionContext: ToolExecutionContext,
+    turn: {
+      contents: Content[];
+      baseMessageCount: number;
+      approvalCoordinator: GoogleApprovalCoordinator;
+      resumed?: GoogleApprovalResolution;
+      streaming: boolean;
+    },
+  ): AsyncGenerator<GoogleToolLoopUpdate> {
+    const { contents, baseMessageCount, approvalCoordinator, resumed, streaming } = turn;
+    const generation = {
+      tools: profile.supportsFunctionCalling ? options.tools : [],
+      instructions: this.resolveInstructions(options),
+      settings: options.settings,
       abortSignal: options.abortSignal,
-    });
-    const approvalCoordinator = new GoogleApprovalCoordinator(
-      this.runApprovalService,
-      this.toolExecutor,
-      this.toolInvocationService,
-      options.abortSignal,
-      options.model,
-      this.continuationProtector,
-      this.googleService.route,
-    );
-    let sequenceNumber = 1;
+      outputFormat: options.outputFormat,
+      outputSchema: options.outputSchema,
+      ...(isAccountedModelRequest(toolExecutionContext) ? {
+        disableRetries: true,
+        reserveAdditionalModelRequest: toolExecutionContext.reserveAdditionalModelRequest,
+        onPhysicalModelUsage: toolExecutionContext.onModelUsage,
+      } : {}),
+      toolExecutionContext,
+    };
+    const loop = {
+      contents,
+      prepareContext: this.contextPreparation(options, toolExecutionContext),
+      maxIterations: this.configService.getNumber("ai.llm.options.maxToolCallIterations"),
+      toolExecutionContext,
+      provider: this.id,
+      toolExecutor: this.toolExecutor,
+      toolInvocationService: this.toolInvocationService,
+      loggerService: this.loggerService,
+      approvalCoordinator,
+      baseMessageCount,
+      beforeFinalCandidate: this.finalCandidatePolicy(options),
+      requireCompleteOutput: options.requireCompleteOutput,
+      voice: profile.supportsFunctionCalling ? this.voiceTurn(options, toolExecutionContext, resumed) : undefined,
+    };
 
-    if (options.approvalResumeCheckpoint) {
-      const resumed = await approvalCoordinator.resume(
-        options.approvalResumeCheckpoint,
-        toolExecutionContext,
+    return streaming
+      ? streamGoogleNativeToolLoop({
+        ...loop,
+        textContentItemId: getNextGaiaTextContentItemId(options.assistantContentPrefix ?? []),
+        request: context => this.googleService.getModelResponseStream(context, options.model, generation),
+      })
+      : streamGoogleBufferedToolLoop({
+        ...loop,
+        request: context => this.googleService.getModelResponse(context, options.model, generation),
+      });
+  }
+
+  private voiceTurn(
+    options: LLMResponseOptions,
+    context: ToolExecutionContext,
+    resumed?: GoogleApprovalResolution,
+  ): GoogleBufferedToolLoopOptions["voice"] {
+    if (!context.voiceTaskCoordination || !options.runId || options.runId !== context.runId
+      || options.userId !== context.userId || !this.runApprovalService || !this.toolInvocationService) return;
+
+    const plainText = !options.outputFormat && !options.outputSchema;
+
+    if (resumed) {
+      if (!plainText) return;
+
+      const answer = resumedVoiceAnswer(
+        context, resumed.checkpoint, resumed.toolInvocations, this.toolInvocationService, this.loggerService,
       );
 
-      contents = this.resumedContents(contents, resumed.contents, options, toolExecutionContext);
-
-      for (const invocation of resumed.toolInvocations) {
-        const event = builder.upsertToolInvocation(invocation);
-
-        if (event) {
-          event.sequence_number = sequenceNumber++;
-          yield event;
-        }
-      }
+      return answer ? { answer } : undefined;
     }
 
+    const proposal = voiceProposedTool(context, !!options.approvalResumeCheckpoint);
+
+    if (!proposal || !options.tools?.some(tool => tool.name === proposal.name)) return;
+
     try {
-      for await (const update of streamGoogleNativeToolLoop({
-        contents,
-        prepareContext: this.contextPreparation(options, toolExecutionContext),
-        maxIterations: this.configService.getNumber("ai.llm.options.maxToolCallIterations"),
-        toolExecutionContext,
-        provider: this.id,
-        toolExecutor: this.toolExecutor,
-        toolInvocationService: this.toolInvocationService,
-        loggerService: this.loggerService,
-        approvalCoordinator,
-        baseMessageCount,
-        beforeFinalCandidate: this.finalCandidatePolicy(options),
-        requireCompleteOutput: options.requireCompleteOutput,
-        textContentItemId: getNextGaiaTextContentItemId(options.assistantContentPrefix ?? []),
-        request: context => this.googleService.getModelResponseStream(context, options.model, {
-          tools: profile.supportsFunctionCalling ? options.tools : [],
-          instructions: this.resolveInstructions(options),
-          settings: options.settings,
-          abortSignal: options.abortSignal,
-          outputFormat: options.outputFormat,
-          outputSchema: options.outputSchema,
-          ...(isAccountedModelRequest(toolExecutionContext) ? {
-            disableRetries: true,
-            reserveAdditionalModelRequest: toolExecutionContext.reserveAdditionalModelRequest,
-            onPhysicalModelUsage: toolExecutionContext.onModelUsage
-          } : {}),
-          toolExecutionContext,
-        }),
-      })) {
-        const event = this.toExecutionEvent(update, builder, options);
+      const args = JSON.parse(proposal.arguments);
 
-        if (event) {
-          event.sequence_number = sequenceNumber++;
-          yield event;
-        }
+      if (!args || typeof args !== "object" || Array.isArray(args)) return;
 
-        if (isTerminalUpdate(update)) return;
-      }
-
-      throw new LLMResponseIncompleteError("google_stream_missing_terminal_message");
-    } catch (error) {
-      this.handleFailure("Google response stream failed.", error, options.abortSignal);
+      return {
+        call: { internalId: proposal.id, providerId: proposal.id, name: proposal.name, args },
+        allowAnswer: plainText && context.firstToolProposal?.receiptAnswersRequest === true,
+      };
+    } catch {
+      // A malformed proposal cannot invoke a tool. Let the normal model turn plan instead.
+      return undefined;
     }
   }
 

@@ -400,6 +400,7 @@ describe('Worker media ownership and recording clocks', () => {
       }),
       setMicrophoneMuted: sandbox.stub(),
       setOutputMuted: sandbox.stub(),
+      clearOutput: sandbox.stub(),
       appendOutput: sandbox.stub(),
       close: sandbox.stub().resolves()
     };
@@ -443,6 +444,9 @@ describe('Worker media ownership and recording clocks', () => {
       assert.throws(() => connection.media.ready(3), /Obsolete/);
 
       connection.media.ready(4);
+      f.emit({ type: 'interrupted' });
+      sinon.assert.calledOnce(r.engine.clearOutput as sinon.SinonStub);
+      assert.ok(f.receive.args.some(([event]) => event.type === 'interrupted'));
       r.audio(pcm);
 
       sinon.assert.calledOnce(f.provider.appendAudio as sinon.SinonStub);

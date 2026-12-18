@@ -140,7 +140,10 @@ export class VoiceMessageClipCoordinator {
 
       let boundaryKey: string | undefined;
 
-      if (this.options.enabled) {
+      // Keep a terminal marker so recovery never retries extraction against an unrelated clock.
+      if (this.options.enabled && this.session.assistantRecordingScope === 'session') {
+        clip.reason = 'timing_unavailable';
+      } else if (this.options.enabled) {
         try {
           await measureLatency(this.options.logger, 'voice.clip.archive_seal', {}, () => this.seal());
 

@@ -100,7 +100,8 @@ export class VoiceSessionAppService {
 
         record = await this.admit(
           userId, command, selection.voice, controller.signal, startupDeadline, assistant,
-          selection.model.capabilities.delegatedWork
+          selection.model.capabilities.delegatedWork,
+          selection.model.capabilities.delegationModes
         );
 
         const preferred = selection.model.appTransports?.preferred ?? 'websocket';
@@ -110,9 +111,16 @@ export class VoiceSessionAppService {
           && !selection.model.appTransports?.websocketFallbackEnabled)
           throw new Error('This voice deployment requires app WebRTC');
 
+        const { alignedAssistantRecording, assistantRecording } = selection.model.capabilities;
+
         record.clientTransport = preferred === 'webrtc' && capabilities?.transports.includes('webrtc') ? 'webrtc' : 'websocket';
-        record.mediaGeneration = record.clientTransport === 'webrtc' || selection.model.capabilities.alignedAssistantRecording
+
+        // Both timed and session-only recordings are finalized by the media worker,
+        // even when the app connects over WebSocket.
+        record.mediaGeneration = record.clientTransport === 'webrtc' || alignedAssistantRecording !== undefined
           ? record.generation : undefined;
+        if (assistantRecording && alignedAssistantRecording !== undefined)
+          record.assistantRecordingScope ??= alignedAssistantRecording ? 'message' : 'session';
 
         if (!await measureLatency(this.logger, 'dependency.repository.update', {}, () => this.repository.update(record!)))
           throw new Error('Voice ownership changed during transport admission');
@@ -121,7 +129,7 @@ export class VoiceSessionAppService {
 
         await this.transcripts.reconcile(record);
 
-        const context = selection.model.capabilities.textContext
+        const context = selection.model.capabilities.textContext || selection.model.capabilities.delegatedWork
           ? await measureLatency(this.logger, 'dependency.context.prepare', {}, () =>
             this.context.prepare(userId, command.payload.conversationId, connectionId, record!.voiceInstructions, record!.sessionId))
           : {
@@ -199,8 +207,12 @@ export class VoiceSessionAppService {
     signal?: AbortSignal,
     startupDeadline = Date.now() + 25_000,
     assistant?: Pick<Assistant, 'voiceDelegationMode'> | null,
-    delegatedWork = true
+    delegatedWork = true,
+    modes?: readonly ('client' | 'responses')[]
   ): Promise<VoiceSessionRecord> {
+    if (modes && command.payload.delegationMode && !modes.includes(command.payload.delegationMode))
+      throw new AppError(400, 'Unsupported delegation mode for this voice model.', { code: 'voice_delegation_invalid' });
+
     const now = Date.now();
     const tools = delegatedWork ? this.toolSelection.resolve(command.payload.tools) : [];
     const voiceInstructions = this.context.validateVoiceInstructions(command.payload.voiceInstructions);
@@ -247,7 +259,7 @@ export class VoiceSessionAppService {
       conversationId: command.payload.conversationId,
       supportsSubagents,
       delegationMode: delegatedWork
-        ? command.payload.delegationMode ?? assistant?.voiceDelegationMode ?? this.config.getOptional<'client' | 'responses'>('voiceMedia.delegationMode') ?? 'client'
+        ? command.payload.delegationMode ?? modes?.[0] ?? assistant?.voiceDelegationMode ?? this.config.getOptional<'client' | 'responses'>('voiceMedia.delegationMode') ?? 'client'
         : 'client',
       intentReviewProfile: this.config.get('voiceMedia.scopedIntentReview') === true ? 'scoped' : 'legacy',
       ...(this.config.getOptional('voiceMedia.backendModels') ? { backendModels: { ...this.config.get<NonNullable<VoiceSessionRecord['backendModels']>>('voiceMedia.backendModels') } } : {}),
@@ -401,7 +413,7 @@ export class VoiceSessionAppService {
       this.repository.recordings(sessionId, userId),
       this.repository.delegations(sessionId, userId)
     ]);
-    const { ownerId: _ownerId, userId: _userId, ...publicSession } = session;
+    const { ownerId: _ownerId, userId: _userId, assistantRecordingScope: _scope, ...publicSession } = session;
     const authorizedTasks = await this.delegations.readTasks(tasks, userId);
     const receipts = await this.invocations?.recoverVoiceReceipts?.(session.conversationId, authorizedTasks.map(task => task.runId)) ?? [];
 
@@ -497,7 +509,7 @@ export class VoiceSessionAppService {
     return this.delegations.requestCommand(session, requestId, command);
   }
 
-  /** Message clips use provider timing. Old untimed sessions retain their legacy session response. */
+  /** Only provider-timed audio can be attributed to an individual caption. */
   async getEntryReplay(sessionId: string, entryId: string, userId: string) {
     return measureLatency(this.logger, 'voice.replay.lookup', { sessionId }, async () => {
       const session = await measureLatency(this.logger, 'dependency.repository.find', {}, () => this.repository.find(sessionId, userId));
@@ -505,10 +517,11 @@ export class VoiceSessionAppService {
       if (!session)
         throw new AppError(404, 'Voice session not found.');
 
+      const sessionOnly = session.assistantRecordingScope === 'session';
+      const managedClips = !sessionOnly && session.mediaGeneration !== undefined;
       const [entries, finalizing] = await Promise.all([
         measureLatency(this.logger, 'dependency.repository.entries', {}, () => this.repository.entries(sessionId, userId)),
-        session.mediaGeneration !== undefined
-          && this.repository.mediaFinalizationOwned(sessionId, session.generation, Date.now())
+        managedClips && this.repository.mediaFinalizationOwned(sessionId, session.generation, Date.now())
       ]);
       const entry = entries.find(item => item.id === entryId);
 
@@ -516,7 +529,7 @@ export class VoiceSessionAppService {
         throw new AppError(404, 'Recorded assistant caption not found.');
 
       // Read ownership before the association so a released finalizer cannot expose an older WAV.
-      const clip = await this.clips?.current(sessionId, userId, entryId);
+      const clip = sessionOnly ? undefined : await this.clips?.current(sessionId, userId, entryId);
       const finalized = !!clip && clip.revision === entry.revision && clip.epoch === entry.epoch
         && clip.finalized?.generation === session.generation
         && clip.finalized.mediaGeneration === session.mediaGeneration
@@ -533,7 +546,7 @@ export class VoiceSessionAppService {
         };
       }
 
-      if (clip || session.mediaGeneration !== undefined) {
+      if (clip || managedClips) {
         return {
           sessionId,
           entryId,
@@ -563,7 +576,6 @@ export class VoiceSessionAppService {
           && (item.status === 'available' || item.status === 'partial'))
           .sort((a, b) => a.epoch - b.epoch || a.index - b.index)
       };
-
     });
   }
 

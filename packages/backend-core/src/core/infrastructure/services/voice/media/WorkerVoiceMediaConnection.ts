@@ -1,7 +1,7 @@
 import { VoiceSourceDiagnostics } from '../recordings/VoiceSourceDiagnostics.js';
 import { measureLatency, observeLatency, latencyEnabled } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { type LatencyLogger } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
-import type { VoiceContextKind, VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart, VoiceManagedMedia } from '../../../../domain/ports/speech/VoiceProvider.js';
+import type { VoiceContextKind, VoiceTaskAnnouncement, VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart, VoiceManagedMedia } from '../../../../domain/ports/speech/VoiceProvider.js';
 import type { VoiceSessionRecord } from '../../../../domain/models/voice/VoiceSession.js';
 import type { VoiceRecorder } from '../../../../domain/ports/speech/VoiceRecordingService.js';
 import type { VoiceRoomDiagnostic, VoiceRoomEngine, VoiceRoomEngineFactory } from '../../../../domain/ports/speech/VoiceRoomEngine.js';
@@ -213,6 +213,8 @@ export class WorkerVoiceMediaConnection implements VoiceProviderConnection {
 
       return;
     }
+    if (event.type === 'interrupted') this.room?.clearOutput?.();
+
     if (event.type === 'archive_state' && event.reason === 'invalid_reflected_audio')
       this.sourceDiagnostics.reject('invalidReflectedAudio');
 
@@ -237,6 +239,11 @@ export class WorkerVoiceMediaConnection implements VoiceProviderConnection {
     }
 
     this.receive(event);
+  }
+
+  appendVideo(jpeg: string): void {
+    if (this.admitted && !this.closing && !this.finished)
+      this.provider?.appendVideo?.(jpeg);
   }
 
   appendAudio(pcm: Uint8Array): void {
@@ -315,7 +322,8 @@ export class WorkerVoiceMediaConnection implements VoiceProviderConnection {
     kind: VoiceContextKind,
     content: string,
     delegationId: string | null,
-    commandId: string
+    commandId: string,
+    announcement?: VoiceTaskAnnouncement
   ): void {
     if (kind === 'commentary' && commandId.startsWith('image-receipt:')) {
       if (this.receiptAudio.size >= 32)
@@ -324,7 +332,7 @@ export class WorkerVoiceMediaConnection implements VoiceProviderConnection {
       this.receiptAudio.set(commandId, Date.now());
     }
 
-    this.provider?.appendContext(kind, content, delegationId, commandId);
+    this.provider?.appendContext(kind, content, delegationId, commandId, announcement);
     observeLatency(this.logger, 'voice.media.context_forwarded', { sessionId: this.session.sessionId, commandId, scope: kind });
   }
 

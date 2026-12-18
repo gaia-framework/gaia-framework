@@ -178,6 +178,31 @@ describe('GAIA configuration factories', () => {
     return { basePath: directory, argv: [] };
   }
 
+  it('loads dotted reasoning model IDs literally and enables shadow planning only on request', () => {
+    writeFileSync(path.join(directory, 'config.yaml'), [
+      'voiceMedia:',
+      '  speculativeToolPlanningShadow: ${VOICE_MEDIA_SPECULATIVE_TOOL_PLANNING_SHADOW:-false}',
+      '  singleDecisionTimeoutOverrides: {}',
+    ].join('\n'));
+    writeFileSync(path.join(directory, 'config.local.yaml'), [
+      'voiceMedia:',
+      '  singleDecisionTimeoutOverrides:',
+      '    openai/gpt-6.2-sol: 2500',
+      '    azure/gpt-6.2-sol: 4500',
+    ].join('\n'));
+
+    const config = createConfigServiceFromFiles({ ...options(), cache: false });
+    assert.equal(config.getBoolean('voiceMedia.speculativeToolPlanningShadow'), false);
+    assert.equal(config.getNumber('voiceMedia.singleDecisionTimeoutMs'), 8_000);
+    assert.equal(config.getOptionalNumber(['voiceMedia', 'singleDecisionTimeoutOverrides', 'openai/gpt-6.2-sol']), 2_500);
+    assert.equal(config.getOptionalNumber(['voiceMedia', 'singleDecisionTimeoutOverrides', 'azure/gpt-6.2-sol']), 4_500);
+    assert.equal(config.getOptionalNumber(['voiceMedia', 'singleDecisionTimeoutOverrides', 'openai/gpt-6']), undefined);
+
+    process.env.VOICE_MEDIA_SPECULATIVE_TOOL_PLANNING_SHADOW = 'true';
+    const enabled = createConfigServiceFromFiles({ ...options(), cache: false });
+    assert.equal(enabled.getBoolean('voiceMedia.speculativeToolPlanningShadow'), true);
+  });
+
   it('registers the supplied config service under the GAIA injection token', () => {
     const reader = createConfig({ port: '4321' });
     assert(reader instanceof ConfigReader);

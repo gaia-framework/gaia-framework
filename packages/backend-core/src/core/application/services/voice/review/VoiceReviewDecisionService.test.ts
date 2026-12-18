@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { settleReviewedFunction, voiceReviewHasRemainder } from '../tasks/VoiceDelegationSession.js';
+import { consumeReviewSpan, nextReviewSpan } from './VoiceReviewInput.js';
 import sinon from 'sinon';
 import { flushLatencyDiagnostics } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { VoiceReviewDecisionService, type VoiceReviewDecisionActions, type VoiceReviewDecisionContext } from './VoiceReviewDecisionService.js';
@@ -103,6 +105,155 @@ describe('Voice review decision ordering', () => {
       logger
     };
   }
+
+  it('keeps an answered continuation out of the next complete calculator handoff', async () => {
+    const f = fixture();
+    const { record, capturedEntries } = f.context.review;
+    const question = 'How is the weather?';
+    const detail = ' Include the temperature in Fahrenheit.';
+    const weather = {
+      speaker: 'user' as const, text: question, sessionId: 'session', id: 'first', messageId: 'first-message',
+      epoch: 1, index: 0, revision: 1, startMs: 0, endMs: 800, partial: true
+    };
+    const previous = {
+      ...record, id: 'weather', status: 'completed' as const, taskRevision: 1,
+      inputSpan: nextReviewSpan([weather], [])
+    };
+    consumeReviewSpan(previous, [weather], question.length);
+
+    capturedEntries.push({ ...weather, text: question + detail, revision: 2, endMs: 1800, partial: false });
+    record.reviewScope = 'delegated_continuation';
+    record.inputSpan = nextReviewSpan(capturedEntries, [previous], record.reviewScope);
+    f.context.review.input = detail;
+    f.context.review.taskRecords = [previous];
+    f.context.intent = { action: 'none', taskId: 'weather', baseTaskRevision: 1, consumedCharacters: detail.length };
+    await f.service.apply(f.context, f.actions);
+
+    const calculator = { ...weather, id: 'second', messageId: 'second-message', index: 1, text: 'Multiply 17 by 23.' };
+    const handoff = nextReviewSpan([...capturedEntries, calculator], [previous, record], 'delegated_request');
+    assert.equal(handoff?.messageId, calculator.messageId);
+    assert.equal(handoff?.text, calculator.text);
+    assert.equal(handoff?.start, 0);
+    sinon.assert.notCalled(f.actions.dispatch);
+  });
+
+  it('keeps a function open when a reviewed weather prefix precedes a new calculator request', () => {
+    const { session, record } = fixture().context.review;
+    const prefix = 'In Fahrenheit please.\n';
+    const text = prefix + 'Please multiply 17 by 23 with the calculator.';
+    record.providerDelegationId = 'function:calculator';
+    record.admissionEvidence = [{ entryId: 'input', characters: text.length, prefixHash: 'hash' }];
+    record.inputSpan = { entryId: 'input', messageId: 'input', start: 0, text, prefixHash: 'hash', endMs: 1200 };
+    record.consumedCharacters = prefix.length;
+    const context = sandbox.stub();
+    session.context = context;
+
+    assert.equal(voiceReviewHasRemainder(record), true);
+    settleReviewedFunction(session, record);
+    sinon.assert.notCalled(context);
+
+    record.sourceProviderDelegationId = record.providerDelegationId;
+    record.providerDelegationId = 'gaia-delegated:remainder';
+    record.consumedCharacters = text.length;
+    assert.equal(voiceReviewHasRemainder(record), false);
+    settleReviewedFunction(session, record);
+    sinon.assert.calledOnceWithExactly(context, 'thinking', sinon.match.string, 'function:calculator', 'task-consumed:review');
+  });
+
+  it('closes the function without dispatching if review finds no additional work', async () => {
+    const f = fixture();
+    const context = sandbox.stub();
+    f.context.review.session.context = context;
+    f.context.review.record.providerDelegationId = 'function:late';
+    f.context.intent = { action: 'none' };
+
+    await f.service.apply(f.context, f.actions);
+
+    sinon.assert.calledOnceWithExactly(context, 'thinking', sinon.match.string, 'function:late', 'task-consumed:review');
+    sinon.assert.notCalled(f.actions.dispatch);
+  });
+
+  for (const providerId of ['opaque-handoff', 'function:partial', 'responses:partial'])
+    it('requests a repeat once for inconclusive spoken input on ' + providerId, async () => {
+      const f = fixture();
+      const { session, record } = f.context.review;
+      const context = sandbox.stub();
+      session.context = context;
+      record.providerDelegationId = providerId;
+      f.context.intent = { action: 'pending', interpretation: 'insufficient_evidence' };
+
+      await f.service.apply(f.context, f.actions);
+
+      sinon.assert.calledOnceWithExactly(context, 'commentary', sinon.match(/full request/), providerId, 'intake-clarification:review');
+      sinon.assert.callOrder(f.repository.updateDelegation, context);
+      assert.equal(record.delivery?.state, 'sent');
+      assert.equal(record.status, 'completed');
+      assert.equal(record.requestContext, undefined);
+      sinon.assert.notCalled(f.actions.dispatch);
+    });
+
+  for (const input of ['typed', 'older connection', 'already reviewed', 'conversation'] as const)
+    it('keeps a repeat request out of ' + input, async () => {
+      const f = fixture();
+      const { session, record } = f.context.review;
+      const context = sandbox.stub();
+      session.context = context;
+      if (input === 'typed') record.providerDelegationId = 'gaia-text:typed';
+      if (input === 'older connection') record.epoch = 0;
+      if (input === 'already reviewed') record.reviewedContextRevision = 1;
+      f.context.intent = { action: input === 'conversation' ? 'none' : 'pending' };
+
+      await f.service.apply(f.context, f.actions);
+
+      sinon.assert.notCalled(context);
+      sinon.assert.notCalled(f.actions.dispatch);
+    });
+
+  it('closes an already reviewed hosted handoff without another spoken turn', async () => {
+    const f = fixture();
+    const { session, record } = f.context.review;
+    const context = sandbox.stub();
+    session.context = context;
+    record.providerDelegationId = 'responses:reviewed';
+    f.context.intent = { action: 'none', interpretation: 'conversation' };
+
+    await f.service.apply(f.context, f.actions);
+
+    sinon.assert.calledOnceWithExactly(context, 'thinking', sinon.match.string, 'responses:reviewed', 'task-consumed:review');
+    sinon.assert.notCalled(f.actions.dispatch);
+  });
+
+  it('releases the pending function without repeating a question the caller already heard', async () => {
+    const f = fixture();
+    const { session, record } = f.context.review;
+    const context = sandbox.stub();
+    session.context = context;
+    record.providerDelegationId = 'function:partial';
+    f.context.intent = {
+      action: 'clarify', interpretation: 'identified_request', requestGoal: 'Check opening hours',
+      clarification: 'Which branch?', questionMessageId: 'already-asked'
+    };
+
+    await f.service.apply(f.context, f.actions);
+
+    sinon.assert.calledOnceWithExactly(context, 'thinking', sinon.match.string, 'function:partial', 'task-consumed:review');
+    assert.equal(record.intakeClarification?.messageId, 'already-asked');
+    assert.equal(record.delivery, undefined);
+    sinon.assert.notCalled(f.actions.dispatch);
+  });
+
+  it('delivers the model’s focused question without treating it as permission', async () => {
+    const f = fixture();
+    const context = sandbox.stub();
+    f.context.review.session.context = context;
+    f.context.intent = { action: 'clarify', interpretation: 'identified_request', requestGoal: 'Calculate a product',
+      clarification: 'Which two numbers should I multiply?' };
+
+    await f.service.apply(f.context, f.actions);
+
+    sinon.assert.calledOnceWithExactly(context, 'commentary', 'Which two numbers should I multiply?', 'provider', 'intake-clarification:review');
+    sinon.assert.notCalled(f.actions.dispatch);
+  });
 
   for (const variant of ['exact', 'further work', 'prior multi-step', 'invalid arguments', 'partial task', 'multiple calls', 'second correction'] as const)
     it('stages the correction without authorizing its execution: ' + variant, async () => {

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { LiveKitConnectionConfig } from './LiveKitConnectionConfig.js';
 
 const reasoningEffort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const singleDecisionTimeout = z.preprocess(value => typeof value === 'string' ? Number(value) : value,
+  z.number().int().min(500).max(8_000));
 
 export const VoiceMediaConfig = z.object({
   companionModel: z.string().trim().max(200).regex(/^[^\s/]+\/[^\s]+$/).default('openai/gpt-6-luna')
@@ -15,6 +17,12 @@ export const VoiceMediaConfig = z.object({
     return value.trim() ? Number(value) : undefined;
   }, z.number().int().min(5).max(60).optional()).describe('OpenAI WebRTC standby timeout in seconds. Omit to start and remain active.'),
   singleDecisionTools: z.boolean().default(true),
+  speculativeToolPlanningShadow: z.boolean().default(false)
+    .describe('Evaluate speculative tool plans for diagnostics only. Shadow plans cannot execute tools or authorize actions.'),
+  singleDecisionTimeoutMs: singleDecisionTimeout.default(8_000)
+    .describe('Maximum wait for the optional first-tool decision before ordinary intent review. Does not time out the tool or approval.'),
+  singleDecisionTimeoutOverrides: z.record(z.string().regex(/^[^\s/*]+\/[^\s*]+$/), singleDecisionTimeout).default({})
+    .describe('First-tool decision timeouts in milliseconds by exact reasoning model ID (provider/model). Other models use singleDecisionTimeoutMs.'),
   scopedIntentReview: z.boolean().default(false),
   /** Optional backend model overrides for new Live sessions; ordinary Runs are unchanged. */
   backendModels: z.object({

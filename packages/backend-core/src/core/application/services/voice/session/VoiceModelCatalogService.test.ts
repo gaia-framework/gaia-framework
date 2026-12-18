@@ -124,8 +124,12 @@ describe('Azure GPT-Live admission', () => {
         denied();
       }
       endpoint.returns('https://example.openai.azure.com/');
+      config.getOptionalBoolean.withArgs('objectStorage.enabled').returns(true);
       const { model, voice, provider } = catalog.resolveLive(id);
       assert.equal(provider, azure);
+      assert.equal(model.capabilities.assistantRecording, true);
+      assert.equal(model.capabilities.alignedAssistantRecording, false);
+      assert.equal(model.capabilities.fullCallRecording, false);
       assert.equal(model.providerModel, 'gpt-live-1.1');
       assert.equal(model.websocketRoute, '/live');
       assert.equal(voice, 'marin');

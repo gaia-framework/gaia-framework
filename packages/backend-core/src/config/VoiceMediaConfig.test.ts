@@ -2,6 +2,32 @@ import assert from 'node:assert/strict';
 import { VoiceMediaConfig } from './VoiceMediaConfig.js';
 
 describe('Conversational delegation configuration', () => {
+  it('bounds the first-tool decision independently of execution and approval time', () => {
+    assert.equal(VoiceMediaConfig.parse({}).singleDecisionTimeoutMs, 8_000);
+    assert.equal(VoiceMediaConfig.parse({ singleDecisionTimeoutMs: '2500' }).singleDecisionTimeoutMs, 2_500);
+
+    for (const value of [null, '', 0, 499, 500.5, 8_001, 'invalid', [1_000]]) {
+      assert.equal(VoiceMediaConfig.safeParse({ singleDecisionTimeoutMs: value }).success, false);
+      assert.equal(VoiceMediaConfig.safeParse({ singleDecisionTimeoutOverrides: { 'azure/model': value } }).success, false);
+    }
+  });
+
+  it('accepts only exact qualified model names for first-tool timeout overrides', () => {
+    assert.deepEqual(VoiceMediaConfig.parse({}).singleDecisionTimeoutOverrides, {});
+    const singleDecisionTimeoutOverrides = { 'openai/gpt-6.2-sol': '500', 'azure/team-model': 8_000 };
+    assert.deepEqual(VoiceMediaConfig.parse({ singleDecisionTimeoutOverrides }).singleDecisionTimeoutOverrides,
+      { 'openai/gpt-6.2-sol': 500, 'azure/team-model': 8_000 });
+
+    for (const model of ['', 'model', '/model', 'azure/', 'azure/has spaces', 'azure/*', '*/model'])
+      assert.equal(VoiceMediaConfig.safeParse({ singleDecisionTimeoutOverrides: { [model]: 2_500 } }).success, false);
+  });
+
+  it('keeps speculative tool planning in shadow mode opt-in', () => {
+    assert.equal(VoiceMediaConfig.parse({}).speculativeToolPlanningShadow, false);
+    assert.equal(VoiceMediaConfig.parse({ speculativeToolPlanningShadow: true }).speculativeToolPlanningShadow, true);
+    assert.equal(VoiceMediaConfig.safeParse({ speculativeToolPlanningShadow: 'yes' }).success, false);
+  });
+
   it('defaults companion direction to Luna and accepts qualified model overrides independently of voice', () => {
     assert.equal(VoiceMediaConfig.parse({}).companionModel, 'openai/gpt-6-luna');
     assert.equal(VoiceMediaConfig.parse({ companionModel: 'azure/custom' }).companionModel, 'azure/custom');

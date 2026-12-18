@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { voiceDiagnosticStages } from '../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
-import type { VoiceContextKind, VoiceProviderConnection, VoiceProviderEvent } from '../../../../domain/ports/speech/VoiceProvider.js';
+import type { VoiceContextKind, VoiceTaskAnnouncement, VoiceProviderConnection, VoiceProviderEvent } from '../../../../domain/ports/speech/VoiceProvider.js';
 import { decodeVoiceMediaFrame, encodeVoiceMediaFrame } from '../../../../../shared/utils/voice/VoiceMediaFrame.js';
 import type { MediaAdmission } from './VoiceMediaWorkerSession.js';
 import { mediaEventSchemas } from './VoiceMediaEventSchemas.js';
@@ -10,6 +10,7 @@ import type { VoiceManagedMedia } from '../../../../domain/ports/speech/VoicePro
 
 const eventSchema = z.discriminatedUnion('type', [
   ...mediaEventSchemas,
+  z.object({ type: z.literal('interrupted') }),
   z.object({
     type: z.literal('ready'),
     providerSessionId: z.string(),
@@ -79,6 +80,7 @@ export class VoiceMediaWorkerConnection implements VoiceProviderConnection {
   private closing?: Promise<void>;
   private sequence = 0;
   private receivedSequence = -1;
+  private videoBytes = 0;
   private resolveClosed: () => void = () => undefined;
   private readonly closed = new Promise<void>(resolve => {
     this.resolveClosed = resolve;
@@ -112,7 +114,7 @@ export class VoiceMediaWorkerConnection implements VoiceProviderConnection {
 
     for (const socket of [this.control, this.audio]) {
       socket.on('open', () => this.start());
-      socket.on('error', () => this.fail('voice_media_transport_failed'));
+      socket.on('error', () => this.transportFailed(socket));
       socket.on('close', () => this.finish());
     }
 
@@ -197,17 +199,33 @@ export class VoiceMediaWorkerConnection implements VoiceProviderConnection {
     }));
   }
 
+  appendVideo(jpeg: string): void {
+    if (!this.ready || this.finished || this.closing || this.videoBytes
+      || this.control.readyState !== WebSocket.OPEN || this.control.bufferedAmount) return;
+
+    // One best-effort frame may be larger than the control backlog. Keep
+    // lease renewals, mute and task results available while it drains.
+    const message = JSON.stringify({ type: 'video', jpeg });
+    this.videoBytes = Buffer.byteLength(message);
+    this.control.send(message, error => {
+      this.videoBytes = 0;
+      if (error) this.transportFailed(this.control);
+    });
+  }
+
   appendContext(
     kind: VoiceContextKind,
     content: string,
     delegationId: string | null,
-    commandId: string
+    commandId: string,
+    announcement?: VoiceTaskAnnouncement
   ): void {
     this.send({
       type: 'context',
       kind,
       content,
       delegationId,
+      announcement,
       id: commandId
     });
   }
@@ -222,7 +240,7 @@ export class VoiceMediaWorkerConnection implements VoiceProviderConnection {
   }
 
   private send(command: object): void {
-    if (this.control.readyState !== 1 || this.control.bufferedAmount > 65536) {
+    if (this.control.readyState !== 1 || this.control.bufferedAmount > 65536 + this.videoBytes) {
       this.fail('voice_media_control_overload');
 
       return;
@@ -262,7 +280,12 @@ export class VoiceMediaWorkerConnection implements VoiceProviderConnection {
     }
   }
 
-  private fail(code: string): void {
+  private transportFailed(socket: WebSocket): void {
+    if (!this.closing && !this.providerClosed)
+      this.fail('voice_media_transport_failed', socket === this.audio ? 'worker_audio' : 'worker_control');
+  }
+
+  private fail(code: string, stage?: string): void {
     if (this.finished)
       return;
 
@@ -270,6 +293,7 @@ export class VoiceMediaWorkerConnection implements VoiceProviderConnection {
       type: 'error',
       code,
       message: 'The GAIA voice media worker is unavailable.',
+      ...(stage ? { diagnostic: { stage } } : {}),
       fatal: true,
       recoverable: true
     });

@@ -130,14 +130,25 @@ export class OpenAILiveResponsesDelegation {
     this.fail();
   }
 
+  /** Close the matching hosted function without sending a second question to the caller. */
+  consumeReviewedCall(delegationId: string | null, commandId: string): boolean {
+    if (!delegationId?.startsWith('responses:') || !commandId.startsWith('task-consumed:'))
+      return false;
+
+    // A replay or late review has no remaining waiter. Keep it out of the next spoken turn.
+    this.nativeResults.get(delegationId)?.('GAIA already reviewed this input. No further action is required.', true);
+    return true;
+  }
+
   /** Mirror GAIA's exact correlated commentary into the outstanding hosted function result. */
   observeCommentary(delegationId: string | null, content: string, commandId: string): void {
     if (this.abort.signal.aborted || !this.forwarded.size || this.deliveredResults.has(commandId)) return;
 
     const pending = delegationId ? this.nativeResults.get(delegationId) : undefined;
     const result = commandId.startsWith('result:');
-    const decision = commandId.startsWith('decision:');
-    if (!result && !(pending && (decision || commandId.startsWith('approval:')))) return;
+    // GAIA already asked the caller for more information. Their answer starts a fresh handoff.
+    const directReply = commandId.startsWith('decision:') || commandId.startsWith('intake-clarification:');
+    if (!result && !(pending && (directReply || commandId.startsWith('approval:')))) return;
 
     // A native continuation can commit a newer revision after the hosted function has
     // already received its one allowed output. Keep that revision available to the next
@@ -151,7 +162,7 @@ export class OpenAILiveResponsesDelegation {
     }
     this.deliveredResults.add(commandId);
     if (pending) {
-      pending(content, result || decision);
+      pending(content, result || directReply);
     } else {
       this.send({ type: 'response.item.create', event_id: 'gaia-responses-context-' + this.deliveredResults.size,
         item: { type: 'message', role: 'assistant', content: JSON.stringify({ source: 'gaia_voice_task', result: content }) } });

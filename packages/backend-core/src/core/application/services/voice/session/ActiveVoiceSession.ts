@@ -5,7 +5,7 @@ import { observeLatency, latencyEnabled, measureLatency } from '../../../../../s
 import { randomUUID } from 'node:crypto';
 import { VoiceStateConflictError } from '../../../../domain/errors/VoiceStateConflictError.js';
 import type { VoiceModel, VoiceSessionRecord, VoiceTranscriptEntry, VoiceTranscriptFragment, VoiceTranscriptUpdate } from '../../../../domain/models/voice/VoiceSession.js';
-import type { VoiceContextKind, VoiceProvider, VoiceProviderConnection, VoiceProviderEvent, VoiceResponsesPlan } from '../../../../domain/ports/speech/VoiceProvider.js';
+import type { VoiceContextKind, VoiceTaskAnnouncement, VoiceProvider, VoiceProviderConnection, VoiceProviderEvent, VoiceResponsesPlan } from '../../../../domain/ports/speech/VoiceProvider.js';
 import type { VoiceRecorder, VoiceRecordingService } from '../../../../domain/ports/speech/VoiceRecordingService.js';
 import type { VoiceSessionRepository } from '../../../../domain/ports/repositories/voice/VoiceSessionRepository.js';
 import { VoiceTranscriptProjection } from '../../../../domain/services/voice/VoiceTranscriptProjection.js';
@@ -67,6 +67,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
   private sentInputSamples = 0;
   private readyAt = 0;
   private clientReady = false;
+  private lastVideoAt = -Infinity;
   private pendingOutputAudio: Uint8Array[] = [];
   private pendingOutputBytes = 0;
   private readonly explanation = new InterruptedExplanation();
@@ -180,7 +181,8 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     content: string,
     delegationId: string | null,
     commandId: string,
-    presentation?: 'task_result'
+    presentation?: 'task_result',
+    announcement?: VoiceTaskAnnouncement
   ): void {
     if (this.identity.status !== 'active' || this.closing)
       return;
@@ -191,7 +193,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
 
     if (kind === 'reply' || kind === 'receipt' || kind === 'commentary' || delegationId !== null)
       this.initialSpokenHandoff = undefined;
-    this.provider.appendContext(kind, content, delegationId, commandId);
+    this.provider.appendContext(kind, content, delegationId, commandId, announcement);
     observeLatency(this.dependencies.logger, 'voice.context.submitted', {
       sessionId: this.identity.sessionId,
       epoch: this.identity.epoch,
@@ -274,6 +276,18 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       throw new Error('Voice session is not ready');
 
     switch (command.type) {
+      case 'voice.input.video': {
+        if (!this.model.capabilities.continuousVideo || !this.provider.appendVideo)
+          throw new Error('Camera input is unavailable for this call.');
+
+        // Camera frames are ephemeral. Discard bursts instead of delaying speech or queueing stale video.
+        const now = performance.now();
+        if (now - this.lastVideoAt >= 950) {
+          this.lastVideoAt = now;
+          this.provider.appendVideo(command.payload.jpeg);
+        }
+        return;
+      }
       case 'voice.media.ready':
         if (this.identity.clientTransport !== 'webrtc'
           || command.payload.mediaGeneration !== this.identity.mediaGeneration)
@@ -398,6 +412,9 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       case 'archive_state':
         this.emit('voice.recording.coverage', { status: event.status, reason: event.reason });
         break;
+      case 'interrupted':
+        this.emit('voice.playback.clear', { reason: 'interrupted' });
+        break;
       case 'audio_discarded':
         this.emit('voice.audio.discarded', { direction: event.direction, samples: event.samples, reason: event.reason });
         break;
@@ -515,7 +532,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         transport: this.identity.clientTransport ?? 'websocket',
         mediaGeneration: this.identity.mediaGeneration,
         toolSelection: { source: this.identity.tools === undefined ? 'conversation' : 'call', tools: this.identity.tools },
-        restoredContext: this.model.capabilities.textContext && this.identity.epoch > 1,
+        restoredContext: (this.model.capabilities.textContext || this.model.capabilities.delegatedWork) && this.identity.epoch > 1,
         recording: {
           fullCallActive: this.identity.fullCallRecordingEnabled ?? false,
           allowed: this.model.capabilities.fullCallRecording,
@@ -645,7 +662,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     this.initialSpokenHandoff = undefined;
     try {
       this.context('thinking',
-        'No task has been received for this turn yet. If you just sent a delegation, wait for its result. Otherwise, if the request requires a tool or other backend work, delegate it now, once. Saying you are checking does not start a task. Never claim work is underway without confirmation. For ordinary conversation or unclear requests, continue naturally.',
+        'No task has been received for this turn yet. If you just sent a delegation, wait for its result. Otherwise, if the request requires a tool or other backend work, delegate it now, once. Saying you are checking does not start a task. Never claim work is underway without confirmation. If a request is missing a necessary detail, ask for it aloud once. For ordinary conversation, continue naturally.',
         null, `handoff-state:${this.identity.epoch}`);
     } catch {
       this.dependencies.logger?.warn('Voice provider could not accept the initial handoff reminder', {

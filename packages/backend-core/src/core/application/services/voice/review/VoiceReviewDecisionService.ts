@@ -10,7 +10,7 @@ import type { Message } from '../../../../domain/models/messages/Message.js';
 import { VoiceStateConflictError } from '../../../../domain/errors/VoiceStateConflictError.js';
 import { VoiceIntentValidationError } from '../../../../domain/errors/VoiceIntentValidationError.js';
 import type { RunAppService } from '../../runs/RunAppService.js';
-import type { VoiceDelegationSession } from '../tasks/VoiceDelegationSession.js';
+import { settleReviewedFunction, voiceReplyTarget, voiceReviewHasRemainder, type VoiceDelegationSession } from '../tasks/VoiceDelegationSession.js';
 import type { VoiceTaskIntent } from './VoiceTaskIntentResolver.js';
 import type { VoicePreparedReview } from './VoiceReviewContract.js';
 import { selectVoiceApproval } from './VoiceReviewContract.js';
@@ -237,7 +237,9 @@ export class VoiceReviewDecisionService {
           ? 'The voice request remains paused. I could not confirm a change to the underlying work. Please tell me what to do next.'
           : 'I could not match that instruction to a task. Please repeat what you want me to do.',
         this.providerId(session, record),
-        `intake-failed:${record.id}`
+        record.continuation && !affectedTasks.length
+          ? `intake-failed:continuation:${record.id}`
+          : `intake-failed:${record.id}`
       );
 
       return;
@@ -421,8 +423,15 @@ export class VoiceReviewDecisionService {
     // A spoken confirmation already has a conversational turn. Let the saved result supply
     // the next announcement. Typed decisions and actionable approval feedback still speak.
     const presentation = trigger.voice?.kind === 'spoken' ? reply.presentation : 'commentary';
-    if (presentation === 'commentary')
-      session.context('commentary', reply.text, this.providerId(session, record), `decision:${record.id}`);
+    if (presentation === 'commentary') {
+      const rejection = record.approvalDecision?.state === 'confirmed' && record.approvalDecision.action === 'reject';
+      if (rejection && previous) {
+        session.context('commentary', reply.text, this.providerId(session, record), `decision:${record.id}`, undefined,
+          { task: previous.id, speech: reply.text, rejected: true });
+      } else {
+        session.context('commentary', reply.text, this.providerId(session, record), `decision:${record.id}`);
+      }
+    }
 
     return;
 
@@ -446,11 +455,10 @@ export class VoiceReviewDecisionService {
         this.providerId(session, record),
         record.id
       );
-    else
+    else {
       await this.reviewed(session, revision);
-
-    return;
-
+      settleReviewedFunction(session, record);
+    }
   }
 
   private async applyTransition(context: VoiceReviewDecisionContext, actions: VoiceReviewDecisionActions, previous: VoiceDelegationRecord, action: 'cancel' | 'correct'): Promise<void> {
@@ -514,6 +522,9 @@ export class VoiceReviewDecisionService {
     const task = tasks.find(item => item.taskId === intent.taskId);
     const control = await measureLatency(this.logger, 'dependency.repository.taskControl', {}, () => this.repository.taskControl(session.identity.sessionId, session.identity.userId, intent.taskId!));
     const holds = control?.holds ?? (control?.hold ? [control.hold] : []);
+    // One provider handoff can contain a status follow-up and a fresh
+    // request. Only the consumed prefix is settled at this point.
+    const remaining = !holds.length && voiceReviewHasRemainder(record);
     session.context(
       record.reviewScope === 'delegated_request' && holds.length > 0 ? 'commentary' : 'thinking',
       this.text.truncate(
@@ -529,7 +540,7 @@ export class VoiceReviewDecisionService {
         480
       ),
       this.providerId(session, record),
-      `task-status:${record.id}`
+      remaining ? `task-status:partial:${record.id}` : `task-status:${record.id}`
     );
 
     if (task?.run && !['queued', 'running'].includes(task.run.status)) {
@@ -587,7 +598,7 @@ export class VoiceReviewDecisionService {
     record.consumedForIntake = true;
     record.resultDelivered = true;
     record.resolvedInput = { messageId: trigger.id!, contextRevision: session.contextRevision };
-    const question = intent.action === 'clarify' ? intent.clarification ?? 'Please repeat the request with the missing details.' : undefined;
+    const question = intakeQuestion(session, record, intent);
 
     if (question) {
       record.intakeClarification = { text: question, messageId: intent.questionMessageId };
@@ -602,11 +613,15 @@ export class VoiceReviewDecisionService {
     await measureLatency(this.logger, 'dependency.repository.updateDelegation', {}, () => this.repository.updateDelegation(session.identity, record));
     await this.reviewed(session, session.contextRevision);
 
-    if (question && record.delivery)
-      session.context('commentary', question,
-        this.providerId(session, record), record.delivery.commandId);
+    if (question && !intent.questionMessageId && record.delivery) {
+      session.context('commentary', question, this.providerId(session, record), record.delivery.commandId);
+      return;
+    }
+
     if (!question)
       await this.replyToTypedConversation(session, record, intent.spokenReply, intent.preparedMemoryReply);
+
+    settleReviewedFunction(session, record);
   }
 
   private async retainFailedTaskClarification(
@@ -816,15 +831,30 @@ export class VoiceReviewDecisionService {
   }
 
   private providerId(session: VoiceDelegationSession, record: VoiceDelegationRecord): string | null {
-    const providerId = record.sourceProviderDelegationId ?? record.providerDelegationId;
-
-    return record.epoch === session.identity.epoch && !providerId.startsWith('gaia-') ? providerId : null;
+    return voiceReplyTarget(session, record, 'task');
   }
 
 }
 
+/** A new spoken handoff needs an answer even when there is too little evidence to start work. */
+function intakeQuestion(session: VoiceDelegationSession, record: VoiceDelegationRecord, intent: VoiceTaskIntent): string | undefined {
+  if (intent.action === 'clarify')
+    return intent.clarification?.trim() || 'Please repeat the request with the missing details.';
+
+  if (intent.action !== 'pending' || !isFreshSpokenHandoff(session, record) || voiceReviewHasRemainder(record))
+    return;
+
+  return 'I need the full request before I can start that task. Could you repeat it?';
+}
+
+function isFreshSpokenHandoff(session: VoiceDelegationSession, record: VoiceDelegationRecord): boolean {
+  return record.reviewedContextRevision == null && !record.runAdmitted && !!voiceReplyTarget(session, record, 'task');
+}
+
 function isUnadmittedClarification({ review, intent }: VoiceReviewDecisionContext): boolean {
-  return intent.action === 'clarify' && review.record.runAdmitted !== true
+  const repeat = intent.action === 'pending' && isFreshSpokenHandoff(review.session, review.record);
+
+  return (intent.action === 'clarify' || repeat) && review.record.runAdmitted !== true
     && intent.clarificationKind !== 'approval_readback' && intent.clarificationKind !== 'approval_selection'
     && finishesUnacceptedIntake(review.record, intent);
 }

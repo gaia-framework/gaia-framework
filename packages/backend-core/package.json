@@ -252,6 +252,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@google/genai-live-types": "npm:@google/genai@3.11.1",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@modelcontextprotocol/server": "2.4.0",

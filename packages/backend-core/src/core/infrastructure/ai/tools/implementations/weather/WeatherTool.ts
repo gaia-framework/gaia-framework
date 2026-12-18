@@ -42,7 +42,8 @@ export class WeatherTool extends BaseTool {
 
           return `${summary}, ${temperature} degrees ${degrees} in ${location}.`;
         },
-        handler: (args: any) => this.weatherService.getCurrentWeather(args),
+        handler: (args, _user, _conversation, context) =>
+          this.weatherService.getCurrentWeather(args, context?.voiceTaskCoordination),
       },
     ];
   }
