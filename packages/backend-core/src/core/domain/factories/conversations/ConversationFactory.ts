@@ -25,6 +25,7 @@ export class ConversationFactory {
   static toDto(conversation: Conversation): ConversationDto {
     return {
       id: conversation.id,
+      ...(conversation.workUpdates !== undefined && { workUpdates: conversation.workUpdates }),
       fresh: conversation.fresh,
       delegation: conversation.delegation,
       title: conversation.title,
@@ -50,6 +51,7 @@ export class ConversationFactory {
   static toDomain(data: Conversation): Conversation {
     return {
       id: data.id,
+      ...(data.workUpdates !== undefined && { workUpdates: data.workUpdates }),
       fresh: data.fresh,
       delegation: data.delegation,
       purpose: data.purpose,

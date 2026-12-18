@@ -1,3 +1,4 @@
+import { ConfigReader, ConfigService } from '@gaia-framework/config';
 import { MemoryContextAppServiceImpl } from '../../memory/MemoryContextAppServiceImpl.js';
 import { ContextScopeResolverImpl } from '../../projects/ContextScopeResolverImpl.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../../domain/models/projects/ContextScope.js';
@@ -20,7 +21,7 @@ for (const profile of ['legacy', 'scoped'] as const)
 
     afterEach(() => sandbox.restore());
 
-    function fixture(result: object, admission?: VoiceRunAdmission) {
+    function fixture(result: object, admission?: VoiceRunAdmission, config?: ConfigService) {
       const registry = sandbox.createStubInstance(LLMProviderRegistryImpl);
       const provider = sandbox.createStubInstance(OpenAILLMProvider);
       const conversations = sandbox.createStubInstance(ConversationRepositoryImpl);
@@ -60,7 +61,7 @@ for (const profile of ['legacy', 'scoped'] as const)
         provider,
         session,
         logger,
-        resolver: new VoiceTaskIntentResolver(registry, conversations, text, instructions, logger, admission)
+        resolver: new VoiceTaskIntentResolver(registry, conversations, text, instructions, logger, admission, undefined, undefined, config)
       };
     }
 
@@ -132,6 +133,8 @@ for (const profile of ['legacy', 'scoped'] as const)
       const message = options.messages[0].content[0];
       assert(message.type === 'text');
       assert.equal(JSON.parse(message.text).requestContext, 'Take pickup orders at this stand.');
+      assert.match(options.instructions ?? '', /transcript can drop connecting words/);
+      assert.match(options.instructions ?? '', /one specific question/);
       assert(!options.instructions?.includes('Take pickup orders at this stand.'));
 
       s.provider.getResponse.resolves({ role: 'assistant', content: [{ type: 'text', text: JSON.stringify({
@@ -149,11 +152,39 @@ for (const profile of ['legacy', 'scoped'] as const)
       sinon.assert.calledOnce(s.instructions.resolve);
     });
 
+    it('selects the exact pinned reasoning model timeout and otherwise uses the configured fallback', async () => {
+      const admission = { createVoiceRun: sandbox.stub(), decideFirstTool: sandbox.stub().resolves({ action: 'none' }) };
+      const config = new ConfigService(new ConfigReader({ voiceMedia: {
+        singleDecisionTimeoutMs: 4_000,
+        singleDecisionTimeoutOverrides: { 'openai/reasoning-model': 1_000, 'azure/gpt-6.2-sol': 2_500 }
+      } }));
+      const s = fixture({}, admission, config);
+      const timeouts = sandbox.stub(AbortSignal, 'timeout').callThrough();
+      const resolve = async (model: string) => {
+        s.session.identity.backendModels = { intent: model, run: model };
+        await s.resolver.resolve(s.session, [], 'Hello.', false, false, new AbortController().signal, {
+          evidenceId: 'review', firstHandoff: {
+            conversationId: 'conversation', userId: 'owner', sessionId: 'session', runId: 'run',
+            triggerMessageId: 'message', taskId: 'task', contextRevision: 1, model
+          }
+        });
+      };
+
+      await resolve('azure/gpt-6.2-sol');
+      await resolve('openai/gpt-6.2-sol');
+      await resolve('azure/gpt-6.2-sol-preview');
+      assert.deepEqual(timeouts.args, [[2_500], [4_000], [4_000]]);
+      sinon.assert.calledThrice(admission.decideFirstTool);
+      sinon.assert.notCalled(s.provider.getResponse);
+    });
+
     it('uses ordinary review after a first-tool timeout and honors caller cancellation', async () => {
       const controller = new AbortController();
       const admission = { createVoiceRun: sandbox.stub(), decideFirstTool: sandbox.stub() };
+      const config = sandbox.createStubInstance(ConfigService);
+      config.getOptionalNumber.withArgs('voiceMedia.singleDecisionTimeoutMs').returns(2_500);
       const s = fixture({ action: 'none', interpretation: 'conversation', evidenceId: 'review',
-        consumedText: 'Hello.', supportingEvidenceIds: ['review'] }, admission);
+        consumedText: 'Hello.', supportingEvidenceIds: ['review'] }, admission, config);
       const evidence = { evidenceId: 'review', firstHandoff: {
         conversationId: 'conversation', userId: 'owner', sessionId: 'session', runId: 'run',
         triggerMessageId: 'message', taskId: 'task', contextRevision: 1
@@ -162,7 +193,7 @@ for (const profile of ['legacy', 'scoped'] as const)
 
       const deadline = new AbortController();
       const timeouts = sandbox.stub(AbortSignal, 'timeout').callThrough();
-      const timeout = timeouts.withArgs(8_000).returns(deadline.signal);
+      const timeout = timeouts.withArgs(2_500).returns(deadline.signal);
       admission.decideFirstTool.callsFake(() => {
         queueMicrotask(() => deadline.abort(new DOMException('Preview timed out', 'TimeoutError')));
         return new Promise(() => { });
@@ -171,6 +202,8 @@ for (const profile of ['legacy', 'scoped'] as const)
       sinon.assert.calledOnce(s.provider.getResponse);
       sinon.assert.calledOnce(admission.decideFirstTool);
       assert.notEqual(admission.decideFirstTool.firstCall.args[3], controller.signal);
+      sinon.assert.calledWith(s.logger.warn, sinon.match.string, sinon.match({ reason: 'timeout', budgetMs: 2_500 }));
+      s.logger.warn.resetHistory();
       timeout.returns(new AbortController().signal);
 
       admission.decideFirstTool.callsFake(() => {
@@ -179,6 +212,24 @@ for (const profile of ['legacy', 'scoped'] as const)
       });
       await assert.rejects(resolve(), { name: 'AbortError' });
       sinon.assert.calledOnce(s.provider.getResponse);
+      sinon.assert.notCalled(s.logger.warn);
+    });
+
+    it('keeps the original eight-second budget and distinguishes selector errors from timeouts', async () => {
+      const admission = { createVoiceRun: sandbox.stub(), decideFirstTool: sandbox.stub().rejects(new Error('provider error')) };
+      const s = fixture({ action: 'none', interpretation: 'conversation', evidenceId: 'review',
+        consumedText: 'Hello.', supportingEvidenceIds: ['review'] }, admission);
+      const evidence = { evidenceId: 'review', firstHandoff: {
+        conversationId: 'conversation', userId: 'owner', sessionId: 'session', runId: 'run',
+        triggerMessageId: 'message', taskId: 'task', contextRevision: 1
+      } };
+
+      const result = await s.resolver.resolve(s.session, [], 'Hello.', false, false, new AbortController().signal, evidence);
+
+      assert.equal(result.action, 'none');
+      sinon.assert.calledOnce(s.provider.getResponse);
+      sinon.assert.calledWith(s.logger.warn, sinon.match.string, sinon.match({ reason: 'selector_error', budgetMs: 8_000 }));
+      assert.doesNotMatch(JSON.stringify(s.logger.warn.args), /provider error/);
     });
 
     it('permits pending interpretation to consume no input', async () => {
@@ -357,6 +408,78 @@ for (const profile of ['legacy', 'scoped'] as const)
         } else
           await assert.rejects(attempt);
       });
+
+    it('permits an already answered continuation without authorizing another action', async () => {
+      const input = 'Please include the temperature in Fahrenheit.';
+      const s = fixture({
+        action: 'none', interpretation: 'conversation', evidenceId: 'review',
+        consumedText: input, supportingEvidenceIds: ['review']
+      });
+      const decision = await s.resolver.resolve(s.session, [{
+        taskId: 'weather', taskRevision: 1, input: 'What is the weather?',
+        result: 'Cloudy, 40 degrees Fahrenheit.',
+        run: {
+          id: 'weather-run', userId: 'owner', conversationId: 'conversation',
+          triggerMessageId: 'source-message', engineType: 'native', status: 'completed',
+          createdAt: new Date(), updatedAt: new Date()
+        }
+      }], input, false, false, undefined, {
+        evidenceId: 'review', reviewScope: 'delegated_continuation', continuationTaskIds: ['weather']
+      });
+
+      assert.equal(decision.action, 'none');
+      assert.equal(decision.firstToolProposal, undefined);
+      assert.equal(decision.taskId, undefined);
+      assert.match(s.provider.getResponse.firstCall.args[0].instructions!, /verified result already satisfies/);
+    });
+
+    it('binds only an already answered prefix to the completed source and exact revision', async () => {
+      const answered = 'Include Fahrenheit.';
+      const s = fixture({
+        action: 'none', interpretation: 'conversation', evidenceId: 'review',
+        taskId: 'weather', baseTaskRevision: 1, consumedText: answered, supportingEvidenceIds: ['review']
+      });
+      const task = {
+        taskId: 'weather', taskRevision: 1, input: 'What is the weather?',
+        result: 'Cloudy, 40 degrees Fahrenheit.',
+        run: {
+          id: 'weather-run', userId: 'owner', conversationId: 'conversation',
+          triggerMessageId: 'source-message', engineType: 'native' as const, status: 'completed' as const,
+          createdAt: new Date(), updatedAt: new Date()
+        }
+      };
+      const resolve = (changes: Partial<typeof task> = {}, target = 'weather') =>
+        s.resolver.resolve(s.session, [{ ...task, ...changes }], answered + ' Calculate 17 times 23.', false, false, undefined, {
+          evidenceId: 'review', reviewScope: 'delegated_continuation', continuationTaskIds: [target]
+        });
+      const decision = await resolve();
+
+      assert.equal(decision.action, 'none');
+      assert.equal(decision.taskId, 'weather');
+      assert.equal(decision.consumedCharacters, answered.length);
+      assert.match(s.provider.getResponse.firstCall.args[0].instructions!, /use none with that taskId and baseTaskRevision/);
+      await assert.rejects(resolve({ result: '' }), /requires a completed task result/);
+      await assert.rejects(resolve({ taskRevision: 2 }), /Stale voice task proposal/);
+      await assert.rejects(resolve({}, 'other'), /Continuation cannot authorize/);
+    });
+
+    it('asks for the conflicting spoken value when a repetition cuts off', async () => {
+      const input = 'Multiply seventeen sorry nineteen times twenty-three. Nineteen times twenty.';
+      const s = fixture({
+        action: 'clarify', interpretation: 'identified_request', evidenceId: 'review',
+        requestGoal: 'Multiply two numbers', clarification: 'What is the second number?',
+        consumedText: input, supportingEvidenceIds: ['review']
+      });
+      const decision = await s.resolver.resolve(s.session, [], input, false, false, undefined, {
+        evidenceId: 'review', reviewScope: 'delegated_request'
+      });
+
+      assert.equal(decision.action, 'clarify');
+      assert.equal(decision.firstToolProposal, undefined);
+      const instructions = s.provider.getResponse.firstCall.args[0].instructions!;
+      assert.match(instructions, /clear spoken self-correction/);
+      assert.match(instructions, /use clarify and ask only for that value/);
+    });
 
     it('retains a complete dependent outcome while leaving independent requests for ordered review', async () => {
       for (const [input, consumed] of [
@@ -579,6 +702,10 @@ for (const profile of ['legacy', 'scoped'] as const)
         const s = fixture({});
         s.provider.getResponse.callsFake(async options => {
           const reference = /"decisionSource":"([0-9a-f]+)"/.exec(options.instructions ?? '')?.[1];
+          if (reference)
+            assert.deepEqual(options.messages.at(-1)?.content.at(-1), {
+              type: 'text', text: JSON.stringify({ decisionSource: reference }),
+            });
           const answer = { decision: variant === 'reject' ? 'reject' : 'approve',
             decisionSource: variant === 'wrong-source' ? 'stale' : reference ?? 'absent' };
           return { role: 'assistant', content: [{ type: 'text', text: JSON.stringify(answer) }] };

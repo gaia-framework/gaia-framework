@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { Form } from 'react-bootstrap';
 import type { VoiceDelegationMode } from '@gaia-framework/browser-sdk';
 
-const labels = { client: 'GAIA (Client)', responses: 'OpenAI Responses' };
+const labels = { client: 'GAIA (client)', responses: 'Provider (Responses)' };
 
 interface Props {
   value?: VoiceDelegationMode;
@@ -14,7 +14,7 @@ interface Props {
 export function VoiceToolHandling({ value, inherited, disabled, onChange }: Props) {
   const id = useId();
 
-  return <details className="mt-2">
+  return <details>
     <summary>Advanced</summary>
     <Form.Group className="mt-2" controlId={id}>
       <Form.Label>Tool handling</Form.Label>

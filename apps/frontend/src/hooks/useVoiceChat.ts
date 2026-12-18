@@ -1,5 +1,6 @@
 import { hasViewableWebSources } from '../utils/messageWebSources';
 import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react';
+import { RealtimePlayback } from '../lib/audio/RealtimePlayback';
 import { useAudioSession } from './audio/useAudioSession';
 import { useWebSocket } from './useWebSocket';
 import logger from '../utils/logger';
@@ -107,7 +108,7 @@ export function useVoiceChat({
   });
   const textByContentItemIdRef = useRef<Map<string, string>>(new Map());
   const userTranscriptItemIdsRef = useRef<Set<string>>(new Set());
-  const acknowledgedContinuationIdsRef = useRef<Set<string>>(new Set());
+  const playbackRef = useRef(new RealtimePlayback());
 
   const getRealtimeMessageOptions = useCallback((jsonData: any) => {
     const options: {
@@ -233,7 +234,7 @@ export function useVoiceChat({
     realtimeCanonicalSessionActiveRef.current = false;
     textByContentItemIdRef.current.clear();
     userTranscriptItemIdsRef.current.clear();
-    acknowledgedContinuationIdsRef.current.clear();
+    playbackRef.current = new RealtimePlayback();
   }, []);
 
   const handleBinaryMessage = useCallback((data: ArrayBuffer) => {
@@ -294,9 +295,20 @@ export function useVoiceChat({
     },
   });
 
+  const {
+    accept: liveAccept,
+    open: liveOpen,
+    transportClosed: liveTransportClosed,
+    stopMedia: liveStopMedia,
+    sendText: liveSendText,
+    close: liveClose,
+    preparePlayback: livePreparePlayback,
+    begin: liveBegin,
+  } = live;
+
   const handleTextMessage = useCallback((data: string) => {
     if (isLive) {
-      live.accept(data);
+      liveAccept(data);
 
       return;
     }
@@ -323,6 +335,15 @@ export function useVoiceChat({
       setRealtimeSessionId(jsonData.sessionId);
     }
 
+    const playback = playbackRef.current;
+    const identifier = jsonData.response_id ?? jsonData.responseId ?? jsonData.response?.id;
+    const responseId = typeof identifier === 'string' ? identifier : undefined;
+    const entryId = jsonData.entryId ?? jsonData.timelineItemId;
+    const clearPlayback = () => {
+      clearAssistantOutput();
+      clearPlayer();
+    };
+
     switch (jsonData.type) {
       case 'realtime.model':
         setEffectiveModel(jsonData.model);
@@ -346,8 +367,12 @@ export function useVoiceChat({
         appendMessage('Provider session created.', 'info');
         break;
 
+      case 'response.created':
+        playback.observe(responseId);
+        break;
+
       case 'response.output_audio_transcript.delta':
-        if (realtimeCanonicalSessionActiveRef.current) {
+        if (realtimeCanonicalSessionActiveRef.current || !playback.observe(responseId)) {
           break;
         }
 
@@ -395,7 +420,7 @@ export function useVoiceChat({
 
       case 'conversation.entry.delta':
         {
-          if (!conversationId || !jsonData.delta || !hasRealtimeMessageMetadata(jsonData)) {
+          if (!conversationId || !jsonData.delta || !hasRealtimeMessageMetadata(jsonData) || !playback.acceptsEntry(entryId)) {
             break;
           }
 
@@ -502,6 +527,9 @@ export function useVoiceChat({
             break;
           }
 
+          // Keep tool results and saved messages after the spoken reply was cut short.
+          if (contentItem.type === 'text' && !playback.acceptsEntry(entryId)) break;
+
           if (entryRole === 'assistant' || jsonData.role === 'tool') {
             updateStreamingAssistantContentItem(
               conversationId,
@@ -517,7 +545,7 @@ export function useVoiceChat({
         {
           const entryData = hasRealtimeMessageMetadata(jsonData) ? jsonData : jsonData.item;
 
-          if (!conversationId || !hasRealtimeMessageMetadata(entryData)) {
+          if (!entryData || !hasRealtimeMessageMetadata(entryData)) {
             break;
           }
 
@@ -535,16 +563,20 @@ export function useVoiceChat({
             break;
           }
 
-          registerRealtimeMessageItem(conversationId, role, getRealtimeMessageOptions(entryData));
+          const id = entryData.entryId ?? entryData.timelineItemId;
+          if (!playback.acceptsEntry(id)) break;
+          if (role === 'assistant') playback.entry(id);
+          if (conversationId) registerRealtimeMessageItem(conversationId, role, getRealtimeMessageOptions(entryData));
           break;
         }
 
+      case 'conversation.entry.interrupted':
+      case 'conversation.item.interrupted':
+        if (playback.interruptEntry(entryId)) clearPlayback();
+        break;
+
       case 'response.output_audio.delta':
-        if (jsonData.delta) {
-          void playAudioFromBase64(jsonData.delta);
-        } else {
-          logger.warn('No audio data found in response.output_audio.delta event.');
-        }
+        playback.schedule(responseId, () => playAudioFromBase64(typeof jsonData.delta === 'string' ? jsonData.delta : ''));
 
         break;
 
@@ -556,30 +588,31 @@ export function useVoiceChat({
 
           const continuationId = jsonData.continuationId;
 
-          if (acknowledgedContinuationIdsRef.current.has(continuationId)) {
-            break;
-          }
-
-          acknowledgedContinuationIdsRef.current.add(continuationId);
-          void (async () => {
-            await waitForPlaybackCompletion();
-
+          void playback.receipt(continuationId, responseId, waitForPlaybackCompletion, jsonData.reason).then(result => {
+            if (!result || playback !== playbackRef.current) return;
+            if (result === 'cancelled' && jsonData.playbackCancellation !== true) return;
             sendJsonMessageRef.current({
-              type: 'realtime.response.continuation.playback_completed',
+              type: 'realtime.response.continuation.playback_' + result,
               continuationId,
             });
-          })();
+          });
           break;
         }
 
       case 'input_audio_buffer.speech_started':
         appendAudioMessage('<< Speech Started >>', 'info');
-        clearAssistantOutput();
-        clearPlayer();
+        playback.interrupt();
+        clearPlayback();
         break;
 
       case 'response.done':
-        appendMessage('Response completed.', 'info');
+        if (['failed', 'cancelled', 'incomplete'].includes(jsonData.response?.status)) {
+          if (playback.interrupt(responseId)) clearPlayback();
+          appendMessage('Response stopped.', 'info');
+        } else {
+          playback.complete(responseId);
+          appendMessage('Response completed.', 'info');
+        }
         break;
 
       case 'conversation.entry.completed':
@@ -744,7 +777,7 @@ export function useVoiceChat({
     }
   }, [
     isLive,
-    live.accept,
+    liveAccept,
     appendMessage,
     appendAudioMessage,
     clearAssistantOutput,
@@ -812,11 +845,12 @@ export function useVoiceChat({
   const onOpen = useCallback(() => {
     setEffectiveModel(undefined);
     resetRealtimeSessionState();
-    setConnectionStatus('Configuring');
+    // Opening a replacement socket is still recovery until its media is ready.
+    setConnectionStatus(previous => isLive && previous === 'Reconnecting' ? previous : 'Configuring');
     appendMessage('WebSocket connection opened.', 'info');
 
     if (isLive && sessionModel && conversationId) {
-      live.open(sessionModel, conversationId, sessionVoice, data => rawSendRef.current(data),
+      liveOpen(sessionModel, conversationId, sessionVoice, data => rawSendRef.current(data),
         () => bufferedAmountRef.current(), () => closeRef.current(), buildRealtimeConfigureMessage().payload.tools,
         sessionInstructions?.trim() || undefined, delegationMode);
 
@@ -837,12 +871,12 @@ export function useVoiceChat({
     sessionVoice,
     sessionInstructions,
     delegationMode,
-    live.open
+    liveOpen
   ]);
 
   const onClose = useCallback((reason: string) => {
     if (isLive) {
-      live.transportClosed();
+      liveTransportClosed();
 
       return;
     }
@@ -861,12 +895,12 @@ export function useVoiceChat({
     resetRealtimeSessionState,
     stopRecording,
     isLive,
-    live.transportClosed
+    liveTransportClosed
   ]);
 
   const onError = useCallback((error: { message: string }) => {
     if (isLive) {
-      live.stopMedia();
+      liveStopMedia();
 
       return;
     }
@@ -875,7 +909,7 @@ export function useVoiceChat({
     setConnectionStatus('Error');
     clearPlayer();
     stopRecording();
-  }, [appendMessage, clearPlayer, stopRecording, isLive, live.stopMedia]);
+  }, [appendMessage, clearPlayer, stopRecording, isLive, liveStopMedia]);
 
   const { connect, close, sendJsonMessage, sendBinaryMessage, sendRawMessage, getBufferedAmount } = useWebSocket({
     backendUrl: sessionModel ? new URL(sessionModel.websocketRoute, backendUrl).toString() : backendUrl,
@@ -907,13 +941,13 @@ export function useVoiceChat({
       return;
 
     if (isLive)
-      return live.sendText(text);
+      return liveSendText(text);
 
     const jsonData = { text: text.trim(), platform };
 
     sendRawMessage(JSON.stringify(jsonData));
     appendMessage(jsonData.text, 'sent');
-  }, [platform, sendRawMessage, appendMessage, isLive, live.sendText]);
+  }, [platform, sendRawMessage, appendMessage, isLive, liveSendText]);
 
   const submitToolApprovalDecision = useCallback((approvalRequestId: string, decision: 'approve' | 'reject') => {
     sendRawMessage(JSON.stringify({
@@ -928,7 +962,7 @@ export function useVoiceChat({
     clearPlayer();
 
     if (isLive)
-      live.close(); else
+      liveClose(); else
       close();
 
     stopRecording();
@@ -939,16 +973,16 @@ export function useVoiceChat({
     resetRealtimeSessionState();
     setConnectionStatus('Disconnected');
     setActive(false);
-  }, [clearAssistantOutput, clearPlayer, close, resetRealtimeSessionState, stopRecording, isLive, live.close]);
+  }, [clearAssistantOutput, clearPlayer, close, resetRealtimeSessionState, stopRecording, isLive, liveClose]);
 
   const startSession = useCallback(() => {
     if (isLive) {
-      live.preparePlayback(sessionModel);
-      live.begin(() => connectRef.current());
+      livePreparePlayback(sessionModel);
+      liveBegin(() => connectRef.current());
     }
 
     setActive(true);
-  }, [isLive, sessionModel, live.preparePlayback, live.begin]);
+  }, [isLive, sessionModel, livePreparePlayback, liveBegin]);
 
   const endSessionRef = useRef(endSession);
 

@@ -1,6 +1,6 @@
-# GPT-Live voice in GAIA
+# Live voice in GAIA
 
-GPT-Live carries continuous voice conversations over an authenticated WebSocket or a GAIA-issued LiveKit room. GAIA owns conversation state, tool approvals, transcripts and recordings. A Node.js media host connects to OpenAI over WebRTC. Voice admissions are disabled by default.
+GAIA carries voice calls over an authenticated WebSocket or a GAIA-issued LiveKit room. GAIA owns conversation state, tool approvals, transcripts and recordings. Its media host connects to the selected voice provider. Enable each provider separately.
 
 Install `@gaia-framework/backend-core` normally. It automatically requests the separate native
 `@gaia-framework/voice-media-runtime` package as an optional dependency. Local voice requires that
@@ -255,13 +255,13 @@ voiceMedia:
 ```
 
 In the web app, expand **Assistants** in the sidebar. Open the assistant’s menu, choose **Edit**,
-select **OpenAI Responses** under **GPT Live delegation**, and save. Select the assistant and
+select **Provider (Responses)** under **Live voice tool handling**, and save. Select the assistant and
 start a new voice call. Calls without an assistant use the backend default.
 To set the same preference through the API, send `{"voiceDelegationMode":"responses"}` to
 `PATCH /api/v1/assistants/{id}`. Use `"client"` to select client delegation explicitly or
 `null` to inherit the backend default. Start a new call with that assistant to pick up the
-change. For one call, select an OpenAI GPT-Live model in the voice dialog or conversation header, open
-**Advanced → Tool handling**, and choose **GAIA (Client)** or **OpenAI Responses** before
+change. For one call, select a model that offers both modes in the voice dialog or conversation header, open
+**Advanced → Tool handling**, and choose **GAIA (client)** or **Provider (Responses)** before
 connecting. **Use assistant default** shows the inherited mode. A reconnect resumes the mode
 saved on the original voice session. Sessions created before mode selection was available
 resume with client delegation.
@@ -297,6 +297,169 @@ voiceMedia:
   worker:
     mode: supervised
 ```
+
+### Meta Muse Realtime Voice
+
+Set `META_LIVE_ENABLED=true` and supply `META_API_KEY` on the server. Use a key with
+access to Muse Realtime Voice and, for hosted reasoning, the configured Muse model.
+Keep the API and voice workers on the same version and configuration. The voice switch is
+independent of Meta chat and transcription. Choose **Muse Realtime Voice 1.0** in the
+Live model picker and select a voice before connecting. The default voice is `jade`.
+
+| Tool handling | How a request reaches GAIA |
+| --- | --- |
+| GAIA (client) | Muse hands the spoken request to GAIA. The reasoning models in `voiceMedia.backendModels` decide what to do. The app never needs a Meta key. |
+| Provider (Responses) | Meta supplies the conversation and the selected function definitions to a Muse reasoning model. GAIA reviews the caller's request and enforces permissions and approvals before executing any proposed work. Meta bills this reasoning separately. |
+
+Both modes send microphone audio and the prepared conversation context to Meta. Muse
+speaks the answer, including approval questions and later outcomes from Activity.
+After a disconnect GAIA opens a new provider session with recent history. An in-flight
+GAIA task retains its own lifecycle. Check Activity before repeating a request.
+Camera streaming is unavailable for Muse. Images sent through chat use GAIA's separate
+analysis path. Assistant clips and optional full-call recordings follow the existing storage policy.
+
+Both modes show live captions for you and Muse. Text appears in short bursts and can
+change as the speaker continues. A partial “yes” never authorizes a tool. GAIA uses
+the final transcript for conversation history and approval review. If you interrupt
+Muse, the unfinished caption clears and an interrupted approval question does not
+count as a completed question.
+
+The supplied YAML uses the following defaults. Keep secrets out of source control.
+
+```yaml
+ai:
+  speech:
+    live:
+      meta:
+        enabled: true
+        endpointingDelayMs: 600
+        responsesModel: muse-ember-1.1
+        reasoningEffort: low
+voiceMedia:
+  delegationMode: client
+```
+
+The example turns Muse on. In the supplied configuration it starts disabled.
+Set these variables on the backend and workers. The YAML keys below are relative
+to `ai.speech.live.meta` except for the shared API key.
+
+| Environment variable | YAML key | Default and accepted values |
+| --- | --- | --- |
+| `META_API_KEY` | `ai.llm.providers.meta.apiKey` | Required server secret. The Meta chat switch can stay off. |
+| `META_LIVE_ENABLED` | `enabled` | `false`. Set to `true` to offer Muse. |
+| `META_LIVE_ENDPOINTING_DELAY_MS` | `endpointingDelayMs` | `600`. Choose 200, 400, 600, 800 or 1000 ms of silence before ending a turn. |
+| `META_LIVE_MAX_OUTPUT_TOKENS` | `maxOutputTokens` | Leave blank for Meta's default or specify a positive integer per spoken reply. |
+| `META_LIVE_RESPONSES_MODEL` | `responsesModel` | `muse-ember-1.1`. Choose a Muse reasoning model your key can use. |
+| `META_LIVE_REASONING_EFFORT` | `reasoningEffort` | `low`. Hosted options are `low`, `medium`, `high`, `xhigh` and `max`, subject to model support. |
+
+#### Moving between GPT-Live and Muse
+
+Both models use GAIA's `/live` route. Pick `meta:muse-realtime-voice-1.0` for Muse.
+You can leave `GPT_LIVE_ENABLED` off. Muse needs a voice media worker and connects to
+Meta over a server-side WebSocket, even when a client uses WebRTC to reach GAIA.
+With storage enabled, Muse saves individual assistant reply clips as well as
+optional full-call recordings. Azure GPT-Live offers session replay without individual clips.
+
+The **Tool handling** choice for a new call overrides the assistant preference,
+which overrides `voiceMedia.delegationMode` (`GPT_LIVE_DELEGATION_MODE`, default
+`client`). The existing `GPT_LIVE_CLIENT_TRANSPORT`, `GPT_LIVE_WEBSOCKET_FALLBACK_ENABLED`
+and `GPT_LIVE_FULL_CALL_RECORDING_ENABLED` settings also apply to Muse.
+For **Provider (Responses)**, Muse uses the Meta settings above. GPT-Live uses
+`voiceMedia.responsesModel` (`GPT_LIVE_RESPONSES_MODEL`). Switching to Muse does
+not send the call to OpenAI unless you separately configure an OpenAI model for GAIA work.
+
+Modes are fixed for the call. Muse uses Meta's [voice WebSocket and Responses delegation](https://dev.meta.ai/docs/muse-realtime-voice).
+Only GAIA's selected functions are advertised. Meta's independently executed web search is
+excluded so tool access stays under GAIA policy.
+
+### Gemini Live 1 and Gemini Live Duplex 1
+
+Enable the Gemini API on the backend and every voice media worker. Use the same Google AI API key as the Google provider. You can keep GPT-Live disabled and choose the chat model for GAIA tasks independently.
+
+```dotenv
+GOOGLE_AI_API_KEY=your-gemini-api-key
+GOOGLE_LIVE_ENABLED=true
+GOOGLE_LIVE_VIDEO_ENABLED=true
+GOOGLE_LIVE_THINKING_LEVEL=low
+```
+
+The equivalent settings are `ai.llm.providers.google.apiKey`, `ai.speech.live.google.enabled` and `ai.speech.live.google.videoEnabled`. Set the last option to `false` to disable camera and screen sharing for both models. Optionally set `ai.speech.live.google.thinkingLevel` to `low`, `medium` or `high`. Both models default to low for faster tool responses. Restart the API and workers after changing these settings.
+
+Select a model in the voice picker. Both start with the Fola voice and support spoken tasks.
+
+| Model | Call behavior | Extra inputs |
+| --- | --- | --- |
+| Gemini Live 1 (`google:gemini-live-1`) | Takes turns and can interrupt playback when you start speaking | Camera frames, typed context and GAIA's saved image workflow |
+| Gemini Live Duplex 1 (`google:gemini-live-duplex-1`) | Listens and speaks at the same time, including brief acknowledgments | Camera frames during the call. Discrete text and image turns are unavailable. |
+
+Camera sharing starts off. In the web app, connect to a call and choose **Share video → Preview camera**. Choose a built-in or USB webcam if several cameras are available. Only you can see the preview until you select **Share camera**. Switching cameras returns to a private preview. To share a window or screen instead, choose **Share screen** in a browser that supports it. Hiding the tab stops capture.
+
+The app sends up to one JPEG per second, up to 128 KiB per frame. Muting the microphone leaves video on. Stop sharing to end capture. GAIA does not save or replay those frames, but spoken descriptions can appear in the transcript. Small print and fast movement can be missed. Google may still refer to a recent frame briefly after sharing stops.
+
+The media worker connects to [Live Interactions](https://aistudio.google.com/docs/live-api/live-interactions) over a server-side WebSocket using `store: false`. No provider key, thought signature or interaction handle is required in a saved conversation. A planned upstream reconnect can reuse the active handle in memory. A replacement call uses GAIA's authorized conversation context. While the microphone is muted, Duplex receives synthetic silence to keep the conversation moving. The call can still incur charges.
+
+Both models delegate to GAIA. The OpenAI-hosted Responses option is unavailable on Google calls. GAIA checks the transcript, selected tools and permissions. For example, current conditions require an enabled weather tool in the conversation. If a task reports that it lacks access, the voice model should explain that limitation.
+
+For an action that requires permission, confirm the operation and its inputs before approving. In the web app, **Review approval** opens the request in **Activity**. Eligible requests also allow a spoken decision. An acknowledgment from the voice model is not proof that an action ran. Check **Task details** for the actual outcome. Approvals and durable tasks remain available after hang-up.
+
+#### Choosing the reasoning model
+
+The Gemini voice handles speech. GAIA uses the conversation's model for delegated tasks unless you set `voiceMedia.backendModels` in the backend YAML. This example keeps both roles on Google.
+
+```yaml
+voiceMedia:
+  singleDecisionTools: true
+  backendModels:
+    intent: google/gemini-3.5-flash
+    intentReasoningEffort: minimal
+    run: google/gemini-3.5-flash
+    runReasoningEffort: minimal
+```
+
+For Gemini speech with OpenAI reasoning, enable the OpenAI LLM provider and replace both model values with `openai/gpt-6-luna` and both efforts with `none`. The call still uses GAIA's client delegation. The delegated conversation and tool data go to the chosen reasoning provider. The settings apply to new Live sessions across voice providers. They leave ordinary chat settings unchanged.
+
+With `singleDecisionTools: true`, GAIA still interprets the caller's intent. When both roles use the same model and reasoning effort, one model call can interpret a fresh spoken request and select its first tool. GAIA validates the proposed arguments, permissions and approval requirements before execution. A complete verified answer can go directly to the voice model without another reasoning call.
+
+Google, Vertex, OpenAI and Azure adapters support this optimization on compatible models. If the request needs review, the roles differ, or you set `voiceMedia.singleDecisionTools` to `false`, GAIA uses the normal review and planning path. The voice model and the reasoning model can still be from different providers.
+
+Set `voiceMedia.singleDecisionTimeoutMs` or `VOICE_MEDIA_SINGLE_DECISION_TIMEOUT_MS` to limit the wait for that first decision. The default is 8,000 ms. The allowed range is 500–8,000 ms. This budget applies to eligible calls across voice providers, including GPT Live. It starts when GAIA requests the first decision. It leaves room for ordinary intent review inside the 20-second review deadline. It never limits tool execution or the time a caller has to approve a request.
+
+For `openai/gpt-6-luna`, the selector requests a JSON object and supplies the schema in the instructions. GAIA validates the decision and arguments locally and still requires the usual permissions and approvals. This applies only to the voice selector. Ordinary structured responses keep their configured format.
+
+When tuning latency, look for `Voice first-tool decision unavailable` in the backend logs. A `timeout` means ordinary review took over after the configured wait. A longer budget can avoid duplicate reasoning work for slower decisions. It also increases the wait when the selector stalls. Measure the voice handoff, model decision, tool execution and spoken response separately before changing it.
+
+Use `voiceMedia.singleDecisionTimeoutOverrides` for a particular **reasoning model**. Each exact provider/model key wins over the shared default. This example keeps Luna at eight seconds even if the shared default changes. A Gemini voice using Luna gets Luna's budget, as does a GPT voice using Luna.
+
+```yaml
+voiceMedia:
+  singleDecisionTimeoutMs: 8000
+  singleDecisionTimeoutOverrides:
+    "google/gemini-3.5-flash": 5000
+    "openai/gpt-6-luna": 8000
+  speculativeToolPlanningShadow: false
+```
+
+#### Measuring early tool selection
+
+Enable `voiceMedia.speculativeToolPlanningShadow` or `VOICE_MEDIA_SPECULATIVE_TOOL_PLANNING_SHADOW=true` only for experiments. It defaults to off and requires `singleDecisionTools`. In a fresh client-delegated call with matching reasoning roles, GAIA can sample one saved spoken turn after a 400 ms pause in caption updates, before the provider hands off the task. Calls with prior conversation history, multiple user captions or pending work are excluded. The sample can send **unfinished speech** and authorized context to the reasoning provider and cost an extra model request. It can also compete for rate limits.
+
+The sample cannot run tools, approve work, speak or replace the normal decision. GAIA discards the prediction on a correction, call closure or eight-second expiry. It never waits for the prediction. Look for `Voice shadow planning` in the backend logs. A `match` requires the same input, planning context, function schema, arguments and receipt policy. A positive `leadMs` means the prediction was ready before normal selection began. A `late` prediction was still pending when selection finished. Neither measurement is a reduction in caller wait time.
+
+#### Long tasks and on-screen decisions
+
+Both Gemini Live models use the selected live voice for approval questions and final answers. GAIA sends the public approval question or verified result. There is no separate text-to-speech request. For sensitive arguments or long, formatted results, review the details in **Activity**.
+
+For calls that depend on hearing an approval question, prefer **Gemini Live 1**. [Google's Duplex guide](https://aistudio.google.com/docs/live-api/duplex) recommends the turn-based model for workflows that depend on predictable tool calls.
+
+Duplex can miss a spoken question. GAIA briefly holds pending approval audio and captions to check for the prepared instruction or a single, explicit permission question. Paraphrase detection is limited to English. Long narration, ambiguous wording or an attempted answer may be suppressed. Use **Activity** to inspect the action and arguments even when the call is quiet. The action stays blocked until GAIA records a valid decision.
+
+Live 1 keeps the original function call open. After six seconds with a single request still pending, GAIA sends one silent reminder to wait for the verified result. This reminder is skipped during reconnection.
+
+Duplex receives updates through a function call. GAIA asks it to open a read-only status check alongside the approval question or after 18 seconds of work. A check normally waits up to 15 seconds. A check opened while a person reviews an approval can wait up to 45 seconds so a button press can reach the model without a second check. GAIA asks Duplex to renew the check silently while work remains. These timers never cancel a task, expire an approval or repeat an action.
+
+Both models generate their own spoken answers. Once the model requests work, GAIA suppresses speculative speech and captions until the matching update or a new caller turn. Duplex can still speak before handing off, skip a check or paraphrase a result. If it misses a spoken approval prompt, use **Activity** to review and decide. A spoken guess never authorizes an action. Ask for a status update or open **Activity** to verify the saved outcome.
+
+These models use the Gemini Developer API. Existing Vertex AI and Google Realtime models keep their separate settings. See the [Duplex guide](https://aistudio.google.com/docs/live-api/duplex) for overlap, language and video limitations.
 
 ### Familiar-1 speech-to-speech
 
@@ -639,8 +802,9 @@ collapse distinct canonical assistant captions.
 
 Live binary PCM is dispatched in an ordered queue independent of durable text/image command writes.
 Both queues retain the authenticated connection and current-authority checks, aggregate input bounds,
-and close cleanup. This prevents a message save from accumulating microphone frames until the socket
-is rejected. Control commands remain ordered; existing Realtime/transcription ordering is unchanged.
+and close cleanup. The server pauses Live microphone reads at 16 KiB and resumes at 8 KiB or less.
+A pause that lasts three seconds closes the socket. The hard byte and frame limits still apply
+throughout a pause. Control commands remain ordered. Existing Realtime and transcription ordering is unchanged.
 
 The browser receives caption, clip and task updates over the control socket. Its session snapshot GET
 runs on admission/recovery and End Call, on returning to the page, and every 30 seconds while active.
@@ -909,8 +1073,9 @@ Clients pace 20–40 ms input batches after readiness. The media worker converts
 jitter, recovering at most two frames per callback. Both queued duration and monotonic sample age
 are bounded at 200ms; long stalls retire clock debt and mute/close purge queued speech. RTC app clients instead publish one authorized LiveKit
 microphone track; the worker converts its decoded samples at the same boundary. Primary returned
-WebRTC audio supplies interactive playback. Reflected `session.output_audio.delta` events supply the
-separate timestamped archive. Only the explicit primary-WebSocket rollback sends
+WebRTC audio supplies interactive playback. OpenAI's reflected `session.output_audio.delta` events supply
+the timestamped archive. Azure saves the assistant's WebRTC output on GAIA's media clock and uses
+the sideband for controls and acknowledgments. Only the explicit primary-WebSocket rollback sends
 `session.input_audio.append`. Neither Live adapter sends Realtime commits, `response.create`, or
 invented completion events. SDK reconnection is disabled so GAIA owns replacement and uncertain writes.
 
@@ -1252,7 +1417,7 @@ ownership checks and a bounded 14,400,044-byte response. It never forwards crede
 Clips become available during the call; the existing exclusive audio owner permits saved playback
 after End Call, without requiring a page refresh.
 
-Old untimed calls and explicit primary-WebSocket rollback retain the legacy response
+Azure GPT-Live, older untimed calls and explicit primary-WebSocket rollback use the session response
 `{ sessionId, entryId, scope: "session", reason: "message_timing_unavailable", recordings }`.
 React does not play these session recordings from a message button. They remain explicitly accessible
 in Call recordings. Legacy Realtime messages with attached WAVs retain their existing replay.
@@ -1301,10 +1466,13 @@ file; Android streams to the selected Storage Access Framework document. iOS dow
 backup-excluded temporary file and presents the share/save sheet, removing the temporary file after
 completion or cancellation. File pickers and physical playback remain part of platform acceptance.
 
-With either app transport, interactive playback comes from primary WebRTC media and assistant archival from
-timestamped sideband PCM. Full-call recordings use only primary returned output alongside admitted
-microphone input. These products preserve different clocks; never combine primary and reflected audio
-in one track or infer provider time from arrival time. Recording output is not proof of human hearing.
+With either app transport, GPT-Live playback comes from primary WebRTC media. OpenAI supplies
+timestamped sideband PCM for assistant recordings and individual reply clips. Azure GPT-Live
+uses the primary output alone for its assistant recording. This track has GAIA timing and can
+include pauses. Clients can check `assistantRecording` for the track and
+`alignedAssistantRecording` for individual replay support. Full-call recordings use only primary
+returned output alongside admitted microphone input. Never combine primary and reflected audio in
+one track or infer provider time from arrival time. Recording output is not proof of human hearing.
 
 Provider transport experiments and recording-integrity comparisons remain in the repository engineering
 archive. For current diagnosis, see [recording and replay](../using-gaia/live/live-voice-operations.md#recording-and-replay).
@@ -1389,3 +1557,7 @@ Selecting communications processing enables the supported platform path; real he
 is still required to assess echo, noise, and Bluetooth behavior.
 
 For deployment checks and known limits, see [operations](../using-gaia/live/live-voice-operations.md).
+
+## Contextual planning
+
+See [Contextual planning and conversation controls](./contextual-planning.md) for Fresh and on-request chats, working-time estimates, read-only comparisons, outcome evidence and voice interruption handling.

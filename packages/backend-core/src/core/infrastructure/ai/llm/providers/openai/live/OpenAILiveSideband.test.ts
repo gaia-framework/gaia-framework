@@ -18,7 +18,7 @@ describe('Live recording sideband recovery', () => {
     if (server) await new Promise<void>(resolve => server.close(() => resolve()));
   });
 
-  async function fixture() {
+  async function fixture(mode: 'archive' | 'control' = 'archive') {
     server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     await once(server, 'listening');
     const address = server.address();
@@ -28,7 +28,7 @@ describe('Live recording sideband recovery', () => {
     const acknowledge = sandbox.spy();
     sideband = new OpenAILiveSideband(new OpenAI({
       apiKey: 'disposable-test', baseURL: `http://127.0.0.1:${address.port}/v1`
-    }), 'synthetic-provider-session', event => events.push(event), acknowledge);
+    }), 'synthetic-provider-session', mode === 'archive' ? event => events.push(event) : undefined, acknowledge);
     const accepted = once(server, 'connection');
     await sideband.connect();
     const [socket] = await accepted as [WebSocket];
@@ -43,6 +43,49 @@ describe('Live recording sideband recovery', () => {
     return { socket, clock, speech, reflected, flush, events, acknowledge };
   }
 
+  it('keeps control-only commands available during sustained primary speech without reflected audio', async () => {
+    const f = await fixture('control');
+    for (let second = 0; second < 20; second++) {
+      sideband.observePrimaryAudio(f.speech);
+      await f.clock.tickAsync(1000);
+    }
+
+    assert.equal(sideband.ready, true);
+    assert.equal(f.clock.countTimers(), 0);
+    const command = { type: 'session.commentary.append', event_id: 'late', delegation_id: null, content: 'Result' };
+    const received = once(f.socket, 'message');
+    assert(sideband.send(command));
+    const [data] = await received;
+    assert.deepEqual(JSON.parse(data.toString()), command);
+
+    // Unexpected reflected audio must never become a second source for this recording.
+    f.reflected(f.socket);
+    f.socket.send(JSON.stringify({ type: 'session.output_audio.delta', delta: 'invalid' }));
+    const ack = { type: 'session.commentary.appended', client_event_id: 'late' };
+    f.socket.send(JSON.stringify(ack));
+    await f.flush();
+    sinon.assert.calledWithExactly(f.acknowledge, ack);
+    assert.deepEqual(f.events, []);
+  });
+
+  it('reattaches a disconnected control-only socket without reporting a recording gap', async () => {
+    const f = await fixture('control');
+    const attached = once(server, 'connection');
+    f.socket.terminate();
+    await f.flush();
+    assert.equal(sideband.ready, false);
+
+    await f.clock.tickAsync(500);
+    const [replacement] = await attached as [WebSocket];
+    const ack = { type: 'session.commentary.appended', client_event_id: 'after-reconnect' };
+    replacement.send(JSON.stringify(ack));
+    await f.flush();
+
+    assert.equal(sideband.ready, true);
+    sinon.assert.calledOnceWithExactly(f.acknowledge, ack);
+    assert.deepEqual(f.events, []);
+  });
+
   it('does not call an open socket healthy before audio, or reconnect for silence', async () => {
     const f = await fixture();
     assert.equal(f.events.length, 0);
@@ -53,6 +96,7 @@ describe('Live recording sideband recovery', () => {
     f.reflected(f.socket);
     await f.flush();
     assert(f.events.some(event => event.type === 'archive_state' && event.status === 'connected'));
+    assert(f.events.some(event => event.type === 'archive_audio' && event.startMs === 200 && event.endMs === 400));
   });
 
   it('reattaches a stalled observer without replaying commands and resumes on new frames', async () => {

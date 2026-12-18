@@ -8,7 +8,43 @@ describe('Voice hosting configuration', () => {
     const config = BackendConfigSchema.parse({});
 
     assert.equal(config.ai?.speech?.live?.enabled ?? false, false);
+    assert.equal(config.ai.speech.live?.meta?.enabled ?? false, false);
     assert.equal(config.voiceMedia.worker.mode, 'supervised');
+  });
+
+  it('keeps Muse on the media worker independently of the GPT Live rollback', () => {
+    const ai = { speech: { live: { meta: { enabled: true } } } };
+    assert.throws(() => BackendConfigSchema.parse({
+      ai,
+      voiceMedia: { primaryWebSocketRollback: true },
+    }), /cannot share SQLite/);
+
+    const config = BackendConfigSchema.parse({ ai, voiceMedia: { worker: { mode: 'inline' } } });
+    assert.deepEqual(config.ai.speech.live?.meta, {
+      enabled: true,
+      endpointingDelayMs: 600,
+      responsesModel: 'muse-ember-1.1',
+      reasoningEffort: 'low',
+    });
+  });
+
+  it('accepts only Muse endpointing delays and valid hosted model settings', () => {
+    const parse = (meta: Record<string, unknown>) => BackendConfigSchema.parse({ ai: { speech: { live: { meta } } } });
+
+    for (const endpointingDelayMs of [200, 400, 600, 800, 1000])
+      assert.equal(parse({ endpointingDelayMs }).ai.speech.live?.meta?.endpointingDelayMs, endpointingDelayMs);
+
+    for (const endpointingDelayMs of [0, 300, 1200])
+      assert.throws(() => parse({ endpointingDelayMs }), /endpointingDelayMs/);
+
+    assert.equal(parse({ maxOutputTokens: '' }).ai.speech.live?.meta?.maxOutputTokens, undefined);
+    assert.equal(parse({ maxOutputTokens: '2048' }).ai.speech.live?.meta?.maxOutputTokens, 2048);
+
+    for (const maxOutputTokens of [0, -1, 300.5, 'invalid'])
+      assert.throws(() => parse({ maxOutputTokens }), /maxOutputTokens/);
+
+    assert.throws(() => parse({ reasoningEffort: 'minimal' }), /reasoningEffort/);
+    assert.throws(() => parse({ responsesModel: 'other/model' }), /responsesModel/);
   });
 
   it('enables joint first-tool selection by default and accepts an explicit rollback', () => {

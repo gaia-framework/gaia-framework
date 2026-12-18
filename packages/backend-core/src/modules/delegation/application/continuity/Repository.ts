@@ -11,6 +11,7 @@ export interface RecordState {
   alertsSince?: string;
   learnSince?: string;
   forgotten: string[];
+  dismissedAdvice?: string[];
   goals: Objective[];
   routines: Array<State['routines'][number] & { source: string }>;
   plan?: Draft;

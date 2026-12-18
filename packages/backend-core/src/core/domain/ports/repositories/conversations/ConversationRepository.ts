@@ -60,5 +60,6 @@ export interface ConversationRepository {
     ownerUserId?: string,
     delegation?: Conversation['delegation'] | null,
     fresh?: boolean,
+    workUpdates?: 'inherit' | 'on_request',
   ): Promise<Conversation>;
 }

@@ -3,6 +3,9 @@ import type { RequestOptions } from '../types';
 import type {
   Insight,
   InsightCatchUp,
+  ForecastComparison,
+  NextAction,
+  PlanScenario,
   InsightContinuity,
   InsightContinuityChange,
   InsightDestination,
@@ -46,6 +49,20 @@ export class InsightsClient {
   continuity(scope: InsightDestination = {}, options?: RequestOptions) {
     return this.request<InsightContinuity>('/me/insights/continuity' + params(scope), 'GET', options);
   }
+  recommendNextAction(
+    input: InsightDestination & { revision: number; goalId?: string; availableMinutes?: number; availableUntil?: string },
+    options?: RequestOptions,
+  ) {
+    return this.request<NextAction>('/me/insights/planning/next', 'POST', options, input);
+  }
+
+  comparePlanningScenario(
+    input: InsightDestination & { revision: number; goalId: string; scenario: PlanScenario },
+    options?: RequestOptions,
+  ) {
+    return this.request<ForecastComparison>('/me/insights/planning/scenario', 'POST', options, input);
+  }
+
   updateContinuity(
     input: InsightDestination & { revision: number } & InsightContinuityChange,
     options?: RequestOptions,

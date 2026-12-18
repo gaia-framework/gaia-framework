@@ -1,5 +1,6 @@
+import { onRequestGuidance, spokenExplanationGuidance } from '../../../../domain/services/memory/FreshChatPolicy.js';
 import { freshChatGuidance } from '../../../../domain/services/memory/FreshChatPolicy.js';
-import { sameContextScope } from '../../../../domain/models/projects/ContextScope.js';
+import { sameVoiceScope } from '../../../../domain/models/projects/ContextScope.js';
 import { liveMemoryCheck } from '../../../../domain/ports/services/RunMemoryContext.js';
 import type { ContextScopeResolver } from '../../../../domain/ports/services/ContextScopeResolver.js';
 import { inject, injectable, optional } from 'inversify';
@@ -55,7 +56,8 @@ export class VoiceContextService {
     const datePolicy = async () => await this.memory.voiceDateQuestion?.(userId, conversationId, scope) ?? '';
     // The invitation is local audio. The model cannot hear it and must not
     // independently construct a second briefing from unrelated context.
-    const playback = !scope.fresh && !scope.projectId && !conversation.assistantId
+    const onRequest = scope.workUpdates === 'on_request' || conversation.workUpdates === 'on_request';
+    const playback = !onRequest && !scope.fresh && !scope.projectId && !conversation.assistantId
       ? this.briefings?.enabled(userId).catch(() => false)
       : false;
     const [messages, memory, question, localPlayback] = await Promise.all([
@@ -98,6 +100,8 @@ export class VoiceContextService {
       ? 'The app offers private briefings in local audio you cannot hear. The standalone phrase "Read my briefing" is a device playback command. For that phrase say only "Okay." and stop. Do not delegate, call tools, or read any details yourself. An isolated "Yeah, go ahead" without a pending question is also for the app and authorizes no tool or action.'
       : '';
     const instructions = roleInstructions + (scope.fresh ? '\n\n' + FRESH_VOICE_GUIDANCE : referenceGuidance)
+      + (!scope.fresh && onRequest ? '\n\n' + onRequestGuidance : '')
+      + '\n\n' + spokenExplanationGuidance
       + (question ? '\n\n' + question : '') + (playbackGuidance ? '\n\n' + playbackGuidance : '');
 
     if (this.text.count(instructions) > 16_384)
@@ -112,7 +116,7 @@ export class VoiceContextService {
       checkMemory:liveMemoryCheck(memory,async () => {
         await this.authorize(userId,conversationId);
         return this.memory.composeInstructions(userId,MEMORY_LABEL, scope, { includeLearned: true, conversationId, voiceStartedAt });
-      }, async () => sameContextScope(await this.scopes!.resolve(userId, conversationId), scope)
+      }, async () => sameVoiceScope(await this.scopes!.resolve(userId, conversationId), scope)
         && (!question || await datePolicy() === question)),
       history: [...memoryItem, ...selected].map(({ role, text }) => ({ role, text })),
       conversation

@@ -1,3 +1,4 @@
+import { Advice, type AdviceContext } from './Advice';
 import { useEffect, useMemo, useState } from 'react';
 import { deviceZone, targetInstant } from '../../Insights/timeZones';
 import { Link } from 'react-router-dom';
@@ -132,11 +133,13 @@ function Planner({ act, onDirty, links }: { links?: Links; act: Act; onDirty: (v
 export type PlanEdits = { id: string; title: string; text: string };
 
 export function Preview({
+  context,
   plan,
   act,
   edits,
   onChange,
 }: {
+  context?: AdviceContext;
   plan?: ActivityPlan;
   act: Act;
   edits?: PlanEdits;
@@ -232,6 +235,16 @@ export function Preview({
         {steps.length} of 16 · Each line can contain up to 300 characters. You’ll review sources and
         permissions before starting.
       </small>
+      {context && !issue && steps.length > 0 && (
+        <Advice
+          key={JSON.stringify([context, plan.id, steps])}
+          context={context}
+          act={act}
+          planId={plan.id}
+          steps={steps}
+          add={check => edit(title, [...steps, check].join('\n'))}
+        />
+      )}
       <div className="briefing-actions">
         <button
           className="activity-primary"

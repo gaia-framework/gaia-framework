@@ -1,3 +1,4 @@
+import { chatPreferences } from '../../../domain/params/conversations/ChatPreferences.js';
 import { inject, injectable } from "inversify";
 import { ConversationFactory } from "../../../domain/factories/conversations/ConversationFactory.js";
 import { MessageRepository } from "../../../domain/ports/repositories/conversations/MessageRepository.js";
@@ -67,6 +68,7 @@ export class ConversationAppServiceImpl implements ConversationAppService {
         ...(authority.conversationId ? { id: authority.conversationId } : {}),
         title: dto.title,
         projectId: dto.projectId,
+        ...(dto.workUpdates !== undefined && { workUpdates: dto.workUpdates }),
         fresh: dto.fresh,
         delegation: dto.delegation ?? assistant?.delegation,
         userId: dto.userId,
@@ -249,7 +251,7 @@ export class ConversationAppServiceImpl implements ConversationAppService {
     }
   }
 
-  async updateConversation(conversationId: string, title?: string, instructions?: string | null, model?: string, userId?: string, delegation?: Conversation['delegation'] | null, fresh?: boolean) {
+  async updateConversation(conversationId: string, title?: string, instructions?: string | null, model?: string, userId?: string, delegation?: Conversation['delegation'] | null, fresh?: boolean, workUpdates?: 'inherit' | 'on_request') {
     try {
       await this.requireMutable(conversationId, userId);
       const conversation = await this.conversationService.updateConversation(
@@ -258,7 +260,7 @@ export class ConversationAppServiceImpl implements ConversationAppService {
         model,
         instructions,
         userId,
-        delegation, ...(fresh === undefined ? [] : [fresh]),
+        delegation, ...chatPreferences(fresh, workUpdates),
       );
 
       await this.userConversationEventPublisher.publishConversationUpdated(

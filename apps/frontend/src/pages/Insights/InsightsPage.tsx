@@ -508,6 +508,7 @@ function OwnedInsights({
             {view === 'goals' ? (
               data.continuity && !ungranted ? (
                 <GoalsView
+                  scope={scope}
                   canDelegate={canDelegate}
                   data={data.continuity}
                   voiceAvailable={data.status.voiceEnabled !== false && data.status.notificationCeiling !== 0}

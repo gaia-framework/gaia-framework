@@ -85,6 +85,7 @@ export interface ActivityContinuity {
     conversationId?: string;
   }[];
   alerts: AssignmentAlerts;
+  contextualAdvice?: boolean;
   learning: boolean;
   goals: OngoingObjective[];
   routines: ActivityRoutine[];
@@ -110,6 +111,7 @@ export type ActivityAction =
   | { action: 'pause' | 'resume' | 'finish' | 'advance' | 'deleteGoal'; goalId: string }
   | { action: 'routine'; assignmentId: string; assignmentRevision: number; title: string }
   | { action: 'deleteRoutine'; routineId: string }
+  | { action: 'dismissAdvice'; adviceId: string }
   | { action: 'forget'; lessonId: string }
   | { action: 'plan'; objective: string; milestones?: string[] }
   | { action: 'plan'; goalId: string }
@@ -118,3 +120,20 @@ export type ActivityAction =
   | { action: 'discard'; planId: string }
   | { action: 'propose'; planId: string; steps: string[]; title: string };
 export type ActivityContinuityChange = ActivityDestination & { revision: number } & ActivityAction;
+
+export type AdviceRequest = ActivityDestination & { revision: number } & (
+  | { assignmentId: string }
+  | { routineId: string }
+  | { steps: string[]; planId?: string }
+);
+
+export interface OutcomeAdvice {
+  revision: number;
+  advice?: {
+    title: string;
+    detail: string;
+    examples: { assignmentId: string; title: string }[];
+    id: string;
+    check?: string;
+  };
+}

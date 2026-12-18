@@ -2992,6 +2992,7 @@ __metadata:
     "@gaia-framework/workspace-machine-protocol": "workspace:^"
     "@google-ai/generativelanguage": "npm:4.1.1"
     "@google/genai": "npm:2.32.0"
+    "@google/genai-live-types": "npm:@google/genai@3.11.1"
     "@isaacs/ttlcache": "npm:2.1.5"
     "@microsoft/microsoft-graph-client": "npm:^3.0.7"
     "@modelcontextprotocol/client": "npm:2.4.0"
@@ -3356,7 +3357,7 @@ __metadata:
     "@types/node": "npm:24.19.2"
     typescript: "npm:5.9.3"
   peerDependencies:
-    "@gaia-framework/backend-core": ^7.12.0
+    "@gaia-framework/backend-core": ^7.13.0
   languageName: unknown
   linkType: soft
 
@@ -3578,6 +3579,23 @@ __metadata:
   dependencies:
     google-gax: "npm:^6.0.0"
   checksum: 10c0/2038a7ab121022285d094ea2bd051f059542d5f34fcae9e09f21dac73b6c11f024013b551fe571b737795590204cba97b09b3ff961ffca2fef2b25e056917750
+  languageName: node
+  linkType: hard
+
+"@google/genai-live-types@npm:@google/genai@3.11.1":
+  version: 3.11.1
+  resolution: "@google/genai@npm:3.11.1"
+  dependencies:
+    google-auth-library: "npm:^10.3.0"
+    p-retry: "npm:^4.6.2"
+    protobufjs: "npm:^7.6.5"
+    ws: "npm:^8.21.0"
+  peerDependencies:
+    "@modelcontextprotocol/sdk": ^1.25.2
+  peerDependenciesMeta:
+    "@modelcontextprotocol/sdk":
+      optional: true
+  checksum: 10c0/fb072406bd61d2db2a02b3f6ac8a44fc06b1dd916d6625a25ee852d3b8202f21c6c4c6e34db1e77e8ab74f6bbcc6f4db7089fde37b21561e544f10f98767c4a0
   languageName: node
   linkType: hard
 
@@ -21482,7 +21500,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"protobufjs@npm:^7.2.5, protobufjs@npm:^7.3.2, protobufjs@npm:^7.5.3, protobufjs@npm:^7.5.4":
+"protobufjs@npm:^7.2.5, protobufjs@npm:^7.3.2, protobufjs@npm:^7.5.3, protobufjs@npm:^7.5.4, protobufjs@npm:^7.6.5":
   version: 7.6.6
   resolution: "protobufjs@npm:7.6.6"
   dependencies:

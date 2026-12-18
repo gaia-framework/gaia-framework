@@ -1,3 +1,4 @@
+import { chatPreferences } from '../../../../../domain/params/conversations/ChatPreferences.js';
 import { inject, injectable } from "inversify";
 import { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
 import { ConversationAppService } from "../../../../../application/services/conversations/ConversationAppService.js";
@@ -308,9 +309,9 @@ export class ConversationController {
         return;
       }
 
-      const { title, instructions, model, delegation, fresh } = parseResult.data;
+      const { title, instructions, model, delegation, fresh, workUpdates } = parseResult.data;
 
-      await this.conversationAppService.updateConversation(id, title, instructions, model, req.userId, delegation, ...(fresh === undefined ? [] : [fresh]));
+      await this.conversationAppService.updateConversation(id, title, instructions, model, req.userId, delegation, ...chatPreferences(fresh, workUpdates));
       res.status(200).json({ message: "Conversation updated successfully" });
     } catch (error) {
       this.loggerService.error('Error updating conversation:', error);

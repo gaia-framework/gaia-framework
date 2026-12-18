@@ -205,7 +205,7 @@ describe('WSAdapter delegated session authority', () => {
   });
 
   it('bounds microphone bytes and frame count even when the receiver already holds a TCP batch', async () => {
-    for (const [frameBytes, accepted] of [[4_832, 16], [32, 64]]) {
+    for (const [frameBytes, accepted] of [[4_832, 16], [992, 82], [32, 64]]) {
       const websocket = Object.assign(new EventEmitter(), {
         readyState: 1, pause: sinon.stub(), resume: sinon.stub(),
       });

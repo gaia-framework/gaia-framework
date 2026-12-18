@@ -35,7 +35,7 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
   }, [isLive, call.connectionStatus, call.realtimeSessionId, onApprovalSessionChange, submitToolApprovalDecision]);
   const idle = call.connectionStatus === 'Disconnected';
 
-  return <section className="voice-call-inline-panel" data-setup={idle || undefined} aria-label="Voice call">
+  return <section className="voice-call-inline-panel" data-setup={idle || undefined} data-bs-theme={theme} aria-label="Voice call">
     <div className="voice-call-inline-main">
       <div className="voice-call-inline-title-row">
         <HeadsetMicIcon fontSize="small" /><span className="voice-call-inline-title">Voice Call</span>
@@ -58,13 +58,13 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
       {(idle || !isLive) && <div className="voice-call-inline-controls voice-call-connect">
         <VoiceModelPicker selection={selection} onRetry={retryModels} disabled={!idle || call.preparing} labelled className="voice-call-selectors" />
         {idle
-          ? <Button size="sm" variant="success" onClick={call.connect} disabled={selection.loading || call.preparing || !selection.model || !selection.voice}>
+          ? <Button size="sm" variant="primary" onClick={call.connect} disabled={selection.loading || call.preparing || !selection.model || !selection.voice}>
             {call.preparing ? 'Creating conversation…' : 'Connect'}
           </Button>
           : <Button size="sm" variant="danger" onClick={call.disconnect}>End Call</Button>}
       </div>}
       {idle && isLive && <details className="voice-inline-guidance">
-        <summary>Voice guidance</summary>
+        <summary>Voice guidance <span>Optional</span></summary>
         <Form.Group className="mt-2" controlId={guidanceId}>
           <Form.Label visuallyHidden>Voice guidance</Form.Label>
           <Form.Control as="textarea" rows={2} value={sessionInstructions} maxLength={8_000}
@@ -72,7 +72,7 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
             placeholder="Set the greeting or speaking style for this call." />
         </Form.Group>
       </details>}
-      {idle && isLive && selection.model?.defaultDelegationMode && <VoiceToolHandling value={call.delegationMode}
+      {idle && isLive && selection.model?.defaultDelegationMode && selection.model.capabilities?.delegationModes?.length !== 1 && <VoiceToolHandling value={call.delegationMode}
         inherited={selection.defaultDelegationMode} disabled={call.preparing} onChange={call.setDelegationMode} />}
       {call.connectError && !selection.error && <div className="voice-call-inline-error" role="alert">{call.connectError}</div>}
       {call.effectiveModel && call.effectiveModel !== selection.model?.providerModel &&
@@ -84,7 +84,7 @@ const VoiceCallInlinePanel: React.FC<VoiceCallInlinePanelProps> = ({
           <Modal.Title id="voice-call-settings-title">Call settings</Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          <VoiceModelPicker selection={selection} disabled={!idle || call.preparing} labelled />
+          <VoiceModelPicker selection={selection} disabled={!idle || call.preparing} />
           {sessionInstructions && <p className="voice-call-settings-guidance">Voice guidance · {sessionInstructions}</p>}
           {!idle && <p className="voice-call-settings-hint">End the call to change the model or voice.</p>}
         </Modal.Body>

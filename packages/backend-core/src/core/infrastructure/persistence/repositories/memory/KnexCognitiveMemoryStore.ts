@@ -66,10 +66,35 @@ interface CallerEntry {
   realtimeEntryId: string | null;
 }
 
-function previousCaller(row: CallerEntry, recent: CallerEntry[]) {
+function previousSequence(row: CallerEntry): number | undefined {
   const sequence = Number(row.sequence);
   if (!row.realtimeSessionId || !row.realtimeEntryId || !Number.isSafeInteger(sequence) || sequence < 1)
     return;
+  return sequence - 1;
+}
+
+// A qualifier such as "what if" may have no words in common with the next
+// caption. Preserve adjacency before the relevance sort and evidence limit.
+function prioritizePreviousCaller(q: Knex.QueryBuilder, row: CallerEntry & { observedAt: number | string }) {
+  const sequence = previousSequence(row);
+  if (sequence === undefined) {
+    q.whereNull('s.availableAt');
+    return;
+  }
+  // The lease queue breaks timestamp ties by UUID. An authorized adjacent
+  // caption in the same millisecond may still be queued behind this one.
+  const adjacent = {
+    's.conversationId': row.conversationId,
+    'm.realtimeSessionId': row.realtimeSessionId,
+    'm.sequence': sequence,
+  };
+  q.where((available) => available.whereNull('s.availableAt').orWhere({ ...adjacent, 's.observedAt': row.observedAt }));
+  q.orderByRaw('CASE WHEN ?? = ? AND ?? = ? AND ?? = ? THEN 0 ELSE 1 END', Object.entries(adjacent).flat());
+}
+
+function previousCaller(row: CallerEntry, recent: CallerEntry[]) {
+  const sequence = previousSequence(row);
+  if (sequence === undefined) return;
   return recent.find(
     (candidate) =>
       candidate.conversationId === row.conversationId &&
@@ -77,7 +102,7 @@ function previousCaller(row: CallerEntry, recent: CallerEntry[]) {
       candidate.realtimeEntryId &&
       candidate.realtimeEntryId !== row.realtimeEntryId &&
       candidate.sequence != null &&
-      Number(candidate.sequence) + 1 === sequence,
+      Number(candidate.sequence) === sequence,
   )?.messageId;
 }
 
@@ -417,7 +442,7 @@ export class KnexCognitiveMemoryStore implements CognitiveMemoryStore {
         .where({ 's.userId': row.userId, 's.projectId': row.projectId, 's.allowSupport': true })
         .whereNot('s.messageId', row.messageId)
         .where('s.observedAt', '<=', Number(row.observedAt))
-        .whereNull('s.availableAt')
+        .modify((q) => prioritizePreviousCaller(q, row))
         .modify(promoteNeighbors)
         .modify((q) => relevantFirst(q, 'm.content', text))
         .select('s.messageId', 's.conversationId', 's.observedAt', 'm.content',

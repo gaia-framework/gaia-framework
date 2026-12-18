@@ -37,6 +37,39 @@ const ready = {
   }
 };
 
+test('camera frames require advertised support and never displace microphone controls', () => {
+  const sent: Array<string | Uint8Array> = [];
+  const transport = { send: (value: string | Uint8Array) => sent.push(value), close() {}, bufferedAmount: 0 };
+  const frame = Buffer.from([255, 216, 255, 0, 255, 217]).toString('base64');
+  const create = () => {
+    const session = new LiveVoiceSession(transport, () => {});
+    session.configure({ conversationId: ready.conversationId, modelId: ready.payload.model.id });
+    return session;
+  };
+  const previous = create();
+  previous.accept(JSON.stringify(ready));
+  assert.equal(previous.video(frame), false);
+
+  const session = create();
+  assert.equal(session.video(frame), false);
+  const model = { ...ready.payload.model, capabilities: { continuousVideo: true } };
+  session.accept(JSON.stringify({ ...ready, payload: { ...ready.payload, model } }));
+  assert.throws(() => session.video('data:image/jpeg;base64,' + frame));
+  assert.throws(() => session.video('/9j/' + 'A'.repeat(174760)));
+  transport.bufferedAmount = 5000;
+  assert.equal(session.video(frame), false);
+  transport.bufferedAmount = 0;
+  assert.equal(session.video(frame), true);
+  assert.equal(session.video(frame), false);
+  const video = JSON.parse(String(sent.at(-1)));
+  assert.equal(video.type, 'voice.input.video');
+  assert.deepEqual(video.payload, { jpeg: frame });
+  session.audio(new Uint8Array(960), 0);
+  assert.ok(sent.at(-1) instanceof Uint8Array);
+  session.transportClosed();
+  assert.equal(session.video(frame), false);
+});
+
 test('recovery exposes the stored delegation mode and accepts older sessions without one', async () => {
   for (const mode of ['client', 'responses', undefined] as const) {
     const client = new VoiceSessionsClient({

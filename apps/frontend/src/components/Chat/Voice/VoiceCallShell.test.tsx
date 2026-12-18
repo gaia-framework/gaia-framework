@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { Link, MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { VoicePresence } from '../../../utils/voice/VoicePresence';
+import { VoiceCaptionPreviews } from '../../../utils/voice/VoiceCaptionPreviews';
 import { voiceCallCoordinator } from '../../../services/voice/VoiceCallCoordinator';
 import { useVoiceComposerInput } from '../../../hooks/voice/useVoiceComposerInput';
 import { VoiceCallShell, useVoiceCallDock } from './VoiceCallShell';
@@ -14,11 +15,13 @@ import { RunCompanionShell } from '../Companion/RunCompanionShell';
 import { RunDock } from '../Companion/RunDock';
 
 const fixture = vi.hoisted(() => ({
+  routed: undefined as { id: string; fresh?: boolean; workUpdates?: 'on_request' } | undefined,
   display: 'inline', start: vi.fn(), end: vi.fn(), mute: vi.fn(), speak: vi.fn(), stop: vi.fn(),
   mount: vi.fn(), persist: vi.fn(), callback: vi.fn(), notify: vi.fn(), info: vi.fn(), dismiss: vi.fn(),
 }));
 vi.mock('react-toastify', () => ({ toast: { error: fixture.notify, info: fixture.info, dismiss: fixture.dismiss } }));
 
+const previews = new VoiceCaptionPreviews();
 const model = {
   id: 'live', runtime: 'live', provider: 'openai', displayName: 'Live',
   capabilities: { fullCallRecording: true, textContext: true }, voices: [{ id: 'marin' }],
@@ -28,7 +31,9 @@ const selection = {
 };
 
 vi.mock('../../../hooks/voice/useVoiceSelection', () => ({ useVoiceSelection: () => selection }));
-vi.mock('../../../hooks/useConversation', () => ({ useConversation: () => ({ markConversationActivity: fixture.persist }) }));
+vi.mock('../../../hooks/useConversation', () => ({
+  useConversation: () => ({ markConversationActivity: fixture.persist, currentConversation: fixture.routed, conversations: [] }),
+}));
 vi.mock('../../../hooks/useSettings', () => ({ useSettings: () => ({ settings: { realtimeCallDisplayMode: fixture.display } }) }));
 vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ realtimeService: {} }) }));
 vi.mock('../../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
@@ -55,7 +60,7 @@ vi.mock('../../../hooks/useVoiceChat', () => ({
       live: {
         endNotice, error: endNotice === 'failure' ? 'Sensitive provider details' : undefined,
         sessionId: source && 'call-a', conversationId: source,
-        presence, preparePlayback: vi.fn(), entries: source ? [{ id: 'entry', text: 'secret' }] : [],
+        presence, previews, preparePlayback: vi.fn(), entries: source ? [{ id: 'entry', text: 'secret' }] : [],
         recording: !!source, recordingStatus: source ? 'on' : 'off',
         setMicrophoneMuted: fixture.mute, sendText: fixture.speak,
       },
@@ -70,6 +75,7 @@ function Page() {
   const composer = useVoiceComposerInput(conversationId);
   return <>
     <div ref={dock.setSlot} />
+    <div data-testid="preview" ref={dock.setCaptionSlot} />
     {run && <div ref={run.mount} />}
     <button onClick={dock.requestCall}>{dock.active ? 'Resume' : 'Start'}</button>
     <output data-testid="composer">{composer.active ? 'in-call' : 'ordinary'}</output>
@@ -104,11 +110,56 @@ function start() {
 }
 
 beforeEach(() => {
+  previews.clear();
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  fixture.routed = undefined;
   fixture.display = 'inline';
   fixture.mount.mockResolvedValue(vi.fn());
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+
+it.each([{ fresh: true }, { workUpdates: 'on_request' as const }])(
+  'ends a call after a privacy change on a directly opened chat outside the list (%o)',
+  (policy) => {
+    fixture.routed = { id: 'a' };
+    const view = start();
+    fixture.routed = { id: 'b', ...policy };
+    view.rerender(app());
+    expect(fixture.end).not.toHaveBeenCalled();
+    fixture.routed = { id: 'a', ...policy };
+    view.rerender(app());
+    expect(fixture.end).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('moves plain-text previews between the original conversation and expanded call without leaking to another chat', async () => {
+  start();
+  const preview = screen.getByTestId('preview');
+  const update = (text: string) => act(() => previews.update({ id: 'one', speaker: 'user', text }));
+  update('Please');
+  expect(within(preview).getByText('Please')).toBeVisible();
+  update('Please say <b>hello</b>');
+  expect(within(preview).queryByText('Please')).toBeNull();
+  expect(within(preview).getByText('Please say <b>hello</b>')).toBeVisible();
+  expect(preview.querySelector('b,button,a')).toBeNull();
+
+  click('Expand call');
+  const dialog = await screen.findByRole('dialog');
+  expect(preview).toBeEmptyDOMElement();
+  expect(within(dialog).getByText('Please say <b>hello</b>')).toBeVisible();
+  act(() => previews.update({ id: 'two', speaker: 'assistant', text: 'Hi there' }));
+  update('');
+  expect(screen.queryByText('Please say <b>hello</b>')).toBeNull();
+  expect(within(dialog).getByText('Hi there')).toBeVisible();
+
+  click('Minimize voice call');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByText('Other chat'));
+  expect(screen.queryByText('Hi there')).toBeNull();
+  expect(fixture.persist).not.toHaveBeenCalled();
+  expect(fixture.notify).not.toHaveBeenCalled();
+  expect(fixture.info).not.toHaveBeenCalled();
+});
 
 it('labels both selectors before connecting and omits the inactive timer', () => {
   render(app());

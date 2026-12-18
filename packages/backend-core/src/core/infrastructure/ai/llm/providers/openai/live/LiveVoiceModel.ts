@@ -23,6 +23,7 @@ export function liveVoiceModel(
     capabilities: {
       continuousAudio: true,
       delegatedWork: true,
+      delegationModes: ['client', 'responses'],
       textContext: true,
       assistantRecording: config.getOptionalBoolean('objectStorage.enabled') ?? false,
       fullCallRecording: (config.getOptionalBoolean('ai.speech.live.fullCallRecordingEnabled') ?? false)
@@ -41,7 +42,8 @@ export function liveVoiceModel(
     preferred: config.getOptionalString('ai.speech.live.clientTransport') === 'webrtc' ? 'webrtc' : 'websocket',
     websocketFallbackEnabled: config.getOptionalBoolean('ai.speech.live.websocketFallbackEnabled') ?? true
   };
-  model.capabilities.alignedAssistantRecording = true;
+  // Azure WebRTC delivers speech on the media track without a timed copy on the sideband.
+  model.capabilities.alignedAssistantRecording = provider === 'openai';
 
   return model;
 }

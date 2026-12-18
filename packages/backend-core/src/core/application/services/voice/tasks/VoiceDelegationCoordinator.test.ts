@@ -205,7 +205,7 @@ describe('Voice task recovery after audio teardown', () => {
     await clock.tickAsync(1);
   }
 
-  for (const outcome of ['success', 'invalid_again', 'lease_lost', 'input_changed', 'changed_during_renewal', 'disconnected', 'deadline'] as const)
+  for (const outcome of ['success', 'invalid_again', 'schema_without_approval', 'lease_lost', 'input_changed', 'changed_during_renewal', 'disconnected', 'deadline'] as const)
     it('bounds interpretation recovery when ' + outcome, async () => {
       const clock = sandbox.useFakeTimers();
       const s = fixture('dispatched');
@@ -231,7 +231,8 @@ describe('Voice task recovery after audio teardown', () => {
 
       if (outcome === 'deadline') sandbox.stub(AbortSignal, 'timeout').returns(deadline.signal);
 
-      const error = new VoiceIntentValidationError('voice_evidence_consumption_empty');
+      const error = new VoiceIntentValidationError(outcome === 'schema_without_approval'
+        ? 'voice_intent_invalid_schema' : 'voice_evidence_consumption_empty');
 
       s.intent.resolve.onFirstCall().callsFake(async () => {
         if (outcome === 'input_changed') s.session.contextRevision++;
@@ -1019,6 +1020,91 @@ describe('Voice task recovery after audio teardown', () => {
       assert.equal(accepted?.requestContext?.followUpTaskId, handoffDuringPreparation ? undefined : 'task');
       assert.equal(accepted?.acceptedInput, readback ? suffix : 'Turn on desk lamp device-test-123.');
     });
+
+  for (const handoff of [true, false]) {
+    it('coalesces a growing readback correction ' + (handoff ? 'until a real handoff interrupts' : 'until speech settles'), async () => {
+      const clock = sandbox.useFakeTimers();
+      const s = fixture('completed');
+      Object.assign(s.session, { status: 'active', epoch: 1 });
+      Object.assign(s.run, { status: 'completed', statusDetail: undefined, resultMessageId: 'result' });
+      const original: VoiceTranscriptEntry = {
+        id: 'original', messageId: 'input', sessionId: 'session', epoch: 1, index: 0,
+        speaker: 'user', text: 'Find my devices.', startMs: 0, endMs: 800, revision: 1, partial: false
+      };
+      const entries = [original];
+      const root = s.records()[0];
+      Object.assign(root, {
+        runAdmitted: true, taskRevision: 1, resultDelivered: true, reviewScope: 'delegated_request',
+        inputSpan: nextReviewSpan(entries, []), admissionEvidence: captureAdmissionEvidence(entries),
+        delivery: { epoch: 1, state: 'accepted', commandId: 'result:root:1', readbackAnchor: captureAdmissionEvidence(entries)[0] }
+      });
+      consumeReviewSpan(root, entries, original.text.length);
+      const session = {
+        identity: s.session,
+        get contextRevision() { return s.session.contextRevision; },
+        entries: () => entries,
+        context: sandbox.spy(),
+        emit: sandbox.spy()
+      };
+      const correction = { ...original, id: 'interrupt', messageId: 'correction', index: 1, text: '', partial: true };
+      persistTranscript(s, correction);
+      const append = async (fragment: string) => {
+        correction.text += fragment;
+        correction.revision++;
+        s.session.contextRevision++;
+        await s.coordinator.contextChanged(session, {
+          revision: session.contextRevision, receivedAtMonotonic: performance.now()
+        });
+      };
+      s.intent.resolve.onFirstCall().callsFake((_session, _tasks, _text, _visual, _typed, signal) =>
+        new Promise((_resolve, reject) => signal!.addEventListener('abort', () => reject(signal!.reason), { once: true })));
+      s.intent.resolve.onSecondCall().callsFake(async (_session, _tasks, input) => {
+        assert(input);
+
+        return {
+          action: 'new', interpretation: 'identified_request', requestGoal: input, resolvedInstruction: input,
+          consumedCharacters: input.length, followUpTaskId: handoff ? undefined : 'task'
+        };
+      });
+
+      await s.coordinator.attach(session);
+      await clock.tickAsync(500);
+      entries.push(correction);
+      if (handoff) Object.assign(session, { pendingHandoffUntil: performance.now() + 2500 });
+      await append('Actually,');
+      if (handoff) {
+        await clock.tickAsync(1900);
+        sinon.assert.notCalled(s.intent.resolve);
+      }
+      await clock.tickAsync(1100);
+      sinon.assert.calledOnce(s.intent.resolve);
+      assert(s.intent.resolve.firstCall.args[6]?.readbackCorrection);
+
+      for (const fragment of [' list', ' only', ' the desk lamps.']) {
+        await append(fragment);
+        await clock.tickAsync(550);
+        sinon.assert.calledOnce(s.intent.resolve);
+        sinon.assert.notCalled(s.dispatches.dispatch);
+      }
+      assert(s.intent.resolve.firstCall.args[5]?.aborted);
+
+      if (handoff) {
+        await s.coordinator.created(session, 'provider-handoff', 3000);
+        await clock.tickAsync(1);
+      } else {
+        await clock.tickAsync(449);
+        sinon.assert.calledOnce(s.intent.resolve);
+        await clock.tickAsync(1);
+      }
+
+      sinon.assert.calledTwice(s.intent.resolve);
+      assert.equal(s.intent.resolve.secondCall.args[2], correction.text);
+      assert.equal(s.intent.resolve.secondCall.args[6]?.reviewScope, handoff ? 'delegated_request' : 'delegated_continuation');
+      await clock.tickAsync(2500);
+      sinon.assert.calledOnce(s.dispatches.dispatch);
+      s.coordinator.detach(session);
+    });
+  }
 
   it('does not re-review a pending bounded continuation when an unrelated caption arrives', async () => {
     const clock = sandbox.useFakeTimers();
@@ -2052,6 +2138,74 @@ describe('Voice task recovery after audio teardown', () => {
     s.coordinator.detach(session);
   });
 
+  it('coalesces streaming caption retries without restarting on continuous assistant narration', async () => {
+    const clock = sandbox.useFakeTimers();
+    const s = fixture('completed');
+    s.records().splice(0);
+    Object.assign(s.session, { status: 'active', epoch: 1 });
+    const input: VoiceTranscriptEntry = {
+      id: 'request', messageId: 'input', sessionId: 'session', epoch: 1, index: 0,
+      speaker: 'user', text: 'Tell me the current', startMs: 0, endMs: 1000, revision: 1, partial: true
+    };
+    const narration: VoiceTranscriptEntry = {
+      ...input, id: 'progress', messageId: 'progress', index: 1, speaker: 'assistant', text: 'Checking'
+    };
+    const session = {
+      identity: s.session,
+      get contextRevision() { return s.session.contextRevision; },
+      entries: () => [input, narration],
+      context: sandbox.spy(),
+      emit: sandbox.spy()
+    };
+    const changed = () => s.coordinator.contextChanged(session, {
+      revision: session.contextRevision, receivedAtMonotonic: performance.now()
+    });
+    persistTranscript(s, input);
+    s.intent.resolve.onFirstCall().callsFake((_session, _tasks, _text, _visual, _typed, signal) =>
+      new Promise((_resolve, reject) => signal!.addEventListener('abort', () => reject(signal!.reason), { once: true })));
+    s.intent.resolve.onSecondCall().callsFake(async (_session, _tasks, text) => {
+      assert(text);
+
+      return {
+        action: 'new', interpretation: 'identified_request', requestGoal: text, resolvedInstruction: text,
+        consumedCharacters: text.length
+      };
+    });
+
+    await s.coordinator.attach(session);
+    await clock.tickAsync(401);
+    await changed();
+    await s.coordinator.created(session, 'function:weather', 850);
+    await clock.tickAsync(1);
+    await s.coordinator.created(session, 'function:weather-again', 950);
+    await clock.tickAsync(400);
+    sinon.assert.calledOnce(s.intent.resolve);
+
+    // Gaps between final words can exceed the ordinary 400 ms handoff window.
+    for (const [ms, text] of [[230, ' conditions'], [175, ' and the'], [578, ' temperature'], [235, ' in'], [586, ' Fahrenheit.']] as const) {
+      await clock.tickAsync(ms);
+      sinon.assert.calledOnce(s.intent.resolve);
+      input.text += text;
+      input.revision++;
+      s.session.contextRevision++;
+      await changed();
+    }
+    assert.equal(s.intent.resolve.firstCall.args[5]!.aborted, true);
+    sinon.assert.notCalled(s.dispatches.dispatch);
+
+    for (let i = 0; i < 16; i++) {
+      await clock.tickAsync(100);
+      narration.text += '…';
+      narration.revision++;
+      await s.coordinator.contextChanged(session);
+    }
+    sinon.assert.calledTwice(s.intent.resolve);
+    assert.equal(s.intent.resolve.secondCall.args[2], input.text);
+    sinon.assert.calledOnce(s.dispatches.dispatch);
+    assert.equal(s.records()[0].acceptedInput, input.text);
+    s.coordinator.detach(session);
+  });
+
   it('uses the original Monroe context on a fresh clarification handoff and dispatches the complete instruction', async () => {
     const clock = sandbox.useFakeTimers();
     const s = fixture('awaiting_context');
@@ -2780,8 +2934,8 @@ describe('Voice task recovery after audio teardown', () => {
     assert.equal(stored.reviewedContextRevision, 97);
   });
 
-  for (const retry of [false, true])
-    it('routes exact consent once through the same Run' + (retry ? ' after an interpretation retry' : ''), async () => {
+  for (const retry of [undefined, 'voice_evidence_id_mismatch', 'voice_intent_invalid_schema', 'voice_decision_source_mismatch', 'invalid_twice'] as const)
+    it('checks explicit consent before resuming the same Run' + (retry ? ` (${retry})` : ''), async () => {
       const clock = sandbox.useFakeTimers();
       const s = fixture('dispatched');
 
@@ -2844,11 +2998,25 @@ describe('Voice task recovery after audio teardown', () => {
         confirmation: 'I approve'
       });
 
-      if (retry)
-        s.intent.resolve.onCall(s.intent.resolve.callCount).rejects(new VoiceIntentValidationError('voice_evidence_id_mismatch'));
+      const initialCalls = s.intent.resolve.callCount;
+
+      if (retry === 'invalid_twice')
+        s.intent.resolve.rejects(new VoiceIntentValidationError('voice_intent_invalid_schema'));
+      else if (retry)
+        s.intent.resolve.onCall(initialCalls).rejects(new VoiceIntentValidationError(retry));
 
       await s.coordinator.typedInput(session, input, 'command');
       await clock.tickAsync(400);
+
+      if (retry === 'invalid_twice') {
+        assert.equal(s.intent.resolve.callCount - initialCalls, 2);
+        sinon.assert.notCalled(s.runs.approveRunApproval);
+        sinon.assert.notCalled(s.runs.rejectRunApproval);
+        sinon.assert.notCalled(s.dispatches.dispatch);
+        s.coordinator.detach(session);
+
+        return;
+      }
 
       sinon.assert.calledOnceWithExactly(s.runs.approveRunApproval, s.run.id, 'approval', 'owner', { source: 'realtime', clientClass: 'gpt-live-voice' });
       sinon.assert.notCalled(s.dispatches.dispatch);

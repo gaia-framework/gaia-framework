@@ -56,6 +56,9 @@ export class DelegationRouter {
     this.router.get('/activity', async (req, res) => {
       res.json(await activity.page(owner(req), parse(input.page, req.query)));
     });
+    this.router.post('/delegations/advice', async (req, res) => {
+      res.json(await desk.advice(owner(req), parse(continuity.adviceRequest, req.body)));
+    });
     this.router.get('/activity/continuity', async (req, res) => {
       res.json(await desk.read(owner(req), parse(continuity.scope, req.query)));
     });

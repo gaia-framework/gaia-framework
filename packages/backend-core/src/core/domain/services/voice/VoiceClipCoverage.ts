@@ -21,7 +21,7 @@ export function voiceClipCoverage(
   entry: VoiceTranscriptEntry,
   sources: VoiceAudioSource[],
   neighbors: VoiceTranscriptEntry[] = [],
-  options: { observeTrailingWindow?: boolean; recordedEndSample?: number } = {}
+  options: { observeTrailingWindow?: boolean; recordedEndSample?: number; exactReplyBounds?: boolean } = {}
 ):
   Pick<VoiceMessageClip, 'startSample' | 'endSample' | 'captionEndSample' | 'sources' | 'gaps' | 'status' | 'reason'> {
   const start = Math.round(entry.startMs * 24);
@@ -42,8 +42,10 @@ export function voiceClipCoverage(
   const nextStart = Math.min(Infinity, ...after.map(other => Math.round(other.startMs * 24)));
   // Provider deltas often end exactly on a 200 ms source boundary. Follow contiguous
   // coverage across adjacent chunks instead of accidentally removing all boundary padding.
-  const paddedStart = extendBoundary(ordered, start, Math.max(start - VOICE_CLIP_LEADING_SAMPLES, previousEnd));
-  const trailingEnd = Math.min(end + VOICE_CLIP_TRAILING_SAMPLES, nextStart);
+  // A provider with explicit response boundaries timestamps the actual PCM.
+  // Look for missing samples inside that reply, never in the next reply.
+  const paddedStart = options.exactReplyBounds ? start : extendBoundary(ordered, start, Math.max(start - VOICE_CLIP_LEADING_SAMPLES, previousEnd));
+  const trailingEnd = options.exactReplyBounds ? end : Math.min(end + VOICE_CLIP_TRAILING_SAMPLES, nextStart);
   // During a call, absent trailing samples are still pending evidence. Finalizing
   // against only the first received chunks can permanently truncate the last words.
   // End Call may stop waiting for future samples, but never erase an observed

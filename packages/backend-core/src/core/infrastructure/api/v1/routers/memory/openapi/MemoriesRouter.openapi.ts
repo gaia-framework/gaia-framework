@@ -56,7 +56,7 @@ export const memoriesContract: HttpApiContract = {
     } },
     '/chat-default': {
       get: { operationId: 'getFreshChatDefault', summary: 'Read default for new chats', tags: ['Memories'], security: readSecurity,
-        responses: { 200: jsonResponse(z.object({ fresh: z.boolean() }), 'Default for new chats', { fresh: false }), ...errors } },
+        responses: { 200: jsonResponse(z.object({ fresh: z.boolean(), workUpdatesSupported: z.literal(true).optional() }), 'Default for new chats', { fresh: false, workUpdatesSupported: true }), ...errors } },
       put: { operationId: 'setFreshChatDefault', summary: 'Choose whether future chats start Fresh', tags: ['Memories'], security: writeSecurity,
         requestBody: jsonBody(z.object({ fresh: z.boolean() }).strict(), { fresh: true }),
         responses: { 200: jsonResponse(z.object({ fresh: z.boolean() }), 'Default for new chats', { fresh: true }), ...errorResponses(400), ...errors } },

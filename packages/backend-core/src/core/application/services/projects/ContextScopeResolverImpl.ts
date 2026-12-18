@@ -57,7 +57,11 @@ export class ContextScopeResolverImpl implements ContextScopeResolver {
     }
 
     const projectScope = await this.forProject(userId, conversation.projectId);
-    const current = conversation.fresh ? Object.freeze({ ...projectScope, fresh: true as const }) : projectScope;
+    const current = conversation.fresh
+      ? Object.freeze({ ...projectScope, fresh: true as const })
+      : conversation.workUpdates === 'on_request'
+        ? Object.freeze({ ...projectScope, workUpdates: 'on_request' as const })
+        : projectScope;
     if (captured && !sameContextScope(captured, current)) {
       throw new AppError(409, 'Conversation scope changed. Start a new Run.');
     }

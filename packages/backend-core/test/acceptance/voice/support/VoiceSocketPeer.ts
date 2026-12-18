@@ -13,6 +13,7 @@ export interface VoicePeerSettings {
     transport: 'websocket' | 'webrtc';
     recoverSessionId?: string;
     voice?: string;
+    delegationMode?: 'client' | 'responses';
     deadline?: number;
     syntheticKeepalive?: boolean;
     supportsSubagents?: boolean;
@@ -72,6 +73,7 @@ export class VoiceSocketPeer {
         this.session.configure({
             conversationId: this.settings.conversationId, modelId: this.settings.modelId,
             voice: this.settings.voice, recoverSessionId: this.settings.recoverSessionId,
+            delegationMode: this.settings.delegationMode,
             ...(this.settings.tools && { tools: this.settings.tools }),
             clientCapabilities: { transports: [this.settings.transport], ...(this.settings.supportsSubagents ? { subagents: true } : {}) }
         });
@@ -164,9 +166,9 @@ export class VoiceSocketPeer {
         await this.disconnect();
     }
 
-    async waitForOutputQuiet(afterEventIndex = 0): Promise<void> {
+    async waitForOutputQuiet(afterEventIndex = 0, timeoutMs = 45000): Promise<void> {
         await this.wait(() => this.lastOutputEventIndex >= afterEventIndex && this.lastOutputAt > 0
-            && Date.now() - this.lastOutputAt >= 2000, 'non-silent output followed by a quiet interval', 45000);
+            && Date.now() - this.lastOutputAt >= 2000, 'non-silent output followed by a quiet interval', timeoutMs);
     }
 
     private receivedAudio(pcm: Uint8Array): void {

@@ -40,6 +40,7 @@ export type VoiceProviderEvent =
     sampleRate: number
   }
   | { type: 'audio'; pcm: Uint8Array }
+  | { type: 'interrupted' }
   | { type: 'receipt_audio'; commandId: string; receivedAt: number }
   | {
     type: 'archive_audio';
@@ -58,8 +59,12 @@ export type VoiceProviderEvent =
   | { type: 'media_state'; state: 'connected' | 'reconnecting' | 'disconnected'; mediaGeneration: number }
   | { type: 'recording'; update: VoiceRecordingUpdate }
   | { type: 'clip'; entry: VoiceTranscriptEntry; clip: VoiceMessageClip }
+  /** Temporary display only. Empty text retires this turn, even if it was interrupted. */
+  | { type: 'caption_preview'; id: string; speaker: 'user' | 'assistant'; text: string }
   | {
     type: 'transcript';
+    /** The provider has finalized a complete, independently timed reply. */
+    completeReply?: boolean;
     id: string;
     speaker: 'user' | 'assistant';
     text: string;
@@ -67,6 +72,7 @@ export type VoiceProviderEvent =
     endMs: number
   }
   | { type: 'delegation'; id: string; offsetMs: number }
+  | { type: 'delegation_pending'; active: boolean }
   | { type: 'ack'; commandId: string; commandType: string }
   | { type: 'usage'; seconds: number; final: boolean }
   | { type: 'closed'; reason?: 'expired' }
@@ -84,15 +90,25 @@ export type VoiceProviderEvent =
 export const voiceContextKinds = ['thinking', 'commentary', 'instructions', 'receipt', 'reply'] as const;
 export type VoiceContextKind = typeof voiceContextKinds[number];
 
+/** Private worker metadata. Only the prepared public wording may be sent to the voice model. */
+export interface VoiceTaskAnnouncement {
+  task: string;
+  speech: string;
+  /** Confirmed by the approval store or a saved rejected tool invocation. */
+  rejected?: boolean;
+}
+
 export interface VoiceProviderConnection {
   /** Present only when a separately owned GAIA media runtime handles capture/recordings. */
   readonly media?: VoiceManagedMedia;
   appendAudio(pcm: Uint8Array): void;
+  appendVideo?(jpeg: string): void;
   appendContext(
     kind: VoiceContextKind,
     content: string,
     delegationId: string | null,
-    commandId: string
+    commandId: string,
+    announcement?: VoiceTaskAnnouncement
   ): void;
   setMicrophoneMuted(muted: boolean, commandId: string): void;
   close(): Promise<void>;
@@ -107,6 +123,8 @@ export interface VoiceManagedMedia {
 
 export interface VoiceProvider {
   model(): VoiceModel;
+  /** Optional provider-specific reasoning model for hosted Responses delegation. */
+  responsesModel?(): string;
   connect(input: VoiceProviderStart, receive: (event: VoiceProviderEvent) => void): VoiceProviderConnection;
 }
 

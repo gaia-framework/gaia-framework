@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
+import { consumeReviewSpan, nextReviewSpan } from './VoiceReviewInput.js';
 import { VoiceReviewPreparation } from './VoiceReviewPreparation.js';
 import type { VoiceReviewPreparationActions } from './VoiceReviewContract.js';
 import type { VoiceDelegationSession } from '../tasks/VoiceDelegationSession.js';
@@ -52,7 +53,7 @@ describe('Voice review preparation', () => {
 
     return {
       service: new VoiceReviewPreparation(repository, runs, messages, text, logger),
-      repository, messages, session, record, actions, entries,
+      repository, messages, runs, session, record, actions, entries,
       context: { session, reviewLeaseOwner: 'review-owner', recovering: false }
     };
   }
@@ -172,6 +173,25 @@ describe('Voice review preparation', () => {
     f.record.reviewScope = 'existing_work';
     f.actions.currentTaskRecords.callsFake(() => { f.session.contextRevision++; return []; });
     assert.deepEqual(await f.service.prepare(f.context, f.record, true, f.actions), { kind: 'not_ready' });
+  });
+
+  it('settles a late function on an already reviewed spoken decision without another approval', async () => {
+    const f = fixture();
+    f.record.providerDelegationId = 'function:late';
+    f.record.reviewScope = 'delegated_request';
+    f.entries.push({ id: 'user', messageId: 'input', sessionId: 'session', epoch: 1,
+      index: 0, speaker: 'user', text: 'I approve', startMs: 0, endMs: 100, revision: 1, partial: false });
+    const prior: VoiceDelegationRecord = {
+      ...f.record, id: 'answered', providerDelegationId: 'gaia-context:source', reviewScope: 'existing_work',
+      consumedForIntake: true, inputSpan: nextReviewSpan(f.entries, []),
+    };
+    consumeReviewSpan(prior, f.entries, f.entries[0].text.length);
+    f.repository.delegations.resolves([prior]);
+
+    assert.deepEqual(await f.service.prepare(f.context, f.record, false, f.actions), { kind: 'handled' });
+    sinon.assert.calledOnceWithExactly(f.session.context, 'thinking', sinon.match.string, 'function:late', 'task-consumed:review');
+    sinon.assert.notCalled(f.runs.approveRunApproval);
+    assert.equal(f.record.status, 'completed');
   });
 
   it('waits for hold release before persisting a consumed terminal review', async () => {

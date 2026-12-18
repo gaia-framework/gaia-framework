@@ -12,7 +12,7 @@ import type { VoiceTextPolicy } from '../../../../domain/ports/speech/VoiceTextP
 import type { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
 import { VoiceStateConflictError } from '../../../../domain/errors/VoiceStateConflictError.js';
 import type { RunAppService } from '../../runs/RunAppService.js';
-import type { VoiceDelegationSession } from './VoiceDelegationSession.js';
+import { voiceReplyTarget, type VoiceDelegationSession } from './VoiceDelegationSession.js';
 import { captureAdmissionEvidence } from '../review/VoiceReviewInput.js';
 import { VoiceTaskApprovalService } from './VoiceTaskApprovalService.js';
 import { VoiceTaskApprovalTargets } from './VoiceTaskApprovalTargets.js';
@@ -144,7 +144,10 @@ export class VoiceTaskResultDelivery {
     const direct = (receipt?.confirmation ?? answer) === content;
     const spokenReceipt = direct || calls?.length === 1 ? receipt : undefined;
     const providerId = this.resultProviderId(session, record, records);
-    await this.submitResult(session, record, run, content, actions, providerId, direct, spokenReceipt);
+    const evidence = run.status === 'completed' && calls?.length === 1 && !direct && !spokenReceipt
+      ? this.invocations?.readVoiceEvidence?.(calls[0]) : undefined;
+    const rejected = calls?.some(call => call.status === 'rejected') ?? false;
+    await this.submitResult(session, record, run, content, actions, providerId, direct, rejected, spokenReceipt, evidence);
   }
 
   private directReadback(content: string): string {
@@ -188,7 +191,9 @@ export class VoiceTaskResultDelivery {
     actions: VoiceTaskResultDeliveryActions,
     providerId: string | null,
     direct: boolean,
-    spokenReceipt?: VoiceToolReceipt
+    rejected: boolean,
+    spokenReceipt?: VoiceToolReceipt,
+    evidence?: string
   ): Promise<void> {
     const taskStateStarted = performance.now();
     const records = direct ? [] : (await this.records(session)).map(current => current.id === record.id
@@ -199,9 +204,17 @@ export class VoiceTaskResultDelivery {
       ? `Read this entire saved receipt aloud first, including every quantity and modifier: ${JSON.stringify(spokenReceipt.confirmation)}. Then give any additional requested information from the verified result without repeating the receipt. `
       : '';
     const exactReceipt = direct && spokenReceipt;
-    const announcement = exactReceipt ? JSON.stringify(exactReceipt) : direct ? this.directReadback(content)
-      : `GAIA task outcome: ${run.status}. ${receiptDirection}Report only this task’s verified result. Preserve its quantities, units and any requested explanation. Other-task references are historical. ${currentTaskStatus?.settledApprovalSummary ?? ''}
+    const approvalDirection = record.approvalOffer
+      ? 'Activity can resolve approvals silently. Never infer expiry or a decision from elapsed time or silence. '
+      : '';
+    let announcement = exactReceipt ? JSON.stringify(exactReceipt) : direct ? this.directReadback(content)
+      : `GAIA task outcome: ${run.status}. ${receiptDirection}${approvalDirection}Report only this task’s verified result. Preserve its quantities, units and any requested explanation. Other-task references are historical. ${currentTaskStatus?.settledApprovalSummary ?? ''}
 Verified result: ${this.text.truncate(content, 310)}`;
+    if (evidence) {
+      // Keep the requested answer intact. A partial fact could lose its qualifier.
+      const supported = `${announcement}\nSupporting facts for follow-up questions only: ${JSON.stringify(evidence)}`;
+      if (this.text.count(supported) <= 480) announcement = supported;
+    }
     record.delivery = {
       state: 'sent', epoch: session.identity.epoch, commandId: `result:${record.id}:${session.identity.epoch}`,
       readbackAnchor: captureAdmissionEvidence(session.entries().filter(entry => entry.epoch === session.identity.epoch && entry.speaker === 'user').slice(-1))[0]
@@ -225,7 +238,8 @@ Verified result: ${this.text.truncate(content, 310)}`;
       exactReceipt ? announcement : this.text.truncate(announcement, 480),
       providerId,
       record.delivery.commandId,
-      'task_result'
+      'task_result',
+      { task: record.id, speech: this.spokenOutcome(content, run.status), ...(rejected && { rejected }) }
     );
     this.logger.info('Voice task result submitted', {
       sessionId: session.identity.sessionId,
@@ -237,6 +251,21 @@ Verified result: ${this.text.truncate(content, 310)}`;
       taskStateContextTokens: currentTaskStatus ? this.text.count(currentTaskStatus.context) : 0,
       sinceRunUpdatedMs: Math.max(0, Date.now() - new Date(run.updatedAt).getTime())
     });
+  }
+
+  private spokenOutcome(content: string, status: Run['status']): string {
+    // Keep internal directions, receipt envelopes and partial answers out of spoken results.
+    if (status !== 'completed') return 'The task ' + status + '. Check Activity for details.';
+
+    // Keep the answer (including a lack of access) when a short response
+    // ends with a source link. Never speak the URL or truncate a quantity.
+    const text = content.slice(0, 4097).trim()
+      .replace(/\[([^\]\n]{1,120})\]\(https?:\/\/[^)\s]+\)/gi, '$1')
+      .replace(/\*\*([^*\n]+)\*\*/g, '$1');
+    if (content.length > 4096 || !text || text.length > 360 || /[`{}<>]|https?:\/\//i.test(text))
+      return 'There’s an update to your task. Open Activity for the full result.';
+
+    return text;
   }
 
   private records(session: VoiceDelegationSession) {
@@ -257,19 +286,13 @@ Verified result: ${this.text.truncate(content, 310)}`;
         return decision?.state === 'confirmed' && decision.action === 'approve' && !decision.childTarget
           && decision.epoch === offer.epoch && decision.runId === task.runId
           && decision.requestId === offer.requestId && decision.fingerprint === offer.fingerprint
-          && this.providerId(session, record)?.startsWith('responses:');
+          && voiceReplyTarget(session, record, 'approval') !== null;
       });
 
-      if (consent) return this.providerId(session, consent);
+      if (consent) return voiceReplyTarget(session, consent, 'approval');
     }
 
-    return this.providerId(session, task);
-  }
-
-  private providerId(session: VoiceDelegationSession, record: VoiceDelegationRecord): string | null {
-    const providerId = record.sourceProviderDelegationId ?? record.providerDelegationId;
-
-    return record.epoch === session.identity.epoch && !providerId.startsWith('gaia-') ? providerId : null;
+    return voiceReplyTarget(session, task, 'task');
   }
 
   private async claimCurrentDelivery(session: VoiceDelegationSession, record: VoiceDelegationRecord): Promise<boolean> {

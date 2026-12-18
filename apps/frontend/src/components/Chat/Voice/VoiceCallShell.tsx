@@ -11,6 +11,7 @@ import { ConversationVoiceCall } from './ConversationVoiceCall';
 interface ChatDock {
   requestCall: () => void;
   setSlot: (node: HTMLDivElement | null) => void;
+  setCaptionSlot: (node: HTMLDivElement | null) => void;
   showing: boolean;
   active: boolean;
   idleHeader: boolean;
@@ -23,6 +24,7 @@ export const useVoiceCallDock = () => useContext(Dock);
 
 export interface CallDock {
   slot: HTMLDivElement | null;
+  captionSlot?: HTMLDivElement | null;
   pinned: boolean;
   minimized: boolean;
   pin: (conversationId?: string) => void;
@@ -59,6 +61,7 @@ export function VoiceCallShell({ children }: { children: ReactNode }) {
   const inChat = !!useMatch('/') || !!routeId;
   const [call, setCall] = useState<{ owner?: string; minimized?: boolean; completedIn?: string }>();
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [captionSlot, setCaptionSlot] = useState<HTMLDivElement | null>(null);
   const [idleHeader, setIdleHeader] = useState(false);
   const noticeId = useId();
   const [approvalSession, setApprovalSession] = useState<RealtimeApprovalSession | null>(null);
@@ -106,12 +109,12 @@ export function VoiceCallShell({ children }: { children: ReactNode }) {
     setCall(previous => ({ ...previous, minimized: false }));
   };
   const dock = {
-    slot, minimized, pinned: !!owner, pin, restore, setIdleHeader, notifyEnd,
+    slot, captionSlot, minimized, pinned: !!owner, pin, restore, setIdleHeader, notifyEnd,
     minimize: () => setCall({ owner, minimized: true }),
   };
 
   return <Dock.Provider value={{
-    requestCall: restore, setSlot, showing: present && !minimized, active: !!owner, idleHeader,
+    requestCall: restore, setSlot, setCaptionSlot, showing: present && !minimized, active: !!owner, idleHeader,
     approvalSession: minimized ? null : approvalSession,
   }}>
     {present && <MountedCall conversationId={owner ?? routeId} dock={dock}

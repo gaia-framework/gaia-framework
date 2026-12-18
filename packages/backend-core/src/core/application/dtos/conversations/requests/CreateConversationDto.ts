@@ -1,4 +1,5 @@
 export interface CreateConversationDto {
+  workUpdates?: 'inherit' | 'on_request';
   fresh?: boolean;
   delegation?: { enabled: boolean };
   assistantId?: string | null;

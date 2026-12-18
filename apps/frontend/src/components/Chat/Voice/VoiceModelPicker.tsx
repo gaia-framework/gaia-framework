@@ -1,9 +1,59 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
+import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRounded';
+import Autocomplete from '@mui/material/Autocomplete';
 import { Button, Form } from 'react-bootstrap';
+import { useTheme } from '../../../hooks/useTheme';
+import '../../ModelPicker/ModelPicker.css';
 import { speechProviderName } from '../../../utils/speechProviderName';
 import type { useVoiceSelection } from '../../../hooks/voice/useVoiceSelection';
 
 type Selection = ReturnType<typeof useVoiceSelection>;
+
+function VoiceSearch({ id, selection, disabled }: { id: string; selection: Selection; disabled: boolean }) {
+  const { theme } = useTheme();
+  const field = useRef<HTMLDivElement>(null);
+
+  return <div ref={field} className="model-picker">
+    <Autocomplete
+      id={id}
+      options={selection.model?.voices ?? []}
+      value={selection.voice ?? null}
+      disabled={disabled || selection.loading}
+      openOnFocus
+      selectOnFocus
+      blurOnSelect
+      disableClearable={Boolean(selection.voice)}
+      noOptionsText="No matching voices"
+      popupIcon={<KeyboardArrowDownRounded fontSize="small" />}
+      getOptionKey={voice => voice.id}
+      getOptionLabel={voice => voice.displayName}
+      isOptionEqualToValue={(left, right) => left.id === right.id}
+      filterOptions={(voices, { inputValue }) => {
+        const query = inputValue.trim().toLocaleLowerCase();
+        return query ? voices.filter(voice =>
+          [voice.displayName, voice.tone, voice.type].some(text => text?.toLocaleLowerCase().includes(query))
+        ) : voices;
+      }}
+      onChange={(_, voice) => { if (voice) selection.selectVoice(voice.id); }}
+      slotProps={{
+        popupIndicator: { sx: { marginInlineEnd: '.5rem' } },
+        popper: {
+          className: 'model-picker-menu ' + theme,
+          container: () => field.current?.closest<HTMLElement>('.modal') ?? document.body,
+        },
+      }}
+      renderInput={({ slotProps }) => <div ref={slotProps.input.ref} className="model-picker-input">
+        <input {...slotProps.htmlInput} className="form-control form-control-sm" aria-label="Voice"
+          placeholder="Name, language or tone" />
+        {slotProps.input.endAdornment}
+      </div>}
+      renderOption={({ key, ...props }, voice) => <li key={key} {...props}>
+        <span>{voice.displayName}</span>
+        {voice.tone && <small>{voice.tone}</small>}
+      </li>}
+    />
+  </div>;
+}
 
 function CatalogNotice({ selection, onRetry }: { selection: Selection; onRetry: () => void }) {
   const { loading, model, voice, error } = selection;
@@ -28,8 +78,10 @@ export function VoiceModelPicker({ selection, disabled, labelled = false, classN
   const id = useId();
   const placeholder = selection.loading ? 'Loading…' : 'Unavailable';
   const voiceOnly = selection.model?.id === 'familiar:familiar-1';
+  const capabilities = selection.model?.capabilities;
+  const hasVideo = capabilities?.continuousVideo === true;
   const modelPicker = <Form.Select id={`${id}-model`} size="sm" aria-label="Voice model" value={selection.model?.id ?? ''}
-      aria-describedby={voiceOnly ? `${id}-availability` : undefined}
+      aria-describedby={voiceOnly || hasVideo ? `${id}-availability` : undefined}
       disabled={disabled || selection.loading || !selection.models.length} onChange={event => selection.selectModel(event.target.value)}>
       {!selection.model && <option value="">{placeholder}</option>}
       {selection.models.map(model => <option key={model.id} value={model.id}>
@@ -37,16 +89,21 @@ export function VoiceModelPicker({ selection, disabled, labelled = false, classN
           (model.provider === 'azure' ? ' (Azure)' : ' · ' + speechProviderName(model.provider))}
       </option>)}
     </Form.Select>;
-  const voicePicker = <Form.Select id={`${id}-voice`} size="sm" aria-label="Voice" value={selection.voice?.id ?? ''}
+  const voicePicker = selection.model && selection.model.voices.length > 30
+    ? <VoiceSearch key={selection.model.id} id={`${id}-voice`} selection={selection} disabled={disabled} />
+    : <Form.Select id={`${id}-voice`} size="sm" aria-label="Voice" value={selection.voice?.id ?? ''}
       disabled={disabled || selection.loading || !selection.model?.voices.length} onChange={event => selection.selectVoice(event.target.value)}>
       {!selection.voice && <option value="">{placeholder}</option>}
       {selection.model?.voices.map(voice => <option key={voice.id} value={voice.id}>
         {voice.displayName}{voice.tone ? ` · ${voice.tone}` : ''}
       </option>)}
     </Form.Select>;
-  const availability = voiceOnly && <Form.Text id={`${id}-availability`} className="w-100 order-last mt-0 text-reset opacity-75"
-    style={{ gridColumn: '1 / -1' }}>
-    <strong>Voice only.</strong> Calls last up to 5 minutes. Tools and transcripts are unavailable.
+  const availability = (voiceOnly || hasVideo) && <Form.Text id={`${id}-availability`} className="voice-model-hint" aria-live="polite">
+    {voiceOnly && <><strong>Voice only.</strong> Calls last up to 5 minutes. Tools and transcripts are unavailable.</>}
+    {hasVideo && <>
+      {capabilities.textContext ? 'You can type or attach images.' : 'Talk while the model replies. Voice or live video only.'}
+      {' '}To use a camera, choose <strong>Share video</strong> after connecting.
+    </>}
   </Form.Text>;
 
   if (!labelled) return <>{modelPicker}{voicePicker}{availability}</>;

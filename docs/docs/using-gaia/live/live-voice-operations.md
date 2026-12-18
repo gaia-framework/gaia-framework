@@ -72,6 +72,30 @@ the configured Application Default Credentials can refresh and that the selected
 supports the model. Avoid logging credentials, query strings or tokens. A successful
 Google AI or OpenAI session does not verify the corresponding Vertex or Azure route.
 
+## Meta Muse Realtime Voice
+
+Enable [Muse Realtime Voice](../../core-concepts/live.md#meta-muse-realtime-voice)
+on the API and media workers together. The worker opens an outbound WebSocket to
+`wss://api.meta.ai/v1/voice/realtime` and authenticates in its first frame.
+Do not log that frame. The client transport can remain WebSocket or WebRTC.
+
+Check `muse_handshake` diagnostics for startup failures and `muse_stream` for an
+interrupted call. Check the key's access to both models when only hosted mode fails.
+After updating the key, voice, end-of-turn delay or delegation preference, start a
+new session. Muting sends silence and keeps the billable session open. End the call
+to stop usage. Meta limits a session to one hour, and shorter GAIA limits still apply.
+
+### Streaming captions
+
+The active call emits `voice.caption.preview` events with an opaque `id`, a
+`speaker` (`user` or `assistant`) and `text`. Replace that speaker's preview with
+the latest snapshot. Empty text clears only the matching ID. Clear both previews
+on disconnect or call replacement. A slow connection can skip intermediate updates.
+
+Keep previews local to the active call. They are temporary, have no replay or recording
+ID, and can differ from the final words. Use the ordinary conversation events for saved
+text and playback. Clients that ignore previews still receive the final transcript.
+
 ## Azure GPT-Live 1.1
 
 Deploy `gpt-live-1.1` on an Azure OpenAI resource. Set the same Live configuration on
@@ -100,6 +124,16 @@ and attaches the control channel to the same resource. The app can still use Web
 No automatic switch to OpenAI or to the older Azure Realtime socket occurs on failure.
 Deploy compatible media workers before enabling the new route. Primary WebSocket
 rollback disables the Azure Live choice.
+
+With object storage enabled, open **Call recordings & export** and choose **GAIA audio**
+to play or download the assistant's side of an Azure call. This works with full-call recording
+off. Only the separate, opt-in full-call recording includes microphone input.
+
+Azure delivers speech on the WebRTC media track. The [Azure control channel](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live#observe-a-session-with-a-sideband-websocket)
+can deliver timed captions without a timestamped copy of the audio. GAIA saves the track on its
+own clock and reports `alignedAssistantRecording: false`. The message replay endpoint returns
+`scope: "session"`. OpenAI GPT-Live continues to use [reflected audio](https://developers.openai.com/api/docs/guides/voice-server-controls#receive-reflected-audio)
+for individual replies.
 
 Start with client delegation. GAIA runs tasks with its configured backend models,
 which may use a different provider. Hosted Responses requires a compatible
@@ -383,8 +417,9 @@ wording or acknowledgment frequency.
 
 ## Recording and replay
 
-Interactive primary audio, timestamped assistant archival and full-call stereo recording have
-different sources/clocks. A clear live call can still have a partial saved assistant clip.
+For calls with aligned assistant recordings, interactive primary audio, timestamped assistant
+archival and full-call stereo recording have different sources and clocks. A clear live call
+can still have a partial saved assistant clip.
 
 - Compare the same session, provider epoch and sample range through received frames, immutable
   archive, extracted clip and primary playback. Received-but-unsaved loss is an application defect;

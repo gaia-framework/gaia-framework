@@ -180,6 +180,8 @@ export const voiceModel = z.object({
     .optional(),
   capabilities: z.object({
     continuousAudio: z.boolean(),
+    continuousVideo: z.boolean().optional(),
+    delegationModes: z.array(z.enum(['client', 'responses'])).optional(),
     delegatedWork: z.boolean(),
     textContext: z.boolean(),
     assistantRecording: z.boolean(),

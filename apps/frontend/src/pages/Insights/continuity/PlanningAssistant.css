@@ -1,0 +1,126 @@
+.planning-assistant > summary {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto;
+  gap: 0.2rem 1rem;
+  list-style: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.planning-assistant > summary::-webkit-details-marker {
+  display: none;
+}
+
+.planning-assistant > summary small {
+  grid-column: 1;
+  font-weight: 400;
+}
+
+.planning-assistant > summary::after {
+  content: '';
+  grid-area: 1 / 2 / 3;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-inline-end: 0.25rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.planning-assistant[open] > summary::after {
+  transform: rotate(225deg);
+}
+
+.planning-assistant form,
+.planning-result,
+.forecast-comparison {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  min-width: 0;
+}
+
+.planning-assistant form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(14rem, 40%)), 1fr));
+  align-items: end;
+}
+
+.planning-assistant .planning-wide,
+.planning-assistant form > label:last-of-type:nth-of-type(even) {
+  grid-column: 1 / -1;
+}
+
+.planning-assistant label {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.insights-page .planning-assistant .form-select {
+  padding-inline-end: 2.5rem;
+}
+.insights-page .planning-assistant button {
+  justify-self: start;
+  min-height: 2.625rem;
+}
+.planning-result {
+  border-top: 1px solid var(--task-border);
+  padding-top: 1rem;
+  overflow-wrap: anywhere;
+}
+.forecast-comparison {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16.5rem), 1fr));
+  align-items: start;
+}
+
+.forecast-comparison > div {
+  min-width: 0;
+}
+
+.forecast-comparison .goal-forecast {
+  margin-block: 0.45rem 0;
+}
+
+.forecast-comparison summary {
+  cursor: pointer;
+  padding-block: 0.2rem;
+}
+
+.planning-output {
+  scroll-margin-block-start: 4rem;
+}
+
+.insights-page .planning-assistant :is(summary, form, .planning-step) > small,
+.insights-page .planning-result > :is(div, p, small, strong) {
+  margin-block: 0;
+}
+
+.planning-result > .forecast-comparison {
+  margin-top: 0;
+}
+
+.planning-assistant :is(input, select) {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.planning-step {
+  display: grid;
+  gap: 0.15rem;
+  padding-inline-start: 0.85rem;
+  border-inline-start: 3px solid var(--task-accent);
+}
+
+.planning-assistant [role='alert'] {
+  margin-block: 0.75rem 0;
+}
+
+@media (max-width: 36rem) {
+  .insights-page .planning-assistant button {
+    width: 100%;
+  }
+
+  .insights-page .planning-assistant :is(input, select, button) {
+    min-height: 2.75rem;
+  }
+}

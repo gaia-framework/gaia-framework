@@ -14,7 +14,7 @@ import { RequestOptions } from "../types";
 export class MemoriesClient {
   constructor(private readonly transport: Transport) {}
 
-  async getChatDefault(options?: RequestOptions): Promise<{ fresh: boolean }> {
+  async getChatDefault(options?: RequestOptions): Promise<{ fresh: boolean; workUpdatesSupported?: boolean }> {
     const response = await this.transport.request('/memories/chat-default', { method: 'GET', signal: options?.signal }, options?.token);
     if (!response.ok) throw await createApiClientError(response, 'Failed to read Fresh chat default');
     return response.json();

@@ -18,6 +18,38 @@
 .voice-recordings-button { padding-inline: .25rem; color: inherit; }
 .voice-call-secondary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-inline-start: auto; }
 .voice-call-secondary-actions:empty { display: none; }
+
+.voice-call-secondary-actions:has(.voice-approval-required) {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding: .5rem .625rem;
+  background: color-mix(in srgb, var(--bs-warning) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bs-warning) 45%, transparent);
+  border-radius: .625rem;
+}
+
+.voice-approval-required {
+  display: flex;
+  flex: 1 1 8rem;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .125rem .625rem;
+  font-size: .9rem;
+}
+
+.voice-approval-required > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-approval-required + .btn {
+  min-height: 2.25rem;
+  border-radius: .5rem;
+  flex: 0 0 auto;
+}
+
 .voice-task-status, .voice-recordings-open { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; padding-inline: .5rem; white-space: nowrap; }
 .voice-task-status .spinner-border { width: .8rem; height: .8rem; border-width: .1rem; }
 @media (max-width: 600px) {

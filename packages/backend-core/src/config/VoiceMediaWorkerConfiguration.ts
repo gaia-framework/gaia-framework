@@ -27,17 +27,26 @@ export function createVoiceMediaWorkerConfigService(options: LoadConfigOptions =
   }
 
   const ai = configuration.ai as {
-    llm?: { providers?: { openai?: unknown } };
-    speech?: { live?: unknown };
+    llm?: { providers?: { openai?: unknown; google?: { apiKey?: string }; meta?: { apiKey?: string } } };
+    speech?: { live?: { google?: { enabled?: boolean | string }; meta?: { enabled?: boolean | string } } };
   } | undefined;
 
   // The media host connects the voice providers; backend model providers and their
   // approval continuation credentials belong exclusively to API/Run processes.
-  if (ai)
+  if (ai) {
+    const providers = ai.llm?.providers;
+    const enabled = (provider: 'google' | 'meta') =>
+      String(ai.speech?.live?.[provider]?.enabled).trim().toLowerCase() === 'true';
+
     mediaConfiguration.ai = {
-      llm: { providers: { openai: ai.llm?.providers?.openai } },
+      llm: { providers: {
+        openai: providers?.openai,
+        ...(enabled('google') && { google: { apiKey: providers?.google?.apiKey } }),
+        ...(enabled('meta') && { meta: { apiKey: providers?.meta?.apiKey } }),
+      } },
       speech: { live: ai.speech?.live }
     };
+  }
 
   const config = createConfigService(mediaConfiguration);
   validateInheritedConnection(config);

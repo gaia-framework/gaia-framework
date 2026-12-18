@@ -5,7 +5,7 @@ import type { MemoryRepository } from '../../../../../domain/ports/repositories/
 import { z } from 'zod';
 import { queryHistoricalMemory } from "../../../../../application/services/memory/HistoricalMemoryQuery.js";
 import { calendarDay } from "../../../../../domain/models/memories/MemoryCalendar.js";
-import { durableKinds } from '../../../../../domain/models/memories/ConsolidatedMemory.js';
+import { durableKinds, type LearnedMemory } from '../../../../../domain/models/memories/ConsolidatedMemory.js';
 import type { CognitiveMemoryStore } from '../../../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
 import type { ContextScopeResolver } from '../../../../../domain/ports/services/ContextScopeResolver.js';
@@ -93,42 +93,63 @@ export class MemoryToolService {
     requireChatMemory(scope);
     if (asOf) return queryHistoricalMemory(this.learned!,userId,scope,asOf,kind,query);
     const activeId = context?.conversation?.id ?? conversationId;
-    let fromRecall: Awaited<ReturnType<CognitiveMemoryStore["list"]>> = [];
+    // Matching an earlier message is not a request for every commitment it
+    // contains. Keep explicit searches and typed commitment lookups available.
+    const quiet = scope.workUpdates === 'on_request' && kind !== 'prospective';
+    const related = (row: LearnedMemory) => !quiet || row.kind !== 'prospective';
+    let fromRecall: LearnedMemory[] = [];
     if (query && this.recall) {
       try {
         const evidence = await this.recall.search({userId,contextScope:scope,query,maxResults:5,
           ...(activeId && {activeContext:{conversationId:activeId,workingContextMessageIds:context?.conversation?.workingContext?.messageIds}})});
         const ids = evidence.results.flatMap(r => r.messages.map(m => m.messageId));
         if (ids.length) fromRecall = (await this.learned!.list(userId,scope,kind,undefined,history,ids))
+          .filter(related)
           .sort((a,b) => ids.indexOf(a.messageId) - ids.indexOf(b.messageId));
       } catch { this.loggerService.debug('Source recall unavailable for typed memory query'); }
     }
     // Canonical reads follow any remote retrieval delay. A recalled source is only a nomination.
-    const lexical = await this.learned!.list(userId,scope,kind,query,history);
-    const fused = new Map<string,{row:(typeof lexical)[number]; rank:number}>();
+    const results = await this.learned!.list(userId, scope, kind, query, history);
+    const lexical = query?.trim() ? results : results.filter(related);
+    const fused = new Map<string, { row: LearnedMemory; rank: number }>();
     for (const ranking of [lexical,fromRecall]) ranking.forEach((row,i) => {
       const candidate = fused.get(row.id) ?? {row,rank:0}; candidate.rank += 1/(61+i); fused.set(row.id,candidate);
     });
     const matched = [...fused.values()].sort((a,b) => b.rank-a.rank).map(v => v.row);
-    const recentFallback = !!query && !matched.length;
+    const recentFallback = !!query && !matched.length && !quiet;
     const observations = recentFallback ? await this.learned!.list(userId,scope,kind,undefined,history) : matched;
-    const selectedIds=new Set(observations.slice(0,10).map(r=>r.id));
-    const sourceIds=[...new Set(observations.slice(0,5).map(r=>r.messageId))];
-    const relatedMemories=sourceIds.length ? (await this.learned!.list(userId,scope,undefined,undefined,history,sourceIds))
-      .filter(r=>!selectedIds.has(r.id)).slice(0,6) : [];
-    const openCommitments=!history && (!kind || kind==='prospective') ?
-      (await this.learned!.list(userId,scope,'prospective',undefined,false,undefined,'open')).slice(0,5) : [];
+    const selectedIds = new Set(observations.slice(0, 10).map(row => row.id));
+    const sourceIds = [...new Set(observations.slice(0, 5).map(row => row.messageId))];
+    const relatedMemories = sourceIds.length
+      ? (await this.learned!.list(userId, scope, undefined, undefined, history, sourceIds))
+          .filter(row => !selectedIds.has(row.id) && related(row))
+          .slice(0, 6)
+      : [];
+    const openCommitments = !quiet && !history && (!kind || kind === 'prospective')
+      ? (await this.learned!.list(userId, scope, 'prospective', undefined, false, undefined, 'open')).slice(0, 5)
+      : [];
     const typedPreferences=kind==='user_model' ? await this.learned!.explicitPreferences(userId,scope,query) : [];
-    const linked=!kind || kind==='episodic' || kind==='prospective' || kind==='procedural' ?
-      await this.learned!.list(userId,scope,undefined,undefined,false,undefined,undefined,true) : [];
+    const includeReceipts = !kind || kind === 'episodic' || kind === 'prospective' || kind === 'procedural';
+    let linked: LearnedMemory[] = [];
+    if (includeReceipts) {
+      linked = quiet
+        ? observations.slice(0, 10).filter(row => row.supersededAt === null)
+        : await this.learned!.list(userId, scope, undefined, undefined, false, undefined, undefined, true);
+    }
     const verifiedActivity=linked.flatMap(m=>(m.actions??[]).flatMap(a=>{
       const receipt=a.deliveryReceipt??a.executionReceipt;
       return receipt ? [{basis:'system_receipt',kind:a.kind,resourceId:a.resourceId,receiptId:receipt.id,status:receipt.status,at:receipt.at,memoryId:m.id,conversationId:m.conversationId}] : [];
     })).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,10);
     const facts = !kind || kind === 'semantic' ? await this.saved?.listMemories({userId,contextScope:scope,query,limit:10}) : undefined;
     return { ...(history && (!kind || kind === 'semantic') && {historicalFacts:await this.learned!.historicalFacts(userId,scope,query)}), savedFacts:kind==='user_model' ? typedPreferences.map(r=>({...r,kind,basis:'explicit_save'})) : facts?.memories.map(m => ({id:m.id,content:m.content,projectId:m.projectId,sourceConversationId:m.sourceConversationId})) ?? [],
-      ...((!kind || kind==='episodic') && {runReceipts:await this.learned!.runReceipts(userId,scope,query)}),
-      ...((!kind || kind==='semantic' || kind==='user_model') && {unresolvedQuestions:(await this.learned!.list(userId,scope,kind,query,false,undefined,'uncertain')).slice(0,5)}),
+      ...((kind === 'episodic' || (!kind && (!quiet || query?.trim()))) && {
+        runReceipts: await this.learned!.runReceipts(userId, scope, query),
+      }),
+      ...((!kind || kind === 'semantic' || kind === 'user_model') && {
+        unresolvedQuestions: (await this.learned!.list(userId, scope, kind, query, false, undefined, 'uncertain'))
+          .filter(related)
+          .slice(0, 5),
+      }),
       verifiedActivity,relatedMemories,openCommitments, match:recentFallback ? 'recent_context' : 'query', memories: observations.slice(0, 10) };
   }
 

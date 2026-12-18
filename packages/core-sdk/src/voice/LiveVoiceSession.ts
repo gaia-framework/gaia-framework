@@ -17,6 +17,10 @@ export class LiveVoiceSession {
   private sampleOffset = 0;
   private commandSequence = 0;
   private muted = false;
+  private cameraSupported = false;
+  private lastVideo = -Infinity;
+  private videoAllowanceUntil = -Infinity;
+  private videoBytes = 0;
   private closing = false;
   private configured = false;
   private requested?: { conversationId: string; modelId: string; voice?: string };
@@ -131,6 +135,7 @@ export class LiveVoiceSession {
 
       this.identity = { sessionId: event.sessionId, epoch: event.epoch, generation: event.generation };
       this.established = true;
+      this.cameraSupported = model.capabilities?.continuousVideo === true;
     }
 
     if (this.identity && (event.sessionId !== this.identity.sessionId || event.epoch !== this.identity.epoch
@@ -154,11 +159,30 @@ export class LiveVoiceSession {
     this.receive(event);
   }
 
+  /** Best-effort camera input. Never queue or replay a frame after reconnect. */
+  video(jpeg: string): boolean {
+    const now = performance.now();
+    if (!this.ready || !this.cameraSupported || this.transport.bufferedAmount > 4800 || now - this.lastVideo < 1000)
+      return false;
+
+    if (jpeg.length > 174_764 || (jpeg.length === 174_764 && !jpeg.endsWith('='))
+      || !jpeg.startsWith('/9j/') || jpeg.length % 4 !== 0)
+      throw new Error('Invalid JPEG camera frame');
+
+    this.command('voice.input.video', { jpeg });
+    this.lastVideo = now;
+    this.videoAllowanceUntil = now + 250;
+    this.videoBytes = jpeg.length + 512;
+    return true;
+  }
+
   audio(pcm: Uint8Array, capturedAtMs: number): void {
     if (!this.ready)
       return;
 
-    if (this.transport.bufferedAmount > 24_000) {
+    // One in-flight photo may briefly exceed the normal microphone backlog.
+    const allowance = performance.now() < this.videoAllowanceUntil ? this.videoBytes : 0;
+    if (this.transport.bufferedAmount > 24_000 + allowance) {
       this.closing = true;
       this.transport.close();
 
@@ -307,7 +331,7 @@ export class LiveVoiceSession {
       payload
     });
 
-    if (new TextEncoder().encode(data).byteLength > 16_384)
+    if (new TextEncoder().encode(data).byteLength > (type === 'voice.input.video' ? 180_224 : 16_384))
       throw new Error('Voice command exceeds the connection limit');
 
     this.transport.send(data);

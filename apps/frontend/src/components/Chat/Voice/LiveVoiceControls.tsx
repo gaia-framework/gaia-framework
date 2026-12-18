@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Button, Form } from 'react-bootstrap';
+import { LiveVideoControl } from './LiveVideoControl';
 import { VoiceMediaRow } from './VoiceMediaRow';
 import type { useLiveVoiceProtocol } from '../../../hooks/voice/useLiveVoiceProtocol';
 import { LiveVoiceInput } from './LiveVoiceInput';
@@ -21,6 +22,7 @@ export function LiveVoiceControls({ live, ready, recordingAllowed, compact = fal
     {!onReturn && live.error && <div role="alert">{live.error}</div>}
     {live.autoplayBlocked && <Button size="sm" variant="outline-secondary" onClick={live.resumeAudio}>Resume audio</Button>}
     <VoiceMediaRow live={live} ready={ready} compact={compact}>
+      {ready && live.videoAvailable && !onReturn && <LiveVideoControl key={live.sessionId} send={live.sendVideo} />}
       {!onReturn && live.sessionId && <VoiceRecordingsButton sessionId={live.sessionId} active={ready} />}
       {!onReturn && recordingAllowed && <Form.Check id={recordingId} type="switch" label="Record full call" checked={live.recording} disabled={!ready}
         title="Save your microphone and GAIA audio from the moment you turn this on."

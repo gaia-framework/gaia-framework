@@ -50,6 +50,19 @@ function reader(list: LearnedList, listMemories: SavedList, learning = async () 
 }
 
 describe('Bounded Insights memory reads', () => {
+  it('checks the resolved conversation policy again before volunteering a briefing', async () => {
+    const deps = [
+      { privateChat: async () => true },
+      {},
+      { getConversationById: async () => ({ userId: owner.userId }) },
+      { resolve: async () => ({ ...context, workUpdates: 'on_request' }) },
+      {}, {}, {},
+    ] as unknown as ConstructorParameters<typeof MemoryReader>;
+    const source = new MemoryReader(...deps);
+    assert.equal(await source.authorized(owner.userId, personal, 'chat', undefined, true), false);
+    assert.equal(await source.authorized(owner.userId, personal, 'chat'), true);
+  });
+
   it('uses both native cursors and applies the same grant and scope checks on later pages', async () => {
     const list: LearnedList = async (user, scope, ...rest) => {
       assert.equal(user, owner.userId);

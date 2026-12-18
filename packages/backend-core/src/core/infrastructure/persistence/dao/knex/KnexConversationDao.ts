@@ -225,9 +225,11 @@ export class KnexConversationDao implements ConversationDao {
     ownerUserId?: string,
     delegation?: Conversation['delegation'] | null,
     fresh?: boolean,
+    workUpdates?: 'inherit' | 'on_request',
   ): Promise<Conversation> {
-    const update: Partial<Pick<Conversation, 'title' | 'model' | 'fresh'>> = {};
+    const update: Partial<Pick<Conversation, 'title' | 'model' | 'fresh' | 'workUpdates'>> = {};
 
+    if (workUpdates !== undefined) update.workUpdates = workUpdates;
     if (fresh !== undefined) update.fresh = fresh;
 
     if (title !== undefined)
@@ -314,7 +316,7 @@ export class KnexConversationDao implements ConversationDao {
     return await this.getConversationById(id);
   }
 
-  private parentConversationUpdate(update: Partial<Pick<Conversation, 'title' | 'model' | 'fresh'>>,
+  private parentConversationUpdate(update: Partial<Pick<Conversation, 'title' | 'model' | 'fresh' | 'workUpdates'>>,
     delegation: Conversation['delegation'] | null): Record<string, unknown> {
     const values: Record<string, unknown> = { ...update };
 
@@ -388,6 +390,7 @@ export class KnexConversationDao implements ConversationDao {
     return {
       ...row,
       fresh: !!row.fresh,
+      workUpdates: row.workUpdates === 'on_request' ? 'on_request' : 'inherit',
       delegation: typeof row.delegation === 'string' ? JSON.parse(row.delegation) : row.delegation ?? undefined,
       settings: decodeConversationSettings(row.settings),
       tools: decodeStoredToolReferences(row.tools, "Conversation"),

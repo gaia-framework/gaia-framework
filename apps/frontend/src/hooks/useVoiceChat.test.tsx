@@ -208,7 +208,7 @@ describe('useVoiceChat', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     voiceSettings.showToolInvocations = true;
-    waitForPlaybackCompletionMock.mockResolvedValue(undefined);
+    waitForPlaybackCompletionMock.mockResolvedValue('completed');
     connectMock.mockImplementation(() => {
       capturedWebSocketProps.current?.onOpen();
     });
@@ -910,10 +910,102 @@ describe('useVoiceChat', () => {
     expect(screen.getByTestId('connection-status').textContent).toBe('Disconnected');
   });
 
+  describe('realtime playback ownership', () => {
+    const send = (event: object) => capturedWebSocketProps.current.onTextMessage(JSON.stringify(event));
+    const wait = (responseId: string, continuationId = responseId) => send({
+      type: 'realtime.response.continuation.waiting_for_playback',
+      responseId,
+      continuationId,
+      playbackCancellation: true,
+    });
+    const entry = { entryId: 'a', entryRole: 'assistant', sessionId: 'session' };
+
+    beforeEach(() => {
+      render(<HookHarness />);
+      playAudioFromBase64Mock.mockResolvedValue(true);
+    });
+
+    it('waits for earlier speech before continuing a tool-only reply without response.created', async () => {
+      const drain = Promise.withResolvers<'completed'>();
+      waitForPlaybackCompletionMock.mockReturnValueOnce(drain.promise);
+      act(() => {
+        send({ type: 'response.output_audio.delta', response_id: 'spoken', delta: 'AAAA' });
+        send({ type: 'response.done', response: { id: 'spoken', status: 'completed' } });
+        send({ type: 'response.done', response: { id: 'tool', status: 'completed' } });
+        send({ type: 'conversation.entry.created', ...entry });
+        wait('tool');
+        wait('tool');
+      });
+      expect(clearPlayerMock).not.toHaveBeenCalled();
+      expect(waitForPlaybackCompletionMock).toHaveBeenCalledOnce();
+      expect(sendJsonMessageMock).not.toHaveBeenCalled();
+      await act(async () => drain.resolve('completed'));
+      expect(sendJsonMessageMock.mock.calls).toEqual([[{
+        type: 'realtime.response.continuation.playback_completed', continuationId: 'tool',
+      }]]);
+    });
+
+    it.each(['cancelled', 'failed', 'incomplete', 'interrupted'])(
+      'stops %s speech, rejects its late audio and keeps the next reply', async status => {
+        await act(async () => {
+          send({ type: 'response.created', response: { id: 'one' } });
+          send({ type: 'conversation.entry.created', ...entry });
+          send({ type: 'response.output_audio.delta', response_id: 'one', delta: 'AAAA' });
+          if (status === 'interrupted') send({ type: 'conversation.entry.interrupted', ...entry });
+          else send({ type: 'response.done', response: { id: 'one', status } });
+          wait('one');
+          send({ type: 'response.output_audio.delta', response_id: 'two', delta: 'AQI=' });
+          send({ type: 'conversation.entry.interrupted', ...entry });
+          send({ type: 'response.done', response: { id: 'one', status: 'failed' } });
+          send({ type: 'response.output_audio.delta', response_id: 'one', delta: 'late' });
+          send({ type: 'response.output_audio_transcript.delta', response_id: 'one', delta: 'late' });
+          send({ type: 'conversation.entry.delta', ...entry, contentItemId: 'content', delta: 'late' });
+          wait('two');
+        });
+        expect(clearPlayerMock).toHaveBeenCalledOnce();
+        expect(playAudioFromBase64Mock.mock.calls).toEqual([['AAAA'], ['AQI=']]);
+        expect(updateStreamingAssistantMessageMock).not.toHaveBeenCalled();
+        expect(screen.getByTestId('transcript')).toBeEmptyDOMElement();
+        expect(sendJsonMessageMock.mock.calls).toEqual([
+          [{ type: 'realtime.response.continuation.playback_cancelled', continuationId: 'one' }],
+          [{ type: 'realtime.response.continuation.playback_completed', continuationId: 'two' }],
+        ]);
+      },
+    );
+
+    it('allows a new approval cue after speech without resuming the interrupted reply', async () => {
+      await act(async () => {
+        send({ type: 'response.created', response: { id: 'old' } });
+        send({ type: 'input_audio_buffer.speech_started' });
+        send({ type: 'realtime.response.continuation.waiting_for_playback', continuationId: 'cue',
+          reason: 'approval_decision_cue', responseId: null });
+        send({ type: 'response.output_audio.delta', response_id: 'old', delta: 'AAAA' });
+      });
+      expect(playAudioFromBase64Mock).not.toHaveBeenCalled();
+      expect(sendJsonMessageMock.mock.calls).toEqual([[{
+        type: 'realtime.response.continuation.playback_completed', continuationId: 'cue',
+      }]]);
+    });
+
+    it('cannot send a stale receipt when the next socket reuses the same continuation ID', async () => {
+      const first = Promise.withResolvers<'completed'>();
+      waitForPlaybackCompletionMock.mockReturnValueOnce(first.promise);
+      await act(async () => {
+        wait('one', 'reused');
+        capturedWebSocketProps.current.onClose('closed');
+        capturedWebSocketProps.current.onOpen();
+        wait('two', 'reused');
+      });
+      sendJsonMessageMock.mockClear();
+      await act(async () => first.resolve('completed'));
+      expect(sendJsonMessageMock).not.toHaveBeenCalled();
+    });
+  });
+
   it('acknowledges realtime continuation only after playback completion', async () => {
     let resolvePlayback: (() => void) | undefined;
-    waitForPlaybackCompletionMock.mockReturnValueOnce(new Promise<void>((resolve) => {
-      resolvePlayback = resolve;
+    waitForPlaybackCompletionMock.mockReturnValueOnce(new Promise<'completed'>((resolve) => {
+      resolvePlayback = () => resolve('completed');
     }));
 
     render(<HookHarness />);
@@ -957,6 +1049,56 @@ describe('useVoiceChat', () => {
       }));
     });
 
+    expect(sendJsonMessageMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['interrupted', 'timed_out'])('cancels %s playback once only when supported by the peer', async outcome => {
+    render(<HookHarness />);
+    fireEvent.click(screen.getByText('Start'));
+    await waitFor(() => expect(connectMock).toHaveBeenCalledOnce());
+    sendJsonMessageMock.mockClear();
+    waitForPlaybackCompletionMock.mockResolvedValue(outcome);
+    const wait = {
+      type: 'realtime.response.continuation.waiting_for_playback',
+      continuationId: 'ticket',
+      playbackCancellation: true,
+    };
+    await act(async () => {
+      capturedWebSocketProps.current.onTextMessage(JSON.stringify(wait));
+      capturedWebSocketProps.current.onTextMessage(JSON.stringify(wait));
+      capturedWebSocketProps.current.onTextMessage(JSON.stringify({
+        type: wait.type, continuationId: 'older-server',
+      }));
+      if (outcome === 'interrupted') {
+        capturedWebSocketProps.current.onTextMessage(JSON.stringify({ type: 'input_audio_buffer.speech_started' }));
+      }
+    });
+    if (outcome === 'interrupted') expect(clearPlayerMock).toHaveBeenCalledOnce();
+    expect(waitForPlaybackCompletionMock).toHaveBeenCalledTimes(2);
+    expect(sendJsonMessageMock.mock.calls).toEqual([[{
+      type: 'realtime.response.continuation.playback_cancelled',
+      continuationId: 'ticket',
+    }]]);
+  });
+
+  it.each(['completed', 'interrupted'])('ignores %s playback from a closed session', async result => {
+    let finish: (value: string) => void = () => { throw new Error('Missing playback wait'); };
+    waitForPlaybackCompletionMock.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; }));
+    render(<HookHarness />);
+    fireEvent.click(screen.getByText('Start'));
+    await waitFor(() => expect(connectMock).toHaveBeenCalledOnce());
+    act(() => {
+      capturedWebSocketProps.current.onTextMessage(JSON.stringify({
+        type: 'realtime.response.continuation.waiting_for_playback',
+        continuationId: 'prior-call',
+        playbackCancellation: true,
+      }));
+      capturedWebSocketProps.current.onClose('closed');
+    });
+    act(() => capturedWebSocketProps.current.onOpen());
+    sendJsonMessageMock.mockClear();
+    await act(async () => finish(result));
+    expect(waitForPlaybackCompletionMock).toHaveBeenCalledOnce();
     expect(sendJsonMessageMock).not.toHaveBeenCalled();
   });
 

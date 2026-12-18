@@ -1,3 +1,7 @@
+import { nextAction } from './NextAction.js';
+import { compareScenario } from './Scenario.js';
+import { planningSnapshot } from './PlanningSnapshot.js';
+import type { PlanningRequest } from './PlanningContract.js';
 import { defaultSchedule } from '../../domain/reliability/WorkSchedule.js';
 import { evaluateFeedback } from '../../domain/reliability/Evaluation.js';
 import { outlooks, type Outlook } from './Horizon.js';
@@ -58,6 +62,17 @@ export class ContinuityService {
       throw new UnappliedSituation(404, 'Goals unavailable');
     return a;
   }
+  async planning(userId: string, scope: Scope, request: PlanningRequest) {
+    const account = await this.account(userId, scope);
+    if (request.revision !== undefined && account.revision !== request.revision) throw stale();
+    const snapshot = await planningSnapshot(this.db, this.sources, this.config, account, scope, request, this.clock());
+    const result = 'scenario' in request
+      ? compareScenario(snapshot, request.goalId, request.scenario)
+      : nextAction(snapshot, request);
+    if ((await this.account(userId, scope)).revision !== account.revision) throw stale();
+    return result;
+  }
+
   async update(userId: string, cmd: Command) {
     const s = destination(cmd);
     const a = await this.account(userId, s);
@@ -267,6 +282,7 @@ export class ContinuityService {
     return {
       revision: a.revision,
       goals,
+      ...(a.settings.reliability?.planning && { contextualPlanning: true }),
       investigationLimit: c.investigationLimit ?? 6,
       timeZone: a.settings.timeZone,
       workSchedule: c.workSchedule ?? defaultSchedule(),

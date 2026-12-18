@@ -1,3 +1,4 @@
+import { WorkUpdatesField, type WorkUpdates } from './WorkUpdates';
 import React, { useState, useEffect, useRef } from 'react';
 import { Alert, Button, Modal, Form } from 'react-bootstrap';
 import type { UpdateConversationParams } from '@gaia-framework/browser-sdk';
@@ -19,6 +20,8 @@ interface EditConversationModalProps {
 const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onHide, conversationId }) => {
   const [convoTitle, setConvoTitle] = useState('');
   const [customInstructions, setCustomInstructions] = useState('');
+  const [initialUpdates, setInitialUpdates] = useState<WorkUpdates>();
+  const [updates, setUpdates] = useState<WorkUpdates>();
   const [fresh, setFresh] = useState(false);
   const [freshChange, setFreshChange] = useState<boolean>();
   const [delegationEnabled, setDelegationEnabled] = useState(false);
@@ -63,6 +66,8 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
         setConvoTitle(conversation.title);
         setAssistantId(conversation.assistantId);
         setProjectId(conversation.projectId ?? undefined);
+        setInitialUpdates(conversation.workUpdates);
+        setUpdates(conversation.workUpdates);
         setFresh(!!conversation.fresh);
         setFreshChange(undefined);
         setDelegationEnabled((conversation.delegation ?? assistant?.delegation)?.enabled === true);
@@ -113,15 +118,21 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
     if (delegationChanged) delegation = delegationInherited ? null : { enabled: delegationEnabled };
 
     try {
-      await conversationService.updateConversation(conversationId, convoTitle, customInstructions, convoModel, delegation, ...(freshChange === undefined ? [] : [freshChange]));
-      updateConversation(conversationId, convoTitle, convoModel, customInstructions, delegation, ...(freshChange === undefined ? [] : [freshChange]));
+      const preferences: [boolean?, WorkUpdates?] = !fresh && updates !== initialUpdates
+        ? [freshChange, updates] : freshChange === undefined ? [] : [freshChange];
+      await conversationService.updateConversation(conversationId, convoTitle, customInstructions, convoModel, delegation, ...preferences);
+      updateConversation(conversationId, convoTitle, convoModel, customInstructions, delegation, ...preferences);
       if (settingsRevision.current === revision) onHide();
     } catch {
       // The server may have accepted the update before the response was lost.
       // Refresh the shared state without replacing the user's editable draft.
       try {
         const canonical = await conversationService.getConversationById(conversationId);
-        updateConversation(conversationId, canonical.title, canonical.model || '', canonical.instructions, canonical.delegation ?? null, ...(canonical.fresh === undefined ? [] : [canonical.fresh]));
+        const mode: [boolean?, WorkUpdates?] = canonical.workUpdates !== undefined
+          ? [canonical.fresh, canonical.workUpdates]
+          : canonical.fresh === undefined ? [] : [canonical.fresh];
+        updateConversation(conversationId, canonical.title, canonical.model || '', canonical.instructions,
+          canonical.delegation ?? null, ...mode);
       } catch {
         // Retrying the same settings is safe; do not claim the change was rejected.
       }
@@ -198,9 +209,10 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
               }}
             />
             <Form.Text id="edit-chat-memory-help">
-              Fresh removes observations learned from this chat and excludes it from cross-chat recall.
+              Fresh removes observations learned from this chat and turns off cross-chat recall and work updates here.
               Saved memories remain. Turn Fresh off to allow recall to index this chat again.
             </Form.Text>
+            {!fresh && updates && <WorkUpdatesField value={updates} change={setUpdates} />}
             <div className="my-2">
               <IdentityPageLink editor assistantId={assistantId} projectId={projectId} fresh={fresh}>
                 {assistantId ? 'View Assistant identity' : 'View GAIA identity'}

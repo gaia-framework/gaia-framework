@@ -62,7 +62,9 @@ const matchingKinds: Partial<Record<Category, string[]>> = {
   follow_up: ['followup'],
 };
 
-function positiveFragments(c: Candidate) {
+type Topic = Pick<Candidate, 'kind' | 'title' | 'summary' | 'classification' | 'historical' | 'evidence'>;
+
+function positiveFragments(c: Topic) {
   // A slug appended to a generated GitHub status names a repository, not a
   // release. Don't assemble a match from facts in different clauses either.
   const title = c.kind === 'dependency' ? c.title.split(' · ', 1)[0] : c.title;
@@ -72,13 +74,13 @@ function positiveFragments(c: Candidate) {
     .map((fragment) => ({ tokens: new Set(words(fragment)), active: !inactive.test(fragment) }));
 }
 
-function allowsIncident(c: Candidate) {
+function allowsIncident(c: Topic) {
   if (!['failure', 'dependency', 'conflict', 'device', 'automation'].includes(c.kind)) return false;
   if (c.kind === 'dependency' && doneDependency.test(c.title)) return false;
   return !negative.test(c.title) && !inactive.test(c.title);
 }
 
-function impliedTopics(c: Candidate) {
+function impliedTopics(c: Topic) {
   const implied = new Set(matchingKinds[c.kind] ?? [c.kind]);
   // A generic watcher status can be qualified by the watcher's name. For
   // a specific failure, keep both qualifier and failure in the same clause.
@@ -106,7 +108,7 @@ function alternatives(primary: string) {
   });
 }
 
-function phraseMatcher(c: Candidate) {
+function phraseMatcher(c: Topic) {
   const implied = impliedTopics(c);
   const fragments = positiveFragments(c);
   const active = allowsIncident(c) ? fragments.filter((fragment) => fragment.active) : [];
@@ -128,7 +130,7 @@ function phraseMatcher(c: Candidate) {
   };
 }
 
-export function matchesPhrase(phrase: string, c: Candidate) {
+export function matchesPhrase(phrase: string, c: Topic) {
   return phraseMatcher(c)(phrase);
 }
 

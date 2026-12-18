@@ -23,7 +23,7 @@ export interface RealtimeProvider {
   sendText(text: string, connectionId: string): Promise<void>;
   sendAudio(audioData: Uint8Array, connectionId: string): Promise<void>;
   submitToolApprovalDecision?(connectionId: string, input: RealtimeToolApprovalDecisionInput): Promise<void>;
-  continueAfterClientPlayback?(connectionId: string, continuationId: string): Promise<void>;
+  continueAfterClientPlayback?(connectionId: string, continuationId: string, cancelled?: boolean): Promise<void>;
   on(eventName: string, listener: (data: any) => void): void;
   onResponse(listener: (payload: WebSocketResponsePayload) => void): void;
   onError(listener: (payload: WebSocketErrorPayload) => void): void;

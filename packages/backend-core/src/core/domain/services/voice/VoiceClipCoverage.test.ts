@@ -32,6 +32,18 @@ function source(id: string, start: number, end: number): VoiceAudioSource {
 }
 
 describe('Voice message coverage', () => {
+  it('uses exact PCM reply boundaries without masking missing speech or including neighboring audio', () => {
+    const bounds = { exactReplyBounds: true, observeTrailingWindow: true };
+    const clip = voiceClipCoverage(entry, [source('a', 950, 1200), source('b', 1400, 1600)], [], bounds);
+    expect(clip.status).to.equal('available');
+    expect(clip.startSample).to.equal(1000 * 24);
+    expect(clip.endSample).to.equal(1200 * 24);
+
+    const interrupted = voiceClipCoverage(entry, [source('a', 1000, 1100)], [], bounds);
+    expect(interrupted.status).to.equal('partial');
+    expect(interrupted.gaps).to.deep.equal([{ startSample: 1100 * 24, endSample: 1200 * 24 }]);
+  });
+
   it('fences final readiness against neighboring caption revisions and boundaries', () => {
     const next = { ...entry, id: 'next', startMs: 1800, endMs: 2100 };
     const before = { ...entry, id: 'before', startMs: 700, endMs: 900 };

@@ -62,6 +62,7 @@ describe('Voice service process drain', () => {
 
     return {
       service,
+      catalog,
       logger,
       context,
       provider,
@@ -327,6 +328,26 @@ describe('Voice service process drain', () => {
     });
   }
 
+  for (const aligned of [true, false]) {
+    it(`keeps worker ownership with WebSocket clients when aligned recording is ${aligned}`, async () => {
+      const f = fixture();
+      const model = f.catalog.resolveLive(command.payload.modelId).model;
+
+      model.capabilities.assistantRecording = true;
+      model.capabilities.alignedAssistantRecording = aligned;
+      f.repository.update.resolves(false);
+
+      // End admission at the ownership fence, before opening any live connection.
+      await assert.rejects(f.service.configure('socket', 'owner', command, () => {}), /ownership changed/);
+
+      const [saved] = f.repository.update.firstCall.args;
+
+      assert.equal(saved.clientTransport, 'websocket');
+      assert.equal(saved.mediaGeneration, saved.generation);
+      assert.equal(saved.assistantRecordingScope, aligned ? 'message' : 'session');
+    });
+  }
+
   it('keeps recovery sources available internally without putting them in sequential playlists', async () => {
     const f = fixture();
     const session = await f.service['admit']('owner', command, 'marin');
@@ -338,6 +359,7 @@ describe('Voice service process drain', () => {
     };
     const patch = { ...original, id: 'patch', index: 1, sourceOnly: true };
     f.repository.find.resolves(session);
+    session.assistantRecordingScope = 'message';
     f.repository.entries.resolves([]);
     f.repository.delegations.resolves([]);
     f.repository.recordings.resolves([original, patch]);
@@ -345,6 +367,7 @@ describe('Voice service process drain', () => {
     const snapshot = await f.service.get(session.sessionId, 'owner');
     const playlist = await f.service.getRecordings(session.sessionId, 'owner');
 
+    assert.equal('assistantRecordingScope' in snapshot.session, false);
     assert.deepEqual(snapshot.recordings.map(segment => segment.id), ['original']);
     assert.deepEqual(playlist.recordings.map(segment => segment.id), ['original']);
     assert.equal((await f.repository.recordings(session.sessionId, 'owner')).length, 2);
@@ -381,6 +404,19 @@ describe('Voice service process drain', () => {
 
     assert.deepEqual(restored.backendModels, created.backendModels);
     assert.equal((await f.service['admit']('owner', command, 'marin')).backendModels?.intent, models.intent);
+  });
+
+  it('enforces client-only delegation even with a hosted assistant or server default', async () => {
+    const f = fixture();
+    f.config.getOptional.withArgs('voiceMedia.delegationMode').returns('responses');
+    const admit = (mode?: 'responses' | 'client') => f.service['admit']('owner', {
+      ...command,
+      payload: { ...command.payload, modelId: 'google:gemini-live-duplex-1', delegationMode: mode },
+    }, 'Fola', undefined, undefined, { voiceDelegationMode: 'responses' }, true, ['client']);
+
+    assert.equal((await admit()).delegationMode, 'client');
+    assert.equal((await admit('client')).delegationMode, 'client');
+    await assert.rejects(admit('responses'), /Unsupported delegation mode/);
   });
 
   it('resolves delegation on new calls and preserves the original selection during recovery', async () => {
@@ -699,5 +735,17 @@ describe('Voice service process drain', () => {
     assert.equal(result.reason, 'message_timing_unavailable');
     assert.deepEqual(result.recordings.map(item => item.id), ['a', 'b']);
     assert.equal('startMs' in result, false);
+
+    // Managed session-only audio has a worker lease, even without per-message timing.
+    f.repository.find.resolves({
+      sessionId: 'call', userId: 'owner', generation: 1, mediaGeneration: 1, assistantRecordingScope: 'session'
+    } as never);
+    f.repository.mediaFinalizationOwned.resolves(true);
+    f.clips.current.resetHistory();
+
+    const managed = await f.service.getEntryReplay('call', 'entry', 'owner');
+
+    assert.deepEqual(managed, result);
+    sinon.assert.notCalled(f.clips.current);
   });
 });

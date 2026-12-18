@@ -532,3 +532,66 @@ it.each(['closed', 'disconnected', 'timeout'])('ends on one click despite delaye
   expect(options.startMicrophone).toHaveBeenCalledTimes(2);
   view.unmount();
 });
+
+it('keeps cumulative captions transient until a durable entry arrives and drops them on interrupt and close', async () => {
+  const model = {
+    id: 'meta:muse-realtime-voice-1.0', runtime: 'live', protocolVersion: 1, websocketRoute: '/live',
+    providerModel: 'muse-realtime-voice-1.0', audio: { encoding: 'pcm16le', sampleRate: 24000, channels: 1 },
+    voices: [{ id: 'jade' }],
+  } as VoiceModel;
+  const options = {
+    onCaption: vi.fn(), onCaptionPersisted: vi.fn(), onStatus: vi.fn(), onModel: vi.fn(),
+    startMicrophone: vi.fn().mockResolvedValue(true), stopMicrophone: vi.fn(), purgeMicrophone: vi.fn(), muteMicrophone: vi.fn(),
+  };
+  const view = renderHook(() => useLiveVoiceProtocol(options));
+  const envelope = { version: 1, sessionId: 'call', conversationId: 'conversation', epoch: 1, generation: 1 };
+  let sequence = 0;
+  const event = (type: string, payload: unknown) =>
+    view.result.current.accept(JSON.stringify({ ...envelope, type, payload, sequence: ++sequence }));
+  const preview = (id: string, speaker: string, text: string) =>
+    act(() => event('voice.caption.preview', { id, speaker, text }));
+
+  try {
+    await act(async () => {
+      view.result.current.open(model, 'conversation', 'jade', vi.fn(), () => 0, vi.fn());
+      event('voice.session.ready', { voice: 'jade', model });
+    });
+    const { getSnapshot } = view.result.current.previews;
+    preview('a', 'assistant', 'Hello');
+    preview('a', 'assistant', 'Hello, how');
+    preview('b', 'user', 'Wait');
+    preview('c', 'user', 'Actually');
+    preview('b', 'user', '');
+    preview('d', 'system', 'invalid');
+    expect(getSnapshot()).toEqual([
+      { id: 'a', speaker: 'assistant', text: 'Hello, how' },
+      { id: 'c', speaker: 'user', text: 'Actually' },
+    ]);
+    act(() => event('voice.playback.clear', { reason: 'interrupted' }));
+    expect(getSnapshot()).toEqual([{ id: 'c', speaker: 'user', text: 'Actually' }]);
+    expect(options.onCaption).not.toHaveBeenCalled();
+    expect(options.onCaptionPersisted).not.toHaveBeenCalled();
+    expect(view.result.current.entries).toEqual([]);
+
+    const entry = {
+      id: 'entry', messageId: 'message', sessionId: 'call', epoch: 1, speaker: 'user',
+      index: 1, revision: 1, text: 'Actually, wait.', startMs: 0, endMs: 900, partial: false,
+    };
+    preview('c', 'user', '');
+    act(() => event('conversation.entry.added', { entry }));
+    expect(getSnapshot()).toEqual([]);
+    expect(view.result.current.entries).toEqual([entry]);
+    expect(options.onCaption).toHaveBeenCalledExactlyOnceWith(entry);
+
+    preview('e', 'assistant', 'Okay');
+    expect(getSnapshot()).toHaveLength(1);
+    act(() => event('voice.session.state', { state: 'closing' }));
+    preview('e', 'assistant', 'Draining');
+    expect(getSnapshot()).toEqual([]);
+    act(() => view.result.current.close());
+    preview('e', 'assistant', 'Late');
+    expect(getSnapshot()).toEqual([]);
+  } finally {
+    view.unmount();
+  }
+});

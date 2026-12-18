@@ -1,0 +1,109 @@
+.voice-video {
+  container-type: inline-size;
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: .875rem;
+  order: 10;
+  min-width: 0;
+  padding: .875rem;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: .75rem;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+  color: inherit;
+}
+
+.voice-video-toggle,
+.voice-video-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+}
+
+.voice-video video {
+  width: min(38%, 13rem);
+  max-height: 10rem;
+  border-radius: .5rem;
+  object-fit: contain;
+  background: #101010;
+}
+
+.voice-video-controls {
+  display: grid;
+  flex: 1;
+  gap: .375rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.voice-video-controls strong {
+  font-size: .9375rem;
+}
+
+.voice-video-live::before {
+  content: '';
+  display: inline-block;
+  width: .5rem;
+  height: .5rem;
+  margin-inline-end: .45rem;
+  border-radius: 50%;
+  background: var(--shell-danger, #dc3545);
+  vertical-align: .08em;
+}
+
+.voice-video-controls .btn {
+  min-height: 2.25rem;
+  justify-self: start;
+  border-radius: .5rem;
+}
+
+.voice-video .voice-video-controls .form-select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.25rem;
+  text-overflow: ellipsis;
+}
+
+.voice-video p,
+.voice-camera-name {
+  font-size: .875rem;
+  line-height: 1.45;
+  margin: 0;
+  color: color-mix(in srgb, currentColor 78%, transparent);
+}
+
+.voice-camera-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-video-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: .375rem;
+}
+
+.voice-video [role="alert"] {
+  color: var(--bs-danger-text-emphasis);
+}
+
+@container (max-width: 25rem) {
+  .voice-video-actions button {
+    flex: 1 1 8rem;
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  .voice-video video {
+    width: 30%;
+    max-height: 8rem;
+  }
+
+  .voice-video-controls > .btn {
+    justify-self: stretch;
+  }
+}

@@ -374,7 +374,11 @@ PROACTIVE_INTELLIGENCE_MODEL=openai/gpt-5.4-mini
 PROACTIVE_INTELLIGENCE_DAILY_MODEL_LIMIT=10
 ```
 
-Leaving the model empty keeps deterministic checks available. The configured model can help order eligible items and run approved model-assisted actions. A confirmed semantic investigation uses the separately configured embedding provider. Requests share the Insights allowance. This limit counts requests per account per local day. It is not a price or token guarantee.
+For ranking, use the full ID of an enabled text model that can run without tools. Examples include `openai/gpt-5.6`, `openai/gpt-6-luna` and `openai/gpt-6.3-astra`. For Azure, use the configured GAIA deployment ID, such as `azure/team-deployment`. Custom providers must return `true` from `supportsToolFreeCompletion(model)` for eligible models. This keeps item titles away from models that automatically start web searches.
+
+With model use and alerts enabled, Insights can ask the model to order up to eight competing routine items. It requests structured output when the model supports it. Other text models must return the requested JSON without extra prose. Insights checks the result locally and keeps the rule-based order if the reply is invalid or the eight-second request times out. Urgent alerts bypass model ranking.
+
+Leaving the model empty keeps deterministic checks available. The configured model can also run approved model-assisted actions. A confirmed semantic investigation uses the separately configured embedding provider. Requests share the Insights allowance. This limit counts requests per account per local day. It is not a price or token guarantee.
 
 In **Insights → Settings**, choose whether to allow model use and lower **Daily model requests** as needed. Zero blocks Insights model requests, including semantic investigations, while preserving rule-based checks and ordinary chat. A discussion uses the chat model and normal chat budget. The separate interruption limit controls alerts. Choose inbox-only delivery to keep receiving cards silently.
 
@@ -657,3 +661,7 @@ if (status.available && !status.shadow) {
 ```
 
 For a project or named assistant, pass the corresponding `projectId` or `assistantId` to `list`. Send both for a named assistant inside a project. When the owner asks for more, pass the same destination and `after: page.nextCursor` if that cursor is present. For a selected action, call `preview` with the item ID, action and revision. Show the returned description and wait for explicit confirmation before calling `confirm`. If the server reports a conflict, discard the preview and fetch the current item.
+
+## Contextual planning
+
+See [Contextual planning and conversation controls](./contextual-planning.md) for Fresh and on-request chats, working-time estimates, read-only comparisons, outcome evidence and voice interruption handling.
