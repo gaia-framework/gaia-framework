@@ -6,7 +6,6 @@ export interface VoiceMediaPeer {
   sendControl(event: object): void;
   appendAudio(pcm: Uint8Array): void;
   /** Optional send-only video track on the same connection as audio and control. */
-  appendVideo?(frame: { width: number; height: number; data: Uint8Array }, signal?: AbortSignal): Promise<boolean>;
   appendH264?(frame: { data: Uint8Array; timestampMs: number; sequence: number }): boolean;
   setMicrophoneMuted(muted: boolean): void;
   /** Optional provider-side counters. Never return native reports, candidates or addresses. */

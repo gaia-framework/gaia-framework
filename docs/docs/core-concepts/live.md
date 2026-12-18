@@ -302,7 +302,7 @@ voiceMedia:
 
 Select **GPT-Live-1.2 · OpenAI** for a duplex call with optional camera input.
 Existing GPT-Live 1.1 calls and saved selections keep working without video.
-The server needs an OpenAI key, GPT-Live enabled, and a media worker with FFmpeg and libx264.
+The server needs an OpenAI key, GPT-Live enabled, and a matching media worker.
 Deploy the API and media worker together. The worker negotiates H.264 on the
 [same provider WebRTC connection](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live#share-video)
 as microphone audio. Both GAIA app transports support this. Provider WebSocket rollback is audio-only.
@@ -323,11 +323,12 @@ You can also choose a screen or window in supported browsers. In the native apps
 camera action on the connected call. New calls start with sharing off. Microphone mute leaves
 video running. **Stop sharing** ends capture while the conversation continues.
 
-The web, Android and Windows clients show a local camera preview independent of the upload.
+The web, Android, Windows and iOS clients open a full-screen camera view with call controls and captions.
+The local preview is independent of the upload. Camera access ends when the view closes.
 On supported devices they stream H.264 at up to 30 fps by default. Operators can set
 `ai.speech.live.openai.videoStreamFps` from 1 to 60. Higher rates require a capable
-camera and encoder and can increase network use and battery drain. Older clients and
-devices without compatible encoding send up to one JPEG per second instead.
+camera and encoder and can increase network use and battery drain. GPT-Live 1.2 requires
+H.264 streaming. If the encoder is unavailable, audio continues without video.
 The model samples the stream, so hold details still for a few seconds.
 GAIA keeps camera frames out of chat history, media storage, and audio recordings.
 Earlier frames can still inform the current conversation, and spoken descriptions can appear in transcripts.

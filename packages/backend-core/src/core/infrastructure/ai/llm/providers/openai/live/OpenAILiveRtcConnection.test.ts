@@ -85,7 +85,7 @@ describe('OpenAI RTC startup and command ownership', () => {
   ] as const) {
     it(`negotiates video only on managed 1.2 (${model}, enabled=${video}, ${deployment ?? 'OpenAI'})`, async () => {
       const f = fixture();
-      const send = f.peer.appendVideo = sandbox.stub();
+      const send = f.peer.appendH264 = sandbox.stub();
       const connection = f.start(undefined, deployment, model, video);
       await settled();
 

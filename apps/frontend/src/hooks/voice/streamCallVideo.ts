@@ -74,7 +74,7 @@ export function streamCallVideo(
   video: HTMLVideoElement,
   { fps, sendFrame }: CameraStreamOptions,
   screen: boolean,
-  fallback: () => void,
+  unsupported: () => void,
   disconnected: () => void,
 ) {
   let active = true;
@@ -87,10 +87,13 @@ export function streamCallVideo(
   let lastKey = -Infinity;
   let lastSent = performance.now();
   const interval = 1000 / fps;
+  // An encoder can accept frames without ever producing a usable picture.
+  const startup = window.setTimeout(unavailable, 5000);
 
   function close() {
     if (!active) return;
     active = false;
+    window.clearTimeout(startup);
     void reader?.cancel().catch(() => undefined);
     if (callback !== undefined) video.cancelVideoFrameCallback(callback);
     if (encoder && encoder.state !== 'closed') encoder.close();
@@ -100,7 +103,7 @@ export function streamCallVideo(
     if (!active) return;
 
     close();
-    fallback();
+    unsupported();
   }
 
   function output(chunk: EncodedVideoChunk) {
@@ -124,8 +127,10 @@ export function streamCallVideo(
         h264: base64(bytes), timestampMs: Math.round(chunk.timestamp / 1000), sequence: number,
       });
       needsKey = !sent;
-      if (sent) lastSent = performance.now();
-      else if (performance.now() - lastSent > 5000) {
+      if (sent) {
+        window.clearTimeout(startup);
+        lastSent = performance.now();
+      } else if (performance.now() - lastSent > 5000) {
         close();
         disconnected();
       }

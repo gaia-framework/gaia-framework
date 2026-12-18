@@ -16,12 +16,6 @@ export class CameraStream {
     this.previous = undefined;
   }
 
-  stillTimestamp(now = performance.now()): number {
-    this.reset();
-    this.clockMs = Math.max(this.clockMs + 1, now);
-    return Math.round(this.clockMs * 90) >>> 0;
-  }
-
   accept({ data, sequence, timestampMs }: CameraAccessUnit, now = performance.now()) {
     if (!data.byteLength || data.byteLength > 128 * 1024 || !Number.isSafeInteger(timestampMs)
       || timestampMs < 0 || !Number.isSafeInteger(sequence) || sequence < 0)

@@ -85,14 +85,6 @@ function checkSqlite() {
 }
 
 async function checkNativeMedia() {
-  // Both images can host Live calls. Verify encoding as the runtime user, offline.
-  const frame = execFileSync('/usr/bin/ffmpeg', [
-    '-nostdin', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '16x16',
-    '-i', 'pipe:0', '-frames:v', '1', '-threads', '1', '-c:v', 'libx264',
-    '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-f', 'h264', 'pipe:1',
-  ], { input: Buffer.alloc(16 * 16 * 4), timeout: 10_000 });
-  assert(frame.length > 0, 'Live camera encoding requires FFmpeg with libx264');
-
   const media = await import('@gaia-framework/voice-media-runtime');
   // Allocate and close the actual wrtc/LiveKit handles without connecting a peer,
   // opening a room, using a microphone, or making a provider request.

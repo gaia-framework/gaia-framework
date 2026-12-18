@@ -297,15 +297,22 @@ export function useLiveVoiceProtocol(options: Options) {
 
     // A recovered call can keep its session ID. Consent belongs to this connection only.
     const fps = Math.min(selected.capabilities.videoStreamFps ?? 0, model.capabilities.videoStreamFps ?? 0);
+    const streaming = Number.isInteger(fps) && fps > 0 && fps <= 60;
+    if (!streaming && (model.provider === 'openai' || selected.capabilities.videoStreamFps !== undefined
+      || model.capabilities.videoStreamFps !== undefined)) {
+      setVideoSharing(undefined);
+      return;
+    }
+
     const active = () => current === generation.current && !closeRequested.current;
     setVideoSharing({
       generation: current,
-      streamOptions: Number.isInteger(fps) && fps > 0 && fps <= 60
+      streamOptions: streaming
         ? { fps, sendFrame: frame => active() && connection.videoFrame(frame) }
         : undefined,
       providerDelegation: requestedDelegation.current !== 'client'
         && model.capabilities.delegationModes?.includes('responses') === true,
-      send: jpeg => active() && connection.video(jpeg),
+      send: jpeg => !streaming && active() && connection.video(jpeg),
     });
   }, []);
 

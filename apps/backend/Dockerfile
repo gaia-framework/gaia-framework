@@ -90,7 +90,7 @@ COPY --chmod=444 apps/backend/scripts/check-runtime-image.mjs /check-runtime-ima
 FROM ${NODE_IMAGE} AS voice-media
 ENV NODE_ENV=production \
     GAIA_VOICE_MEDIA_HOST=0.0.0.0 GAIA_VOICE_MEDIA_PORT=9010 DATABASE_MIGRATIONS_MODE=validate
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg libasound2 libgcc-s1 libstdc++6 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libasound2 libgcc-s1 libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=application /app /app
 WORKDIR /app

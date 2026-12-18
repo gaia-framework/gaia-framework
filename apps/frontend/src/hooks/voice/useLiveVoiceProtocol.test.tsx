@@ -137,13 +137,13 @@ it.each(['client', 'responses', undefined] as const)('restricts camera consent t
   };
   const view = renderHook(() => useLiveVoiceProtocol(options));
   const send = vi.fn();
-  const ready = (epoch: number, continuousVideo: boolean, catalogVideo = true) => act(async () => {
+  const ready = (epoch: number, continuousVideo: boolean, catalogVideo = true, rate = 30) => act(async () => {
     const selection = { ...model, capabilities: { ...model.capabilities, continuousVideo: catalogVideo } };
     view.result.current.open(selection, 'conversation', 'marin', send, () => 0, vi.fn(), undefined, undefined, mode);
     view.result.current.accept(JSON.stringify({
       version: 1, type: 'voice.session.ready', sessionId: 'call', conversationId: 'conversation',
       epoch, generation: epoch, sequence: 1,
-      payload: { voice: 'marin', model: { ...model, capabilities: { ...model.capabilities, continuousVideo, videoStreamFps: 30 } } },
+      payload: { voice: 'marin', model: { ...model, capabilities: { ...model.capabilities, continuousVideo, videoStreamFps: rate } } },
     }));
   });
   const jpeg = '/9j/2Q==';
@@ -156,18 +156,20 @@ it.each(['client', 'responses', undefined] as const)('restricts camera consent t
     expect(first?.streamOptions?.fps).toBe(30);
     expect(first?.streamOptions?.sendFrame(picture)).toBe(true);
     expect(JSON.parse(send.mock.calls.at(-1)![0])).toMatchObject({ type: 'voice.input.video', epoch: 1, payload: picture });
-    expect(first?.send(jpeg)).toBe(true);
-    expect(JSON.parse(send.mock.calls.at(-1)![0])).toMatchObject({ type: 'voice.input.video', epoch: 1, payload: { jpeg } });
+    expect(first?.send(jpeg)).toBe(false);
 
     await ready(2, true);
     expect(view.result.current.videoSharing?.generation).not.toBe(first?.generation);
     expect(first?.send(jpeg)).toBe(false);
     expect(first?.streamOptions?.sendFrame(picture)).toBe(false);
-    expect(view.result.current.videoSharing?.send(jpeg)).toBe(true);
+    expect(view.result.current.videoSharing?.send(jpeg)).toBe(false);
+    expect(view.result.current.videoSharing?.streamOptions?.sendFrame(picture)).toBe(true);
 
     await ready(3, false);
     expect(view.result.current.videoSharing).toBeUndefined();
     await ready(4, true, false);
+    expect(view.result.current.videoSharing).toBeUndefined();
+    await ready(5, true, true, 0);
     expect(view.result.current.videoSharing).toBeUndefined();
   } finally {
     view.unmount();

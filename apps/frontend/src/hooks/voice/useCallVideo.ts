@@ -52,7 +52,6 @@ export function useCallVideo(send: (jpeg: string) => boolean, streamOptions?: Ca
   const [capture, setCapture] = useState<Capture>();
   const [pending, setPending] = useState<Source>();
   const [error, setError] = useState<string>();
-  const [fallback, setFallback] = useState(false);
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const preview = useRef<HTMLVideoElement>(null);
   const request = useRef(0);
@@ -73,7 +72,6 @@ export function useCallVideo(send: (jpeg: string) => boolean, streamOptions?: Ca
   const stop = useCallback((notice?: string) => {
     release();
     setCapture(undefined);
-    setFallback(false);
     setPending(undefined);
     setError(notice);
   }, [release]);
@@ -134,7 +132,7 @@ export function useCallVideo(send: (jpeg: string) => boolean, streamOptions?: Ca
         ? await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
         : await navigator.mediaDevices.getUserMedia({
           video: {
-            width: { ideal: 640 },
+            width: { ideal: 1280 },
             frameRate: { ideal: Math.max(30, streamOptions?.fps ?? 0) },
             ...(deviceId && { deviceId: { exact: deviceId } }),
           },
@@ -166,9 +164,11 @@ export function useCallVideo(send: (jpeg: string) => boolean, streamOptions?: Ca
     if (!capture?.sharing) return;
 
     const generation = request.current;
-    if (streamOptions && !fallback && preview.current) {
+    if (streamOptions) {
+      if (!preview.current) return;
+
       const close = streamCallVideo(preview.current, streamOptions, capture.source === 'screen',
-        () => setFallback(true),
+        () => stop('This browser couldn’t stream H.264 video. Try a different browser or device. Audio is still connected.'),
         () => stop('Video couldn’t be sent. Your audio call is still active. Try sharing again.'));
       stopEncoder.current = close;
       return close;
@@ -195,11 +195,11 @@ export function useCallVideo(send: (jpeg: string) => boolean, streamOptions?: Ca
     transmit();
 
     return () => window.clearInterval(timer.current);
-  }, [capture, send, stop, streamOptions, fallback]);
+  }, [capture, send, stop, streamOptions]);
 
   function shareCamera() {
     setCapture(current => current?.source === 'camera' ? { ...current, sharing: true } : current);
   }
 
-  return { preview, capture, cameras, pending, error, start, stop, shareCamera, fallback };
+  return { preview, capture, cameras, pending, error, start, stop, shareCamera };
 }

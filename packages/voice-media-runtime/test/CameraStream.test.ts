@@ -19,7 +19,7 @@ test('camera pictures wait for a new key frame after a drop or camera switch', (
   assert.ok(accept(key, 0, 0));
   const resumed = accept(delta, 1, 17)!;
   assert.ok(resumed);
-  assert.ok(stream.stillTimestamp(1000) > resumed.timestamp);
+  stream.reset();
   assert.equal(accept(delta, 2, 34), undefined);
 });
 

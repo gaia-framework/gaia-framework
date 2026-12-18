@@ -1,7 +1,29 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { streamCallVideo } from './streamCallVideo';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('closes a stalled encoder if the first picture never arrives', () => {
+  vi.useFakeTimers();
+  const video = document.createElement('video');
+  video.requestVideoFrameCallback = vi.fn(() => 1);
+  video.cancelVideoFrameCallback = vi.fn();
+  const unavailable = vi.fn();
+  const close = vi.fn();
+  vi.stubGlobal('VideoEncoder', class {
+    configure = vi.fn();
+    close = close;
+  });
+
+  streamCallVideo(video, { fps: 30, sendFrame: vi.fn() }, false, unavailable, vi.fn());
+  vi.advanceTimersByTime(5100);
+  expect(unavailable).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+  expect(video.cancelVideoFrameCallback).toHaveBeenCalledWith(1);
+});
 
 it('streams native frames at the negotiated rate, forces recovery and fences late output', () => {
   let output!: EncodedVideoChunkOutputCallback;
@@ -29,8 +51,8 @@ it('streams native frames at the negotiated rate, forces recovery and fences lat
     encodeQueueSize = 0;
   });
 
-  const fallback = vi.fn();
-  const stop = streamCallVideo(video, { fps: 30, sendFrame }, false, fallback, vi.fn());
+  const unsupported = vi.fn();
+  const stop = streamCallVideo(video, { fps: 30, sendFrame }, false, unsupported, vi.fn());
   expect(configure).toHaveBeenCalledWith(expect.objectContaining({
     framerate: 30, latencyMode: 'realtime', avc: { format: 'annexb' },
   }));
@@ -66,23 +88,23 @@ it('streams native frames at the negotiated rate, forces recovery and fences lat
   encoded(100, 'delta');
   expect(sendFrame).toHaveBeenCalledTimes(3);
   expect(close).toHaveBeenCalledOnce();
-  expect(fallback).not.toHaveBeenCalled();
+  expect(unsupported).not.toHaveBeenCalled();
 });
 
-it('selects the bounded still-frame path when browser encoding is unavailable', () => {
+it('reports unsupported H.264 when browser encoding is unavailable', () => {
   vi.stubGlobal('VideoEncoder', undefined);
-  const fallback = vi.fn();
+  const unsupported = vi.fn();
 
-  streamCallVideo(document.createElement('video'), { fps: 60, sendFrame: vi.fn() }, false, fallback, vi.fn());
-  expect(fallback).toHaveBeenCalledOnce();
+  streamCallVideo(document.createElement('video'), { fps: 60, sendFrame: vi.fn() }, false, unsupported, vi.fn());
+  expect(unsupported).toHaveBeenCalledOnce();
 });
 
-it('falls back if an encoder provides a key picture without in-band parameter sets', () => {
+it('reports unavailable if an encoder provides a key picture without in-band parameter sets', () => {
   const video = document.createElement('video');
   Object.defineProperties(video, { videoWidth: { value: 640 }, videoHeight: { value: 480 } });
   video.requestVideoFrameCallback = vi.fn(() => 1);
   video.cancelVideoFrameCallback = vi.fn();
-  const fallback = vi.fn();
+  const unsupported = vi.fn();
   const sendFrame = vi.fn();
   const close = vi.fn();
   let output!: EncodedVideoChunkOutputCallback;
@@ -93,7 +115,7 @@ it('falls back if an encoder provides a key picture without in-band parameter se
     close = close;
   });
 
-  const stop = streamCallVideo(video, { fps: 60, sendFrame }, false, fallback, vi.fn());
+  const stop = streamCallVideo(video, { fps: 60, sendFrame }, false, unsupported, vi.fn());
   output({
     byteLength: 6, timestamp: 0, type: 'key',
     copyTo: (dest: Uint8Array) => dest.set([0, 0, 0, 1, 101, 1]),
@@ -102,5 +124,5 @@ it('falls back if an encoder provides a key picture without in-band parameter se
 
   expect(close).toHaveBeenCalledOnce();
   expect(sendFrame).not.toHaveBeenCalled();
-  expect(fallback).toHaveBeenCalledOnce();
+  expect(unsupported).toHaveBeenCalledOnce();
 });

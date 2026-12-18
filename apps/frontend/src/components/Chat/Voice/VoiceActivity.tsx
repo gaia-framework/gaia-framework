@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Button, Form, Modal, Spinner } from 'react-bootstrap';
 import type { useLiveVoiceProtocol } from '../../../hooks/voice/useLiveVoiceProtocol';
 import { useVoiceTaskReview } from '../../../hooks/voice/useVoiceTaskReview';
@@ -118,7 +119,16 @@ function cycleActivityFocus(event: KeyboardEvent<HTMLDivElement>) {
   }
 }
 
-export function VoiceActivity({ live, onReturn }: { live: Live; onReturn?: () => void }) {
+export interface VideoReview {
+  element: HTMLDivElement;
+  closeVideo: () => void;
+}
+
+export function VoiceActivity({ live, onReturn, videoReview }: {
+  live: Live;
+  onReturn?: () => void;
+  videoReview?: VideoReview;
+}) {
   const { theme } = useTheme();
   const titleId = useId();
   const title = useRef<HTMLDivElement>(null);
@@ -190,6 +200,12 @@ export function VoiceActivity({ live, onReturn }: { live: Live; onReturn?: () =>
   };
   return <>
     {live.conversationId && live.taskIds.map(id => <TaskObserver key={id} id={id} conversationId={live.conversationId!} report={report} />)}
+    {videoReview && needsAttention && createPortal(
+      <Button variant="warning" onClick={() => { videoReview.closeVideo(); show(); }}>
+        {notice ? 'Stop video and review approval' : 'Stop video and review request'}
+      </Button>,
+      videoReview.element
+    )}
     {onReturn && needsAttention && <span role="status">
       <Button className="voice-review-request" size="sm" variant="outline-warning" onClick={onReturn}>
         {notice?.action ?? 'Review request'}

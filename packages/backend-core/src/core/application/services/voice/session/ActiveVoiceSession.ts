@@ -293,7 +293,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
           return;
         }
 
-        if (!this.provider.appendVideo)
+        if (this.model.capabilities.videoStreamFps || !this.provider.appendVideo)
           throw new Error('Camera input is unavailable for this call.');
 
         // Camera frames are ephemeral. Discard bursts instead of delaying speech or queueing stale video.

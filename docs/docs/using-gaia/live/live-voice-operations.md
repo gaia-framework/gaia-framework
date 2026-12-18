@@ -109,8 +109,8 @@ H.264 streaming requires both the catalog and the connected call to advertise
 GAIA drops late frames instead of waiting behind audio. After a loss, the stream
 resumes at the next key frame. Each access unit is limited to 128 KiB.
 
-The fallback for clients sending JPEG frames requires FFmpeg with the libx264 encoder on the worker PATH. Check
-`ffmpeg -hide_banner -encoders` for `libx264`. The packaged voice worker includes FFmpeg.
+GPT-Live 1.2 accepts H.264 video only. If the device cannot encode a compatible
+stream, keep the audio call active and try a different browser or device for video.
 Verify outbound WebRTC and that the provider accepts the H.264 track before rollout.
 The catalog and the connected model must both allow `continuousVideo`. OpenAI 1.1,
 Azure 1.1 and primary WebSocket rollback keep the camera unavailable.

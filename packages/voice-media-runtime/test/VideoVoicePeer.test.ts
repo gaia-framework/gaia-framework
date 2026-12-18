@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
 import { test, type TestContext } from 'node:test';
 import { dePacketizeRtpPackets, MediaStreamTrack, RTCPeerConnection, type RtpPacket, useH264, useOPUS } from 'werift';
 import { VideoVoicePeer } from '../src/VideoVoicePeer.js';
-
 function loopback(t: TestContext, video: 'recvonly' | 'inactive' = 'recvonly') {
   const remote = new RTCPeerConnection({
     codecs: { audio: [useOPUS({ payloadType: 111 })], video: [useH264({ payloadType: 108 })] },
@@ -70,30 +68,10 @@ function loopback(t: TestContext, video: 'recvonly' | 'inactive' = 'recvonly') {
   return { peer, negotiate, controls, states, timestamps, videoFrames, heardTone: () => heardTone };
 }
 
-function solidFrame(channel: number) {
-  const width = 64;
-  const height = 48;
-  const data = new Uint8Array(width * height * 4);
-  for (let i = 0; i < data.length; i += 4) {
-    data[i + channel] = 255;
-    data[i + 3] = 255;
-  }
-
-  return { width, height, data };
-}
-
-function decodeFrame(packets: RtpPacket[]) {
-  const frame = dePacketizeRtpPackets('MPEG4/ISO/AVC', packets);
-  assert.equal(frame.isKeyframe, true);
-
-  const rgb = execFileSync('ffmpeg', [
-    '-nostdin', '-v', 'error', '-f', 'h264', '-i', 'pipe:0', '-frames:v', '1',
-    '-threads', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'
-  ], { input: frame.data, timeout: 5000, windowsHide: true });
-  assert.equal(rgb.length, 64 * 48 * 3);
-
-  return rgb;
-}
+// Two independent 64 × 48 baseline IDRs encoded with libx264, with SEI removed.
+const headers = '000000016742c01fd9047b011000000300100000030320f18324800000000168cb83cb20';
+const red = Buffer.from(headers + '000000016588840af118a00024031c00043ae3800097c49c9c9d75d75d75d75e', 'hex');
+const blue = Buffer.from(headers + '000000016588840af118a00027a71c0004be23800082ec9c9c9d75d75d75d75e', 'hex');
 
 test('the video peer exchanges control, Opus audio and changing H.264 frames over one connection', { timeout: 30_000 }, async t => {
   const { peer, negotiate, controls, states, timestamps, videoFrames, heardTone } = loopback(t);
@@ -113,32 +91,14 @@ test('the video peer exchanges control, Opus audio and changing H.264 frames ove
   await t.waitFor(() => assert.ok(heardTone()), { timeout: 3000 });
   assert.equal((timestamps[1] - timestamps[0]) >>> 0, 480, '10 ms of Opus uses a 48 kHz RTP clock');
 
-  await t.test('a change from red to blue survives encoding, RTP and independent decoding', async video => {
-    const ffmpeg = spawnSync('ffmpeg', ['-version'], { timeout: 5000, windowsHide: true });
-    const { error } = ffmpeg;
-    if (error && 'code' in error && error.code === 'ENOENT' && !process.env.CI)
-      return video.skip('Install FFmpeg to run the video codec check');
-
-    assert.equal(ffmpeg.status, 0, 'FFmpeg is required for H.264 video');
-
-    assert.equal(await peer.appendVideo(solidFrame(0), AbortSignal.abort()), false);
-    assert.equal(await peer.appendVideo(solidFrame(0)), true);
-    await video.waitFor(() => assert.equal(videoFrames.length, 1), { timeout: 3000 });
-
-    await peer.appendVideo(solidFrame(2));
-    await video.waitFor(() => assert.equal(videoFrames.length, 2), { timeout: 3000 });
-
-    const [red, blue] = videoFrames.map(decodeFrame);
-    assert.ok(red[0] > 230 && red[2] < 25);
-    assert.ok(blue[2] > 230 && blue[0] < 25);
-    assert.notEqual(videoFrames[0][0].header.timestamp, videoFrames[1][0].header.timestamp);
-
-    // A client-encoded access unit must survive relaying without a transcode.
-    const data = dePacketizeRtpPackets('MPEG4/ISO/AVC', videoFrames[0]).data;
-    assert.equal(peer.appendH264({ data, sequence: 0, timestampMs: 0 }), true);
-    await video.waitFor(() => assert.equal(videoFrames.length, 3), { timeout: 3000 });
-    assert.deepEqual(decodeFrame(videoFrames[2]), red);
-  });
+  for (const [sequence, data] of [red, blue].entries()) {
+    assert.equal(peer.appendH264({ data, sequence, timestampMs: sequence * 33 }), true);
+    await t.waitFor(() => assert.equal(videoFrames.length, sequence + 1), { timeout: 3000 });
+    const frame = dePacketizeRtpPackets('MPEG4/ISO/AVC', videoFrames[sequence]);
+    assert.equal(frame.isKeyframe, true);
+    assert.deepEqual(frame.data, data);
+  }
+  assert.notEqual(videoFrames[0][0].header.timestamp, videoFrames[1][0].header.timestamp);
 
   assert.ok(!states.includes('failed'));
   peer.close();

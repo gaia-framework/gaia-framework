@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { VoiceCaptionPreviews } from '../../../utils/voice/VoiceCaptionPreviews';
 import { LiveVideoControl } from './LiveVideoControl';
+
+vi.mock('../../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 
 function camera(deviceId = 'front') {
   const stop = vi.fn();
@@ -13,7 +16,7 @@ function camera(deviceId = 'front') {
 const integrated = { kind: 'videoinput', deviceId: 'front', label: 'Integrated Camera' };
 const external = { kind: 'videoinput', deviceId: 'usb', label: 'USB Webcam' };
 
-function setup(withScreen = false, providerDelegation = false) {
+function setup(withScreen = false, providerDelegation = false, stream = false) {
   const front = camera();
   const getUserMedia = vi.fn().mockResolvedValue(front.stream);
   const enumerateDevices = vi.fn().mockResolvedValue([integrated]);
@@ -24,7 +27,14 @@ function setup(withScreen = false, providerDelegation = false) {
   vi.spyOn(HTMLVideoElement.prototype, 'play').mockResolvedValue(undefined);
 
   const send = vi.fn(() => true);
-  const view = render(<LiveVideoControl send={send} providerDelegation={providerDelegation} />);
+  const live = {
+    entries: [], previews: new VoiceCaptionPreviews(), microphoneMuted: false, outputMuted: false,
+    setMicrophoneMuted: vi.fn(), setOutputMuted: vi.fn(),
+  };
+  const onEnd = vi.fn();
+  const sendFrame = vi.fn(() => true);
+  const view = render(<LiveVideoControl live={live} onEnd={onEnd} send={send} providerDelegation={providerDelegation}
+    streamOptions={stream ? { fps: 30, sendFrame } : undefined} />);
   fireEvent.click(screen.getByText('Share video'));
 
   const video = screen.getByLabelText('Your video preview');
@@ -36,7 +46,7 @@ function setup(withScreen = false, providerDelegation = false) {
   vi.spyOn(canvas, 'getContext').mockReturnValue({ drawImage });
   vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,/9j/2Q==');
 
-  return { ...front, getDisplayMedia, getUserMedia, enumerateDevices, devices, view, send, video, drawImage };
+  return { ...front, live, onEnd, sendFrame, getDisplayMedia, getUserMedia, enumerateDevices, devices, view, send, video, drawImage };
 }
 
 async function previewCamera() {
@@ -97,7 +107,7 @@ it('detects a new webcam, pauses sharing before switching and never auto-selects
   fireEvent.change(picker, { target: { value: 'usb' } });
   expect(stop).toHaveBeenCalledOnce();
   expect(getUserMedia).toHaveBeenLastCalledWith({
-    video: { width: { ideal: 640 }, frameRate: { ideal: 30 }, deviceId: { exact: 'usb' } }, audio: false,
+    video: { width: { ideal: 1280 }, frameRate: { ideal: 30 }, deviceId: { exact: 'usb' } }, audio: false,
   });
   await screen.findByText('Private preview');
   expect((await screen.findByRole('combobox') as HTMLSelectElement).value).toBe('usb');
@@ -157,4 +167,45 @@ it('only shares the chosen screen, without desktop audio, and honors browser sto
   act(() => { track.dispatchEvent(new Event('ended')); });
   expect(stop).toHaveBeenCalledOnce();
   expect(screen.queryByText('Stop sharing')).toBeNull();
+});
+
+it('opens the full camera view with captions and controls and stops sharing without ending the call', async () => {
+  const { live, onEnd, stop, video } = setup();
+  await previewCamera();
+  expect(video.closest('.modal-fullscreen')).toBeVisible();
+  expect(screen.getByRole('dialog', { name: 'Private preview' })).toBeVisible();
+  fireEvent.click(screen.getByText('Share camera'));
+
+  act(() => live.previews.update({ id: '1', speaker: 'assistant', text: 'I see the red square.' }));
+  expect(screen.getByText('I see the red square.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Mute microphone' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Mute speaker' }));
+  expect(live.setMicrophoneMuted).toHaveBeenCalledWith(true);
+  expect(live.setOutputMuted).toHaveBeenCalledWith(true);
+  expect(stop).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByText('Stop sharing'));
+  expect(stop).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(onEnd).not.toHaveBeenCalled();
+});
+
+it('ends capture before disconnecting the call from the camera sheet', async () => {
+  const { stop, onEnd } = setup();
+  await previewCamera();
+  fireEvent.click(screen.getByRole('button', { name: 'End call' }));
+  expect(stop).toHaveBeenCalledBefore(onEnd);
+  expect(onEnd).toHaveBeenCalledOnce();
+});
+
+it('stops the camera if H.264 is unavailable without sending JPEGs or ending audio', async () => {
+  vi.stubGlobal('VideoEncoder', undefined);
+  const { send, sendFrame, stop, onEnd } = setup(false, false, true);
+  await previewCamera();
+  fireEvent.click(screen.getByText('Share camera'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('H.264');
+  expect(stop).toHaveBeenCalledOnce();
+  expect(sendFrame).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(onEnd).not.toHaveBeenCalled();
 });

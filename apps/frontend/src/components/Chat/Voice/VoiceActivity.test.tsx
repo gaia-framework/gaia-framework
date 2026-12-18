@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { VoiceCaptionPreviews } from '../../../utils/voice/VoiceCaptionPreviews';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LiveVoiceControls } from './LiveVoiceControls';
 import type { useLiveVoiceProtocol } from '../../../hooks/voice/useLiveVoiceProtocol';
@@ -41,6 +42,33 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); fixtures.second = undefined; })
 const live = { conversationId: 'conversation', taskIds: ['calculator'], pendingRequests: [
   { id: 'request', runId: 'calculator', state: 'admitted', displayName: 'Calculator' }],
   recordingStatus: 'off' } as unknown as ReturnType<typeof useLiveVoiceProtocol>;
+
+it('can stop sharing to review an approval from the full-screen camera without ending the call', async () => {
+  const stop = vi.fn();
+  const track = Object.assign(new EventTarget(), { stop });
+  const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(stream) } });
+  const play = vi.spyOn(HTMLVideoElement.prototype, 'play').mockResolvedValue(undefined);
+  const onEnd = vi.fn();
+  try {
+    const sharing = { send: vi.fn(), generation: 1, providerDelegation: false };
+    render(<LiveVoiceControls live={{ ...live, videoSharing: sharing, entries: [], previews: new VoiceCaptionPreviews() }}
+      ready recordingAllowed={false} compact onEnd={onEnd} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Share video' }));
+    fireEvent.click(screen.getByText('Preview camera'));
+    await screen.findByText('Private preview');
+    fireEvent.click(screen.getByText('Share camera'));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop video and review approval' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Activity' });
+    expect(within(dialog).getByText('37')).toBeVisible();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(onEnd).not.toHaveBeenCalled();
+  } finally {
+    play.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('opens one task directly in an Activity dialog with exact arguments and a separate decision footer', () => {
   render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);

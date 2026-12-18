@@ -17,7 +17,7 @@ export class LiveVoiceSession {
   private sampleOffset = 0;
   private commandSequence = 0;
   private muted = false;
-  private cameraSupported = false;
+  private jpegSupported = false;
   private videoStreamFps = 0;
   private nextFrame = 0;
   private lastVideo = -Infinity;
@@ -137,9 +137,10 @@ export class LiveVoiceSession {
 
       this.identity = { sessionId: event.sessionId, epoch: event.epoch, generation: event.generation };
       this.established = true;
-      this.cameraSupported = model.capabilities?.continuousVideo === true;
+      const video = model.capabilities?.continuousVideo === true;
       const fps = model.capabilities?.videoStreamFps ?? 0;
-      this.videoStreamFps = this.cameraSupported && Number.isInteger(fps) && fps > 0 && fps <= 60 ? fps : 0;
+      this.videoStreamFps = video && Number.isInteger(fps) && fps > 0 && fps <= 60 ? fps : 0;
+      this.jpegSupported = video && model.capabilities.videoStreamFps === undefined && model.provider !== 'openai';
     }
 
     if (this.identity && (event.sessionId !== this.identity.sessionId || event.epoch !== this.identity.epoch
@@ -166,7 +167,7 @@ export class LiveVoiceSession {
   /** Best-effort camera input. Never queue or replay a frame after reconnect. */
   video(jpeg: string): boolean {
     const now = performance.now();
-    if (!this.ready || !this.cameraSupported || this.transport.bufferedAmount > 4800 || now - this.lastVideo < 1000)
+    if (!this.ready || !this.jpegSupported || this.transport.bufferedAmount > 4800 || now - this.lastVideo < 1000)
       return false;
 
     if (jpeg.length > 174_764 || (jpeg.length === 174_764 && !jpeg.endsWith('='))
@@ -208,7 +209,7 @@ export class LiveVoiceSession {
     if (!this.ready)
       return;
 
-    // One in-flight photo may briefly exceed the normal microphone backlog.
+    // One in-flight video frame may briefly exceed the normal microphone backlog.
     const allowance = performance.now() < this.videoAllowanceUntil ? this.videoBytes : 0;
     if (this.transport.bufferedAmount > 24_000 + allowance) {
       this.closing = true;

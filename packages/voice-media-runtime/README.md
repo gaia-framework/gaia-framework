@@ -12,8 +12,7 @@ With video enabled, managed GPT-Live 1.2 calls negotiate Opus and a send-only H.
 at connection time. Capture starts only when the user shares. Native H.264 input uses
 Annex B access units with periodic SPS/PPS and IDR pictures. The worker packetizes
 these directly, dropping dependent pictures after a gap until the next key frame.
-Install FFmpeg with libx264 on the worker PATH for the fallback that encodes
-individual, bounded RGBA frames from JPEG-only clients. The peer never
+Clients encode the stream. The peer never transcodes video,
 opens a camera or writes frames to disk. GPT-Live 1.1 and video-disabled GPT-Live 1.2
 calls use the native audio peer.
 

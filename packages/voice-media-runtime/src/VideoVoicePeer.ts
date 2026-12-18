@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import { createDecoder, createEncoder, type OpusEncoderHandle } from 'libopus-wasm';
 import {
   H264Packetizer, MediaStreamTrack, OpusPacketizer, RTCPeerConnection, type RtpPacket, useH264, useOPUS
@@ -25,7 +24,6 @@ export class VideoVoicePeer {
   private readonly h264 = new H264Packetizer({ inputFormat: 'annexb', payloadType: 108, maxPayloadSize: 1100 });
   private readonly pacer: AudioPacer;
   private readonly camera = new CameraStream();
-  private videoGeneration = 0;
   private readonly abort = new AbortController();
   private encoder?: OpusEncoderHandle;
   private playout?: OpusPlayout;
@@ -152,7 +150,6 @@ export class VideoVoicePeer {
       const picture = this.camera.accept(frame);
       if (!picture) return false;
 
-      this.videoGeneration++;
       for (const packet of this.h264.packetize(picture.encoded, picture.timestamp))
         this.video.writeRtp(packet);
 
@@ -161,24 +158,6 @@ export class VideoVoicePeer {
       this.camera.reset();
       return false;
     }
-  }
-
-  async appendVideo(frame: { width: number; height: number; data: Uint8Array }, signal?: AbortSignal): Promise<boolean> {
-    const active = () => !this.closed && !signal?.aborted && this.peer.connectionState === 'connected';
-    if (!active())
-      return false;
-
-    const generation = ++this.videoGeneration;
-    const lifetime = signal ? AbortSignal.any([signal, this.abort.signal]) : this.abort.signal;
-    const encoded = await encodeCameraFrame(frame, lifetime);
-    if (!active() || generation !== this.videoGeneration)
-      return false;
-
-    const timestamp = this.camera.stillTimestamp();
-    for (const packet of this.h264.packetize(encoded, timestamp))
-      this.video.writeRtp(packet);
-
-    return true;
   }
 
   async readNetworkStats() {
@@ -205,22 +184,4 @@ export class VideoVoicePeer {
     this.video.stop();
     void this.peer.close().catch(() => undefined);
   }
-}
-
-/** Each intermittent still is independently decodable. FFmpeg sees bounded raw pixels, never a user path or URL. */
-function encodeCameraFrame({ width, height, data }: { width: number; height: number; data: Uint8Array }, signal: AbortSignal) {
-  if (![width, height].every(n => Number.isInteger(n) && n >= 2 && n <= 640 && n % 2 === 0)
-    || data.byteLength !== width * height * 4)
-    throw new Error('Invalid RGBA voice camera frame');
-
-  return new Promise<Buffer>((resolve, reject) => {
-    const child = execFile('ffmpeg', [
-      '-nostdin', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', width + 'x' + height,
-      '-i', 'pipe:0', '-frames:v', '1', '-threads', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-      '-profile:v', 'baseline', '-level:v', '3.1', '-preset', 'veryfast', '-tune', 'zerolatency', '-f', 'h264', 'pipe:1'
-    ], { signal, encoding: 'buffer', timeout: 1500, maxBuffer: 512 * 1024, windowsHide: true },
-    (error, bytes) => error ? reject(error) : resolve(bytes));
-    child.stdin?.on('error', reject);
-    child.stdin?.end(data);
-  });
 }
