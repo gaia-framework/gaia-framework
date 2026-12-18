@@ -1,3 +1,4 @@
+import { InterruptedExplanation } from './InterruptedExplanation.js';
 import { monitorLiveMemory } from '../../../../domain/ports/services/RunMemoryContext.js';
 import { voiceConnectionObserver, type VoiceConnectionObserver, type VoiceMetrics } from './VoiceConnectionDiagnostics.js';
 import { observeLatency, latencyEnabled, measureLatency } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
@@ -68,6 +69,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
   private clientReady = false;
   private pendingOutputAudio: Uint8Array[] = [];
   private pendingOutputBytes = 0;
+  private readonly explanation = new InterruptedExplanation();
   private finished = false;
   private closing?: Promise<void>;
   private readonly commands = new Set<string>();
@@ -182,8 +184,10 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
   ): void {
     if (this.identity.status !== 'active' || this.closing)
       return;
-    if (presentation === 'task_result')
+    if (presentation === 'task_result') {
+      this.explanation.taskBoundary(performance.now());
       this.projection.startAssistantMessage();
+    }
 
     if (kind === 'reply' || kind === 'receipt' || kind === 'commentary' || delegationId !== null)
       this.initialSpokenHandoff = undefined;
@@ -291,6 +295,8 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         this.provider.setMicrophoneMuted(command.payload.muted, command.id);
         break;
       case 'voice.output.control':
+        if (command.payload.clear && !command.payload.muted) this.explanation.discarded(performance.now());
+        if (command.payload.muted) this.explanation.clear();
         this.outputMuted = command.payload.muted;
         this.provider.media?.output(command.payload.muted);
 
@@ -327,6 +333,8 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         }
 
         this.lastPlayedSamples = command.payload.playedSamples;
+        if (command.payload.discardedSamples > this.lastDiscardedSamples && !this.outputMuted)
+          this.explanation.discarded(performance.now());
         this.lastDiscardedSamples = command.payload.discardedSamples;
         this.identity.playback = {
           ...command.payload,
@@ -410,6 +418,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         break;
       case 'delegation':
         {
+          this.explanation.taskBoundary(performance.now());
           this.initialSpokenHandoff = undefined;
           const queuedAt = performance.now();
           const precedingBytes = this.durable.sizeBytes;
@@ -610,6 +619,21 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     }
   }
 
+  private resumeExplanation(now: number) {
+    const interrupted = this.explanation.poll(now);
+    if (!interrupted) return;
+    const subject = interrupted.clarification ? 'before the short clarification' : 'before the interruption';
+    try {
+      this.context('thinking',
+        'The caller asked to continue the explanation ' + subject + '. Use the earlier verified answer. ' +
+        'Continue speaking with the remaining points in their original order. The clarification is over. ' +
+        'Do not repeat an answer already given, delegate, approve or run any action. If unclear ask which topic.',
+        null, 'resume-explanation-' + interrupted.id);
+    } catch {
+      this.dependencies.logger?.warn('Voice provider did not accept an explanation hint');
+    }
+  }
+
   private reportSettledInitialHandoff(now: number): void {
     const state = this.initialSpokenHandoff;
     if (state?.lastUserCaptionAt === undefined || now - state.lastUserCaptionAt < firstHandoffCaptionQuietMs
@@ -655,6 +679,8 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     if (event.speaker === 'user')
       this.identity.contextRevision++;
 
+    if (!this.outputMuted && this.model.capabilities.textContext && this.model.capabilities.delegatedWork)
+      this.explanation.observe(entry, performance.now());
     this.observeInitialHandoffCaption(fragment);
 
     const input = event.speaker === 'user'
@@ -728,6 +754,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       return;
     }
     this.reportSettledInitialHandoff(now);
+    this.resumeExplanation(now);
 
     if (!this.provider.media && now - this.lastInputAt > 120 && now - this.lastSilenceAt >= 40) {
       this.lastSilenceAt = now;
@@ -799,6 +826,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     clearTimeout(this.timeout);
     this.emit('voice.playback.clear', { reason });
     this.emit('voice.session.state', { state: 'closing', reason });
+    this.explanation.clear();
     this.closing = Promise.resolve().then(async () => {
       let incomplete = false;
       this.flushPendingOutputAudio();

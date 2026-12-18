@@ -261,6 +261,40 @@ describe("WebsocketRealtimeCommand", () => {
     );
   });
 
+  it("forwards playback cancellation for the socket owner without submitting text or approvals", async () => {
+    const socket = createSocket({ platform: "xai" });
+    contextStore.set(socket.connectionId, { socket, realtimeConfig: { useAudio: true } });
+    const result = await command.execute(createJsonContext(socket, {
+      type: "realtime.response.continuation.playback_cancelled",
+      continuationId: "interrupted",
+      connectionId: "unrelated",
+      platform: "openai",
+    }));
+
+    expect(result).to.deep.equal({
+      type: "realtime.response.continuation.accepted",
+      data: { continuationId: "interrupted" },
+    });
+    sinon.assert.calledOnceWithExactly(
+      speechAppService.continueRealtimeResponseAfterClientPlayback, socket.connectionId, "xai", "interrupted", true
+    );
+    sinon.assert.notCalled(speechAppService.processRealtimeTextData);
+    sinon.assert.notCalled(speechAppService.submitRealtimeToolApprovalDecision);
+  });
+
+  it("rejects unconfigured or malformed cancellation receipts", async () => {
+    const socket = createSocket({ platform: "xai" });
+    const type = "realtime.response.continuation.playback_cancelled";
+    contextStore.set(socket.connectionId, { socket });
+    expect(await command.execute(createJsonContext(socket, { type, continuationId: "early" }))).to.include({ type: "error" });
+    contextStore.set(socket.connectionId, { socket, realtimeConfig: { useAudio: true } });
+    for (const continuationId of [undefined, "", "   ", 7]) {
+      expect(await command.execute(createJsonContext(socket, { type, continuationId }))).to.include({ type: "error" });
+    }
+    sinon.assert.notCalled(speechAppService.continueRealtimeResponseAfterClientPlayback);
+    sinon.assert.notCalled(speechAppService.processRealtimeTextData);
+  });
+
   it("rejects realtime playback continuations before realtime.configure", async () => {
     const socket = createSocket({ platform: "xai" });
     contextStore.set(socket.connectionId, { socket });

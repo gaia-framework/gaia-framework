@@ -84,6 +84,19 @@ describe('Live restoration context', () => {
     sinon.assert.notCalled(s.briefings.enabled);
   });
 
+  it('honors Only when I ask when the policy changes between ownership and scope checks', async () => {
+    const s = fixture();
+    s.briefings.enabled.resolves(true);
+    const scope = { version: 1, mode: 'default', projectId: null } as const;
+    s.scopes.resolve.resolves({ ...scope, workUpdates: 'on_request' });
+    const prepared = await s.service.prepare('owner', 'conversation', 'connection');
+    sinon.assert.notCalled(s.briefings.enabled);
+    assert.equal(prepared.playbackGuidance, undefined);
+    assert.match(prepared.instructions, /Do not volunteer pending work/);
+    s.scopes.resolve.resolves(scope);
+    assert.equal(await prepared.checkMemory!(), false);
+  });
+
   it('keeps same-chat speech history on Fresh reconnect and revokes an already open regular call', async () => {
     const s = fixture([message('spoken', 'We just discussed the microphone.')]);
     const basic = {version: 1, mode: 'default', projectId: null} as const;

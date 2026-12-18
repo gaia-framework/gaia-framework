@@ -62,7 +62,7 @@ export class MemoryReader {
     private readonly watchers: WatcherService,
     private readonly identity: IdentityRepository,
   ) {}
-  async authorized(userId: string, s: Scope, id?: string | null, incomplete?: () => void) {
+  async authorized(userId: string, s: Scope, id?: string | null, incomplete?: () => void, unsolicited = false) {
     if (!id) return !s.assistantId;
     try {
       if (!(await this.store.privateChat?.(userId, id))) return false;
@@ -70,13 +70,15 @@ export class MemoryReader {
       if (
         !conversation ||
         conversation.fresh ||
+        (unsolicited && conversation.workUpdates === 'on_request') ||
         conversation.userId !== userId ||
         conversation.purpose === 'subagent' ||
         (conversation.assistantId ?? null) !== s.assistantId
       )
         return false;
       const access = await this.scopes.resolve(userId, id);
-      return !access.fresh && access.projectId === s.projectId;
+      return !access.fresh && access.projectId === s.projectId &&
+        (!unsolicited || access.workUpdates !== 'on_request');
     } catch {
       incomplete?.();
       return false;

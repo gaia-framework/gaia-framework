@@ -1,3 +1,5 @@
+import { outcomeAdvice } from './OutcomeAdvice.js';
+import type { AdviceRequest } from './Contract.js';
 import { routineLibrary } from './RoutineLibrary.js';
 import { linkedPlan } from './LinkedPlan.js';
 import { enabled } from './Notices.js';
@@ -68,7 +70,7 @@ export class ContinuityService {
     return a;
   }
 
-  private async outcomes(owner: string, scope: Destination, data: RecordState) {
+  private async samples(owner: string, scope: Destination, data: RecordState) {
     const samples: Assignment[] = [];
     if (data.learnSince) {
       const db = this.service.store;
@@ -80,8 +82,55 @@ export class ContinuityService {
         trimSamples(samples);
       }
     }
-    return learn(samples, new Set(data.routines.map((r) => r.source)));
+    return samples;
   }
+
+  private async outcomes(owner: string, scope: Destination, data: RecordState) {
+    return learn(await this.samples(owner, scope, data), new Set(data.routines.map(r => r.source)));
+  }
+
+  async advice(owner: string, request: AdviceRequest) {
+    const scope = { projectId: request.projectId, assistantId: request.assistantId };
+    const data = await this.load(owner, scope);
+    if (!data.learnSince || !settings(this.service.capabilities, data))
+      throw new AppError(404, 'Outcome advice unavailable.');
+    if (data.revision !== request.revision) conflict();
+    const samples = await this.samples(owner, scope, data);
+    const target = await this.adviceTarget(owner, scope, data, request);
+    const advice = outcomeAdvice(samples, target, data.dismissedAdvice);
+    if ((await this.load(owner, scope)).revision !== data.revision) conflict();
+    return { revision: data.revision, ...(advice && { advice }) };
+  }
+
+  private async adviceTarget(owner: string, scope: Destination, data: RecordState, request: AdviceRequest) {
+    if ('steps' in request) {
+      const routine = request.planId
+        ? await this.adviceRoutine(owner, scope, data, request.planId)
+        : undefined;
+      return { steps: request.steps, routine };
+    }
+    if ('routineId' in request) {
+      const r = find(data.routines, request.routineId);
+      if (r.enabled === false) conflict();
+      const source = await this.source(owner, scope, r.source);
+      return { routine: { id: r.id, version: r.version ?? 1 }, steps: source.steps.map(s => s.label), unbound: true };
+    }
+    const assignment = await this.source(owner, scope, request.assignmentId);
+    return { routine: assignment.routine, steps: assignment.steps.map(s => s.label), exclude: assignment.id };
+  }
+
+  // Only a draft saved in this destination can identify the routine version.
+  // A manually edited step still has to match the evidence for that version.
+  private async adviceRoutine(owner: string, scope: Destination, data: RecordState, planId: string) {
+    const { plan, routineId } = data;
+    if (!plan || plan.id !== planId) conflict();
+    const source = plan.sourceId ? await this.source(owner, scope, plan.sourceId, plan.revision) : undefined;
+    if (!routineId) return;
+    const routine = find(data.routines, routineId);
+    if (!source || routine.source !== source.id || routine.enabled === false || !successful(source)) conflict();
+    return { id: routineId, version: routine.version ?? 1 };
+  }
+
   async read(owner: string, scope: Destination): Promise<State> {
     const asOf = time(this.clock());
     const data = await this.load(owner, scope);
@@ -130,6 +179,7 @@ export class ContinuityService {
       since: data.since,
       ...summary,
       alerts: data.alerts,
+      ...(planning && data.learnSince && { contextualAdvice: true }),
       learning: !!data.learnSince,
       goals,
       routines,
@@ -253,7 +303,13 @@ export class ContinuityService {
             ...(data.planGoalDigest ? { goalDigest: data.planGoalDigest } : {}),
             revision: data.revision,
           };
-    const learned = await this.outcomes(owner, scope, data);
+    const samples = await this.samples(owner, scope, data);
+    const learned = learn(samples, new Set(data.routines.map(r => r.source)));
+    const advice = settings(this.service.capabilities, data) && data.learnSince
+      ? outcomeAdvice(samples, 'routineId' in c
+        ? { ...await this.adviceTarget(owner, scope, data, { routineId: c.routineId, revision: data.revision }), steps: plan.steps, unbound: false }
+        : { steps: plan.steps }, data.dismissedAdvice)
+      : undefined;
     // Re-read after the outcome scan. Other devices can withdraw learning
     // consent, revoke a source or replace the reviewed defaults during it.
     const parent = plan.sourceId ? await this.source(owner, scope, plan.sourceId, plan.revision) : undefined;
@@ -264,7 +320,7 @@ export class ContinuityService {
     )
       conflict();
     if ((await this.load(owner, scope)).revision !== data.revision) conflict();
-    return { summary: previewSummary(plan), ...personalize(plan, learned.lessons), fromBriefing };
+    return { ...(advice && { advice }), summary: previewSummary(plan), ...personalize(plan, learned.lessons), fromBriefing };
   }
 
   // Only the operator's saved inputs are eligible. Resolve the current
@@ -477,7 +533,10 @@ export class ContinuityService {
       case 'settings':
         if (data.alerts !== c.alerts) data.alertsSince = time(now);
         data.alerts = c.alerts;
-        if (!c.learning) data.forgotten = [];
+        if (!c.learning) {
+          data.forgotten = [];
+          delete data.dismissedAdvice;
+        }
         data.learnSince = c.learning ? (data.learnSince ?? time(now)) : undefined;
         break;
       case 'seen': {
@@ -518,6 +577,10 @@ export class ContinuityService {
           delete data.plan;
           delete data.routineId;
         }
+        break;
+      case 'dismissAdvice':
+        if (!options || !data.learnSince) conflict();
+        data.dismissedAdvice = [...new Set([...(data.dismissedAdvice ?? []), c.adviceId])].slice(-100);
         break;
       case 'forget':
         find((await this.outcomes(owner, scope, data)).lessons, c.lessonId);

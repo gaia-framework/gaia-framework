@@ -293,6 +293,7 @@ export interface InsightWorkShift {
 }
 
 export interface InsightContinuity extends InsightLearning {
+  contextualPlanning?: boolean;
   /** The account zone. Its presence permits editing the zone and working hours together. */
   timeZone?: string;
   workSchedule?: InsightWorkShift[];
@@ -373,4 +374,39 @@ export interface InsightQuietDecision {
 export interface InsightQuiet extends InsightQuietDecision {
   asOf: string;
   preview: InsightQuietDecision | null;
+}
+
+export type PlanScenario =
+  | { type: 'target'; targetAt: string }
+  | { type: 'delay_start'; startAt: string }
+  | { type: 'busy'; startAt: string; endAt: string }
+  | { type: 'dependency'; availableAt: string }
+  | { type: 'effort'; step: number; minutes: number }
+  | { type: 'prioritize'; beforeGoalId: string };
+
+export interface NextAction {
+  revision: number;
+  asOf: string;
+  availableMinutes: number;
+  limitations: string[];
+  status: 'recommended' | 'no_fit' | 'uncertain';
+  recommendation?: {
+    goalId?: string;
+    itemId?: string;
+    title: string;
+    step?: string;
+    estimatedMinutes: number;
+    estimateSource: 'owner' | 'history' | 'default';
+    reason: string;
+  };
+}
+
+export interface ForecastComparison {
+  revision: number;
+  asOf: string;
+  limitations: string[];
+  assumption: string;
+  current?: InsightSituation['outlook'];
+  proposed?: InsightSituation['outlook'];
+  affected: { goalId: string; title: string; before: string; after: string }[];
 }

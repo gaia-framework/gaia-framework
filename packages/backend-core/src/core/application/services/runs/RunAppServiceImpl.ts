@@ -71,7 +71,7 @@ import { projectConversationHistory } from '../../../domain/services/chat/Conver
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import type { ImageEditingAppService } from '../media/ImageEditingAppService.js';
 import { ImageEditingError, type ImageEditSelection } from '../../../domain/models/images/ImageEditing.js';
-import { freshChatGuidance, isMemoryToolReference } from '../../../domain/services/memory/FreshChatPolicy.js';
+import { freshChatGuidance, isMemoryToolReference, onRequestGuidance } from '../../../domain/services/memory/FreshChatPolicy.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { supportsPaintedImageEditing } from '../../../domain/services/runs/RunToolApprovalProviderCapability.js';
 import { ModelService } from "../../../domain/services/models/ModelService.js";
@@ -1573,6 +1573,8 @@ export class RunAppServiceImpl implements RunAppService {
         selectedTools = (selectedTools ?? [...(this.toolCatalog?.names() ?? [])].map(name => ({ name })))
           .filter(tool => !isMemoryToolReference(tool.name));
         instructions += '\n' + freshChatGuidance;
+      } else if (conversation.workUpdates === 'on_request' && !watcher) {
+        instructions += '\n' + onRequestGuidance;
       }
       if (dto.imageEditSelection) {
         selectedTools = await this.resolvePaintedEditTools(dto, provider, model, contextScope, selectedTools);

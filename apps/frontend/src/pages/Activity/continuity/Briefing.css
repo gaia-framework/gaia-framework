@@ -270,3 +270,27 @@
 .activity-page.dark .briefing :is(small[role='alert'], p[role='alert'], .routine-delete:not(:disabled)) {
   color: #ffadb5;
 }
+
+.activity-advice {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-advice section {
+  display: grid;
+  gap: 0.65rem;
+  border-inline-start: 3px solid var(--task-accent);
+  padding-inline: 1rem;
+}
+
+.activity-advice code,
+.activity-advice a {
+  color: var(--task-accent);
+}
+
+.activity-advice li {
+  padding-block: 0.35rem;
+}
+.activity-advice summary {
+  cursor: pointer;
+}

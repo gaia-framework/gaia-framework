@@ -42,7 +42,7 @@ export class MemoriesController {
       if (!body.success) return res.sendStatus(400);
       await this.learned!.setChatDefault(req.userId, body.data.fresh);
     }
-    return res.json({ fresh: await this.learned!.chatDefault(req.userId) });
+    return res.json({ fresh: await this.learned!.chatDefault(req.userId), ...(req.method === 'GET' && { workUpdatesSupported: true }) });
   }
 
   async learning(req: AuthenticatedRequest, res: Response) {

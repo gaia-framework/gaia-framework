@@ -22,6 +22,7 @@ export interface UpdateProviderToolInvocationInput extends RecordProviderToolInv
 
 export interface ToolInvocationService {
   recoverVoiceReceipts?(conversationId: string, authorizedRunIds: string[]): Promise<VoiceToolReceipt[]>;
+  readVoiceEvidence?(item: ToolInvocationContentItem): string | undefined;
   readVoiceAnswer?(item: ToolInvocationContentItem): string | undefined;
   readVoiceReceipt?(item: ToolInvocationContentItem): VoiceToolReceipt | undefined;
   recordProviderToolInvocation(input: RecordProviderToolInvocationInput): Promise<ToolInvocationContentItem>;

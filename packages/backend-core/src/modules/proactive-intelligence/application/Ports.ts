@@ -161,6 +161,7 @@ export interface Sources {
     now: number,
     report?: (event: SourceDiagnostic) => void,
     estimates?: Map<string, { minutes: number; samples: number }>,
+    onIncomplete?: () => void,
   ): Promise<Candidate[]>;
   appointments?(account: Account, now: number): Promise<{
     items: { source: string; key: string; title: string; startsAt: string }[];

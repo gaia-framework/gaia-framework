@@ -9,6 +9,7 @@ import { MemoryRepositoryImpl } from "../../../infrastructure/persistence/reposi
 import { WinstonLoggerService } from "../../../infrastructure/services/logging/WinstonLoggerService.js";
 import { MetricsService } from "../../../domain/ports/metrics/MetricsService.js";
 import { TelemetryMetricsService } from "../../../infrastructure/services/telemetry/TelemetryMetricsService.js";
+import { KnexCognitiveMemoryStore } from "../../../infrastructure/persistence/repositories/memory/KnexCognitiveMemoryStore.js";
 import { MemoryContextAppServiceImpl } from "./MemoryContextAppServiceImpl.js";
 
 describe("MemoryContextAppServiceImpl", () => {
@@ -40,6 +41,35 @@ describe("MemoryContextAppServiceImpl", () => {
     sinon.assert.notCalled(repository.getCollectionSummary);
     sinon.assert.notCalled(repository.getRecentMemories);
   });
+  it("keeps preferences without retrieving open commitments for quiet chats and calls", async () => {
+    const learned = sandbox.createStubInstance(KnexCognitiveMemoryStore);
+    const owner = "owner";
+    const quiet = { ...PERSONAL_CONTEXT_SCOPE, workUpdates: "on_request" } as const;
+    const source = {
+      id: "preference", userId: owner, conversationId: "earlier", messageId: "source",
+      basis: "owner_statement", observedAt: 100, verification: "", pinned: false,
+      previousId: null, supersededAt: null, projectId: null,
+    } as const;
+    learned.list.resolves([]);
+    learned.list.withArgs(owner, quiet, "user_model").resolves([
+      { ...source, kind: "user_model", state: "stated", quote: "I prefer comedies." },
+    ]);
+    learned.list.withArgs(owner, quiet, "prospective").resolves([
+      { ...source, id: "work", kind: "prospective", state: "open", quote: "I will review the release." },
+    ]);
+    repository.getCollectionSummary.resolves({ recordCount: 0, contentCharacters: 0 });
+    const context = new MemoryContextAppServiceImpl(repository, config, logger, metrics, prompts, learned);
+
+    for (const options of [{ identityQuery: "Recommend a film" }, { voiceStartedAt: 200 }]) {
+      const prompt = await context.composeInstructions(owner, null, quiet, { includeLearned: true, ...options });
+      expect(prompt).to.include("I prefer comedies.");
+      expect(prompt).not.to.include("review the release");
+    }
+    sinon.assert.neverCalledWith(learned.list, owner, quiet, "prospective");
+    await context.composeInstructions(owner, null, PERSONAL_CONTEXT_SCOPE);
+    sinon.assert.calledWith(learned.list, owner, PERSONAL_CONTEXT_SCOPE, "prospective");
+  });
+
   it("returns the base instructions unchanged when no memories exist", async () => {
     repository.getCollectionSummary.resolves({ recordCount: 0, contentCharacters: 0 });
 

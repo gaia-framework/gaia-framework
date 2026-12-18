@@ -189,7 +189,8 @@ export class WebsocketRealtimeCommand extends BaseEmitterCommand<WebSocketHandle
         await this.speechAppService.continueRealtimeResponseAfterClientPlayback(
           context.connectionId,
           platform,
-          messageData.continuationId
+          messageData.continuationId,
+          ...(messageData.type === 'realtime.response.continuation.playback_cancelled' ? [true] : []),
         );
 
         return {
@@ -249,8 +250,9 @@ export class WebsocketRealtimeCommand extends BaseEmitterCommand<WebSocketHandle
       && (candidate.decision === 'approve' || candidate.decision === 'reject');
   }
 
-  private isRealtimePlaybackContinuationMessage(messageData: unknown): messageData is { type: 'realtime.response.continuation.playback_completed'; continuationId: string } {
-    if (!messageData || typeof messageData !== 'object' || !('type' in messageData) || messageData.type !== 'realtime.response.continuation.playback_completed') {
+  private isRealtimePlaybackContinuationMessage(messageData: unknown): messageData is { type: 'realtime.response.continuation.playback_completed' | 'realtime.response.continuation.playback_cancelled'; continuationId: string } {
+    if (!messageData || typeof messageData !== 'object' || !('type' in messageData) || (messageData.type !== 'realtime.response.continuation.playback_completed' &&
+      messageData.type !== 'realtime.response.continuation.playback_cancelled')) {
       return false;
     }
 

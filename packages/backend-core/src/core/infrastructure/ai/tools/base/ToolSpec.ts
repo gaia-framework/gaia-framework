@@ -28,6 +28,8 @@ export interface SchemaToolFunctionSpec<TArgs = any, TResult = any> {
     /** Facts the successful public confirmation always provides. The ordinary voice planner can finish with it. */
     coverage: string;
   };
+  /** Bounded supporting facts for a spoken follow-up, never a replacement answer or an approval. */
+  voiceEvidence?: (value: unknown) => string | undefined;
   /** A complete spoken answer derived only from a successful, visible tool result. */
   voiceAnswer?: (value: unknown) => string | undefined;
   /** Facts the projected answer covers when an ordinary voice Run chooses this function. */

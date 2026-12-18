@@ -1,5 +1,5 @@
 export * from './ActivityContinuity';
-import type { ActivityDestination, ActivityContinuity, ActivityContinuityChange } from './ActivityContinuity';
+import type { AdviceRequest, OutcomeAdvice, ActivityDestination, ActivityContinuity, ActivityContinuityChange } from './ActivityContinuity';
 import type { Transport } from '../transport';
 import type { RequestOptions } from '../types';
 import { createApiClientError } from './AuthClient';
@@ -150,6 +150,10 @@ export class ActivityClient {
       options,
     );
   }
+  getDelegationAdvice(input: AdviceRequest, options?: RequestOptions) {
+    return this.request<OutcomeAdvice>('/me/delegations/advice', 'POST', options, input);
+  }
+
   updateContinuity(input: ActivityContinuityChange, options?: RequestOptions) {
     return this.request<ActivityContinuity>('/me/activity/continuity', 'POST', options, input);
   }

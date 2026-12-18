@@ -26,3 +26,9 @@ const memoryReferences = new Set([
 export function isMemoryToolReference(name: string): boolean {
   return memoryReferences.has(name);
 }
+
+export const onRequestGuidance =
+  'Only discuss or look up outstanding work when the user asks about it or clearly follows up on it. Do not volunteer pending work, invitations, reminders or status updates. Other permitted personalization still applies.';
+
+export const spokenExplanationGuidance =
+  'When interrupted, stop the explanation. A request to continue speaking resumes only the interrupted explanation, never a task, approval or tool call. Address a clarification first. If the topic is unclear, ask which explanation. Never claim to know exactly what the caller heard.';

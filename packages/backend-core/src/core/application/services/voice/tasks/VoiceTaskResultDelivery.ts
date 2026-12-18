@@ -144,7 +144,9 @@ export class VoiceTaskResultDelivery {
     const direct = (receipt?.confirmation ?? answer) === content;
     const spokenReceipt = direct || calls?.length === 1 ? receipt : undefined;
     const providerId = this.resultProviderId(session, record, records);
-    await this.submitResult(session, record, run, content, actions, providerId, direct, spokenReceipt);
+    const evidence = run.status === 'completed' && calls?.length === 1 && !direct && !spokenReceipt
+      ? this.invocations?.readVoiceEvidence?.(calls[0]) : undefined;
+    await this.submitResult(session, record, run, content, actions, providerId, direct, spokenReceipt, evidence);
   }
 
   private directReadback(content: string): string {
@@ -188,7 +190,8 @@ export class VoiceTaskResultDelivery {
     actions: VoiceTaskResultDeliveryActions,
     providerId: string | null,
     direct: boolean,
-    spokenReceipt?: VoiceToolReceipt
+    spokenReceipt?: VoiceToolReceipt,
+    evidence?: string
   ): Promise<void> {
     const taskStateStarted = performance.now();
     const records = direct ? [] : (await this.records(session)).map(current => current.id === record.id
@@ -199,9 +202,14 @@ export class VoiceTaskResultDelivery {
       ? `Read this entire saved receipt aloud first, including every quantity and modifier: ${JSON.stringify(spokenReceipt.confirmation)}. Then give any additional requested information from the verified result without repeating the receipt. `
       : '';
     const exactReceipt = direct && spokenReceipt;
-    const announcement = exactReceipt ? JSON.stringify(exactReceipt) : direct ? this.directReadback(content)
+    let announcement = exactReceipt ? JSON.stringify(exactReceipt) : direct ? this.directReadback(content)
       : `GAIA task outcome: ${run.status}. ${receiptDirection}Report only this task’s verified result. Preserve its quantities, units and any requested explanation. Other-task references are historical. ${currentTaskStatus?.settledApprovalSummary ?? ''}
 Verified result: ${this.text.truncate(content, 310)}`;
+    if (evidence) {
+      // Keep the requested answer intact. A partial fact could lose its qualifier.
+      const supported = `${announcement}\nSupporting facts for follow-up questions only: ${JSON.stringify(evidence)}`;
+      if (this.text.count(supported) <= 480) announcement = supported;
+    }
     record.delivery = {
       state: 'sent', epoch: session.identity.epoch, commandId: `result:${record.id}:${session.identity.epoch}`,
       readbackAnchor: captureAdmissionEvidence(session.entries().filter(entry => entry.epoch === session.identity.epoch && entry.speaker === 'user').slice(-1))[0]

@@ -247,6 +247,7 @@ export class GaiaSources implements Sources {
     now: number,
     report?: (event: SourceDiagnostic) => void,
     insights?: Map<string, { minutes: number; samples: number }>,
+    onIncomplete?: () => void,
   ) {
     const p = a.settings.sources;
     if (!this.hasDestinationAccess(p, s)) return [];
@@ -264,6 +265,11 @@ export class GaiaSources implements Sources {
     if (p.includes('identity') && this.adaptive) jobs.push(this.reader.recommendations(a, s, now));
     const settled = await Promise.allSettled(jobs);
     const context = await memory;
+    // A scoped preview must abstain if evidence is missing, without writing
+    // a project failure into Personal source diagnostics.
+    if (onIncomplete && (settled.some(result => result.status === 'rejected') ||
+      (memory && p.some(key => (key === 'memory' || key === 'learned') && context?.health.get(key) !== 'ok'))))
+      onIncomplete();
     this.reportLocal(p, s, now, context?.health, settled, report);
     const base = [
       ...(context?.candidates ?? []),
@@ -280,7 +286,10 @@ export class GaiaSources implements Sources {
             categories: a.settings.categories.filter((kind) => visible(this.config, kind)),
           },
         };
-    const extra = await this.connected.collect(authorized, s, now, linked, report).catch(() => []);
+    const extra = await this.connected.collect(authorized, s, now, linked, report).catch(() => {
+      onIncomplete?.();
+      return [];
+    });
     const live = [...base, ...extra].map((item) =>
       contextualize(
         context?.records ?? [],
@@ -361,7 +370,7 @@ export class GaiaSources implements Sources {
       session.recordingStatus !== 'active' &&
       session.leaseExpiresAt > Date.now() &&
       session.conversationId === conversationId &&
-      (await this.reader.authorized(userId, personal, conversationId))
+      (await this.reader.authorized(userId, personal, conversationId, undefined, true))
     );
   }
   async hasPushEndpoint(userId: string) {

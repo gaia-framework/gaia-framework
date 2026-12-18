@@ -1,10 +1,12 @@
 import logger from "../../utils/logger";
 
+export type PlaybackResult = 'completed' | 'interrupted' | 'timed_out';
+
 export class WebAudioPlayer {
   audioContext: AudioContext;
   playbackTime: number;
   activeSources: AudioBufferSourceNode[];
-  private playbackWaiters: Array<() => void>;
+  private playbackWaiters: Array<(result: PlaybackResult) => void>;
 
   constructor() {
     this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -72,7 +74,7 @@ export class WebAudioPlayer {
 
     this.activeSources = [];
     this.playbackTime = this.audioContext.currentTime;
-    this.resolvePlaybackWaitersIfIdle();
+    this.resolvePlaybackWaitersIfIdle('interrupted');
     logger.log('Playback time reset and active sources stopped.');
   }
 
@@ -80,15 +82,15 @@ export class WebAudioPlayer {
     return this.activeSources.length > 0;
   }
 
-  waitForPlaybackCompletion(maxWaitMs = 30000): Promise<void> {
+  waitForPlaybackCompletion(maxWaitMs = 30000): Promise<PlaybackResult> {
     if (!this.isPlayingAudio()) {
-      return Promise.resolve();
+      return Promise.resolve('completed');
     }
 
     return new Promise((resolve) => {
       let resolved = false;
 
-      const finish = () => {
+      const finish = (result: PlaybackResult) => {
         if (resolved) {
           return;
         }
@@ -97,17 +99,17 @@ export class WebAudioPlayer {
         if (waiter) {
           this.playbackWaiters = this.playbackWaiters.filter(candidate => candidate !== waiter);
         }
-        resolve();
+        resolve(result);
       };
 
       const timeoutId = window.setTimeout(() => {
         logger.warn('Timed out waiting for realtime audio playback completion.');
-        finish();
+        finish('timed_out');
       }, maxWaitMs);
 
-      const waiter = () => {
+      const waiter = (result: PlaybackResult) => {
         window.clearTimeout(timeoutId);
-        finish();
+        finish(result);
       };
 
       this.playbackWaiters.push(waiter);
@@ -115,13 +117,13 @@ export class WebAudioPlayer {
     });
   }
 
-  private resolvePlaybackWaitersIfIdle() {
+  private resolvePlaybackWaitersIfIdle(result: PlaybackResult = 'completed') {
     if (this.activeSources.length > 0 || this.playbackWaiters.length === 0) {
       return;
     }
 
     const waiters = this.playbackWaiters;
     this.playbackWaiters = [];
-    waiters.forEach(resolve => resolve());
+    waiters.forEach(resolve => resolve(result));
   }
 }

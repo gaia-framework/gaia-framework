@@ -111,6 +111,22 @@ describe('Voice task result delivery ordering', () => {
     assert.deepEqual(JSON.parse(payload), { resourceId: 'cart', revision: 1, confirmation });
   });
 
+  it('only includes complete supporting facts that fit alongside the spoken answer', async () => {
+    for (const count of [1, 2, 800]) {
+      const f = fixture();
+      const item: ToolInvocationContentItem = {
+        type: 'tool_invocation', toolInvocationId: 'one', toolId: 'test', functionName: 'status', status: 'completed'
+      };
+      f.invocations.readVoiceEvidence.returns('published '.repeat(count));
+      const calls = count === 2 ? [item, item] : [item];
+      f.messages.getMessage.resolves({ role: 'assistant', content: [...calls, { type: 'text', text: 'Two goals' }] });
+      await f.service.deliver(f.session, f.record.id, false, f.actions);
+      const payload = (f.session.context as sinon.SinonStub).lastCall.args[1] as string;
+      assert.match(payload, /Two goals/);
+      assert.equal(payload.includes('published'), count === 1);
+    }
+  });
+
   it('returns an approved result to the hosted consent call on the replacement connection', async () => {
     const f = fixture();
     f.record.epoch = 1;

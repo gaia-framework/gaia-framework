@@ -303,3 +303,7 @@ flowchart TD
 For qualification, run the tests under `src/modules/activity` and `src/modules/delegation` in backend-core. The recovery suite uses SQLite by default. Set `GAIA_ACTIVITY_TEST_POSTGRES` to a disposable PostgreSQL connection to run it in an isolated schema. The voice acceptance harness under `test/acceptance/insights` requires a configured test provider. Keep fixture credentials and recordings outside the repository.
 
 [Delegated releases](./delegated-releases.md) covers operation syntax, exact approvals, provider permissions and recovery. Verify publication, distribution and deployment separately.
+
+## Contextual planning
+
+See [Contextual planning and conversation controls](./contextual-planning.md) for Fresh and on-request chats, working-time estimates, read-only comparisons, outcome evidence and voice interruption handling.

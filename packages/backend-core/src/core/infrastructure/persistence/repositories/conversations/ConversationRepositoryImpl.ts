@@ -1,3 +1,4 @@
+import { chatPreferences } from '../../../../domain/params/conversations/ChatPreferences.js';
 import { inject, injectable } from "inversify";
 import { ConversationDao } from "../../dao/ConversationDao.js";
 import { Conversation, ConversationActivityType } from "../../../../domain/models/conversation/Conversation.js";
@@ -42,7 +43,7 @@ export class ConversationRepositoryImpl implements ConversationRepository {
     await this.conversationDao.updateConversationActivity(id, lastActivityAt, lastActivityType);
   }
 
-  async updateConversation(id: string, title?: string, model?: string, instructions?: string | null, ownerUserId?: string, delegation?: Conversation['delegation'] | null, fresh?: boolean) {
-    return await this.conversationDao.updateConversation(id, title, model, instructions, ownerUserId, delegation, ...(fresh === undefined ? [] : [fresh]));
+  async updateConversation(id: string, title?: string, model?: string, instructions?: string | null, ownerUserId?: string, delegation?: Conversation['delegation'] | null, fresh?: boolean, workUpdates?: 'inherit' | 'on_request') {
+    return await this.conversationDao.updateConversation(id, title, model, instructions, ownerUserId, delegation, ...chatPreferences(fresh, workUpdates));
   }
 }

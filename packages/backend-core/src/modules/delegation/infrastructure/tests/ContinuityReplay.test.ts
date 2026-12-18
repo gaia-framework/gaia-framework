@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { WorkMatches, type Candidate } from '../../../activity/application/WorkMatches.js';
+import { outcomeAdvice } from '../../application/continuity/OutcomeAdvice.js';
 import { successful } from '../../application/continuity/Learning.js';
 import { measure, reconsiderOnSave, recommend } from '../../application/continuity/Assistance.js';
 import type { Store } from '../../application/Ports.js';
@@ -118,6 +119,50 @@ describe('Independent continuity replay', function () {
       }
       assert.deepEqual(measure(samples), totals);
     }
+  });
+});
+
+describe('Release check advice over time', () => {
+  function release(pin: string, index: number, outcome: Outcome, repository = 'team/mobile') {
+    const date = time(origin + index * day);
+    const row = record(outcome, date, String(index));
+    row.steps = [
+      { kind: 'sync', label: 'sync ' + repository + ' ' + pin + ' main', status: 'verified', verifiedAt: date, detail: '' },
+      { kind: 'build', label: 'build ' + repository + ' ' + pin + ' Package', status: 'verified', verifiedAt: date, detail: '' },
+    ];
+    return row;
+  }
+
+  it('replays two years of independent checks, ambiguous outcomes, retries and unrelated lookalikes', () => {
+    const pin = (n: number) => n.toString(16).padStart(40, '0');
+    const random = shuffle(7129);
+    const profiles = ['verified', 'sparse', 'uncertain', 'reversed', 'corrected', 'retry', 'different'] as const;
+    let recommendations = 0;
+    let abstentions = 0;
+    for (let i = 1; i <= 730; i++) {
+      const profile = profiles[random() % profiles.length];
+      const first = release(pin(i - 1), i - 1, 'verified');
+      const later = release(
+        pin(profile === 'retry' ? i - 1 : i),
+        i,
+        profile === 'verified' || profile === 'reversed' || profile === 'corrected' ? profile : 'verified',
+        profile === 'different' ? 'team/mobile-preview' : 'team/mobile',
+      );
+      if (profile === 'uncertain') later.status = 'uncertain';
+      const history = profile === 'sparse' ? [first] : [later, first];
+      const current = pin(i + 1);
+      const target = { steps: ['sync team/mobile ' + current + ' main'] };
+      const result = outcomeAdvice(history, target);
+      if (profile === 'verified') {
+        assert.equal(result?.check, 'build team/mobile ' + current + ' Package');
+        assert.equal(outcomeAdvice(history, target, [result.id]), undefined);
+        recommendations++;
+      } else {
+        assert.equal(result, undefined, profile);
+        abstentions++;
+      }
+    }
+    assert.ok(recommendations > 50 && abstentions > 500);
   });
 });
 

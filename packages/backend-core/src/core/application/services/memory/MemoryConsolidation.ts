@@ -10,6 +10,27 @@ export interface MemoryProposalProvider {
   propose(evidence: MemoryEvidence, signal: AbortSignal): Promise<unknown>;
 }
 
+// Check the originating turn before extraction. A proposed quote can omit the
+// conditional prefix and look exactly like a real commitment or a reschedule.
+export function hypotheticalPlan(text: string): boolean {
+  return /\b(?:what[ -]if|hypothetical(?:ly)?|suppose (?:we|I|that)|imagine (?:we|I|that)|simulate (?:a|the|my|our)|for (?:this|the) scenario)\b/iu.test(text);
+}
+
+function hypotheticalTurn(evidence: MemoryEvidence): boolean {
+  if (hypotheticalPlan(evidence.text)) return true;
+  if (!evidence.precedingCallerId) return false;
+  const prior = evidence.sources.find((source) => source.messageId === evidence.precedingCallerId);
+  if (!prior || prior.conversationId !== evidence.conversationId || prior.observedAt === undefined) return false;
+
+  // Realtime speech can end a caption at "what if" or "suppose".
+  // Reuse only the adjacent, same-session clause within the same window
+  // as the split-promise recognizer. A finished sentence stays independent.
+  const gap = evidence.observedAt - prior.observedAt;
+  if (gap < 0 || gap > 5000) return false;
+  const previousClause = prior.text.split(/[.!?;\n。！？]/u).pop()?.trim();
+  return !!previousClause && hypotheticalPlan(previousClause + ' ' + evidence.text.trim());
+}
+
 export class MemoryConsolidation {
   constructor(
     private readonly store: CognitiveMemoryStore,
@@ -39,6 +60,10 @@ export class MemoryConsolidation {
       );
       if (!evidence) break;
       try {
+        if (hypotheticalTurn(evidence)) {
+          if (await this.store.finish(evidence, [], this.clock(), this.settings.shadow)) processed++;
+          continue;
+        }
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(90000)]);
         this.settings.onRequest?.(Math.max(0, this.clock() - evidence.observedAt));
         const response = await this.provider.propose(evidence, deadline);

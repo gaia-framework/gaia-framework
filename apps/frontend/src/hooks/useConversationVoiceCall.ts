@@ -20,7 +20,7 @@ export function useConversationVoiceCall({
   conversationId, assistantId, visible = true, pinned = false, onConversationCreated, onNewChat, ...options
 }: Options) {
   const location = useLocation();
-  const { addConversation, setActiveConversation } = useConversation();
+  const { addConversation, setActiveConversation, conversations, currentConversation } = useConversation();
   const { selectedModel } = useModels();
   const [delegationMode, setDelegationMode] = useState<VoiceDelegationMode>();
   const voice = useVoiceChat({ ...options, delegationMode, conversationId: conversationId ?? undefined, isActive: false });
@@ -49,6 +49,26 @@ export function useConversationVoiceCall({
     setConnectError(undefined);
     endSession.current();
   }, []);
+
+  // Close the owning call on an in-place privacy change. Navigation or a
+  // background list refresh is not consent to rebind it to another chat.
+  const current = conversations?.find(item => item.id === conversationId)
+    ?? (currentConversation?.id === conversationId ? currentConversation : undefined);
+  const policy = current && (current.fresh ? 'fresh' : current.workUpdates ?? 'inherit');
+  const policyAtStart = useRef<{ id: string; policy: string } | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (voice.connectionStatus === 'Disconnected') {
+      policyAtStart.current = undefined;
+      return;
+    }
+    if (!conversationId || !policy) return;
+    const prior = policyAtStart.current;
+    if (!prior) policyAtStart.current = { id: conversationId, policy };
+    else if (prior.id === conversationId && prior.policy !== policy) {
+      policyAtStart.current = undefined;
+      disconnect();
+    }
+  }, [conversationId, policy, voice.connectionStatus, disconnect]);
 
   useLayoutEffect(() => {
     voiceCallCoordinator.setInput(

@@ -1389,3 +1389,7 @@ Selecting communications processing enables the supported platform path; real he
 is still required to assess echo, noise, and Bluetooth behavior.
 
 For deployment checks and known limits, see [operations](../using-gaia/live/live-voice-operations.md).
+
+## Contextual planning
+
+See [Contextual planning and conversation controls](./contextual-planning.md) for Fresh and on-request chats, working-time estimates, read-only comparisons, outcome evidence and voice interruption handling.

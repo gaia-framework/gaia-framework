@@ -1,3 +1,4 @@
+import { KnexCognitiveMemoryStore } from '../../../../persistence/repositories/memory/KnexCognitiveMemoryStore.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../../../domain/models/projects/ContextScope.js';
 import assert from 'node:assert/strict';
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
@@ -34,6 +35,36 @@ describe("MemoryToolService", () => {
       validateSemanticConfiguration: sandbox.stub().resolves(true),
     } as unknown as sinon.SinonStubbedInstance<MemorySearchAppService>;
     service = new MemoryToolService(logger, memoryAppService, memorySearchAppService, { resolve: async (_user, _chat, scope) => scope ?? PERSONAL_CONTEXT_SCOPE, forProject: async () => PERSONAL_CONTEXT_SCOPE });
+  });
+
+  it('does not attach unrelated commitments to quiet recall but permits a commitment lookup', async () => {
+    const quiet = { ...PERSONAL_CONTEXT_SCOPE, workUpdates: 'on_request' } as const;
+    const learned = sandbox.createStubInstance(KnexCognitiveMemoryStore);
+    learned.list.resolves([]);
+    learned.runReceipts.resolves([]);
+    const commitment = {
+      id: 'work', conversationId: 'earlier', messageId: 'source', projectId: null, observedAt: 100,
+      basis: 'owner_statement', kind: 'prospective', state: 'open', quote: 'I will review the release.',
+      verification: '', previousId: null, supersededAt: null, pinned: false,
+    } as const;
+    learned.list.withArgs('owner', quiet, 'prospective', undefined, false, undefined, 'open').resolves([commitment]);
+    learned.list.withArgs('owner', quiet, undefined, undefined, undefined).resolves([commitment]);
+    const recall = {
+      search: async () => ({ results: [{ messages: [{ messageId: 'source' }] }] }),
+    } as unknown as ConstructorParameters<typeof MemoryToolService>[6];
+    const tool = new MemoryToolService(logger, memoryAppService, memorySearchAppService, {
+      resolve: async () => quiet, forProject: async () => PERSONAL_CONTEXT_SCOPE,
+    }, learned, undefined, recall);
+
+    const general = await tool.queryMemory({}, 'owner', 'chat');
+    expect(JSON.stringify(general)).not.to.include('review the release');
+    sinon.assert.notCalled(learned.runReceipts);
+
+    const movies = await tool.queryMemory({ query: 'movies' }, 'owner', 'chat');
+    expect(JSON.stringify(movies)).not.to.include('review the release');
+    sinon.assert.neverCalledWith(learned.list, 'owner', quiet, 'prospective');
+    const work = await tool.queryMemory({ kind: 'prospective' }, 'owner', 'chat');
+    expect(JSON.stringify(work)).to.include('review the release');
   });
 
   it('issues a destination-specific receipt only for a committed assertion', async () => {

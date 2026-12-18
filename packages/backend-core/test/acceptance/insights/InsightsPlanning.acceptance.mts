@@ -91,9 +91,16 @@ try {
   const opted = await setPlanning(true, true);
   assert.equal(opted.reliability.predictiveAlerts, true);
   const windows = await waitFor(ready, 'predictive planning');
+  // Two commitments compete for ~99 minutes. Their keys decide which is
+  // scheduled first, but promising both a start would double-book the owner.
+  assert.equal(windows.filter(item => item.planningNote?.includes('start by')).length, 1);
+  assert.equal(windows.filter(item => item.planningNote?.includes('No uninterrupted')).length, 1);
   for (const item of windows) {
     const expected = item.summary === release ? 90 : 60;
-    assert.match(item.planningNote!, new RegExp('start by .+ for ' + expected + ' uninterrupted minutes'));
+    if (item.planningNote?.includes('start by'))
+      assert.match(item.planningNote, new RegExp('start by .+ for ' + expected + ' uninterrupted minutes'));
+    else
+      assert.ok(item.planningNote?.includes('No uninterrupted ' + expected + '-minute window remains.'));
     assert.equal(item.confirmedDueAt, deadline);
     assert.equal(item.priority, before.find((prior) => prior.id === item.id)?.priority);
     const detail = await api(root + '/' + item.id);

@@ -27,6 +27,10 @@ export class DefaultToolInvocationService implements ToolInvocationService {
     private readonly contentMediaService: ContentMediaService,
   ) {}
 
+  readVoiceEvidence(item: ToolInvocationContentItem) {
+    return this.toolRegistry.readVoiceEvidence(item);
+  }
+
   readVoiceAnswer(item: ToolInvocationContentItem) {
     return this.toolRegistry.readVoiceAnswer(item);
   }

@@ -150,11 +150,13 @@ export class SpeechAppServiceImpl implements SpeechAppService {
     connectionId: string,
     platform: string | undefined,
     continuationId: string,
+    cancelled?: boolean,
   ): Promise<void> {
     await this.speechService.continueRealtimeResponseAfterClientPlayback(
       connectionId,
       platform,
       continuationId,
+      ...(cancelled ? [true] : []),
     );
   }
 

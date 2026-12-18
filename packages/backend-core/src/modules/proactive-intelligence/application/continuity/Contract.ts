@@ -42,7 +42,7 @@ const evaluation = z.strictObject({
   summary: z.string(),
   advice: z.string(),
 });
-const outlook = z.strictObject({
+export const outlook = z.strictObject({
   status: z.enum(['on_track', 'at_risk', 'behind', 'uncertain']),
   summary: z.string(),
   targetAt: z.iso.datetime().optional(),
@@ -150,6 +150,7 @@ export type Command = z.infer<typeof command>;
 export const continuityResponse = choices
   .extend({
     revision: z.number().int(),
+    contextualPlanning: z.boolean().optional(),
     evaluation: evaluation.optional(),
     timeZone: savedZone.optional(),
     workSchedule: workSchedule.optional(),

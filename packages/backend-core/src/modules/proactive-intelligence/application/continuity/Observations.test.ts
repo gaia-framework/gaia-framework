@@ -183,7 +183,7 @@ describe('Durable situation baselines', () => {
       relationship: 'confirmed',
     }));
     const service = {
-      continuity: { read: async () => ({ revision: 1, situations: [{ id, links, history: [] }] }) },
+      continuity: { read: async () => ({ revision: 1, goals: [{ id, steps: [] }], situations: [{ id, links, history: [] }] }) },
       review: {
         catchUp: async () => ({
           items: [

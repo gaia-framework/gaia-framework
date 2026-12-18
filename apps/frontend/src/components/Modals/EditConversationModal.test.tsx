@@ -213,3 +213,24 @@ it('reconciles an accepted reset after a lost save response without replacing th
   expect(screen.getByRole('checkbox', { name: 'Allow subagents' })).toBeChecked();
   expect(screen.getByText(/Uses the Assistant setting/)).toBeInTheDocument();
 });
+
+it('keeps a quiet setting when toggling Fresh and saves only the explicit policy change', async () => {
+  mocks.service.getConversationById.mockResolvedValue({
+    title: 'Chat', model: 'test/model', fresh: false, workUpdates: 'on_request',
+  });
+  render(<EditConversationModal show conversationId="conversation" onHide={vi.fn()} />);
+  expect(await screen.findByLabelText('Work updates')).toHaveValue('on_request');
+  const fresh = screen.getByRole('checkbox', { name: 'Fresh chat' });
+  fireEvent.click(fresh);
+  expect(screen.queryByLabelText('Work updates')).toBeNull();
+  fireEvent.click(fresh);
+  expect(screen.getByLabelText('Work updates')).toHaveValue('on_request');
+  fireEvent.change(screen.getByLabelText('Work updates'), { target: { value: 'inherit' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Update Conversation' }));
+  await waitFor(() => expect(mocks.service.updateConversation).toHaveBeenCalledWith(
+    'conversation', 'Chat', '', 'test/model', undefined, false, 'inherit',
+  ));
+  expect(mocks.updateContext).toHaveBeenCalledWith(
+    'conversation', 'Chat', 'test/model', '', undefined, false, 'inherit',
+  );
+});

@@ -1,3 +1,4 @@
+import { Advice, type AdviceContext } from './Advice';
 import { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Alert } from 'react-bootstrap';
@@ -38,12 +39,14 @@ function conflictMessage(action: ActivityAction['action']) {
 }
 
 function Library({
+  context,
   state,
   act,
   save,
   onEdit,
   editing,
 }: {
+  context?: AdviceContext;
   editing: Map<string, number>;
   onEdit: (id: string, dirty: boolean) => void;
   state: ActivityContinuity;
@@ -61,6 +64,14 @@ function Library({
           <summary>
             {r.title} · {r.uses} {r.uses === 1 ? 'proposal' : 'proposals'}
           </summary>
+          {context && r.enabled !== false && (
+            <Advice
+              key={JSON.stringify([context, r.id, r.version])}
+              context={context}
+              act={act}
+              routineId={r.id}
+            />
+          )}
           <details className="routine-steps">
             <summary>
               {r.steps.length} {r.steps.length === 1 ? 'step' : 'steps'}
@@ -396,6 +407,7 @@ export default function Briefing({ assignment, scope, update, destination, onDir
       )}
       <div className="briefing-preview" tabIndex={-1} ref={preview}>
         <Preview
+          context={state.contextualAdvice ? { ...scope, revision: state.revision } : undefined}
           plan={!assignment || state.plan?.sourceId === assignment.id ? state.plan : undefined}
           act={act}
           edits={edits}
@@ -405,7 +417,14 @@ export default function Briefing({ assignment, scope, update, destination, onDir
       {!assignment && (
         <div className="activity-detail">
           <Objectives links={state.linkableGoals} goals={state.goals} act={act} onDirty={setPlanning} />
-          <Library editing={editing} onEdit={onEdit} state={state} act={act} save={save} />
+          <Library
+            context={state.contextualAdvice ? { ...scope, revision: state.revision } : undefined}
+            editing={editing}
+            onEdit={onEdit}
+            state={state}
+            act={act}
+            save={save}
+          />
         </div>
       )}
     </fieldset>

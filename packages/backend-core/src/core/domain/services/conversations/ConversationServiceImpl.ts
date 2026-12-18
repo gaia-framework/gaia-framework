@@ -1,3 +1,4 @@
+import { chatPreferences } from '../../params/conversations/ChatPreferences.js';
 import { inject, injectable } from "inversify";
 import { ConversationFactory } from "../../factories/conversations/ConversationFactory.js";
 import { Conversation } from "../../models/conversation/Conversation.js";
@@ -25,6 +26,7 @@ export class ConversationServiceImpl implements ConversationService {
       id: params.id ?? uuidv4(),
       title: params.title,
       projectId: params.projectId,
+      ...(params.workUpdates !== undefined && { workUpdates: params.workUpdates }),
       fresh: params.fresh,
       delegation: params.delegation,
       userId: params.userId,
@@ -83,7 +85,7 @@ export class ConversationServiceImpl implements ConversationService {
     return await this.conversationRepository.getConversationsByUser(id);
   }
 
-  async updateConversation(id: string, title?: string, model?: string, instructions?: string | null, ownerUserId?: string, delegation?: Conversation['delegation'] | null, fresh?: boolean): Promise<Conversation> {
-    return await this.conversationRepository.updateConversation(id, title, model, instructions, ownerUserId, delegation, ...(fresh === undefined ? [] : [fresh]));
+  async updateConversation(id: string, title?: string, model?: string, instructions?: string | null, ownerUserId?: string, delegation?: Conversation['delegation'] | null, fresh?: boolean, workUpdates?: 'inherit' | 'on_request'): Promise<Conversation> {
+    return await this.conversationRepository.updateConversation(id, title, model, instructions, ownerUserId, delegation, ...chatPreferences(fresh, workUpdates));
   }
 }

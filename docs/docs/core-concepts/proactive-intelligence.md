@@ -657,3 +657,7 @@ if (status.available && !status.shadow) {
 ```
 
 For a project or named assistant, pass the corresponding `projectId` or `assistantId` to `list`. Send both for a named assistant inside a project. When the owner asks for more, pass the same destination and `after: page.nextCursor` if that cursor is present. For a selected action, call `preview` with the item ID, action and revision. Show the returned description and wait for explicit confirmation before calling `confirm`. If the server reports a conflict, discard the preview and fetch the current item.
+
+## Contextual planning
+
+See [Contextual planning and conversation controls](./contextual-planning.md) for Fresh and on-request chats, working-time estimates, read-only comparisons, outcome evidence and voice interruption handling.
