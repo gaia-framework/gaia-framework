@@ -90,7 +90,37 @@ describe('OpenAI Live Responses delegation', () => {
     test.bridge.observeCommentary('responses:checkout', 'Confirm checkout?', 'approval:checkout:1');
     await setImmediate();
     assert.deepEqual(test.sent.map(event => (event as { type: string }).type), ['response.item.create', 'response.create']);
+    const output = test.sent[0] as { item: { output: string } };
+    assert.deepEqual(JSON.parse(output.item.output), { source: 'gaia_voice_task', result: 'Confirm checkout?' });
     assert.equal(test.executed(), 0);
+    test.bridge.close();
+  });
+
+  it('settles only the matching hosted call when GAIA asks an intake question', async () => {
+    const test = fixture(false, true);
+    test.bridge.handle({ type: 'session.delegation.created', delegation: { id: 'order' }, offset_ms: 500 });
+    test.round('order');
+
+    test.bridge.observeCommentary(null, 'Unrelated question', 'intake-clarification:unbound');
+    test.bridge.observeCommentary('responses:other', 'Wrong handoff', 'intake-clarification:other');
+    await setImmediate();
+    assert.deepEqual(test.sent, []);
+
+    const question = 'Which item should I change?';
+    test.bridge.observeCommentary('responses:order', question, 'intake-clarification:order');
+    await setImmediate();
+    test.bridge.observeCommentary('responses:order', question, 'intake-clarification:order');
+    test.bridge.observeCommentary('responses:order', 'Late question', 'intake-clarification:late');
+
+    const [output, resume] = test.sent as Array<{ type: string; item?: { call_id: string; output: string } }>;
+    assert.equal(test.sent.length, 2);
+    assert.equal(output.item?.call_id, 'order');
+    assert.deepEqual(JSON.parse(output.item!.output), {
+      source: 'gaia_voice_task', status: 'handled_by_gaia', result: question
+    });
+    assert.equal(resume.type, 'response.create');
+    assert.equal(test.executed(), 0);
+    assert.equal(test.failures(), 0);
     test.bridge.close();
   });
 

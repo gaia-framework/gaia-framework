@@ -173,16 +173,71 @@ describe('Voice review decision ordering', () => {
     sinon.assert.notCalled(f.actions.dispatch);
   });
 
-  it('asks for missing input instead of leaving a function waiting on work that never started', async () => {
+  for (const providerId of ['opaque-handoff', 'function:partial', 'responses:partial'])
+    it('requests a repeat once for inconclusive spoken input on ' + providerId, async () => {
+      const f = fixture();
+      const { session, record } = f.context.review;
+      const context = sandbox.stub();
+      session.context = context;
+      record.providerDelegationId = providerId;
+      f.context.intent = { action: 'pending', interpretation: 'insufficient_evidence' };
+
+      await f.service.apply(f.context, f.actions);
+
+      sinon.assert.calledOnceWithExactly(context, 'commentary', sinon.match(/full request/), providerId, 'intake-clarification:review');
+      sinon.assert.callOrder(f.repository.updateDelegation, context);
+      assert.equal(record.delivery?.state, 'sent');
+      assert.equal(record.status, 'completed');
+      assert.equal(record.requestContext, undefined);
+      sinon.assert.notCalled(f.actions.dispatch);
+    });
+
+  for (const input of ['typed', 'older connection', 'already reviewed', 'conversation'] as const)
+    it('keeps a repeat request out of ' + input, async () => {
+      const f = fixture();
+      const { session, record } = f.context.review;
+      const context = sandbox.stub();
+      session.context = context;
+      if (input === 'typed') record.providerDelegationId = 'gaia-text:typed';
+      if (input === 'older connection') record.epoch = 0;
+      if (input === 'already reviewed') record.reviewedContextRevision = 1;
+      f.context.intent = { action: input === 'conversation' ? 'none' : 'pending' };
+
+      await f.service.apply(f.context, f.actions);
+
+      sinon.assert.notCalled(context);
+      sinon.assert.notCalled(f.actions.dispatch);
+    });
+
+  it('releases the pending function without repeating a question the caller already heard', async () => {
     const f = fixture();
+    const { session, record } = f.context.review;
     const context = sandbox.stub();
-    f.context.review.session.context = context;
-    f.context.review.record.providerDelegationId = 'function:partial';
-    f.context.intent = { action: 'pending' };
+    session.context = context;
+    record.providerDelegationId = 'function:partial';
+    f.context.intent = {
+      action: 'clarify', interpretation: 'identified_request', requestGoal: 'Check opening hours',
+      clarification: 'Which branch?', questionMessageId: 'already-asked'
+    };
 
     await f.service.apply(f.context, f.actions);
 
-    sinon.assert.calledOnceWithExactly(context, 'commentary', sinon.match(/full request/), 'function:partial', 'task-incomplete:review');
+    sinon.assert.calledOnceWithExactly(context, 'thinking', sinon.match.string, 'function:partial', 'task-consumed:review');
+    assert.equal(record.intakeClarification?.messageId, 'already-asked');
+    assert.equal(record.delivery, undefined);
+    sinon.assert.notCalled(f.actions.dispatch);
+  });
+
+  it('delivers the model’s focused question without treating it as permission', async () => {
+    const f = fixture();
+    const context = sandbox.stub();
+    f.context.review.session.context = context;
+    f.context.intent = { action: 'clarify', interpretation: 'identified_request', requestGoal: 'Calculate a product',
+      clarification: 'Which two numbers should I multiply?' };
+
+    await f.service.apply(f.context, f.actions);
+
+    sinon.assert.calledOnceWithExactly(context, 'commentary', 'Which two numbers should I multiply?', 'provider', 'intake-clarification:review');
     sinon.assert.notCalled(f.actions.dispatch);
   });
 

@@ -53,18 +53,12 @@ export function voiceReviewHasRemainder(record: VoiceDelegationRecord): boolean 
 }
 
 /** The transcript reviewer may have already handled a decision when the provider calls. */
-export function settleReviewedFunction(session: VoiceDelegationSession, record: VoiceDelegationRecord, incomplete = false): void {
+export function settleReviewedFunction(session: VoiceDelegationSession, record: VoiceDelegationRecord): void {
   const providerId = record.providerDelegationId.startsWith('gaia-delegated:')
     ? record.sourceProviderDelegationId : record.providerDelegationId;
 
   if (record.reviewScope !== 'delegated_request' || record.epoch !== session.identity.epoch
     || !providerId?.startsWith('function:') || voiceReviewHasRemainder(record)) return;
-
-  if (incomplete) {
-    session.context('commentary', 'I need the full request before I can start that task. Could you repeat it?',
-      providerId, `task-incomplete:${record.id}`);
-    return;
-  }
 
   session.context('thinking', 'This input was already reviewed.', providerId, `task-consumed:${record.id}`);
 }

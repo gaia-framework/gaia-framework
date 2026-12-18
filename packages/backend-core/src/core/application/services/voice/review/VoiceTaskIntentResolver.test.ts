@@ -133,6 +133,8 @@ for (const profile of ['legacy', 'scoped'] as const)
       const message = options.messages[0].content[0];
       assert(message.type === 'text');
       assert.equal(JSON.parse(message.text).requestContext, 'Take pickup orders at this stand.');
+      assert.match(options.instructions ?? '', /transcript can drop connecting words/);
+      assert.match(options.instructions ?? '', /one specific question/);
       assert(!options.instructions?.includes('Take pickup orders at this stand.'));
 
       s.provider.getResponse.resolves({ role: 'assistant', content: [{ type: 'text', text: JSON.stringify({

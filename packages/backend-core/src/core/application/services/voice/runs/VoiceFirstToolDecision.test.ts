@@ -46,6 +46,7 @@ describe('Voice intent and first tool selection', () => {
     const review = { action: 'review', name: null, arguments: null, resultAnswersRequest: false };
     const choice = await decide(review, undefined, options => {
       assert.match(options.instructions!, /cuts short a material value without a clear correction, select review/);
+      assert.match(options.instructions!, /transcript can drop connecting words/);
       assert.match(options.instructions!, /clear self-correction within the same utterance use the final target/);
     });
 

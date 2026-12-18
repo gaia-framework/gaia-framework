@@ -215,6 +215,7 @@ describe('Active Live session teardown', () => {
           assert.equal(updates[0].args[0], 'thinking');
           assert.match(updates[0].args[1], /No task has been received/);
           assert.match(updates[0].args[1], /just sent a delegation, wait/);
+          assert.match(updates[0].args[1], /missing a necessary detail, ask for it aloud once/);
           assert.equal(updates[0].args[2], null);
           sinon.assert.notCalled(s.delegations.created);
         }

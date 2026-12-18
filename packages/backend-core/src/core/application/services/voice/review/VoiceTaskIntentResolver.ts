@@ -30,7 +30,7 @@ import type { requestModelContext } from '../session/VoiceRequestContext.js';
 import type { VoiceDelegationRecord } from '../../../../domain/models/voice/VoiceSession.js';
 import type { VoiceChildPendingApproval } from '../tasks/VoiceTaskApprovalTargets.js';
 import { selectVoiceApproval, type VoiceReviewTask } from './VoiceReviewContract.js';
-import { conversationalIntakeInstructions, dependentRequestInstructions, validateIntakeProposal } from '../intake/VoiceRequestIntakePolicy.js';
+import { conversationalIntakeInstructions, dependentRequestInstructions, spokenRequestGuidance, validateIntakeProposal } from '../intake/VoiceRequestIntakePolicy.js';
 
 const proposalSchema = z.object({
   action: z.enum([
@@ -415,9 +415,13 @@ export class VoiceTaskIntentResolver {
 
       if (evidence) {
         options.instructions += '\nFor action new or correct, resolvedInstruction is required and must state the complete authorized instruction. For correct, incorporate the changed target or arguments into that complete instruction. Approval, rejection, cancellation, continuation, clarification, pending input and ordinary conversation do not require resolvedInstruction. Never invent missing material details or treat a correction as approval.';
-        if (!typedInput && evidence.reviewScope === 'delegated_request')
+        if (!typedInput && evidence.reviewScope === 'delegated_request') {
+          options.instructions += '\n' + spokenRequestGuidance
+            + ' If the caller clearly wants a task but a material detail is unclear, use clarify with one specific question in their language. '
+            + 'Use none for ordinary conversation. Do not choose pending just because the wording is imperfect.';
           options.instructions += '\nKeep the final value of a clear spoken self-correction. An identical repetition changes nothing. '
             + 'If a repetition conflicts with or cuts short a material value without a clear correction, use clarify and ask only for that value. Never guess or treat the repetition as consent.';
+        }
         options.instructions += '\n' + dependentRequestInstructions;
       }
 

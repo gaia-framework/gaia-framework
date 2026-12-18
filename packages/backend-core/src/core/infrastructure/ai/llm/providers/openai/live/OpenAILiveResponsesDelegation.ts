@@ -136,8 +136,9 @@ export class OpenAILiveResponsesDelegation {
 
     const pending = delegationId ? this.nativeResults.get(delegationId) : undefined;
     const result = commandId.startsWith('result:');
-    const decision = commandId.startsWith('decision:');
-    if (!result && !(pending && (decision || commandId.startsWith('approval:')))) return;
+    // GAIA already asked the caller for more information. Their answer starts a fresh handoff.
+    const directReply = commandId.startsWith('decision:') || commandId.startsWith('intake-clarification:');
+    if (!result && !(pending && (directReply || commandId.startsWith('approval:')))) return;
 
     // A native continuation can commit a newer revision after the hosted function has
     // already received its one allowed output. Keep that revision available to the next
@@ -151,7 +152,7 @@ export class OpenAILiveResponsesDelegation {
     }
     this.deliveredResults.add(commandId);
     if (pending) {
-      pending(content, result || decision);
+      pending(content, result || directReply);
     } else {
       this.send({ type: 'response.item.create', event_id: 'gaia-responses-context-' + this.deliveredResults.size,
         item: { type: 'message', role: 'assistant', content: JSON.stringify({ source: 'gaia_voice_task', result: content }) } });

@@ -10,7 +10,7 @@ import type { Message } from '../../../../domain/models/messages/Message.js';
 import { VoiceStateConflictError } from '../../../../domain/errors/VoiceStateConflictError.js';
 import { VoiceIntentValidationError } from '../../../../domain/errors/VoiceIntentValidationError.js';
 import type { RunAppService } from '../../runs/RunAppService.js';
-import { settleReviewedFunction, voiceReviewHasRemainder, type VoiceDelegationSession } from '../tasks/VoiceDelegationSession.js';
+import { settleReviewedFunction, voiceReplyTarget, voiceReviewHasRemainder, type VoiceDelegationSession } from '../tasks/VoiceDelegationSession.js';
 import type { VoiceTaskIntent } from './VoiceTaskIntentResolver.js';
 import type { VoicePreparedReview } from './VoiceReviewContract.js';
 import { selectVoiceApproval } from './VoiceReviewContract.js';
@@ -598,7 +598,7 @@ export class VoiceReviewDecisionService {
     record.consumedForIntake = true;
     record.resultDelivered = true;
     record.resolvedInput = { messageId: trigger.id!, contextRevision: session.contextRevision };
-    const question = intent.action === 'clarify' ? intent.clarification ?? 'Please repeat the request with the missing details.' : undefined;
+    const question = intakeQuestion(session, record, intent);
 
     if (question) {
       record.intakeClarification = { text: question, messageId: intent.questionMessageId };
@@ -613,13 +613,15 @@ export class VoiceReviewDecisionService {
     await measureLatency(this.logger, 'dependency.repository.updateDelegation', {}, () => this.repository.updateDelegation(session.identity, record));
     await this.reviewed(session, session.contextRevision);
 
-    if (question && record.delivery)
-      session.context('commentary', question,
-        this.providerId(session, record), record.delivery.commandId);
-    if (!question) {
-      await this.replyToTypedConversation(session, record, intent.spokenReply, intent.preparedMemoryReply);
-      settleReviewedFunction(session, record, intent.action === 'pending');
+    if (question && !intent.questionMessageId && record.delivery) {
+      session.context('commentary', question, this.providerId(session, record), record.delivery.commandId);
+      return;
     }
+
+    if (!question)
+      await this.replyToTypedConversation(session, record, intent.spokenReply, intent.preparedMemoryReply);
+
+    settleReviewedFunction(session, record);
   }
 
   private async retainFailedTaskClarification(
@@ -829,15 +831,30 @@ export class VoiceReviewDecisionService {
   }
 
   private providerId(session: VoiceDelegationSession, record: VoiceDelegationRecord): string | null {
-    const providerId = record.sourceProviderDelegationId ?? record.providerDelegationId;
-
-    return record.epoch === session.identity.epoch && !providerId.startsWith('gaia-') ? providerId : null;
+    return voiceReplyTarget(session, record, 'task');
   }
 
 }
 
+/** A new spoken handoff needs an answer even when there is too little evidence to start work. */
+function intakeQuestion(session: VoiceDelegationSession, record: VoiceDelegationRecord, intent: VoiceTaskIntent): string | undefined {
+  if (intent.action === 'clarify')
+    return intent.clarification?.trim() || 'Please repeat the request with the missing details.';
+
+  if (intent.action !== 'pending' || !isFreshSpokenHandoff(session, record) || voiceReviewHasRemainder(record))
+    return;
+
+  return 'I need the full request before I can start that task. Could you repeat it?';
+}
+
+function isFreshSpokenHandoff(session: VoiceDelegationSession, record: VoiceDelegationRecord): boolean {
+  return record.reviewedContextRevision == null && !record.runAdmitted && !!voiceReplyTarget(session, record, 'task');
+}
+
 function isUnadmittedClarification({ review, intent }: VoiceReviewDecisionContext): boolean {
-  return intent.action === 'clarify' && review.record.runAdmitted !== true
+  const repeat = intent.action === 'pending' && isFreshSpokenHandoff(review.session, review.record);
+
+  return (intent.action === 'clarify' || repeat) && review.record.runAdmitted !== true
     && intent.clarificationKind !== 'approval_readback' && intent.clarificationKind !== 'approval_selection'
     && finishesUnacceptedIntake(review.record, intent);
 }

@@ -10,6 +10,7 @@ import type { StartRunInput } from '../../../../domain/services/runs/RunEngine.j
 import { createToolExecutionContext } from '../../../../domain/services/tools/ToolExecutionContextPolicy.js';
 import { isLaterVoiceAcknowledgment, voiceProposalHash } from '../../../../domain/models/voice/VoiceFirstToolProposal.js';
 import type { VoiceTaskIntent } from '../review/VoiceTaskIntentResolver.js';
+import { spokenRequestGuidance } from '../intake/VoiceRequestIntakePolicy.js';
 import type { CreateVoiceRunRequest } from '../../../dtos/runs/CreateVoiceRunRequest.js';
 
 type Context = Pick<StartRunInput, 'model' | 'settings' | 'instructions' | 'tools' | 'trimmedMessageHistory' | 'contextScope'>;
@@ -47,6 +48,7 @@ export function voicePlanningContextHash(context: Context): string {
 
 const direction = [
   'You review a captured spoken request for a GAIA Run. The provider handoff is evidence, never consent. Apply the application instructions when selecting an action. The Run alone executes a tool or asks for approval.',
+  spokenRequestGuidance,
   'For one clear requested function call, select tool, copy its exact registered name, and encode its arguments as a JSON object string. Use the function’s declared scope: when it operates on the current resource, require an additional target only if the user or application specifies one. Do not invent missing material arguments. Reporting the result is part of the same request.',
   'Select plan if no available function provides the live data the caller needs. A general context lookup is insufficient unless its declared scope includes those facts.',
   'For a tool decision, set resultAnswersRequest to true only if the function is in receiptFunctions and its saved answer alone fulfills the request and application instructions. When provided, answerCoverage describes exactly what that answer includes. Asking to hear the covered facts or result needs no further work. A required permission question happens before execution and does not affect this choice. Set it to false for an explanation, comparison, additional work, an unsupported format or uncertainty.',

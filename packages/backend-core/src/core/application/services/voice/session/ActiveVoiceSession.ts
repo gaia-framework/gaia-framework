@@ -662,7 +662,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     this.initialSpokenHandoff = undefined;
     try {
       this.context('thinking',
-        'No task has been received for this turn yet. If you just sent a delegation, wait for its result. Otherwise, if the request requires a tool or other backend work, delegate it now, once. Saying you are checking does not start a task. Never claim work is underway without confirmation. For ordinary conversation or unclear requests, continue naturally.',
+        'No task has been received for this turn yet. If you just sent a delegation, wait for its result. Otherwise, if the request requires a tool or other backend work, delegate it now, once. Saying you are checking does not start a task. Never claim work is underway without confirmation. If a request is missing a necessary detail, ask for it aloud once. For ordinary conversation, continue naturally.',
         null, `handoff-state:${this.identity.epoch}`);
     } catch {
       this.dependencies.logger?.warn('Voice provider could not accept the initial handoff reminder', {
