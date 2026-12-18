@@ -96,6 +96,39 @@ describe('OpenAI Live Responses delegation', () => {
     test.bridge.close();
   });
 
+  it('releases a reviewed handoff before the next request and ignores late settlements', async () => {
+    const test = fixture(false, true);
+    const start = (id: string) => {
+      test.bridge.handle({ type: 'session.delegation.created', delegation: { id }, offset_ms: 500 });
+      test.round(id);
+    };
+
+    start('first');
+    assert.equal(test.bridge.consumeReviewedCall('responses:first', 'progress:first'), false);
+    assert.equal(test.bridge.consumeReviewedCall(null, 'task-consumed:first'), false);
+    test.bridge.consumeReviewedCall('responses:other', 'task-consumed:other');
+    await setImmediate();
+    assert.deepEqual(test.sent, []);
+
+    test.bridge.consumeReviewedCall('responses:first', 'task-consumed:first');
+    await setImmediate();
+    start('next');
+    test.bridge.consumeReviewedCall('responses:first', 'task-consumed:first');
+    await setImmediate();
+    assert.equal(test.sent.length, 2);
+
+    test.bridge.observeCommentary('responses:next', 'Verified receipt', 'result:next');
+    await setImmediate();
+    const commands = test.sent as Array<{ type: string; item?: { call_id: string; output: string } }>;
+    assert.deepEqual(commands.map(command => command.item?.call_id ?? command.type),
+      ['first', 'response.create', 'next', 'response.create']);
+    assert.equal(JSON.parse(commands[0].item!.output).status, 'handled_by_gaia');
+    assert.equal(JSON.parse(commands[2].item!.output).result, 'Verified receipt');
+    assert.equal(test.executed(), 0);
+    assert.equal(test.failures(), 0);
+    test.bridge.close();
+  });
+
   it('settles only the matching hosted call when GAIA asks an intake question', async () => {
     const test = fixture(false, true);
     test.bridge.handle({ type: 'session.delegation.created', delegation: { id: 'order' }, offset_ms: 500 });

@@ -151,6 +151,9 @@ export class OpenAILiveConnection implements VoiceProviderConnection {
       return;
     }
 
+    if (kind === 'thinking' && this.responses?.consumeReviewedCall(delegationId, commandId))
+      return;
+
     assertLiveContextBudget(content);
     if (kind === 'commentary') this.receipts.resume();
     this.send({ type: `session.${kind}.append`, content,

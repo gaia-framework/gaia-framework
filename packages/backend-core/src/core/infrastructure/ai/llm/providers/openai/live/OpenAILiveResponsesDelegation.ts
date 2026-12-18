@@ -130,6 +130,16 @@ export class OpenAILiveResponsesDelegation {
     this.fail();
   }
 
+  /** Close the matching hosted function without sending a second question to the caller. */
+  consumeReviewedCall(delegationId: string | null, commandId: string): boolean {
+    if (!delegationId?.startsWith('responses:') || !commandId.startsWith('task-consumed:'))
+      return false;
+
+    // A replay or late review has no remaining waiter. Keep it out of the next spoken turn.
+    this.nativeResults.get(delegationId)?.('GAIA already reviewed this input. No further action is required.', true);
+    return true;
+  }
+
   /** Mirror GAIA's exact correlated commentary into the outstanding hosted function result. */
   observeCommentary(delegationId: string | null, content: string, commandId: string): void {
     if (this.abort.signal.aborted || !this.forwarded.size || this.deliveredResults.has(commandId)) return;

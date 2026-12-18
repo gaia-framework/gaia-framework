@@ -57,8 +57,11 @@ export function settleReviewedFunction(session: VoiceDelegationSession, record: 
   const providerId = record.providerDelegationId.startsWith('gaia-delegated:')
     ? record.sourceProviderDelegationId : record.providerDelegationId;
 
-  if (record.reviewScope !== 'delegated_request' || record.epoch !== session.identity.epoch
-    || !providerId?.startsWith('function:') || voiceReviewHasRemainder(record)) return;
+  if (record.reviewScope !== 'delegated_request' || record.epoch !== session.identity.epoch || voiceReviewHasRemainder(record))
+    return;
+
+  if (!providerId?.startsWith('function:') && !providerId?.startsWith('responses:'))
+    return;
 
   session.context('thinking', 'This input was already reviewed.', providerId, `task-consumed:${record.id}`);
 }

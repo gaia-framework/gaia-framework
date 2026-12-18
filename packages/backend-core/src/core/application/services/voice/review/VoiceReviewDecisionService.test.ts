@@ -209,6 +209,20 @@ describe('Voice review decision ordering', () => {
       sinon.assert.notCalled(f.actions.dispatch);
     });
 
+  it('closes an already reviewed hosted handoff without another spoken turn', async () => {
+    const f = fixture();
+    const { session, record } = f.context.review;
+    const context = sandbox.stub();
+    session.context = context;
+    record.providerDelegationId = 'responses:reviewed';
+    f.context.intent = { action: 'none', interpretation: 'conversation' };
+
+    await f.service.apply(f.context, f.actions);
+
+    sinon.assert.calledOnceWithExactly(context, 'thinking', sinon.match.string, 'responses:reviewed', 'task-consumed:review');
+    sinon.assert.notCalled(f.actions.dispatch);
+  });
+
   it('releases the pending function without repeating a question the caller already heard', async () => {
     const f = fixture();
     const { session, record } = f.context.review;
