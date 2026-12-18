@@ -75,7 +75,7 @@ export async function runVoiceMediaProcess(config?: ConfigService, providerFacto
     const loaded = runtime;
 
     worker = await startGaiaVoiceMediaWorker(
-      events => new loaded.NativeVoicePeer(events),
+      (events, video) => video ? new loaded.VideoVoicePeer(events) : new loaded.NativeVoicePeer(events),
       (options, events) => new loaded.LiveKitVoiceRoom(options, events),
       providerFactory,
       { signal: controller.signal, config }

@@ -13,7 +13,7 @@ function camera(deviceId = 'front') {
 const integrated = { kind: 'videoinput', deviceId: 'front', label: 'Integrated Camera' };
 const external = { kind: 'videoinput', deviceId: 'usb', label: 'USB Webcam' };
 
-function setup(withScreen = false) {
+function setup(withScreen = false, providerDelegation = false) {
   const front = camera();
   const getUserMedia = vi.fn().mockResolvedValue(front.stream);
   const enumerateDevices = vi.fn().mockResolvedValue([integrated]);
@@ -24,7 +24,7 @@ function setup(withScreen = false) {
   vi.spyOn(HTMLVideoElement.prototype, 'play').mockResolvedValue(undefined);
 
   const send = vi.fn(() => true);
-  const view = render(<LiveVideoControl send={send} />);
+  const view = render(<LiveVideoControl send={send} providerDelegation={providerDelegation} />);
   fireEvent.click(screen.getByText('Share video'));
 
   const video = screen.getByLabelText('Your video preview');
@@ -51,8 +51,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('discloses sharing with the delegated model before requesting access to a camera or screen', () => {
+  const { getUserMedia, getDisplayMedia, send } = setup(true, true);
+
+  expect(screen.getByText(/Provider \(Responses\).*sampled frames/)).toBeInTheDocument();
+  expect(getUserMedia).not.toHaveBeenCalled();
+  expect(getDisplayMedia).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('keeps the camera private until confirmation and releases it when hidden', async () => {
   const { getUserMedia, send, drawImage, video, stop } = setup();
+  expect(screen.queryByText(/sampled frames/)).toBeNull();
   expect(getUserMedia).not.toHaveBeenCalled();
   expect(screen.queryByText('Share screen')).toBeNull();
 
@@ -87,7 +97,7 @@ it('detects a new webcam, pauses sharing before switching and never auto-selects
   fireEvent.change(picker, { target: { value: 'usb' } });
   expect(stop).toHaveBeenCalledOnce();
   expect(getUserMedia).toHaveBeenLastCalledWith({
-    video: { width: { ideal: 640 }, deviceId: { exact: 'usb' } }, audio: false,
+    video: { width: { ideal: 640 }, frameRate: { ideal: 30 }, deviceId: { exact: 'usb' } }, audio: false,
   });
   await screen.findByText('Private preview');
   expect((await screen.findByRole('combobox') as HTMLSelectElement).value).toBe('usb');
@@ -142,7 +152,7 @@ it('only shares the chosen screen, without desktop audio, and honors browser sto
   await screen.findByText('Sharing screen');
   expect(getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: false });
   expect(getUserMedia).not.toHaveBeenCalled();
-  expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 1280, 720);
+  await waitFor(() => expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 1280, 720));
 
   act(() => { track.dispatchEvent(new Event('ended')); });
   expect(stop).toHaveBeenCalledOnce();

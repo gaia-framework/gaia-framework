@@ -1,5 +1,5 @@
 import { encodeVoiceAudioFrame } from './VoiceAudioFrame.js';
-import type { VoiceDelegationMode, VoiceModel, VoiceSessionEvent, VoiceSessionIdentity, VoiceMediaGrant, VoiceRtcPlaybackReport } from './VoiceModels.js';
+import type { VoiceDelegationMode, VoiceH264Frame, VoiceModel, VoiceSessionEvent, VoiceSessionIdentity, VoiceMediaGrant, VoiceRtcPlaybackReport } from './VoiceModels.js';
 
 export interface VoiceSessionTransport {
   send(data: string | Uint8Array): void;
@@ -18,6 +18,8 @@ export class LiveVoiceSession {
   private commandSequence = 0;
   private muted = false;
   private cameraSupported = false;
+  private videoStreamFps = 0;
+  private nextFrame = 0;
   private lastVideo = -Infinity;
   private videoAllowanceUntil = -Infinity;
   private videoBytes = 0;
@@ -136,6 +138,8 @@ export class LiveVoiceSession {
       this.identity = { sessionId: event.sessionId, epoch: event.epoch, generation: event.generation };
       this.established = true;
       this.cameraSupported = model.capabilities?.continuousVideo === true;
+      const fps = model.capabilities?.videoStreamFps ?? 0;
+      this.videoStreamFps = this.cameraSupported && Number.isInteger(fps) && fps > 0 && fps <= 60 ? fps : 0;
     }
 
     if (this.identity && (event.sessionId !== this.identity.sessionId || event.epoch !== this.identity.epoch
@@ -169,11 +173,35 @@ export class LiveVoiceSession {
       || !jpeg.startsWith('/9j/') || jpeg.length % 4 !== 0)
       throw new Error('Invalid JPEG camera frame');
 
-    this.command('voice.input.video', { jpeg });
+    this.sendCamera({ jpeg }, jpeg.length, now);
     this.lastVideo = now;
-    this.videoAllowanceUntil = now + 250;
-    this.videoBytes = jpeg.length + 512;
     return true;
+  }
+
+  /** Best-effort Annex B stream. After a drop, resume with a fresh key frame. */
+  videoFrame({ h264, timestampMs, sequence }: VoiceH264Frame): boolean {
+    const now = performance.now();
+    if (!this.ready || !this.videoStreamFps || this.transport.bufferedAmount > 4800)
+      return false;
+
+    const interval = 1000 / this.videoStreamFps;
+    if (this.nextFrame - now > 3 * interval)
+      return false;
+
+    if (!Number.isSafeInteger(timestampMs) || timestampMs < 0 || !Number.isInteger(sequence)
+      || sequence < 0 || sequence > 0x7fffffff || h264.length < 8 || h264.length % 4 || h264.length > 174_764
+      || (h264.length === 174_764 && !h264.endsWith('=')) || !/^(?:AAAB|AAAAA[Q-Za-f])/.test(h264))
+      throw new Error('Invalid H.264 camera frame');
+
+    this.sendCamera({ h264, timestampMs, sequence }, h264.length, now);
+    this.nextFrame = Math.max(now, this.nextFrame) + interval;
+    return true;
+  }
+
+  private sendCamera(payload: Record<string, unknown>, length: number, now: number): void {
+    this.command('voice.input.video', payload);
+    this.videoAllowanceUntil = now + 250;
+    this.videoBytes = length + 512;
   }
 
   audio(pcm: Uint8Array, capturedAtMs: number): void {

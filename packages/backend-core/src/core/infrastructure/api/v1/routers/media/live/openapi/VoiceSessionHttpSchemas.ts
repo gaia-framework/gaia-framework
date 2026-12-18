@@ -181,6 +181,7 @@ export const voiceModel = z.object({
   capabilities: z.object({
     continuousAudio: z.boolean(),
     continuousVideo: z.boolean().optional(),
+    videoStreamFps: z.number().int().min(1).max(60).optional(),
     delegationModes: z.array(z.enum(['client', 'responses'])).optional(),
     delegatedWork: z.boolean(),
     textContext: z.boolean(),

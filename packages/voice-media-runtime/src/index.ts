@@ -1,4 +1,5 @@
 export { NativeVoicePeer } from './NativeVoicePeer.js';
+export { VideoVoicePeer } from './VideoVoicePeer.js';
 export type { VoicePeerCallbacks } from './NativeVoicePeer.js';
 export { AudioPacer } from './AudioPacer.js';
 export { disposeVoiceMediaRuntime } from './disposeVoiceMediaRuntime.js';

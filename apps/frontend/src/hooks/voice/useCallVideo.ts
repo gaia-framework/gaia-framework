@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { streamCallVideo, type CameraStreamOptions } from './streamCallVideo';
 
 type Source = 'camera' | 'screen';
 type Capture = {
@@ -47,18 +48,22 @@ function captureError(kind: Source, error: unknown): string {
   }
 }
 
-export function useCallVideo(send: (jpeg: string) => boolean) {
+export function useCallVideo(send: (jpeg: string) => boolean, streamOptions?: CameraStreamOptions) {
   const [capture, setCapture] = useState<Capture>();
   const [pending, setPending] = useState<Source>();
   const [error, setError] = useState<string>();
+  const [fallback, setFallback] = useState(false);
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const preview = useRef<HTMLVideoElement>(null);
   const request = useRef(0);
   const media = useRef<MediaStream | undefined>(undefined);
   const timer = useRef<number | undefined>(undefined);
+  const stopEncoder = useRef<(() => void) | undefined>(undefined);
 
   const release = useCallback(() => {
     request.current++;
+    stopEncoder.current?.();
+    stopEncoder.current = undefined;
     window.clearInterval(timer.current);
     stopTracks(media.current);
     media.current = undefined;
@@ -68,6 +73,7 @@ export function useCallVideo(send: (jpeg: string) => boolean) {
   const stop = useCallback((notice?: string) => {
     release();
     setCapture(undefined);
+    setFallback(false);
     setPending(undefined);
     setError(notice);
   }, [release]);
@@ -127,7 +133,11 @@ export function useCallVideo(send: (jpeg: string) => boolean) {
       const stream = source === 'screen'
         ? await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
         : await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 640 }, ...(deviceId && { deviceId: { exact: deviceId } }) },
+          video: {
+            width: { ideal: 640 },
+            frameRate: { ideal: Math.max(30, streamOptions?.fps ?? 0) },
+            ...(deviceId && { deviceId: { exact: deviceId } }),
+          },
           audio: false,
         });
 
@@ -156,6 +166,14 @@ export function useCallVideo(send: (jpeg: string) => boolean) {
     if (!capture?.sharing) return;
 
     const generation = request.current;
+    if (streamOptions && !fallback && preview.current) {
+      const close = streamCallVideo(preview.current, streamOptions, capture.source === 'screen',
+        () => setFallback(true),
+        () => stop('Video couldn’t be sent. Your audio call is still active. Try sharing again.'));
+      stopEncoder.current = close;
+      return close;
+    }
+
     const canvas = document.createElement('canvas');
     let missed = 0;
     const transmit = () => {
@@ -177,11 +195,11 @@ export function useCallVideo(send: (jpeg: string) => boolean) {
     transmit();
 
     return () => window.clearInterval(timer.current);
-  }, [capture, send, stop]);
+  }, [capture, send, stop, streamOptions, fallback]);
 
   function shareCamera() {
     setCapture(current => current?.source === 'camera' ? { ...current, sharing: true } : current);
   }
 
-  return { preview, capture, cameras, pending, error, start, stop, shareCamera };
+  return { preview, capture, cameras, pending, error, start, stop, shareCamera, fallback };
 }

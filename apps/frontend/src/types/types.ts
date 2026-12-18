@@ -121,6 +121,7 @@ export interface Settings {
   realtimeUseSelectedTools?: boolean;
   realtimeProvider?: string;
   realtimeVoice?: string;
+  openaiLivePreference?: { modelId: string; voiceId: string };
   realtimeCallDisplayMode: 'modal' | 'inline';
   companionByUser?: Record<string, CompanionPreferences>;
   // Preferences saved before the dedicated companion panel.

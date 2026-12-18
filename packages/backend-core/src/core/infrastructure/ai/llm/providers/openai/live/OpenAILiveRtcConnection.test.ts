@@ -41,19 +41,21 @@ describe('OpenAI RTC startup and command ownership', () => {
     };
     const abort = new AbortController();
 
-    const start = (responsesBackend?: VoiceResponsesBackend, azureDeployment?: string) => OpenAILiveRtcConnection.connect(client, {
-      responsesBackend,
-      model: 'gpt-live-1.1',
-      voice: 'marin',
-      instructions: 'GAIA',
-      history: [],
-      signal: abort.signal
-    },
-      sink => {
+    let videoRequested = false;
+    const start = (responsesBackend?: VoiceResponsesBackend, azureDeployment?: string, model = session.model, video = false) =>
+      OpenAILiveRtcConnection.connect(client, {
+        responsesBackend,
+        model,
+        voice: 'marin',
+        instructions: 'GAIA',
+        history: [],
+        signal: abort.signal
+      }, (sink, requestVideo) => {
+        videoRequested = !!requestVideo;
         engine = sink;
 
         return peer;
-      }, event => events.push(event), { standbyTimeoutSeconds, receiptReadback, observe, azureDeployment });
+      }, event => events.push(event), { standbyTimeoutSeconds, receiptReadback, observe, azureDeployment, video });
 
     return {
       create,
@@ -65,6 +67,7 @@ describe('OpenAI RTC startup and command ownership', () => {
       peer,
       abort,
       start,
+      videoRequested: () => videoRequested,
       control: (event: unknown) => engine.control(event),
       audio: (pcm: Uint8Array) => engine.audio(pcm),
       state: (state: VoiceMediaPeerState) => engine.state(state),
@@ -73,6 +76,26 @@ describe('OpenAI RTC startup and command ownership', () => {
   }
 
   const settled = () => new Promise<void>(resolve => setImmediate(resolve));
+
+  for (const [model, video, deployment, expected] of [
+    ['gpt-live-1.2', true, undefined, true],
+    ['gpt-live-1.2', false, undefined, false],
+    ['gpt-live-1.1', true, undefined, false],
+    ['gpt-live-1.2', true, 'azure-deployment', false],
+  ] as const) {
+    it(`negotiates video only on managed 1.2 (${model}, enabled=${video}, ${deployment ?? 'OpenAI'})`, async () => {
+      const f = fixture();
+      const send = f.peer.appendVideo = sandbox.stub();
+      const connection = f.start(undefined, deployment, model, video);
+      await settled();
+
+      assert.equal(f.videoRequested(), expected);
+      sinon.assert.notCalled(send);
+      assert.equal(f.create.firstCall.args[0].session.model, deployment ?? model);
+      f.control({ type: 'session.closed', usage: { seconds: 1 } });
+      await connection.close();
+    });
+  }
 
   it('rejects an already cancelled call before starting negotiation', () => {
     const f = fixture();

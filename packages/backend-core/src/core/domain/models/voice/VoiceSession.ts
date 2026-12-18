@@ -7,6 +7,13 @@ import type { VoiceRequestContext, VoiceRequestTarget, VoiceRequestCommand, Voic
 export const VOICE_PROTOCOL_VERSION = 1 as const;
 export const VOICE_SAMPLE_RATE = 24_000 as const;
 
+/** One H.264 Annex B access unit. Restart with in-band parameter sets and an IDR. */
+export interface VoiceH264Frame {
+  h264: string;
+  timestampMs: number;
+  sequence: number;
+}
+
 export interface VoiceModel {
   id: string;
   displayName: string;
@@ -30,6 +37,8 @@ export interface VoiceModel {
     continuousAudio: boolean;
     /** Optional camera frames during a call. Never part of conversation history. */
     continuousVideo?: boolean;
+    /** When present, the maximum negotiated H.264 stream rate. */
+    videoStreamFps?: number;
     delegationModes?: Array<'client' | 'responses'>;
     delegatedWork: boolean;
     textContext: boolean;

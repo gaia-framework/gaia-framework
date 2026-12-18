@@ -1,4 +1,8 @@
 export const OPENAI_LIVE_MODEL = 'gpt-live-1.1';
+export const OPENAI_LIVE_VIDEO_MODEL = 'gpt-live-1.2';
+export const OPENAI_DEFAULT_LIVE_MODEL = OPENAI_LIVE_VIDEO_MODEL;
+export const OPENAI_LIVE_MODELS = [OPENAI_LIVE_VIDEO_MODEL, OPENAI_LIVE_MODEL] as const;
+export type OpenAILiveModel = typeof OPENAI_LIVE_MODELS[number];
 
 // Built-in IDs from the Live API. The SDK also accepts string IDs beyond its generated voice union.
 export const OPENAI_LIVE_VOICES = [

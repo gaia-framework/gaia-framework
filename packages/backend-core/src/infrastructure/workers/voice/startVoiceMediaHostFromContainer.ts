@@ -18,7 +18,7 @@ import { FamiliarLiveConnection } from '../../../core/infrastructure/ai/llm/prov
 import { familiarLiveEnabled, FAMILIAR_LIVE_BASE_URL, FAMILIAR_LIVE_MODEL, FAMILIAR_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/familiar/live/FamiliarLiveConfig.js';
 import { OpenAILiveRtcConnection } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveRtcConnection.js';
 import { AZURE_LIVE_ID, azureLiveConfig } from '../../../core/infrastructure/ai/llm/providers/azure/live/AzureLiveConfig.js';
-import { OPENAI_LIVE_MODEL, OPENAI_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveConfig.js';
+import { OPENAI_LIVE_MODEL, OPENAI_LIVE_VIDEO_MODEL, OPENAI_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/openai/live/OpenAILiveConfig.js';
 import CoreTypes from '../../../core/infrastructure/di/types.js';
 import { SharedTypes } from '../../../shared/di/types.js';
 import { startVoiceMediaHost } from './VoiceMediaHost.js';
@@ -127,8 +127,10 @@ export async function startVoiceMediaHostFromContainer(
         standbyTimeoutSeconds, observe: voiceConnectionObserver(logger, input.session, metrics)
       });
 
-    if (input.model === OPENAI_LIVE_MODEL && client)
+    if (client && (input.model === OPENAI_LIVE_MODEL || input.model === OPENAI_LIVE_VIDEO_MODEL))
       return OpenAILiveRtcConnection.connect(client, input, peer, sink, {
+        video: input.model === OPENAI_LIVE_VIDEO_MODEL && (config.getOptionalBoolean('ai.speech.live.openai.videoEnabled') ?? true),
+        includeInputAudio: config.getOptionalBoolean('ai.speech.live.openai.includeInputAudio') ?? false,
         standbyTimeoutSeconds, observe: voiceConnectionObserver(logger, input.session, metrics)
       });
 
