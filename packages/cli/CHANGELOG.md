@@ -1,5 +1,12 @@
 # @gaia-framework/cli
 
+## 1.1.14
+
+### Patch Changes
+
+- @gaia-framework/cli-core@1.0.15
+  - @gaia-framework/node-sdk@2.13.2
+
 ## 1.1.14-rc.0
 
 ### Patch Changes
