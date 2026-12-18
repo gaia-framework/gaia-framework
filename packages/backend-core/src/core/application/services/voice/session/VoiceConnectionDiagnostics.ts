@@ -31,6 +31,7 @@ const closeReasons = new Set([
   'google_live_invalid_audio', 'google_live_audio_backlog',
   'meta_live_session', 'meta_live_unavailable', 'meta_live_timeout', 'meta_live_rejected', 'meta_live_disconnected',
   'meta_live_protocol', 'meta_live_congestion', 'meta_live_connection', 'meta_live_send', 'meta_live_delegation', 'meta_live_safety',
+  'meta_live_transcription_failed', 'meta_live_reply_failed', 'meta_live_reply_incomplete',
   'google_live_invalid_session', 'google_live_timeout', 'google_live_invalid_event', 'google_live_disconnected', 'google_live_connection',
   'google_live_send', 'google_live_congestion', 'google_live_provider', 'google_live_transcript_limit',
   'voice_media_invalid_event', 'voice_media_startup_timeout', 'live_invalid_provider_event', 'live_configuration_mismatch'

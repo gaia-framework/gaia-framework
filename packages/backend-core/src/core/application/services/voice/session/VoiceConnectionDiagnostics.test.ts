@@ -151,6 +151,16 @@ describe('Live connection diagnostics', () => {
     assert.doesNotMatch(JSON.stringify(metrics.incrementCounter.args), /wsCloseCode|providerStage|secret/);
   });
 
+  it('keeps Muse transcript and reply failures distinguishable', () => {
+    const { observe, logger } = fixture();
+
+    for (const reason of ['meta_live_transcription_failed', 'meta_live_reply_failed', 'meta_live_reply_incomplete']) {
+      observe('voice.provider.error', { reason, providerStage: 'muse_stream' });
+      flushLatencyDiagnostics();
+      assert.equal(logger.warn.lastCall.args[1].reason, reason);
+    }
+  });
+
   it('isolates failing metric exporters, level checks and log transports', () => {
     const { observe, logger, metrics } = fixture();
     metrics.incrementCounter.onFirstCall().throws(new Error('metrics down'));
