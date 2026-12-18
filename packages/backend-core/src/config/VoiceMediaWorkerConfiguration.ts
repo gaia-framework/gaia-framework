@@ -27,20 +27,22 @@ export function createVoiceMediaWorkerConfigService(options: LoadConfigOptions =
   }
 
   const ai = configuration.ai as {
-    llm?: { providers?: { openai?: unknown; google?: { apiKey?: string } } };
-    speech?: { live?: { google?: { enabled?: boolean | string } } };
+    llm?: { providers?: { openai?: unknown; google?: { apiKey?: string }; meta?: { apiKey?: string } } };
+    speech?: { live?: { google?: { enabled?: boolean | string }; meta?: { enabled?: boolean | string } } };
   } | undefined;
 
   // The media host connects the voice providers; backend model providers and their
   // approval continuation credentials belong exclusively to API/Run processes.
   if (ai) {
-    const google = ai.speech?.live?.google?.enabled;
     const providers = ai.llm?.providers;
+    const enabled = (provider: 'google' | 'meta') =>
+      String(ai.speech?.live?.[provider]?.enabled).trim().toLowerCase() === 'true';
 
     mediaConfiguration.ai = {
       llm: { providers: {
         openai: providers?.openai,
-        ...((String(google).trim().toLowerCase() === 'true') && { google: { apiKey: providers?.google?.apiKey } }),
+        ...(enabled('google') && { google: { apiKey: providers?.google?.apiKey } }),
+        ...(enabled('meta') && { meta: { apiKey: providers?.meta?.apiKey } }),
       } },
       speech: { live: ai.speech?.live }
     };

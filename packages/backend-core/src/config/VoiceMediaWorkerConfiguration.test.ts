@@ -7,6 +7,8 @@ import sinon from 'sinon';
 import { createVoiceMediaWorkerConfigService } from './VoiceMediaWorkerConfiguration.js';
 import { createConfigServiceFromFiles, resetConfigServiceCacheForTests } from './config.js';
 import { LiveKitVoiceGrants } from '../core/infrastructure/services/voice/media/LiveKitVoiceGrants.js';
+import { metaLiveKey, metaLiveOptions } from '../core/infrastructure/ai/llm/providers/meta/live/MetaLiveConfig.js';
+import { requiresConfiguredVoiceMediaWorker } from './VoiceHostingConfiguration.js';
 
 describe('Dedicated media configuration boundary', () => {
   const sandbox = sinon.createSandbox();
@@ -82,6 +84,38 @@ describe('Dedicated media configuration boundary', () => {
     assert.equal(config.getOptionalString('ai.llm.providers.anthropic.apiKey'), undefined);
     assert.equal(config.getOptionalString('toolApprovals.providerContinuationEncryptionKey'), undefined);
     assert.throws(() => createConfigServiceFromFiles(options), /Invalid configuration/);
+  });
+
+  it('only forwards the Meta API key when Muse voice is enabled and retains its voice options', async () => {
+    for (const enabled of [false, true]) {
+      const options = await save({
+        ai: {
+          llm: { providers: {
+            meta: { enabled: false, apiKey: 'meta-key', unrelated: 'private' },
+            google: { apiKey: 'google-key' },
+          } },
+          speech: { live: { meta: {
+            enabled: String(enabled),
+            endpointingDelayMs: '400',
+            maxOutputTokens: '2048',
+            responsesModel: 'muse-spark-1.3',
+            reasoningEffort: 'high',
+          } } },
+        },
+      });
+      const config = createVoiceMediaWorkerConfigService(options);
+      assert.equal(requiresConfiguredVoiceMediaWorker(config), enabled);
+      assert.equal(config.getOptionalString('ai.llm.providers.meta.apiKey'), enabled ? 'meta-key' : undefined);
+      assert.equal(config.getOptionalString('ai.llm.providers.meta.unrelated'), undefined);
+      assert.equal(config.getOptionalString('ai.llm.providers.google.apiKey'), undefined);
+      assert.equal(metaLiveKey(config), enabled ? 'meta-key' : undefined);
+      assert.deepEqual(metaLiveOptions(config), {
+        endpointingDelayMs: 400,
+        maxOutputTokens: 2048,
+        responsesModel: 'muse-spark-1.3',
+        reasoningEffort: 'high',
+      });
+    }
   });
 
   it('retains shared storage validation instead of treating production as development', async () => {

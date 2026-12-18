@@ -10,6 +10,7 @@ export interface PersistedVoiceInput {
 export interface VoiceDelegationSession {
   readonly identity: VoiceIdentity & Pick<VoiceSessionRecord, 'tools' | 'clientTransport'>;
   readonly contextRevision: number;
+  readonly pendingHandoffUntil?: number;
   imageReceipt?(receipt: VoiceImageReceipt): void;
   entries(): VoiceTranscriptEntry[];
   context(

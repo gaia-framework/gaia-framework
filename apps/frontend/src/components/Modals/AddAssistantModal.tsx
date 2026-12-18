@@ -316,16 +316,16 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
               <Form.Text>Define its role, boundaries, and preferred response style.</Form.Text>
             </Form.Group>
             <Form.Group controlId={`${formId}-voice-mode`} className="creation-modal-field">
-              <Form.Label>GPT Live delegation</Form.Label>
+              <Form.Label>Live voice tool handling</Form.Label>
               <Form.Select value={voiceMode ?? ''} onChange={event => {
                 const mode = event.target.value;
                 setVoiceMode(mode === 'responses' || mode === 'client' ? mode : undefined);
               }}>
                 <option value="">Use server default</option>
-                <option value="client">GAIA (client delegation)</option>
-                <option value="responses">OpenAI Responses</option>
+                <option value="client">GAIA (client)</option>
+                <option value="responses">Provider (Responses)</option>
               </Form.Select>
-              <Form.Text>Applies to new voice calls with this assistant.</Form.Text>
+              <Form.Text>Applies to new calls with models that support both modes.</Form.Text>
             </Form.Group>
             <Form.Check className="mt-3" type="switch" id={`${formId}-delegation`} label="Allow subagents"
               checked={delegationEnabled} onChange={event => setDelegationEnabled(event.target.checked)} />

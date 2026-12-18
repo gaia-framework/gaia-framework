@@ -12,6 +12,12 @@ const eventSchema = z.discriminatedUnion('type', [
   ...mediaEventSchemas,
   z.object({ type: z.literal('interrupted') }),
   z.object({
+    type: z.literal('caption_preview'),
+    id: z.string().uuid(),
+    speaker: z.enum(['user', 'assistant']),
+    text: z.string().max(8192)
+  }),
+  z.object({
     type: z.literal('ready'),
     providerSessionId: z.string(),
     model: z.string(),
@@ -20,6 +26,7 @@ const eventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('transcript'),
+    completeReply: z.boolean().optional(),
     id: z.string(),
     speaker: z.enum(['user', 'assistant']),
     text: z.string(),
@@ -27,6 +34,7 @@ const eventSchema = z.discriminatedUnion('type', [
     endMs: z.number()
   }),
   z.object({ type: z.literal('delegation'), id: z.string(), offsetMs: z.number() }),
+  z.object({ type: z.literal('delegation_pending'), active: z.boolean() }),
   z.object({ type: z.literal('ack'), commandId: z.string(), commandType: z.string() }),
   z.object({
     type: z.literal('receipt_audio'),

@@ -13,6 +13,7 @@ export interface VoicePeerSettings {
     transport: 'websocket' | 'webrtc';
     recoverSessionId?: string;
     voice?: string;
+    delegationMode?: 'client' | 'responses';
     deadline?: number;
     syntheticKeepalive?: boolean;
     supportsSubagents?: boolean;
@@ -72,6 +73,7 @@ export class VoiceSocketPeer {
         this.session.configure({
             conversationId: this.settings.conversationId, modelId: this.settings.modelId,
             voice: this.settings.voice, recoverSessionId: this.settings.recoverSessionId,
+            delegationMode: this.settings.delegationMode,
             ...(this.settings.tools && { tools: this.settings.tools }),
             clientCapabilities: { transports: [this.settings.transport], ...(this.settings.supportsSubagents ? { subagents: true } : {}) }
         });

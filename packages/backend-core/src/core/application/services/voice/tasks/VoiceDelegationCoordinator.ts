@@ -806,7 +806,11 @@ export class VoiceDelegationCoordinator {
     if (!state.lastUserInput)
       return false;
 
-    const remaining = STREAM_QUIET_MS - (performance.now() - state.lastUserInput.receivedAtMonotonic);
+    const now = performance.now();
+    const remaining = Math.max(
+      STREAM_QUIET_MS - (now - state.lastUserInput.receivedAtMonotonic),
+      Math.min(STREAM_QUIET_MS, (state.session.pendingHandoffUntil ?? 0) - now),
+    );
     if (remaining <= 0)
       return false;
 

@@ -143,7 +143,7 @@ export class VoiceSessionAppService {
           userId, record.conversationId, record.tools ?? conversation.tools ?? assistant?.tools,
           record.supportsSubagents === true, conversation, assistant, controller.signal) : undefined;
         const responsesPlan = hosted ? {
-          model: this.config.getString('voiceMedia.responsesModel'),
+          model: selection.provider.responsesModel?.() ?? this.config.getString('voiceMedia.responsesModel'),
           instructions: [await this.instructions!.resolve({userId, conversationId: record.conversationId,
             resolvedAssistant: assistant, resolvedConversation: conversation}), record.voiceInstructions,
             context.playbackGuidance,
@@ -259,7 +259,8 @@ export class VoiceSessionAppService {
       conversationId: command.payload.conversationId,
       supportsSubagents,
       delegationMode: delegatedWork
-        ? command.payload.delegationMode ?? modes?.[0] ?? assistant?.voiceDelegationMode ?? this.config.getOptional<'client' | 'responses'>('voiceMedia.delegationMode') ?? 'client'
+        ? command.payload.delegationMode ?? (modes?.length === 1 ? modes[0] : undefined)
+          ?? assistant?.voiceDelegationMode ?? this.config.getOptional<'client' | 'responses'>('voiceMedia.delegationMode') ?? 'client'
         : 'client',
       intentReviewProfile: this.config.get('voiceMedia.scopedIntentReview') === true ? 'scoped' : 'legacy',
       ...(this.config.getOptional('voiceMedia.backendModels') ? { backendModels: { ...this.config.get<NonNullable<VoiceSessionRecord['backendModels']>>('voiceMedia.backendModels') } } : {}),

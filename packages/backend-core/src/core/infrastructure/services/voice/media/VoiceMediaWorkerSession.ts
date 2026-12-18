@@ -1,4 +1,5 @@
 import { GOOGLE_LIVE_MODELS } from '../../../ai/llm/providers/google/live/GoogleLiveConfig.js';
+import { META_LIVE_MODEL } from '../../../ai/llm/providers/meta/live/MetaLiveConfig.js';
 import { liveVideoJpeg } from '../../../../../shared/utils/voice/LiveVideoJpeg.js';
 import type WebSocket from 'ws';
 import type { VoiceConnectionObserver } from '../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
@@ -17,7 +18,7 @@ export const MediaAdmissionSchema = z.object({
   ownerId: z.string().min(1),
   epoch: z.number().int().positive(),
   generation: z.number().int().positive(),
-  model: z.enum([OPENAI_LIVE_MODEL, FAMILIAR_LIVE_MODEL, AZURE_LIVE_ID, ...GOOGLE_LIVE_MODELS]),
+  model: z.enum([OPENAI_LIVE_MODEL, FAMILIAR_LIVE_MODEL, AZURE_LIVE_ID, META_LIVE_MODEL, ...GOOGLE_LIVE_MODELS]),
   voice: z.string().min(1).max(100),
   instructions: z.string().max(100000),
   responsesPlan: z.object({
@@ -214,6 +215,10 @@ export class VoiceMediaWorkerSession {
   }
 
   private send(event: VoiceProviderEvent): void {
+    // A newer snapshot replaces this one. Never skip clears or durable events.
+    if (event.type === 'caption_preview' && event.text && this.control.bufferedAmount > 8192)
+      return;
+
     if (this.control.readyState !== 1 || this.control.bufferedAmount > 65536) {
       void this.close();
 

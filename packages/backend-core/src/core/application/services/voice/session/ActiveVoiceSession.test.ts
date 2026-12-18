@@ -18,7 +18,10 @@ import type { VoiceSessionEvent } from './VoiceSessionContract.js';
 describe('Active Live session teardown', () => {
   const sandbox = sinon.createSandbox();
 
-  afterEach(() => sandbox.restore());
+  afterEach(() => {
+    flushLatencyDiagnostics();
+    sandbox.restore();
+  });
 
   const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -192,6 +195,47 @@ describe('Active Live session teardown', () => {
   }
 
   const handoffClock = () => sandbox.useFakeTimers({ toFake: ['performance', 'setInterval', 'clearInterval'] });
+
+  it('sends draft captions only to this call without storing them or starting work', async () => {
+    const s = await fixture(true, 'webrtc');
+    const revision = s.session.contextRevision;
+    const draft = { id: 'temporary', speaker: 'user', text: 'Yes, approve' } as const;
+
+    try {
+      s.emit({ type: 'caption_preview', ...draft });
+      s.emit({ type: 'caption_preview', ...draft, text: '' });
+      await tick();
+
+      const captions = s.events.filter(e => e.type === 'voice.caption.preview');
+      assert.deepEqual(captions.map(e => e.payload), [draft, { ...draft, text: '' }]);
+      assert.deepEqual(s.session.entries(), []);
+      assert.equal(s.session.contextRevision, revision);
+      sinon.assert.notCalled(s.transcripts.persistBatch);
+      sinon.assert.notCalled(s.delegations.created);
+      sinon.assert.notCalled(s.delegations.contextChanged);
+
+      s.emit({ ...userCaption(), text: 'No, do not approve.' });
+      await tick();
+      assert.equal(s.session.contextRevision, revision + 1);
+      assert.deepEqual(s.session.entries().map(entry => entry.text), ['No, do not approve.']);
+      sinon.assert.calledOnce(s.transcripts.persistBatch);
+    } finally {
+      await s.session.close(false, 'test_cleanup');
+    }
+  });
+
+  it('quarantines user previews without microphone evidence but still displays assistant drafts', async () => {
+    const s = await fixture(true, 'websocket');
+    try {
+      s.emit({ type: 'caption_preview', speaker: 'user', id: 'draft', text: 'Never captured' });
+      s.emit({ type: 'caption_preview', speaker: 'assistant', id: 'reply', text: 'Hello' });
+      const captions = s.events.filter(e => e.type === 'voice.caption.preview');
+      assert.deepEqual(captions.map(e => e.payload.text), ['Hello']);
+      assert.ok(!JSON.stringify(s.logger.warn.args).includes('Never captured'));
+    } finally {
+      await s.session.close(false, 'test_cleanup');
+    }
+  });
 
   for (const scenario of ['unclaimed', 'delegated', 'backend reply', 'reconnect', 'responses'] as const) {
     it(`reports initial handoff state to the speaker only for unclaimed spoken input: ${scenario}`, async () => {

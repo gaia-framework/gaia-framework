@@ -59,8 +59,12 @@ export type VoiceProviderEvent =
   | { type: 'media_state'; state: 'connected' | 'reconnecting' | 'disconnected'; mediaGeneration: number }
   | { type: 'recording'; update: VoiceRecordingUpdate }
   | { type: 'clip'; entry: VoiceTranscriptEntry; clip: VoiceMessageClip }
+  /** Temporary display only. Empty text retires this turn, even if it was interrupted. */
+  | { type: 'caption_preview'; id: string; speaker: 'user' | 'assistant'; text: string }
   | {
     type: 'transcript';
+    /** The provider has finalized a complete, independently timed reply. */
+    completeReply?: boolean;
     id: string;
     speaker: 'user' | 'assistant';
     text: string;
@@ -68,6 +72,7 @@ export type VoiceProviderEvent =
     endMs: number
   }
   | { type: 'delegation'; id: string; offsetMs: number }
+  | { type: 'delegation_pending'; active: boolean }
   | { type: 'ack'; commandId: string; commandType: string }
   | { type: 'usage'; seconds: number; final: boolean }
   | { type: 'closed'; reason?: 'expired' }
@@ -118,6 +123,8 @@ export interface VoiceManagedMedia {
 
 export interface VoiceProvider {
   model(): VoiceModel;
+  /** Optional provider-specific reasoning model for hosted Responses delegation. */
+  responsesModel?(): string;
   connect(input: VoiceProviderStart, receive: (event: VoiceProviderEvent) => void): VoiceProviderConnection;
 }
 

@@ -1070,7 +1070,12 @@ describe('Voice task recovery after audio teardown', () => {
       await s.coordinator.attach(session);
       await clock.tickAsync(500);
       entries.push(correction);
+      if (handoff) Object.assign(session, { pendingHandoffUntil: performance.now() + 2500 });
       await append('Actually,');
+      if (handoff) {
+        await clock.tickAsync(1900);
+        sinon.assert.notCalled(s.intent.resolve);
+      }
       await clock.tickAsync(1100);
       sinon.assert.calledOnce(s.intent.resolve);
       assert(s.intent.resolve.firstCall.args[6]?.readbackCorrection);

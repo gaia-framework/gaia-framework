@@ -1,5 +1,6 @@
 import type { DecideMotion } from '../../utils/voice/companionDirection';
 import { VoicePresence } from '../../utils/voice/VoicePresence';
+import { VoiceCaptionPreviews } from '../../utils/voice/VoiceCaptionPreviews';
 import { companionActivity } from '../../utils/voice/companionActivity';
 import { voiceTiming } from '../../utils/voice/voiceTiming';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -114,6 +115,7 @@ export function useLiveVoiceProtocol(options: Options) {
   const [error, setError] = useState<string>();
   const [endNotice, setEndNotice] = useState<VoiceEndNotice>();
   const [entries, setEntries] = useState<VoiceTranscriptEntry[]>([]);
+  const [previews] = useState(() => new VoiceCaptionPreviews());
   const [presence] = useState(() => new VoicePresence());
   const [pendingText, setPendingText] = useState(false);
   const [running, setRunning] = useState(false);
@@ -153,7 +155,7 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [sessionId, pendingRequests]);
 
   const stopMedia = useCallback(() => {
-
+    previews.clear();
     presence.clear();
     rtcReadiness.current = { browser: false, worker: false };
     callbacks.current.stopMicrophone();
@@ -171,7 +173,7 @@ export function useLiveVoiceProtocol(options: Options) {
     const media = player.current;
     player.current = undefined;
     void media?.close();
-  }, [presence]);
+  }, [presence, previews]);
 
   const [recovery] = useState(() => new VoiceConnectionRecovery({
     prepare: async (id, signal) => {
@@ -231,13 +233,14 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [recovery]);
 
   const suspendRtcReadiness = useCallback(() => {
+    previews.clear();
     const media = player.current;
     void media?.ready('webrtc', false).catch(() => {
       if (media === player.current && !closeRequested.current)
         recovery.fail('Unable to pause the microphone.');
     });
     recovery.reconnecting();
-  }, [recovery]);
+  }, [recovery, previews]);
 
   const captionPersisted = useCallback((messageId: string, sequence: number) => {
     const previous = captions.current.get(messageId);
@@ -399,8 +402,14 @@ export function useLiveVoiceProtocol(options: Options) {
           presence.output(String(payload.audio), Number(payload.audioSequence), () => player.current?.report());
         break;
       case 'voice.playback.clear':
+        if (payload.reason === 'interrupted') previews.clear('assistant');
         presence.clear(true);
         player.current?.clear();
+        break;
+      case 'voice.caption.preview':
+        if (session.current?.ready && !closeRequested.current && rtcReadiness.current.worker
+          && (!player.current?.isRtc || rtcReadiness.current.browser))
+          previews.update(payload);
         break;
       case 'voice.session.state':
         if (payload.state === 'closing') {
@@ -544,7 +553,7 @@ export function useLiveVoiceProtocol(options: Options) {
 
         break;
     }
-  }, [presence, stopMedia, caption, captionPersisted, recovery, mediaService, restoreRtcReadiness, suspendRtcReadiness]);
+  }, [presence, previews, stopMedia, caption, captionPersisted, recovery, mediaService, restoreRtcReadiness, suspendRtcReadiness]);
 
   const preparePlayback = useCallback((model?: VoiceModel) => {
     if (model)
@@ -613,6 +622,7 @@ export function useLiveVoiceProtocol(options: Options) {
     if (!player.current && (recoverySessionId.current || model.appTransports?.preferred === 'webrtc'))
       preparePlayback(model);
 
+    previews.clear();
     presence.clear();
     player.current?.reset();
 
@@ -656,7 +666,7 @@ export function useLiveVoiceProtocol(options: Options) {
       },
       voiceInstructions: recoverySessionId.current ? undefined : voiceInstructions
     });
-  }, [presence, receive, preparePlayback]);
+  }, [presence, previews, receive, preparePlayback]);
 
   const accept = useCallback((data: string) => {
     try {
@@ -843,6 +853,7 @@ export function useLiveVoiceProtocol(options: Options) {
     pendingRequests,
     briefing: briefing.pending ? { count: briefing.pending.count, answer: briefing.answer } : undefined,
     entries,
+    previews,
     decideCompanion,
     presence,
     error,

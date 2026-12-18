@@ -89,8 +89,8 @@ describe('AddAssistantModal', () => {
     await user.type(instructions, 'Cite the source material.');
     await user.click(screen.getByRole('checkbox', { name: 'Toggle enabled for search_docs' }));
 
-    expect(screen.getByLabelText('GPT Live delegation')).toHaveValue('');
-    await user.selectOptions(screen.getByLabelText('GPT Live delegation'), 'responses');
+    expect(screen.getByLabelText('Live voice tool handling')).toHaveValue('');
+    await user.selectOptions(screen.getByLabelText('Live voice tool handling'), 'responses');
     const create = screen.getByRole('button', { name: 'Create' });
     expect(create).toHaveAttribute('type', 'submit');
     expect(create).toHaveAttribute('form', 'add-assistant-form');
@@ -181,8 +181,8 @@ describe('AddAssistantModal', () => {
     expect(screen.getByLabelText('Description')).toHaveValue('Finds project context');
     expect(screen.getByLabelText('Instructions')).toHaveValue('Cite the source material.');
     expect(screen.getByLabelText('Model')).toHaveValue('model-a');
-    expect(screen.getByLabelText('GPT Live delegation')).toHaveValue('client');
-    await user.selectOptions(screen.getByLabelText('GPT Live delegation'), '');
+    expect(screen.getByLabelText('Live voice tool handling')).toHaveValue('client');
+    await user.selectOptions(screen.getByLabelText('Live voice tool handling'), '');
     expect(screen.getByRole('checkbox', { name: 'Toggle enabled for search_docs' })).toBeChecked();
 
     await user.clear(screen.getByLabelText('Name'));

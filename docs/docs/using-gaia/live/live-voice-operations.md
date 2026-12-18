@@ -72,6 +72,30 @@ the configured Application Default Credentials can refresh and that the selected
 supports the model. Avoid logging credentials, query strings or tokens. A successful
 Google AI or OpenAI session does not verify the corresponding Vertex or Azure route.
 
+## Meta Muse Realtime Voice
+
+Enable [Muse Realtime Voice](../../core-concepts/live.md#meta-muse-realtime-voice)
+on the API and media workers together. The worker opens an outbound WebSocket to
+`wss://api.meta.ai/v1/voice/realtime` and authenticates in its first frame.
+Do not log that frame. The client transport can remain WebSocket or WebRTC.
+
+Check `muse_handshake` diagnostics for startup failures and `muse_stream` for an
+interrupted call. Check the key's access to both models when only hosted mode fails.
+After updating the key, voice, end-of-turn delay or delegation preference, start a
+new session. Muting sends silence and keeps the billable session open. End the call
+to stop usage. Meta limits a session to one hour, and shorter GAIA limits still apply.
+
+### Streaming captions
+
+The active call emits `voice.caption.preview` events with an opaque `id`, a
+`speaker` (`user` or `assistant`) and `text`. Replace that speaker's preview with
+the latest snapshot. Empty text clears only the matching ID. Clear both previews
+on disconnect or call replacement. A slow connection can skip intermediate updates.
+
+Keep previews local to the active call. They are temporary, have no replay or recording
+ID, and can differ from the final words. Use the ordinary conversation events for saved
+text and playback. Clients that ignore previews still receive the final transcript.
+
 ## Azure GPT-Live 1.1
 
 Deploy `gpt-live-1.1` on an Azure OpenAI resource. Set the same Live configuration on

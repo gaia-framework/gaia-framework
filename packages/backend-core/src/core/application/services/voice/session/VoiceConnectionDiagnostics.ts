@@ -16,6 +16,7 @@ export type VoiceMetrics = Pick<MetricsService, 'incrementCounter' | 'recordHist
 export const voiceDiagnosticStages = [
   'offer', 'create', 'sideband', 'answer', 'provider_ready', 'receipt_synthesis', 'receipt_transcription', 'receipt_mismatch',
   'interaction_create', 'interaction_stream', 'interaction_resume', 'worker_audio', 'worker_control',
+  'muse_handshake', 'muse_stream',
   'room_admission', 'room_connection', 'provider_startup', 'client_media_ready', 'media_recovery'
 ] as const;
 const diagnosticStages = new Set<string>(voiceDiagnosticStages);
@@ -28,6 +29,8 @@ const closeReasons = new Set([
   'live_provider_configuration_invalid', 'voice_media_startup_failed', 'voice_media_readiness_timeout',
   'voice_media_transport_failed', 'voice_media_control_overload', 'voice_media_invalid_audio',
   'google_live_invalid_audio', 'google_live_audio_backlog',
+  'meta_live_session', 'meta_live_unavailable', 'meta_live_timeout', 'meta_live_rejected', 'meta_live_disconnected',
+  'meta_live_protocol', 'meta_live_congestion', 'meta_live_connection', 'meta_live_send', 'meta_live_delegation', 'meta_live_safety',
   'google_live_invalid_session', 'google_live_timeout', 'google_live_invalid_event', 'google_live_disconnected', 'google_live_connection',
   'google_live_send', 'google_live_congestion', 'google_live_provider', 'google_live_transcript_limit',
   'voice_media_invalid_event', 'voice_media_startup_timeout', 'live_invalid_provider_event', 'live_configuration_mismatch'

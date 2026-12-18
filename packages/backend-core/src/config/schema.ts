@@ -2317,6 +2317,20 @@ const AiSchema = z.object({
         videoEnabled: zBool.default(true),
         thinkingLevel: z.enum(['low', 'medium', 'high']).optional(),
       }).strict().optional(),
+      meta: z.object({
+        enabled: zBool.default(false)
+          .describe('Enable Muse Realtime Voice using ai.llm.providers.meta.apiKey. Meta chat can stay disabled.'),
+        endpointingDelayMs: zNum.pipe(z.number().int().min(200).max(1000).multipleOf(200)).default(600)
+          .describe('Silence before Muse ends a turn, in milliseconds. Choose 200, 400, 600, 800 or 1000.'),
+        maxOutputTokens: z.preprocess(
+          value => typeof value === 'string' && !value.trim() ? undefined : value,
+          zNum.pipe(z.number().int().positive()).optional(),
+        ).describe('Optional maximum tokens per spoken reply. Leave blank to use the Muse default.'),
+        responsesModel: z.string().trim().max(128).regex(/^muse-[a-z0-9][a-z0-9._-]*$/).default('muse-ember-1.1')
+          .describe('Muse model ID for Meta-hosted Responses delegation. The voice API key needs access to this model.'),
+        reasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('low')
+          .describe('Reasoning effort for Meta-hosted Responses delegation.'),
+      }).strict().optional(),
       familiar: z.object({
         enabled: zBool.default(false),
         apiKey: z.string().trim().optional(),

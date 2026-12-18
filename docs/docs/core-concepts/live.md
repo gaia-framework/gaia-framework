@@ -255,13 +255,13 @@ voiceMedia:
 ```
 
 In the web app, expand **Assistants** in the sidebar. Open the assistant’s menu, choose **Edit**,
-select **OpenAI Responses** under **GPT Live delegation**, and save. Select the assistant and
+select **Provider (Responses)** under **Live voice tool handling**, and save. Select the assistant and
 start a new voice call. Calls without an assistant use the backend default.
 To set the same preference through the API, send `{"voiceDelegationMode":"responses"}` to
 `PATCH /api/v1/assistants/{id}`. Use `"client"` to select client delegation explicitly or
 `null` to inherit the backend default. Start a new call with that assistant to pick up the
-change. For one call, select an OpenAI GPT-Live model in the voice dialog or conversation header, open
-**Advanced → Tool handling**, and choose **GAIA (Client)** or **OpenAI Responses** before
+change. For one call, select a model that offers both modes in the voice dialog or conversation header, open
+**Advanced → Tool handling**, and choose **GAIA (client)** or **Provider (Responses)** before
 connecting. **Use assistant default** shows the inherited mode. A reconnect resumes the mode
 saved on the original voice session. Sessions created before mode selection was available
 resume with client delegation.
@@ -297,6 +297,57 @@ voiceMedia:
   worker:
     mode: supervised
 ```
+
+### Meta Muse Realtime Voice
+
+Set `META_LIVE_ENABLED=true` and supply `META_API_KEY` on the server. Use a key with
+access to Muse Realtime Voice and, for hosted reasoning, the configured Muse model.
+Keep the API and voice workers on the same version and configuration. The voice switch is
+independent of Meta chat and transcription. Choose **Muse Realtime Voice 1.0** in the
+Live model picker and select a voice before connecting. The default voice is `jade`.
+
+| Tool handling | How a request reaches GAIA |
+| --- | --- |
+| GAIA (client) | Muse hands the spoken request to GAIA. The reasoning models in `voiceMedia.backendModels` decide what to do. The app never needs a Meta key. |
+| Provider (Responses) | Meta supplies the conversation and the selected function definitions to a Muse reasoning model. GAIA reviews the caller's request and enforces permissions and approvals before executing any proposed work. Meta bills this reasoning separately. |
+
+Both modes send microphone audio and the prepared conversation context to Meta. Muse
+speaks the answer, including approval questions and later outcomes from Activity.
+After a disconnect GAIA opens a new provider session with recent history. An in-flight
+GAIA task retains its own lifecycle. Check Activity before repeating a request.
+Camera streaming is unavailable for Muse. Images sent through chat use GAIA's separate
+analysis path. Assistant clips and optional full-call recordings follow the existing storage policy.
+
+Both modes show live captions for you and Muse. Text appears in short bursts and can
+change as the speaker continues. A partial “yes” never authorizes a tool. GAIA uses
+the final transcript for conversation history and approval review. If you interrupt
+Muse, the unfinished caption clears and an interrupted approval question does not
+count as a completed question.
+
+The supplied YAML uses the following defaults. Keep secrets out of source control.
+
+```yaml
+ai:
+  speech:
+    live:
+      meta:
+        enabled: true
+        endpointingDelayMs: 600
+        responsesModel: muse-ember-1.1
+        reasoningEffort: low
+voiceMedia:
+  delegationMode: client
+```
+
+Use `META_LIVE_ENDPOINTING_DELAY_MS` to tune the pause before Muse replies.
+Optionally cap spoken replies with `ai.speech.live.meta.maxOutputTokens`
+(`META_LIVE_MAX_OUTPUT_TOKENS`). Leaving it unset preserves Meta's default.
+Set `META_LIVE_RESPONSES_MODEL` and `META_LIVE_REASONING_EFFORT` for hosted mode.
+The shared default `voiceMedia.delegationMode` uses `GPT_LIVE_DELEGATION_MODE`.
+A per-call selection takes precedence over the assistant setting and the deployment default.
+Modes are fixed for the call. Muse uses Meta's [voice WebSocket and Responses delegation](https://dev.meta.ai/docs/muse-realtime-voice).
+Only GAIA's selected functions are advertised. Meta's independently executed web search is
+excluded so tool access stays under GAIA policy.
 
 ### Gemini Live 1 and Gemini Live Duplex 1
 

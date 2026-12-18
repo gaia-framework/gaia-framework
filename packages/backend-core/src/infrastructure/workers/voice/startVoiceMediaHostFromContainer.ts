@@ -11,6 +11,8 @@ import type { VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart } 
 import type { VoiceSessionRepository } from '../../../core/domain/ports/repositories/voice/VoiceSessionRepository.js';
 import type { LoggerService } from '../../../core/domain/ports/services/LoggerService.js';
 import { GoogleLiveConnection } from '../../../core/infrastructure/ai/llm/providers/google/live/GoogleLiveConnection.js';
+import { MetaLiveConnection } from '../../../core/infrastructure/ai/llm/providers/meta/live/MetaLiveConnection.js';
+import { META_LIVE_MODEL, META_LIVE_VOICES, metaLiveKey, metaLiveOptions } from '../../../core/infrastructure/ai/llm/providers/meta/live/MetaLiveConfig.js';
 import { googleLiveKey, googleVideoEnabled, GOOGLE_LIVE_VOICES, isGoogleLiveModel } from '../../../core/infrastructure/ai/llm/providers/google/live/GoogleLiveConfig.js';
 import { FamiliarLiveConnection } from '../../../core/infrastructure/ai/llm/providers/familiar/live/FamiliarLiveConnection.js';
 import { familiarLiveEnabled, FAMILIAR_LIVE_BASE_URL, FAMILIAR_LIVE_MODEL, FAMILIAR_LIVE_VOICES } from '../../../core/infrastructure/ai/llm/providers/familiar/live/FamiliarLiveConfig.js';
@@ -79,6 +81,8 @@ export async function startVoiceMediaHostFromContainer(
   listener.signal?.throwIfAborted();
 
   const googleKey = googleLiveKey(config);
+  const metaKey = metaLiveKey(config);
+  const muse = metaLiveOptions(config);
   const openAIKey = config.getOptionalString('ai.llm.providers.openai.apiKey');
   const client = openAIKey ? new OpenAI({ apiKey: openAIKey, maxRetries: 0, timeout: 15000 }) : undefined;
   const azure = azureLiveConfig(config);
@@ -95,6 +99,13 @@ export async function startVoiceMediaHostFromContainer(
   const familiarUrl = config.getOptionalString('ai.speech.live.familiar.apiUrl') ?? FAMILIAR_LIVE_BASE_URL;
 
   const connect: VoiceWorkerProviderFactory = providerFactory ?? ((input, peer, sink) => {
+    if (input.model === META_LIVE_MODEL) {
+      if (!metaKey || input.responsesBackend)
+        throw new Error('Muse Realtime Voice is unavailable.');
+
+      return new MetaLiveConnection({ ...muse, key: metaKey }, input, sink);
+    }
+
     if (isGoogleLiveModel(input.model)) {
       if (!googleKey || input.responsesPlan || input.responsesBackend)
         throw new Error('Google Live is unavailable.');
@@ -163,6 +174,12 @@ export async function startVoiceMediaHostFromContainer(
     host: listener.host ?? '127.0.0.1',
     failed: code => logger.warn('Voice media cleanup deferred to recovery', { code }),
     authorize: async identity => {
+      if (identity.model === META_LIVE_MODEL) {
+        return !!metaKey && META_LIVE_VOICES.some(voice => voice.id === identity.voice)
+          && (!identity.responsesPlan || identity.responsesPlan.model === muse.responsesModel)
+          && await ownership.admitOrRenew(identity);
+      }
+
       if (isGoogleLiveModel(identity.model)) {
         return !!googleKey && !identity.responsesPlan && GOOGLE_LIVE_VOICES.some(voice => voice.id === identity.voice)
           && await ownership.admitOrRenew(identity);
@@ -213,7 +230,10 @@ export async function startVoiceMediaHostFromContainer(
         record, clips, sessions, extractor,
         () => archive?.seal() ?? Promise.resolve(),
         (entry, clip) => receive({ type: 'clip', entry, clip }),
-        { logger, enabled: saveAssistant, groupingMs: config.getNumber('ai.speech.live.transcriptGroupingMs') }
+        {
+          logger, enabled: saveAssistant, groupingMs: config.getNumber('ai.speech.live.transcriptGroupingMs'),
+          exactReplyBounds: admission.model === META_LIVE_MODEL,
+        }
       );
 
       const recoverCaptions = async () => {
