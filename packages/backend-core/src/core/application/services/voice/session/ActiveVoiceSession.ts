@@ -67,6 +67,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
   private sentInputSamples = 0;
   private readyAt = 0;
   private clientReady = false;
+  pendingHandoffUntil = 0;
   private lastVideoAt = -Infinity;
   private pendingOutputAudio: Uint8Array[] = [];
   private pendingOutputBytes = 0;
@@ -430,8 +431,19 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       case 'receipt_audio':
         this.receiptTelemetry.activity('first_audio', { provenance: 'provider_worker_pcm', workerObservedAt: event.receivedAt }, event.commandId);
         break;
+      case 'caption_preview':
+        // Drafts can change. Keep them outside history, intake, approvals and clip attribution.
+        if (!this.closing && this.identity.status === 'active' && !this.quarantineUnbackedInput(event))
+          this.emit('voice.caption.preview', { id: event.id, speaker: event.speaker, text: event.text });
+        break;
       case 'transcript':
         this.transcript(event);
+        break;
+      case 'delegation_pending':
+        // A hosted model is still deciding whether to propose a tool. Avoid
+        // reinterpreting this same turn as a correction to the previous task.
+        this.pendingHandoffUntil = event.active ? performance.now() + 15_000 : 0;
+        if (event.active) this.initialSpokenHandoff = undefined;
         break;
       case 'delegation':
         {
@@ -600,7 +612,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       this.outputAudio(pcm);
   }
 
-  private quarantineUnbackedInput(event: Extract<VoiceProviderEvent, { type: 'transcript' }>): boolean {
+  private quarantineUnbackedInput(event: Extract<VoiceProviderEvent, { type: 'transcript' | 'caption_preview' }>): boolean {
     // Only WS ingress observes every post-mute PCM frame in this fresh provider epoch.
     // Never reset eligibility on mute: an earlier real frame may produce a delayed caption.
     if (event.speaker !== 'user' || this.identity.clientTransport !== 'websocket'
@@ -689,6 +701,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       endMs: event.endMs,
       receivedAt: Date.now()
     };
+    if (event.completeReply && event.speaker === 'assistant') this.projection.startAssistantMessage();
     const entry = this.projection.append(fragment);
 
     if (!entry)

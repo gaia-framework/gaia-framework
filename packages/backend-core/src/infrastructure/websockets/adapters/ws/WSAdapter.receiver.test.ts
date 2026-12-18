@@ -12,7 +12,7 @@ import { LiveTranscriptionAppService } from '../../../../core/application/servic
 import { ConfigService } from '@gaia-framework/config';
 
 describe('WSAdapter Live receiver scheduling', () => {
-  for (const platform of ['openai', 'azure', 'google', 'familiar']) {
+  for (const platform of ['openai', 'azure', 'google', 'familiar', 'meta']) {
     it(`admits the ${platform} platform hint without relaxing Live authentication`, async () => {
       const fixture = await receiverFixture(false, `?platform=${platform}`);
       try {

@@ -1448,6 +1448,8 @@ const Chat: React.FC = () => {
                 onRefreshMediaUrl={handleRefreshMediaUrl}
               />
             )}
+            {voice?.showing && conversationId && activeConversationId === conversationId && !sourceId &&
+              <div style={{ display: 'contents' }} ref={voice.setCaptionSlot} />}
             {activeConversationId && activePendingRun?.recoveryState === 'detached' && recoverPendingRun && (
               <RunRecoveryNotice key={`${activeConversationId}:${activePendingRun.runId}`}
                 onRecover={() => recoverPendingRun(activeConversationId, activePendingRun.runId)} />

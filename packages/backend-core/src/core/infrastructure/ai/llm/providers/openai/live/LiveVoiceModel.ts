@@ -23,6 +23,7 @@ export function liveVoiceModel(
     capabilities: {
       continuousAudio: true,
       delegatedWork: true,
+      delegationModes: ['client', 'responses'],
       textContext: true,
       assistantRecording: config.getOptionalBoolean('objectStorage.enabled') ?? false,
       fullCallRecording: (config.getOptionalBoolean('ai.speech.live.fullCallRecordingEnabled') ?? false)

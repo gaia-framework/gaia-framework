@@ -1,0 +1,20 @@
+.voice-caption-preview {
+  display: flow-root;
+  flex-shrink: 0;
+}
+
+.voice-caption-preview-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.voice-caption-preview-text::after {
+  content: "";
+  display: inline-block;
+  inline-size: 2px;
+  block-size: .95em;
+  margin-inline-start: .15em;
+  vertical-align: -.1em;
+  background: var(--voice-call-accent, currentColor);
+  opacity: .8;
+}

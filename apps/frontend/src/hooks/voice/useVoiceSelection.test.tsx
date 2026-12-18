@@ -1,4 +1,5 @@
 import { StrictMode } from 'react';
+import userEvent from '@testing-library/user-event';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '../../types';
@@ -142,12 +143,65 @@ it.each(['modal', 'inline'])('offers the inherited mode and a per-call choice in
   fireEvent.change(picker(), { target: { value: live.id } });
   fireEvent.click(screen.getByText('Advanced'));
   const choice = screen.getByRole('combobox', { name: 'Tool handling' });
-  expect(choice).toHaveDisplayValue('Use assistant default · OpenAI Responses');
+  expect(choice).toHaveDisplayValue('Use assistant default · Provider (Responses)');
   fireEvent.change(choice, { target: { value: 'client' } });
   expect(fixture.setDelegationMode).toHaveBeenCalledWith('client');
   fixture.status = 'Ready';
   view.rerender(panel());
   expect(screen.queryByRole('combobox', { name: 'Tool handling' })).toBeNull();
+});
+
+it('finds a voice by language or tone in large catalogs without changing other models', async () => {
+  const user = userEvent.setup();
+  const voices = Array.from({ length: 30 }, (_, i) => ({ id: 'v' + i, displayName: 'Voice ' + i }));
+  const muse: VoiceModel = {
+    ...live, id: 'meta:muse-realtime-voice-1.0', displayName: 'Muse Realtime Voice 1.0',
+    provider: 'meta', providerModel: 'muse-realtime-voice-1.0', defaultVoice: 'v0',
+    voices: [...voices, { id: 'jade', displayName: 'Jade · English (US)', tone: 'Rounded, smooth' }]
+  };
+
+  fixture.listModels.mockResolvedValue({ protocolVersions: [0, 1], models: [fallback, muse] });
+  render(modal());
+  await waitFor(() => expect(connect()).toBeEnabled());
+  fireEvent.change(picker(), { target: { value: muse.id } });
+  const voice = screen.getByRole('combobox', { name: 'Voice' });
+  await user.click(voice);
+  await user.clear(voice);
+  await user.type(voice, 'english');
+  expect(await screen.findByRole('option', { name: /Jade/ })).toBeVisible();
+  await user.clear(voice);
+  await user.type(voice, 'SMOOTH');
+  await user.click(await screen.findByRole('option', { name: /Jade/ }));
+  expect(voice).toHaveValue('Jade · English (US)');
+  expect(fixture.setSettings).not.toHaveBeenCalled();
+
+  fireEvent.change(picker(), { target: { value: fallback.id } });
+  expect(screen.getByRole('combobox', { name: 'Voice' })).toHaveValue('marin');
+});
+
+it('offers both available tool modes for Muse and hides them on client-only models', async () => {
+  const muse: VoiceModel = {
+    ...live, id: 'meta:muse-realtime-voice-1.0', displayName: 'Muse Realtime Voice',
+    provider: 'meta', providerModel: 'muse-realtime-voice-1.0',
+    capabilities: { ...live.capabilities, delegatedWork: true, delegationModes: ['client', 'responses'] }
+  };
+  const clientOnly: VoiceModel = {
+    ...muse, id: 'google:gemini-live-1', provider: 'google', providerModel: 'gemini-live-1',
+    displayName: 'Gemini Live 1', capabilities: { ...muse.capabilities, delegationModes: ['client'] }
+  };
+
+  fixture.listModels.mockResolvedValue({ protocolVersions: [0, 1], models: [fallback, muse, clientOnly] });
+  render(modal());
+  await waitFor(() => expect(connect()).toBeEnabled());
+  fireEvent.change(picker(), { target: { value: muse.id } });
+  fireEvent.click(screen.getByText('Advanced'));
+  const choice = screen.getByRole('combobox', { name: 'Tool handling' });
+  expect(choice).toHaveDisplayValue('Use assistant default · Provider (Responses)');
+  fireEvent.change(choice, { target: { value: 'responses' } });
+  expect(fixture.setDelegationMode).toHaveBeenCalledWith('responses');
+
+  fireEvent.change(picker(), { target: { value: clientOnly.id } });
+  expect(screen.queryByText('Advanced')).toBeNull();
 });
 
 it.each(['modal', 'inline'])('describes the Familiar call limits in the %s picker', async layout => {

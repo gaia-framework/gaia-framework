@@ -33,6 +33,7 @@ export class VoiceMessageClipCoordinator {
       logger?: LatencyLogger;
       enabled: boolean;
       groupingMs: number;
+      exactReplyBounds?: boolean;
       signal?: AbortSignal
     }
   ) {
@@ -163,6 +164,7 @@ export class VoiceMessageClipCoordinator {
           clip = {
             ...clip,
             ...voiceClipCoverage(entry, sources, neighbors, {
+              exactReplyBounds: this.options.exactReplyBounds,
               observeTrailingWindow: !finalizing,
               recordedEndSample: finalizing ? recordedEndSample ?? clip.endSample + VOICE_CLIP_TRAILING_SAMPLES : undefined
             })

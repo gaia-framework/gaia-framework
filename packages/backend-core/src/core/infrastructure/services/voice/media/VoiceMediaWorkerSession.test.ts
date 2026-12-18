@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
 import WebSocket from 'ws';
-import { VoiceMediaWorkerSession, type MediaAdmission } from './VoiceMediaWorkerSession.js';
+import { MediaAdmissionSchema, VoiceMediaWorkerSession, type MediaAdmission } from './VoiceMediaWorkerSession.js';
 
 describe('Voice media lease observations', () => {
   const sandbox = sinon.createSandbox();
@@ -13,6 +13,54 @@ describe('Voice media lease observations', () => {
     generation: 1, mediaGeneration: 1, epoch: 1, transport: 'websocket',
     model: 'gpt-live-1.1', voice: 'marin', history: [], instructions: 'private'
   };
+
+  it('admits Muse with either delegation mode and rejects unknown voice models', () => {
+    const muse = {
+      ...admission,
+      sessionId: 'ef4dbba3-4427-4866-aa7d-e7d465da2328',
+      model: 'muse-realtime-voice-1.0',
+      voice: 'jade',
+    };
+    const responsesPlan = { model: 'muse-ember-1.1', instructions: '', functions: [] };
+
+    assert.deepEqual(MediaAdmissionSchema.parse(muse), muse);
+    assert.deepEqual(MediaAdmissionSchema.parse({ ...muse, responsesPlan }).responsesPlan, responsesPlan);
+    assert.equal(MediaAdmissionSchema.safeParse({ ...muse, model: 'muse-unknown' }).success, false);
+  });
+
+  it('sheds intermediate captions under pressure while still delivering clears and final words', async () => {
+    const control = sandbox.createStubInstance(WebSocket);
+    const audio = sandbox.createStubInstance(WebSocket);
+    let queued = 0;
+    Object.defineProperties(control, {
+      readyState: { value: WebSocket.OPEN },
+      bufferedAmount: { get: () => queued },
+    });
+    const worker = new VoiceMediaWorkerSession(admission, control, audio, sandbox.stub(), sandbox.stub());
+    const draft = { type: 'caption_preview', speaker: 'user', text: 'One', id: 'draft' } as const;
+    const final = { type: 'transcript', speaker: 'user', text: 'One more.', id: 'final', startMs: 0, endMs: 650 } as const;
+
+    try {
+      await worker.start((_, receive) => {
+        receive(draft);
+        queued = 16384;
+        receive({ ...draft, text: 'One more' });
+        receive({ ...draft, text: '' });
+        receive(final);
+
+        return {
+          close: sandbox.stub().resolves(), appendContext: sandbox.stub(),
+          appendAudio: sandbox.stub(), setMicrophoneMuted: sandbox.stub(),
+        };
+      });
+
+      assert.deepEqual(control.send.args.map(([data]) => JSON.parse(String(data)).event), [
+        draft, { ...draft, text: '' }, final,
+      ]);
+    } finally {
+      await worker.close();
+    }
+  });
 
   for (const outcome of ['denied', 'error'] as const) {
     it('ignores a late lease ' + outcome + ' after a normal hang-up', async () => {

@@ -7,6 +7,7 @@ import { useVoiceSelection } from '../../../hooks/voice/useVoiceSelection';
 import VoiceCallModal from '../../Modals/VoiceCallModal';
 import VoiceCallInlinePanel from './VoiceCallInlinePanel';
 import { LiveVoiceControls } from './LiveVoiceControls';
+import { VoiceCaptionPreview } from './VoiceCaptionPreview';
 import { FloatingVoiceCall } from './FloatingVoiceCall';
 import type { CallDock } from './VoiceCallShell';
 
@@ -146,6 +147,9 @@ function VoiceSession({
 
   return <>
     {panel}
+    {isLive && ready && view === 'inline' && placement?.captionSlot && !placement.minimized
+      && live.conversationId === conversationId && live.previews &&
+      createPortal(<VoiceCaptionPreview previews={live.previews} />, placement.captionSlot)}
     {hasControls && createPortal(
       <LiveVoiceControls compact showInput={model.capabilities.textContext !== false} live={live}
         onReturn={placement?.minimized ? () => { setView('inline'); placement.restore(); } : undefined}

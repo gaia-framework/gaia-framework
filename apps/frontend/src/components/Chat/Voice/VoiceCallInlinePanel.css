@@ -56,12 +56,6 @@
 }
 
 .voice-inline-guidance { font-size: .9rem; }
-.voice-inline-guidance textarea {
-  color: inherit;
-  background: transparent;
-  border-color: #8d969f;
-}
-.voice-inline-guidance textarea::placeholder { color: inherit; opacity: .7; }
 .voice-call-settings-guidance { margin-block: .75rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .App.dark .voice-call-inline-title-row .btn-outline-secondary {
   --bs-btn-color: #d5d9de;
@@ -193,28 +187,50 @@
   color: #bfc4cc;
 }
 
-.App.dark .voice-call-inline-controls .form-select {
-  background-color: #303030;
-  border-color: #555;
-  color: #f3f4f6;
-  color-scheme: dark;
-}
-
+.voice-call-settings { --voice-call-field-height: 2.5rem; }
 .voice-call-settings .form-label { margin-bottom: .5rem; font-weight: 600; }
-.voice-call-settings .form-select { min-height: 40px; }
 .voice-call-settings.light .modal-content { background: #fff; color: #202124; border-color: #ddd; }
 .voice-call-settings.dark .modal-content { background: #282828; color: #f3f4f6; border-color: #444; }
 .voice-call-settings-hint { margin: 1rem 0 0; font-size: .875rem; color: #666; }
-.voice-call-settings.dark .form-select {
-  background-color: #303030;
-  border-color: #555;
-  color: #f3f4f6;
-  color-scheme: dark;
-}
 .voice-call-settings.dark .voice-call-settings-hint { color: #bfc4cc; }
 
+.voice-call-inline-panel,
+.voice-call-settings {
+  --voice-call-field: #fff;
+  --voice-call-border: #ced4da;
+  --voice-call-text: #202124;
+  --voice-call-accent: #0b6fae;
+  color-scheme: light;
+}
+
+.voice-call-inline-panel[data-bs-theme="dark"],
+.voice-call-settings.dark {
+  --voice-call-field: #303030;
+  --voice-call-border: #555;
+  --voice-call-text: #f3f4f6;
+  --voice-call-accent: #71c7ff;
+  color-scheme: dark;
+}
+
+:is(.voice-call-connect, .voice-call-settings, .voice-call-inline-main > details) :is(.form-select, .form-control) {
+  min-height: var(--voice-call-field-height, 2.375rem);
+  border-radius: .5rem;
+  border-color: var(--voice-call-border);
+  background-color: var(--voice-call-field);
+  color: var(--voice-call-text);
+}
+
+:is(.voice-call-connect, .voice-call-settings, .voice-call-inline-main > details) :is(.form-select, .form-control):focus {
+  border-color: var(--voice-call-accent);
+  box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--voice-call-accent) 18%, transparent);
+}
+
+:is(.voice-call-connect, .voice-call-settings, .voice-call-inline-main > details) :is(.form-select, .form-control):disabled {
+  opacity: .7;
+}
+
 /* Bootstrap's default chevron is nearly invisible on the dark call surface. */
-.App.dark .voice-call-inline-controls .form-select,
+.voice-call-inline-panel[data-bs-theme="dark"] .form-select,
 .voice-call-settings.dark .form-select,
 .voice-call-modal.dark .form-select {
   --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23c4c9d0' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m3 6 5 5 5-5'/%3e%3c/svg%3e");
@@ -223,14 +239,13 @@
 .voice-call-inline-panel {
   scrollbar-color: color-mix(in srgb, currentColor 42%, transparent) transparent;
 }
-.voice-call-inline-controls :is(.form-select, .btn) {
+.voice-call-inline-controls .btn {
   min-height: 2.375rem;
   border-radius: .5rem;
 }
 @media (pointer: coarse) {
-  .voice-call-inline-panel :is(.form-select, .btn, summary),
-  .voice-call-settings .form-select,
-  .voice-call-modal .form-select {
+  .voice-call-inline-panel :is(.btn, summary),
+  :is(.voice-call-inline-panel, .voice-call-settings, .voice-call-modal) :is(.form-select, .model-picker-input input) {
     min-height: 44px;
     align-content: center;
   }
@@ -247,13 +262,13 @@
   align-items: end;
 }
 .voice-call-selectors { display: contents; }
-.voice-call-selectors .form-label {
+.voice-call-inline-panel .form-label {
   font-size: .85rem;
   font-weight: 600;
   margin-bottom: .3rem;
 }
 .voice-call-selectors > div { min-width: 0; }
-.voice-call-selectors .form-select {
+.voice-call-inline-panel .form-select {
   min-width: 0;
   width: 100%;
   max-width: none;

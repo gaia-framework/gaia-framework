@@ -5,11 +5,17 @@ interface VoiceMediaWorkerFlags {
   gptLiveEnabled?: boolean;
   familiarEnabled?: boolean;
   googleEnabled?: boolean;
+  metaEnabled?: boolean;
   gptLiveRollback?: boolean;
 }
 
 interface VoiceHostingConfiguration {
-  ai?: { speech?: { live?: { enabled?: boolean; familiar?: { enabled?: boolean }; google?: { enabled?: boolean } } } };
+  ai?: { speech?: { live?: {
+    enabled?: boolean;
+    familiar?: { enabled?: boolean };
+    google?: { enabled?: boolean };
+    meta?: { enabled?: boolean };
+  } } };
   voiceMedia: {
     primaryWebSocketRollback: boolean;
     worker: { mode: 'inline' | 'supervised' | 'external' };
@@ -19,13 +25,15 @@ interface VoiceHostingConfiguration {
 }
 
 function requiresVoiceMediaWorker(flags: VoiceMediaWorkerFlags): boolean {
-  return flags.googleEnabled === true || flags.familiarEnabled === true || (flags.gptLiveEnabled === true && !flags.gptLiveRollback);
+  return flags.googleEnabled === true || flags.metaEnabled === true || flags.familiarEnabled === true
+    || (flags.gptLiveEnabled === true && !flags.gptLiveRollback);
 }
 
 export function requiresConfiguredVoiceMediaWorker(config: ConfigService): boolean {
   return requiresVoiceMediaWorker({
     gptLiveEnabled: config.getOptionalBoolean('ai.speech.live.enabled'),
     googleEnabled: config.getOptionalBoolean('ai.speech.live.google.enabled'),
+    metaEnabled: config.getOptionalBoolean('ai.speech.live.meta.enabled'),
     familiarEnabled: config.getOptionalBoolean('ai.speech.live.familiar.enabled'),
     gptLiveRollback: config.getOptionalBoolean('voiceMedia.primaryWebSocketRollback'),
   });
@@ -40,6 +48,7 @@ export function validateVoiceHostingConfiguration(
   const flags = {
     gptLiveEnabled: live?.enabled,
     googleEnabled: live?.google?.enabled,
+    metaEnabled: live?.meta?.enabled,
     familiarEnabled: live?.familiar?.enabled,
     gptLiveRollback: config.voiceMedia.primaryWebSocketRollback,
   };

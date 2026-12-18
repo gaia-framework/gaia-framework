@@ -7,6 +7,7 @@ import { MinimizeCall } from '../Chat/Voice/FloatingVoiceCall';
 import { VoiceToolHandling } from '../Chat/Voice/VoiceToolHandling';
 import RealtimeVoiceApprovals from '../Chat/Voice/RealtimeVoiceApprovals';
 import { VoiceModelPicker } from '../Chat/Voice/VoiceModelPicker';
+import { VoiceCaptionPreview } from '../Chat/Voice/VoiceCaptionPreview';
 import Message from '../Chat/Messages/Message';
 import './VoiceCallModal.css';
 
@@ -109,6 +110,8 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
               content: [{ type: 'text', text: entry.text }]
             }} />
           </div>)}
+          {call.connectionStatus === 'Ready' && call.live.previews &&
+            <VoiceCaptionPreview previews={call.live.previews} />}
         </section></>}
       </section>}
       {!isLive && <div className="voice-call-panels">
