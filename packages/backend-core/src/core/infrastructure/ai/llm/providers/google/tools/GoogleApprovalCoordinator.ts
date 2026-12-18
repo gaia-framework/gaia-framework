@@ -12,6 +12,7 @@ import type { RunApprovalService } from "../../../../../../domain/services/runs/
 import type { ToolInvocationService } from "../../../../../../domain/services/tools/ToolInvocationService.js";
 import type { ToolInvocationContentItem } from "../../../../../../domain/models/messages/Message.js";
 import type { DefaultToolExecutor } from "../../../../tools/executors/DefaultToolExecutor.js";
+import { TOOL_CORRECTION_INSTRUCTION } from "../../../../tools/executors/ToolExecutionFailure.js";
 import { GEMINI_REPLAY_THOUGHT_SIGNATURE } from "../../../../../mappers/chat/google/GeminiChatMessageMapper.js";
 import { developerChatRoute, type GoogleChatRoute } from '../GoogleChatRoute.js';
 import { toGoogleJsonValue } from "./GoogleJsonValue.js";
@@ -150,13 +151,15 @@ export class GoogleApprovalCoordinator {
     const executing = await this.runApprovalService.markCheckpointExecuting(checkpoint.id, context.executionSession?.authority);
     const resolution = await this.executionCoordinator.resolveCheckpointToolCalls(executing, context);
     const consumed = await this.runApprovalService.markCheckpointConsumed(executing.id, context.executionSession?.authority);
+    const response = toFunctionResponseContent(resolution.results, executing.toolCalls);
+
+    if (context.voiceTaskCoordination && resolution.results.some(result => result.executionStatus !== "succeeded")) {
+      response.parts?.push({ text: TOOL_CORRECTION_INSTRUCTION });
+    }
 
     return {
       checkpoint: consumed,
-      contents: [
-        ...continuationContents,
-        toFunctionResponseContent(resolution.results, executing.toolCalls),
-      ],
+      contents: [...continuationContents, response],
       toolInvocations: await this.recordTerminalInvocations(resolution.checkpoint, context),
     };
   }

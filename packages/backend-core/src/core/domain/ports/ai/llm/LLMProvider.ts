@@ -49,6 +49,9 @@ export interface LLMProvider {
   /** Handles proposed calls through Run approval and invokes beforeFirstModelRequest at the first provider request. */
   supportsVoiceFirstTool?(model: string): boolean;
 
+  /** Prefer prompt-supplied schema and local validation for the tool-free voice selector. */
+  prefersVoiceDecisionJsonObject?(model: string): boolean;
+
   /** Generates a response from the LLM using the provided options. */
   getResponse(options: LLMResponseOptions): Promise<LLMResponse>;
 

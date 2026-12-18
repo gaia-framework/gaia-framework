@@ -13,7 +13,7 @@ describe('Explicit voice approval authority', () => {
 
   afterEach(() => sandbox.restore());
 
-  async function fixture() {
+  async function fixture(proposal: Partial<VoiceDelegationRecord> = {}) {
     const repository = sandbox.createStubInstance(KnexVoiceSessionRepository);
     const runs = sandbox.createStubInstance(RunAppServiceImpl);
     const text = sandbox.createStubInstance(OpenAILiveTextPolicy);
@@ -55,7 +55,8 @@ describe('Explicit voice approval authority', () => {
       contextRevision: 4,
       runId: 'run',
       status: 'dispatched',
-      resultDelivered: false
+      resultDelivered: false,
+      ...proposal
     };
     const decision: VoiceDelegationRecord = {
       ...target,
@@ -126,11 +127,25 @@ describe('Explicit voice approval authority', () => {
     };
   }
 
+  it('uses an Activity reminder for redactions and never reads the original payload', async () => {
+    const s = await fixture();
+    s.approval.approvalRequestId = 'changed';
+    s.approval.gatedToolCalls[0].displayArguments = {
+      value: { left: 37 }, collapsed: [], redactions: [{ path: 'right', reason: 'secret_field' }]
+    };
+    await s.service.offer(s.session, s.target, s.approval);
+    const speech = s.session.context.lastCall.args[5].speech;
+    assert.match(speech, /Activity/);
+    assert.doesNotMatch(speech, /37|64/);
+  });
+
   it('announces exact pending arguments once and records explicit consent through normal approval audit', async () => {
     const s = await fixture();
 
     assert(s.session.context.firstCall.args[1].includes('37'));
     assert(s.session.context.firstCall.args[1].includes('64'));
+    assert.equal(s.session.context.firstCall.args[2], null);
+    assert.equal(s.session.context.firstCall.args[5].speech, 'Do you approve running calculator with left 37, right 64?');
 
     assert.match(s.session.context.firstCall.args[1], /no action has executed/);
 
@@ -152,6 +167,63 @@ describe('Explicit voice approval authority', () => {
 
     sinon.assert.calledOnce(s.runs.approveRunApproval);
   });
+
+  for (const id of ['function:proposal', 'responses:proposal']) {
+    it(`returns the exact approval to ${id} and audits a subsequent spoken decision`, async () => {
+      const s = await fixture({ providerDelegationId: id });
+      const [, text, recipient, commandId] = s.session.context.firstCall.args;
+
+      assert.match(text, /Approval required.*37.*64/);
+      assert.equal(recipient, id);
+      assert.equal(commandId, s.target.approvalOffer?.commandId);
+      sinon.assert.notCalled(s.runs.approveRunApproval);
+
+      s.decision.providerDelegationId = 'gaia-context:spoken';
+      await s.service.decide(s.session, s.decision, s.target, s.approval, 'approve');
+
+      sinon.assert.calledOnceWithExactly(s.runs.approveRunApproval, 'run', 'approval', 'owner', {
+        source: 'realtime',
+        clientClass: id === 'function:proposal' ? 'live-voice' : 'gpt-live-voice'
+      });
+    });
+  }
+
+  it('uses the original function for a continuation but never sends an approval to an earlier epoch', async () => {
+    const s = await fixture({
+      providerDelegationId: 'gaia-context:continuation',
+      sourceProviderDelegationId: 'function:original'
+    });
+
+    assert.equal(s.session.context.firstCall.args[2], 'function:original');
+    s.identity.epoch++;
+    await s.service.offer(s.session, s.target);
+    assert.equal(s.session.context.lastCall.args[2], null);
+  });
+
+  for (const variant of ['current', 'ambiguous', 'old caption', 'previous connection', 'already dispatched'] as const)
+    it('binds only the consent function for an approval already under transcript review: ' + variant, async () => {
+      const s = await fixture();
+      s.decision.providerDelegationId = 'gaia-context:4';
+      s.decision.reviewScope = 'existing_work';
+      const handoff: VoiceDelegationRecord = {
+        ...s.decision,
+        id: 'handoff',
+        providerDelegationId: 'function:response',
+        reviewScope: 'delegated_request',
+        contextRevision: variant === 'old caption' ? 4 : 5,
+        epoch: variant === 'previous connection' ? 0 : 1,
+        status: variant === 'already dispatched' ? 'dispatched' : 'awaiting_context',
+        resolvedInput: undefined
+      };
+      s.records().push(handoff);
+      if (variant === 'ambiguous')
+        s.records().push({ ...handoff, id: 'other', providerDelegationId: 'function:other' });
+
+      await s.service.decide(s.session, s.decision, s.target, s.approval, 'approve');
+
+      sinon.assert.calledOnce(s.runs.approveRunApproval);
+      assert.equal(s.decision.sourceProviderDelegationId, variant === 'current' ? 'function:response' : undefined);
+    });
 
   it('reports an independent clarification hold after recording approval without clearing it', async () => {
     const s = await fixture();
@@ -352,8 +424,8 @@ describe('Explicit voice approval authority', () => {
     assert.equal(s.records()[1].approvalDecision?.state, 'uncertain');
   });
 
-  async function childFixture() {
-    const s = await fixture();
+  async function childFixture(proposal: Partial<VoiceDelegationRecord> = {}) {
+    const s = await fixture(proposal);
     const targets = new VoiceTaskApprovalTargets(s.repository, s.runs);
     const child: VoiceChildPendingApproval = {
       target: {
@@ -394,6 +466,22 @@ describe('Explicit voice approval authority', () => {
 
     return { ...s, service, child, targets, refresh, currentParent };
   }
+
+  it('correlates child approval with the parent function and retains the exact child authority', async () => {
+    const s = await childFixture({ providerDelegationId: 'function:parent' });
+    const [, text, recipient, commandId] = s.session.context.lastCall.args;
+
+    assert.match(text, /Child approval required.*Calculator/);
+    assert.equal(recipient, 'function:parent');
+    assert.equal(commandId, s.records()[0].childApprovalOffers?.['child-approval'].commandId);
+    assert(typeof commandId === 'string' && commandId.length <= 128);
+    await s.service.decideChild(s.session, s.decision, s.target, s.child, 'reject');
+
+    const audit = s.runs.rejectRunApproval.firstCall.args[3];
+    assert.equal(audit?.clientClass, 'live-voice');
+    assert.equal(audit?.voiceChildAuthority?.childRunId, 'child');
+    sinon.assert.notCalled(s.runs.approveRunApproval);
+  });
 
   for (const action of ['approve', 'reject'] as const)
     it(`records exact child ${action} authority without altering the parent's own offer`, async () => {

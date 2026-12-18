@@ -1106,6 +1106,106 @@ describe("RunAppServiceImpl", () => {
     });
   }
 
+  function shadowFixture() {
+    const speech = 'Please look up the weather in Detroit.';
+    const input = {
+      runId: 'sample', userId: 'user-1', conversationId: 'conversation-1', triggerMessageId: 'spoken',
+      sessionId: 'call', taskId: 'sample-task', contextRevision: 3, caption: { entryId: 'entry', revision: 3 },
+      tools: [{ name: 'lookup' }], model: 'openai/gpt-6-luna'
+    };
+    const { sessionId, userId, conversationId, contextRevision, tools, model } = input;
+    const session = { sessionId, userId, conversationId, contextRevision, tools, status: 'active', epoch: 1,
+      backendModels: { run: model, intent: model } };
+    const user = { sessionId, epoch: 1, id: 'entry', revision: 3, speaker: 'user' as const, messageId: 'spoken', text: speech };
+    const entries = [
+      { ...user, id: 'hello', messageId: 'greeting', speaker: 'assistant' as const, text: 'How can I help?' },
+      user,
+      { ...user, id: 'reply', messageId: 'ack', speaker: 'assistant' as const, text: 'Checking.' }
+    ];
+    const history: Message[] = entries.map((entry, index) => ({
+      id: entry.messageId, role: entry.speaker, sequence: index + 1, conversationId, content: [{ type: 'text', text: entry.text }],
+      voice: { sessionId, kind: 'spoken' }, realtime: { source: { sessionId, entryId: entry.id } }
+    }));
+    messageRepository.getMessages.resolves(history);
+    messageRepository.getMessage.resolves(history[1]);
+    const getResponse = sandbox.stub().resolves({ role: 'assistant', content: [{ type: 'text', text: JSON.stringify({
+      action: 'tool', name: 'lookup', arguments: '{"city":"Detroit"}', resultAnswersRequest: true
+    }) }] });
+    executionProviders.getLlmProviderForModel.resolves({
+      id: 'openai', getModels: async () => [], isValidModel: async () => true, getResponse,
+      supportsVoiceFirstTool: () => true, supportsToolFreeCompletion: () => true
+    });
+    const voiceResources = sandbox.stub().resolves([]);
+    const readVoiceAnswer = sandbox.stub();
+    Object.assign(service, {
+      voiceGuard: { assertProposalCurrent: sandbox.stub() },
+      voiceSessions: { find: sandbox.stub().resolves(session), entries: sandbox.stub().resolves(entries) },
+      toolCatalog: {
+        voiceResources, readVoiceAnswer, voiceAnswerFunctions: () => ['lookup'],
+        schemas: (names: string[]) => names.map(name => ({ name, description: 'Check the weather.',
+          parameters: { type: 'object', required: ['city'], properties: { city: { type: 'string' } } } }))
+      }
+    });
+    resolveEditTools.resolves(tools);
+    executionConfig.get.withArgs('voiceMedia.singleDecisionTools').returns(true);
+    executionConfig.get.withArgs('voiceMedia.speculativeToolPlanningShadow').returns(true);
+    const select = () => service.decideFirstTool(input, speech, 'sample', new AbortController().signal, 'shadow');
+    return { input, session, user, speech, history, getResponse, voiceResources, readVoiceAnswer, select };
+  }
+
+  it('samples a saved first turn without tool resource reads, writes or dispatch and decides again at handoff', async () => {
+    const { input, speech, getResponse, voiceResources, readVoiceAnswer, select } = shadowFixture();
+    const shadow = await select();
+    expect(shadow?.firstToolProposal).to.include({ name: 'lookup', receiptAnswersRequest: true, runId: 'sample' });
+    sinon.assert.calledOnceWithExactly(resolveEditTools, input.userId, input.tools, input.conversationId, PERSONAL_CONTEXT_SCOPE);
+    sinon.assert.notCalled(voiceResources);
+    sinon.assert.notCalled(readVoiceAnswer);
+    sinon.assert.notCalled(contentMediaService.storeContentMedia);
+    sinon.assert.notCalled(messageRepository.save);
+    sinon.assert.notCalled(runRepository.saveWithVoiceProposal as sinon.SinonStub);
+    sinon.assert.notCalled(runRepository.save);
+    sinon.assert.notCalled(runExecutionSnapshotRepository.save);
+    sinon.assert.notCalled(runOrchestrator.dispatchRun);
+
+    const fresh = await service.decideFirstTool({ ...input, runId: 'real' }, speech, 'real', new AbortController().signal);
+    sinon.assert.calledTwice(getResponse);
+    sinon.assert.calledOnce(voiceResources);
+    expect(fresh?.firstToolProposal?.runId).to.equal('real');
+    expect(fresh?.firstToolProposal?.contextHash).to.equal(shadow?.firstToolProposal?.contextHash);
+  });
+
+  it('declines shadow planning before provider use when disabled or outside the saved spoken turn', async () => {
+    const { input, session, user, history, getResponse, select } = shadowFixture();
+    executionConfig.get.withArgs('voiceMedia.speculativeToolPlanningShadow').returns(false);
+    expect(await select()).to.equal(undefined);
+    sinon.assert.notCalled(messageRepository.getMessages);
+    executionConfig.get.withArgs('voiceMedia.speculativeToolPlanningShadow').returns(true);
+    session.contextRevision++;
+    expect(await select()).to.equal(undefined);
+    session.contextRevision--;
+    user.revision++;
+    expect(await select()).to.equal(undefined);
+    user.revision--;
+    history[1].realtime!.source!.entryId = 'another';
+    expect(await select()).to.equal(undefined);
+    history[1].realtime!.source!.entryId = input.caption.entryId;
+    history[1].content.push({ type: 'image', mediaId: 'media' });
+    expect(await select()).to.equal(undefined);
+    history[1].content.pop();
+    history.unshift({ id: 'prior', role: 'user', content: [{ type: 'text', text: 'Earlier conversation' }] });
+    expect(await select()).to.equal(undefined);
+    sinon.assert.notCalled(messageContextService.trimToContextLimit);
+    sinon.assert.notCalled(getResponse);
+  });
+
+  it('respects tool availability for shadow planning', async () => {
+    const { select, getResponse } = shadowFixture();
+    resolveEditTools.resolves([]);
+    expect(await select()).to.equal(undefined);
+    sinon.assert.calledOnce(resolveEditTools);
+    sinon.assert.notCalled(getResponse);
+  });
+
   it('admits fresh and repaired accepted voice tasks with checkpoints while retaining voice authority', async () => {
     executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({ enabled: false, durableByDefault: false });
     runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });

@@ -66,6 +66,7 @@ describe('OpenAI RTC startup and command ownership', () => {
       abort,
       start,
       control: (event: unknown) => engine.control(event),
+      audio: (pcm: Uint8Array) => engine.audio(pcm),
       state: (state: VoiceMediaPeerState) => engine.state(state),
       discard: (samples: number, reason?: string) => engine.dropped(samples, reason)
     };
@@ -264,6 +265,7 @@ describe('OpenAI RTC startup and command ownership', () => {
       },
         sinon.match({ maxRetries: 0, timeout: 15000, signal: sinon.match.instanceOf(AbortSignal) }));
       sinon.assert.callOrder(f.attach, f.peer.acceptAnswer as sinon.SinonStub);
+      assert.equal(typeof (f.attach.firstCall.thisValue as OpenAILiveSideband)['archive'], 'function');
 
       assert(!f.events.some(event => event.type === 'ready'));
       f.control({ type: 'session.started', session });
@@ -279,6 +281,36 @@ describe('OpenAI RTC startup and command ownership', () => {
 
     sinon.assert.calledOnce(f.hangup);
     sinon.assert.calledOnce(f.peer.close as sinon.SinonStub);
+  });
+
+  it('uses Azure WebRTC for speech and its control-only sideband for command acknowledgments', async () => {
+    const f = fixture(undefined, 'active_call');
+    const deployment = 'azure-voice';
+    const connection = f.start(undefined, deployment);
+
+    try {
+      await settled();
+      const sideband = f.attach.firstCall.thisValue as OpenAILiveSideband;
+      assert.equal(sideband['archive'], undefined);
+      f.control({ type: 'session.started', session: { ...session, model: deployment } });
+
+      const pcm = new Uint8Array([255, 127]);
+      f.audio(pcm);
+      assert.deepEqual(f.events.at(-1), { type: 'audio', pcm });
+
+      f.observerSend.returns(true);
+      connection.appendContext('commentary', 'Result ready', null, 'result');
+      const ack = { type: 'session.commentary.appended', client_event_id: 'result' };
+      sideband['acknowledge'](ack);
+      f.control(ack);
+
+      sinon.assert.calledOnce(f.observerSend);
+      sinon.assert.notCalled(f.peer.sendControl as sinon.SinonStub);
+      assert.deepEqual(f.events.map(event => event.type), ['ready', 'audio', 'ack']);
+    } finally {
+      f.control({ type: 'session.closed', usage: { seconds: 1 } });
+      await connection.close();
+    }
   });
 
   it('keeps the same WebRTC call and microphone ready across standby and wake', async () => {

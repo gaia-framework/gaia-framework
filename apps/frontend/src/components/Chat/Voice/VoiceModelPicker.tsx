@@ -28,8 +28,10 @@ export function VoiceModelPicker({ selection, disabled, labelled = false, classN
   const id = useId();
   const placeholder = selection.loading ? 'Loading…' : 'Unavailable';
   const voiceOnly = selection.model?.id === 'familiar:familiar-1';
+  const capabilities = selection.model?.capabilities;
+  const hasVideo = capabilities?.continuousVideo === true;
   const modelPicker = <Form.Select id={`${id}-model`} size="sm" aria-label="Voice model" value={selection.model?.id ?? ''}
-      aria-describedby={voiceOnly ? `${id}-availability` : undefined}
+      aria-describedby={voiceOnly || hasVideo ? `${id}-availability` : undefined}
       disabled={disabled || selection.loading || !selection.models.length} onChange={event => selection.selectModel(event.target.value)}>
       {!selection.model && <option value="">{placeholder}</option>}
       {selection.models.map(model => <option key={model.id} value={model.id}>
@@ -44,9 +46,12 @@ export function VoiceModelPicker({ selection, disabled, labelled = false, classN
         {voice.displayName}{voice.tone ? ` · ${voice.tone}` : ''}
       </option>)}
     </Form.Select>;
-  const availability = voiceOnly && <Form.Text id={`${id}-availability`} className="w-100 order-last mt-0 text-reset opacity-75"
-    style={{ gridColumn: '1 / -1' }}>
-    <strong>Voice only.</strong> Calls last up to 5 minutes. Tools and transcripts are unavailable.
+  const availability = (voiceOnly || hasVideo) && <Form.Text id={`${id}-availability`} className="voice-model-hint" aria-live="polite">
+    {voiceOnly && <><strong>Voice only.</strong> Calls last up to 5 minutes. Tools and transcripts are unavailable.</>}
+    {hasVideo && <>
+      {capabilities.textContext ? 'You can type or attach images.' : 'Talk while the model replies. Voice or live video only.'}
+      {' '}To use a camera, choose <strong>Share video</strong> after connecting.
+    </>}
   </Form.Text>;
 
   if (!labelled) return <>{modelPicker}{voicePicker}{availability}</>;

@@ -2312,6 +2312,11 @@ const AiSchema = z.object({
         endpoint: z.string().trim().optional(),
         apiKey: z.string().trim().optional(),
       }).strict().optional(),
+      google: z.object({
+        enabled: zBool.default(false),
+        videoEnabled: zBool.default(true),
+        thinkingLevel: z.enum(['low', 'medium', 'high']).optional(),
+      }).strict().optional(),
       familiar: z.object({
         enabled: zBool.default(false),
         apiKey: z.string().trim().optional(),

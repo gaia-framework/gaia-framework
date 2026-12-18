@@ -198,14 +198,16 @@ jobs:
             fi
           done
 
-      # Match the same-head OpenAPI build budget and the qualified full test-source compiler.
-      # Keep this compiler allowance separate from coverage and application command tests.
-      - name: Build backend and type-check tests
+      - name: Build backend
         env:
           NODE_OPTIONS: --max-old-space-size=6144
-        run: |
-          yarn build:backend
-          yarn workspace @gaia-framework/backend-core typecheck:tests
+        run: yarn build:backend
+
+      # This compiler loads the full application, tests and acceptance fixtures together.
+      - name: Type-check backend tests
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: yarn workspace @gaia-framework/backend-core typecheck:tests
 
       - name: Run backend unit and integration tests with coverage
         env:

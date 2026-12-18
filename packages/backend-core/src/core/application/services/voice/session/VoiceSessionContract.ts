@@ -29,6 +29,7 @@ export type VoiceSessionCommand = ConfigureVoiceSession | {
     | { type: 'voice.recording.set'; payload: { enabled: boolean } }
     | { type: 'voice.media.ready'; payload: { mediaGeneration: number } }
     | { type: 'voice.media.report'; payload: VoiceRtcPlaybackReport }
+    | { type: 'voice.input.video'; payload: { jpeg: string } }
     | { type: 'voice.input.text'; payload: { text: string; imageMediaIds?: string[] } }
     | {
       type: 'voice.playback.report';

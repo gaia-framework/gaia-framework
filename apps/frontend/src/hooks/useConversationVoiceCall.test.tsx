@@ -22,7 +22,12 @@ const startRecording = vi.fn();
 const stopRecording = vi.fn();
 const settings = { realtimeProvider: 'openai', realtimeVoice: 'marin', enabledTools: {}, streamingEnabled: true, realtimeCallDisplayMode: 'inline' };
 const summary = (id: string) => ({ id, title: 'Voice Call', model: 'openai/gpt-6-astra', createdAt: '2026-09-06T12:00:00Z' });
-const services = { conversationService: {
+const services = { realtimeService: {
+  getVoiceSession: vi.fn(async () => ({
+    session: { conversationId: 'first', status: 'disconnected' },
+    entries: [], tasks: [], pendingRequests: [],
+  })),
+}, conversationService: {
   getConversations: vi.fn(async () => ({ conversations: [] })),
   getConversationById: vi.fn(async (id: string) => summary(id)),
   createConversation: vi.fn(async (...args: unknown[]) => summary(await addConversation(...args))),
@@ -167,6 +172,31 @@ describe.each(['inline', 'modal', 'chat'] as const)('%s voice conversation owner
       expect(screen.queryByText('Ready')).toBeNull();
       expect(socket.close).toHaveBeenCalled();
       expect(voiceCallCoordinator.getInput()).toBeUndefined();
+    });
+
+    it('keeps a replacement Live socket in Reconnecting until the call is ready again', async () => {
+      initialModel = liveModel;
+      vi.spyOn(BrowserVoiceMediaSession.prototype, 'prepare').mockResolvedValue();
+      startRecording.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+      setup('/conversations/first');
+      clickConnect();
+      await expectSocket('first');
+
+      const admit = (epoch: number) => act(() => lastSocket().onmessage?.({ data: JSON.stringify({
+        version: 1, sessionId: 'call-a', conversationId: 'first', epoch, generation: 1,
+        type: 'voice.session.ready', sequence: 1,
+        payload: { voice: 'marin', model: { ...liveModel, audio: { encoding: 'pcm16le', sampleRate: 24000, channels: 1 } } },
+      }) }));
+      admit(1);
+      expect(await screen.findByText('Ready')).toBeVisible();
+      act(() => lastSocket().onclose?.({ code: 1006, reason: '' }));
+      expect(screen.getByText('Reconnecting')).toBeVisible();
+      await waitFor(() => expect(TestSocket.sockets).toHaveLength(2), { timeout: 2000 });
+      await expectSocket('first');
+      expect(screen.getByText('Reconnecting')).toBeVisible();
+      expect(screen.queryByText('Configuring')).toBeNull();
+      admit(2);
+      expect(await screen.findByText('Ready')).toBeVisible();
     });
 
     it('closes a pending Live transport on navigation even before the socket opens', async () => {

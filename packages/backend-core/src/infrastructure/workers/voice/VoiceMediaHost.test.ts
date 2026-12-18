@@ -183,6 +183,110 @@ describe('Voice media direct channels', () => {
     }
   });
 
+  it('keeps controls responsive while a large Gemini camera frame drains', async () => {
+    const events: VoiceProviderEvent[] = [];
+    const secret = 'v'.repeat(32);
+    const model = 'gemini-live-duplex-1';
+    const voice = 'Fola';
+    const frame = Buffer.alloc(128 * 1024);
+    frame.set([255, 216, 255]);
+    frame.set([255, 217], frame.length - 2);
+    const jpeg = frame.toString('base64');
+    let frames = 0;
+    let muted = false;
+    const host = await startVoiceMediaHost({
+      sharedSecret: secret,
+      maxSessions: 1,
+      authorize: async () => true,
+      provider: (_input, emit) => {
+        queueMicrotask(() => emit({ type: 'ready', providerSessionId: 'test', model, voice, sampleRate: 24000 }));
+        return {
+          appendAudio() {},
+          appendVideo(value) { if (value === jpeg) frames++; },
+          appendContext() {},
+          setMicrophoneMuted(value) { muted = value; },
+          async close() { emit({ type: 'closed' }); },
+        };
+      },
+    });
+    const connection = new VoiceMediaWorkerConnection(host.endpoint, secret, {
+      version: 1, type: 'start', sessionId: randomUUID(), userId: 'owner', ownerId: 'api',
+      epoch: 1, generation: 1, model, voice, instructions: '', history: [], transport: 'websocket', mediaGeneration: 1,
+    }, new AbortController().signal, event => events.push(event));
+
+    try {
+      await until(() => events.some(event => event.type === 'ready'));
+      const control = connection['control'];
+      connection.appendVideo(jpeg);
+      Object.defineProperty(control, 'bufferedAmount', { value: jpeg.length, configurable: true });
+      connection.appendVideo(jpeg);
+      connection.setMicrophoneMuted(true, 'mute');
+      Reflect.deleteProperty(control, 'bufferedAmount');
+      await until(() => muted);
+      expect(frames).to.equal(1);
+      expect(events.some(event => event.type === 'error')).to.equal(false);
+    } finally {
+      await connection.close();
+      await host.stop();
+    }
+  });
+
+  it('keeps provider stages and identifies a failed worker channel without exposing socket errors', async () => {
+    const events: VoiceProviderEvent[] = [];
+    const secret = 'w'.repeat(32);
+    const model = 'gemini-live-duplex-1';
+    const voice = 'Fola';
+    const host = await startVoiceMediaHost({
+      sharedSecret: secret,
+      maxSessions: 1,
+      authorize: async () => true,
+      provider: (_input, emit) => {
+        queueMicrotask(() => emit({ type: 'ready', providerSessionId: 'test', model, voice, sampleRate: 24000 }));
+        return {
+          appendAudio() {},
+          appendContext() {
+            emit({
+              type: 'error', code: 'test', message: 'Test', fatal: false,
+              diagnostic: { stage: 'interaction_stream', httpStatus: 429 },
+            });
+            emit({
+              type: 'error', code: 'unknown_stage', message: 'Test', fatal: false,
+              diagnostic: { stage: 'sensitive provider details', httpStatus: 503 },
+            });
+          },
+          setMicrophoneMuted() {},
+          async close() { emit({ type: 'closed' }); },
+        };
+      },
+    });
+    const connection = new VoiceMediaWorkerConnection(host.endpoint, secret, {
+      version: 1, type: 'start', sessionId: randomUUID(), userId: 'owner', ownerId: 'api',
+      epoch: 1, generation: 1, model, voice, instructions: '', history: [], transport: 'websocket', mediaGeneration: 1,
+    }, new AbortController().signal, event => events.push(event));
+
+    try {
+      await until(() => events.some(event => event.type === 'ready'));
+      connection.appendContext('reply', 'Test', null, 'command');
+        await until(() => events.filter(event => event.type === 'error').length === 2);
+        const [known, unknown] = events.filter(event => event.type === 'error');
+        expect(known.diagnostic).to.deep.equal({ stage: 'interaction_stream', httpStatus: 429 });
+        expect(unknown.code).to.equal('unknown_stage');
+        expect(unknown.diagnostic).to.equal(undefined);
+
+      connection['audio'].emit('error', new Error('sensitive socket error'));
+      connection['control'].emit('error', new Error('sensitive socket error'));
+      const failures = events.filter(event => event.type === 'error' && event.fatal);
+      expect(failures).to.have.length(1);
+      expect(failures[0]).to.deep.include({
+        code: 'voice_media_transport_failed', recoverable: true, diagnostic: { stage: 'worker_audio' }
+      });
+      expect(JSON.stringify(events)).not.to.contain('sensitive');
+    } finally {
+      await connection.close();
+      await host.stop();
+    }
+  });
+
   it('rejects stale ownership before connecting a provider', async () => {
     let created = false;
     const host = await startVoiceMediaHost({

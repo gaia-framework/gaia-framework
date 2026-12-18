@@ -116,7 +116,9 @@ function VoiceSession({
   const dock = useCallback((slot: HTMLDivElement | null) => {
     if (slot) slot.appendChild(host);
   }, [host]);
-  const hasControls = isLive && (view === 'inline' || !idle || live.entries.length > 0 || !!live.error || !!live.sessionId);
+  const hasActivity = live.taskIds?.length || live.pendingRequests?.length;
+  const hasControls = isLive && (!idle || !!live.sessionId || !!live.error || live.entries.length > 0
+    || (view === 'inline' && !!hasActivity));
   const close = () => {
     call.disconnect();
     clearDrafts();

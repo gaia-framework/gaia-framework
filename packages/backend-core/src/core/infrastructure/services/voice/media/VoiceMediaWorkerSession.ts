@@ -1,3 +1,5 @@
+import { GOOGLE_LIVE_MODELS } from '../../../ai/llm/providers/google/live/GoogleLiveConfig.js';
+import { liveVideoJpeg } from '../../../../../shared/utils/voice/LiveVideoJpeg.js';
 import type WebSocket from 'ws';
 import type { VoiceConnectionObserver } from '../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
 import { voiceContextKinds, type VoiceProviderConnection, type VoiceProviderEvent, type VoiceProviderStart } from '../../../../domain/ports/speech/VoiceProvider.js';
@@ -15,7 +17,7 @@ export const MediaAdmissionSchema = z.object({
   ownerId: z.string().min(1),
   epoch: z.number().int().positive(),
   generation: z.number().int().positive(),
-  model: z.enum([OPENAI_LIVE_MODEL, FAMILIAR_LIVE_MODEL, AZURE_LIVE_ID]),
+  model: z.enum([OPENAI_LIVE_MODEL, FAMILIAR_LIVE_MODEL, AZURE_LIVE_ID, ...GOOGLE_LIVE_MODELS]),
   voice: z.string().min(1).max(100),
   instructions: z.string().max(100000),
   responsesPlan: z.object({
@@ -44,6 +46,7 @@ export type MediaProviderFactory = (
 
 const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('lease') }),
+  z.object({ type: z.literal('video'), jpeg: liveVideoJpeg }).strict(),
   z.object({ type: z.literal('close') }),
   z.object({ type: z.literal('media_ready'), mediaGeneration: z.number().int().positive() }),
   z.object({ type: z.literal('output'), muted: z.boolean() }),
@@ -73,6 +76,11 @@ const command = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('context'),
     kind: z.enum(voiceContextKinds),
+    announcement: z.object({
+      task: z.string().min(1).max(128),
+      speech: z.string().min(1).max(500),
+      rejected: z.boolean().optional(),
+    }).optional(),
     content: z.string().max(16000),
     delegationId: z.string().max(128).nullable(),
     id: z.string().min(1).max(128)
@@ -146,6 +154,9 @@ export class VoiceMediaWorkerSession {
       return;
 
     switch (input.type) {
+      case 'video':
+        this.provider?.appendVideo?.(input.jpeg);
+        break;
       case 'lease':
         this.leaseAt = performance.now();
         break;
@@ -170,7 +181,7 @@ export class VoiceMediaWorkerSession {
         this.provider?.setMicrophoneMuted(input.muted, input.id);
         break;
       case 'context':
-        this.provider?.appendContext(input.kind, input.content, input.delegationId, input.id);
+        this.provider?.appendContext(input.kind, input.content, input.delegationId, input.id, input.announcement);
         break;
     }
   }

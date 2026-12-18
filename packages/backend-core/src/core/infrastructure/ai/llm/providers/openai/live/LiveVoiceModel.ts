@@ -41,7 +41,8 @@ export function liveVoiceModel(
     preferred: config.getOptionalString('ai.speech.live.clientTransport') === 'webrtc' ? 'webrtc' : 'websocket',
     websocketFallbackEnabled: config.getOptionalBoolean('ai.speech.live.websocketFallbackEnabled') ?? true
   };
-  model.capabilities.alignedAssistantRecording = true;
+  // Azure WebRTC delivers speech on the media track without a timed copy on the sideband.
+  model.capabilities.alignedAssistantRecording = provider === 'openai';
 
   return model;
 }

@@ -32,7 +32,7 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
     if (followCaptions.current && captions.current) captions.current.scrollTop = captions.current.scrollHeight;
   }, [call.live.entries]);
 
-  const statusClass = call.connectionStatus === 'Ready' ? 'ready' : idle ? 'disconnected' : 'configuring';
+  const statusClass = call.connectionStatus === 'Ready' ? 'ready' : 'configuring';
   const send = async () => {
     if (call.connectionStatus !== 'Ready' || !textInput.trim() || call.live.pendingText) return;
 
@@ -52,7 +52,7 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
     <Modal.Header closeButton closeVariant={theme === 'dark' ? 'white' : undefined}>
       <div className="voice-call-header-copy">
         <Modal.Title id={titleId}>Voice Call</Modal.Title>
-        <output className={`voice-call-status-pill ${statusClass}`}>{call.connectionStatus}</output>
+        {!idle && <output className={`voice-call-status-pill ${statusClass}`}>{call.connectionStatus}</output>}
       </div>
       {onMinimize && <MinimizeCall onClick={onMinimize} />}
       {onSwitch && <Button size="sm" variant="outline-secondary" aria-label="Move call to conversation header"
@@ -71,7 +71,7 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
             maxLength={isLive ? 8_000 : undefined} disabled={call.preparing}
             placeholder={isLive ? 'Set the greeting or speaking style for this call.' : 'Leave blank to use your existing settings.'} />
         </Form.Group>
-        {isLive && selection.model?.defaultDelegationMode && <VoiceToolHandling value={call.delegationMode}
+        {isLive && selection.model?.defaultDelegationMode && selection.model.capabilities?.delegationModes?.length !== 1 && <VoiceToolHandling value={call.delegationMode}
           inherited={selection.defaultDelegationMode} disabled={call.preparing} onChange={call.setDelegationMode} />}
       </section> : <details className="voice-call-current-settings">
         <summary>Call settings <span>{selection.model?.displayName} · {selection.voice?.displayName}</span></summary>
@@ -96,7 +96,7 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
         {Array.from(call.live.receipts ?? [], ([id, receipt]) =>
           <output key={id} data-resource={id} data-revision={receipt.revision}>{receipt.confirmation}</output>)}
         {controls}
-        {supportsText && <><h3>Live captions</h3>
+        {(supportsText || call.live.entries.length > 0) && <><h3>Live captions</h3>
         <section className="messages-box" aria-label="Live captions" ref={captions}
           onScroll={({ currentTarget: box }) => {
             followCaptions.current = box.scrollHeight - box.clientHeight - box.scrollTop < 32;
@@ -121,7 +121,7 @@ const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
       </div>}
     </Modal.Body>
     <Modal.Footer>
-      {idle ? <Button variant="success" onClick={call.connect} disabled={selection.loading || call.preparing || !selection.model || !selection.voice}>
+      {idle ? <Button variant="primary" onClick={call.connect} disabled={selection.loading || call.preparing || !selection.model || !selection.voice}>
         {call.preparing ? 'Creating conversation…' : 'Connect'}</Button>
         : <Button variant="danger" onClick={call.disconnect}>End Call</Button>}
     </Modal.Footer>

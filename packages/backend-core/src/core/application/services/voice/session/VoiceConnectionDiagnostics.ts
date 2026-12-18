@@ -5,7 +5,7 @@ import {
 } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 
 type Stage = 'voice.provider.rtc.sample' | 'voice.provider.rtc.state' | 'voice.provider.rtc.closed'
-  | 'voice.provider.error' | 'voice.worker.lease' | 'voice.connection.ready'
+  | 'voice.provider.websocket.state' | 'voice.provider.error' | 'voice.worker.lease' | 'voice.connection.ready'
   | 'voice.connection.closing' | 'voice.connection.closed' | 'voice.connection.replaced'
   | 'voice.connection.recovery_failed';
 
@@ -14,7 +14,9 @@ export type VoiceMetrics = Pick<MetricsService, 'incrementCounter' | 'recordHist
 
 // Provider error codes can contain arbitrary text. Only emit known categories in connection traces.
 export const voiceDiagnosticStages = [
-  'offer', 'create', 'sideband', 'answer', 'provider_ready', 'receipt_synthesis', 'receipt_transcription', 'receipt_mismatch'
+  'offer', 'create', 'sideband', 'answer', 'provider_ready', 'receipt_synthesis', 'receipt_transcription', 'receipt_mismatch',
+  'interaction_create', 'interaction_stream', 'interaction_resume', 'worker_audio', 'worker_control',
+  'room_admission', 'room_connection', 'provider_startup', 'client_media_ready', 'media_recovery'
 ] as const;
 const diagnosticStages = new Set<string>(voiceDiagnosticStages);
 const closeReasons = new Set([
@@ -25,6 +27,9 @@ const closeReasons = new Set([
   'live_provider_quota_exhausted', 'live_provider_authentication_failed', 'live_provider_access_denied',
   'live_provider_configuration_invalid', 'voice_media_startup_failed', 'voice_media_readiness_timeout',
   'voice_media_transport_failed', 'voice_media_control_overload', 'voice_media_invalid_audio',
+  'google_live_invalid_audio', 'google_live_audio_backlog',
+  'google_live_invalid_session', 'google_live_timeout', 'google_live_invalid_event', 'google_live_disconnected', 'google_live_connection',
+  'google_live_send', 'google_live_congestion', 'google_live_provider', 'google_live_transcript_limit',
   'voice_media_invalid_event', 'voice_media_startup_timeout', 'live_invalid_provider_event', 'live_configuration_mismatch'
 ]);
 
@@ -47,6 +52,9 @@ function connectionFields(input: Fields): Fields {
     else if (typeof value === 'boolean' && flags.has(key))
       fields[key] = value;
   }
+  if (typeof input.wsCloseCode === 'number' && Number.isInteger(input.wsCloseCode)
+    && input.wsCloseCode >= 1000 && input.wsCloseCode < 5000)
+    fields.wsCloseCode = input.wsCloseCode;
   if (typeof input.reason === 'string')
     fields.reason = closeReasons.has(input.reason) ? input.reason : 'other';
   if (typeof input.providerStage === 'string' && diagnosticStages.has(input.providerStage))
@@ -60,6 +68,8 @@ function connectionFields(input: Fields): Fields {
 
 function severity(stage: Stage, fields: Fields): LogLevel {
   switch (stage) {
+    case 'voice.provider.websocket.state':
+      return fields.recovered || fields.closeRequested ? 'info' : 'warn';
     case 'voice.provider.rtc.state':
       if (fields.recovered) return 'info';
       return fields.status === 'connected' ? 'debug' : 'warn';

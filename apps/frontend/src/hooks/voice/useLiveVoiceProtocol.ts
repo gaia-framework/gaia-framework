@@ -69,6 +69,13 @@ function observePlaybackOverload(error: unknown): void {
   } catch { /* Optional diagnostics cannot interrupt terminal failure handling. */ }
 }
 
+function selectedDelegation(model: VoiceModel, mode: VoiceDelegationMode | undefined, recovering: boolean) {
+  if (recovering || model.capabilities?.delegatedWork === false) return undefined;
+
+  const modes = model.capabilities?.delegationModes;
+  return mode && modes?.length && !modes.includes(mode) ? modes[0] : mode;
+}
+
 export function useLiveVoiceProtocol(options: Options) {
   const { realtimeService, mediaService, insightsService } = useServices();
   const callbacks = useRef(options);
@@ -111,6 +118,8 @@ export function useLiveVoiceProtocol(options: Options) {
   const [pendingText, setPendingText] = useState(false);
   const [running, setRunning] = useState(false);
   const [finalSnapshot, setFinalSnapshot] = useState(0);
+  const [videoAvailable, setVideoAvailable] = useState(false);
+  const sendVideo = useCallback((jpeg: string) => session.current?.video(jpeg) ?? false, []);
   const [restoredContext, setRestoredContext] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const available = running && !error && !pendingText && !recording && !autoplayBlocked
@@ -343,6 +352,7 @@ export function useLiveVoiceProtocol(options: Options) {
         }
         session.current?.muteMicrophone(microphoneMutedRef.current);
         session.current?.output(outputMutedRef.current);
+        setVideoAvailable((payload.model as VoiceModel).capabilities?.continuousVideo === true);
         callbacks.current.onModel((payload.model as VoiceModel).providerModel);
 
         if (payload.transport === 'webrtc')
@@ -624,6 +634,7 @@ export function useLiveVoiceProtocol(options: Options) {
     setRecordingStatus('off');
     setError(undefined);
     setPendingText(false);
+    setVideoAvailable(false);
     session.current = new LiveVoiceSession({
       send,
       get bufferedAmount() {
@@ -636,7 +647,7 @@ export function useLiveVoiceProtocol(options: Options) {
       modelId: model.id,
       voice,
       recoverSessionId: recoverySessionId.current,
-      delegationMode: recoverySessionId.current || model.capabilities?.delegatedWork === false ? undefined : delegationMode,
+      delegationMode: selectedDelegation(model, delegationMode, !!recoverySessionId.current),
       // A replacement restores GAIA's original selection, even if settings changed during the call.
       tools: recoverySessionId.current ? undefined : tools,
       clientCapabilities: {
@@ -849,6 +860,8 @@ export function useLiveVoiceProtocol(options: Options) {
     stopMedia,
     transportClosed,
     sendText,
+    sendVideo,
+    videoAvailable,
     setRecording: (enabled: boolean) => {
       try {
         session.current?.record(enabled);

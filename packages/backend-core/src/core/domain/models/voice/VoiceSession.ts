@@ -28,6 +28,9 @@ export interface VoiceModel {
   };
   capabilities: {
     continuousAudio: boolean;
+    /** Optional camera frames during a call. Never part of conversation history. */
+    continuousVideo?: boolean;
+    delegationModes?: Array<'client' | 'responses'>;
     delegatedWork: boolean;
     textContext: boolean;
     assistantRecording: boolean;
@@ -84,6 +87,8 @@ export interface VoiceRtcPlaybackReport {
 export interface VoiceSessionRecord extends VoiceIdentity {
   clientTransport?: 'websocket' | 'webrtc';
   mediaGeneration?: number;
+  /** Persist the replay scope at admission so recovery does not depend on today's provider catalog. */
+  assistantRecordingScope?: 'session' | 'message';
   fullCallRecordingEnabled?: boolean;
   /** Omitted inherits conversation/assistant tools; an empty array explicitly disables selected tools. */
   tools?: ToolReference[];

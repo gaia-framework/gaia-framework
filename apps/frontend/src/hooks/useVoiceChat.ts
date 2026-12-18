@@ -845,7 +845,8 @@ export function useVoiceChat({
   const onOpen = useCallback(() => {
     setEffectiveModel(undefined);
     resetRealtimeSessionState();
-    setConnectionStatus('Configuring');
+    // Opening a replacement socket is still recovery until its media is ready.
+    setConnectionStatus(previous => isLive && previous === 'Reconnecting' ? previous : 'Configuring');
     appendMessage('WebSocket connection opened.', 'info');
 
     if (isLive && sessionModel && conversationId) {

@@ -1,4 +1,7 @@
 import { firstVoiceHandoff, siblingHandoffsWithinCaption } from '../review/VoiceFirstHandoff.js';
+import { VoiceToolPlanningShadow } from '../review/VoiceToolPlanningShadow.js';
+import type { VoiceRunAdmission } from '../runs/VoiceRunAdmission.js';
+import type { ConfigService } from '@gaia-framework/config';
 import { VoiceReviewDecisionService } from '../review/VoiceReviewDecisionService.js';
 import { VoiceTaskResultDelivery } from './VoiceTaskResultDelivery.js';
 import { VoiceReviewPreparation } from '../review/VoiceReviewPreparation.js';
@@ -31,9 +34,27 @@ import { VoiceInputService } from '../intake/VoiceInputService.js';
 import { pendingRequestRecords } from '../session/VoiceRequestContext.js';
 
 const INPUT_SETTLE_MS = 400;
+const STREAM_QUIET_MS = 1_000;
+const MAX_RETRY_WAIT_MS = 2_400;
+
+function hasPendingApproval(tasks: VoicePreparedReview['tasks']): boolean {
+  return tasks.some(task => task.pendingApproval?.status === 'pending'
+    || task.childPendingApprovals?.some(child => child.approval.status === 'pending'));
+}
+
+function retryableInterpretation(review: VoicePreparedReview, reason: string): boolean {
+  if (reason === 'voice_intent_invalid_schema' || reason === 'voice_decision_source_mismatch') {
+    // Never apply a mixed proposal or a decision for the wrong offer. Request
+    // one fresh interpretation under the same lease and revalidate it in full.
+    return hasPendingApproval(review.tasks);
+  }
+
+  return ['voice_evidence_id_mismatch', 'voice_evidence_prefix_mismatch', 'voice_evidence_consumption_empty'].includes(reason);
+}
 
 interface DelegationConnection {
   session: VoiceDelegationSession;
+  shadow?: VoiceToolPlanningShadow;
   recovering?: boolean;
   timer?: ReturnType<typeof setTimeout>;
   inputReviewTimer?: boolean;
@@ -49,7 +70,8 @@ interface DelegationConnection {
     initialHandoffSpan?: VoiceDelegationRecord['inputSpan'];
     userCaptionTailIndex?: number;
     readback?: boolean;
-    blockedApprovalReviewId?: string;
+    reviewId: string;
+    blockedApproval: boolean;
   };
   processing: boolean;
   reviewedRevision: number;
@@ -59,7 +81,7 @@ interface DelegationConnection {
   latestTypedInput?: { messageId: string; revision: number };
   failures: number;
   pendingInput?: boolean;
-  controlRetry?: { reviewId: string; firstAt: number; changedAt: number; revision: number };
+  captionRetry?: { reviewId: string; firstAt: number; changedAt: number; revision: number; siblings?: string[] };
   reviewLeaseOwner?: string;
   reviewLeaseWaitStartedAt?: number;
   requestPoll?: ReturnType<typeof setInterval>;
@@ -87,7 +109,9 @@ export class VoiceDelegationCoordinator {
     @inject(CoreTypes.VoiceReviewDecisionService) private readonly decisions: VoiceReviewDecisionService,
     @inject(CoreTypes.VoiceTaskResultDelivery) private readonly delivery: VoiceTaskResultDelivery,
     @inject(CoreTypes.VoiceReviewPreparation) private readonly preparation: VoiceReviewPreparation,
-    @inject(CoreTypes.VoiceInputService) @optional() private readonly inputs?: VoiceInputService
+    @inject(CoreTypes.VoiceInputService) @optional() private readonly inputs?: VoiceInputService,
+    @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
+    @inject(CoreTypes.VoiceRunAdmission) @optional() private readonly admission?: Pick<VoiceRunAdmission, 'decideFirstTool'>
   ) {
     this.transitions = new VoiceTaskTransitionService(repository, runs);
   }
@@ -118,6 +142,12 @@ export class VoiceDelegationCoordinator {
     state.requestPoll.unref();
 
     const records = await this.records(session);
+
+    if (session.identity.epoch === 1 && !records.length && this.admission?.decideFirstTool
+      && this.config?.getOptionalBoolean('voiceMedia.speculativeToolPlanningShadow') === true
+      && this.config.getOptionalBoolean('voiceMedia.singleDecisionTools') === true) {
+      state.shadow = new VoiceToolPlanningShadow(this.admission.decideFirstTool.bind(this.admission), this.logger);
+    }
 
     if (session.identity.epoch > 1)
       await this.restoreTaskContext(session, records);
@@ -267,6 +297,7 @@ export class VoiceDelegationCoordinator {
   }
 
   private release(state: DelegationConnection): void {
+    state.shadow?.close();
     if (state.timer)
       clearTimeout(state.timer);
     if (state.requestPoll)
@@ -282,6 +313,9 @@ export class VoiceDelegationCoordinator {
   }
 
   async created(session: VoiceDelegationSession, providerId: string, offsetMs: number): Promise<void> {
+    const connection = this.connections.get(session.identity.sessionId);
+    if (connection?.session === session) connection.shadow?.handoff();
+
     return measureLatency(this.logger, 'voice.delegation.claim', { sessionId: session.identity.sessionId, epoch: session.identity.epoch }, async () => {
       if (await measureLatency(this.logger, 'dependency.repository.claimDelegation', {}, () => this.repository.claimDelegation(session.identity, this.newRecord(session, providerId, offsetMs)))) {
         const state = this.connections.get(session.identity.sessionId);
@@ -330,29 +364,36 @@ export class VoiceDelegationCoordinator {
       return;
 
     const revision = session.contextRevision;
-    if (persistedInput?.revision === revision)
+    const previous = state.lastUserInput;
+    const fresh = persistedInput?.revision === revision && previous?.revision !== revision;
+    if (fresh) {
       state.lastUserInput = persistedInput;
+      state.shadow?.observe(session);
+    }
 
-    if (state.controlRetry && state.controlRetry.revision !== revision) {
-      state.controlRetry.changedAt = performance.now();
-      state.controlRetry.revision = revision;
+    if (state.captionRetry && state.captionRetry.revision !== revision) {
+      state.captionRetry.changedAt = performance.now();
+      state.captionRetry.revision = revision;
     }
 
     const intake = state.intake;
     if (intake && intake.revision !== revision && (intake.refreshOnInputChange
       || (intake.initialHandoffSpan && !spanIsCurrent(intake.initialHandoffSpan, session.entries(), true))
       || hasLaterUserCaption(session, intake.userCaptionTailIndex))) {
-      const reviewId = intake.blockedApprovalReviewId;
-      if (reviewId && state.controlRetry?.reviewId !== reviewId) {
+      // Some providers finalize only one or two words at a time. Once an
+      // in-flight review has been overtaken by that stream, let it settle
+      // before retrying. A normal first handoff still uses the short window.
+      const streaming = fresh && previous && persistedInput.receivedAtMonotonic - previous.receivedAtMonotonic < STREAM_QUIET_MS;
+      if (!intake.readback && (intake.blockedApproval || streaming) && state.captionRetry?.reviewId !== intake.reviewId) {
         const now = performance.now();
-        state.controlRetry = { reviewId, firstAt: now, changedAt: now, revision };
+        state.captionRetry = { reviewId: intake.reviewId, firstAt: now, changedAt: now, revision };
       }
       state.pendingInput = true;
       intake.controller.abort('input_changed');
     }
 
     const settledHandoff = state.pendingProviderHandoff && state.lastUserInput?.revision === revision
-      && !state.recovering && !state.controlRetry && !state.failures;
+      && !state.recovering && !state.captionRetry && !state.failures;
     if (!state.processing && (!state.timer || (state.inputReviewTimer && settledHandoff))
       && (state.pendingInput || state.reviewedRevision < session.contextRevision)) {
       // Persistence time already counts toward settling this exact input revision.
@@ -386,6 +427,7 @@ export class VoiceDelegationCoordinator {
     const state = this.connections.get(session.identity.sessionId);
 
     if (state) {
+      state.shadow?.close();
       state.latestTypedInput = { messageId, revision: session.contextRevision };
       state.pendingInput = true;
     }
@@ -509,7 +551,7 @@ export class VoiceDelegationCoordinator {
   private scheduleInputReview(state: DelegationConnection, input?: PersistedVoiceInput): void {
     // A handoff can arrive well after the final caption, or while its readback review is unwinding.
     // Credit only time spent settling the exact revision that is still current.
-    const observed = input ?? (state.pendingProviderHandoff && !state.recovering && !state.controlRetry && !state.failures
+    const observed = input ?? (state.pendingProviderHandoff && !state.recovering && !state.captionRetry && !state.failures
       ? state.lastUserInput : undefined);
     const elapsed = observed?.revision === state.session.contextRevision
       ? Math.max(0, performance.now() - observed.receivedAtMonotonic) : 0;
@@ -757,6 +799,23 @@ export class VoiceDelegationCoordinator {
     return false;
   }
 
+  // A readback correction is a fallback for a missing handoff. Apply the same
+  // quiet window on first capture and after interruptions. A real handoff
+  // can replace this timer without waiting for the fallback.
+  private deferReadbackReview(state: DelegationConnection): boolean {
+    if (!state.lastUserInput)
+      return false;
+
+    const remaining = STREAM_QUIET_MS - (performance.now() - state.lastUserInput.receivedAtMonotonic);
+    if (remaining <= 0)
+      return false;
+
+    if (!state.timer)
+      this.schedule(state, Math.ceil(remaining), true);
+
+    return true;
+  }
+
   private async queueContinuationReviews(state: DelegationConnection, records: VoiceDelegationRecord[]): Promise<void> {
     const session = state.session;
 
@@ -778,15 +837,8 @@ export class VoiceDelegationCoordinator {
       if (!span || source.readbackEntryId && span.start !== 0)
         continue;
 
-      // The initial review timer may have been set by an earlier caption fragment.
-      // Let the latest input settle before spending a model call on a missing handoff.
-      if (source.readbackEntryId && state.lastUserInput) {
-        const remaining = INPUT_SETTLE_MS - (performance.now() - state.lastUserInput.receivedAtMonotonic);
-        if (remaining > 0) {
-          this.schedule(state, Math.ceil(remaining));
-          continue;
-        }
-      }
+      if (source.readbackEntryId && this.deferReadbackReview(state))
+        continue;
 
       const review = this.newRecord(session, `gaia-continuation:${record.id}:${span.entryId}:${span.start}:${entries[0].revision}`);
       review.reviewScope = 'delegated_continuation';
@@ -840,16 +892,16 @@ export class VoiceDelegationCoordinator {
       scope: record.reviewScope
     }, async () => {
       const started = performance.now();
-      const retry = state.controlRetry;
+      const retry = state.captionRetry;
 
-      // A changing caption invalidated this blocked Run's approval review. Wait before
-      // preparation pins another input span. Continuous speech still gets a periodic review.
-      if (retry && retry.reviewId === record.id) {
-        if (started < Math.min(retry.changedAt + 1000, retry.firstAt + 2400)) {
+      // Coalesce revisions before pinning another span, but never starve
+      // controls during continuous speech or delay a different review.
+      if (retry?.reviewId === record.id) {
+        if (started < Math.min(retry.changedAt + STREAM_QUIET_MS, retry.firstAt + MAX_RETRY_WAIT_MS)) {
           state.pendingInput = true;
-          return;
+          return retry.siblings;
         }
-        state.controlRetry = undefined;
+        state.captionRetry = undefined;
       }
 
       const queueMs = Math.round(Math.max(0, started - (state.reviewBatchQueuedAt ?? started)));
@@ -870,7 +922,7 @@ export class VoiceDelegationCoordinator {
 
       // A real handoff may have committed while preparation was reading the transcript,
       // before there was a model request to abort. Process it first on the next pass.
-      if (record.continuation?.readbackEntryId && state.pendingProviderHandoff)
+      if (record.continuation?.readbackEntryId && (state.pendingProviderHandoff || this.deferReadbackReview(state)))
         return;
 
       const { liveSession, session, revision, capturedEntries, trigger, records, taskRecords, tasks, input } = prepared.review;
@@ -878,9 +930,7 @@ export class VoiceDelegationCoordinator {
       const modelStarted = performance.now();
       const controller = new AbortController();
 
-      const blockedApprovalReviewId = record.reviewScope === 'existing_work' && tasks.length === 1
-        && tasks[0].run?.statusDetail === 'waiting_for_approval' && tasks[0].pendingApproval?.status === 'pending'
-        ? record.id : undefined;
+      const blockedApproval = record.reviewScope === 'existing_work' && hasPendingApproval(tasks);
 
       // This review may finish only against the complete captured caption. Cancel promptly
       // when its text changes instead of paying for a decision we already know is stale.
@@ -895,7 +945,7 @@ export class VoiceDelegationCoordinator {
         ? capturedEntries.filter(entry => entry.speaker === 'user' && entry.epoch === record.epoch).at(-1)?.index : undefined;
       state.intake = { revision, controller, userCaptionTailIndex, initialHandoffSpan: requireCompleteCaption ? record.inputSpan : undefined,
         refreshOnInputChange: record.reviewScope === 'existing_work' || !!record.continuation?.readbackEntryId,
-        readback: !!record.continuation?.readbackEntryId, blockedApprovalReviewId };
+        readback: !!record.continuation?.readbackEntryId, reviewId: record.id, blockedApproval };
       const modelSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
       let intent: VoiceTaskIntent;
 
@@ -936,7 +986,7 @@ export class VoiceDelegationCoordinator {
 
         // Do not start another review of the same changing caption later in this batch.
         const siblings = controller.signal.reason === 'input_changed' && firstHandoff
-          ? siblingHandoffsWithinCaption(prepared.review) : undefined;
+          ? this.deferCaptionSiblings(state, prepared.review) : undefined;
         if (controller.signal.reason === 'input_changed') {
           record.inputSpan = undefined;
           record.admissionEvidence = undefined;
@@ -1005,7 +1055,7 @@ export class VoiceDelegationCoordinator {
       });
 
       if (stale) {
-        const siblings = firstHandoff ? siblingHandoffsWithinCaption(prepared.review) : undefined;
+        const siblings = firstHandoff ? this.deferCaptionSiblings(state, prepared.review) : undefined;
         if (record.inputSpan) {
           record.inputSpan = undefined;
           record.admissionEvidence = undefined;
@@ -1017,6 +1067,9 @@ export class VoiceDelegationCoordinator {
 
         return siblings;
       }
+
+      if (firstHandoff)
+        state.shadow?.compare(intent.firstToolProposal, modelStarted);
 
       const outcome = await this.decisions.apply({
         review: prepared.review,
@@ -1042,6 +1095,17 @@ export class VoiceDelegationCoordinator {
     });
   }
 
+  private deferCaptionSiblings(state: DelegationConnection, review: VoicePreparedReview): string[] {
+    const siblings = siblingHandoffsWithinCaption(review);
+
+    // Keep overlapping handoffs behind the same quiet interval. Otherwise a
+    // duplicate can admit the partial caption while the original is waiting.
+    if (state.captionRetry?.reviewId === review.record.id)
+      state.captionRetry.siblings = siblings;
+
+    return siblings;
+  }
+
   private async interpretWithRetry(
     state: DelegationConnection,
     review: VoicePreparedReview,
@@ -1052,9 +1116,7 @@ export class VoiceDelegationCoordinator {
     try {
       return await interpret();
     } catch (error) {
-      if (!(error instanceof VoiceIntentValidationError) || ![
-        'voice_evidence_id_mismatch', 'voice_evidence_prefix_mismatch', 'voice_evidence_consumption_empty'
-      ].includes(error.message) || signal.aborted)
+      if (!(error instanceof VoiceIntentValidationError) || signal.aborted || !retryableInterpretation(review, error.message))
         throw error;
 
       const current = () => !signal.aborted

@@ -40,6 +40,8 @@ import { VoiceReviewPreparation } from '../../application/services/voice/review/
 import { Container } from 'inversify';
 import { VoiceToolSelection } from '../../application/services/voice/review/VoiceToolSelection.js';
 import { RegisteredToolSelectionCatalog } from '../services/tools/RegisteredToolSelectionCatalog.js';
+import { GoogleLiveProvider } from '../ai/llm/providers/google/live/GoogleLiveProvider.js';
+import { GOOGLE_LIVE_MODELS } from '../ai/llm/providers/google/live/GoogleLiveConfig.js';
 import { FamiliarLiveProvider } from '../ai/llm/providers/familiar/live/FamiliarLiveProvider.js';
 import { AzureLiveProvider } from '../ai/llm/providers/azure/live/AzureLiveProvider.js';
 import { OpenAILiveMediaProvider } from '../ai/llm/providers/openai/live/OpenAILiveMediaProvider.js';
@@ -1076,6 +1078,11 @@ export function registerCore(container: Container) {
   container.bind(CoreTypes.LiveVoiceProvider).to(OpenAILiveMediaProvider).inSingletonScope();
   container.bind(CoreTypes.LiveVoiceProvider).to(AzureLiveProvider).inSingletonScope();
   container.bind(CoreTypes.LiveVoiceProvider).to(FamiliarLiveProvider).inSingletonScope();
+  for (const model of GOOGLE_LIVE_MODELS) {
+    container.bind(CoreTypes.LiveVoiceProvider).toDynamicValue(context => new GoogleLiveProvider(
+      context.get(CoreTypes.ConfigService), context.get(CoreTypes.VoiceMediaWorkerDirectory), model
+    )).inSingletonScope();
+  }
   container.bind(CoreTypes.VoiceClipRepository).toDynamicValue(context => new KnexVoiceClipRepository(
     context.get(CoreTypes.KnexClient), context.get(CoreTypes.MediaReferenceRecorder))).inSingletonScope();
   container.bind(CoreTypes.VoiceTextPolicy).to(OpenAILiveTextPolicy).inSingletonScope();

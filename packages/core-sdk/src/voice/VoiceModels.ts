@@ -22,6 +22,9 @@ export interface VoiceModel {
   audio: { encoding: 'pcm16le'; sampleRate: number; channels: 1 };
   capabilities: {
     continuousAudio: boolean;
+    /** Optional camera frames during a call. Never part of conversation history. */
+    continuousVideo?: boolean;
+    delegationModes?: Array<'client' | 'responses'>;
     delegatedWork: boolean;
     textContext: boolean;
     assistantRecording: boolean;

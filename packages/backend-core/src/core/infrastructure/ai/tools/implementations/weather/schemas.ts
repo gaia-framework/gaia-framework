@@ -9,7 +9,7 @@ export const weatherToolSchemas = defineFunctionToolSchemas({
       "properties": {
         "location": {
           "type": "string",
-          "description": "The city and state, e.g. San Francisco, CA",
+          "description": "US city and state, separated by a comma. Preserve the full state name when given. Never guess a missing state.",
         },
         "unit": {
           "type": "string",

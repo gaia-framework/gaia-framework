@@ -41,7 +41,7 @@ export function VoiceSessionRecordings({ sessionId, active = false }: { sessionI
       <small role="status">Some audio may be missing. Recording details are included in the download.</small>}
     {!segments.length && <p>No saved audio yet. Recordings appear here as they become available.</p>}
     {active && <p>End the call to replay saved audio.</p>}
-    <small>Play individual replies from their message buttons. Full-call recordings include your microphone only while recording is on.</small>
+    <small>GAIA audio contains only the assistant’s voice. Full-call recordings include your microphone only while recording is on.</small>
   </section>;
 }
 

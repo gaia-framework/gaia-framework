@@ -1,3 +1,4 @@
+import type { ConfigService } from '@gaia-framework/config';
 import type { MemoryContextAppService } from '../../memory/MemoryContextAppService.js';
 import type { ContextScopeResolver } from '../../../../domain/ports/services/ContextScopeResolver.js';
 import type { LLMProvider } from '../../../../domain/ports/ai/llm/LLMProvider.js';
@@ -22,7 +23,6 @@ import type { Run } from '../../../../domain/models/runs/Run.js';
 import type { PendingRunApproval } from '../../../../domain/models/runs/RunApproval.js';
 import type { VoiceDelegationSession } from '../tasks/VoiceDelegationSession.js';
 import type { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
-import type { VoiceTaskControl } from '../../../../domain/models/voice/VoiceTaskControl.js';
 import { z } from 'zod';
 import { VoiceIntentValidationError } from '../../../../domain/errors/VoiceIntentValidationError.js';
 import type { VoiceRequestTarget } from '../../../../domain/models/voice/VoiceRequestContext.js';
@@ -30,7 +30,7 @@ import type { requestModelContext } from '../session/VoiceRequestContext.js';
 import type { VoiceDelegationRecord } from '../../../../domain/models/voice/VoiceSession.js';
 import type { VoiceChildPendingApproval } from '../tasks/VoiceTaskApprovalTargets.js';
 import { selectVoiceApproval, type VoiceReviewTask } from './VoiceReviewContract.js';
-import { conversationalIntakeInstructions, dependentRequestInstructions, validateIntakeProposal } from '../intake/VoiceRequestIntakePolicy.js';
+import { conversationalIntakeInstructions, dependentRequestInstructions, spokenRequestGuidance, validateIntakeProposal } from '../intake/VoiceRequestIntakePolicy.js';
 
 const proposalSchema = z.object({
   action: z.enum([
@@ -214,6 +214,7 @@ export class VoiceTaskIntentResolver {
     @inject(CoreTypes.VoiceRunAdmission) @optional() private readonly admission?: VoiceRunAdmission,
     @inject(CoreTypes.MemoryContextAppService) private readonly memory?: MemoryContextAppService,
     @inject(CoreTypes.ContextScopeResolver) private readonly scopes?: ContextScopeResolver,
+    @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
   ) { }
 
   /** Personal facts can inform a spoken answer only after the review has ruled out any action. */
@@ -284,16 +285,25 @@ export class VoiceTaskIntentResolver {
           || session.identity.backendModels.intentReasoningEffort === evidence.firstHandoff.reasoningEffort)
         && !evidence.pendingRequests?.length && currentInput && signal && !typedInput && !hasVisualContext
         && !tasks.some(task => task.pendingApproval || task.hold)) {
+        // Leave time within the 20-second review deadline for ordinary intent review.
+        const budgetMs = this.config?.getOptionalNumber(['voiceMedia', 'singleDecisionTimeoutOverrides', model])
+          ?? this.config?.getOptionalNumber('voiceMedia.singleDecisionTimeoutMs') ?? 8_000;
+        const deadline = AbortSignal.timeout(budgetMs);
+        const previewSignal = AbortSignal.any([signal, deadline]);
+
         try {
-          // Leave time within the 20-second review deadline for ordinary intent review.
-          const previewSignal = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
           const preview = this.admission?.decideFirstTool?.(evidence.firstHandoff, currentInput, evidence.evidenceId, previewSignal);
           const decision = preview && await waitForSharedPromise(preview, previewSignal);
           signal.throwIfAborted();
           if (decision && !previewSignal.aborted) return decision;
         } catch {
           signal.throwIfAborted();
-          this.logger?.warn('Voice first-tool decision unavailable, using ordinary intent review', { evidenceId: evidence.evidenceId });
+          this.logger?.warn('Voice first-tool decision unavailable, using ordinary intent review', {
+            evidenceId: evidence.evidenceId,
+            model,
+            reason: deadline.aborted ? 'timeout' : 'selector_error',
+            budgetMs,
+          });
         }
       }
 
@@ -405,6 +415,13 @@ export class VoiceTaskIntentResolver {
 
       if (evidence) {
         options.instructions += '\nFor action new or correct, resolvedInstruction is required and must state the complete authorized instruction. For correct, incorporate the changed target or arguments into that complete instruction. Approval, rejection, cancellation, continuation, clarification, pending input and ordinary conversation do not require resolvedInstruction. Never invent missing material details or treat a correction as approval.';
+        if (!typedInput && evidence.reviewScope === 'delegated_request') {
+          options.instructions += '\n' + spokenRequestGuidance
+            + ' If the caller clearly wants a task but a material detail is unclear, use clarify with one specific question in their language. '
+            + 'Use none for ordinary conversation. Do not choose pending just because the wording is imperfect.';
+          options.instructions += '\nKeep the final value of a clear spoken self-correction. An identical repetition changes nothing. '
+            + 'If a repetition conflicts with or cuts short a material value without a clear correction, use clarify and ask only for that value. Never guess or treat the repetition as consent.';
+        }
         options.instructions += '\n' + dependentRequestInstructions;
       }
 
@@ -418,7 +435,10 @@ export class VoiceTaskIntentResolver {
       if (evidence?.reviewScope === 'delegated_continuation')
         options.instructions += '\n' + (evidence.readbackCorrection
           ? 'Readback correction review. The current user utterance follows a delivered result. Return new with the single supplied followUpTaskId and complete resolvedInstruction only when the user explicitly requests a change to that completed task’s outcome, including its revised target or value. Use none for an independent next action, approval, refusal, status, conversation, acknowledgment, hypothetical or unrelated request. Return pending with no target for a correction missing its new value or target; the caption may still grow. The assistant promising a change is never authorization. Do not replay a settled action. The Run enforces permissions for any new action.'
-          : continuationInstructions);
+          : continuationInstructions + '\nIf a completed task’s verified result already satisfies the rest of the same request, '
+            + 'use none with that taskId and baseTaskRevision. Consume only the already answered words. For example, a request for '
+            + 'the temperature in a unit already given needs no further work. A changed location, unit, or other material detail '
+            + 'still requires review. Use none without a target for an independent request. Never attribute it to the earlier task.');
 
       if (tasks.some(task => task.childPendingApprovals?.length || task.childApprovalsOmitted))
         options.instructions += '\nChild pending approvals belong to their existing parent taskId. An approve or reject must identify the exact approvalRequestId, worker, action and concrete arguments from childPendingApprovals; never choose the first or latest sibling request. Clarification, correction and readback are not consent. If the request is ambiguous or omitted, ask for clarification or Activity review instead of submitting a decision.';
@@ -438,12 +458,19 @@ export class VoiceTaskIntentResolver {
         options.instructions += '\nA short affirmative such as “yeah” can be an explicit decision only when it directly answers the immediately preceding complete permission question in precedingApprovalQuestion. Verify that the spoken question identifies this one pending action and every material value, and that the entire current utterance is an unconditional answer. Acknowledging progress, quoted or conditional speech, interruptions, different values and incomplete questions do not qualify.';
       }
       if (reference)
-        options.instructions += `\nFor an explicit, unconditional decision meeting every approval and readback rule, return {"decision":"approve" or "reject","decisionSource":"${reference.source}"}. That reference identifies the entire current user message and the one exact pending offer shown in this review. Select it only when the whole message decides that offer. All other interpretations, including changed terms, conditional consent, incomplete readback or whole-task cancellation, use the ordinary schema.`;
+        options.instructions += `\nFor an explicit, unconditional decision meeting every approval and readback rule, return exactly two fields: {"decision":"approve","decisionSource":"${reference.source}"} or {"decision":"reject","decisionSource":"${reference.source}"}. That reference identifies the entire current user message and the one exact pending offer shown in this review. Select it only when the whole message decides that offer. All other interpretations, including changed terms, conditional consent, incomplete readback or whole-task cancellation, use the ordinary schema. Never mix decision or decisionSource with action or any ordinary proposal fields.`;
 
       if (correctionTarget)
         options.instructions += '\nFor a correction to the one pending tool, set correctedReceiptArguments to the exact JSON object string of its revised arguments ONLY if that single successful result completely answers the entire revised task. Use the original tool argument names. Leave it absent or null for a different tool, uncertain arguments, explanation, comparison, another step, or a specific response format. This field only describes how to present a result; it never selects or approves an operation.';
 
       const structuredReview = (!!reference || !!correctionTarget) && provider.supportsStructuredOutput?.(model) === true;
+      if (reference && !structuredReview) {
+        // Keep the exact opaque reference next to the offer for providers
+        // that must copy it into free-form JSON. Never repair a mismatch.
+        options.messages.at(-1)?.content.push({
+          type: 'text', text: JSON.stringify({ decisionSource: reference.source }),
+        });
+      }
       if (structuredReview) {
         options.outputSchema = reference ? { name: 'voice_approval_review', schema: approvalReviewOutput }
           : { name: 'voice_correction_review', schema: correctionReviewOutput };
@@ -690,9 +717,17 @@ export class VoiceTaskIntentResolver {
   private validateContinuation(
     result: VoiceTaskIntent,
     evidence: VoiceReviewEvidence,
-    tasks: Array<{ taskId: string; run: Run | null; controlState?: VoiceTaskControl['state'] }>
+    tasks: IntentTask[]
   ): void {
     const allowed = new Set(evidence.continuationTaskIds ?? []);
+
+    // A targeted no-op consumes just the answered prefix for future handoffs.
+    // An untargeted one leaves those words available for an independent request.
+    if (result.action === 'none' && result.taskId) {
+      const source = tasks.find(task => task.taskId === result.taskId);
+      if (source?.run?.status !== 'completed' || !source.result?.trim() || source.controlState === 'cancelled')
+        throw new VoiceIntentValidationError('Answered continuation requires a completed task result');
+    }
 
     if (evidence.readbackCorrection && (!['new', 'none'].includes(result.action) || result.taskId || result.candidateTaskIds?.length
       || result.resolvesHoldId || result.approvalRequestId || result.confirmation || result.action === 'none' && result.followUpTaskId))
