@@ -25,14 +25,14 @@ it('closes a stalled encoder if the first picture never arrives', () => {
   expect(video.cancelVideoFrameCallback).toHaveBeenCalledWith(1);
 });
 
-it('streams native frames at the negotiated rate, forces recovery and fences late output', () => {
+function videoHarness(screen = false) {
   let output!: EncodedVideoChunkOutputCallback;
   let next!: VideoFrameRequestCallback;
   const encode = vi.fn();
   const configure = vi.fn();
   const release = vi.fn();
   const close = vi.fn();
-  const sendFrame = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  const sendFrame = vi.fn().mockReturnValue(true);
   const video = document.createElement('video');
   Object.defineProperties(video, { videoWidth: { value: 640 }, videoHeight: { value: 480 } });
   video.requestVideoFrameCallback = vi.fn(fn => { next = fn; return 1; });
@@ -52,10 +52,8 @@ it('streams native frames at the negotiated rate, forces recovery and fences lat
   });
 
   const unsupported = vi.fn();
-  const stop = streamCallVideo(video, { fps: 30, sendFrame }, false, unsupported, vi.fn());
-  expect(configure).toHaveBeenCalledWith(expect.objectContaining({
-    framerate: 30, latencyMode: 'realtime', avc: { format: 'annexb' },
-  }));
+  const disconnected = vi.fn();
+  const stop = streamCallVideo(video, { fps: 30, sendFrame }, screen, unsupported, disconnected);
 
   function tick(ms: number) {
     next(ms, { mediaTime: ms / 1000 } as VideoFrameCallbackMetadata);
@@ -70,6 +68,59 @@ it('streams native frames at the negotiated rate, forces recovery and fences lat
       copyTo: (dest: Uint8Array) => dest.set(data),
     } as EncodedVideoChunk);
   }
+
+  return { stop, tick, encoded, unsupported, configure, encode, release, sendFrame, close, disconnected };
+}
+
+it('reports blocked delivery separately from encoder failure', () => {
+  vi.useFakeTimers();
+  const { tick, encoded, sendFrame, close, unsupported, disconnected } = videoHarness();
+  sendFrame.mockReturnValue(false);
+  tick(0);
+  encoded(0, 'key');
+  vi.advanceTimersByTime(5100);
+  expect(disconnected).toHaveBeenCalledOnce();
+  expect(unsupported).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('releases a camera encoder that stalls after a successful picture', () => {
+  vi.useFakeTimers();
+  const { tick, encoded, close, unsupported } = videoHarness();
+  tick(0);
+  encoded(0, 'key');
+  vi.advanceTimersByTime(3000);
+  tick(3000);
+  encoded(3000, 'key');
+  vi.advanceTimersByTime(3000);
+  expect(close).not.toHaveBeenCalled();
+
+  tick(6000);
+  vi.advanceTimersByTime(2100);
+  expect(unsupported).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('allows an unchanged screen to stay idle until there is another frame to encode', () => {
+  vi.useFakeTimers();
+  const { tick, encoded, close, unsupported } = videoHarness(true);
+  tick(0);
+  encoded(0, 'key');
+  vi.advanceTimersByTime(60_000);
+  expect(close).not.toHaveBeenCalled();
+
+  tick(60_000);
+  vi.advanceTimersByTime(5100);
+  expect(unsupported).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('streams native frames at the negotiated rate, forces recovery and fences late output', () => {
+  const { stop, tick, encoded, unsupported, configure, encode, release, sendFrame, close } = videoHarness();
+  sendFrame.mockReturnValueOnce(false);
+  expect(configure).toHaveBeenCalledWith(expect.objectContaining({
+    framerate: 30, latencyMode: 'realtime', avc: { format: 'annexb' },
+  }));
 
   tick(0);
   encoded(0, 'key');

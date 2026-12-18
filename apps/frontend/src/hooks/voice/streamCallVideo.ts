@@ -1,5 +1,7 @@
 import type { VoiceH264Frame } from '@gaia-framework/browser-sdk';
 
+const VIDEO_STALL_MS = 5000;
+
 export interface CameraStreamOptions {
   fps: number;
   sendFrame: (frame: VoiceH264Frame) => boolean;
@@ -85,15 +87,25 @@ export function streamCallVideo(
   let needsKey = true;
   let nextFrame = 0;
   let lastKey = -Infinity;
-  let lastSent = performance.now();
+  let sendBlocked = false;
   const interval = 1000 / fps;
-  // An encoder can accept frames without ever producing a usable picture.
-  const startup = window.setTimeout(unavailable, 5000);
+  // A camera should keep producing pictures. A screen can remain static
+  // indefinitely, so only watch it while waiting for encoded output.
+  let watchdog: number | undefined = watchProgress();
+
+  function watchProgress() {
+    return window.setTimeout(() => {
+      if (!active) return;
+      close();
+      if (sendBlocked) disconnected();
+      else unsupported();
+    }, VIDEO_STALL_MS);
+  }
 
   function close() {
     if (!active) return;
     active = false;
-    window.clearTimeout(startup);
+    window.clearTimeout(watchdog);
     void reader?.cancel().catch(() => undefined);
     if (callback !== undefined) video.cancelVideoFrameCallback(callback);
     if (encoder && encoder.state !== 'closed') encoder.close();
@@ -127,12 +139,10 @@ export function streamCallVideo(
         h264: base64(bytes), timestampMs: Math.round(chunk.timestamp / 1000), sequence: number,
       });
       needsKey = !sent;
+      sendBlocked = !sent;
       if (sent) {
-        window.clearTimeout(startup);
-        lastSent = performance.now();
-      } else if (performance.now() - lastSent > 5000) {
-        close();
-        disconnected();
+        window.clearTimeout(watchdog);
+        watchdog = screen ? undefined : watchProgress();
       }
     } catch {
       unavailable();
@@ -149,6 +159,7 @@ export function streamCallVideo(
       nextFrame = Math.max(nextFrame + interval, timestamp + interval * 0.6);
       const keyFrame = needsKey || timestamp - lastKey >= 500;
       if (keyFrame) lastKey = timestamp;
+      watchdog ??= watchProgress();
       encoder.encode(frame, { keyFrame });
     } finally {
       frame.close();
