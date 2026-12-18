@@ -18,6 +18,13 @@ export interface WeatherInfo {
   forecast: string[];
 }
 
+function normalizeLocation(value: string): string {
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === ',' || /\s/u.test(value[end - 1]))) end -= 1;
+
+  return value.slice(0, end).trimStart();
+}
+
 @injectable()
 export default class WeatherService {
   private readonly apiBaseUrl = 'https://api.openweathermap.org/data/2.5';
@@ -39,7 +46,7 @@ export default class WeatherService {
 
   public async getCurrentWeather(params: { location: string, unit?: string }, voice = false): Promise<string> {
     const { unit = "fahrenheit" } = params;
-    let location = params.location.trim().replace(/,+$/, '').trim();
+    let location = normalizeLocation(params.location);
     const units = unit === 'fahrenheit' ? 'imperial' : 'metric';
     const apiKey = this.configService.getString('integrations.weather.openWeather.apiKey');
     const query = new URLSearchParams({ units, appid: apiKey });

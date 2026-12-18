@@ -95,7 +95,11 @@ function taskUpdate(kind: VoiceContextKind, content: string, commandId: string, 
 }
 
 function spokenText(text: string): string {
-  return text.trim().replace(/\s+/gu, ' ').replace(/[.!?。！？]+$/u, '').toLowerCase();
+  const caption = text.trim().replace(/\s+/gu, ' ');
+  let end = caption.length;
+  while (end > 0 && '.!?。！？'.includes(caption[end - 1])) end -= 1;
+
+  return caption.slice(0, end).toLowerCase();
 }
 
 export class GoogleLiveTasks {

@@ -39,6 +39,19 @@ describe('Voice weather locations', () => {
     assert.equal(tool.voiceAnswer?.(value), 'Clouds, 31.98 degrees Fahrenheit in Monroe, Michigan.');
   });
 
+  it('removes trailing separators without dropping the state or bypassing city disambiguation', async () => {
+    const request = sandbox.stub(globalThis, 'fetch');
+    request.onFirstCall().resolves(Response.json(weather));
+    request.onSecondCall().resolves(Response.json([]));
+
+    await service.getCurrentWeather({ location: '  Monroe, Michigan,, , ' }, true);
+    await service.getCurrentWeather({ location: 'Monroe, , ' }, true);
+
+    const urls = request.getCalls().map(call => new URL(String(call.args[0])));
+    assert.deepEqual(urls.map(url => url.pathname), ['/data/2.5/weather', '/geo/1.0/direct']);
+    assert.deepEqual(urls.map(url => url.searchParams.get('q')), ['Monroe, Michigan,US', 'Monroe,US']);
+  });
+
   it('keeps the single lookup for qualified voice requests and ordinary text calls', async () => {
     const request = sandbox.stub(globalThis, 'fetch');
     request.onFirstCall().resolves(Response.json(weather));

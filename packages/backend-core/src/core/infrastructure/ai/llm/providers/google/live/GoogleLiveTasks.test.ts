@@ -544,6 +544,17 @@ describe('Google Live task feedback', () => {
     assert.equal(tasks.holdsOutput, false);
   });
 
+  it('ignores trailing punctuation in captions while preserving the decimal point', () => {
+    const { tasks, invoke, ids } = setup();
+    invoke('weather');
+    tasks.context('commentary', 'It is 3.5 degrees.', ids[0], 'result:wx');
+
+    tasks.assistantCaption('It is 35 degrees!', true);
+    assert.equal(tasks.holdsOutput, false);
+    tasks.assistantCaption('It is 3.5 degrees！？', true);
+    assert.equal(tasks.holdsOutput, true);
+  });
+
   it('removes a queued question when Activity resolves it before the next status request', () => {
     const { tasks, invoke, sent } = setup();
     tasks.context('commentary', 'Ask for approval', null, 'approval:calc:1:request');
