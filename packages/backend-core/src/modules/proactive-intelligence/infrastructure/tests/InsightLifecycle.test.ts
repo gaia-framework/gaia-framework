@@ -2370,6 +2370,35 @@ describe('Insights lifecycle with a real SQL lease', () => {
     assert.deepEqual(await db('insight_items'), []);
   });
 
+  it('delivers the routine item selected by the configured model and charges one request', async () => {
+    config.model = 'azure/team-deployment';
+    await api.save(owner, {
+      revision: 0,
+      enabled: true,
+      model: true,
+      toast: true,
+      sources: ['memory'],
+      level: 'proactive',
+    });
+    candidates = [
+      { ...candidates[0], urgent: false },
+      { ...candidates[0], urgent: false, key: 'other', title: 'Other reminder', summary: 'Check schedule' },
+    ];
+    const calls: string[] = [];
+    let selected: string | undefined;
+    sources.rank = async (_, items, model) => {
+      calls.push(model);
+      selected = items[1].title;
+      return [1, 0];
+    };
+    await tick();
+    assert.deepEqual(calls, [config.model]);
+    const notified = await db('insight_items').whereNotNull('notified').select('id');
+    assert.equal(notified.length, 1);
+    assert.equal((await api.get(owner, notified[0].id)).title, selected);
+    assert.equal((await api.operations.diagnostics(owner)).modelRequests, 1);
+  });
+
   it('preserves a zero owner budget across partial updates and delivers by rule without calling a model', async () => {
     config.model = 'test-model';
     assert.equal((await api.status(owner)).modelRequestCeiling, 1);
