@@ -40,6 +40,7 @@ export type VoiceProviderEvent =
     sampleRate: number
   }
   | { type: 'audio'; pcm: Uint8Array }
+  | { type: 'interrupted' }
   | { type: 'receipt_audio'; commandId: string; receivedAt: number }
   | {
     type: 'archive_audio';
@@ -84,15 +85,25 @@ export type VoiceProviderEvent =
 export const voiceContextKinds = ['thinking', 'commentary', 'instructions', 'receipt', 'reply'] as const;
 export type VoiceContextKind = typeof voiceContextKinds[number];
 
+/** Private worker metadata. Only the prepared public wording may be sent to the voice model. */
+export interface VoiceTaskAnnouncement {
+  task: string;
+  speech: string;
+  /** Confirmed by the approval store or a saved rejected tool invocation. */
+  rejected?: boolean;
+}
+
 export interface VoiceProviderConnection {
   /** Present only when a separately owned GAIA media runtime handles capture/recordings. */
   readonly media?: VoiceManagedMedia;
   appendAudio(pcm: Uint8Array): void;
+  appendVideo?(jpeg: string): void;
   appendContext(
     kind: VoiceContextKind,
     content: string,
     delegationId: string | null,
-    commandId: string
+    commandId: string,
+    announcement?: VoiceTaskAnnouncement
   ): void;
   setMicrophoneMuted(muted: boolean, commandId: string): void;
   close(): Promise<void>;

@@ -101,6 +101,16 @@ No automatic switch to OpenAI or to the older Azure Realtime socket occurs on fa
 Deploy compatible media workers before enabling the new route. Primary WebSocket
 rollback disables the Azure Live choice.
 
+With object storage enabled, open **Call recordings & export** and choose **GAIA audio**
+to play or download the assistant's side of an Azure call. This works with full-call recording
+off. Only the separate, opt-in full-call recording includes microphone input.
+
+Azure delivers speech on the WebRTC media track. The [Azure control channel](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live#observe-a-session-with-a-sideband-websocket)
+can deliver timed captions without a timestamped copy of the audio. GAIA saves the track on its
+own clock and reports `alignedAssistantRecording: false`. The message replay endpoint returns
+`scope: "session"`. OpenAI GPT-Live continues to use [reflected audio](https://developers.openai.com/api/docs/guides/voice-server-controls#receive-reflected-audio)
+for individual replies.
+
 Start with client delegation. GAIA runs tasks with its configured backend models,
 which may use a different provider. Hosted Responses requires a compatible
 Responses deployment on the same Azure resource. Azure speaks task results through
@@ -383,8 +393,9 @@ wording or acknowledgment frequency.
 
 ## Recording and replay
 
-Interactive primary audio, timestamped assistant archival and full-call stereo recording have
-different sources/clocks. A clear live call can still have a partial saved assistant clip.
+For calls with aligned assistant recordings, interactive primary audio, timestamped assistant
+archival and full-call stereo recording have different sources and clocks. A clear live call
+can still have a partial saved assistant clip.
 
 - Compare the same session, provider epoch and sample range through received frames, immutable
   archive, extracted clip and primary playback. Received-but-unsaved loss is an application defect;

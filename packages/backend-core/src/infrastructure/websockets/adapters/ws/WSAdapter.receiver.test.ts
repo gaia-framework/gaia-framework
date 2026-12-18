@@ -12,21 +12,23 @@ import { LiveTranscriptionAppService } from '../../../../core/application/servic
 import { ConfigService } from '@gaia-framework/config';
 
 describe('WSAdapter Live receiver scheduling', () => {
-  it('admits the Azure platform hint from web clients without relaxing Live authentication', async () => {
-    const fixture = await receiverFixture(false, '?platform=azure');
-    try {
-      const received = new Promise<void>(resolve => {
-        fixture.adapter.onMessage(async () => resolve());
-      });
-      fixture.client.send(JSON.stringify({ type: 'voice.input.text' }));
-      await received;
-      sinon.assert.called(fixture.auth.validateUserToken);
-    } finally {
-      await fixture.close();
-    }
-  });
+  for (const platform of ['openai', 'azure', 'google', 'familiar']) {
+    it(`admits the ${platform} platform hint without relaxing Live authentication`, async () => {
+      const fixture = await receiverFixture(false, `?platform=${platform}`);
+      try {
+        const received = new Promise<void>(resolve => {
+          fixture.adapter.onMessage(async () => resolve());
+        });
+        fixture.client.send(JSON.stringify({ type: 'voice.input.text' }));
+        await received;
+        sinon.assert.called(fixture.auth.validateUserToken);
+      } finally {
+        await fixture.close();
+      }
+    });
+  }
 
-  for (const query of ['?platform=unknown', '?platform=azure&token=fixture']) {
+  for (const query of ['?platform=unknown', '?platform=azure&token=fixture', '?platform=google&token=fixture']) {
     it('rejects invalid Live connection options ' + query, async () => {
       const fixture = await receiverFixture(false, query);
       try {
@@ -86,7 +88,8 @@ describe('WSAdapter Live receiver scheduling', () => {
     }
   });
 
-  it('delivers a microphone burst in order across a delayed authority read, then resumes fresh input', async () => {
+  it('drains an authorized burst after a 1.8 second stall, then resumes fresh input', async function () {
+    this.timeout(8_000);
     const fixture = await receiverFixture();
     const received: number[] = [];
     let authorize!: () => void;
@@ -103,27 +106,27 @@ describe('WSAdapter Live receiver scheduling', () => {
       fixture.adapter.onMessage(input => {
         received.push((input as Buffer).readUInt16LE());
 
-        if (received.length === 23)
+        if (received.length === 66)
           resolve();
       });
     });
 
     try {
-      // 22 ordinary 40 ms frames can share a TCP read after a scheduling pause.
-      sendBatch(fixture.client, 22);
-      await new Promise<void>(resolve => setTimeout(resolve, 100));
+      // A 64 KiB TCP read holds up to 65 ordinary 20 ms packets.
+      sendBatch(fixture.client, 65, 992);
+      await new Promise<void>(resolve => setTimeout(resolve, 1_800));
       expect(received).to.deep.equal([]);
       expect(fixture.client.readyState).to.equal(WebSocket.OPEN);
 
       authorize();
 
       const next = Buffer.alloc(1952);
-      next.writeUInt16LE(22);
+      next.writeUInt16LE(65);
       fixture.client.send(next);
 
       await drained;
 
-      expect(received).to.deep.equal(Array.from({ length: 23 }, (_, index) => index));
+      expect(received).to.deep.equal(Array.from({ length: 66 }, (_, index) => index));
       expect(fixture.warnings).to.deep.equal([]);
     }
     finally {
@@ -132,7 +135,8 @@ describe('WSAdapter Live receiver scheduling', () => {
     }
   });
 
-  it('closes once if a paused microphone queue cannot drain', async () => {
+  it('closes once if a paused microphone queue cannot drain', async function () {
+    this.timeout(8_000);
     const fixture = await receiverFixture();
     let releaseAudio!: () => void;
     const heldAudio = new Promise<void>(resolve => {
@@ -228,13 +232,13 @@ describe('WSAdapter Live receiver scheduling', () => {
   });
 });
 
-function sendBatch(client: WebSocket, count: number): void {
+function sendBatch(client: WebSocket, count: number, bytes = 1952): void {
   const transport = Reflect.get(client, '_socket') as Socket;
 
   transport.cork();
 
   for (let index = 0; index < count; index++) {
-    const frame = Buffer.alloc(1952);
+    const frame = Buffer.alloc(bytes);
 
     frame.writeUInt16LE(index);
     client.send(frame);

@@ -16,6 +16,15 @@ import type { LLMResponseOptions } from "../../../../../domain/ports/ai/llm/LLMP
 use(chaiAsPromised);
 
 describe("OpenAILLMProvider", () => {
+  it('prefers locally validated JSON only for Luna voice decisions', () => {
+    const provider = createProvider(completedResponsesService(), {});
+
+    expect(provider.prefersVoiceDecisionJsonObject('openai/gpt-6-luna')).to.equal(true);
+    expect(provider.supportsStructuredOutput('openai/gpt-6-luna')).to.equal(true);
+    expect(provider.prefersVoiceDecisionJsonObject('openai/gpt-6-sol')).to.equal(false);
+    expect(provider.prefersVoiceDecisionJsonObject('unknown')).to.equal(false);
+  });
+
   it('advertises constrained output only for configured structured Responses models', () => {
     const provider = createProvider(completedResponsesService(), {});
 

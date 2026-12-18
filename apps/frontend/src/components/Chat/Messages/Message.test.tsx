@@ -549,7 +549,7 @@ describe('Message', () => {
     render(<Message message={message} />);
     fireEvent.click(screen.getByRole('button', { name: 'Play original call audio' }));
 
-    await waitFor(() => expect(screen.getByText(/No separate recording is available/)).toBeVisible());
+    await waitFor(() => expect(screen.getByText(/No separate recording is available.*Call recordings & export.*GAIA audio/)).toBeVisible());
 
     expect(screen.getByLabelText('Original call audio')).not.toHaveAttribute('src');
     expect(play).not.toHaveBeenCalled();

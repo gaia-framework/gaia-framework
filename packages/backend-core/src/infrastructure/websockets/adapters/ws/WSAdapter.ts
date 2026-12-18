@@ -210,7 +210,7 @@ export class WSAdapter implements WebSocketAdapter {
   // Yield between frames so authorized dispatch can drain before admitting the next.
   private readonly liveWss = new WebSocketServer({
     noServer: true,
-    maxPayload: 16_384,
+    maxPayload: 180_224, // A single JPEG command. Other commands retain their 16 KiB limit below.
     perMessageDeflate: false,
     allowSynchronousEvents: false
   });
@@ -316,7 +316,7 @@ export class WSAdapter implements WebSocketAdapter {
       const accessToken = getWebSocketQueryParam(requestUrl, 'token');
       ws.on('error', () => ws.terminate());
 
-      if (route === 'live' && (accessToken || (platform && !['openai', 'azure', 'familiar'].includes(platform)))) {
+      if (route === 'live' && (accessToken || (platform && !['openai', 'azure', 'familiar', 'google'].includes(platform)))) {
         ws.close(1008, 'Invalid voice connection options');
         ws.resume();
 
@@ -767,6 +767,7 @@ export class WSAdapter implements WebSocketAdapter {
       };
     }
     let liveAudioQueue = Promise.resolve();
+    let videoPending = false;
     let renewalQueue = Promise.resolve();
     let authorizationDeadline: ReturnType<typeof setTimeout> | undefined;
 
@@ -900,7 +901,10 @@ export class WSAdapter implements WebSocketAdapter {
       if (audio && !audio.admit(bytes))
         return;
 
-      if (live && !isBinary && (bytes > 16_384 || queuedBytes + bytes > 32_768 || queuedFrames >= 32)) {
+      const liveCommand = live && !isBinary ? this.normalizeMessage(message, false) : undefined;
+      const video = liveCommand && frameType(liveCommand) === 'voice.input.video';
+      if (video && videoPending) return;
+      if (live && !isBinary && !video && (bytes > 16_384 || queuedBytes + bytes > 32_768 || queuedFrames >= 32)) {
         rejectVoiceInput({ binary: false, incomingBytes: bytes, queuedBytes, queuedFrames });
 
         return;
@@ -914,7 +918,8 @@ export class WSAdapter implements WebSocketAdapter {
         return;
       }
 
-      if (!audio) {
+      if (video) videoPending = true;
+      else if (!audio) {
         queuedBytes += bytes;
         queuedFrames++;
       }
@@ -927,7 +932,7 @@ export class WSAdapter implements WebSocketAdapter {
         });
       }
 
-      const normalized = this.normalizeMessage(message, isBinary);
+      const normalized = liveCommand ?? this.normalizeMessage(message, isBinary);
       const type = frameType(normalized);
       const guiControl = type?.startsWith('workspace.gui.') === true;
       if (guiControl && (isBinary || bytes > 4096 || queuedFrames > 32)) {
@@ -981,7 +986,9 @@ export class WSAdapter implements WebSocketAdapter {
 
           await dispatchAuthorizedFrame(normalized, isBinary, guiControl);
         }).finally(() => {
-          if (audio)
+          if (video)
+            videoPending = false;
+          else if (audio)
             audio.release(bytes);
           else {
             queuedBytes -= bytes;

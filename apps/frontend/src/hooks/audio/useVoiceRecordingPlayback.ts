@@ -130,7 +130,7 @@ export function useVoiceRecordingPlayback(sessionId?: string, entryId?: string, 
 
       if (replay?.scope === 'session') {
         stop();
-        setNotice('No separate recording is available for this message. Open the message menu to listen to the call recording.');
+        setNotice('No separate recording is available for this message. Open Call recordings & export in the message menu and choose GAIA audio.');
 
         return;
       }

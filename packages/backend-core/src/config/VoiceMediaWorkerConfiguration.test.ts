@@ -51,6 +51,20 @@ describe('Dedicated media configuration boundary', () => {
     assert.throws(() => createConfigServiceFromFiles(options), /Invalid configuration/);
   });
 
+  it('only forwards the Gemini API key when Google Live is explicitly enabled', async () => {
+    for (const enabled of [false, true]) {
+      const options = await save({
+        ai: {
+          llm: { providers: { google: { apiKey: 'google-key', unrelated: 'private' } } },
+          speech: { live: { google: { enabled } } },
+        },
+      });
+      const config = createVoiceMediaWorkerConfigService(options);
+      assert.equal(config.getOptionalString('ai.llm.providers.google.apiKey'), enabled ? 'google-key' : undefined);
+      assert.equal(config.getOptionalString('ai.llm.providers.google.unrelated'), undefined);
+    }
+  });
+
   it('excludes backend model providers and their approval credentials', async () => {
     const options = await save({
       ai: {

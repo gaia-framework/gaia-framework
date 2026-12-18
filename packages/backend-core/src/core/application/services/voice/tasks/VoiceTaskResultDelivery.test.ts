@@ -107,7 +107,7 @@ describe('Voice task result delivery ordering', () => {
     const context = f.session.context as sinon.SinonStub;
     sinon.assert.calledOnce(context);
     const [kind, payload, ...target] = context.firstCall.args;
-    assert.deepEqual([kind, ...target], ['receipt', 'provider', 'result:task:2', 'task_result']);
+    assert.deepEqual([kind, ...target], ['receipt', 'provider', 'result:task:2', 'task_result', { task: 'task', speech: confirmation }]);
     assert.deepEqual(JSON.parse(payload), { resourceId: 'cart', revision: 1, confirmation });
   });
 
@@ -127,25 +127,25 @@ describe('Voice task result delivery ordering', () => {
     }
   });
 
-  it('returns an approved result to the hosted consent call on the replacement connection', async () => {
+  async function checkConsentDelivery(prefix: 'responses' | 'function') {
     const f = fixture();
     f.record.epoch = 1;
-    f.record.providerDelegationId = 'responses:proposal';
+    f.record.providerDelegationId = `${prefix}:proposal`;
     f.record.approvalOffer = {
       requestId: 'corrected', fingerprint: '17-times-23', epoch: 2, contextRevision: 2,
       commandId: 'approval:task:2:corrected', accepted: true, voiceEligible: true
     };
     const consent: VoiceDelegationRecord = {
-      ...f.record, id: 'consent', epoch: 2, providerDelegationId: 'responses:consent', runId: 'review',
+      ...f.record, id: 'consent', epoch: 2, providerDelegationId: `${prefix}:consent`, runId: 'review',
       approvalDecision: {
         requestId: 'corrected', fingerprint: '17-times-23', runId: 'run', epoch: 2, state: 'confirmed',
         action: 'approve', messageId: 'spoken-yes', contextRevision: 3
       }
     };
-    const unrelated = { ...consent, providerDelegationId: 'responses:other',
+    const unrelated = { ...consent, providerDelegationId: `${prefix}:other`,
       approvalDecision: { ...consent.approvalDecision!, requestId: 'old' } };
-    const stale = { ...consent, epoch: 1, providerDelegationId: 'responses:prior-connection' };
-    const uncertain = { ...consent, providerDelegationId: 'responses:uncertain',
+    const stale = { ...consent, epoch: 1, providerDelegationId: `${prefix}:prior-connection` };
+    const uncertain = { ...consent, providerDelegationId: `${prefix}:uncertain`,
       approvalDecision: { ...consent.approvalDecision!, state: 'uncertain' as const } };
     f.repository.delegations.resolves([f.record, unrelated, stale, uncertain, consent]);
 
@@ -153,8 +153,16 @@ describe('Voice task result delivery ordering', () => {
 
     const spoken = (f.session.context as sinon.SinonStub).getCalls().filter(call => call.args[0] === 'commentary');
     assert.equal(spoken.length, 1);
-    assert.equal(spoken[0].args[2], 'responses:consent');
-  });
+    assert.equal(spoken[0].args[2], `${prefix}:consent`);
+    assert.match(spoken[0].args[1], /Never infer expiry/);
+    assert.match(spoken[0].args[1], /Verified result: 108/);
+  }
+
+  for (const prefix of ['responses', 'function'] as const) {
+    it(`returns an approved result to the ${prefix} consent call on the replacement connection`, async () => {
+      await checkConsentDelivery(prefix);
+    });
+  }
 
   it('speaks the full single-tool receipt and retains the requested explanation in an ordinary result', async () => {
     const f = fixture();
@@ -188,6 +196,16 @@ describe('Voice task result delivery ordering', () => {
     assert(spoken);
     assert.match(spoken.args[1], /Pickup is at 3 PM/);
     assert.doesNotMatch(spoken.args[1], /entire saved receipt|Two tacos/);
+  });
+
+  it('keeps the lack of access audible when the answer includes a source link', async () => {
+    const f = fixture();
+    const text = 'I have **no access** to weather. Check [the forecast](https://example.test/forecast).';
+    f.messages.getMessage.resolves({ role: 'assistant', content: [{ type: 'text', text }] });
+    await f.service.deliver(f.session, f.record.id, false, f.actions);
+
+    const update = (f.session.context as sinon.SinonStub).firstCall.args[5];
+    assert.equal(update.speech, 'I have no access to weather. Check the forecast.');
   });
 
   it('keeps internal task identifiers out of the spoken summary of an ordinary Run', async () => {

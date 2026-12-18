@@ -41,6 +41,7 @@ export class ApprovalDemoTool extends BaseTool {
           approvalCategory: "approval_demo",
           summary: "Approve demo calculator execution",
         },
+        voiceAnswerCoverage: 'The numeric result of the requested calculation.',
         voiceAnswer: value => {
           if (!value || typeof value !== 'object' || !('result' in value)
             || typeof value.result !== 'number' || !Number.isFinite(value.result)) return undefined;

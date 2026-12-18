@@ -5,7 +5,7 @@ import type { MessageRepository } from '../../../../domain/ports/repositories/co
 import type { VoiceTextPolicy } from '../../../../domain/ports/speech/VoiceTextPolicy.js';
 import type { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
 import type { VoiceDelegationRecord, VoiceTranscriptEntry } from '../../../../domain/models/voice/VoiceSession.js';
-import type { VoiceDelegationSession } from '../tasks/VoiceDelegationSession.js';
+import { settleReviewedFunction, type VoiceDelegationSession } from '../tasks/VoiceDelegationSession.js';
 import type { RunAppService } from '../../runs/RunAppService.js';
 import { VoiceTaskApprovalService } from '../tasks/VoiceTaskApprovalService.js';
 import { VoiceTaskApprovalTargets } from '../tasks/VoiceTaskApprovalTargets.js';
@@ -289,6 +289,8 @@ export class VoiceReviewPreparation {
         record.resultDelivered = true;
 
         await measureLatency(this.logger, 'dependency.repository.updateDelegation', {}, () => this.repository.updateDelegation(session.identity, record));
+
+        settleReviewedFunction(session, record);
 
         return 'handled';
       }

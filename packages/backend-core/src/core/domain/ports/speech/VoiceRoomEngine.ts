@@ -39,6 +39,7 @@ export interface VoiceRoomEngine {
   connect(signal: AbortSignal): Promise<{ roomSid: string; trackSid: string }>;
   setMicrophoneMuted(muted: boolean): void;
   setOutputMuted(muted: boolean): void;
+  clearOutput?(): void;
   appendOutput(pcm: Uint8Array): void;
   close(): Promise<void>;
 }

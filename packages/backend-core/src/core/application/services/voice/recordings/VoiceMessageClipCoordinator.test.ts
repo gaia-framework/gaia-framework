@@ -57,7 +57,7 @@ describe('Voice message clip finalization', () => {
 
   afterEach(() => sandbox.restore());
 
-  function fixture(signal?: AbortSignal) {
+  function fixture(signal?: AbortSignal, record = session) {
     const clock = sandbox.useFakeTimers();
     const clips = sandbox.createStubInstance(KnexVoiceClipRepository);
     const sessions = sandbox.createStubInstance(KnexVoiceSessionRepository);
@@ -83,7 +83,7 @@ describe('Voice message clip finalization', () => {
       ({ ...clip, mediaId: 'immutable-media-' + extract.callCount }));
     const extractor: VoiceClipExtractor = { extract };
     const changed = sandbox.stub();
-    const coordinator = new VoiceMessageClipCoordinator(session, clips, sessions, extractor, async () => undefined,
+    const coordinator = new VoiceMessageClipCoordinator(record, clips, sessions, extractor, async () => undefined,
       changed, { enabled: true, groupingMs: 1500, signal });
 
     return {
@@ -97,6 +97,16 @@ describe('Voice message clip finalization', () => {
       }
     };
   }
+
+  it('never extracts a caption from session-only output, including during recovery', async () => {
+    const f = fixture(undefined, { ...session, assistantRecordingScope: 'session' });
+
+    f.coordinator.projected(entry);
+    await f.coordinator.close();
+
+    expect(f.saved()).to.include({ status: 'disabled', reason: 'timing_unavailable' });
+    sinon.assert.notCalled(f.clips.sources);
+  });
 
   it('repairs late audio after bounded retries without changing caption identity or polling unchanged coverage', async () => {
     const f = fixture();

@@ -42,6 +42,95 @@ function decide(result: unknown, history: StartRunInput['trimmedMessageHistory']
 }
 
 describe('Voice intent and first tool selection', () => {
+  it('routes conflicting repetitions to review while preserving explicit self-corrections', async () => {
+    const review = { action: 'review', name: null, arguments: null, resultAnswersRequest: false };
+    const choice = await decide(review, undefined, options => {
+      assert.match(options.instructions!, /cuts short a material value without a clear correction, select review/);
+      assert.match(options.instructions!, /clear self-correction within the same utterance use the final target/);
+    });
+
+    assert.equal(choice, undefined);
+  });
+
+  it('denies execution and avoids resource and answer readers during a shadow decision', async () => {
+    const signal = new AbortController().signal;
+    const readResources = sinon.stub().throws();
+    const readAnswer = sinon.stub().throws();
+    const getResponse = sinon.stub().resolves({ role: 'assistant', content: [
+      { type: 'reasoning_text', text: 'Ignored' }, { type: 'text', text: JSON.stringify(tool) }
+    ] });
+    const options = { mode: 'shadow' as const, signal, readResources, readAnswer, receiptFunctions: ['lookup'] };
+    const select = (safe: boolean, history: StartRunInput['trimmedMessageHistory'] = context.trimmedMessageHistory) =>
+      decideFirstVoiceTool({ getResponse, supportsToolFreeCompletion: () => safe }, { ...context, trimmedMessageHistory: history },
+        [schema], admission, speech, 'sample', options);
+
+    assert.equal(await select(false), undefined);
+    assert.equal(await select(true, [{ role: 'user', content: [{ type: 'image', mediaId: 'media' }] }]), undefined);
+    const invocation = { type: 'tool_invocation' as const, toolInvocationId: 'inv', toolId: 'weather',
+      functionName: 'lookup', status: 'completed' as const, displayResult: { value: 'Clear.' } };
+    assert.equal(await select(true, [{ role: 'assistant', content: [invocation] }, ...context.trimmedMessageHistory]), undefined);
+    sinon.assert.notCalled(getResponse);
+    const prediction = await select(true);
+    assert.equal(prediction?.firstToolProposal?.name, 'lookup');
+    sinon.assert.calledOnce(getResponse);
+    const request: LLMResponseOptions = getResponse.firstCall.args[0];
+    assert.deepEqual(request.tools, []);
+    assert.deepEqual(request.toolExecutionContext?.selectedFunctionNames, []);
+    assert.equal(request.toolExecutionContext?.abortSignal, signal);
+    assert.equal(request.toolExecutionContext?.runId, undefined);
+    assert.equal(request.runId, undefined);
+    getResponse.resolves({ role: 'assistant', content: [invocation, { type: 'text', text: JSON.stringify(tool) }] });
+    assert.equal(await select(true), undefined);
+    sinon.assert.notCalled(readResources);
+    sinon.assert.notCalled(readAnswer);
+  });
+
+  it('keeps decision and argument checks when a structured provider prefers ordinary JSON', async () => {
+    let result: unknown = tool;
+    const provider = {
+      supportsStructuredOutput: () => true,
+      prefersVoiceDecisionJsonObject: (model: string) => model === context.model,
+      async getResponse(options: LLMResponseOptions) {
+        assert.equal(options.outputFormat, 'json_object');
+        assert.equal(options.outputSchema, undefined);
+        assert.equal(options.requireCompleteOutput, true);
+        assert.match(options.instructions!, /resultAnswersRequest/);
+        assert.deepEqual(options.tools, []);
+
+        return { role: 'assistant' as const, content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+      }
+    };
+    const select = () => decideFirstVoiceTool(provider, context, [schema], admission, speech, 'evidence', {
+      signal: new AbortController().signal,
+    });
+
+    assert.equal((await select())?.firstToolProposal?.name, 'lookup');
+    for (result of [{ ...tool, consent: true }, { ...tool, arguments: '{}' }, { ...tool, name: 'unknown' }]) {
+      assert.equal(await select(), undefined);
+    }
+  });
+
+  it('describes available answers without granting permission to use an unsupported receipt', async () => {
+    const answerCoverage = { lookup: { answer: 'Current conditions and temperature.' } };
+    const provider = {
+      async getResponse(options: LLMResponseOptions) {
+        const message = options.messages[0].content[0];
+        assert(message.type === 'text');
+        const data = JSON.parse(message.text.slice(message.text.indexOf('\n') + 1));
+        assert.deepEqual(data.answerCoverage, answerCoverage);
+        const json = JSON.stringify({ ...tool, resultAnswersRequest: true });
+
+        return { role: 'assistant' as const, content: [{ type: 'text' as const, text: json }] };
+      }
+    };
+
+    const choice = await decideFirstVoiceTool(provider, context, [schema], admission, speech, 'review', {
+      signal: new AbortController().signal, answerCoverage, receiptFunctions: []
+    });
+    assert.equal(choice?.firstToolProposal?.name, 'lookup');
+    assert.equal(choice.firstToolProposal.receiptAnswersRequest, undefined);
+  });
+
   it('uses the saved result only when both the tool and the request permit it', async () => {
     const simple = { ...tool, resultAnswersRequest: true };
     const direct = await decide(simple, undefined, undefined, ['lookup']);
@@ -53,6 +142,64 @@ describe('Voice intent and first tool selection', () => {
       assert.equal(result?.firstToolProposal?.name, 'lookup');
       assert.equal(result.firstToolProposal.receiptAnswersRequest, undefined);
     }
+  });
+
+  it('provides the same required fields for JSON-only and schema-constrained selectors', async () => {
+    const dialogue = [
+      { role: 'user', text: 'Look up Detroit.' },
+      { role: 'assistant', text: 'Sure, checking now.' },
+      { role: 'user', text: 'Tell me the temperature in Fahrenheit.' }
+    ] as const;
+
+    for (const exchange of [undefined, dialogue]) {
+      const input = exchange ? exchange[0].text + '\n' + exchange[2].text : speech;
+      let nativeSchema: unknown;
+
+      for (const structured of [true, false]) {
+        const response = exchange ? { ...tool, requestSource: 'across_acknowledgment' } : tool;
+        const provider = {
+          supportsStructuredOutput: () => structured,
+          async getResponse(request: LLMResponseOptions) {
+            const instructions = request.instructions ?? '';
+            assert.equal(instructions.includes('Return requestSource'), !!exchange);
+            if (structured) {
+              nativeSchema = request.outputSchema?.schema;
+              assert.ok(nativeSchema);
+            } else {
+              assert.equal(request.outputSchema, undefined);
+              const promptedSchema = JSON.parse(instructions.split('\n').at(-1)!);
+              assert.equal(promptedSchema.required.includes('requestSource'), !!exchange);
+              assert.deepEqual(promptedSchema, nativeSchema);
+            }
+
+            return { role: 'assistant' as const, content: [{ type: 'text' as const, text: JSON.stringify(response) }] };
+          }
+        };
+        const result = await decideFirstVoiceTool(provider, context, [schema], admission, input, 'review',
+          { signal: new AbortController().signal, dialogue: exchange });
+
+        assert.equal(result?.firstToolProposal?.name, 'lookup');
+      }
+    }
+  });
+
+  it('reports only fixed fallback reasons when a dialogue decision is unusable', async () => {
+    const dialogue = [{ role: 'user', text: speech }, { role: 'assistant', text: 'Sure.' },
+      { role: 'user', text: 'Tell me the temperature.' }] as const;
+    const onFallback = sinon.spy();
+    const valid = { ...tool, requestSource: 'across_acknowledgment' };
+
+    for (const response of [tool, { ...valid, requestSource: 'needs_context' }, { ...valid, arguments: 'Detroit' }]) {
+      const provider = { async getResponse() {
+        return { role: 'assistant' as const, content: [{ type: 'text' as const, text: JSON.stringify(response) }] };
+      } };
+      const result = await decideFirstVoiceTool(provider, context, [schema], admission, speech, 'review',
+        { signal: new AbortController().signal, dialogue, onFallback });
+
+      assert.equal(result, undefined);
+    }
+
+    assert.deepEqual(onFallback.args, [['invalid_request_source'], ['review'], ['invalid_arguments']]);
   });
 
   it('passes intervening speech in order and returns ambiguous plans to ordinary review', async () => {

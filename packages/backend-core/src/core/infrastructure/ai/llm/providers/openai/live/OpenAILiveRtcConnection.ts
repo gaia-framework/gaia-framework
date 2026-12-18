@@ -131,8 +131,14 @@ export class OpenAILiveRtcConnection implements VoiceProviderConnection {
       return;
     }
 
-    this.sideband = new OpenAILiveSideband(this.client, created.session.id, event => this.receive(event), value => this.onAcknowledgment(value),
-      this.options.azureDeployment && this.client.apiKey ? { 'api-key': this.client.apiKey } : undefined);
+    // Azure keeps audio on the WebRTC track. Its sideband is for commands and acknowledgments only.
+    this.sideband = new OpenAILiveSideband(
+      this.client,
+      created.session.id,
+      this.options.azureDeployment ? undefined : this.receive,
+      value => this.onAcknowledgment(value),
+      this.options.azureDeployment && this.client.apiKey ? { 'api-key': this.client.apiKey } : undefined
+    );
     this.startupStage = 'sideband';
 
     await this.sideband.connect();

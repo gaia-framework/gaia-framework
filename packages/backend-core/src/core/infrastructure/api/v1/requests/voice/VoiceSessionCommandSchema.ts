@@ -1,3 +1,4 @@
+import { liveVideoJpeg } from '../../../../../../shared/utils/voice/LiveVideoJpeg.js';
 import { z } from 'zod';
 
 const id = z.string().min(1).max(128);
@@ -24,6 +25,7 @@ export const VoiceSessionCommandSchema = z.discriminatedUnion('type', [
       tools: z.array(z.object({ name: id }).strict()).nullish()
     }).strict()
   }).strict(),
+  z.object({ ...session, type: z.literal('voice.input.video'), payload: z.object({ jpeg: liveVideoJpeg }).strict() }).strict(),
   z.object({ ...session, type: z.literal('voice.microphone.mute'), payload: z.object({ muted: z.boolean() }).strict() }).strict(),
   z.object({
     ...session,

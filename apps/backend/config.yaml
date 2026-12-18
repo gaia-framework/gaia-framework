@@ -432,6 +432,10 @@ voiceMedia:
   responsesModel: ${GPT_LIVE_RESPONSES_MODEL:-gpt-6.2-sol}
   standbyTimeoutSeconds: ${GPT_LIVE_STANDBY_TIMEOUT_SECONDS:-""}
   singleDecisionTools: ${VOICE_MEDIA_SINGLE_DECISION_TOOLS:-true}
+  speculativeToolPlanningShadow: ${VOICE_MEDIA_SPECULATIVE_TOOL_PLANNING_SHADOW:-false}
+  singleDecisionTimeoutMs: ${VOICE_MEDIA_SINGLE_DECISION_TIMEOUT_MS:-8000}
+  # Override individual reasoning models in a configuration overlay, e.g. {"openai/gpt-6.2-sol": 2500}.
+  singleDecisionTimeoutOverrides: {}
   primaryWebSocketRollback: ${VOICE_MEDIA_PRIMARY_WEBSOCKET_ROLLBACK:-false}
   worker:
     mode: ${VOICE_MEDIA_WORKER_MODE:-supervised}
@@ -1601,6 +1605,10 @@ ai:
         deployment: ${AZURE_GPT_LIVE_DEPLOYMENT:-""}
         endpoint: ${AZURE_OPENAI_ENDPOINT:-""}
         apiKey: ${AZURE_OPENAI_ENDPOINT_KEY:-""}
+      google:
+        enabled: ${GOOGLE_LIVE_ENABLED:-false}
+        videoEnabled: ${GOOGLE_LIVE_VIDEO_ENABLED:-true}
+        thinkingLevel: ${GOOGLE_LIVE_THINKING_LEVEL:-low}
       familiar:
         enabled: ${FAMILIAR_IO_LIVE_ENABLED:-false}
         apiKey: ${FAMILIAR_IO_API_KEY:-""}

@@ -32,8 +32,6 @@
   --voice-call-muted: #62666d;
   --voice-call-accent: #0b6fae;
   --voice-call-accent-soft: rgba(11, 111, 174, 0.1);
-  --voice-call-success: #15803d;
-  --voice-call-success-text: #ffffff;
   max-height: calc(100vh - 32px);
   color-scheme: light;
 }
@@ -47,8 +45,6 @@
   --voice-call-muted: #b7b7b7;
   --voice-call-accent: #71c7ff;
   --voice-call-accent-soft: rgba(113, 199, 255, 0.12);
-  --voice-call-success: #16a34a;
-  --voice-call-success-text: #f8fffb;
   color-scheme: dark;
 }
 
@@ -99,11 +95,6 @@
   border-radius: 999px;
   font-size: 0.78rem;
   font-weight: 700;
-}
-
-.voice-call-status-pill.disconnected {
-  background: rgba(148, 163, 184, 0.18);
-  color: var(--voice-call-muted);
 }
 
 .voice-call-status-pill.configuring {
@@ -261,7 +252,7 @@
   min-height: 2.45rem;
   border-color: var(--voice-call-border);
   border-radius: 0.65rem;
-  background: var(--voice-call-field);
+  background-color: var(--voice-call-field);
   color: var(--voice-call-text);
   box-shadow: none;
 }
@@ -279,13 +270,13 @@
 
 .voice-call-modal :is(.form-control, .form-select):focus {
   border-color: var(--voice-call-accent);
-  background: var(--voice-call-field);
+  background-color: var(--voice-call-field);
   color: var(--voice-call-text);
   box-shadow: 0 0 0 0.2rem var(--voice-call-accent-soft);
 }
 
 .voice-call-modal :is(.form-control, .form-select):disabled {
-  background: color-mix(in srgb, var(--voice-call-field) 82%, var(--voice-call-border));
+  background-color: color-mix(in srgb, var(--voice-call-field) 82%, var(--voice-call-border));
   color: var(--voice-call-muted);
   opacity: 1;
 }
@@ -364,12 +355,6 @@
   min-width: 5.75rem;
   border-radius: 0.65rem;
   font-weight: 700;
-}
-
-.voice-call-modal .modal-footer .btn-success {
-  border-color: transparent;
-  background: var(--voice-call-success);
-  color: var(--voice-call-success-text);
 }
 
 .voice-call-modal .modal-footer .btn-secondary {

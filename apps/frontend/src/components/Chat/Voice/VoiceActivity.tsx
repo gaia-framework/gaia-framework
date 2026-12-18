@@ -6,6 +6,7 @@ import { useTheme } from '../../../hooks/useTheme';
 import { useSubagentTaskGroups } from '../../../hooks/useSubagentTaskGroups';
 import type { VoiceTaskReview } from '../../../services/voice/VoiceTaskReview';
 import { voiceTaskPresentation } from '../../../services/voice/VoiceTaskPresentation';
+import { reviewableTools } from '../Tools/toolApprovalPolicy';
 import ToolApprovalContent from '../Tools/ToolApprovalContent';
 import Message from '../Messages/Message';
 import { ConversationSubagents } from '../Subagents/ConversationSubagents';
@@ -30,6 +31,21 @@ function attention(review?: VoiceTaskReview) {
   return !!review?.state?.snapshot.voiceContext || review?.state?.snapshot.pendingApproval?.status === 'pending'
     || !!review?.error || review?.state?.run.status === 'failed';
 }
+
+function approvalNotice(ids: string[], reviews: Record<string, VoiceTaskReview | undefined>, childApproval: boolean) {
+  if (!ids.length)
+    return childApproval ? { text: 'Subagent approval required', action: 'Review activity' } : undefined;
+
+  if (ids.length > 1)
+    return { text: ids.length + ' tasks need approval', action: 'Review approvals' };
+
+  const calls = reviews[ids[0]]?.state?.snapshot.pendingApproval?.gatedToolCalls;
+  const name = Array.isArray(calls) && calls.length === 1 ? calls[0]?.toolName : undefined;
+  const tool = typeof name === 'string' && name.trim() ? name : undefined;
+
+  return { text: 'Approval required', tool, action: 'Review approval' };
+}
+
 function status(review?: VoiceTaskReview): string {
   if (review?.state?.snapshot.pendingApproval?.status === 'pending') return 'Needs approval';
   if (review?.state?.snapshot.voiceContext) return 'Needs clarification';
@@ -81,7 +97,7 @@ function TaskActions({ review }: { review?: VoiceTaskReview }) {
     {approval?.status === 'pending' && <div className="voice-activity-decisions" aria-label="Approval decision">
       <Button variant="outline-secondary" disabled={review?.decision !== null}
         onClick={() => void review?.decide(approval.approvalRequestId, 'reject')}>{review?.decision === 'reject' ? 'Rejecting…' : 'Reject'}</Button>
-      <Button variant="primary" disabled={review?.decision !== null}
+      <Button variant="primary" disabled={review?.decision !== null || !reviewableTools(approval).canApprove}
         onClick={() => void review?.decide(approval.approvalRequestId, 'approve')}>{review?.decision === 'approve' ? 'Approving…' : 'Approve'}</Button>
     </div>}
   </>;
@@ -133,8 +149,12 @@ export function VoiceActivity({ live, onReturn }: { live: Live; onReturn?: () =>
     ?? { id, conversationId: live.conversationId ?? '', status: 'running' as const });
   const titles = Object.fromEntries(live.taskIds.map(id => [id, name(id)]));
   const activity = useSubagentTaskGroups(live.conversationId, parents, undefined, [], titles);
-  const needsAttention = requests.some(request => request.question) || live.taskIds.some(id => attention(reviews[id]))
-    || activity.groups.some(group => group.workers.some(worker => subagentActivity(worker).label === 'Needs approval'));
+  const approvals = live.taskIds.filter(id => reviews[id]?.state?.snapshot.pendingApproval?.status === 'pending'
+    && reviews[id]?.decision === null);
+  const childApproval = activity.groups.some(group => group.workers.some(worker => subagentActivity(worker).label === 'Needs approval'));
+  const notice = approvalNotice(approvals, reviews, childApproval);
+  const needsAttention = childApproval || requests.some(request => request.question) || live.taskIds.some(id => attention(reviews[id]));
+  const activityVariant = needsAttention ? 'outline-warning' : 'outline-secondary';
   const selectedReview = selected ? reviews[selected] : undefined;
   useLayoutEffect(() => {
     if (onReturn) setOpen(false);
@@ -163,7 +183,8 @@ export function VoiceActivity({ live, onReturn }: { live: Live; onReturn?: () =>
     selectedReview?.state?.snapshot.voiceContext?.holdId, selectedReview?.answering, selectedReview?.answerSubmittedFor]);
   const multiple = live.taskIds.length + requests.length > 1;
   const show = () => {
-    if (active.length === 1 && !requests.length) setSelected(active[0]);
+    if (approvals.length) setSelected(approvals.length === 1 ? approvals[0] : undefined);
+    else if (active.length === 1 && !requests.length) setSelected(active[0]);
     else if (!selected || !live.taskIds.includes(selected)) setSelected(live.taskIds.length === 1 ? live.taskIds[0] : undefined);
     setOpen(true);
   };
@@ -171,12 +192,17 @@ export function VoiceActivity({ live, onReturn }: { live: Live; onReturn?: () =>
     {live.conversationId && live.taskIds.map(id => <TaskObserver key={id} id={id} conversationId={live.conversationId!} report={report} />)}
     {onReturn && needsAttention && <span role="status">
       <Button className="voice-review-request" size="sm" variant="outline-warning" onClick={onReturn}>
-        Review request
+        {notice?.action ?? 'Review request'}
       </Button>
     </span>}
-    {!onReturn && (live.taskIds.length > 0 || requests.length > 0) && <Button size="sm" variant={needsAttention ? 'outline-warning' : 'outline-secondary'}
+    {!onReturn && notice && <span className="voice-approval-required" role="status" aria-atomic="true">
+      <strong>{notice.text}</strong>{' '}
+      {notice.tool && <span title={notice.tool}>{notice.tool}</span>}
+    </span>}
+    {!onReturn && (live.taskIds.length > 0 || requests.length > 0) && <Button size="sm"
+      variant={notice ? 'primary' : activityVariant}
       aria-haspopup="dialog" aria-expanded={open} onClick={show}>
-      Activity{count ? ' (' + count + ')' : ''}{needsAttention ? ' · Needs attention' : ''}
+      {notice?.action ?? <>Activity{count ? ' (' + count + ')' : ''}{needsAttention ? ' · Needs attention' : ''}</>}
     </Button>}
     <Modal show={open && !onReturn} onHide={() => setOpen(false)} size="lg" centered scrollable
       onKeyDown={cycleActivityFocus} onFocusCapture={(event: FocusEvent<HTMLDivElement>) => { focused.current = event.target as HTMLElement; }}

@@ -11,6 +11,7 @@ const fixture = vi.hoisted(() => ({
   voice: 'marin',
   assistantId: 'assistant' as string | undefined,
   chatMessages: new Map<string, ChatMessage[]>(),
+  captions: [] as Array<{ id: string; text: string }>,
   listModels: vi.fn(), setSettings: vi.fn(), setPlatform: vi.fn(),
   connect: vi.fn(), disconnect: vi.fn(), sendTextMessage: vi.fn(), submitToolApprovalDecision: vi.fn(),
   status: 'Disconnected', preparing: false, setDelegationMode: vi.fn(),
@@ -32,7 +33,7 @@ vi.mock('../useConversationVoiceCall', () => ({
     connectionStatus: fixture.status, realtimeSessionId: 'socket-current', preparing: fixture.preparing, setPlatform: fixture.setPlatform,
     connect: fixture.connect, disconnect: fixture.disconnect, setDelegationMode: fixture.setDelegationMode,
     submitToolApprovalDecision: fixture.submitToolApprovalDecision, sendTextMessage: fixture.sendTextMessage,
-    messages: [], audioMessages: [], live: { entries: [], taskIds: [], tasks: {}, pendingRequests: [] },
+    messages: [], audioMessages: [], live: { entries: fixture.captions, taskIds: [], tasks: {}, pendingRequests: [] },
   })
 }));
 vi.mock('../../components/Chat/Voice/LiveVoiceControls', () => ({ LiveVoiceControls: () => null }));
@@ -92,8 +93,31 @@ beforeEach(() => {
   fixture.status = 'Disconnected';
   fixture.preparing = false;
   fixture.chatMessages.clear();
+  fixture.captions = [];
 });
 afterEach(cleanup);
+
+it('keeps Duplex captions visible without offering mid-call text or hosted tools', async () => {
+  const duplex: VoiceModel = {
+    ...live,
+    id: 'google:gemini-live-duplex-1',
+    provider: 'google',
+    providerModel: 'gemini-live-duplex-1',
+    capabilities: { ...live.capabilities, delegatedWork: true, textContext: false, continuousVideo: true, delegationModes: ['client'] },
+  };
+  fixture.listModels.mockResolvedValue({ protocolVersions: [1], models: [duplex] });
+  const view = render(modal());
+  await waitFor(() => expect(picker()).toHaveValue(duplex.id));
+  expect(picker()).toHaveAccessibleDescription(/voice or live video only.*Share video after connecting/i);
+  expect(screen.queryByText('Disconnected')).toBeNull();
+
+  fixture.status = 'Ready';
+  fixture.captions = [{ id: 'caption', text: 'Hello' }];
+  view.rerender(modal());
+  expect(await screen.findByRole('region', { name: 'Live captions' })).toBeInTheDocument();
+  expect(screen.queryByText('Send Text Message')).not.toBeInTheDocument();
+  expect(screen.queryByText('Tool handling')).not.toBeInTheDocument();
+});
 
 it.each([undefined, 'assistant'])('uses the saved provider and voice for a new call with assistant %s', async assistantId => {
   fixture.assistantId = assistantId;
@@ -502,6 +526,7 @@ it('keeps elapsed call time through reconnects and starts a fresh clock for the 
     view.rerender(panel());
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(screen.getByText('00:06')).toBeInTheDocument();
+    expect(screen.getByText('Last call')).toBeInTheDocument();
     fixture.status = 'Ready';
     view.rerender(panel());
     expect(screen.getByText('00:00')).toBeInTheDocument();

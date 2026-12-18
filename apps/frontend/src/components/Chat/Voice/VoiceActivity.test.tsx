@@ -44,7 +44,9 @@ const live = { conversationId: 'conversation', taskIds: ['calculator'], pendingR
 
 it('opens one task directly in an Activity dialog with exact arguments and a separate decision footer', () => {
   render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
-  fireEvent.click(screen.getByRole('button', { name: 'Activity (1) · Needs attention' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Approval required calculator');
+  expect(screen.queryByText('37')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
   const dialog = screen.getByRole('dialog', { name: 'Activity' });
   expect(within(dialog).getByRole('heading', { name: 'Calculator' })).toBeVisible();
   expect(within(dialog).getByText('37')).toBeVisible();
@@ -60,21 +62,48 @@ it('opens one task directly in an Activity dialog with exact arguments and a sep
   fireEvent.click(approve);
   expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('approval', 'approve');
 });
+
+it('opens the pending approval even when another task is still working', () => {
+  fixtures.second = { state: { run: { id: 'second', status: 'running' }, snapshot: {} } };
+  render(<LiveVoiceControls live={{ ...live, taskIds: ['second', 'calculator'] }} ready recordingAllowed={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
+  const dialog = screen.getByRole('dialog', { name: 'Activity' });
+  expect(within(dialog).getByRole('heading', { name: '2. Calculator' })).toBeVisible();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
+  expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('approval', 'reject');
+});
+
+it('never enables the in-call Approve button for incomplete tool details', () => {
+  const before = fixtures.review.state;
+  fixtures.review.state = { ...before, snapshot: { ...before.snapshot,
+    pendingApproval: { ...before.snapshot.pendingApproval, gatedToolCalls: [] } } };
+  try {
+    render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
+    fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('action details are incomplete');
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled();
+  } finally {
+    fixtures.review.state = before;
+  }
+});
+
 it('keeps observing approval work while minimized and brings the caller back before reviewing', () => {
   const onReturn = vi.fn();
   const view = render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact onReturn={onReturn} />);
   expect(screen.queryByText('Multiply numbers')).toBeNull();
+  expect(screen.queryByText('calculator')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Review request' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
   expect(onReturn).toHaveBeenCalledOnce();
   expect(fixtures.review.decide).not.toHaveBeenCalled();
   view.rerender(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
-  expect(screen.getByRole('button', { name: 'Activity (1) · Needs attention' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Review approval' })).toBeVisible();
 });
 
 it('dismissing Activity does not cancel or recreate accepted work', async () => {
   render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
-  const entry = screen.getByRole('button', { name: 'Activity (1) · Needs attention' });
+  const entry = screen.getByRole('button', { name: 'Review approval' });
   entry.focus(); fireEvent.click(entry);
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
@@ -99,7 +128,7 @@ it('observes child approval attention while closed and reuses that activity when
   try {
     render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: 'Activity (1) · Needs attention' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review activity' }));
     const dialog = screen.getByRole('dialog', { name: 'Activity' });
     fireEvent.click(await within(dialog).findByRole('button', { name: /Subagents.*1 active · 1 need approval/ }));
     expect(await within(dialog).findByRole('button', { name: 'Child calculation: Needs approval' })).toBeVisible();
@@ -128,7 +157,7 @@ it('hides the parent decision footer during grouped child inspection and restore
   } as SubagentDto]);
   try {
     render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
-    fireEvent.click(screen.getByRole('button', { name: 'Activity (1) · Needs attention' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
     const dialog = screen.getByRole('dialog', { name: 'Activity' });
     expect(within(dialog).getByRole('button', { name: 'Approve' })).toBeVisible();
     fireEvent.click(await within(dialog).findByRole('button', { name: /Subagents.*1 active/ }));
@@ -152,7 +181,8 @@ it('names identical tasks separately and applies each footer decision only to it
     decide: vi.fn() };
   fixtures.second = second;
   render(<LiveVoiceControls live={{ ...live, taskIds: ['calculator', 'second'], pendingRequests: [] }} ready recordingAllowed={false} compact />);
-  fireEvent.click(screen.getByRole('button', { name: 'Activity (2) · Needs attention' }));
+  expect(screen.getByRole('status')).toHaveTextContent('2 tasks need approval');
+  fireEvent.click(screen.getByRole('button', { name: 'Review approvals' }));
   const dialog = screen.getByRole('dialog', { name: 'Activity' });
   expect(within(dialog).queryByRole('button', { name: 'Approve' })).toBeNull();
   fireEvent.click(within(dialog).getByRole('button', { name: '1. Multiply numbers Needs approval' }));
@@ -170,7 +200,7 @@ it('names identical tasks separately and applies each footer decision only to it
 it('opens each task at the top and returns focus to the previous task in the list', () => {
   fixtures.second = fixtures.review;
   render(<LiveVoiceControls live={{ ...live, taskIds: ['calculator', 'second'] }} ready recordingAllowed={false} compact />);
-  fireEvent.click(screen.getByRole('button', { name: /Activity/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review approvals' }));
 
   const list = screen.getByRole('navigation', { name: 'Tasks' });
   const [first, second] = within(list).getAllByRole('button');
@@ -194,7 +224,7 @@ it('cycles keyboard focus at both Activity boundaries instead of entering browse
   const rectangles = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
   try {
     render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
-    fireEvent.click(screen.getByRole('button', { name: 'Activity (1) · Needs attention' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
     const dialog = screen.getByRole('dialog', { name: 'Activity' });
     const close = within(dialog).getByRole('button', { name: 'Close' });
     const approve = within(dialog).getByRole('button', { name: 'Approve' });
@@ -211,13 +241,14 @@ it('keeps focus inside Activity when a voice decision removes the focused approv
   const rectangles = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
   try {
     const view = render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
-    fireEvent.click(screen.getByRole('button', { name: 'Activity (1) · Needs attention' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
     const dialog = screen.getByRole('dialog', { name: 'Activity' });
     within(dialog).getByRole('button', { name: 'Approve' }).focus();
     fixtures.review.state = { ...before, run: { ...before.run, status: 'completed' },
       snapshot: { ...before.snapshot, pendingApproval: { ...before.snapshot.pendingApproval, status: 'approved' } } };
     view.rerender(<LiveVoiceControls live={live} ready recordingAllowed={false} compact />);
     expect(within(dialog).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByText('Approval required')).toBeNull();
     expect(within(dialog).getByText('Activity')).toHaveFocus();
     expect(fixtures.review.decide).not.toHaveBeenCalled();
   } finally { fixtures.review.state = before; rectangles.mockRestore(); }

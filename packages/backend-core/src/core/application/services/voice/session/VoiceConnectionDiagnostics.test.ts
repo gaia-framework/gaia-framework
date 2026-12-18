@@ -131,6 +131,26 @@ describe('Live connection diagnostics', () => {
     assert.doesNotMatch(JSON.stringify(logger.debug.args), /private-|sessionId|userId/);
   });
 
+  it('distinguishes managed WebSocket drains and worker failures without logging identifiers or close text', () => {
+    const { observe, logger, metrics } = fixture();
+    observe('voice.provider.websocket.state', {
+      status: 'disconnected', wsCloseCode: 1000, closeRequested: true, message: 'secret'
+    });
+    observe('voice.provider.websocket.state', { status: 'connected', recovered: true, elapsedMs: 470 });
+    observe('voice.provider.websocket.state', { status: 'disconnected', wsCloseCode: 1006, reason: 'secret' });
+    observe('voice.provider.error', { reason: 'voice_media_transport_failed', providerStage: 'worker_control' });
+    observe('voice.provider.error', { reason: 'google_live_connection', providerStage: 'interaction_resume' });
+    flushLatencyDiagnostics();
+
+    assert.equal(logger.info.firstCall.args[1].wsCloseCode, 1000);
+    assert.equal(logger.info.lastCall.args[1].elapsedMs, 470);
+    assert.equal(logger.warn.firstCall.args[1].wsCloseCode, 1006);
+    assert.equal(logger.warn.secondCall.args[1].providerStage, 'worker_control');
+    assert.equal(logger.warn.lastCall.args[1].providerStage, 'interaction_resume');
+    assert.doesNotMatch(JSON.stringify([logger.info.args, logger.warn.args]), /private-session|secret/);
+    assert.doesNotMatch(JSON.stringify(metrics.incrementCounter.args), /wsCloseCode|providerStage|secret/);
+  });
+
   it('isolates failing metric exporters, level checks and log transports', () => {
     const { observe, logger, metrics } = fixture();
     metrics.incrementCounter.onFirstCall().throws(new Error('metrics down'));

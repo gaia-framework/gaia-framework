@@ -1,8 +1,15 @@
 import type { Knex } from 'knex';
 import { AZURE_LIVE_ID } from '../../../ai/llm/providers/azure/live/AzureLiveConfig.js';
+import { isGoogleLiveModel } from '../../../ai/llm/providers/google/live/GoogleLiveConfig.js';
 import { FAMILIAR_LIVE_MODEL } from '../../../ai/llm/providers/familiar/live/FamiliarLiveConfig.js';
 import type { MediaAdmission } from '../../../services/voice/media/VoiceMediaWorkerSession.js';
 import type { VoiceSessionRecord } from '../../../../domain/models/voice/VoiceSession.js';
+
+function sessionModelId(model: MediaAdmission['model']) {
+  if (model === AZURE_LIVE_ID) return model;
+  if (isGoogleLiveModel(model)) return `google:${model}`;
+  return model === FAMILIAR_LIVE_MODEL ? `familiar:${model}` : `openai:${model}`;
+}
 
 /** A generation admits one microphone channel even when multiple API instances race. */
 export class KnexVoiceMediaLease {
@@ -31,11 +38,7 @@ export class KnexVoiceMediaLease {
 
       const session: VoiceSessionRecord = typeof row.state === 'string' ? JSON.parse(row.state) : row.state;
 
-      const provider = input.model === FAMILIAR_LIVE_MODEL ? 'familiar' : 'openai';
-
-      const modelId = input.model === AZURE_LIVE_ID ? AZURE_LIVE_ID : `${provider}:${input.model}`;
-
-      if (session.modelId !== modelId || session.voice !== input.voice
+      if (session.modelId !== sessionModelId(input.model) || session.voice !== input.voice
         || (session.clientTransport ?? 'websocket') !== input.transport
         || (session.mediaGeneration ?? session.generation) !== input.mediaGeneration)
         return false;

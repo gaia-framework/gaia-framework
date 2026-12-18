@@ -62,7 +62,11 @@ export class OpenAILLMProvider extends BaseLLMProvider {
     return openaiModelInfo.some(info => info.id === model && info.api === 'responses' && info.supportsTools === true);
   }
 
-
+  prefersVoiceDecisionJsonObject(model: string): boolean {
+    // Constrained decoding can outlast the entire first-decision budget on Luna.
+    // Keep full schema support for ordinary Responses requests.
+    return model === 'openai/gpt-6-luna';
+  }
 
   override supportsToolFreeCompletion(model: string): boolean {
     return !model.includes('deep-research');

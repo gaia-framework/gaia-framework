@@ -19,6 +19,7 @@ import { measureLatency, observeLatency } from '../../../../shared/utils/diagnos
 import { inject, injectable, optional } from "inversify";
 import { decideFirstVoiceTool, voicePlanningContextHash } from '../voice/runs/VoiceFirstToolDecision.js';
 import { isLaterVoiceAcknowledgment, voiceProposalHash } from '../../../domain/models/voice/VoiceFirstToolProposal.js';
+import type { VoiceSessionRecord, VoiceTranscriptEntry } from '../../../domain/models/voice/VoiceSession.js';
 import type { ToolAvailabilityService } from '../../../domain/ports/services/tools/ToolAvailabilityService.js';
 import { ConfigService } from '@gaia-framework/config';
 import type { WorkspaceRunAppService } from '../../../../shared/application/services/workspaces/WorkspaceRunAppService.js';
@@ -125,6 +126,24 @@ function matchVoiceProposal(voice: VoiceRunAdmission | undefined, runId: string,
   if (proposal?.runId !== runId || proposal.messageId !== trigger.id || proposal.contextRevision !== voice.admission.contextRevision) return;
   if (proposal.sourceHash !== voiceProposalHash(voice.admission.acceptedInput.trim())) return;
   if (proposal.contextHash === voicePlanningContextHash(context)) return proposal;
+}
+
+function matchesShadowSession(session: VoiceSessionRecord, input: CreateVoiceRunRequest) {
+  const models = session.backendModels;
+  return session.status === 'active' && session.epoch === 1 && session.delegationMode !== 'responses'
+    && session.userId === input.userId && session.sessionId === input.sessionId
+    && session.conversationId === input.conversationId && session.contextRevision === input.contextRevision
+    && models?.run === input.model && models?.intent === input.model && models?.runReasoningEffort === input.reasoningEffort
+    && (!models?.intentReasoningEffort || models.intentReasoningEffort === input.reasoningEffort)
+    && (session.supportsSubagents === true) === (input.supportsSubagents === true)
+    && JSON.stringify(session.tools) === JSON.stringify(input.tools);
+}
+
+function matchesSpokenEntry(session: VoiceSessionRecord, entry: VoiceTranscriptEntry | undefined, message: Message) {
+  return entry && entry.sessionId === session.sessionId && entry.epoch === session.epoch && entry.speaker === message.role
+    && message.conversationId === session.conversationId && message.voice?.kind === 'spoken' && message.voice.sessionId === session.sessionId
+    && message.realtime?.source?.sessionId === session.sessionId && message.realtime.source.entryId === entry.id
+    && message.content.length === 1 && message.content[0].type === 'text' && message.content[0].text === entry.text;
 }
 
 @injectable()
@@ -248,18 +267,51 @@ export class RunAppServiceImpl implements RunAppService {
     };
   }
 
-  async decideFirstTool(input: CreateVoiceRunRequest, speech: string, evidenceId: string, signal: AbortSignal) {
+  private async voiceDecisionInput(input: CreateVoiceRunRequest, speech: string, signal: AbortSignal, mode?: 'shadow'):
+    Promise<{ first?: Message | null; shadowHistory?: Message[] } | undefined> {
+    if (mode !== 'shadow') return { first: await this.messageRepository.getMessage(input.triggerMessageId) };
+
+    // Check the saved first turn before projection or trimming could hide earlier work or media.
+    const { sessionId, userId, conversationId, caption } = input;
+    if (!this.voiceSessions || !caption || caption.following?.length || !speech.trim() || !input.tools?.length
+      || input.acceptedInput !== undefined || input.reviewedUtterances || input.requestMediaIds
+      || input.firstToolProposal || input.correctedToolAnswer || input.reconcilesRunIds) return;
+
+    const [session, entries] = await Promise.all([
+      this.voiceSessions.find(sessionId, userId),
+      this.voiceSessions.entries(sessionId, userId)
+    ]);
+    signal.throwIfAborted();
+    if (!session || !matchesShadowSession(session, input)) return;
+
+    const users = entries.filter(entry => entry.speaker === 'user');
+    const entry = users[0];
+    if (users.length !== 1 || entry.epoch !== session.epoch || entry.sessionId !== sessionId
+      || entry.id !== caption.entryId || entry.revision !== caption.revision
+      || entry.messageId !== input.triggerMessageId || entry.text !== speech) return;
+
+    const history = await this.messageRepository.getMessages(conversationId, { limit: entries.length + 1 });
+    const byId = new Map(entries.map(part => [part.messageId, part]));
+    if (!history.every(message => message.id && matchesSpokenEntry(session, byId.get(message.id), message))) return;
+    return { first: history.find(message => message.id === entry.messageId), shadowHistory: history };
+  }
+
+  async decideFirstTool(input: CreateVoiceRunRequest, speech: string, evidenceId: string, signal: AbortSignal, mode?: 'shadow') {
+    const shadow = mode === 'shadow';
+    if (shadow && this.executionConfig?.get('voiceMedia.speculativeToolPlanningShadow') !== true) return undefined;
     if (this.executionConfig?.get('voiceMedia.singleDecisionTools') !== true || !this.toolCatalog?.schemas || !this.toolAvailability
       || !this.runRepository.saveWithVoiceProposal || !this.voiceGuard?.assertProposalCurrent)
       return undefined;
 
+    signal.throwIfAborted();
     const [conversation, saved] = await Promise.all([
       this.conversationRepository.getConversationById(input.conversationId),
-      this.messageRepository.getMessage(input.triggerMessageId)
+      this.voiceDecisionInput(input, speech, signal, mode)
     ]);
-    if (conversation?.userId !== input.userId || !saved) return undefined;
+    if (conversation?.userId !== input.userId || !saved?.first) return undefined;
 
-    const source = await this.savedVoiceInput(input.conversationId, saved, input.caption);
+    const first = saved.first;
+    const source = await this.savedVoiceInput(input.conversationId, first, input.caption);
     if (!source || source.text !== speech) return undefined;
 
     const model = input.model ?? conversation.model;
@@ -268,12 +320,13 @@ export class RunAppServiceImpl implements RunAppService {
     const provider = await this.executionProviders?.getLlmProviderForModel(model);
     if (!provider?.supportsVoiceFirstTool?.(model)) return undefined;
 
-    const trigger: Message = { ...saved, content: [{ type: 'text', text: speech.trim() }] };
+    const trigger: Message = { ...first, content: [{ type: 'text', text: speech.trim() }] };
     const dto = { userId: input.userId, conversationId: input.conversationId, model, content: trigger.content,
       tools: input.tools, supportsSubagents: input.supportsSubagents === true };
     signal.throwIfAborted();
-    const context = await this.prepareRunExecutionContext(dto, conversation, input.runId, { admission: input, trigger, preview: true },
-      this.resolveExecutionSettings(dto, Date.now()));
+    const context = await this.prepareRunExecutionContext(dto, conversation, input.runId, {
+      admission: input, trigger, preview: true, shadowHistory: saved.shadowHistory
+    }, this.resolveExecutionSettings(dto, Date.now()));
     if (context.subagentCoordination || context.tools?.length === 0) return undefined;
 
     signal.throwIfAborted();
@@ -286,15 +339,18 @@ export class RunAppServiceImpl implements RunAppService {
     if (remaining.some(name => !providerTools.some(tool => tool.name === name))) return undefined;
 
     signal.throwIfAborted();
-    const decision = await measureLatency(this.loggerService, 'voice.first_tool.decision',
+    const decision = await measureLatency(this.loggerService, shadow ? 'voice.first_tool.shadow' : 'voice.first_tool.decision',
       { runId: input.runId, sessionId: input.sessionId, catalogSize: schemas.length + providerTools.length },
       () => decideFirstVoiceTool(provider, context, schemas, input, speech, evidenceId, {
         signal,
+        mode,
         providerTools,
         dialogue: source.dialogue,
-        readAnswer: item => this.toolCatalog?.readVoiceAnswer?.(item),
+        onFallback: shadow ? undefined : reason => this.loggerService.info('Voice selector deferred to ordinary review', { reason }),
+        readAnswer: shadow ? undefined : item => this.toolCatalog?.readVoiceAnswer?.(item),
         receiptFunctions: this.toolCatalog?.voiceAnswerFunctions?.(names),
-        readResources: () => this.toolCatalog?.voiceResources?.(names, { userId: input.userId, conversationId: input.conversationId, signal })
+        answerCoverage: this.toolCatalog?.voiceReceiptCoverage?.(names),
+        readResources: shadow ? undefined : () => this.toolCatalog?.voiceResources?.(names, { userId: input.userId, conversationId: input.conversationId, signal })
       }));
 
     return decision;
@@ -1454,7 +1510,7 @@ export class RunAppServiceImpl implements RunAppService {
     dto: CreateRunRequestDto,
     conversation: Conversation,
     runId: string,
-    voice?: { admission: CreateVoiceRunRequest; trigger: Message; preview?: boolean },
+    voice?: { admission: CreateVoiceRunRequest; trigger: Message; preview?: boolean; shadowHistory?: Message[] },
     execution?: ResolvedRunExecutionSettings,
     watcher?: { trigger?: Message; contextScope?: ContextScope },
     captureOwnerTurn?: true,
@@ -1512,7 +1568,7 @@ export class RunAppServiceImpl implements RunAppService {
       // Each watcher Run has its own saved instruction and evidence. The originating
       // conversation supplies its model, memory, permissions and visible receipt.
       const messageHistoryPromise = dto.conversationId && !watcher
-        ? timeStep("getRecentConversationMessages", () => this.messageRepository.getMessages(dto.conversationId))
+        ? timeStep("getRecentConversationMessages", async () => voice?.shadowHistory ?? this.messageRepository.getMessages(dto.conversationId))
         : Promise.resolve([] as Message[]);
       const [model, resolvedInstructions, messageHistory] = await Promise.all([
         timeStep(
