@@ -1,3 +1,4 @@
+import { VideoStreamBudget } from './VideoStreamBudget.js';
 import { InterruptedExplanation } from './InterruptedExplanation.js';
 import { monitorLiveMemory } from '../../../../domain/ports/services/RunMemoryContext.js';
 import { voiceConnectionObserver, type VoiceConnectionObserver, type VoiceMetrics } from './VoiceConnectionDiagnostics.js';
@@ -69,6 +70,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
   private clientReady = false;
   pendingHandoffUntil = 0;
   private lastVideoAt = -Infinity;
+  private readonly videoBudget = new VideoStreamBudget();
   private pendingOutputAudio: Uint8Array[] = [];
   private pendingOutputBytes = 0;
   private readonly explanation = new InterruptedExplanation();
@@ -278,7 +280,20 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
 
     switch (command.type) {
       case 'voice.input.video': {
-        if (!this.model.capabilities.continuousVideo || !this.provider.appendVideo)
+        if (!this.model.capabilities.continuousVideo)
+          throw new Error('Camera input is unavailable for this call.');
+
+        if ('h264' in command.payload) {
+          const fps = this.model.capabilities.videoStreamFps;
+          if (!fps || !this.provider.appendH264)
+            throw new Error('Camera streaming is unavailable for this call.');
+
+          if (this.videoBudget.admit(fps, command.payload.h264.length))
+            this.provider.appendH264(command.payload);
+          return;
+        }
+
+        if (this.model.capabilities.videoStreamFps || !this.provider.appendVideo)
           throw new Error('Camera input is unavailable for this call.');
 
         // Camera frames are ephemeral. Discard bursts instead of delaying speech or queueing stale video.

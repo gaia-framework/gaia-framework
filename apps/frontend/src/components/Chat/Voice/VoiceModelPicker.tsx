@@ -101,8 +101,8 @@ export function VoiceModelPicker({ selection, disabled, labelled = false, classN
   const availability = (voiceOnly || hasVideo) && <Form.Text id={`${id}-availability`} className="voice-model-hint" aria-live="polite">
     {voiceOnly && <><strong>Voice only.</strong> Calls last up to 5 minutes. Tools and transcripts are unavailable.</>}
     {hasVideo && <>
-      {capabilities.textContext ? 'You can type or attach images.' : 'Talk while the model replies. Voice or live video only.'}
-      {' '}To use a camera, choose <strong>Share video</strong> after connecting.
+      {capabilities.textContext ? 'Speak or type during the call.' : 'Talk while the model replies. Voice or live video only.'}
+      {' '}Your camera starts off. Choose <strong>Share video</strong> after connecting.
     </>}
   </Form.Text>;
 

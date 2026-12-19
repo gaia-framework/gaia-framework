@@ -96,6 +96,30 @@ Keep previews local to the active call. They are temporary, have no replay or re
 ID, and can differ from the final words. Use the ordinary conversation events for saved
 text and playback. Clients that ignore previews still receive the final transcript.
 
+## OpenAI GPT-Live 1.2
+
+Enable `GPT_LIVE_ENABLED=true` with `OPENAI_API_KEY` on the backend and workers.
+Use the same release of backend-core and its matching voice-media-runtime on every worker.
+For `openai:gpt-live-1.2`, `GPT_LIVE_VIDEO_ENABLED` defaults to true. Set it to false on
+all nodes for audio-only deployments. Restart after changing configuration.
+
+H.264 streaming requires both the catalog and the connected call to advertise
+`videoStreamFps`. Set `GPT_LIVE_VIDEO_STREAM_FPS` to the desired ceiling from 1 to 60
+(default 30). This limits transmission, independently of local preview and model sampling.
+GAIA drops late frames instead of waiting behind audio. After a loss, the stream
+resumes at the next key frame. Each access unit is limited to 128 KiB.
+
+GPT-Live 1.2 accepts H.264 video only. If the device cannot encode a compatible
+stream, keep the audio call active and try a different browser or device for video.
+Verify outbound WebRTC and that the provider accepts the H.264 track before rollout.
+The catalog and the connected model must both allow `continuousVideo`. OpenAI 1.1,
+Azure 1.1 and primary WebSocket rollback keep the camera unavailable.
+
+Provider (Responses) can send sampled camera frames to an image-capable reasoning model.
+If you want caller audio as well, use `GPT_LIVE_RESPONSES_MODEL=gpt-6.3-astra` and set
+`GPT_LIVE_INCLUDE_INPUT_AUDIO=true` after reviewing the audio sharing policy.
+The default is false. See [sharing and delegation](../../core-concepts/live.md#gpt-live-12-with-live-video).
+
 ## Azure GPT-Live 1.1
 
 Deploy `gpt-live-1.1` on an Azure OpenAI resource. Set the same Live configuration on
@@ -176,7 +200,11 @@ RTC/TURN media networking separately from HTTPS signaling.
 
 [WebSocket renewal](../../core-concepts/auth.md#renewable-human-websocket-authorization) applies across Live and Realtime models. During a long call, check that the control socket receives `connection.auth.renewed` after credential refresh and retains its connection ID. Check media connectivity separately. A successful GAIA renewal does not repair a disconnected WebRTC peer.
 
+With GPT-Live **Provider (Responses)**, the hosted planner proposes a function for a clear request, even when execution requires approval. GAIA checks the request and asks for any required approval before running the tool. A spoken permission question on its own cannot create or approve a pending action. If the caller leaves out required details, the planner asks for clarification.
+
 The realtime model hands off the spoken request. The backend intent model reviews the transcript, Run instructions, conversation history and available function schemas. It can propose one function and its arguments, leave planning to the Run, or defer to ordinary intent review.
+
+To keep single-decision selection available, use the same model for `voiceMedia.backendModels.intent` and `voiceMedia.backendModels.run`. If you set `intentReasoningEffort`, match it to `runReasoningEffort`. Different settings preserve separate intent and Run decisions and can increase latency. The hosted Responses planner can still use a different model.
 
 Single-decision selection requires the same OpenAI or Azure Responses model for intent and Run execution, a text-only request, and a catalog of registered functions. The model sees every authorized function in that catalog. Selections that include provider-native tools use ordinary planning. The Run checks tool availability and records approvals and results as usual. Pending approvals, corrections to earlier work, and recovered sessions use ordinary review. If the caption changes before the Run starts, GAIA withdraws the proposal and reviews the updated caption while the call is active. If the proposal times out, ordinary review can use the remaining review time.
 

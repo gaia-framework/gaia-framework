@@ -61,6 +61,7 @@ const PersonalizationSettings = () => {
       ...prev,
       realtimeProvider: provider.name,
       realtimeVoice: provider.defaultVoice,
+      openaiLivePreference: undefined,
     }));
   };
 
@@ -69,6 +70,7 @@ const PersonalizationSettings = () => {
       ...prev,
       realtimeProvider: selectedRealtimeProvider?.name ?? prev.realtimeProvider,
       realtimeVoice: event.target.value,
+      openaiLivePreference: undefined,
     }));
   };
 

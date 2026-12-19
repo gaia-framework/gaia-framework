@@ -1,109 +1,226 @@
-.voice-video {
-  container-type: inline-size;
-  display: flex;
-  flex: 1 0 100%;
-  align-items: center;
-  gap: .875rem;
-  order: 10;
-  min-width: 0;
-  padding: .875rem;
-  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-  border-radius: .75rem;
-  background: color-mix(in srgb, currentColor 3%, transparent);
-  color: inherit;
-}
-
 .voice-video-toggle,
-.voice-video-actions button {
+.voice-video-actions button,
+.voice-viewfinder-status strong {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: .375rem;
+  gap: .5rem;
 }
 
-.voice-video video {
-  width: min(38%, 13rem);
-  max-height: 10rem;
-  border-radius: .5rem;
-  object-fit: contain;
-  background: #101010;
-}
-
-.voice-video-controls {
-  display: grid;
-  flex: 1;
-  gap: .375rem;
-  align-items: center;
-  min-width: 0;
-}
-
-.voice-video-controls strong {
+.voice-video-start .modal-body p {
+  line-height: 1.5;
   font-size: .9375rem;
-}
-
-.voice-video-live::before {
-  content: '';
-  display: inline-block;
-  width: .5rem;
-  height: .5rem;
-  margin-inline-end: .45rem;
-  border-radius: 50%;
-  background: var(--shell-danger, #dc3545);
-  vertical-align: .08em;
-}
-
-.voice-video-controls .btn {
-  min-height: 2.25rem;
-  justify-self: start;
-  border-radius: .5rem;
-}
-
-.voice-video .voice-video-controls .form-select {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 2.25rem;
-  text-overflow: ellipsis;
-}
-
-.voice-video p,
-.voice-camera-name {
-  font-size: .875rem;
-  line-height: 1.45;
-  margin: 0;
-  color: color-mix(in srgb, currentColor 78%, transparent);
-}
-
-.voice-camera-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .voice-video-actions {
   display: flex;
   flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.voice-video-actions button {
+  flex: 1 1 12rem;
+  min-height: 2.875rem;
+}
+
+/* Keep the entire transmitted frame visible, including the edges of a shared window. */
+html[data-gaia-theme] .voice-viewfinder.modal-fullscreen .modal-content {
+  display: grid;
+  grid-template:
+    "header" auto
+    "picture" minmax(0, 1fr)
+    "info" auto
+    "caption" auto
+    "controls" auto / minmax(0, 1fr);
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border-radius: 0;
+  background: var(--gaia-dialog-surface);
+  color: var(--gaia-dialog-text);
+  overflow: auto;
+}
+
+.voice-viewfinder video,
+.voice-viewfinder-loading {
+  grid-area: picture;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  object-fit: contain;
+  background: #000;
+}
+
+.voice-viewfinder-loading {
+  display: grid;
+  place-items: center;
+}
+
+.voice-viewfinder header {
+  grid-area: header;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: .5rem;
-  margin-top: .375rem;
+  padding: .875rem 1rem;
 }
 
-.voice-video [role="alert"] {
-  color: var(--bs-danger-text-emphasis);
+.voice-viewfinder-status {
+  display: grid;
+  justify-items: start;
+  gap: .125rem;
+  text-align: left;
 }
 
-@container (max-width: 25rem) {
-  .voice-video-actions button {
-    flex: 1 1 8rem;
-    white-space: normal;
-    line-height: 1.25;
+.voice-viewfinder-status strong {
+  line-height: 1.3;
+}
+
+.voice-viewfinder-status small {
+  padding-inline-start: 2rem;
+  color: var(--gaia-dialog-muted);
+}
+
+.voice-viewfinder-status:has(small) svg {
+  color: var(--bs-success-text-emphasis);
+}
+
+.voice-viewfinder .btn {
+  min-height: 2.75rem;
+  padding-inline: 1rem;
+  font-weight: 600;
+  border-radius: 2rem;
+}
+
+.voice-viewfinder-info {
+  grid-area: info;
+  display: grid;
+  gap: .625rem;
+  justify-items: center;
+  text-align: center;
+  padding: .875rem 1rem 0;
+  min-width: 0;
+  color: var(--gaia-dialog-text);
+  font-size: .9375rem;
+}
+
+.voice-viewfinder-info p {
+  margin: 0;
+}
+
+.voice-viewfinder-info .form-select {
+  min-height: 2.75rem;
+  max-width: 20rem;
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+.voice-viewfinder-info:not(:has(.form-select, p, button)),
+.voice-viewfinder-review:empty {
+  display: none;
+}
+
+.voice-viewfinder-caption {
+  grid-area: caption;
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 45rem);
+  padding: .75rem 1rem;
+  text-align: center;
+  line-height: 1.35;
+  min-height: 6.875rem;
+  overflow-wrap: anywhere;
+}
+
+.voice-viewfinder-caption strong {
+  display: block;
+  font-size: .8125rem;
+  margin-bottom: .25rem;
+  color: var(--gaia-dialog-muted);
+}
+
+.voice-viewfinder-caption div {
+  max-height: 4.05em;
+  overflow: hidden;
+}
+
+.voice-viewfinder footer {
+  grid-area: controls;
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  padding: .375rem 1rem 1.25rem;
+}
+
+.voice-viewfinder footer .btn {
+  display: inline-grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  padding: 0;
+  border: 0;
+}
+
+html[data-gaia-theme] .voice-viewfinder footer .btn-outline-secondary {
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  color: var(--gaia-dialog-text);
+}
+
+html[data-gaia-theme] .voice-viewfinder footer .btn-outline-secondary:hover {
+  background: color-mix(in srgb, currentColor 19%, transparent);
+}
+
+html[data-gaia-theme] .voice-viewfinder footer .btn[aria-pressed="true"] {
+  background: var(--gaia-dialog-text);
+  color: var(--gaia-dialog-surface);
+}
+
+.voice-viewfinder footer svg {
+  font-size: 1.5rem;
+}
+
+.voice-viewfinder :is(.btn, .form-select):focus-visible {
+  outline: 3px solid var(--gaia-dialog-primary);
+  outline-offset: 3px;
+}
+
+@media (orientation: landscape) and (min-width: 36rem) {
+  html[data-gaia-theme] .voice-viewfinder.modal-fullscreen .modal-content {
+    grid-template:
+      "picture header" auto
+      "picture info" auto
+      "picture caption" minmax(min-content, 1fr)
+      "picture controls" auto / minmax(0, 1fr) clamp(17.5rem, 29vw, 22rem);
   }
 
-  .voice-video video {
-    width: 30%;
-    max-height: 8rem;
+  .voice-viewfinder header {
+    padding: 1rem;
   }
 
-  .voice-video-controls > .btn {
-    justify-self: stretch;
+  .voice-viewfinder-info {
+    padding-top: .375rem;
+  }
+}
+
+@media (max-height: 29rem) {
+  .voice-viewfinder header,
+  .voice-viewfinder footer,
+  .voice-viewfinder-caption {
+    padding-block: .5rem;
+  }
+
+  .voice-viewfinder-info {
+    padding-top: .25rem;
+    gap: .375rem;
+  }
+
+  .voice-viewfinder-caption {
+    min-height: 0;
+  }
+
+  .voice-viewfinder-caption div {
+    max-height: 2.7em;
   }
 }

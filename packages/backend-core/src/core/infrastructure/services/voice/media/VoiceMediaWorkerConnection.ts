@@ -6,6 +6,7 @@ import type { VoiceContextKind, VoiceTaskAnnouncement, VoiceProviderConnection, 
 import { decodeVoiceMediaFrame, encodeVoiceMediaFrame } from '../../../../../shared/utils/voice/VoiceMediaFrame.js';
 import type { MediaAdmission } from './VoiceMediaWorkerSession.js';
 import { mediaEventSchemas } from './VoiceMediaEventSchemas.js';
+import type { VoiceH264Frame } from '../../../../domain/models/voice/VoiceSession.js';
 import type { VoiceManagedMedia } from '../../../../domain/ports/speech/VoiceProvider.js';
 
 const eventSchema = z.discriminatedUnion('type', [
@@ -208,15 +209,26 @@ export class VoiceMediaWorkerConnection implements VoiceProviderConnection {
   }
 
   appendVideo(jpeg: string): void {
-    if (!this.ready || this.finished || this.closing || this.videoBytes
+    this.sendCamera({ type: 'video', jpeg });
+  }
+
+  appendH264(frame: VoiceH264Frame): void {
+    this.sendCamera({ type: 'h264', frame });
+  }
+
+  private sendCamera(input: { type: 'video'; jpeg: string } | { type: 'h264'; frame: VoiceH264Frame }): void {
+    if (!this.ready || this.finished || this.closing || (input.type === 'video' && this.videoBytes)
       || this.control.readyState !== WebSocket.OPEN || this.control.bufferedAmount) return;
 
-    // One best-effort frame may be larger than the control backlog. Keep
-    // lease renewals, mute and task results available while it drains.
-    const message = JSON.stringify({ type: 'video', jpeg });
-    this.videoBytes = Buffer.byteLength(message);
+    // Permit small interdependent frames in a single socket flush. Keep
+    // lease renewals, mute and task results available while they drain.
+    const message = JSON.stringify(input);
+    const size = Buffer.byteLength(message);
+    if (this.videoBytes + size > 180_224) return;
+
+    this.videoBytes += size;
     this.control.send(message, error => {
-      this.videoBytes = 0;
+      this.videoBytes -= size;
       if (error) this.transportFailed(this.control);
     });
   }

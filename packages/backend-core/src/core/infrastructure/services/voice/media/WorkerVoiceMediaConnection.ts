@@ -2,7 +2,7 @@ import { VoiceSourceDiagnostics } from '../recordings/VoiceSourceDiagnostics.js'
 import { measureLatency, observeLatency, latencyEnabled } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { type LatencyLogger } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import type { VoiceContextKind, VoiceTaskAnnouncement, VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart, VoiceManagedMedia } from '../../../../domain/ports/speech/VoiceProvider.js';
-import type { VoiceSessionRecord } from '../../../../domain/models/voice/VoiceSession.js';
+import type { VoiceH264Frame, VoiceSessionRecord } from '../../../../domain/models/voice/VoiceSession.js';
 import type { VoiceRecorder } from '../../../../domain/ports/speech/VoiceRecordingService.js';
 import type { VoiceRoomDiagnostic, VoiceRoomEngine, VoiceRoomEngineFactory } from '../../../../domain/ports/speech/VoiceRoomEngine.js';
 import type { VoiceRoomBinding } from '../../../../domain/ports/speech/VoiceRoom.js';
@@ -239,6 +239,11 @@ export class WorkerVoiceMediaConnection implements VoiceProviderConnection {
     }
 
     this.receive(event);
+  }
+
+  appendH264(frame: VoiceH264Frame): void {
+    if (this.admitted && !this.closing && !this.finished)
+      this.provider?.appendH264?.(frame);
   }
 
   appendVideo(jpeg: string): void {

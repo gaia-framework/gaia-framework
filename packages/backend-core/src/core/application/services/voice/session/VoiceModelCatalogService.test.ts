@@ -7,12 +7,38 @@ import { AzureLiveProvider } from '../../../../infrastructure/ai/llm/providers/a
 import { AzureRealtimeProvider } from '../../../../infrastructure/ai/llm/providers/azure/realtime/AzureRealtimeProvider.js';
 import { FamiliarLiveProvider } from '../../../../infrastructure/ai/llm/providers/familiar/live/FamiliarLiveProvider.js';
 import { MetaLiveProvider } from '../../../../infrastructure/ai/llm/providers/meta/live/MetaLiveProvider.js';
+import { OPENAI_LIVE_MODELS } from '../../../../infrastructure/ai/llm/providers/openai/live/OpenAILiveConfig.js';
+import { OpenAILiveMediaProvider } from '../../../../infrastructure/ai/llm/providers/openai/live/OpenAILiveMediaProvider.js';
 import { OpenAILiveProvider } from '../../../../infrastructure/ai/llm/providers/openai/live/OpenAILiveProvider.js';
 import { OpenAIRealtimeProvider } from '../../../../infrastructure/ai/llm/providers/openai/realtime/OpenAIRealtimeProvider.js';
 import { VoiceMediaWorkerDirectory } from '../../../../infrastructure/services/voice/media/VoiceMediaWorkerDirectory.js';
 import { VoiceModelCatalogService } from './VoiceModelCatalogService.js';
 
 describe('VoiceModelCatalogService supported OpenAI models', () => {
+  it('defaults new OpenAI Live calls to 1.2 and resolves an explicit 1.1 without changing its voice', () => {
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptionalBoolean.withArgs('ai.speech.live.enabled').returns(true);
+    config.getOptionalString.withArgs('ai.llm.providers.openai.apiKey').returns('test');
+    const workers = new VoiceMediaWorkerDirectory();
+    const available = sinon.stub(workers, 'available').get(() => true);
+
+    try {
+      const factory = new SpeechProviderFactory([], [], [], [], []);
+      const providers = OPENAI_LIVE_MODELS.map(model => new OpenAILiveMediaProvider(config, workers, model));
+      const catalog = new VoiceModelCatalogService(factory, providers);
+
+      expect(catalog.list().map(({ id, isDefault }) => [id, isDefault])).to.deep.equal([
+        ['openai:gpt-live-1.2', true],
+        ['openai:gpt-live-1.1', false],
+      ]);
+      const saved = catalog.resolveLive('openai:gpt-live-1.1', 'cedar');
+      expect(saved.model.providerModel).to.equal('gpt-live-1.1');
+      expect(saved.voice).to.equal('cedar');
+    } finally {
+      available.restore();
+    }
+  });
+
   it('lists GPT-Live-1.1 and resolves its provider model and voice', () => {
     const sandbox = sinon.createSandbox();
     try {

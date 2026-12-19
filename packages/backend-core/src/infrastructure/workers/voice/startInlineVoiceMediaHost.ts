@@ -20,7 +20,7 @@ export async function startInlineVoiceMediaHost(
   try {
     host = await startVoiceMediaHostFromContainer(
       container, config, secret,
-      events => new runtime.NativeVoicePeer(events),
+      (events, video) => video ? new runtime.VideoVoicePeer(events) : new runtime.NativeVoicePeer(events),
       (options, events) => new runtime.LiveKitVoiceRoom(options, events)
     );
     const discovery = await startExternalVoiceMediaDirectory(directory, [host.endpoint], secret);

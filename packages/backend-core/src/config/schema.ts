@@ -2307,6 +2307,14 @@ const AiSchema = z.object({
     }).strict().optional(),
     live: z.object({
       enabled: zBool.default(false),
+      openai: z.object({
+        videoEnabled: zBool.default(true)
+          .describe('Allow users to share their camera with GPT-Live 1.2 over managed provider WebRTC. Capture starts only on request.'),
+        videoStreamFps: zNum.pipe(z.number().int().min(1).max(60)).default(30)
+          .describe('Maximum H.264 frame rate for GPT-Live 1.2. Device capabilities and network conditions can lower the actual rate.'),
+        includeInputAudio: zBool.default(false)
+          .describe('Include up to 15 seconds of caller audio on hosted GPT-Live 1.2 delegations to gpt-6.3-astra.'),
+      }).strict().optional(),
       azure: z.object({
         deployment: z.string().trim().max(128).optional(),
         endpoint: z.string().trim().optional(),

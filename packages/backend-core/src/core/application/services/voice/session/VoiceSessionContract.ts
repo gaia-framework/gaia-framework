@@ -1,5 +1,5 @@
 import type { ToolReference } from '../../../../domain/models/tools/ToolReference.js';
-import type { VoiceDelegationMode, VoiceRtcPlaybackReport } from '../../../../domain/models/voice/VoiceSession.js';
+import type { VoiceDelegationMode, VoiceH264Frame, VoiceRtcPlaybackReport } from '../../../../domain/models/voice/VoiceSession.js';
 
 export interface ConfigureVoiceSession {
   version: 1;
@@ -29,7 +29,7 @@ export type VoiceSessionCommand = ConfigureVoiceSession | {
     | { type: 'voice.recording.set'; payload: { enabled: boolean } }
     | { type: 'voice.media.ready'; payload: { mediaGeneration: number } }
     | { type: 'voice.media.report'; payload: VoiceRtcPlaybackReport }
-    | { type: 'voice.input.video'; payload: { jpeg: string } }
+    | { type: 'voice.input.video'; payload: { jpeg: string } | VoiceH264Frame }
     | { type: 'voice.input.text'; payload: { text: string; imageMediaIds?: string[] } }
     | {
       type: 'voice.playback.report';

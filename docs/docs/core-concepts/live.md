@@ -298,6 +298,75 @@ voiceMedia:
     mode: supervised
 ```
 
+### GPT-Live 1.2 with live video
+
+Select **GPT-Live-1.2 · OpenAI** for a duplex call with optional camera input.
+Existing GPT-Live 1.1 calls and saved selections keep working without video.
+The server needs an OpenAI key, GPT-Live enabled, and a matching media worker.
+Deploy the API and media worker together. The worker negotiates H.264 on the
+[same provider WebRTC connection](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live#share-video)
+as microphone audio. Both GAIA app transports support this. Provider WebSocket rollback is audio-only.
+
+```yaml
+ai:
+  speech:
+    live:
+      enabled: true
+      openai:
+        videoEnabled: true
+        videoStreamFps: 30
+        includeInputAudio: false
+```
+
+On the web, connect first. Use **Share video → Preview camera → Share camera**.
+You can also choose a screen or window in supported browsers. In the native apps, use the
+camera action on the connected call. New calls start with sharing off. Microphone mute leaves
+video running. **Stop sharing** ends capture while the conversation continues.
+
+The web, Android, Windows and iOS clients open a full-screen camera view with call controls and captions.
+The local preview is independent of the upload. Camera access ends when the view closes.
+On supported devices they stream H.264 at up to 30 fps by default. Operators can set
+`ai.speech.live.openai.videoStreamFps` from 1 to 60. Higher rates require a capable
+camera and encoder and can increase network use and battery drain. GPT-Live 1.2 requires
+H.264 streaming. If the encoder is unavailable, audio continues without video.
+The model samples the stream, so hold details still for a few seconds.
+GAIA keeps camera frames out of chat history, media storage, and audio recordings.
+Earlier frames can still inform the current conversation, and spoken descriptions can appear in transcripts.
+
+- **GAIA (client)** lets GPT-Live discuss the view directly. Delegated GAIA tasks do not
+  automatically receive camera images. Attach a still separately if a task needs a saved image.
+- **Provider (Responses)** allows GPT-Live to include up to eight sampled frames per delegation,
+  including recent frames shortly after sharing stops. Choose an image-capable Responses model.
+  These images count as additional input. See [OpenAI's delegation guide](https://developers.openai.com/api/docs/guides/live-delegation#add-images-and-visual-context).
+- The separate [caller audio option](https://developers.openai.com/api/docs/guides/live-delegation#include-the-callers-audio)
+  defaults to off. For managed OpenAI 1.2 with Provider (Responses), set
+  `voiceMedia.responsesModel: gpt-6.3-astra` and `ai.speech.live.openai.includeInputAudio: true`
+  to send up to 15 seconds from the end of the caller's latest turn with the transcript.
+  This option does not control video or call recording.
+
+#### Which model handles tools?
+
+**Provider (Responses)** adds an OpenAI-hosted planning step. The model selected by
+`voiceMedia.responsesModel` can propose a GAIA function. GAIA still checks the request,
+applies permissions and approvals, and runs the tool. The separate `voiceMedia.backendModels`
+settings control GAIA's intent review and task execution in both handling modes.
+When those settings point to another provider, that provider can receive delegated
+conversation and tool context. A spoken request for permission alone cannot authorize a tool.
+
+For example, to keep these steps on OpenAI, enable the OpenAI LLM provider and use
+the following settings. These backend model choices also affect other GAIA voice calls.
+
+```yaml
+voiceMedia:
+  responsesModel: gpt-6.2-sol
+  singleDecisionTools: true
+  backendModels:
+    intent: openai/gpt-6-luna
+    intentReasoningEffort: low
+    run: openai/gpt-6-luna
+    runReasoningEffort: low
+```
+
 ### Meta Muse Realtime Voice
 
 Set `META_LIVE_ENABLED=true` and supply `META_API_KEY` on the server. Use a key with
@@ -695,18 +764,20 @@ that `store: false` changes every provider-side operational retention policy.
 
 `GET /api/v1/voice/models` returns configured availability, explicit runtime/route, protocol version,
 provider model, voices, PCM format, and capabilities. Configured availability is distinct from verified
-provider account access. Select `openai:gpt-live-1.1` for GPT-Live calls. Clients with a saved
-`openai:gpt-live-1` preference should select 1.1 from the catalog before starting a new call.
+provider account access. For new OpenAI calls without a saved choice, clients prefer the configured Live
+model marked `isDefault`, currently `openai:gpt-live-1.2`. Camera sharing starts off. You can still select
+`openai:gpt-live-1.1` for audio-only calls. Saved choices take precedence while available.
+The default applies within the provider and runtime. Azure deployments keep their existing routing.
 A configure request that names the retired model returns `voice_model_unavailable`.
 
 Reconnects use the model and voice saved on the session. To continue after a GPT-Live-1 call
-disconnects, start a new call on 1.1. The original session remains available in history, along with
+disconnects, start a new call on an available model. The original session remains available in history, along with
 its recordings and tasks. Review an outstanding approval on its original Run.
 
 | Selection | Route | Wire contract |
 | --- | --- | --- |
 | OpenAI Realtime, Google Gemini Live, Azure or xAI Realtime | `/realtime` | Existing legacy contract |
-| OpenAI GPT-Live-1.1 | `/live` | GAIA voice v1 |
+| OpenAI GPT-Live 1.1 and 1.2 | `/live` | GAIA voice v1 |
 
 Clients route using catalog fields, never model-name substring checks. Updated clients may fall back to
 `/realtime/providers` when the voice catalog endpoint returns 404 or 405. An unsupported protocol must
@@ -1546,10 +1617,10 @@ source, configuration and image identities with the results.
 | [Server controls](https://developers.openai.com/api/docs/guides/voice-server-controls?api=live) | Server ownership and control boundaries |
 | [WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live) | Worker-owned SDP/session creation, data channel and provider media with either app transport |
 | [Prompting](https://developers.openai.com/api/docs/guides/live-prompting) | Continuous conversational style and delegation conditions |
-| [GPT-Live-1.1 model](https://developers.openai.com/api/docs/models/gpt-live-1.1) | Current model capabilities and concurrency limits |
+| [GPT-Live-1.2 model](https://developers.openai.com/api/docs/models/gpt-live-1.2) | Voice, live video and concurrency limits |
 | [Latency and cost](https://developers.openai.com/api/docs/guides/voice-latency-cost?api=live) | Separate voice and reasoning accounting/latency measurements |
 | [Voice evaluation Cookbook](https://developers.openai.com/cookbook/examples/audio/voice_agent_evaluation) | Evaluation scenarios and evidence discipline |
-| [SDK 7.15.0 changelog](https://github.com/openai/openai-node/blob/v7.15.0/CHANGELOG.md) and [SDK source](https://github.com/openai/openai-node/tree/v7.15.0/src/resources/live) | LiveWS support and typed protocol inspection |
+| [SDK 7.79.0 release](https://github.com/openai/openai-node/releases/tag/v7.79.0) and [SDK source](https://github.com/openai/openai-node/tree/v7.79.0/src/resources/live) | Live WebRTC video, caller audio delegation and session types |
 
 Windows capture/playback integration also references Microsoft's [audio graph guidance](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/audio-graphs)
 and [AudioGraphSettings reference](https://learn.microsoft.com/en-us/uwp/api/windows.media.audio.audiographsettings).

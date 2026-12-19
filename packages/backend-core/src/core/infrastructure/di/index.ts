@@ -46,6 +46,7 @@ import { GOOGLE_LIVE_MODELS } from '../ai/llm/providers/google/live/GoogleLiveCo
 import { FamiliarLiveProvider } from '../ai/llm/providers/familiar/live/FamiliarLiveProvider.js';
 import { AzureLiveProvider } from '../ai/llm/providers/azure/live/AzureLiveProvider.js';
 import { OpenAILiveMediaProvider } from '../ai/llm/providers/openai/live/OpenAILiveMediaProvider.js';
+import { OPENAI_LIVE_MODELS } from '../ai/llm/providers/openai/live/OpenAILiveConfig.js';
 import { VoiceMediaWorkerDirectory } from '../services/voice/media/VoiceMediaWorkerDirectory.js';
 import { KnexVoiceClipRepository } from '../persistence/repositories/voice/KnexVoiceClipRepository.js';
 import { OpenAILiveTextPolicy } from '../ai/llm/providers/openai/live/OpenAILiveTextPolicy.js';
@@ -1076,7 +1077,11 @@ export function registerCore(container: Container) {
 
   // App Services
   container.bind(CoreTypes.VoiceMediaWorkerDirectory).to(VoiceMediaWorkerDirectory).inSingletonScope();
-  container.bind(CoreTypes.LiveVoiceProvider).to(OpenAILiveMediaProvider).inSingletonScope();
+  for (const model of OPENAI_LIVE_MODELS) {
+    container.bind(CoreTypes.LiveVoiceProvider).toDynamicValue(context => new OpenAILiveMediaProvider(
+      context.get(CoreTypes.ConfigService), context.get(CoreTypes.VoiceMediaWorkerDirectory), model
+    )).inSingletonScope();
+  }
   container.bind(CoreTypes.LiveVoiceProvider).to(AzureLiveProvider).inSingletonScope();
   container.bind(CoreTypes.LiveVoiceProvider).to(FamiliarLiveProvider).inSingletonScope();
   container.bind(CoreTypes.LiveVoiceProvider).toDynamicValue(context => new MetaLiveProvider(

@@ -37,22 +37,47 @@ const ready = {
   }
 };
 
+test('H.264 depends on the connected capability and drops congestion before audio', () => {
+  const sent: Array<string | Uint8Array> = [];
+  const transport = { send: (value: string | Uint8Array) => sent.push(value), close() {}, bufferedAmount: 0 };
+  const frame = { h264: 'AAAAAWcA', sequence: 0, timestampMs: 5 };
+
+  for (const fps of [undefined, 0, 61, 30, 60]) {
+    const session = new LiveVoiceSession(transport, () => {});
+    const model = { ...ready.payload.model, id: 'openai:gpt-live-1.2', provider: 'openai', capabilities: { continuousVideo: true, videoStreamFps: fps } };
+    session.configure({ conversationId: ready.conversationId, modelId: model.id });
+    session.accept(JSON.stringify({ ...ready, payload: { ...ready.payload, model } }));
+    assert.equal(session.videoFrame(frame), fps === 30 || fps === 60);
+    assert.equal(session.video('/9j/2Q=='), false);
+
+    if (fps !== 30 && fps !== 60) continue;
+    assert.deepEqual(JSON.parse(String(sent.at(-1))).payload, frame);
+    assert.throws(() => session.videoFrame({ ...frame, h264: '/9j/AAAA' }));
+    assert.throws(() => session.videoFrame({ ...frame, sequence: -1 }));
+    transport.bufferedAmount = 5000;
+    assert.equal(session.videoFrame(frame), false);
+    transport.bufferedAmount = 0;
+    session.transportClosed();
+    assert.equal(session.videoFrame(frame), false);
+  }
+});
+
 test('camera frames require advertised support and never displace microphone controls', () => {
   const sent: Array<string | Uint8Array> = [];
   const transport = { send: (value: string | Uint8Array) => sent.push(value), close() {}, bufferedAmount: 0 };
   const frame = Buffer.from([255, 216, 255, 0, 255, 217]).toString('base64');
-  const create = () => {
+  const create = (modelId = ready.payload.model.id) => {
     const session = new LiveVoiceSession(transport, () => {});
-    session.configure({ conversationId: ready.conversationId, modelId: ready.payload.model.id });
+    session.configure({ conversationId: ready.conversationId, modelId });
     return session;
   };
   const previous = create();
   previous.accept(JSON.stringify(ready));
   assert.equal(previous.video(frame), false);
 
-  const session = create();
+  const model = { ...ready.payload.model, id: 'google:gemini-live-1', provider: 'google', capabilities: { continuousVideo: true } };
+  const session = create(model.id);
   assert.equal(session.video(frame), false);
-  const model = { ...ready.payload.model, capabilities: { continuousVideo: true } };
   session.accept(JSON.stringify({ ...ready, payload: { ...ready.payload, model } }));
   assert.throws(() => session.video('data:image/jpeg;base64,' + frame));
   assert.throws(() => session.video('/9j/' + 'A'.repeat(174760)));

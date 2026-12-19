@@ -5,6 +5,8 @@ export interface VoiceMediaPeer {
   readonly controlReady: boolean;
   sendControl(event: object): void;
   appendAudio(pcm: Uint8Array): void;
+  /** Optional send-only video track on the same connection as audio and control. */
+  appendH264?(frame: { data: Uint8Array; timestampMs: number; sequence: number }): boolean;
   setMicrophoneMuted(muted: boolean): void;
   /** Optional provider-side counters. Never return native reports, candidates or addresses. */
   readNetworkStats?(): Promise<{
@@ -28,4 +30,4 @@ export interface VoiceMediaPeerEvents {
   dropped(samples: number, reason?: string): void;
 }
 
-export type VoiceMediaPeerFactory = (events: VoiceMediaPeerEvents) => VoiceMediaPeer;
+export type VoiceMediaPeerFactory = (events: VoiceMediaPeerEvents, video?: boolean) => VoiceMediaPeer;

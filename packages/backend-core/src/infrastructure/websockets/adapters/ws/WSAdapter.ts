@@ -210,7 +210,7 @@ export class WSAdapter implements WebSocketAdapter {
   // Yield between frames so authorized dispatch can drain before admitting the next.
   private readonly liveWss = new WebSocketServer({
     noServer: true,
-    maxPayload: 180_224, // A single JPEG command. Other commands retain their 16 KiB limit below.
+    maxPayload: 180_224, // A single camera command. Other commands retain their 16 KiB limit below.
     perMessageDeflate: false,
     allowSynchronousEvents: false
   });
@@ -767,7 +767,8 @@ export class WSAdapter implements WebSocketAdapter {
       };
     }
     let liveAudioQueue = Promise.resolve();
-    let videoPending = false;
+    let videoPending = 0;
+    let videoBytes = 0;
     let renewalQueue = Promise.resolve();
     let authorizationDeadline: ReturnType<typeof setTimeout> | undefined;
 
@@ -903,7 +904,10 @@ export class WSAdapter implements WebSocketAdapter {
 
       const liveCommand = live && !isBinary ? this.normalizeMessage(message, false) : undefined;
       const video = liveCommand && frameType(liveCommand) === 'voice.input.video';
-      if (video && videoPending) return;
+      // TCP can deliver several small interdependent H.264 pictures together.
+      // Bound both the burst and its age without using audio or control budgets.
+      if (video && (videoPending >= 6 || videoBytes + bytes > 180_224)) return;
+      const videoDeadline = video ? performance.now() + 120 : undefined;
       if (live && !isBinary && !video && (bytes > 16_384 || queuedBytes + bytes > 32_768 || queuedFrames >= 32)) {
         rejectVoiceInput({ binary: false, incomingBytes: bytes, queuedBytes, queuedFrames });
 
@@ -918,8 +922,10 @@ export class WSAdapter implements WebSocketAdapter {
         return;
       }
 
-      if (video) videoPending = true;
-      else if (!audio) {
+      if (video) {
+        videoPending++;
+        videoBytes += bytes;
+      } else if (!audio) {
         queuedBytes += bytes;
         queuedFrames++;
       }
@@ -984,11 +990,13 @@ export class WSAdapter implements WebSocketAdapter {
           if (live && ws.readyState !== WebSocket.OPEN)
             return;
 
-          await dispatchAuthorizedFrame(normalized, isBinary, guiControl);
+          if (videoDeadline === undefined || performance.now() <= videoDeadline)
+            await dispatchAuthorizedFrame(normalized, isBinary, guiControl);
         }).finally(() => {
-          if (video)
-            videoPending = false;
-          else if (audio)
+          if (video) {
+            videoPending--;
+            videoBytes -= bytes;
+          } else if (audio)
             audio.release(bytes);
           else {
             queuedBytes -= bytes;

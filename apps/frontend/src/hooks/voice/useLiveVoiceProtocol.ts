@@ -1,3 +1,4 @@
+import type { CameraStreamOptions } from './streamCallVideo';
 import type { DecideMotion } from '../../utils/voice/companionDirection';
 import { VoicePresence } from '../../utils/voice/VoicePresence';
 import { VoiceCaptionPreviews } from '../../utils/voice/VoiceCaptionPreviews';
@@ -16,6 +17,13 @@ import { voiceRequestPresentation } from '../../services/voice/VoiceRequestPrese
 
 type ReceiptBoard = ReadonlyMap<string, Pick<VoiceToolReceipt, 'revision' | 'confirmation'>>;
 export type VoiceEndNotice = 'failure' | 'duration_limit';
+
+interface VideoSharing {
+  generation: number;
+  streamOptions?: CameraStreamOptions;
+  providerDelegation: boolean;
+  send: (jpeg: string) => boolean;
+}
 
 function mergeReceipts(previous: ReceiptBoard, receipts: VoiceToolReceipt[]): ReceiptBoard {
   let updated: Map<string, Pick<VoiceToolReceipt, 'revision' | 'confirmation'>> | undefined;
@@ -120,8 +128,8 @@ export function useLiveVoiceProtocol(options: Options) {
   const [pendingText, setPendingText] = useState(false);
   const [running, setRunning] = useState(false);
   const [finalSnapshot, setFinalSnapshot] = useState(0);
-  const [videoAvailable, setVideoAvailable] = useState(false);
-  const sendVideo = useCallback((jpeg: string) => session.current?.video(jpeg) ?? false, []);
+  const [videoSharing, setVideoSharing] = useState<VideoSharing>();
+  const requestedDelegation = useRef<VoiceDelegationMode | undefined>(undefined);
   const [restoredContext, setRestoredContext] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const available = running && !error && !pendingText && !recording && !autoplayBlocked
@@ -155,6 +163,7 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [sessionId, pendingRequests]);
 
   const stopMedia = useCallback(() => {
+    setVideoSharing(undefined);
     previews.clear();
     presence.clear();
     rtcReadiness.current = { browser: false, worker: false };
@@ -275,6 +284,38 @@ export function useLiveVoiceProtocol(options: Options) {
       captionPersisted(key, entry.messageSequence);
   }, [captionPersisted, presence, observeBriefingCaption]);
 
+  const configureVideo = useCallback((model: VoiceModel) => {
+    const connection = session.current;
+    const current = generation.current;
+
+    const selected = selectedModel.current;
+    if (!connection || selected?.id !== model.id || selected.capabilities?.continuousVideo !== true
+      || model.capabilities?.continuousVideo !== true) {
+      setVideoSharing(undefined);
+      return;
+    }
+
+    // A recovered call can keep its session ID. Consent belongs to this connection only.
+    const fps = Math.min(selected.capabilities.videoStreamFps ?? 0, model.capabilities.videoStreamFps ?? 0);
+    const streaming = Number.isInteger(fps) && fps > 0 && fps <= 60;
+    if (!streaming && (model.provider === 'openai' || selected.capabilities.videoStreamFps !== undefined
+      || model.capabilities.videoStreamFps !== undefined)) {
+      setVideoSharing(undefined);
+      return;
+    }
+
+    const active = () => current === generation.current && !closeRequested.current;
+    setVideoSharing({
+      generation: current,
+      streamOptions: streaming
+        ? { fps, sendFrame: frame => active() && connection.videoFrame(frame) }
+        : undefined,
+      providerDelegation: requestedDelegation.current !== 'client'
+        && model.capabilities.delegationModes?.includes('responses') === true,
+      send: jpeg => !streaming && active() && connection.video(jpeg),
+    });
+  }, []);
+
   const receive = useCallback((event: VoiceSessionEvent) => {
     const payload = event.payload;
     const timingEntry = payload.entry && typeof payload.entry === 'object'
@@ -355,7 +396,7 @@ export function useLiveVoiceProtocol(options: Options) {
         }
         session.current?.muteMicrophone(microphoneMutedRef.current);
         session.current?.output(outputMutedRef.current);
-        setVideoAvailable((payload.model as VoiceModel).capabilities?.continuousVideo === true);
+        configureVideo(payload.model as VoiceModel);
         callbacks.current.onModel((payload.model as VoiceModel).providerModel);
 
         if (payload.transport === 'webrtc')
@@ -553,7 +594,7 @@ export function useLiveVoiceProtocol(options: Options) {
 
         break;
     }
-  }, [presence, previews, stopMedia, caption, captionPersisted, recovery, mediaService, restoreRtcReadiness, suspendRtcReadiness]);
+  }, [presence, previews, stopMedia, caption, captionPersisted, recovery, mediaService, restoreRtcReadiness, suspendRtcReadiness, configureVideo]);
 
   const preparePlayback = useCallback((model?: VoiceModel) => {
     if (model)
@@ -644,7 +685,11 @@ export function useLiveVoiceProtocol(options: Options) {
     setRecordingStatus('off');
     setError(undefined);
     setPendingText(false);
-    setVideoAvailable(false);
+    setVideoSharing(undefined);
+    const mode = selectedDelegation(model, delegationMode, !!recoverySessionId.current);
+    if (!recoverySessionId.current)
+      requestedDelegation.current = mode;
+
     session.current = new LiveVoiceSession({
       send,
       get bufferedAmount() {
@@ -657,7 +702,7 @@ export function useLiveVoiceProtocol(options: Options) {
       modelId: model.id,
       voice,
       recoverSessionId: recoverySessionId.current,
-      delegationMode: selectedDelegation(model, delegationMode, !!recoverySessionId.current),
+      delegationMode: mode,
       // A replacement restores GAIA's original selection, even if settings changed during the call.
       tools: recoverySessionId.current ? undefined : tools,
       clientCapabilities: {
@@ -871,8 +916,7 @@ export function useLiveVoiceProtocol(options: Options) {
     stopMedia,
     transportClosed,
     sendText,
-    sendVideo,
-    videoAvailable,
+    videoSharing,
     setRecording: (enabled: boolean) => {
       try {
         session.current?.record(enabled);
