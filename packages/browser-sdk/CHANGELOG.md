@@ -1,5 +1,12 @@
 # @gaia-framework/browser-sdk
 
+## 2.15.1-rc.0
+
+### Patch Changes
+
+- Updated dependencies [1310e1d]
+  - @gaia-framework/core-sdk@2.25.0-rc.0
+
 ## 2.15.0
 
 ### Minor Changes
