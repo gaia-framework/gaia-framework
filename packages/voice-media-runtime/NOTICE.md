@@ -8,6 +8,11 @@ processes do not load its native bindings.
 | @roamhq/wrtc | 0.10.0 | BSD-2-Clause | https://github.com/WonderInventions/node-webrtc; platform packages published under @roamhq/wrtc-* |
 | @livekit/rtc-node | 1.1.0 | Apache-2.0 | https://github.com/livekit/node-sdks |
 | @livekit/rtc-ffi-bindings | 0.12.73 | Apache-2.0 | https://github.com/livekit/rust-sdks; platform packages under @livekit/rtc-ffi-bindings-* |
+| werift | 0.29.4 | MIT | https://github.com/shinyoshiaki/werift-webrtc, including its third-party notices |
+| libopus-wasm | 0.5.1 | MIT | https://www.npmjs.com/package/libopus-wasm, including THIRD_PARTY_NOTICES.md |
+
+Clients encode H.264 video. The media worker forwards the encoded pictures as RTP
+packets using werift. It requires no external video encoder.
 
 Retain the packages' license notices when distributing binaries. WebRTC and native transitive
 libraries have their own third-party notices. Yarn's generated lockfile pins the downloaded package

@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { OpenAILiveResponsesDelegation } from './OpenAILiveResponsesDelegation.js';
 
-function fixture(useVoiceTask = false, receiptOwned = false) {
+function fixture(useVoiceTask = false, receiptOwned = false, model = 'test') {
   const handoffs: Array<[string, number]> = [];
+  const pending: boolean[] = [];
   const sent: unknown[] = [];
   let executed = 0;
   let failures = 0;
   let finish = (_receipt: string) => { };
   const bridge = new OpenAILiveResponsesDelegation({
-    model: 'test', instructions: '', functions: [{ name: 'edit', description: 'Edit the cart' }],
+    model, instructions: '', functions: [{ name: 'edit', description: 'Edit the cart' }],
     voiceTaskFunctions: receiptOwned ? ['edit'] : [],
     resolveCall: (_call, _signal, requestVoiceTask) => {
       if (useVoiceTask) {
@@ -19,7 +20,9 @@ function fixture(useVoiceTask = false, receiptOwned = false) {
       executed++;
       return new Promise(resolve => { finish = resolve; });
     }
-  }, command => sent.push(command), () => { failures++; }, (id, offset) => handoffs.push([id, offset]));
+  }, command => sent.push(command), () => { failures++; }, (id, offset) => {
+    handoffs.push([id, offset]);
+  }, active => pending.push(active));
 
   function round(id: string, name = 'edit', status = 'completed') {
     const feed = (event: object) => bridge.handle({ type: 'response.event', delegation_id: id, event });
@@ -32,10 +35,103 @@ function fixture(useVoiceTask = false, receiptOwned = false) {
     feed(terminal);
   }
 
-  return { bridge, handoffs, sent, round, executed: () => executed, failures: () => failures, finish: () => finish('receipt') };
+  function start(id: string) {
+    bridge.handle({ type: 'session.delegation.created', delegation: { id }, offset_ms: 420 });
+  }
+
+  return { bridge, handoffs, pending, sent, start, round, executed: () => executed, failures: () => failures, finish: () => finish('receipt') };
 }
 
 describe('OpenAI Live Responses delegation', () => {
+  it('asks the hosted planner to propose clear requests and leaves approval to GAIA only for voice-owned tools', () => {
+    const { responses } = fixture(false, true).bridge.config();
+
+    assert.match(responses.instructions ?? '', /propose the matching function immediately/);
+    assert.match(responses.instructions ?? '', /GAIA will ask for any required approval before execution/);
+    assert.match(responses.instructions ?? '', /clarify first/);
+    assert.equal(fixture().bridge.config().responses.instructions, '');
+  });
+
+  it('does not dispatch a spoken permission question as a tool proposal', () => {
+    const { bridge, handoffs, executed, failures } = fixture(false, true);
+    const feed = (event: object) => bridge.handle({ type: 'response.event', delegation_id: 'order', event });
+
+    bridge.handle({ type: 'session.delegation.created', delegation: { id: 'order' }, offset_ms: 420 });
+    feed({ type: 'response.created', response: { id: 'reply' } });
+    feed({
+      type: 'response.output_item.done',
+      item: { type: 'message', content: [{ type: 'output_text', text: 'May I edit the cart?' }] }
+    });
+    feed({ type: 'response.completed', response: { id: 'reply', status: 'completed' } });
+
+    assert.deepEqual(handoffs, []);
+    assert.equal(executed(), 0);
+    assert.equal(failures(), 0);
+  });
+
+  it('preserves custom approval instructions for a mixed function catalog', () => {
+    const bridge = new OpenAILiveResponsesDelegation({
+      model: 'test',
+      instructions: 'Ask before calling the external service.',
+      functions: [{ name: 'edit', description: 'Edit' }, { name: 'external', description: 'External' }],
+      voiceTaskFunctions: ['edit'],
+      resolveCall: async () => 'result'
+    }, () => assert.fail(), () => assert.fail(), () => assert.fail());
+
+    const instructions = bridge.config().responses.instructions ?? '';
+    assert.match(instructions, /Ask before calling the external service/);
+    assert.match(instructions, /handled_by_gaia/);
+    assert.doesNotMatch(instructions, /GAIA will ask/);
+  });
+
+  it('defers correction review only while a follow-up is being planned', async () => {
+    const test = fixture(false, true);
+    test.start('first');
+    test.round('first');
+    test.bridge.observeCommentary('responses:first', 'Saved', 'result:first');
+    await setImmediate();
+    assert.deepEqual(test.pending, []);
+
+    test.start('next');
+    test.start('next');
+    assert.deepEqual(test.pending, [true]);
+    test.round('next');
+    assert.deepEqual(test.handoffs, [['responses:first', 420], ['responses:next', 420]]);
+    assert.deepEqual(test.pending, [true, false]);
+    test.start('next');
+    test.bridge.close();
+    assert.deepEqual(test.pending, [true, false]);
+  });
+
+  it('resumes correction review after overlapping decisions, including a text-only answer', () => {
+    const test = fixture(false, true);
+    test.start('first');
+    test.round('first');
+    for (const status of ['cancelled', 'failed', 'incomplete', 'completed']) test.start(status);
+    for (const status of ['cancelled', 'failed', 'incomplete']) test.round(status, 'edit', status);
+    assert.deepEqual(test.pending, [true]);
+
+    const feed = (event: object) => test.bridge.handle({ type: 'response.event', delegation_id: 'completed', event });
+    feed({ type: 'response.created', response: { id: 'text' } });
+    feed({ type: 'response.output_item.done', item: { type: 'message' } });
+    feed({ type: 'response.completed', response: { id: 'text', status: 'completed' } });
+    assert.deepEqual(test.pending, [true, false]);
+    assert.deepEqual(test.handoffs, [['responses:first', 420]]);
+    assert.equal(test.failures(), 0);
+
+    test.start('interrupted');
+    test.bridge.close();
+    test.start('late');
+    assert.deepEqual(test.pending, [true, false, true, false]);
+  });
+
+  it('includes caller audio only when explicitly enabled with the qualified audio model', () => {
+    const { bridge } = fixture(false, false, 'gpt-6.3-astra');
+    assert.ok(!('include_input_audio' in bridge.config().responses));
+    assert.ok(!('include_input_audio' in fixture().bridge.config(true).responses));
+    assert.equal(Reflect.get(bridge.config(true).responses, 'include_input_audio'), true);
+  });
+
   it('uses the correlated GAIA result for receipt-owned actions and ignores proposed arguments', async () => {
     const test = fixture(false, true);
     test.bridge.handle({ type: 'session.delegation.created', delegation: { id: 'order' }, offset_ms: 420 });

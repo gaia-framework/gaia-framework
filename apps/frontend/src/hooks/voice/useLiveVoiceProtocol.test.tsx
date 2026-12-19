@@ -119,6 +119,63 @@ it('advertises child-review support on a websocket-only model without app transp
   }
 });
 
+it.each(['client', 'responses', undefined] as const)('restricts camera consent to the current GPT-Live connection with %s delegation', async mode => {
+  const model: VoiceModel = {
+    id: 'openai:gpt-live-1.2', providerModel: 'gpt-live-1.2', displayName: 'GPT-Live 1.2', provider: 'openai',
+    runtime: 'live', protocolVersion: 1, websocketRoute: '/live', defaultVoice: 'marin',
+    audio: { encoding: 'pcm16le', sampleRate: 24000, channels: 1 },
+    availability: { configured: true, access: 'unverified' },
+    voices: [{ id: 'marin', displayName: 'Marin' }],
+    capabilities: {
+      continuousAudio: true, continuousVideo: true, videoStreamFps: 60, textContext: true, delegatedWork: true,
+      delegationModes: ['client', 'responses'], assistantRecording: false, fullCallRecording: false,
+    },
+  };
+  const options = {
+    onCaption: vi.fn(), onStatus: vi.fn(), onModel: vi.fn(), startMicrophone: vi.fn().mockResolvedValue(true),
+    stopMicrophone: vi.fn(), purgeMicrophone: vi.fn(), muteMicrophone: vi.fn(),
+  };
+  const view = renderHook(() => useLiveVoiceProtocol(options));
+  const send = vi.fn();
+  const ready = (epoch: number, continuousVideo: boolean, catalogVideo = true, rate = 30) => act(async () => {
+    const selection = { ...model, capabilities: { ...model.capabilities, continuousVideo: catalogVideo } };
+    view.result.current.open(selection, 'conversation', 'marin', send, () => 0, vi.fn(), undefined, undefined, mode);
+    view.result.current.accept(JSON.stringify({
+      version: 1, type: 'voice.session.ready', sessionId: 'call', conversationId: 'conversation',
+      epoch, generation: epoch, sequence: 1,
+      payload: { voice: 'marin', model: { ...model, capabilities: { ...model.capabilities, continuousVideo, videoStreamFps: rate } } },
+    }));
+  });
+  const jpeg = '/9j/2Q==';
+
+  try {
+    await ready(1, true);
+    const first = view.result.current.videoSharing;
+    expect(first?.providerDelegation).toBe(mode !== 'client');
+    const picture = { h264: 'AAAAAWcA', timestampMs: 33, sequence: 0 };
+    expect(first?.streamOptions?.fps).toBe(30);
+    expect(first?.streamOptions?.sendFrame(picture)).toBe(true);
+    expect(JSON.parse(send.mock.calls.at(-1)![0])).toMatchObject({ type: 'voice.input.video', epoch: 1, payload: picture });
+    expect(first?.send(jpeg)).toBe(false);
+
+    await ready(2, true);
+    expect(view.result.current.videoSharing?.generation).not.toBe(first?.generation);
+    expect(first?.send(jpeg)).toBe(false);
+    expect(first?.streamOptions?.sendFrame(picture)).toBe(false);
+    expect(view.result.current.videoSharing?.send(jpeg)).toBe(false);
+    expect(view.result.current.videoSharing?.streamOptions?.sendFrame(picture)).toBe(true);
+
+    await ready(3, false);
+    expect(view.result.current.videoSharing).toBeUndefined();
+    await ready(4, true, false);
+    expect(view.result.current.videoSharing).toBeUndefined();
+    await ready(5, true, true, 0);
+    expect(view.result.current.videoSharing).toBeUndefined();
+  } finally {
+    view.unmount();
+  }
+});
+
 it('waits for ownership release and treats a concurrent recovery conflict as transient', async () => {
   vi.useFakeTimers();
   const prepare = vi.spyOn(BrowserVoiceMediaSession.prototype, 'prepare').mockResolvedValue();

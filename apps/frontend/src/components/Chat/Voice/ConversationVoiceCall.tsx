@@ -151,7 +151,7 @@ function VoiceSession({
       && live.conversationId === conversationId && live.previews &&
       createPortal(<VoiceCaptionPreview previews={live.previews} />, placement.captionSlot)}
     {hasControls && createPortal(
-      <LiveVoiceControls compact showInput={model.capabilities.textContext !== false} live={live}
+      <LiveVoiceControls compact showInput={model.capabilities.textContext !== false} live={live} onEnd={call.disconnect}
         onReturn={placement?.minimized ? () => { setView('inline'); placement.restore(); } : undefined}
         ready={ready} recordingAllowed={model.capabilities.fullCallRecording === true} />, host,
     )}

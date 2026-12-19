@@ -9,6 +9,29 @@ function providerDefault(models: readonly VoiceModel[], provider: string | undef
   return candidates.find(model => model.isDefault) ?? candidates[0];
 }
 
+function isOpenAILive(model: VoiceModel) {
+  return model.provider === 'openai' && model.runtime === 'live';
+}
+
+function initialModel(models: readonly VoiceModel[], savedProvider?: string) {
+  const saved = providerDefault(models, savedProvider, 'realtime');
+
+  if (saved)
+    return saved;
+
+  const first = models.find(model => model.runtime === 'realtime') ?? models.find(model => model.runtime === 'live');
+
+  if (first?.provider !== 'openai' && savedProvider !== 'openai')
+    return first;
+
+  const live = models.filter(isOpenAILive);
+
+  // Earlier catalogs exposed both versions without marking a Live default.
+  return live.find(model => model.isDefault)
+    ?? live.find(model => model.id === 'openai:gpt-live-1.2' && model.isDefault === undefined)
+    ?? first;
+}
+
 /** Catalog routing and voice validation shared by inline and standalone calls. */
 export function useVoiceSelection() {
   const { currentAssistant, activeAssistantId } = useAssistant();
@@ -16,7 +39,7 @@ export function useVoiceSelection() {
   const { settings, setSettings } = useSettings();
   const [models, setModels] = useState<VoiceModel[]>([]);
   const [selection, setSelection] = useState<VoiceModel>();
-  const [voiceId, setVoiceId] = useState(settings.realtimeVoice ?? '');
+  const [voiceId, setVoiceId] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const request = useRef<AbortController | undefined>(undefined);
@@ -47,10 +70,12 @@ export function useVoiceSelection() {
   useEffect(() => () => request.current?.abort(), []);
   const model = models.find(item => item.id === selection?.id)
     ?? (selection && providerDefault(models, selection.provider, selection.runtime))
-    ?? providerDefault(models, settings.realtimeProvider, 'realtime')
-    ?? models.find(item => item.runtime === 'realtime')
-    ?? models.find(item => item.runtime === 'live');
-  const voice = model?.voices.find(item => item.id === voiceId)
+    ?? models.find(item => isOpenAILive(item) && item.id === settings.openaiLivePreference?.modelId)
+    ?? initialModel(models, settings.realtimeProvider);
+  const savedVoice = model && model.id === settings.openaiLivePreference?.modelId
+    ? settings.openaiLivePreference.voiceId
+    : settings.realtimeVoice;
+  const voice = model?.voices.find(item => item.id === (voiceId ?? savedVoice))
     ?? model?.voices.find(item => item.id === model.defaultVoice) ?? model?.voices[0];
 
   return {
@@ -76,7 +101,13 @@ export function useVoiceSelection() {
         setSettings(previous => ({
           ...previous,
           realtimeProvider: next.provider,
-          realtimeVoice: next.defaultVoice
+          realtimeVoice: next.defaultVoice,
+          openaiLivePreference: undefined,
+        }));
+      else if (isOpenAILive(next) || settings.openaiLivePreference)
+        setSettings(previous => ({
+          ...previous,
+          openaiLivePreference: isOpenAILive(next) ? { modelId: next.id, voiceId: next.defaultVoice } : undefined,
         }));
     },
     selectVoice(id: string) {
@@ -84,6 +115,8 @@ export function useVoiceSelection() {
 
       if (model?.runtime === 'realtime')
         setSettings(previous => ({ ...previous, realtimeVoice: id }));
+      else if (model && isOpenAILive(model))
+        setSettings(previous => ({ ...previous, openaiLivePreference: { modelId: model.id, voiceId: id } }));
     },
   };
 }

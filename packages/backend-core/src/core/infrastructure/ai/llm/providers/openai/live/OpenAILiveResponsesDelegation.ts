@@ -10,6 +10,15 @@ const call = z.object({
 });
 type Pending = z.infer<typeof call>;
 
+const voiceTaskGuidance = 'When a function output has status handled_by_gaia, GAIA has resolved the caller’s current request and sent its answer directly to Live.'
+  + ' A later correction may supersede the original tool arguments. Finish that delegation silently without another lookup or spoken summary.'
+  + ' The next user request starts new work.';
+
+const proposalGuidance = 'For a clear, explicit tool request, propose the matching function immediately, including when its execution requires approval.'
+  + ' The proposal only submits the request to GAIA. GAIA will ask for any required approval before execution.'
+  + ' Do not ask for approval yourself, report a result, or imply execution before GAIA returns the appropriate status.'
+  + ' If required inputs are missing or the user is uncertain, clarify first.';
+
 /** One owner per provider session. The backend gateway owns durable authorization and effects. */
 export class OpenAILiveResponsesDelegation {
   private readonly abort = new AbortController();
@@ -17,6 +26,7 @@ export class OpenAILiveResponsesDelegation {
   private readonly finished = new Set<string>();
   private readonly calls = new Set<string>();
   private readonly handoffs = new Map<string, number>();
+  private readonly pendingDecisions = new Set<string>();
   private readonly voiceOwned = new Set<string>();
   private readonly forwarded = new Set<string>();
   private readonly deliveredResults = new Set<string>();
@@ -26,7 +36,8 @@ export class OpenAILiveResponsesDelegation {
 
   constructor(private readonly backend: VoiceResponsesBackend, private readonly send: (command: ClientEvent) => void,
     private readonly fail: () => void,
-    private readonly voiceTask?: (id: string, offsetMs: number) => void) {
+    private readonly voiceTask?: (id: string, offsetMs: number) => void,
+    private readonly onPending?: (active: boolean) => void) {
     this.allowed = new Set(backend.functions.map(tool => tool.name));
     for (const name of backend.voiceTaskFunctions ?? []) {
       if (!this.allowed.has(name) || !voiceTask) throw new Error('Invalid native voice task function');
@@ -40,15 +51,16 @@ export class OpenAILiveResponsesDelegation {
       resolveCall: () => Promise.reject(new Error('Unowned hosted function')) };
   }
 
-  config(): SessionConfig.Responses {
-    const instructions = this.voiceOwned.size
-      ? this.backend.instructions
-        + '\nWhen a function output has status handled_by_gaia, GAIA has resolved the caller’s current request and sent its answer directly to Live.'
-        + ' A later correction may supersede the original tool arguments. Finish that delegation silently without another lookup or spoken summary.'
-        + ' The next user request starts new work.'
-      : this.backend.instructions;
+  config(includeInputAudio = false): SessionConfig.Responses {
+    let instructions = this.backend.instructions;
+    if (this.voiceOwned.size) {
+      instructions += '\n' + voiceTaskGuidance;
+      if (this.voiceOwned.size === this.allowed.size) instructions += '\n' + proposalGuidance;
+    }
+
     return { type: 'responses', responses: {
       model: this.backend.model, instructions, parallel_tool_calls: false,
+      ...(includeInputAudio && this.backend.model === 'gpt-6.3-astra' && { include_input_audio: true }),
       ...(this.backend.reasoningEffort && { reasoning: { effort: this.backend.reasoningEffort } }),
       tools: this.backend.functions.map(tool => ({ type: 'function', name: tool.name, description: tool.description,
         parameters: tool.parameters ? { ...tool.parameters } : { type: 'object', properties: {} }, strict: false }))
@@ -60,6 +72,21 @@ export class OpenAILiveResponsesDelegation {
     for (const settle of this.nativeResults.values()) settle();
     this.active.clear();
     this.handoffs.clear();
+    if (this.pendingDecisions.size) {
+      this.pendingDecisions.clear();
+      this.onPending?.(false);
+    }
+  }
+
+  private beginHandoff(id: string, offsetMs: number): void {
+    if (this.handoffs.has(id) || this.abort.signal.aborted) return;
+    this.handoffs.set(id, offsetMs);
+
+    // Only a follow-up can compete with GAIA's previous-answer correction review.
+    // The initial request still needs the missing-handoff reminder.
+    if (!this.forwarded.size) return;
+    this.pendingDecisions.add(id);
+    if (this.pendingDecisions.size === 1) this.onPending?.(true);
   }
 
   /** Returns true for hosted events, so the client-delegation coordinator never receives the same handoff. */
@@ -76,7 +103,7 @@ export class OpenAILiveResponsesDelegation {
     if (value.type === 'session.delegation.created') {
       const handoff = z.object({ delegation: z.object({ id: z.string().min(1) }), offset_ms: z.number().nonnegative() }).safeParse(value);
       if (!handoff.success || this.handoffs.size >= 4096) this.stop();
-      else this.handoffs.set(handoff.data.delegation.id, handoff.data.offset_ms);
+      else this.beginHandoff(handoff.data.delegation.id, handoff.data.offset_ms);
       return true;
     }
     if (value.type !== 'response.event') return false;
@@ -118,6 +145,7 @@ export class OpenAILiveResponsesDelegation {
           if (round.calls.length !== 1) throw new Error('Expected a sequential tool call');
           void this.complete(delegationId, result.id, round.calls[0]).catch(() => this.stop());
         }
+        if (this.pendingDecisions.delete(delegationId) && !this.pendingDecisions.size) this.onPending?.(false);
       }
     } catch { this.stop(); }
 

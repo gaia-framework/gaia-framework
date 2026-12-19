@@ -26,6 +26,9 @@ describe('Voice Run approval proposals', () => {
     assert.match(scoped, /blocks execution until exact consent is recorded/);
     assert.match(scoped, /Respect explicit instructions not to propose an operation/);
     assert.match(scoped, /Never infer consent from earlier conversation or changed arguments/);
+    assert.match(scoped, /If approval is rejected, say the declined operation did not run/);
+    assert.match(scoped, /Do not retry it, use another route, or supply a substitute answer/);
+    assert.match(scoped, /Preserve verified results of separate completed operations/);
   });
 
   it('keeps correction reconciliation and independent task ownership alongside approval proposals', () => {

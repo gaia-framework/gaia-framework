@@ -1,3 +1,4 @@
+import type { VoiceH264Frame } from '../../models/voice/VoiceSession.js';
 import type { ReasoningEffort } from '../../models/llms/LLMSettings.js';
 import type { FunctionToolSchema } from '../../models/tools/schemas/FunctionToolSchema.js';
 
@@ -103,6 +104,7 @@ export interface VoiceProviderConnection {
   readonly media?: VoiceManagedMedia;
   appendAudio(pcm: Uint8Array): void;
   appendVideo?(jpeg: string): void;
+  appendH264?(frame: VoiceH264Frame): void;
   appendContext(
     kind: VoiceContextKind,
     content: string,

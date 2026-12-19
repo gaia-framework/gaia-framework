@@ -35,7 +35,11 @@ export class OpenAILiveConnection implements VoiceProviderConnection {
     const backend = input.responsesPlan ? OpenAILiveResponsesDelegation.forPlan(input.responsesPlan) : input.responsesBackend;
     if (input.session?.delegationMode === 'responses' && !backend) throw new Error('Missing Responses settings');
     if (backend) this.responses = new OpenAILiveResponsesDelegation(backend,
-      command => this.send(command), () => this.fail('live_responses_protocol_error'), (id, offsetMs) => this.receive({ type: 'delegation', id, offsetMs }));
+      command => this.send(command), () => this.fail('live_responses_protocol_error'),
+      (id, offsetMs) => this.receive({ type: 'delegation', id, offsetMs }),
+      active => {
+        if (!this.closed && !this.closing) this.receive({ type: 'delegation_pending', active });
+      });
     this.socket = new LiveWS(client, {
       reconnect: null,
       maxQueueSize: MAX_BUFFERED_BYTES,

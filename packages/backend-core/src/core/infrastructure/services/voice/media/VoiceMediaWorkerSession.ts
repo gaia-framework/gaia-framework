@@ -1,5 +1,6 @@
 import { GOOGLE_LIVE_MODELS } from '../../../ai/llm/providers/google/live/GoogleLiveConfig.js';
 import { META_LIVE_MODEL } from '../../../ai/llm/providers/meta/live/MetaLiveConfig.js';
+import { liveVideoH264 } from '../../../../../shared/utils/voice/LiveVideoH264.js';
 import { liveVideoJpeg } from '../../../../../shared/utils/voice/LiveVideoJpeg.js';
 import type WebSocket from 'ws';
 import type { VoiceConnectionObserver } from '../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
@@ -8,7 +9,7 @@ import { decodeVoiceMediaFrame, encodeVoiceMediaFrame } from '../../../../../sha
 import { z } from 'zod';
 import { AZURE_LIVE_ID } from '../../../ai/llm/providers/azure/live/AzureLiveConfig.js';
 import { FAMILIAR_LIVE_MODEL } from '../../../ai/llm/providers/familiar/live/FamiliarLiveConfig.js';
-import { OPENAI_LIVE_MODEL } from '../../../ai/llm/providers/openai/live/OpenAILiveConfig.js';
+import { OPENAI_LIVE_MODELS } from '../../../ai/llm/providers/openai/live/OpenAILiveConfig.js';
 
 export const MediaAdmissionSchema = z.object({
   version: z.literal(1),
@@ -18,7 +19,7 @@ export const MediaAdmissionSchema = z.object({
   ownerId: z.string().min(1),
   epoch: z.number().int().positive(),
   generation: z.number().int().positive(),
-  model: z.enum([OPENAI_LIVE_MODEL, FAMILIAR_LIVE_MODEL, AZURE_LIVE_ID, META_LIVE_MODEL, ...GOOGLE_LIVE_MODELS]),
+  model: z.enum([...OPENAI_LIVE_MODELS, FAMILIAR_LIVE_MODEL, AZURE_LIVE_ID, META_LIVE_MODEL, ...GOOGLE_LIVE_MODELS]),
   voice: z.string().min(1).max(100),
   instructions: z.string().max(100000),
   responsesPlan: z.object({
@@ -48,6 +49,7 @@ export type MediaProviderFactory = (
 const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('lease') }),
   z.object({ type: z.literal('video'), jpeg: liveVideoJpeg }).strict(),
+  z.object({ type: z.literal('h264'), frame: liveVideoH264 }).strict(),
   z.object({ type: z.literal('close') }),
   z.object({ type: z.literal('media_ready'), mediaGeneration: z.number().int().positive() }),
   z.object({ type: z.literal('output'), muted: z.boolean() }),
@@ -155,6 +157,9 @@ export class VoiceMediaWorkerSession {
       return;
 
     switch (input.type) {
+      case 'h264':
+        this.provider?.appendH264?.(input.frame);
+        return;
       case 'video':
         this.provider?.appendVideo?.(input.jpeg);
         break;

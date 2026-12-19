@@ -10,6 +10,7 @@ import { ConversationVoiceCall } from '../../components/Chat/Voice/ConversationV
 const fixture = vi.hoisted(() => ({
   provider: 'openai',
   voice: 'marin',
+  openaiLivePreference: undefined as { modelId: string; voiceId: string } | undefined,
   assistantId: 'assistant' as string | undefined,
   chatMessages: new Map<string, ChatMessage[]>(),
   captions: [] as Array<{ id: string; text: string }>,
@@ -25,7 +26,12 @@ vi.mock('../useAssistant', () => ({ useAssistant: () => ({
 vi.mock('../useServices', () => ({ useServices: () => ({ realtimeService: fixture }) }));
 vi.mock('../useSettings', () => ({
   useSettings: () => ({
-    settings: { realtimeProvider: fixture.provider, realtimeVoice: fixture.voice }, setSettings: fixture.setSettings,
+    settings: {
+      realtimeProvider: fixture.provider,
+      realtimeVoice: fixture.voice,
+      openaiLivePreference: fixture.openaiLivePreference,
+    },
+    setSettings: fixture.setSettings,
   })
 }));
 vi.mock('../useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
@@ -89,6 +95,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fixture.listModels.mockReset().mockResolvedValue(catalog(false));
   fixture.provider = 'openai';
+  fixture.openaiLivePreference = undefined;
   fixture.voice = 'marin';
   fixture.assistantId = 'assistant';
   fixture.status = 'Disconnected';
@@ -97,6 +104,71 @@ beforeEach(() => {
   fixture.captions = [];
 });
 afterEach(cleanup);
+
+const audioLive: VoiceModel = {
+  ...live, id: 'openai:gpt-live-1.1', providerModel: 'gpt-live-1.1', displayName: 'GPT-Live 1.1', isDefault: false,
+  capabilities: { ...live.capabilities, delegatedWork: true, delegationModes: ['client', 'responses'] },
+};
+const videoLive: VoiceModel = {
+  ...audioLive, id: 'openai:gpt-live-1.2', providerModel: 'gpt-live-1.2', displayName: 'GPT-Live 1.2', isDefault: true,
+  capabilities: { ...audioLive.capabilities, continuousVideo: true },
+};
+const azureRealtime: VoiceModel = { ...fallback, provider: 'azure', id: 'azure:realtime' };
+
+it.each([
+  { provider: 'openai', models: [fallback, videoLive], expected: fallback },
+  { provider: 'azure', models: [fallback, videoLive, azureRealtime], expected: azureRealtime },
+  { provider: '', models: [azureRealtime, fallback, videoLive], expected: azureRealtime },
+  { provider: '', models: [audioLive, { ...videoLive, isDefault: undefined }], expected: videoLive },
+  { provider: '', models: [audioLive, { ...videoLive, availability: { ...videoLive.availability, configured: false } }], expected: audioLive },
+])('respects provider, availability and saved settings for $expected.id', async ({ provider, models, expected }) => {
+  fixture.provider = provider;
+  fixture.listModels.mockResolvedValue({ protocolVersions: [0, 1], models });
+  const { result } = renderHook(useVoiceSelection);
+  act(() => { result.current.refresh(); });
+
+  await waitFor(() => expect(result.current.model?.id).toBe(expected.id));
+  expect(fixture.setSettings).not.toHaveBeenCalled();
+});
+
+it('restores a saved 1.1 and voice when a temporary fallback goes away', async () => {
+  fixture.openaiLivePreference = { modelId: audioLive.id, voiceId: 'cedar' };
+  fixture.listModels.mockResolvedValueOnce({ protocolVersions: [1], models: [videoLive] })
+    .mockResolvedValue({ protocolVersions: [0, 1], models: [fallback, videoLive, audioLive] });
+  const { result } = renderHook(useVoiceSelection);
+  act(() => { result.current.refresh(); });
+  await waitFor(() => expect(result.current.model?.id).toBe(videoLive.id));
+  act(() => { result.current.refresh(); });
+  await waitFor(() => expect(result.current.model?.id).toBe(audioLive.id));
+  expect(result.current.voice?.id).toBe('cedar');
+  expect(fixture.setSettings).not.toHaveBeenCalled();
+});
+
+it.each(['modal', 'inline'])('defaults to 1.2 and allows an explicit 1.1 in the %s picker', async layout => {
+  fixture.provider = '';
+  fixture.listModels.mockResolvedValue({ protocolVersions: [0, 1], models: [fallback, audioLive, videoLive] });
+
+  render(layout === 'modal' ? modal() : <ConversationVoiceCall display="inline" backendUrl="ws://localhost" onClose={() => undefined} />);
+  await waitFor(() => expect(connect()).toBeEnabled());
+  expect(picker()).toHaveValue(videoLive.id);
+  expect(fixture.setSettings).not.toHaveBeenCalled();
+  expect(picker()).toHaveAccessibleDescription(/Speak or type.*camera starts off.*Share video after connecting/i);
+  expect(picker()).not.toHaveAccessibleDescription(/attach images/i);
+  fireEvent.click(screen.getByText('Advanced'));
+  const handling = screen.getByRole('combobox', { name: 'Tool handling' });
+  for (const value of ['client', 'responses']) {
+    fireEvent.change(handling, { target: { value } });
+    expect(fixture.setDelegationMode).toHaveBeenLastCalledWith(value);
+  }
+
+  fireEvent.change(picker(), { target: { value: audioLive.id } });
+  expect(picker()).toHaveValue(audioLive.id);
+  expect(fixture.setSettings.mock.lastCall?.[0]({ realtimeProvider: 'google' })).toMatchObject({
+    realtimeProvider: 'google',
+    openaiLivePreference: { modelId: audioLive.id, voiceId: 'marin' },
+  });
+  expect(picker()).not.toHaveAccessibleDescription(/Share video/i);
+});
 
 it('keeps Duplex captions visible without offering mid-call text or hosted tools', async () => {
   const duplex: VoiceModel = {
