@@ -127,24 +127,26 @@ vi.mock('react-toastify', () => ({
 vi.mock('../../components/Modals/SignUpModal', () => ({ default: () => null }));
 vi.mock('../../components/Modals/ForgotPasswordModal', () => ({ default: () => null }));
 
+const loginCapabilities = {
+  methods: {
+    email: { enabled: true },
+    passkey: { enabled: true },
+    microsoft: { enabled: true },
+    apple: { enabled: false },
+    google: { enabled: false },
+  },
+  features: {
+    accountEmailChange: { enabled: true },
+    registrationEmailConfirmation: { enabled: true },
+    passwordRecovery: { enabled: true },
+  },
+};
+
 describe('LoginPage', () => {
   it.beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
-    getCapabilitiesMock.mockResolvedValue({
-      methods: {
-        email: { enabled: true },
-        passkey: { enabled: true },
-        microsoft: { enabled: true },
-        apple: { enabled: false },
-        google: { enabled: false },
-      },
-      features: {
-        accountEmailChange: { enabled: true },
-        registrationEmailConfirmation: { enabled: true },
-        passwordRecovery: { enabled: true },
-      },
-    });
+    getCapabilitiesMock.mockResolvedValue(loginCapabilities);
   });
 
   it('shows account recovery entry points and pending-deletion recovery CTA after local login denial', async () => {
@@ -185,6 +187,17 @@ describe('LoginPage', () => {
     expect(view.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
     expect(view.getByRole('alert')).toHaveTextContent('Sign-in methods are temporarily unavailable');
     expect(view.queryByRole('status')).toBeNull();
+  });
+
+  it.each([true, false])('prioritizes one sign-in method when passkey support is %s', async (enabled) => {
+    getCapabilitiesMock.mockResolvedValueOnce({
+      ...loginCapabilities,
+      methods: { ...loginCapabilities.methods, passkey: { enabled } },
+    });
+
+    const view = render(<MemoryRouter><LoginPage /></MemoryRouter>);
+    const primary = await view.findByRole('button', { name: enabled ? 'Sign In with Passkey' : 'Sign In with Email' });
+    expect(view.getAllByRole('button').filter(button => button.classList.contains('btn-primary'))).toEqual([primary]);
   });
 
   it('restores the passkey action after a failed attempt', async () => {
@@ -328,22 +341,15 @@ describe('LoginPage', () => {
 
   it('uses Google redirect UX for hosted native OAuth while keeping normal web sign-in on popup UX', async () => {
     getCapabilitiesMock.mockResolvedValue({
+      ...loginCapabilities,
       methods: {
-        email: { enabled: true },
-        passkey: { enabled: true },
-        microsoft: { enabled: true },
-        apple: { enabled: false },
+        ...loginCapabilities.methods,
         google: {
           enabled: true,
           clientId: '123-example.apps.googleusercontent.com',
           redirectUri: 'https://api.gaiaframework.com/v1/auth/google/redirect',
           stateCookieDomain: 'gaiaframework.com',
         },
-      },
-      features: {
-        accountEmailChange: { enabled: true },
-        registrationEmailConfirmation: { enabled: true },
-        passwordRecovery: { enabled: true },
       },
     });
 

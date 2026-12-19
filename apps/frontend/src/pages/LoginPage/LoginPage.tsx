@@ -484,117 +484,122 @@ const LoginPage: React.FC = () => {
         {!capabilities && !capabilitiesError && (
           <output className="login-methods-status">Loading sign-in methods…</output>
         )}
-        <section className="login-panel" aria-labelledby="login-title" hidden={!capabilities && !capabilitiesError}>
-          <img className="login-panel__mark" src={`${import.meta.env.BASE_URL}gaia-mark.svg`} alt="" />
-          <h1 id="login-title">{getLoginHeading(requiresFreshNativeLogin)}</h1>
-          <p className="login-panel__lede">{getLoginLede(requiresFreshNativeLogin)}</p>
+        <section className="login-page__content" aria-labelledby="login-title" hidden={!capabilities && !capabilitiesError}>
+          <div className="login-panel">
+            <img className="login-panel__mark" src={`${import.meta.env.BASE_URL}gaia-mark.svg`} alt="" />
+            <h1 id="login-title">{getLoginHeading(requiresFreshNativeLogin)}</h1>
+            <p className="login-panel__lede">{getLoginLede(requiresFreshNativeLogin)}</p>
 
-          <div className="login-actions">
-        {pendingDeletionHint && (
-          <Alert variant="warning" className="login-alert login-alert--warning login-recovery-alert">
-            <div>{pendingDeletionHint}</div>
-            <Button className="login-alert__action login-recovery-alert__button" onClick={handleOpenRecovery}>
-              Open Account Recovery
-            </Button>
-          </Alert>
-        )}
+            <div className="login-actions gaia-themed-actions">
+              {pendingDeletionHint && (
+                <Alert variant="warning" className="login-alert login-alert--warning login-recovery-alert">
+                  <div>{pendingDeletionHint}</div>
+                  <Button variant="outline-warning" className="login-alert__action login-recovery-alert__button" onClick={handleOpenRecovery}>
+                    Open Account Recovery
+                  </Button>
+                </Alert>
+              )}
 
-        {isMsEntraLinkFlow && (
-          <Alert variant="info" className="login-alert login-alert--info">
-            Complete Microsoft sign-in to link this account to your existing GAIA profile.
-          </Alert>
-        )}
+              {isMsEntraLinkFlow && (
+                <Alert variant="info" className="login-alert login-alert--info">
+                  Complete Microsoft sign-in to link this account to your existing GAIA profile.
+                </Alert>
+              )}
 
-        {isExternalClaimFlow && (
-          <Alert variant="info" className="login-alert login-alert--info">
-            Sign in to connect your {externalClaimProvider ?? 'external'} account to your GAIA profile.
-          </Alert>
-        )}
+              {isExternalClaimFlow && (
+                <Alert variant="info" className="login-alert login-alert--info">
+                  Sign in to connect your {externalClaimProvider ?? 'external'} account to your GAIA profile.
+                </Alert>
+              )}
 
-        {capabilitiesError && (
-          <Alert variant="danger" className="login-alert login-alert--danger">
-            {capabilitiesError}
-          </Alert>
-        )}
+              {capabilitiesError && (
+                <Alert variant="danger" className="login-alert login-alert--danger">
+                  {capabilitiesError}
+                </Alert>
+              )}
 
-        {capabilities?.methods.passkey.enabled && (
-          <Button onClick={() => void handlePasskeyLogin()} className="login-button login-button--primary" disabled={passkeyLoading} aria-busy={passkeyLoading}>
-            <FiKey aria-hidden="true" />
-            {passkeyLoading ? 'Signing In...' : 'Sign In with Passkey'}
-          </Button>
-        )}
+              {capabilities?.methods.passkey.enabled && (
+                <Button onClick={() => void handlePasskeyLogin()} className="login-button" disabled={passkeyLoading} aria-busy={passkeyLoading}>
+                  <FiKey aria-hidden="true" />
+                  {passkeyLoading ? 'Signing In...' : 'Sign In with Passkey'}
+                </Button>
+              )}
 
-        {capabilities?.methods.email.enabled && (
-          <>
-            <Button onClick={() => setShowLoginModal(true)} className="login-button login-button--secondary">
-              <FiMail aria-hidden="true" />
-              Sign In with Email
-            </Button>
-            {capabilities.features.registrationEmailConfirmation.enabled ? (
-              <Button onClick={() => setShowSignUpModal(true)} className="login-button login-button--secondary">
-                <FiUserPlus aria-hidden="true" />
-                Sign Up
-              </Button>
-            ) : null}
-            {capabilities.features.passwordRecovery.enabled ? (
-              <div className="login-links">
-                <button
-                  className="login-link"
-                  type="button"
-                  onClick={() => setShowForgotPassword(true)}
-                >
-                  Forgot password?
-                </button>
-                <Link className="login-link" to="/recover-account">
-                  Need account recovery email?
-                </Link>
-              </div>
-            ) : null}
-            {(capabilities.methods.microsoft.enabled
-              || capabilities.methods.apple.enabled
-              || capabilities.methods.google.enabled) && (
-              <div className="login-divider" aria-hidden="true">
-                <hr />
-                <span>OR</span>
-                <hr />
-              </div>
-            )}
-          </>
-        )}
+              {capabilities?.methods.email.enabled && (
+                <>
+                  <Button
+                    variant={capabilities.methods.passkey.enabled ? 'outline-secondary' : 'primary'}
+                    onClick={() => setShowLoginModal(true)}
+                    className="login-button"
+                  >
+                    <FiMail aria-hidden="true" />
+                    Sign In with Email
+                  </Button>
+                  {capabilities.features.registrationEmailConfirmation.enabled ? (
+                    <Button variant="outline-secondary" onClick={() => setShowSignUpModal(true)} className="login-button">
+                      <FiUserPlus aria-hidden="true" />
+                      Sign Up
+                    </Button>
+                  ) : null}
+                  {capabilities.features.passwordRecovery.enabled ? (
+                    <div className="login-links">
+                      <button
+                        className="login-link"
+                        type="button"
+                        onClick={() => setShowForgotPassword(true)}
+                      >
+                        Forgot password?
+                      </button>
+                      <Link className="login-link" to="/recover-account">
+                        Need account recovery email?
+                      </Link>
+                    </div>
+                  ) : null}
+                  {(capabilities.methods.microsoft.enabled
+                    || capabilities.methods.apple.enabled
+                    || capabilities.methods.google.enabled) && (
+                    <div className="login-divider" aria-hidden="true">
+                      <hr />
+                      <span>OR</span>
+                      <hr />
+                    </div>
+                  )}
+                </>
+              )}
 
-        {capabilities?.methods.microsoft.enabled && (
-          <Button className="login-button login-button--provider" onClick={handleMsalLogin}>
-            <img src={MICROSOFT_LOGO_SRC} alt="" /> Continue with Microsoft Account
-          </Button>
-        )}
+              {capabilities?.methods.microsoft.enabled && (
+                <Button variant="outline-secondary" className="login-button" onClick={handleMsalLogin}>
+                  <img src={MICROSOFT_LOGO_SRC} alt="" /> Continue with Microsoft Account
+                </Button>
+              )}
 
-        {capabilities?.methods.apple.enabled && (
-          <Button className="login-button login-button--provider" onClick={handleAppleLogin}>
-            <img src={APPLE_LOGO_SRC} alt="" /> Continue with Apple
-          </Button>
-        )}
+              {capabilities?.methods.apple.enabled && (
+                <Button variant="outline-secondary" className="login-button" onClick={handleAppleLogin}>
+                  <img src={APPLE_LOGO_SRC} alt="" /> Continue with Apple
+                </Button>
+              )}
 
-        {capabilities?.methods.google.enabled && capabilities.methods.google.clientId && (
-          <GoogleIdentityButton
-            clientId={capabilities.methods.google.clientId}
-            challengeScope="login"
-            createChallenge={createGoogleLoginChallenge}
-            complete={completeGoogleLogin}
-            focusOnLoad={requestedLoginMethod === 'google'}
-            theme={theme}
-            uxMode={useGoogleRedirect && capabilities.methods.google.redirectUri ? 'redirect' : 'popup'}
-            loginUri={capabilities.methods.google.redirectUri}
-            stateCookieDomain={capabilities.methods.google.stateCookieDomain}
-            onClick={() => {
-              persistPostLoginRedirect(POST_LOGIN_REDIRECT_STORAGE_KEY, searchParams.get('redirect'));
-              persistGoogleRedirectReturn();
-            }}
-            onError={handleGoogleError}
-          />
-        )}
+              {capabilities?.methods.google.enabled && capabilities.methods.google.clientId && (
+                <GoogleIdentityButton
+                  clientId={capabilities.methods.google.clientId}
+                  challengeScope="login"
+                  createChallenge={createGoogleLoginChallenge}
+                  complete={completeGoogleLogin}
+                  focusOnLoad={requestedLoginMethod === 'google'}
+                  theme={theme}
+                  uxMode={useGoogleRedirect && capabilities.methods.google.redirectUri ? 'redirect' : 'popup'}
+                  loginUri={capabilities.methods.google.redirectUri}
+                  stateCookieDomain={capabilities.methods.google.stateCookieDomain}
+                  onClick={() => {
+                    persistPostLoginRedirect(POST_LOGIN_REDIRECT_STORAGE_KEY, searchParams.get('redirect'));
+                    persistGoogleRedirectReturn();
+                  }}
+                  onError={handleGoogleError}
+                />
+              )}
+            </div>
           </div>
-
-          <p className="login-panel__footer">© {new Date().getFullYear()} GAIA Framework</p>
+          <p className="login-page__copyright">© {new Date().getFullYear()} GAIA Framework</p>
         </section>
       </main>
 
