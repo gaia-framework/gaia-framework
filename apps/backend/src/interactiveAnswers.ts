@@ -205,8 +205,9 @@ function validateTree(nodes: AnswerNode[]) {
 }
 
 function decimal(value: string) {
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(value.trim()) || !Number.isFinite(Number(value))) invalidAnswer();
-  return Number(value);
+  const amount = Number(value);
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim()) || !Number.isFinite(amount)) invalidAnswer();
+  return amount;
 }
 
 function validateControl(node: AnswerNode) {

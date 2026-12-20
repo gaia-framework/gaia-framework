@@ -55,7 +55,7 @@ function getRange(data: Datum[]) {
   return { low: Math.min(low, 0), high: Math.max(high, 0) || 1 };
 }
 
-export function LinePlot({ data, unit, active, preview, select }: PlotProps) {
+export function LinePlot({ data, unit, active, preview }: PlotProps) {
   const fillId = useId();
   const { low, high } = getRange(data);
   const points = data.map((row, i) => ({
@@ -87,13 +87,13 @@ export function LinePlot({ data, unit, active, preview, select }: PlotProps) {
           <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none"
             strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </svg>
-        {points.map(({ x, y, id, amount, label }) => (
-          <span key={id} className="visual-point" data-highlighted={id === active}
+        {points.map(({ x, y, id, buttonId, amount, label }) => (
+          <label key={id} htmlFor={buttonId} className="visual-point" data-highlighted={id === active}
             title={label + ' · ' + formatAmount(amount, unit)}
             style={{ left: Math.max(x - half, 0) + '%', right: Math.max(100 - x - half, 0) + '%' }}
-            onMouseEnter={() => preview(id)} onClick={() => select(id)}>
+            onMouseEnter={() => preview(id)}>
             <i style={{ top: y + '%', left: x === 0 || x === 100 ? x + '%' : '50%' }} />
-          </span>
+          </label>
         ))}
       </div>
       <div className="visual-x-axis">

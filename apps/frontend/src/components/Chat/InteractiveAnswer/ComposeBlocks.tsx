@@ -43,7 +43,7 @@ function Tabs({ label, parts: children }: Readonly<Pick<Layout, 'label' | 'parts
 
   return (
     <div className="compose-tabs">
-      <div ref={bar} role="tablist" aria-label={label || 'Sections'} onKeyDown={navigate}>
+      <div ref={bar} role="tablist" tabIndex={-1} aria-label={label || 'Sections'} onKeyDown={navigate}>
         {children.map((part, i) => (
           <button role="tab" type="button" key={part.id} id={id + '-tab-' + i} aria-selected={index === i}
             aria-controls={id + '-panel-' + i} tabIndex={index === i ? 0 : -1} onClick={() => select(i)}>

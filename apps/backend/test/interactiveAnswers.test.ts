@@ -184,10 +184,13 @@ describe('interactive answer preview', () => {
   });
 
   it('keeps sliders within the range supported by every client', () => {
-    for (const value of ['0.3|0.2|0.3|0.1', '0|0|1|0.000001']) {
+    for (const value of ['0.3|0.2|0.3|0.1', '0|0|1|0.000001', '+.5|-1|1.|.25']) {
       assert.doesNotThrow(() => present({ ...answer, nodes: [{ ...amount, value }] }));
     }
-    for (const value of ['0|0|1|2', '0|0|1|0.0000001', '0|0|1|0.' + '0'.repeat(310) + '1']) {
+    for (const value of [
+      '0|0|1|2', '0|0|1|0.0000001', '0|0|1|0.' + '0'.repeat(310) + '1',
+      '0|0|1|.', '0|0|1|1e-1', '0|0|1|' + '0'.repeat(300) + 'x',
+    ]) {
       reject({ ...answer, nodes: [{ ...amount, value }] });
     }
   });

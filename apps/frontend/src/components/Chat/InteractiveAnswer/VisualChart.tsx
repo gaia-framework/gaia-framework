@@ -1,24 +1,25 @@
-import { useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useId, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { FiArrowDown, FiCheck } from 'react-icons/fi';
 import type { VisualItem, VisualProps } from './VisualBlock';
 import { formatAmount, shareOfTotal } from './VisualNumbers';
 import { Donut, LinePlot } from './VisualPlots';
 
 type ChartKind = 'bars' | 'line' | 'pie';
-export type Datum = VisualItem & { id: string; amount: number; color: string };
+export type Datum = VisualItem & { id: string; buttonId: string; amount: number; color: string };
 const palette = [
   '#08b8a3', '#6471f3', '#f5b544', '#24b7e6', '#f37568', '#ad74e7',
   '#86bd45', '#df639a', '#3b90da', '#de8134', '#577ed2', '#15a984',
 ];
 
-function chartData(items: VisualItem[]): Datum[] {
+function chartData(items: VisualItem[], chartId: string): Datum[] {
   const counts = new Map<string, number>();
   return items.map((item, index) => {
     const count = counts.get(item.label) ?? 0;
     counts.set(item.label, count + 1);
     return {
       ...item, id: count + '/' + item.label, color: palette[index % palette.length],
-      amount: item.value.trim() ? Number(item.value) : NaN,
+      buttonId: chartId + '-point-' + index,
+      amount: item.value.trim() ? Number(item.value) : Number.NaN,
     };
   });
 }
@@ -66,8 +67,9 @@ function Legend({ kind, unit, entries, total, selected, active, select, preview 
   return (
     <div className={'visual-legend visual-legend-' + kind} role="group" aria-label="Data points"
       onKeyDown={moveFocus} onMouseLeave={() => preview()} onBlur={() => preview()}>
-      {entries.map(({ id, color, amount, label, detail }) => (
-        <button type="button" key={id} aria-pressed={selected === id}
+      {entries.map(({ id, buttonId, color, amount, label, detail }) => (
+        <button type="button" key={id} id={buttonId} aria-pressed={selected === id}
+          aria-label={kind === 'line' ? [label, formatAmount(amount, unit), detail].filter(Boolean).join(', ') : undefined}
           data-highlighted={active === id}
           style={{ '--answer-color': kind === 'line' ? 'var(--answer-teal)' : color } as CSSProperties}
           onClick={() => select(id)} onMouseEnter={() => preview(id)} onFocus={() => preview(id)}>
@@ -87,7 +89,8 @@ export function VisualChart({ kind, label, value, items }: VisualProps & { kind:
   const [sorted, setSorted] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [hovered, preview] = useState<string>();
-  const data = chartData(items);
+  const chartId = useId();
+  const data = chartData(items, chartId);
   const total = data.reduce((sum, row) => sum + row.amount, 0);
   const invalid = data.some(row => !Number.isFinite(row.amount) || (kind === 'pie' && row.amount < 0));
   if (!data.length || invalid || !Number.isFinite(total)) return (

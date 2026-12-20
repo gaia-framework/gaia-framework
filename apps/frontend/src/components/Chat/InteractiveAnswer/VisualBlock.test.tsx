@@ -73,6 +73,18 @@ describe('VisualBlock', () => {
     expect(points[2]).toHaveFocus();
   });
 
+  it('uses the same accessible button for a point and its legend even after sorting', () => {
+    const view = render(block('line'));
+    fireEvent.click(screen.getByRole('button', { name: 'Highest first' }));
+    const travel = screen.getByRole('button', { name: /Travel.*Train and taxi/ });
+    const point = view.container.querySelectorAll('.visual-point')[1];
+    fireEvent.click(point);
+    expect(travel).toHaveAttribute('aria-pressed', 'true');
+    expect(point).toHaveAttribute('data-highlighted', 'true');
+    fireEvent.click(travel);
+    expect(travel).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('keeps the line in observation order and renders flat series and signed bars', () => {
     const series = data.map(item => ({ ...item, value: '-3.5' }));
     const view = render(block('line', series, '°C'));
