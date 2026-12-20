@@ -14,6 +14,10 @@ describe('Alibaba Responses discovery', () => {
     const [a, b] = await Promise.all([catalog.list(workspace), catalog.list(workspace)]);
 
     assert.deepEqual(a.map(row => row.id), ['alibaba/qwen4-max', 'alibaba/qwen3.8-flash']);
+    assert.equal(a[0].maxContextLength, 1_000_000);
+    assert.equal(a[0].maxOutputTokens, 262_144);
+    assert.equal(a[0].defaultSettings?.maxTokens, 131_072);
+    assert.equal(a[1].maxOutputTokens, 131_072);
     assert.deepEqual(b, a);
     assert.equal(upstream.callCount, 1);
     assert.equal(upstream.firstCall.args[0], workspace.baseURL + '/models');

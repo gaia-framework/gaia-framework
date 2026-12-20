@@ -1,4 +1,4 @@
-import { accountedOutputTokens } from '../models/ModelService.js';
+import { resolveModelRequestSettings } from '../models/ModelService.js';
 import { assertRecordingSupport } from './ChatMediaInputPolicy.js';
 import { voiceProposalHash } from '../../models/voice/VoiceFirstToolProposal.js';
 import { readVoiceToolReceipt } from '../../models/voice/VoiceToolReceipt.js';
@@ -164,12 +164,12 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     for (const message of request.messages) assertRecordingSupport(message, model?.inputModalities);
     const tools = await this.resolveExecutionTools(request, provider, model);
     const accounted = request.subagentCoordination || request.subagentBudget || request.execution?.version === 1;
-    const effective = accounted ? provider.resolveRequestSettings?.(request.model, request.settings) ?? request.settings : request.settings;
     const settings = accounted
-      ? {
-        ...effective,
-        maxTokens: accountedOutputTokens(model, effective)
-      } : request.settings;
+      ? resolveModelRequestSettings(provider, request.model, model, request.settings, {
+        contextWindowTokens: request.execution?.defaultContextBudget ? request.execution.context?.contextWindowTokens : undefined,
+        fallbackOutputTokens: this.modelService?.fallbackOutputTokens,
+      })
+      : request.settings;
     let reservationId: string | undefined;
     const reserveModelRequest = accounted ? async () => {
       if (!request.runId || !this.subagents) throw new Error('Subagent model requests require durable budget admission');
@@ -885,9 +885,11 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
       const model = (await provider.getModels?.())?.find(item => item.id === options.model);
 
       options.abortSignal?.throwIfAborted();
-      const resolved = provider.resolveRequestSettings?.(options.model, options.settings) ?? options.settings;
-      const settings = accounted ? { ...resolved,
-        maxTokens: accountedOutputTokens(model, resolved) } : options.settings;
+      const settings = accounted
+        ? resolveModelRequestSettings(provider, options.model, model, options.settings, {
+          fallbackOutputTokens: this.modelService?.fallbackOutputTokens,
+        })
+        : options.settings;
       const reserve = async (maxTokens = settings?.maxTokens ?? 8192) => {
         if (!options.runId || !this.subagents || !Number.isSafeInteger(maxTokens) || maxTokens < 1)
           throw createAIExecutionFailure('provider_request_rejected');
@@ -915,7 +917,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
 
       return await this.getResponse(provider, { ...options, settings, toolExecutionContext });
     } catch (error) {
-      if (groundingReview && classifyAIExecutionFailure(error).code === 'llm_response_incomplete') {
+      if (groundingReview && classifyAIExecutionFailure(error).category === 'response_incomplete') {
         throw createAIExecutionFailure('web_citation_unverified', error);
       }
 

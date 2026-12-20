@@ -271,16 +271,18 @@ text and instructions locally, accounts for tools and reserves space for output.
 Models that support tools also need room for GAIA's Run result and media readers,
 even with an empty user tool list. Models without tool support skip the implicit
 tool catalog.
-With a usable window, automatic Runs reserve the output cap used for the
-model request, including provider settings and model defaults. If the model has
-no default, its maximum output can consume a large part of the window. Set a
-smaller supported output limit to leave more space for history. GAIA uses the
-catalog window or an operator override, taking the smaller value when both exist. With neither, GAIA first checks for a provider estimate for the
-exact model ID. Otherwise it budgets 32,768 tokens. With the default 4,096-token
-output allowance this leaves 28,672 tokens for the whole input. When adding older
-messages, automatic mode also allows for message structure and framing. GAIA
-keeps the latest input intact or reports that it cannot fit. Only the provider
-can enforce its actual limit.
+
+GAIA reserves the same output allowance it sends to the provider. A model's
+maximum output can consume a large part of the window. Set a smaller output
+limit to leave more space for history.
+
+GAIA uses the smaller of the catalog window and the operator override when both
+exist. With neither, GAIA checks for a provider estimate for the exact model ID
+and otherwise budgets 32,768 tokens. With the default 8,192-token
+[output fallback](./llms.md#output-budgets), this leaves 24,576 tokens for input.
+Automatic mode also allows for message structure and framing. GAIA keeps the
+latest input intact or reports that it cannot fit. Only the provider can enforce
+its actual limit.
 
 - Azure deployment settings override template values. Check your deployment against
   [Microsoft's model specifications](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure).
@@ -294,7 +296,7 @@ can enforce its actual limit.
 
 If an adapter or its window is missing, GAIA can send the locally budgeted history
 without provider compaction. The same applies when the adapter's output reservation
-leaves less input space than the default reply allowance (one quarter of the
+leaves less input space than the minimum input reserve (one quarter of the
 window, capped at 4,096 tokens). A configured `contextWindowTokens` lets a capable
 adapter compact even if the catalog lacks a window. It cannot raise a known limit.
 

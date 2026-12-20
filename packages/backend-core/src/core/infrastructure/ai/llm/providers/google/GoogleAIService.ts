@@ -22,7 +22,6 @@ import CoreTypes from "../../../../di/types.js";
 import { ToolProcessor } from "../../../tools/processing/ToolProcessor.js";
 import {
   getGoogleModelProfile,
-  GOOGLE_GEMINI4_DEFAULT_OUTPUT_TOKENS,
   GOOGLE_GEMINI4_MAX_OUTPUT_TOKENS,
   googleModelProfiles,
   GoogleModelProfile,
@@ -40,7 +39,7 @@ import { googleRequestRetryOptions } from "./GoogleRequestRetry.js";
 import { markGooglePhysicalUsage, observeGooglePhysicalResponse } from './GooglePhysicalRequestUsage.js';
 import type { ModelRequestUsage } from '../../../../../domain/models/runs/ModelRequestUsage.js';
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
-import { delegatedOutputCap, isAccountedModelRequest } from '../../execution/ModelRequestPolicy.js';
+import { isAccountedModelRequest, providerOutputTokens } from '../../execution/ModelRequestPolicy.js';
 
 const GEMINI4_GENERATION_TIMEOUT_MS = 20 * 60 * 1000;
 
@@ -319,9 +318,9 @@ function buildOutputConfig(
   | "responseModalities"
   | "thinkingConfig"
 > {
-  const outputCap = delegatedOutputCap(options.settings?.maxTokens, options.toolExecutionContext);
+  const outputCap = providerOutputTokens(profile.info, options.settings?.maxTokens, options.toolExecutionContext);
   if (profile.supportsOutputTokenLimit === false && isAccountedModelRequest(options.toolExecutionContext)
-      && (outputCap ?? 0) < (profile.info.maxOutputTokens ?? Infinity)) {
+      && outputCap < (profile.info.maxOutputTokens ?? Infinity)) {
     throw createAIExecutionFailure('provider_request_rejected');
   }
 
@@ -344,10 +343,10 @@ function configureGemini4Generation(
   config: GenerateContentConfig,
   options: GoogleGenerationOptions,
 ): GenerateContentConfig {
-  const maxOutputTokens =
-    options.settings?.maxTokens ?? GOOGLE_GEMINI4_DEFAULT_OUTPUT_TOKENS;
+  const { maxOutputTokens } = config;
 
   if (
+    maxOutputTokens === undefined ||
     !Number.isSafeInteger(maxOutputTokens) ||
     maxOutputTokens < 1 ||
     maxOutputTokens > GOOGLE_GEMINI4_MAX_OUTPUT_TOKENS
@@ -366,7 +365,6 @@ function configureGemini4Generation(
 
   return {
     ...config,
-    maxOutputTokens,
     abortSignal,
     automaticContinuation: true,
     httpOptions: {

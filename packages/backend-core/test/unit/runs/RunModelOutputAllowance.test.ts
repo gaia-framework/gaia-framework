@@ -113,7 +113,7 @@ describe('Run model output allowance', () => {
       it(`uses ${providerId} model defaults before admission with ${JSON.stringify(settings)}`, async () => {
         const f = await providerFixture(providerId);
         const original = settings && { ...settings };
-        const expected = settings?.maxTokens ?? 2048;
+        const expected = settings?.maxTokens ?? (providerId === 'ollama-cloud' ? 1024 : 2048);
         const events = [];
 
         for await (const event of f.service.executeEvents({
@@ -243,7 +243,11 @@ async function providerFixture(providerId: 'ollama' | 'lmstudio' | 'ollama-cloud
   const [model] = await provider.getModels();
 
   assert.equal(model.maxContextLength, contextLength);
-  assert.equal(model.defaultSettings?.maxTokens, providerId === 'lmstudio' ? Math.min(4096, contextLength / 2) : 2048);
+  if (providerId === 'ollama-cloud') {
+    assert.equal(model.defaultSettings?.maxTokens, undefined);
+  } else {
+    assert.equal(model.defaultSettings?.maxTokens, providerId === 'lmstudio' ? Math.min(4096, contextLength / 2) : 2048);
+  }
   const execution = captureRunExecutionSettings(undefined, config as never);
   let state: RunContinuationState | null = null;
   const factory = new RunExecutionSessionFactoryImpl({

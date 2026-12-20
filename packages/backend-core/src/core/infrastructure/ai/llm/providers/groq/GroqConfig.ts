@@ -8,7 +8,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama3 8B (Groq)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llama3-70b-8192',
@@ -17,7 +17,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama3 70B (Groq)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/mixtral-8x7b-32768',
@@ -26,7 +26,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Mixtral 8x7B (Groq)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/gemma-7b-it',
@@ -35,7 +35,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Gemma 7B (Groq)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/gemma2-9b-it',
@@ -44,7 +44,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Gemma2 9B (Groq)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llama3-groq-70b-8192-tool-use-preview',
@@ -53,7 +53,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama3 Groq 70B (Preview)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llama3-groq-8b-8192-tool-use-preview',
@@ -62,7 +62,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama3 Groq 8B (Preview)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llama-3.1-405b-reasoning',
@@ -70,7 +70,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama 3.1 405B (Reasoning)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llama-3.3-70b-versatile',
@@ -79,7 +79,8 @@ export const groqModelInfo: LLMInfo[] = [
     provider: 'Groq',
     type: 'llm',
     maxContextLength: 131072,
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    maxOutputTokens: 32_768,
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llama-3.1-8b-instant',
@@ -88,7 +89,8 @@ export const groqModelInfo: LLMInfo[] = [
     provider: 'Groq',
     type: 'llm',
     maxContextLength: 131072,
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    maxOutputTokens: 131_072,
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llava-v1.5-7b-4096-preview',
@@ -98,7 +100,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llava v1.5 7B (Preview)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llama-3.2-1b-preview',
@@ -107,7 +109,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama 3.2 1B (Preview)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llama-3.2-3b-preview',
@@ -116,7 +118,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama 3.2 3B (Preview)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llama-3.2-11b-vision-preview',
@@ -124,7 +126,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama 3.2 11B (Vision Preview)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/llama-3.2-90b-vision-preview',
@@ -132,7 +134,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: 'Llama 3.2 90B (Vision Preview)',
     provider: 'Groq',
     type: 'llm',
-    defaultSettings: { maxTokens: 500, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: `groq/deepseek-r1-distill-llama-70b`,
@@ -141,7 +143,7 @@ export const groqModelInfo: LLMInfo[] = [
     displayName: `DeepSeek R1 Distill Llama 70B`,
     provider: `Groq`,
     type: 'llm',
-    defaultSettings: { maxTokens: 5000, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/meta-llama/llama-4-scout-17b-16e-instruct',
@@ -151,7 +153,7 @@ export const groqModelInfo: LLMInfo[] = [
     type: 'llm',
     maxContextLength: 131072,
     maxOutputTokens: 8192,
-    defaultSettings: { maxTokens: 5000, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/meta-llama/llama-4-maverick-17b-128e-instruct',
@@ -161,7 +163,7 @@ export const groqModelInfo: LLMInfo[] = [
     type: 'llm',
     maxContextLength: 131072,
     maxOutputTokens: 8192,
-    defaultSettings: { maxTokens: 5000, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/moonshotai/kimi-k2-instruct',
@@ -171,7 +173,7 @@ export const groqModelInfo: LLMInfo[] = [
     type: 'llm',
     maxContextLength: 131072,
     maxOutputTokens: 16384,
-    defaultSettings: { maxTokens: 5000, temperature: 0.7 }
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/openai/gpt-oss-120b',
@@ -180,8 +182,8 @@ export const groqModelInfo: LLMInfo[] = [
     provider: 'Groq',
     type: 'llm',
     maxContextLength: 131072,
-    maxOutputTokens: 32766,
-    defaultSettings: { maxTokens: 5000, temperature: 0.7 }
+    maxOutputTokens: 65_536,
+    defaultSettings: { temperature: 0.7 }
   },
   {
     id: 'groq/openai/gpt-oss-20b',
@@ -190,7 +192,7 @@ export const groqModelInfo: LLMInfo[] = [
     provider: 'Groq',
     type: 'llm',
     maxContextLength: 131072,
-    maxOutputTokens: 32766,
-    defaultSettings: { maxTokens: 5000, temperature: 0.7 }
+    maxOutputTokens: 65_536,
+    defaultSettings: { temperature: 0.7 }
   }
 ];

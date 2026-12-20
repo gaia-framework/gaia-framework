@@ -86,34 +86,24 @@ describe("OpenAIConfig", () => {
     });
   }
 
-  it("retains every pre-Astra model identity and API route", () => {
-    // Independent pre-migration fixture, grouped by route to avoid repeating
-    // the same provider prefix and API name for each model.
-    const baselineByRoute = {
-      chat_completions: [
-        "gpt-4o-audio-preview", "gpt-4o-mini-audio-preview",
-        "gpt-4o-mini-transcribe", "gpt-4o-transcribe",
-      ],
-      responses: [
-        "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5-chat-latest",
-        "gpt-5-pro-2025-10-06", "gpt-5-pro",
-        "gpt-5.1", "gpt-5.1-2025-11-13", "gpt-5.1-codex", "gpt-5.1-codex-max",
-        "gpt-5.2", "gpt-5.2-2025-12-11", "gpt-5.2-pro", "gpt-5.2-pro-2025-12-11",
-        "gpt-5.2-codex", "gpt-5.3-codex", "gpt-5.4", "gpt-5.4-2026-03-05",
-        "gpt-5.4-nano", "gpt-5.4-mini", "gpt-5.5", "gpt-5.5-pro",
-        "gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
-      ],
-    };
-    let baselineCount = 0;
-    for (const [api, providerModels] of Object.entries(baselineByRoute)) {
-      for (const providerModel of providerModels) {
-        const id = `openai/${providerModel}`;
-        expect(openaiModelInfo.find(model => model.id === id)).to.include({ id, providerModel, api });
-        baselineCount++;
-      }
+  it("keeps all GPT-5 model identities on Responses", () => {
+    const providerModels = [
+      "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5-chat-latest",
+      "gpt-5-pro-2025-10-06", "gpt-5-pro",
+      "gpt-5.1", "gpt-5.1-2025-11-13", "gpt-5.1-codex", "gpt-5.1-codex-max",
+      "gpt-5.2", "gpt-5.2-2025-12-11", "gpt-5.2-pro", "gpt-5.2-pro-2025-12-11",
+      "gpt-5.2-codex", "gpt-5.3-codex", "gpt-5.4", "gpt-5.4-2026-03-05",
+      "gpt-5.4-nano", "gpt-5.4-mini", "gpt-5.5", "gpt-5.5-pro",
+      "gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+    ];
+
+    for (const providerModel of providerModels) {
+      const id = `openai/${providerModel}`;
+
+      expect(openaiModelInfo.find(model => model.id === id)).to.include({ id, providerModel, api: "responses" });
     }
-    expect(baselineCount).to.equal(30);
-    expect(openaiModelInfo).to.have.length(baselineCount + 8);
+
+    expect(openaiModelInfo).to.have.length(providerModels.length + 8);
   });
 
   it("keeps GPT-6 modality arrays independently owned by each catalog entry", () => {
@@ -164,34 +154,15 @@ describe("OpenAIConfig", () => {
     });
   }
 
-  it("declares the implemented API for every OpenAI model", () => {
-    expect(openaiModelInfo.length).to.be.greaterThan(0);
-    for (const model of openaiModelInfo) {
-      expect(model.api, model.id).to.be.oneOf(["responses", "chat_completions"]);
-    }
-  });
-
-  it("advertises GPT-5 and Astra chat models while retaining audio and transcription models", () => {
-    const apiFor = (id: string) => openaiModelInfo.find(model => model.id === id)?.api;
-    const retainedLegacyMedia = new Set([
-      "openai/gpt-4o-audio-preview",
-      "openai/gpt-4o-mini-audio-preview",
-      "openai/gpt-4o-mini-transcribe",
-      "openai/gpt-4o-transcribe",
-    ]);
-
-    expect(apiFor("openai/gpt-5.5")).to.equal("responses");
-    expect(apiFor("openai/gpt-5.6")).to.equal("responses");
-    expect(apiFor("openai/gpt-5.6-terra")).to.equal("responses");
-    expect(apiFor("openai/gpt-4o-audio-preview")).to.equal("chat_completions");
+  it("advertises only GPT-5 and GPT-6 models on Responses", () => {
     const gpt6Models = new Set([
       "openai/gpt-6.3-astra", "openai/gpt-6.2-sol", "openai/gpt-6.2-astra", "openai/gpt-6-astra",
       "openai/gpt-6.1-sol", "openai/gpt-6.1-terra", "openai/gpt-6-sol", "openai/gpt-6-luna",
     ]);
-    expect(openaiModelInfo.every(model =>
-      model.id.startsWith("openai/gpt-5") || gpt6Models.has(model.id) || retainedLegacyMedia.has(model.id)
-    )).to.equal(true);
-    expect(apiFor("openai/gpt-4o")).to.be.undefined;
-    expect(apiFor("openai/o3")).to.be.undefined;
+
+    for (const model of openaiModelInfo) {
+      expect(model.api, model.id).to.equal("responses");
+      expect(model.id.startsWith("openai/gpt-5") || gpt6Models.has(model.id), model.id).to.equal(true);
+    }
   });
 });

@@ -36,50 +36,6 @@ const openaiModelDefinitions: OpenAIModelInfo[] = [
   createGpt6ResponsesModel('gpt-6-sol', 'GPT-6 Sol (OpenAI)'),
   createGpt6ResponsesModel('gpt-6-luna', 'GPT-6 Luna (OpenAI)'),
   {
-    id: 'openai/gpt-4o-audio-preview',
-    api: 'chat_completions',
-    providerModel: 'gpt-4o-audio-preview',
-    displayName: 'GPT-4o Audio Preview (OpenAI)',
-    provider: 'OpenAI',
-    type: 'llm',
-    maxContextLength: 128000,
-    maxOutputTokens: 16384,
-    defaultSettings: { maxTokens: 4000, temperature: 0.6 }
-  },
-  {
-    id: 'openai/gpt-4o-mini-audio-preview',
-    api: 'chat_completions',
-    providerModel: 'gpt-4o-mini-audio-preview',
-    displayName: 'GPT-4o Mini Audio Preview (OpenAI)',
-    provider: 'OpenAI',
-    type: 'llm',
-    maxContextLength: 128000,
-    maxOutputTokens: 16384,
-    defaultSettings: { maxTokens: 4000, temperature: 0.6 }
-  },
-  {
-    id: 'openai/gpt-4o-mini-transcribe',
-    api: 'chat_completions',
-    providerModel: 'gpt-4o-mini-transcribe',
-    displayName: 'GPT-4o Mini Transcribe (OpenAI)',
-    provider: 'OpenAI',
-    type: 'llm',
-    maxContextLength: 128000,
-    maxOutputTokens: 16384,
-    defaultSettings: { maxTokens: 4000, temperature: 0.6 }
-  },
-  {
-    id: 'openai/gpt-4o-transcribe',
-    api: 'chat_completions',
-    providerModel: 'gpt-4o-transcribe',
-    displayName: 'GPT-4o Transcribe (OpenAI)',
-    provider: 'OpenAI',
-    type: 'llm',
-    maxContextLength: 128000,
-    maxOutputTokens: 16384,
-    defaultSettings: { maxTokens: 4000, temperature: 0.6 }
-  },
-  {
     id: 'openai/gpt-5',
     api: 'responses',
     providerModel: 'gpt-5',

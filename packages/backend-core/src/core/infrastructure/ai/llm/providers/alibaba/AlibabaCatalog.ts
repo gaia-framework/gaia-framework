@@ -1,10 +1,22 @@
 import type { LLMInfo } from '../../../../../domain/models/llms/LLMInfo.js';
 import { z } from 'zod';
 
-// /models includes speech, translation and image IDs as well as models without a Responses route.
-const supported = new Set([
-  'qwen4-max', 'qwen4-35b-a3b', 'qwen3.8-max', 'qwen3.8-flash', 'qwen3.8-27b', 'qwen3.8-2.4t-a95b',
-  'qwen3.7-max', 'qwen3.7-plus', 'qwen3.7-flash', 'qwen3.6-plus', 'qwen3.6-flash', 'qwen3.5-flash',
+// Model Studio lists IDs for every modality, without the output limits from its model cards.
+// Qwen4 accepts 262,144 only in thinking mode. Default to the maximum shared by both modes.
+const qwen4 = { maxOutputTokens: 262_144, defaultSettings: { maxTokens: 131_072 } };
+const supported = new Map<string, Pick<LLMInfo, 'maxOutputTokens' | 'defaultSettings'>>([
+  ['qwen4-max', qwen4],
+  ['qwen4-35b-a3b', qwen4],
+  ['qwen3.8-max', { maxOutputTokens: 131_072 }],
+  ['qwen3.8-flash', { maxOutputTokens: 131_072 }],
+  ['qwen3.8-27b', { maxOutputTokens: 131_072 }],
+  ['qwen3.8-2.4t-a95b', { maxOutputTokens: 131_072 }],
+  ['qwen3.7-max', { maxOutputTokens: 131_072 }],
+  ['qwen3.7-plus', { maxOutputTokens: 131_072 }],
+  ['qwen3.7-flash', { maxOutputTokens: 131_072 }],
+  ['qwen3.6-plus', { maxOutputTokens: 65_536 }],
+  ['qwen3.6-flash', { maxOutputTokens: 65_536 }],
+  ['qwen3.5-flash', { maxOutputTokens: 65_536 }],
 ]);
 const responseSchema = z.object({ data: z.array(z.object({ id: z.string() })) });
 
@@ -46,8 +58,9 @@ export class AlibabaCatalog {
           supportedReasoningEfforts: ['none', 'low', 'medium', 'xhigh'] as LLMInfo['supportedReasoningEfforts']
         }),
         inputModalities: ['text'], outputModalities: ['text'],
-        // Conservative local compaction budget below the workspace Responses input ceiling.
-        maxContextLength: 128_000,
+        maxContextLength: 1_000_000,
+        maxInputTokens: 983_616,
+        ...supported.get(id),
       }));
       this.refreshAfter = Date.now() + 300_000;
     } catch {

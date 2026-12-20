@@ -8,7 +8,7 @@ export const xaiModelInfo: LLMInfo[] = [
     displayName: "Grok Beta (xAI)",
     provider: "xAI",
     type: "llm",
-    defaultSettings: { maxTokens: 2000, temperature: 0.5 },
+    defaultSettings: { temperature: 0.5 },
   },
   {
     id: "xai/grok-2-1212",
@@ -17,7 +17,7 @@ export const xaiModelInfo: LLMInfo[] = [
     displayName: "Grok 2 (xAI)",
     provider: "xAI",
     type: "llm",
-    defaultSettings: { maxTokens: 2000, temperature: 0.5 }
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: "xai/grok-2-vision-1212",
@@ -26,7 +26,7 @@ export const xaiModelInfo: LLMInfo[] = [
     displayName: "Grok 2 Vision (xAI)",
     provider: "xAI",
     type: "llm",
-    defaultSettings: { maxTokens: 2000, temperature: 0.5 }
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: "xai/grok-3-beta",
@@ -35,7 +35,7 @@ export const xaiModelInfo: LLMInfo[] = [
     provider: "xAI",
     type: "llm",
     maxContextLength: 131072,
-    defaultSettings: { maxTokens: 2000, temperature: 0.5 }
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: 'xai/grok-3-mini-beta',
@@ -44,7 +44,7 @@ export const xaiModelInfo: LLMInfo[] = [
     provider: 'xAI',
     type: 'llm',
     maxContextLength: 131072,
-    defaultSettings: { maxTokens: 2000, temperature: 0.5 }
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: 'xai/grok-3-fast-beta',
@@ -53,7 +53,7 @@ export const xaiModelInfo: LLMInfo[] = [
     provider: 'xAI',
     type: 'llm',
     maxContextLength: 131072,
-    defaultSettings: { maxTokens: 2000, temperature: 0.5 }
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: 'xai/grok-3-mini-fast-beta',
@@ -62,7 +62,7 @@ export const xaiModelInfo: LLMInfo[] = [
     provider: 'xAI',
     type: 'llm',
     maxContextLength: 131072,
-    defaultSettings: { maxTokens: 2000, temperature: 0.5 }
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: 'xai/grok-4-0709',
@@ -71,7 +71,7 @@ export const xaiModelInfo: LLMInfo[] = [
     provider: 'xAI',
     type: 'llm',
     maxContextLength: 256000,
-    defaultSettings: { maxTokens: 5000, temperature: 0.5 }
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: 'xai/grok-4-1-fast-reasoning',
@@ -80,7 +80,7 @@ export const xaiModelInfo: LLMInfo[] = [
     provider: 'xAI',
     type: 'llm',
     maxContextLength: 200000,
-    defaultSettings: { maxTokens: 5000, temperature: 0.5 }
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: 'xai/grok-4-1-fast-non-reasoning',
@@ -89,7 +89,7 @@ export const xaiModelInfo: LLMInfo[] = [
     provider: 'xAI',
     type: 'llm',
     maxContextLength: 200000,
-    defaultSettings: { maxTokens: 5000, temperature: 0.5 }
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: 'xai/grok-4.20-0309-reasoning',
@@ -98,7 +98,7 @@ export const xaiModelInfo: LLMInfo[] = [
     provider: 'xAI',
     type: 'llm',
     maxContextLength: 200000,
-    defaultSettings: { maxTokens: 5000, temperature: 0.5 }
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: 'xai/grok-4.20-0309-non-reasoning',
@@ -106,8 +106,8 @@ export const xaiModelInfo: LLMInfo[] = [
     displayName: 'Grok 4.20 Non-Reasoning (xAI)',
     provider: 'xAI',
     type: 'llm',
-     maxContextLength: 200000,
-     defaultSettings: { maxTokens: 5000, temperature: 0.5 }
+    maxContextLength: 200000,
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: 'xai/grok-4.20-multi-agent-0309',
@@ -115,8 +115,8 @@ export const xaiModelInfo: LLMInfo[] = [
     displayName: 'Grok 4.20 Multi-Agent (xAI)',
     provider: 'xAI',
     type: 'llm',
-     maxContextLength: 200000,
-     defaultSettings: { maxTokens: 5000, temperature: 0.5 }
+    maxContextLength: 200000,
+    defaultSettings: { temperature: 0.5 }
   },
   {
     id: 'xai/grok-4.3',

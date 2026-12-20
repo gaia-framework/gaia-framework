@@ -532,24 +532,28 @@ describe("LLMExecutionServiceImpl", () => {
     expect(Object.isFrozen(getResponse.firstCall.args[0].toolExecutionContext.triggerAudioIds)).to.equal(true);
     expect(Object.isFrozen(getResponse.firstCall.args[0].toolExecutionContext)).to.equal(true);
   });
-  const defaultModels: LLMInfo[] = [cohereModelInfo[0], groqModelInfo[0],
-  {
-    id: 'fixture/output-limit-only',
-    type: 'llm',
-    provider: 'fixture',
-    providerModel: 'output-limit-only',
-    displayName: 'Limit only',
-    maxOutputTokens: 2048
-  },
-  {
-    id: 'fixture/no-default',
-    type: 'llm',
-    provider: 'fixture',
-    providerModel: 'no-default',
-    displayName: 'No default'
-  }];
 
-  for (const model of defaultModels)
+  const defaultModels: Array<[LLMInfo, number]> = [
+    [cohereModelInfo[0], 64_000],
+    [groqModelInfo[0], 2_048],
+    [{
+      id: 'fixture/output-limit-only',
+      type: 'llm',
+      provider: 'fixture',
+      providerModel: 'output-limit-only',
+      displayName: 'Limit only',
+      maxOutputTokens: 2_048,
+    }, 2_048],
+    [{
+      id: 'fixture/no-default',
+      type: 'llm',
+      provider: 'fixture',
+      providerModel: 'no-default',
+      displayName: 'No default',
+    }, 8_192],
+  ];
+
+  for (const [model, expected] of defaultModels)
     it(`captures the advertised output default for ${model.id} without modifying shared settings`, async () => {
       const registry = sinon.createStubInstance(LLMProviderRegistryImpl);
       const coordinator = sinon.createStubInstance(SubagentRunCoordinatorImpl);
@@ -572,7 +576,6 @@ describe("LLMExecutionServiceImpl", () => {
       personalContextScopes);
       const settings = Object.freeze({ temperature: 0.25 });
       const catalogBefore = structuredClone(model);
-      const expected = model.defaultSettings?.maxTokens ?? model.maxOutputTokens ?? 8192;
 
       for await (const _event of service.executeEvents({
         messages: [],
@@ -719,8 +722,8 @@ describe("LLMExecutionServiceImpl", () => {
 
     for await (const _event of service.executeEvents(request)) { /* Consume native default admission. */ }
 
-    sinon.assert.calledOnceWithExactly(coordinator.reserveModelRequest, 'run', 'owner', 10001, sinon.match.string);
-    expect(getResponse.firstCall.args[0].settings.maxTokens).to.equal(10001);
+    sinon.assert.calledOnceWithExactly(coordinator.reserveModelRequest, 'run', 'owner', 64_000, sinon.match.string);
+    expect(getResponse.firstCall.args[0].settings.maxTokens).to.equal(64_000);
     sinon.assert.callOrder(coordinator.reserveModelRequest, getResponse);
 
     for await (const _event of service.executeEvents({ ...request, settings: { maxTokens: 8192 } })) { /* Admit the bounded thinking allowance. */ }
@@ -1108,9 +1111,9 @@ describe("LLMExecutionServiceImpl", () => {
           providerStreamingEnabled: false
         })) { /* Consume admission. */ }
 
-        sinon.assert.calledOnceWithExactly(coordinator.reserveModelRequest, 'run', 'owner', 32768, sinon.match.string);
+        sinon.assert.calledOnceWithExactly(coordinator.reserveModelRequest, 'run', 'owner', 65536, sinon.match.string);
         sinon.assert.callOrder(coordinator.reserveModelRequest, getResponse);
-        expect(getResponse.firstCall.args[0].settings.maxTokens).to.equal(32768);
+        expect(getResponse.firstCall.args[0].settings.maxTokens).to.equal(65536);
         expect(getResponse.firstCall.args[0].toolExecutionContext.reserveAdditionalModelRequest).to.be.a('function');
       });
 

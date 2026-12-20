@@ -1,7 +1,7 @@
 import { hasMediaRetrievalTools } from '../../../context/MediaRetrievalAvailability.js';
 import { chatCompletionUsage } from '../../../../../services/chat/ProviderRequestUsage.js';
 import type { ToolExecutionContext } from "../../../../../../domain/models/tools/ToolExecutionContext.js";
-import { contextSummaryOutputCap, delegatedOutputCap, modelRequestOptions, reserveContextSummary } from "../../../execution/ModelRequestPolicy.js";
+import { contextSummaryOutputCap, providerOutputTokens, modelRequestOptions, reserveContextSummary } from "../../../execution/ModelRequestPolicy.js";
 import { inject, injectable } from "inversify";
 import { openaiModelInfo } from "../OpenAIConfig.js";
 import { LoggerService } from "../../../../../../domain/ports/services/LoggerService.js";
@@ -55,8 +55,7 @@ export class OpenAIChatCompletionsService {
 
   createContextAdapter(model: string, tools?: readonly ToolReference[] | null, settings?: LLMSettings | null, context?: ToolExecutionContext) {
     const info = this.modelMap.get(model);
-    const maxTokens = delegatedOutputCap(settings?.maxTokens, context)
-      ?? info?.defaultSettings?.maxTokens ?? info?.maxOutputTokens ?? 8192;
+    const maxTokens = providerOutputTokens(info, settings?.maxTokens, context);
     const summaryInput = (history: readonly ChatCompletionMessageParam[]): ChatCompletionMessageParam[] => [
       { role: 'system', content: CONTEXT_SUMMARY_INSTRUCTIONS },
       ...history,
@@ -100,7 +99,7 @@ export class OpenAIChatCompletionsService {
     abortSignal?: AbortSignal | null,
     toolExecutionContext?: ToolExecutionContext,
   ) {
-    const body = this.getRequestBody(messages, model, tools, { ...settings, maxTokens: delegatedOutputCap(settings?.maxTokens, toolExecutionContext) });
+    const body = this.getRequestBody(messages, model, tools, { ...settings, maxTokens: providerOutputTokens(this.modelMap.get(model), settings?.maxTokens, toolExecutionContext) });
     return this.client.chat.completions.create(
       { ...body, stream: true } as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
       modelRequestOptions(abortSignal, toolExecutionContext),
@@ -117,7 +116,7 @@ export class OpenAIChatCompletionsService {
   ): Promise<ChatCompletion> {
     this.loggerService.info(`Model for request: ${model}`);
 
-    const body = this.getRequestBody(messages, model, tools, { ...settings, maxTokens: delegatedOutputCap(settings?.maxTokens, toolExecutionContext) });
+    const body = this.getRequestBody(messages, model, tools, { ...settings, maxTokens: providerOutputTokens(this.modelMap.get(model), settings?.maxTokens, toolExecutionContext) });
 
     const options = {
       method: 'POST',
@@ -139,29 +138,28 @@ export class OpenAIChatCompletionsService {
     settings?: LLMSettings | null,
   ) {
     const modelInfo = this.modelMap.get(model);
-    if (!modelInfo) {
+    if (!modelInfo?.providerModel) {
       throw new Error(`Model ${model} not found`);
     }
 
-    const defaultModel = `gpt-4o`;
-    const modelToUse = modelInfo.providerModel ?? defaultModel;;
+    const modelToUse = modelInfo.providerModel;
 
     let messagesToUse = messages;
-    if (modelToUse?.startsWith('o1-preview') || modelToUse?.startsWith('o1-mini')) {
+    if (modelToUse.startsWith('o1-preview') || modelToUse.startsWith('o1-mini')) {
       // O1 models don't support tools, overriding penalties, n, or temperature
       // Neither supports system messages
       const messagesToUse = messages.filter((message) => message.role !== 'system');
       return {
-        model: modelToUse ?? defaultModel,
+        model: modelToUse,
         messages: messagesToUse,
         max_completion_tokens: settings?.maxTokens ?? modelInfo.defaultSettings?.maxTokens
       }
     }
 
-    if (modelToUse?.startsWith('chatgpt')) {
+    if (modelToUse.startsWith('chatgpt')) {
       // ChatGPT models don't support tools
       return {
-        model: modelToUse ?? defaultModel,
+        model: modelToUse,
         messages,
         max_completion_tokens: settings?.maxTokens ?? modelInfo.defaultSettings?.maxTokens,
         n: 1,
@@ -171,7 +169,7 @@ export class OpenAIChatCompletionsService {
       }
     }
 
-    if (modelToUse?.startsWith('o1-2024')) {
+    if (modelToUse.startsWith('o1-2024')) {
       // Replace the system message, if any, with role Developer for o1 models
       messagesToUse = messages.map((message) => {
         if (message.role === 'system') {
@@ -185,7 +183,7 @@ export class OpenAIChatCompletionsService {
         ?? undefined;
 
       return {
-        model: modelToUse ?? defaultModel,
+        model: modelToUse,
         messages: messagesToUse,
         max_completion_tokens: settings?.maxTokens ?? modelInfo.defaultSettings?.maxTokens,
         tools: this.toolProcessor.toTools(tools),
@@ -194,9 +192,9 @@ export class OpenAIChatCompletionsService {
       }
     }
 
-    if (modelToUse?.includes('gpt-5')) {
+    if (modelToUse.includes('gpt-5')) {
       return {
-        model: modelToUse ?? defaultModel,
+        model: modelToUse,
         messages: messagesToUse,
         max_completion_tokens: settings?.maxTokens ?? modelInfo.defaultSettings?.maxTokens,
         n: 1,
@@ -208,7 +206,7 @@ export class OpenAIChatCompletionsService {
     }
 
     return {
-      model: modelToUse ?? defaultModel,
+      model: modelToUse,
       messages: messagesToUse,
       max_completion_tokens: settings?.maxTokens ?? modelInfo.defaultSettings?.maxTokens,
       n: 1,

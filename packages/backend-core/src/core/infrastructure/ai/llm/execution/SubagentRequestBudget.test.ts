@@ -156,12 +156,14 @@ describe("delegated physical provider request budget", () => {
         .to.throw(AIExecutionFailure).with.property("code", "provider_request_rejected");
       sinon.assert.notCalled(create);
       sinon.assert.notCalled(stream);
-      // Ordinary calls keep their existing model thinking policy.
+
+      // Ordinary calls keep bounded thinking while allowing the full model response.
       await service.createMessage([], model.id);
 
       sinon.assert.notCalled(create);
       sinon.assert.calledOnce(stream);
-      expect(stream.firstCall.args[0].max_tokens).to.equal(10001);
+      expect(stream.firstCall.args[0].max_tokens).to.equal(64_000);
+      expect(stream.firstCall.args[0].thinking).to.deep.equal({ type: 'enabled', budget_tokens: 10_000 });
       expect(stream.firstCall.args[1]).to.be.undefined;
       sinon.assert.calledOnce(response.finalMessage);
       sinon.assert.calledOnce(response.abort);
@@ -178,7 +180,7 @@ describe("delegated physical provider request budget", () => {
     await service.getChatCompletion([], "groq/llama3-8b-8192", [], { maxTokens: 512 });
 
     expect(create.firstCall.args[0].max_completion_tokens).to.equal(256);
-    expect(create.secondCall.args[0]).to.include({ max_completion_tokens: 8192, stream: true });
+    expect(create.secondCall.args[0]).to.include({ max_completion_tokens: 2048, stream: true });
     expect(create.firstCall.args[1]).to.deep.equal({ maxRetries: 0 });
     expect(create.secondCall.args[1]).to.deep.equal({ maxRetries: 0 });
     expect(create.thirdCall.args[0].max_completion_tokens).to.equal(512);

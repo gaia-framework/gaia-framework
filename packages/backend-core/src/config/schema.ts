@@ -2138,6 +2138,7 @@ const AiSchema = z.object({
   llm: z.object({
     options: z.object({
       maxToolCallIterations: zNum.default(10),
+      fallbackOutputTokens: zNum.pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).optional(),
       execution: z.object({
         // Deprecated compatibility fields. New task admission always uses checkpointed execution.
         enabled: zBool.optional(),

@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
 import type Groq from 'groq-sdk';
+import { ConfigService } from '@gaia-framework/config';
 import type { ChatCompletionMessageParam } from 'groq-sdk/resources/chat/completions';
 import { groqModelInfo } from './GroqConfig.js';
 import { GroqService } from './GroqService.js';
@@ -33,7 +34,9 @@ describe('Groq durable context', () => {
 
   it('admits a long transcript with room for Groq framing and compacts it without losing the latest turn', async () => {
     const id = 'groq/llama-3.1-8b-instant';
-    const config = { getString: () => 'test-key', getOptional: () => undefined } as never;
+    const config = sinon.createStubInstance(ConfigService);
+    config.getString.returns('test-key');
+    config.getString.withArgs('defaultModel').returns(id);
     const registry = new ToolRegistry(config, [new RunToolResultTool(async () => null)]);
     const processor = new ToolProcessor(registry);
     const service = new GroqService(processor, config);
@@ -43,7 +46,7 @@ describe('Groq durable context', () => {
       objective: 'Recall the orchard', constraints: [], decisions: [], completedWork: [], remainingWork: [], resources: [],
     })));
     const logger = { debug: sinon.stub(), warn: sinon.stub() } as never;
-    const models = new ModelServiceImpl([provider], logger, { getString: () => id } as never);
+    const models = new ModelServiceImpl([provider], logger, config);
     const admission = new MessageContextService(logger, models, new TiktokenToolInputTokenCounter(processor));
     // At this boundary one more exchange fits only if the four implicit schemas are forgotten.
     const history: Message[] = Array.from({ length: 52 }, (_, index) => ({
@@ -61,7 +64,11 @@ describe('Groq durable context', () => {
     const prepared = await new RunContextManager().prepareDefault(input, { mode: 'auto' }, adapter);
 
     expect(admitted.at(-1)).to.deep.equal(trigger);
-    expect(await adapter.countTokens(input)).to.be.at.most(await models.getMaxTokensForModel(id));
+    const inputBudget = await models.getMaxTokensForModel(id, undefined, undefined, {});
+
+    expect(adapter.reservedOutputTokens).to.equal(8_192);
+    expect(inputBudget + adapter.reservedOutputTokens).to.equal(adapter.contextWindowTokens);
+    expect(await adapter.countTokens(input)).to.be.at.most(inputBudget);
     expect(prepared.compacted).to.equal(true);
     sinon.assert.calledOnce(summarize);
     expect(prepared.items[0].content).to.include('Recall the orchard');
@@ -180,6 +187,37 @@ describe('Groq durable context', () => {
     expect(input).to.have.length(11);
   });
 
+  it('uses the same Groq output ceiling for compaction, buffered requests and streaming requests', async () => {
+    const service = createService();
+    const client = (service as unknown as { groq: Groq }).groq;
+    const create = sinon.stub(client.chat.completions, 'create');
+
+    create.onFirstCall().resolves(textResponse('Answer') as never);
+    create.onSecondCall().resolves(textStream() as never);
+
+    await service.getChatCompletion([{ role: 'user', content: 'Question' }], model);
+    await service.getChatCompletionStream([{ role: 'user', content: 'Question' }], model);
+
+    expect(service.createContextAdapter(model).reservedOutputTokens).to.equal(32_768);
+    expect(create.firstCall.args[0]).to.include({ max_completion_tokens: 32_768 });
+    expect(create.secondCall.args[0]).to.include({ max_completion_tokens: 32_768, stream: true });
+    expect(service.createContextAdapter('groq/openai/gpt-oss-120b').reservedOutputTokens).to.equal(65_536);
+  });
+
+  it('keeps input space on a short-context delegated request without explicit settings', async () => {
+    const service = createService();
+    const client = (service as unknown as { groq: Groq }).groq;
+    const create = sinon.stub(client.chat.completions, 'create').resolves(textResponse('Answer') as never);
+    const context = { userId: 'owner', subagentBudget: true as const };
+    const id = 'groq/llama3-8b-8192';
+
+    const adapter = service.createContextAdapter(id, [], context);
+    await service.getChatCompletion([{ role: 'user', content: 'Question' }], id, [], undefined, undefined, context);
+
+    expect(adapter.reservedOutputTokens).to.equal(2_048);
+    expect(create.firstCall.args[0]).to.include({ max_completion_tokens: adapter.reservedOutputTokens });
+  });
+
   it('sends the reserved output limit in buffered and streaming SDK requests', async () => {
     const service = createService();
     const client = (service as unknown as { groq: Groq }).groq;
@@ -205,13 +243,13 @@ describe('Groq durable context', () => {
       remainingWork: [],
       resources: [],
     })));
-    const adapter = service.createContextAdapter('groq/openai/gpt-oss-120b');
+    const adapter = service.createContextAdapter('groq/openai/gpt-oss-120b', [], undefined, { maxTokens: 5000 });
     const input: ChatCompletionMessageParam[] = Array.from({ length: 8 }, () => ({ role: 'user', content: 'History' }));
 
     await adapter.compact(input, 100_000);
 
     expect(adapter.reservedOutputTokens).to.equal(5000);
-    expect(summarize.firstCall.args[3]?.maxTokens).to.equal(32_766);
+    expect(summarize.firstCall.args[3]?.maxTokens).to.equal(65_536);
   });
 
 });

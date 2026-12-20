@@ -3,7 +3,7 @@ import { LLMInfo } from "../../models/llms/LLMInfo.js";
 import { LoggerService } from "../../ports/services/LoggerService.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { discoverProviderModels } from "./ProviderCatalog.js";
-import { accountedOutputTokens, defaultOutputReservation, type ModelService } from "./ModelService.js";
+import { estimateModelContextWindow, resolveModelRequestSettings, type ModelService } from "./ModelService.js";
 import { ConfigService } from "@gaia-framework/config";
 import { getRoutableProviderModels } from '../runs/ProviderRunTurn.js';
 import { LLMProvider } from "../../ports/ai/llm/LLMProvider.js";
@@ -11,7 +11,6 @@ import type { LLMSettings } from "../../models/llms/LLMSettings.js";
 import { AppError } from "../../../../shared/types/errorTypes.js";
 
 const MODEL_CATALOG_TTL_MS = 300_000;
-const UNKNOWN_MODEL_CONTEXT_LENGTH = 32_768;
 
 interface ModelCatalogCacheEntry {
   models: LLMInfo[];
@@ -27,6 +26,7 @@ const isExplicitHostedRoute = (model: string) => explicitHostedRoutes.some(prefi
 @injectable()
 export default class ModelServiceImpl implements ModelService {
   private readonly defaultModel: string;
+  readonly fallbackOutputTokens?: number;
   private modelCatalogCache?: ModelCatalogCacheEntry;
   private modelCatalogRefresh?: Promise<LLMInfo[]>;
   private readonly selectedProviderCatalogs = new Map<LLMProvider, ModelCatalogCacheEntry>();
@@ -39,6 +39,7 @@ export default class ModelServiceImpl implements ModelService {
     @inject(CoreTypes.ConfigService) private readonly configService: ConfigService
   ) {
     this.defaultModel = this.configService.getString('defaultModel');
+    this.fallbackOutputTokens = this.configService.getOptionalNumber?.('ai.llm.options.fallbackOutputTokens');
   }
 
   async getModels(): Promise<LLMInfo[]> {
@@ -141,18 +142,11 @@ export default class ModelServiceImpl implements ModelService {
       ? modelInfo.maxContextLength ?? this.getUnknownModelContextLength(modelInfo)
       : Math.min(contextWindowTokens, modelInfo.maxContextLength ?? contextWindowTokens);
 
-    // Match the provider's accounted output cap before selecting history. A
-    // model without a usable adapter window keeps the local admission estimate.
-    const fallback = defaultOutputReservation(maxContextLength);
-    let configuredMaxOutputTokens = requestedMaxOutputTokens ?? modelInfo.defaultSettings?.maxTokens ?? fallback;
-    if (automaticSettings && (modelInfo.maxContextLength !== undefined || contextWindowTokens !== undefined)) {
-      const provider = this.findProviderForModel(model);
-      const effective = provider?.resolveRequestSettings?.(model, automaticSettings) ?? automaticSettings;
-      const reserve = accountedOutputTokens(modelInfo, effective);
-      if (maxContextLength - reserve >= fallback || contextWindowTokens !== undefined) {
-        configuredMaxOutputTokens = reserve;
-      }
-    }
+    const { maxTokens: configuredMaxOutputTokens } = resolveModelRequestSettings(
+      this.findProviderForModel(model), model, modelInfo,
+      { ...automaticSettings, maxTokens: automaticSettings?.maxTokens ?? requestedMaxOutputTokens },
+      { contextWindowTokens: maxContextLength, fallbackOutputTokens: this.fallbackOutputTokens },
+    );
 
     const maxTokensForInput = Math.min(
       maxContextLength - configuredMaxOutputTokens,
@@ -205,9 +199,7 @@ export default class ModelServiceImpl implements ModelService {
   }
 
   private getUnknownModelContextLength(modelInfo: LLMInfo): number {
-    const estimate = this.findProviderForModel(modelInfo.id)?.estimateContextWindow?.(modelInfo.id);
-    const fallback = estimate !== undefined && Number.isSafeInteger(estimate) && estimate > 0
-      ? estimate : UNKNOWN_MODEL_CONTEXT_LENGTH;
+    const fallback = estimateModelContextWindow(this.findProviderForModel(modelInfo.id), modelInfo.id);
 
     if (!this.warnedMissingContextModels.has(modelInfo.id)) {
       this.warnedMissingContextModels.add(modelInfo.id);

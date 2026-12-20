@@ -26,7 +26,7 @@ const foundation = z.object({
   converse: z
     .object({
       systemRoleSupported: z.boolean().nullish(),
-      maxTokensMaximum: z.number().positive().nullish(),
+      maxTokensMaximum: z.number().int().positive().nullish(),
       userImageTypesSupported: z.array(z.string()).nullish(),
     })
     .nullish(),
@@ -45,6 +45,29 @@ type Profile = z.infer<typeof profile>;
 export interface BedrockModel extends LLMInfo {
   imageFormats: readonly string[];
 }
+
+// Older ListFoundationModels responses omit Converse limits. Use exact Bedrock
+// model cards, since output limits can differ from the direct provider.
+const millionContext = { maxContextLength: 1_000_000, maxOutputTokens: 128_000 };
+const claude45 = { maxContextLength: 200_000, maxOutputTokens: 64_000 };
+const modelLimits = new Map([
+  ['anthropic.claude-fable-5-2', millionContext],
+  ['anthropic.claude-fable-5-1', millionContext],
+  ['anthropic.claude-fable-5', millionContext],
+  ['anthropic.claude-opus-5-5', millionContext],
+  ['anthropic.claude-sonnet-5-5', millionContext],
+  ['anthropic.claude-haiku-5-5', millionContext],
+  ['anthropic.claude-opus-5', millionContext],
+  ['anthropic.claude-sonnet-5', millionContext],
+  ['anthropic.claude-opus-4-8', millionContext],
+  ['anthropic.claude-opus-4-7', millionContext],
+  ['anthropic.claude-opus-4-6-v1', millionContext],
+  ['anthropic.claude-sonnet-4-6', { maxContextLength: 1_000_000, maxOutputTokens: 64_000 }],
+  ['anthropic.claude-opus-4-5-20251101-v1:0', claude45],
+  ['anthropic.claude-sonnet-4-5-20250929-v1:0', claude45],
+  ['anthropic.claude-haiku-4-5-20251001-v1:0', claude45],
+  ['amazon.nova-2-lite-v1:0', { maxContextLength: 1_000_000, maxOutputTokens: 64_000 }],
+]);
 
 function supportsChat(model: Foundation): boolean {
   if (
@@ -69,6 +92,9 @@ function supportsChat(model: Foundation): boolean {
 
 function modelInfo(row: Foundation, route: string, displayName: string): BedrockModel {
   const imageFormats = row.converse?.userImageTypesSupported ?? [];
+  const limits = modelLimits.get(row.modelId);
+  const maxOutputTokens = row.converse?.maxTokensMaximum ?? limits?.maxOutputTokens;
+
   return {
     id: 'amazon/' + route,
     provider: 'Amazon Bedrock',
@@ -79,9 +105,11 @@ function modelInfo(row: Foundation, route: string, displayName: string): Bedrock
     supportsInstructions: row.converse?.systemRoleSupported ?? true,
     inputModalities: imageFormats.length ? ['text', 'image'] : ['text'],
     outputModalities: ['text'],
-    maxOutputTokens: row.converse?.maxTokensMaximum ?? undefined,
+    maxContextLength: limits?.maxContextLength,
+    maxOutputTokens,
     imageFormats,
-    defaultSettings: { maxTokens: Math.min(4096, row.converse?.maxTokensMaximum ?? 4096) },
+    // Legacy routes such as Nova v1 can reject the general 8K fallback.
+    ...(!maxOutputTokens && { defaultSettings: { maxTokens: 4_096 } }),
   };
 }
 

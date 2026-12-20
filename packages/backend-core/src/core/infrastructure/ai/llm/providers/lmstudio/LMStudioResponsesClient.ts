@@ -223,12 +223,7 @@ export class LMStudioResponsesClient {
     const toolCalls = readToolCalls(response.output);
     const content = readOutputText(response.output);
     const reasoning = readReasoning(response.output);
-    const finishReason = responseFinishReason(response, toolCalls.length > 0);
-    if (request.requireCompleteOutput && finishReason === "length") {
-      throw new LLMResponseIncompleteError(
-        "LM Studio exhausted its output token budget",
-      );
-    }
+    const finishReason = responseFinishReason(response, toolCalls.length > 0, request.requireCompleteOutput);
     if (toolCalls.length === 0 && !content) {
       throw new LLMResponseIncompleteError(
         "LM Studio returned no final assistant content",
@@ -397,6 +392,7 @@ function readReasoning(output: LMStudioOutputItem[] | undefined): string {
 function responseFinishReason(
   response: LMStudioResponse | undefined,
   hasToolCalls: boolean,
+  requireCompleteOutput?: boolean,
 ): "stop" | "length" | "tool_calls" {
   if (!response) {
     throw new LLMResponseIncompleteError(
@@ -406,7 +402,13 @@ function responseFinishReason(
   if (response.status === "failed" || response.error) {
     throw new Error("LM Studio response failed");
   }
-  if (response.status === "incomplete") return "length";
+  if (response.status === "incomplete") {
+    if (!requireCompleteOutput && !hasToolCalls) return "length";
+
+    throw new LLMResponseIncompleteError(
+      response.incomplete_details?.reason === "max_output_tokens" ? "max_output_tokens" : "LM Studio returned an incomplete response",
+    );
+  }
   if (response.status !== "completed") {
     throw new LLMResponseIncompleteError(
       "LM Studio returned an incomplete response",
@@ -470,7 +472,7 @@ function translateStreamEvent(
   }
   if (!isTerminalEvent(event)) return undefined;
   state.terminal = event.response;
-  const finishReason = responseFinishReason(state.terminal, state.sawToolCalls);
+  const finishReason = responseFinishReason(state.terminal, state.sawToolCalls, request.requireCompleteOutput);
   validateTerminalStreamContent(state, request, finishReason);
   return streamChunk(request.providerModel, {}, finishReason);
 }

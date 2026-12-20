@@ -26,6 +26,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - [Anthropic messages and tools](#anthropic-messages-and-tools)
 - [Chat Completions provider contract](#chat-completions-provider-contract)
 - [OpenAI Responses tool contract](#openai-responses-tool-contract)
+- [Output budgets](#output-budgets) and [context metadata](#context-metadata)
 - [Ollama Cloud](#ollama-cloud)
 - [Local models](#local-models), including [Ollama](#ollama) and [LM Studio](#lm-studio)
 - [Adding a new LLM provider](#adding-a-new-llm-provider)
@@ -253,7 +254,9 @@ GAIA lists paid text-chat models from the workspace's authenticated OpenCode Mod
 
 Tool calls, reasoning settings, and image input depend on the selected model. GAIA can request a strict JSON schema when the model advertises structured output. For a task that only needs a JSON object, such as citation review, GAIA can also ask the model for JSON in the prompt and validate the returned object before using it.
 
-GAIA uses the smaller of the catalog's context and input limits when both are present, then reserves space for output. The default output allowance is the smallest of 4,096 tokens, the model's output limit, and one quarter of that window.
+GAIA uses the smaller of the catalog's context and input limits when both are present.
+It reserves the route's output limit when it fits. See [Output budgets](#output-budgets) for
+the fallback used when the route offers almost the entire window for output.
 
 To test tool calling with your own key, run the following from the repository root. It makes billed requests, tests both buffered and streamed tool calls, and sends a small PNG when the selected model supports vision. Set `OPENCODE_LIVE_TEST_MODEL` to use a different tool-capable OpenCode route.
 
@@ -629,8 +632,7 @@ and agentic processing for long recordings. Other models keep their existing vid
 
 Choose `minimal`, `low`, `medium`, `high` or `xhigh` reasoning. Omitting the setting uses Google's
 `high` default. Helium shares a 1,048,576-token window across input, thinking and output.
-GAIA uses the same output budget as its Gemini 4 models, with 32,768 tokens by default
-and a maximum of 65,536. See Google's [Helium guide](https://aistudio.google.com/docs/whats-new-gemini-helium)
+GAIA defaults to the same 65,536-token output ceiling as its Gemini 4 models. See Google's [Helium guide](https://aistudio.google.com/docs/whats-new-gemini-helium)
 and [Cloud model card](https://docs.cloud.google.com/gemini/platform/models/gemini/helium).
 
 ### Gemini 4 models
@@ -642,7 +644,7 @@ function tools, approval recovery and native streaming. They are not image-gener
 Existing provider defaults and Gemini 3/Nano Banana behavior remain unchanged.
 
 Each model's input, thinking and output share a 1,048,576-token context. GAIA reserves output within
-that window and supports up to 65,536 output tokens, defaulting to 32,768. This release does not
+that window and defaults to the supported 65,536 output tokens. This release does not
 expose the model's larger 1M-output feature. The installed Google SDK handles continuation within
 the requested cap; cancellation applies to the whole generation, with a 20-minute Gemini 4 deadline
 and no automatic request retries. No provider conversation ID or continuation token is persisted.
@@ -1036,14 +1038,50 @@ with an automatic container, and computer use only for compatible models. Unknow
 before a provider request. GAIA does not expose OpenAI `apply_patch` merely because it appears in the
 SDK's `Tool` union.
 
-The ordinary direct OpenAI chat catalog starts at GPT-5. GPT-3.5, GPT-4, and o-series chat and
-reasoning models are intentionally omitted. Existing GPT-4o audio-preview and transcription entries
-remain available through their established media paths; this policy does not change Realtime,
-speech, image, embedding, or moderation catalogs.
+The direct OpenAI chat catalog starts at GPT-5 and uses the Responses API. GPT-4o audio
+previews and transcription models are excluded from chat selection. Use the Speech catalog
+for transcription and text-to-speech. This change leaves Azure deployments and the separate
+Realtime, speech, image, embedding and moderation catalogs intact.
 
 Responses tool failures follow the same complete-batch continuation rule as Chat Completions. The
 provider receives one `function_call_output` for each original call ID and may issue a corrected call
 on the next outer Responses turn. There is no provider-local recursive feedback loop.
+
+## Output budgets
+
+For a regular chat request, GAIA uses the caller's `settings.maxTokens` when supplied.
+Otherwise it uses a deployment or model default, then the model's known output limit.
+Local runtimes and routes with version-specific limits can have smaller defaults.
+For example, the unversioned Azure GPT-4o template defaults to 4,096 tokens. Set the
+deployment's `maxOutputTokens` to the limit supported by its version.
+
+When neither a default nor a known output limit is available, GAIA falls back to 8,192 tokens.
+You can change the fallback in the backend configuration or set
+`GAIA_FALLBACK_OUTPUT_TOKENS` with the stock configuration.
+
+```yaml
+ai:
+  llm:
+    options:
+      fallbackOutputTokens: 8192
+```
+
+GAIA keeps room for the prompt and conversation history. It aims to leave at least a
+quarter of the context window for input, up to 4,096 tokens. If the model's implicit
+output allowance leaves less room, GAIA reserves the smaller of the configured fallback
+and a quarter of the effective window for output. For example, a 16,384-token window
+with a model that normally allows 128,000 output tokens gets a 4,096-token allowance
+with the stock settings.
+
+An explicit limit must still fit the model and the available context. Some image models
+require reserving their full output because the provider does not expose a token limit.
+
+GAIA uses the resolved allowance to budget the prompt, reserve usage and submit the
+request. Responses can finish earlier. Larger allowances can trigger automatic compaction
+earlier or exhaust a shared Run budget sooner. Use a smaller explicit limit to keep more
+history or restrict potential usage. Compaction shortens input history. It cannot extend
+a reply that has already reached its output limit. If a provider reports that stop reason,
+GAIA returns `llm_output_limit_reached` so the caller can split the task or change the limit.
 
 ### Context Metadata
 
@@ -1055,8 +1093,8 @@ deployments without a built-in template must set `maxContextLength`.
 
 For backward-compatible catalog entries that omit context metadata, GAIA uses
 a conservative 32,768-token fallback and emits one sanitized warning per model.
-When neither the request nor model selects an output limit, GAIA reserves at
-most 4,096 tokens and no more than one quarter of the context for output.
+For automatic Runs with no output metadata, the stock [output fallback](#output-budgets)
+leaves 24,576 tokens for input in this window.
 
 See the official [Azure Responses streaming
 guide](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses)
