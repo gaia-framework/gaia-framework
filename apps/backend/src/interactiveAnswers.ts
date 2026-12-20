@@ -88,8 +88,8 @@ const schemas = defineFunctionToolSchemas({
   },
 });
 
-function invalidAnswer(reason = 'Check the allowed kinds, fields and references.'): never {
-  throw new ToolExecutionFailure('invalid_tool_arguments', false, 'not_executed',
+function invalidAnswer(reason = 'Check the allowed kinds, fields and references.', retryable = false): never {
+  throw new ToolExecutionFailure('invalid_tool_arguments', retryable, 'not_executed',
     'Invalid interactive layout. ' + reason + ' Correct the layout once or answer directly in Markdown.');
 }
 
@@ -293,12 +293,13 @@ function validateChoiceFormulas(
   references: ReadonlyMap<string, string | number>,
   numericReferences: ReadonlySet<string>,
 ) {
-  const disconnected = new Map<number, string>();
+  const disconnected = new Map<number, string | null>();
   for (const node of nodes.values()) {
     if ((node.kind !== 'options' && node.kind !== 'select') || references.has(node.id)) continue;
     if (node.items.every(item => isDecimal(item.value))
       && node.items.some(item => Number(item.value) !== Number(node.value))) {
-      disconnected.set(Number(node.value), node.id);
+      const price = Number(node.value);
+      disconnected.set(price, disconnected.has(price) ? null : node.id);
     }
   }
 
@@ -308,9 +309,10 @@ function validateChoiceFormulas(
     const literal = metric.value.slice(1).trim();
     if (!isDecimal(literal)) continue;
     const choice = disconnected.get(Number(literal));
-    if (choice) {
-      invalidAnswer(`Metric ${id} copies the default of unused choice ${choice}. Bind it with ={${choice}} or use a plain number without = for a fixed amount.`);
-    }
+    if (choice === undefined) continue;
+
+    const binding = choice ? '={' + choice + '}' : '= followed by the intended choice ID in braces';
+    invalidAnswer(`Metric ${id} matches an unused choice. Use ${binding} if linked or a plain number if fixed.`, true);
   }
 }
 

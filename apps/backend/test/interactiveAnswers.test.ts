@@ -177,9 +177,19 @@ describe('interactive answer preview', () => {
     const total = { ...metric, value: '={lodgingPrice}*4+{rate}*5' };
     const plan = (value: string) => ({ ...answer, nodes: [lodging, amount, { ...price, value }, total] });
 
-    assert.throws(() => present(plan('=110')), /lodgingPrice.*=\{lodgingChoice\}/);
-    reject(plan('= 110.00'));
-    reject({ ...answer, nodes: [{ ...lodging, kind: 'select' }, amount, price, total] });
+    const needsBinding = (input: unknown, reason: RegExp) => {
+      assert.throws(() => present(input), (error: unknown) => error instanceof ToolExecutionFailure
+        && error.code === 'invalid_tool_arguments' && error.outcome === 'not_executed' && error.retryable
+        && reason.test(error.publicMessage));
+    };
+    const hint = /lodgingPrice.*=\{lodgingChoice\}/;
+    needsBinding(plan('=110'), hint);
+    needsBinding(plan('= 110.00'), hint);
+    needsBinding({ ...answer, nodes: [{ ...lodging, kind: 'select' }, amount, price, total] }, hint);
+    needsBinding({
+      ...answer, nodes: [lodging, { ...lodging, id: 'other' }, amount, price, total],
+    }, /intended choice ID/);
+
     assert.doesNotThrow(() => present(plan('={lodgingChoice}')));
     assert.doesNotThrow(() => present(plan('110')));
     assert.doesNotThrow(() => present(plan('=90')));
