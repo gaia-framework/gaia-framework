@@ -1,89 +1,122 @@
-import React from 'react';
 import { Button, Spinner } from 'react-bootstrap';
-import { FaLink, FaUnlink } from 'react-icons/fa';
+import { FiKey, FiList, FiPlus, FiRefreshCw, FiUnlock } from 'react-icons/fi';
 import type { ConnectedAccount } from '../types';
-import { getInitials } from '../utils';
+import DisconnectButton from './DisconnectButton';
 
-type Props = {
+interface Props {
   discoveryAccounts: ConnectedAccount[];
+  canInstall: boolean;
+  canList: boolean;
+  canLink: boolean;
+  primaryAction: boolean;
+  canAuthorize: boolean;
+  busy: boolean;
   discoveryLoading: boolean;
-  onListInstallations: () => void;
-  onRequestDisconnect: (provider: string, accountId: string, username: string, authType?: string) => void; // <-- Add this
-};
+  enableDiscoveryLoading: boolean;
+  installAppLoading: boolean;
+  onInstallApp(provider: string): void;
+  onEnableGithubDiscovery(): void;
+  onListInstallations(): void;
+  onRequestDisconnect(provider: string, accountId: string, username: string, authType?: string): void;
+}
 
-const GithubDiscoveryPanel: React.FC<Props> = ({
-  discoveryAccounts,
-  discoveryLoading,
-  onListInstallations,
-  onRequestDisconnect
-}) => {
-  return (
-    <div className="discovery-panel" aria-label="GitHub user authorization">
-      <div className="discovery-panel__top">
-        <div className="discovery-panel__title">
-          <FaLink aria-hidden="true" />
-          <span>GitHub User Authorization</span>
-        </div>
-        <div className="discovery-panel__subtitle">Installations and repositories available to this GitHub user.</div>
-      </div>
+function authorizationHelp(authorized: boolean, canAuthorize: boolean, canList: boolean, canLink: boolean) {
+  if (authorized && !canList) return 'Listing installations is unavailable on this server.';
+  if (!authorized && !canAuthorize) return 'Install the GitHub App to connect selected repositories.';
+  if (!canLink) return 'You can view installations. Linking is disabled on this server.';
+  if (!authorized) return 'Authorize GAIA to find existing installations, then choose which ones to link.';
 
-      <div className="discovery-panel__list">
-        {discoveryAccounts.map((acc) => {
-          const username = acc.providerAccountUsername || 'Unknown';
-          const providerAccountId = acc.providerAccountId || username;
+  return null;
+}
 
-          return (
-            <div key={providerAccountId} className="discovery-panel__row">
-              <div className="discovery-panel__account">
-                <div className="discovery-panel__avatar" aria-hidden="true">
-                  {getInitials(username)}
-                </div>
-                <div className="discovery-panel__accountText">
-                  <div className="discovery-panel__username" title={username}>
-                    {username}
-                  </div>
-                  <div className="discovery-panel__meta">
-                    <span className="provider-chip provider-chip--oauth provider-chip--oauth-inline">
-                      <FaLink aria-hidden="true" /> User authorization
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <Button
-                className="provider-connect-btn provider-connect-btn--secondary"
-                size="sm"
-                disabled={discoveryLoading}
-                onClick={onListInstallations}
-              >
-                {discoveryLoading ? (
-                  <>
-                    <Spinner size="sm" animation="border" className="me-2" />
-                    Loading…
-                  </>
-                ) : (
-                  'List installations'
-                )}
-              </Button>
-              {}
-              <Button
-                  className="icon-btn icon-btn--danger"
-                  variant="outline-danger"
-                  size="sm"
-                  title="Disconnect"
-                  aria-label={`Disconnect ${username}`}
-                  onClick={() =>
-                    onRequestDisconnect(acc.provider, providerAccountId, username, acc.authType)
-                  }
-                >
-                  <FaUnlink />
-                </Button>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+export default function GithubDiscoveryPanel({
+  discoveryAccounts, canInstall, canList, canLink, primaryAction, canAuthorize, busy,
+  discoveryLoading, enableDiscoveryLoading,
+  installAppLoading, onInstallApp, onEnableGithubDiscovery, onListInstallations, onRequestDisconnect,
+}: Props) {
+  const authorized = discoveryAccounts.length > 0;
+  const help = authorizationHelp(authorized, canAuthorize, canList, canLink);
+  const reauthorize = canAuthorize && (
+    <Button
+      size="sm"
+      variant="link"
+      className="integration-authorize"
+      disabled={busy}
+      onClick={onEnableGithubDiscovery}
+      aria-busy={enableDiscoveryLoading}
+    >
+      {enableDiscoveryLoading ? <Spinner size="sm" animation="border" /> : <FiRefreshCw aria-hidden="true" />}
+      Reauthorize
+    </Button>
   );
-};
 
-export default GithubDiscoveryPanel;
+  return (
+    <section aria-labelledby="github-app-title">
+      <div className="integration-section-heading">
+        <div>
+          <h2 id="github-app-title">GitHub App access</h2>
+          {help && <p id="github-app-description" className="integration-hint">{help}</p>}
+          {authorized && (
+            <ul className="integration-grants" aria-label="GitHub user authorizations">
+              {discoveryAccounts.map(account => (
+                <li key={account.providerAccountId ?? account.providerAccountUsername} className="integration-grant">
+                  <div className="integration-grant-user">
+                    <FiKey aria-hidden="true" />
+                    <span>Authorized as <strong>{account.providerAccountUsername || 'Unknown'}</strong></span>
+                  </div>
+                  <div className="integration-grant-actions">
+                    {discoveryAccounts.length === 1 && reauthorize}
+                    <DisconnectButton account={account} disabled={busy} onRequest={onRequestDisconnect} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {discoveryAccounts.length > 1 && reauthorize}
+        </div>
+        <div className="integration-actions">
+          {canList && (
+            <Button
+              className="integration-list-installations"
+              size="sm"
+              variant={primaryAction ? 'primary' : 'outline-secondary'}
+              onClick={() => { if (!busy) onListInstallations(); }}
+              aria-disabled={busy}
+              disabled={busy && !discoveryLoading}
+              aria-busy={discoveryLoading}
+              aria-describedby={help ? 'github-app-description' : undefined}
+            >
+              {discoveryLoading ? <Spinner size="sm" animation="border" /> : <FiList aria-hidden="true" />}
+              {discoveryLoading ? 'Loading…' : 'List installations'}
+            </Button>
+          )}
+          {canAuthorize && !authorized && (
+            <Button
+              size="sm"
+              variant={primaryAction ? 'primary' : 'outline-secondary'}
+              disabled={busy}
+              onClick={onEnableGithubDiscovery}
+              aria-busy={enableDiscoveryLoading}
+              aria-describedby="github-app-description"
+            >
+              {enableDiscoveryLoading ? <Spinner size="sm" animation="border" /> : <FiUnlock aria-hidden="true" />}
+              Authorize GitHub App
+            </Button>
+          )}
+          {canInstall && (
+            <Button
+              size="sm"
+              variant={primaryAction && !canAuthorize && !authorized ? 'primary' : 'outline-secondary'}
+              disabled={busy}
+              onClick={() => onInstallApp('github')}
+              aria-busy={installAppLoading}
+            >
+              {installAppLoading ? <Spinner size="sm" animation="border" /> : <FiPlus aria-hidden="true" />}
+              Install App
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

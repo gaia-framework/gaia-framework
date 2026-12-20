@@ -1,0 +1,219 @@
+.workspace-integration {
+  container-type: inline-size;
+  color: var(--shell-text);
+  overflow-wrap: anywhere;
+}
+
+.workspace-account-header,
+.workspace-account-maintenance,
+.workspace-default-service {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.workspace-account-identity h3,
+.workspace-new-account > summary {
+  font-size: 1.125rem;
+  line-height: 1.4;
+  font-weight: 650;
+  margin: 0;
+}
+
+.workspace-privacy {
+  display: flex;
+  gap: 0.625rem;
+  margin-block: 1rem;
+  color: var(--shell-muted);
+  font-size: 0.9rem;
+  max-width: 85ch;
+}
+
+.workspace-privacy > svg {
+  flex: none;
+  color: var(--gaia-dialog-primary);
+  font-size: 1.125rem;
+  margin-top: 0.125rem;
+}
+
+.workspace-privacy p {
+  margin: 0;
+}
+
+.workspace-privacy p + p {
+  margin-top: 0.5rem;
+}
+
+.workspace-integration summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  cursor: pointer;
+}
+
+.workspace-integration summary::-webkit-details-marker {
+  display: none;
+}
+
+.workspace-integration summary svg {
+  flex: none;
+}
+
+.workspace-integration details[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.workspace-privacy summary {
+  width: fit-content;
+  font-weight: 600;
+  color: var(--gaia-dialog-primary);
+}
+
+.workspace-integration summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.workspace-integration :is(summary, .form-select, .btn):focus-visible,
+.workspace-permission:has(input:focus-visible) {
+  outline: 2px solid var(--shell-focus);
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+}
+
+.workspace-integration .btn {
+  min-height: 2.375rem;
+  white-space: normal;
+}
+
+.workspace-account,
+.workspace-new-account {
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--shell-border-strong);
+}
+
+.workspace-new-account > summary {
+  justify-content: space-between;
+}
+
+.workspace-account-identity {
+  min-width: 0;
+}
+
+.workspace-status-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--bs-warning-text-emphasis);
+}
+
+.workspace-account-summary {
+  margin-block: 0.375rem;
+}
+
+.workspace-permissions {
+  scroll-margin-block-start: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.workspace-permission-grid,
+.workspace-default-services,
+.workspace-account-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.workspace-permission-group legend {
+  float: none;
+  margin-bottom: 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.workspace-permission-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.25rem 1rem;
+}
+
+.workspace-permission {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  border-radius: 0.5rem;
+  padding: 0.625rem;
+  cursor: pointer;
+}
+
+.workspace-permission:has(input:enabled):hover {
+  background: var(--shell-hover);
+}
+
+.workspace-permission:has(input:disabled) {
+  cursor: default;
+}
+
+.workspace-permission input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0.125rem 0 0;
+  cursor: inherit;
+  accent-color: var(--gaia-dialog-primary);
+}
+
+.workspace-permission-copy {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.workspace-permission-grant {
+  color: var(--shell-muted);
+  font-size: 0.8125rem;
+}
+
+.workspace-account-defaults,
+.workspace-calendar-choice,
+.workspace-account-maintenance {
+  padding-top: 1rem;
+  border-top: 1px solid var(--shell-border);
+}
+
+.workspace-default-service {
+  justify-content: space-between;
+}
+
+.workspace-calendar-choice .form-select {
+  max-width: 36rem;
+  color: var(--gaia-dialog-text);
+  background-color: var(--gaia-dialog-field);
+  border-color: var(--gaia-dialog-border);
+  border-radius: 0.65rem;
+}
+
+.workspace-account-maintenance .btn-outline-danger {
+  --bs-btn-color: var(--gaia-dialog-danger);
+  --bs-btn-border-color: var(--gaia-dialog-danger);
+}
+
+@container (min-width: 60rem) {
+  .workspace-permission-grid,
+  .workspace-default-services {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2rem;
+  }
+
+  .workspace-permission-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-default-service {
+    align-content: start;
+    justify-content: flex-start;
+  }
+}

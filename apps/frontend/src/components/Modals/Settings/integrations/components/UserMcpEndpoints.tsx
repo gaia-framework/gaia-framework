@@ -77,12 +77,12 @@ export default function UserMcpEndpoints({ visible, onCatalog }: Readonly<{ visi
     </div>
     {error && <Alert variant="warning" role="alert">{error}</Alert>}
     {canAdd && !editing && !catalog.servers.length && <p className="mcp-muted">Add a remote server to choose which tools you can use in GAIA.</p>}
-    {catalog.servers.map(s => <div key={s.id} className="provider-card mcp-row">
+    {catalog.servers.map(s => <div key={s.id} className="mcp-row">
       <div><h3>{s.label}</h3><div className="mcp-muted text-break">{s.url}</div>{anyPublic || catalog.origins.includes(new URL(s.url).origin)
         ? <small>Enabled tools: {s.tools.join(', ')}</small> : <small>Disabled by deployment settings</small>}</div>
       <Button size="sm" variant="outline-secondary" disabled={busy} aria-label={'Remove ' + s.label} onClick={() => void remove(s.id)}>Remove</Button>
     </div>)}
-    {canAdd && editing && <Form className="provider-card mcp-form" onSubmit={save}>
+    {canAdd && editing && <Form className="mcp-form" onSubmit={save}>
       <Form.Group className="mb-2" controlId="mcp-label"><Form.Label>Connection name</Form.Label><Form.Control name="label" required maxLength={60} autoFocus /></Form.Group>
       {anyPublic ? <Form.Group className="mb-2" controlId="mcp-url">
         <Form.Label>HTTPS endpoint</Form.Label>

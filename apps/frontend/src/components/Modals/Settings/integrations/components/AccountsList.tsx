@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ConnectedAccount } from '../types';
-import AccountTile from './AccountTitle';
+import AccountRow from './AccountRow';
 
 type Props = {
   accounts: ConnectedAccount[];
@@ -12,17 +12,18 @@ type Props = {
 
 const AccountsList: React.FC<Props> = ({ accounts, actionLoading, onSetPrimary, onRequestDisconnect }) => {
   return (
-    <div className="accounts-list">
+    <ul className="integration-accounts" aria-label="Connected accounts">
       {accounts.map((acc) => (
-        <AccountTile
-          key={acc.providerAccountId}
+        <AccountRow
+          key={`${acc.authType}-${acc.providerAccountId ?? acc.providerAccountUsername}`}
           acc={acc}
+          onlyAccount={accounts.length === 1}
           actionLoading={actionLoading}
           onSetPrimary={onSetPrimary}
           onRequestDisconnect={onRequestDisconnect}
         />
       ))}
-    </div>
+    </ul>
   );
 };
 

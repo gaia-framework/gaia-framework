@@ -43,13 +43,24 @@ function panel(provider: 'google' | 'microsoft', reconnectRequired = false) {
     connect: vi.fn(), save: vi.fn(), setDefault: vi.fn(), disconnect: vi.fn().mockResolvedValue(undefined),
     refresh: vi.fn().mockResolvedValue(undefined),
   };
-  render(<WorkspaceIntegrationCard definition={{
-    provider, label: provider, description: 'Fixture provider',
-    permissions: [{ id: 'calendar.read', name: 'Read calendar', description: 'Read test calendar' }],
-    services: [{ id: 'calendar', label: 'Calendar' }]
-  }} actions={actions} />);
+  const card = (onManage?: () => void) => (
+    <WorkspaceIntegrationCard
+      definition={{
+        provider, label: provider, description: 'Fixture provider',
+        permissions: [{ id: 'calendar.read', name: 'Read calendar', description: 'Read test calendar' }],
+        services: [{ id: 'calendar', label: 'Calendar' }],
+      }}
+      actions={actions}
+      onManage={onManage}
+    />
+  );
+  const { rerender } = render(card());
 
-  return actions;
+  return {
+    ...actions,
+    showCatalog: () => rerender(card(vi.fn())),
+    showDetails: () => rerender(card()),
+  };
 }
 
 beforeEach(() => {
@@ -58,6 +69,32 @@ beforeEach(() => {
 });
 
 describe('workspace permission drafts', () => {
+  it.each(['google', 'microsoft'] as const)('keeps %s consent and privacy controls separate from existing account access', async provider => {
+    service.listIntegrationCalendars.mockResolvedValue({ calendars: [calendar('saved')] });
+    const actions = panel(provider);
+    await screen.findByRole('option', { name: 'Calendar saved' });
+
+    expect(screen.getByText(/Every email send and calendar change requires approval/)).toBeVisible();
+    fireEvent.click(screen.getByText('Data and privacy details'));
+    expect(screen.getByText(/Provider credentials remain on the server/)).toBeVisible();
+
+    fireEvent.click(screen.getByText('Connect another account'));
+    const choices = within(screen.getByRole('group', { name: 'Access to request' }));
+    const permission = choices.getByRole('checkbox', { name: 'Read calendar' });
+    const next = screen.getByRole('button', { name: `Continue to ${provider}` });
+    expect(permission).not.toBeChecked();
+    expect(permission).toHaveAccessibleDescription('Read test calendar');
+    expect(next).toBeDisabled();
+
+    fireEvent.click(permission);
+    expect(next).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save permissions' })).toBeDisabled();
+
+    fireEvent.click(next);
+    expect(actions.connect).toHaveBeenCalledWith(['calendar.read']);
+    expect(actions.save).not.toHaveBeenCalled();
+  });
+
   it.each(['google', 'microsoft'] as const)('can disable all %s access without reconnecting an expired grant', provider => {
     const actions = panel(provider, true);
     const account = within(screen.getByRole('article', { name: `${provider} account fixture@example.test` }));
@@ -208,7 +245,27 @@ describe('workspace permission drafts', () => {
   });
 });
 
-describe('workspace disconnect theme', () => {
+describe('workspace disconnect confirmation', () => {
+  it.each(['google', 'microsoft'] as const)('closes the %s dialog on navigation and preserves the draft', async provider => {
+    service.listIntegrationCalendars.mockResolvedValue({ calendars: [calendar('saved')] });
+    const actions = panel(provider);
+    await screen.findByRole('option', { name: 'Calendar saved' });
+
+    const account = within(screen.getByRole('article'));
+    fireEvent.click(account.getByRole('checkbox', { name: 'Read calendar' }));
+    fireEvent.click(account.getByRole('button', { name: 'Disconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: `Disconnect ${provider} account?` });
+
+    actions.showCatalog();
+    expect(dialog).not.toBeInTheDocument();
+
+    actions.showDetails();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('article')).getByRole('checkbox', { name: 'Read calendar' })).not.toBeChecked();
+    expect(actions.disconnect).not.toHaveBeenCalled();
+    expect(actions.save).not.toHaveBeenCalled();
+  });
+
   for (const provider of ['google', 'microsoft'] as const) {
     it.each(['light', 'dark'] as const)(`uses the current %s theme for the ${provider} confirmation`, async currentTheme => {
       theme = currentTheme;

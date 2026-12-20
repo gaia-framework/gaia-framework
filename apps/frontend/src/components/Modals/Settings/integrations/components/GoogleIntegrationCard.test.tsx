@@ -467,7 +467,7 @@ describe('integration provider navigation', () => {
     render(<MemoryRouter initialEntries={['/integrations/github']}><IntegrationsSettings /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: 'List installations' }));
 
-    const dialog = within(await screen.findByRole('dialog', { name: 'Available GitHub App Installations' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'GitHub App installations' }));
     const link = dialog.getByRole('button', { name: 'Link Workshop' });
     expect(link).toBeDisabled();
     fireEvent.click(link);
@@ -487,7 +487,7 @@ describe('integration provider navigation', () => {
       .mockResolvedValueOnce(undefined);
     render(<MemoryRouter initialEntries={['/integrations/github']}><IntegrationsSettings /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: 'List installations' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Available GitHub App Installations' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'GitHub App installations' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Link Workshop' }));
     expect(dialog.getByRole('button', { name: 'Link OtherOrg' })).toBeDisabled();
 
@@ -543,7 +543,7 @@ describe('integration provider navigation', () => {
     fireEvent.click(choice);
 
     expect(choice).toHaveProperty('checked', !wasChecked);
-    expect(screen.queryByRole('button', { name: 'Connect a new github account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Connect (account|via OAuth)$/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
 

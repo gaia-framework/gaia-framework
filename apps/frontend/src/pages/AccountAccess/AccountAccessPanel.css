@@ -16,9 +16,9 @@
 .account-access-page__brand {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   margin-bottom: 20px;
-  color: var(--login-text);
   font-size: 1rem;
   font-weight: 650;
 }
@@ -27,13 +27,16 @@
   width: 26px;
   height: 26px;
 }
+
 .account-access-page .login-panel__lede {
   display: block;
   overflow-wrap: anywhere;
 }
-.account-access-page .login-panel__lede:last-child {
+
+.account-access-page .login-panel__lede:has(+ .login-actions:empty) {
   margin-bottom: 0;
 }
+
 .account-access-page .login-actions:empty {
   display: none;
 }

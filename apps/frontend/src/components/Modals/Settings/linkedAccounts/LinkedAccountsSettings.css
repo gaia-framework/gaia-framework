@@ -1,27 +1,52 @@
 .linked-accounts-root {
-  --account-access-accent: #0b6fae;
+  /* The settings dialog renders outside the app shell that normally themes provider cards. */
+  --shell-surface: var(--gaia-dialog-field);
+  --shell-hover: var(--gaia-dialog-hover);
+  --shell-border: var(--gaia-dialog-divider);
+  --shell-text: var(--gaia-dialog-text);
+  --shell-muted: var(--gaia-dialog-muted);
+  --brand: var(--gaia-dialog-primary);
+  color: var(--gaia-dialog-text);
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.linked-accounts-root .btn-sm {
+  min-height: 2.375rem;
+  white-space: normal;
+}
+
+.linked-accounts-header {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.linked-accounts-intro {
+  flex: 1 1 16rem;
   min-width: 0;
 }
 
-.linked-accounts-root.dark {
-  --account-access-accent: #71c7ff;
+.linked-accounts-subtitle {
+  color: var(--gaia-dialog-muted);
+  font-size: 0.92rem;
+  margin: 0;
 }
 
-.linked-accounts-root .linked-accounts-header {
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-
-.linked-accounts-header .integrations-header__text {
-  flex: 1 1 16rem;
+.linked-accounts-loading {
+  display: grid;
+  min-height: 140px;
+  place-items: center;
 }
 
 .linked-accounts-summary-card {
   align-items: center;
-  background: linear-gradient(180deg, var(--surface), var(--card));
-  border: 1px solid var(--card-border);
+  border: 1px solid var(--gaia-dialog-divider);
   border-radius: 18px;
-  box-shadow: var(--card-shadow);
   display: inline-flex;
   gap: 0.9rem;
   min-width: 220px;
@@ -30,10 +55,10 @@
 
 .linked-accounts-summary-icon {
   align-items: center;
-  background: var(--chip-bg);
-  border: 1px solid var(--chip-border);
+  background: var(--gaia-dialog-hover);
+  border: 1px solid var(--gaia-dialog-divider);
   border-radius: 14px;
-  color: var(--brand-chip);
+  color: var(--gaia-dialog-primary);
   display: inline-flex;
   font-size: 1rem;
   height: 44px;
@@ -42,7 +67,7 @@
 }
 
 .linked-accounts-summary-count {
-  color: var(--text);
+  color: var(--gaia-dialog-text);
   font-size: 1.05rem;
   font-weight: 800;
   line-height: 1.15;
@@ -54,7 +79,7 @@
 }
 
 .linked-accounts-summary-text {
-  color: var(--muted);
+  color: var(--gaia-dialog-muted);
   font-size: 0.82rem;
   margin-top: 0.12rem;
 }
@@ -72,7 +97,7 @@
 }
 
 .linked-accounts-section-title {
-  color: var(--text);
+  color: var(--gaia-dialog-text);
   font-size: 0.95rem;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -81,20 +106,23 @@
 }
 
 .linked-accounts-section-copy {
-  color: var(--muted);
+  color: var(--gaia-dialog-muted);
   font-size: 0.9rem;
   margin: 0;
   max-width: 58rem;
 }
 
-.provider-helper-copy {
-  color: var(--muted);
+.linked-account-helper-copy {
+  color: var(--gaia-dialog-muted);
   font-size: 0.8rem;
   font-weight: 600;
   margin: 0.35rem 0 0;
 }
 
 .linked-accounts-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22.5rem), 1fr));
   margin-bottom: 1rem;
 }
 
@@ -128,19 +156,18 @@
 }
 
 .linked-account-provider-actions {
-  margin-top: 0;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  justify-content: flex-start;
+  width: 100%;
 }
 
-.linked-account-unlink-btn.btn {
-  color: #b91c1c;
-}
-
-.integrations-settings-root.dark .linked-account-unlink-btn.btn {
-  color: #fca5a5;
+.linked-accounts-root .provider-description {
+  display: block;
 }
 
 .linked-account-card__body {
-  border-top: 1px solid var(--surface-border);
+  border-top: 1px solid var(--gaia-dialog-divider);
   display: grid;
   gap: 0.8rem;
   padding-top: 0.95rem;
@@ -154,7 +181,7 @@
 }
 
 .linked-account-metric-label {
-  color: var(--muted);
+  color: var(--gaia-dialog-muted);
   font-size: 0.74rem;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -163,7 +190,7 @@
 
 .linked-account-metric-value,
 .linked-account-metric-secondary {
-  color: var(--text);
+  color: var(--gaia-dialog-text);
   font-size: 0.9rem;
   font-weight: 700;
   max-width: 65%;
@@ -172,7 +199,7 @@
 }
 
 .linked-account-metric-secondary {
-  color: var(--muted);
+  color: var(--gaia-dialog-muted);
   font-weight: 600;
 }
 
@@ -186,7 +213,20 @@
 }
 
 .linked-account-secondary-item {
-  margin: 0;
+  background: var(--gaia-dialog-field);
+  border: 1px solid var(--gaia-dialog-divider);
+  border-radius: 0.75rem;
+  overflow-wrap: anywhere;
+  padding: 0.875rem;
+}
+
+.linked-account-secondary-meta {
+  color: var(--gaia-dialog-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.35rem;
 }
 
 .linked-account-identity-item {
@@ -195,7 +235,7 @@
 }
 
 .linked-account-identity-divider {
-  border-top: 1px solid var(--surface-border);
+  border-top: 1px solid var(--gaia-dialog-divider);
   margin-top: 0.1rem;
   padding-top: 0.9rem;
 }
@@ -212,41 +252,6 @@
   justify-content: space-between;
 }
 
-.linked-accounts-step-up-alert--warning.alert {
-  background: var(--warning-bg);
-  border-color: var(--warning-border);
-  color: var(--text);
-}
-
-.linked-accounts-step-up-alert--warning.alert strong {
-  color: var(--warning-text);
-}
-
-.linked-accounts-step-up-alert--warning.alert span,
-.linked-accounts-step-up-alert--warning.alert div {
-  color: var(--text);
-}
-
-.linked-accounts-step-up-alert--warning .btn {
-  border-color: var(--warning-border);
-  color: var(--text);
-}
-
-.linked-accounts-step-up-alert--warning .btn:hover,
-.linked-accounts-step-up-alert--warning .btn:focus-visible {
-  background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface));
-  border-color: var(--warning-border);
-  color: var(--text);
-}
-
-.linked-accounts-step-up-alert--warning .btn:disabled,
-.linked-accounts-step-up-alert--warning .btn.disabled {
-  background: transparent;
-  border-color: color-mix(in srgb, var(--warning-border) 70%, var(--surface-border));
-  color: color-mix(in srgb, var(--text) 62%, var(--muted));
-  opacity: 1;
-}
-
 .linked-accounts-confirm-alert__actions {
   align-items: center;
   display: flex;
@@ -254,20 +259,6 @@
   gap: 0.7rem;
   justify-content: flex-end;
   margin-left: auto;
-}
-
-.linked-accounts-confirm-alert .linked-account-unlink-btn.btn {
-  background: var(--danger-bg);
-  border-color: var(--danger-border);
-  box-shadow: none;
-  color: var(--danger-text);
-}
-
-.linked-accounts-confirm-alert .linked-account-unlink-btn.btn:hover:not(:disabled),
-.linked-accounts-confirm-alert .linked-account-unlink-btn.btn:focus-visible:not(:disabled) {
-  background: color-mix(in srgb, var(--danger-bg) 70%, var(--danger-border));
-  border-color: var(--danger-border);
-  color: var(--danger-text);
 }
 
 .linked-accounts-step-up-alert__body {
@@ -280,12 +271,18 @@
 }
 
 .linked-account-secondary-avatar {
+  background: var(--gaia-dialog-hover);
+  border-radius: 0.75rem;
+  display: grid;
+  flex: 0 0 2.5rem;
+  height: 2.5rem;
+  place-items: center;
   font-size: 0.76rem;
   font-weight: 800;
 }
 
 .authorization-sessions-section {
-  border-bottom: 1px solid var(--surface-border);
+  border-bottom: 1px solid var(--gaia-dialog-divider);
   padding-bottom: 1.25rem;
 }
 
@@ -302,7 +299,7 @@
 }
 
 .authorization-sessions-list {
-  border: 1px solid var(--surface-border);
+  border: 1px solid var(--gaia-dialog-divider);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -312,9 +309,9 @@
   align-items: center;
   align-self: stretch;
   background: transparent;
-  border: 1px solid var(--surface-border);
+  border: 1px solid var(--gaia-dialog-divider);
   border-radius: 8px;
-  color: var(--account-access-accent);
+  color: var(--gaia-dialog-primary);
   display: flex;
   font-size: 0.84rem;
   font-weight: 700;
@@ -325,37 +322,37 @@
 }
 
 .authorization-sessions-disclosure:hover {
-  background: var(--surface);
-  border-color: var(--surface-border-hover);
+  background: var(--gaia-dialog-field);
+  border-color: var(--gaia-dialog-border);
 }
 
 .authorization-sessions-disclosure:focus-visible {
-  box-shadow: var(--focus-ring);
-  outline: none;
+  outline: 2px solid var(--gaia-dialog-primary);
+  outline-offset: 2px;
 }
 
 .authorization-sessions-disclosure__count {
-  color: var(--muted);
+  color: var(--gaia-dialog-muted);
   font-size: 0.78rem;
   font-weight: 600;
 }
 
 .authorization-session-row {
-  background: var(--surface);
+  background: var(--gaia-dialog-field);
   min-height: 72px;
   padding: 0.8rem;
 }
 
 .authorization-session-row + .authorization-session-row {
-  border-top: 1px solid var(--surface-border);
+  border-top: 1px solid var(--gaia-dialog-divider);
 }
 
 .authorization-session-icon {
   align-items: center;
-  background: var(--surface-elevated);
-  border: 1px solid var(--surface-border);
+  background: var(--gaia-dialog-surface);
+  border: 1px solid var(--gaia-dialog-divider);
   border-radius: 8px;
-  color: var(--text);
+  color: var(--gaia-dialog-text);
   display: flex;
   flex: 0 0 38px;
   height: 38px;
@@ -369,7 +366,7 @@
 
 .authorization-session-title {
   align-items: center;
-  color: var(--text);
+  color: var(--gaia-dialog-text);
   display: flex;
   flex-wrap: wrap;
   font-size: 0.92rem;
@@ -377,22 +374,19 @@
   gap: 0.5rem;
 }
 
-.settings-modal.light .authorization-session-current {
-  color: #126b34;
-}
-
+.linked-accounts-root .provider-chip--primary,
 .authorization-session-current {
-  background: var(--success-bg);
-  border: 1px solid var(--success-border);
+  background: var(--bs-success-bg-subtle);
+  border: 1px solid var(--bs-success-border-subtle);
   border-radius: 999px;
-  color: var(--success-text);
+  color: var(--bs-success-text-emphasis);
   font-size: 0.72rem;
   padding: 0.1rem 0.42rem;
 }
 
 .authorization-session-meta,
 .authorization-sessions-loading {
-  color: var(--muted);
+  color: var(--gaia-dialog-muted);
   font-size: 0.8rem;
   margin-top: 0.2rem;
 }
@@ -405,19 +399,19 @@
 }
 
 .authorization-sessions-notice {
-  background: var(--success-bg);
-  border: 1px solid var(--success-border);
+  background: var(--bs-success-bg-subtle);
+  border: 1px solid var(--bs-success-border-subtle);
   border-radius: 6px;
-  color: var(--success-text);
+  color: var(--bs-success-text-emphasis);
   font-size: 0.84rem;
   margin-bottom: 0.7rem;
   padding: 0.55rem 0.7rem;
 }
 
 .authorization-sessions-notice--error {
-  background: var(--danger-bg);
-  border-color: var(--danger-border);
-  color: var(--danger-text);
+  background: var(--bs-danger-bg-subtle);
+  border-color: var(--bs-danger-border-subtle);
+  color: var(--bs-danger-text-emphasis);
 }
 
 .authorization-sessions-danger {
@@ -427,15 +421,26 @@
 }
 
 .authorization-sessions-confirm {
-  background: var(--danger-bg);
-  border: 1px solid var(--danger-border);
+  background: var(--bs-danger-bg-subtle);
+  border: 1px solid var(--bs-danger-border-subtle);
   border-radius: 8px;
-  color: var(--danger-text);
+  color: var(--bs-danger-text-emphasis);
   flex-wrap: wrap;
   padding: 0.65rem;
 }
 
-@media (max-width: 520px) {
+@container (max-width: 32.5rem) {
+  .linked-account-card__header,
+  .linked-account-provider-actions {
+    align-items: stretch;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .linked-accounts-root .btn-sm {
+    min-height: 2.75rem;
+  }
+
   .linked-accounts-summary-card {
     min-width: 0;
     width: 100%;
@@ -454,23 +459,8 @@
     border-radius: 0.65rem;
   }
 
-  .linked-account-metric-row {
-    flex-direction: column;
-  }
-
-  .linked-accounts-step-up-alert {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .linked-accounts-confirm-alert__actions {
     margin-left: 0;
-  }
-
-  .linked-account-metric-value,
-  .linked-account-metric-secondary {
-    max-width: 100%;
-    text-align: left;
   }
 
   .authorization-sessions-header,
@@ -484,5 +474,20 @@
 
   .authorization-session-row {
     flex-wrap: wrap;
+  }
+}
+
+/* These rows also appear in nested dialogs outside the settings container. */
+@media (max-width: 520px) {
+  .linked-account-metric-row,
+  .linked-accounts-step-up-alert {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .linked-account-metric-value,
+  .linked-account-metric-secondary {
+    max-width: 100%;
+    text-align: left;
   }
 }
