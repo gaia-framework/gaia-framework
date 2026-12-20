@@ -150,7 +150,7 @@ export const AuthorizationSessionsSection = () => {
           <h6 className="linked-accounts-section-title">Signed-in sessions</h6>
           <p className="linked-accounts-section-copy">Each sign-in can create a session, even on the same device. Revoke any sign-ins you don’t recognize.</p>
         </div>
-        <Button size="sm" className="provider-connect-btn provider-connect-btn--secondary"
+        <Button size="sm" variant="outline-secondary"
           disabled={loading || bulkAction !== null || pendingSessionId !== null || otherSessions.length === 0}
           onClick={() => { setError(null); setNotice(null); setConfirmAll(false); setConfirmOthers(true); }}>
           Sign out all other sessions
