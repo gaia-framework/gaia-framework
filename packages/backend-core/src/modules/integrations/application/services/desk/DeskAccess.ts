@@ -7,10 +7,20 @@ import { IntegrationTypes } from '../../../infrastructure/di/types.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 import type { DeskInput } from '../../../domain/models/Desk.js';
 
+type Permission = GoogleCapability | MicrosoftCapability;
+
 interface Access {
   token: string;
   sender: string;
   verify: () => Promise<void>;
+}
+
+// A reconnect error must only invalidate the account whose lease produced it.
+function isolateReconnect(error: unknown): never {
+  if (error instanceof AppError && error.code === 'microsoft_reconnect_required')
+    throw new AppError(403, 'Reconnect the selected Microsoft account.', { code: 'desk_reconnect_required' });
+
+  throw error;
 }
 
 @injectable()
@@ -23,13 +33,15 @@ export class DeskAccess {
   async use<T>(
     userId: string,
     target: Pick<DeskInput, 'provider' | 'providerAccountId'>,
-    required: (GoogleCapability | MicrosoftCapability)[],
+    required: Permission[],
     work: (access: Access) => Promise<T>,
+    signal?: AbortSignal,
   ) {
+    signal?.throwIfAborted();
     const id = target.providerAccountId;
     if (!id || !required.length) throw new AppError(403, 'No connected account selected.');
     if (target.provider === 'google') {
-      const check = (permission: GoogleCapability | MicrosoftCapability) =>
+      const check = (permission: Permission) =>
         this.google.authorizedCredential(userId, permission as GoogleCapability, id);
       const account = await check(required[0]);
       const verify = async () => {
@@ -43,15 +55,55 @@ export class DeskAccess {
 
     if (target.provider !== 'microsoft') throw new AppError(403, 'No connected account selected.');
 
-    return this.microsoft.withAccess(userId, id, required[0] as MicrosoftCapability, async (token, account, assert) => {
-      const verify = async () => {
-        await assert();
-        for (const permission of required.slice(1))
-          await this.microsoft.authorizedAccount(userId, permission as MicrosoftCapability, id);
-      };
+    const [first, ...additional] = required as MicrosoftCapability[];
+
+    return this.microsoft.withAccess(userId, id, first, async (token, account, verify) => {
       await verify();
 
       return work({ token, sender: account.username, verify });
-    });
+    }, signal, additional);
   }
+}
+
+// MSAL cache leases are exclusive. Hold each account once, in a stable order even
+// when two messages use one another's sending accounts as contact sources.
+export function withDeskDispatch<T>(
+  access: DeskAccess,
+  userId: string,
+  input: DeskInput,
+  required: Permission[],
+  signal: AbortSignal,
+  work: (sender: Access, contactTokens?: ReadonlyMap<string, string>) => Promise<T>,
+): Promise<T> {
+  const contacts = new Set(input.recipientSources
+    ?.filter(source => source.provider === 'microsoft')
+    .map(source => source.providerAccountId!));
+  if (input.provider !== 'microsoft' || !contacts.size)
+    return access.use(userId, input, required, work, signal);
+
+  const senderId = input.providerAccountId!;
+  const accounts = [...new Set([senderId, ...contacts])].sort();
+  const held = new Map<string, Access>();
+
+  async function acquire(index: number): Promise<T> {
+    if (index === accounts.length) {
+      const verify = async () => {
+        for (const account of held.values()) await account.verify().catch(isolateReconnect);
+      };
+      const tokens = new Map([...contacts].map(id => [id, held.get(id)!.token]));
+
+      return work({ ...held.get(senderId)!, verify }, tokens);
+    }
+    const id = accounts[index];
+    const grants = id === senderId ? [...required] : [];
+    if (contacts.has(id)) grants.push('contacts.read');
+
+    return access.use(userId, { provider: 'microsoft', providerAccountId: id }, grants, account => {
+      held.set(id, account);
+
+      return acquire(index + 1).catch(isolateReconnect);
+    }, signal);
+  }
+
+  return acquire(0);
 }

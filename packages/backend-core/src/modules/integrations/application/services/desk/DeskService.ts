@@ -14,11 +14,12 @@ import { AppError } from '../../../../../shared/types/errorTypes.js';
 import { ApprovedExternalOperationFailure } from '../../../../../shared/integrations/ApprovedExternalOperationFailure.js';
 import { ApprovedExternalOperationService } from '../ApprovedExternalOperationService.js';
 import { operationKey as keyFor, recoverDeskItem } from './DeskRecovery.js';
-import { DeskAccess } from './DeskAccess.js';
+import { DeskAccess, withDeskDispatch } from './DeskAccess.js';
 import { validateDesk, permissions, readPermission, requireDeskWrite } from './DeskPolicy.js';
 
 const day = 86400000;
 const digest = (data: unknown) => createHash('sha256').update(JSON.stringify(data)).digest('hex');
+type RecipientSource = NonNullable<DeskInput['recipientSources']>[number];
 
 function documentEvidence(document: DeskDocument) {
   const hash = createHash('sha256').update(document.bytes).digest('hex');
@@ -134,15 +135,26 @@ export class DeskService {
     ];
   }
 
-  private async checkRecipients(userId: string, input: DeskInput) {
+  private connectedContact(userId: string, source: RecipientSource, contactTokens?: ReadonlyMap<string, string>) {
+    if (source.provider === 'microsoft' && contactTokens) {
+      const token = contactTokens.get(source.providerAccountId!);
+      if (!token) stale();
+
+      return this.gateway.contact(token, false, source.id);
+    }
+
+    return this.access.use(userId, source, ['contacts.read'], ({ token }) =>
+      this.gateway.contact(token, source.provider === 'google', source.id));
+  }
+
+  private async checkRecipients(userId: string, input: DeskInput, contactTokens?: ReadonlyMap<string, string>) {
     for (const source of input.recipientSources ?? []) {
       if (source.provider === 'local') {
         const contact = await this.get(userId, source.id);
         if (contact.input.kind !== 'contact' || contact.input.provider !== 'local' || contact.input.resourceId
           || contact.status !== 'completed' || contact.input.email !== source.email || contact.digest !== source.version) stale();
       } else {
-        const contact = await this.access.use(userId, source, ['contacts.read'], ({ token }) =>
-          this.gateway.contact(token, source.provider === 'google', source.id));
+        const contact = await this.connectedContact(userId, source, contactTokens);
         if (contact.id !== source.id || contact.version !== source.version || contact.email !== source.email) stale();
       }
     }
@@ -220,6 +232,7 @@ export class DeskService {
 
     const document = await this.artifact(userId, item.input);
     const current = await this.preview(userId, item.input, document);
+    requirePending(item, decision.revision);
     if (digest(current) !== digest(item.details)) stale();
     if (item.input.provider === 'local') return this.finish(userId, item, 'completed', 'Saved privately');
 
@@ -263,8 +276,8 @@ export class DeskService {
     };
     const context = { operationKey, approvedDigest: item.digest, abortSignal: AbortSignal.timeout(90000), authorizeDispatch };
 
-    return this.operations.execute(identity, context, authorizeDispatch, mark => this.access.use(
-      userId, input, permissions(input), async ({ token, sender, verify }) => {
+    return this.operations.execute(identity, context, authorizeDispatch, mark => withDeskDispatch(
+      this.access, userId, input, permissions(input), context.abortSignal, async ({ token, sender, verify }, contactTokens) => {
         const data = { input, token, sender, document };
         const details = await this.gateway.inspect(data);
         const header = Number(!!document) + Number(!!input.recipientSources?.length);
@@ -273,7 +286,7 @@ export class DeskService {
           || item.details.length !== header + 1 + parts(item.input).length * details.length
           || digest(item.details.slice(offset, offset + details.length)) !== digest(details)) stale();
         const message = await this.gateway.apply(data, operationKey, async () => {
-          await this.checkRecipients(userId, input);
+          await this.checkRecipients(userId, input, contactTokens);
           await verify();
           await authorizeDispatch();
           context.abortSignal.throwIfAborted();
