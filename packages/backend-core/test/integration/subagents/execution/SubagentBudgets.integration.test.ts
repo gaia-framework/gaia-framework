@@ -48,7 +48,9 @@ describe('Subagent aggregate budget admission through actual HTTP Runs', functio
 
   it('applies the same configured cost reservation to child and resumed model requests', async () => {
     await usingPolicy({
-      maxReservedCostMicroUnits: 24576,
+      // Admit one request. The 8K fixture reserves a quarter of its window for output,
+      // priced at two micro-units per token, plus one per reserved input token.
+      maxReservedCostMicroUnits: 8_192 + 2 * 2_048,
       modelReservations: {
         'subagent-fixture/parent': {
           tokenPricingCoversAllUsage: true,
