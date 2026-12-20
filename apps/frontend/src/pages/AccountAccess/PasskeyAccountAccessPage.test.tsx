@@ -49,7 +49,11 @@ describe('PasskeyAccountAccessPage', () => {
     expect(window.location.pathname).toBe('/account-access/passkeys');
     expect(window.location.search).toBe('');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue with passkey' }));
+    const action = screen.getByRole('button', { name: 'Continue with passkey' });
+    expect(action).toHaveClass('btn-primary');
+    expect(action.closest('.login-actions')).toHaveClass('gaia-themed-actions');
+    expect(action.closest('.login-panel')).toHaveClass('login-page__content');
+    fireEvent.click(action);
 
     await waitFor(() => expect(mocks.createPasskey).toHaveBeenCalledWith({ challenge: 'registration-challenge' }));
     expect(mocks.verifyWithPasskey).not.toHaveBeenCalled();

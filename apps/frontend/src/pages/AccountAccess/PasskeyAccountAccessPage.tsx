@@ -57,14 +57,14 @@ const PasskeyAccountAccessPage: React.FC = () => {
   return (
     <AccountAccessPanel title="Continue with a passkey" message={message}>
       {state === 'success' && returnUrl && (
-        <a className="btn login-button login-button--primary" href={returnUrl}>
+        <a className="btn btn-primary login-button" href={returnUrl}>
           Return to GAIA
         </a>
       )}
       {(state === 'ready' || state === 'error') && actionToken && (
         <button
           type="button"
-          className="btn login-button login-button--primary"
+          className="btn btn-primary login-button"
           onClick={() => void complete()}
         >
           {state === 'error' ? 'Try again' : 'Continue with passkey'}

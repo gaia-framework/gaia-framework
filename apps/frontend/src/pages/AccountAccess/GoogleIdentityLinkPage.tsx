@@ -117,10 +117,10 @@ const GoogleIdentityLinkPage: React.FC = () => {
         />
       )}
       {state === 'success' && (
-        <a className="btn login-button login-button--primary" href={successReturn}>Return to GAIA</a>
+        <a className="btn btn-primary login-button" href={successReturn}>Return to GAIA</a>
       )}
       {canChooseAgain && (
-        <button type="button" className="btn login-button login-button--primary" onClick={() => {
+        <button type="button" className="btn btn-primary login-button" onClick={() => {
           setErrorCode(null);
           setMessage(readyMessage);
           setState('ready');
@@ -131,7 +131,7 @@ const GoogleIdentityLinkPage: React.FC = () => {
       {state === 'error' && isValidLoopbackReturn(initial.returnUri) && (
         <button
           type="button"
-          className={`btn login-button login-button--${canChooseAgain ? 'secondary' : 'primary'}`}
+          className={`btn login-button ${canChooseAgain ? 'btn-outline-secondary' : 'btn-primary'}`}
           onClick={() => returnToGaia('error', message, errorCode)}
         >
           Return to GAIA

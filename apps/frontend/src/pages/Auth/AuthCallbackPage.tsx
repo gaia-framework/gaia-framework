@@ -327,7 +327,7 @@ const AuthCallbackPage: React.FC<Props> = () => {
   if (appReturn) {
     return (
       <AccountAccessPanel title="Microsoft sign-in" message={appReturn.message}>
-        <a className="btn login-button login-button--primary" href={appReturn.url}>Return to GAIA</a>
+        <a className="btn btn-primary login-button" href={appReturn.url}>Return to GAIA</a>
       </AccountAccessPanel>
     );
   }
