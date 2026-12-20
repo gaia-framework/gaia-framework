@@ -884,6 +884,13 @@ mcp:
     githubPat: ${MCP_GITHUB_PERSONAL_ACCESS_TOKEN:-""}
 
 integrations:
+  desk:
+    contactWrites: ${DESK_CONTACT_WRITES_ENABLED:-false}
+    mailDrafts: ${DESK_MAIL_DRAFTS_ENABLED:-false}
+    mailOrganization: ${DESK_MAIL_ORGANIZATION_ENABLED:-false}
+    mailSend: ${DESK_MAIL_SEND_ENABLED:-false}
+    fileCreation: ${DESK_FILE_CREATION_ENABLED:-false}
+    fileChanges: ${DESK_FILE_CHANGES_ENABLED:-false}
   oauthTokenEncryptionKey: ${INTEGRATION_OAUTH_TOKEN_ENCRYPTION_KEY:-""}
 
   x:

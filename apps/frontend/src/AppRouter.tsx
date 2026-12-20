@@ -19,6 +19,7 @@ const IntegrationsPage = lazy(() => import('./components/Modals/Settings/integra
 const ProjectsPage = lazy(() => import('./pages/Projects/ProjectsPage'));
 const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'));
 const WatchersPage = lazy(() => import('./pages/Watchers/WatchersPage'));
+const DeskPage = lazy(() => import('./pages/Desk/DeskPage'));
 const ActivityPage = lazy(() => import('./pages/Activity/ActivityPage'));
 const InsightsPage = lazy(() => import('./pages/Insights/InsightsPage'));
 const WorkflowsPage = lazy(() => import('./pages/Workflows/WorkflowsPage'));
@@ -112,6 +113,7 @@ const pageTitles: Record<string, string> = {
   '/projects': 'Projects', '/projects/:projectId': 'Project', '/speech/:mode': 'Speech',
   '/computers': 'Computers',
   '/watchers': 'Watchers',
+  '/desk': 'Personal desk',
   '/activity': 'Activity',
   '/insights': 'Insights',
   '/workflows': 'Workflows',
@@ -166,6 +168,7 @@ const AppRouter: React.FC = () => {
         <Route path="projects/:projectId" element={<ProjectsPage />} />
         <Route path="tasks" element={<Suspense fallback={<RouteFallback />}><TasksPage /></Suspense>} />
         <Route path="watchers" element={<Suspense fallback={<RouteFallback />}><WatchersPage /></Suspense>} />
+        <Route path="desk/:id?" element={<Suspense fallback={<RouteFallback />}><DeskPage /></Suspense>} />
         <Route path="activity/:id?" element={<Suspense fallback={<RouteFallback />}><ActivityPage /></Suspense>} />
         <Route path="insights/:id?" element={<Suspense fallback={<RouteFallback />}><InsightsPage /></Suspense>} />
         <Route path="workflows" element={<Suspense fallback={<RouteFallback />}><WorkflowsPage /></Suspense>} />

@@ -65,6 +65,79 @@ Existing GAIA SDK/native models already accept its absence. Consumers generated 
 HTTP contract must update that field before enabling Microsoft. Use each provider's account endpoint
 for its complete permission, reconnect and default-account state.
 
+### Personal desk
+
+Open **Personal desk** from Integrations or Activity. People, Mail and Files share the same owner-only review history across web, Windows, Android and iOS. A private GAIA contact, draft or document needs no connected account. Keep it private or explicitly choose a connected account when preparing a separate operation.
+
+**People.** Save an email address or phone number and optionally a private nickname. Select the exact entry when composing. Matching names never merge two contacts. A selected address carries its source, account and version. A changed address or stale version requires a new selection. Directly typed addresses remain literal. Review all recipients, including Cc and Bcc, before sending. Google contact edits require a current revision and supported fields. For edits to existing Outlook contacts, use Outlook.
+
+**Mail.** Choose a mailbox, select individual messages and review bounded excerpts. The groups in the summary highlight possible requests and dates. Check the originals for full context. A selected message cannot create a task or send a reply. Saving a draft to a mailbox and sending are separate approvals. A send creates a separate message and may leave the earlier draft in the mailbox. A threaded Outlook reply requires the original recipient, with no additional recipients or attachments. For a new message you can attach a saved private document. Organizing affects only the selected messages. A failed batch can leave some messages changed, so read the individual outcomes before deciding what to do next.
+
+Use **Follow-ups** for a specific single-recipient message from Sent. Select the mailbox, confirm the expected recipient and choose a future time in your displayed time zone. Enable the corresponding mailbox and follow-up category in [Insights](./proactive-intelligence.md). A watch checks for replies without sending an email.
+
+**Inbox briefings.** In Mail, choose More actions and then Inbox briefings. Select an authorized mailbox, a check time, weekdays or every day, and the last 12 or 24 hours. GAIA checks the unread count in the inbox. A partial result is a lower bound. Turning on mailbox reading alone does not schedule any checks. Stop a schedule here at any time.
+
+**Files.** Create plain text, Markdown or a Word document from text. Compare the saved text of two private documents or two supported Google Docs. A comparison excludes formatting. To revise a private document, make a copy and review it. Google edits are restricted to a verified simple document and use a revision guard. Review the proposed text range. Use the provider editor for complex documents. The Word writer creates a new file from literal paragraphs. It never opens a supplied archive, template, macro or local path. It runs in a bounded worker thread in the application process. Do not extend it to parse arbitrary provider bytes.
+
+Connect a provider in Integrations and enable only the permissions you intend to use. Creating a document in Google Drive requires the per-file grant. Google editing also requires access to that particular file. OneDrive creation defaults to the GAIA app folder. Selecting another folder can require broader write access. Some shared resources, file types and operations with insufficient conflict checks are unavailable. See [Google setup](../deployment/google-workspace.md) and [Microsoft setup](../deployment/microsoft-workspace.md).
+
+#### Developer contract
+
+The provisioned **GAIA Personal desk health** dashboard uses `desk_operations_total` by phase and result and the `desk_duration_ms` histogram. Monitor denied and stale reviews, unconfirmed writes, export failures and ledger recovery. These metrics exclude names, recipients, account IDs and content.
+
+Apply the normal database migrations and configure `integrations.oauthTokenEncryptionKey` before first use. Store the same key on every replica. A lost key makes existing encrypted records unreadable. The `integrations` tool group must be available to a chat or supported voice task for `prepare_desk_item`. That tool proposes a private contact, draft or document and returns an opaque review ID. Fresh chats, project-only contexts and workflow invocations are excluded. A spoken confirmation cannot approve a Desk action. Review the exact text, account and recipients on screen. Speech recognition can mishear names.
+
+#### Enabling connected changes
+
+Connected Desk writes default to off. Enable only the operations your deployment supports in `apps/backend/config.yaml` under `integrations.desk` or use the corresponding environment variables. Each operation still needs a connected account, its granted scope, the owner's enabled capability and a new on-screen review.
+
+| Setting | Environment variable | Allows |
+| --- | --- | --- |
+| `contactWrites` | `DESK_CONTACT_WRITES_ENABLED` | Supported contact changes |
+| `mailDrafts` | `DESK_MAIL_DRAFTS_ENABLED` | Saving a new draft in a mailbox |
+| `mailOrganization` | `DESK_MAIL_ORGANIZATION_ENABLED` | Organizing selected messages |
+| `mailSend` | `DESK_MAIL_SEND_ENABLED` | Sending from a separate Desk review |
+| `fileCreation` | `DESK_FILE_CREATION_ENABLED` | Creating a file or folder |
+| `fileChanges` | `DESK_FILE_CHANGES_ENABLED` | Supported copy, move, rename and edit actions |
+
+For example, set only `DESK_MAIL_DRAFTS_ENABLED=true` to try saving a connected draft without enabling Desk sends. Apply the same values to every API replica. These switches govern Desk operations. Existing integration tools have separate policies. A disabled operation is refused before preview, on approval and before provider dispatch. Owners can still inspect and cancel pending items. An operation already submitted to the provider may finish. Before re-enabling a suspended operation, cancel old pending reviews or let their 24-hour validity expire.
+
+#### Desk API and SDK
+
+The API uses the owner's session and standard cookie CSRF protection. Requests are under `/api/v1/integrations/desk`.
+
+| Request | Behavior |
+| --- | --- |
+| `GET /` | Recent reviews, private contacts and receipts |
+| `POST /search` | Bounded lookup in one authorized account and source, with a partial-results flag |
+| `POST /prepare` | Freeze a review, or replace a pending review with its ID and current revision. Summaries and comparisons return completed results. |
+| `GET /items/{id}` | Reload the latest record before rendering its review |
+| `POST /items/{id}/decision` | Submit `approve` or `cancel` with `reviewVersion: 1`, the displayed revision and digest |
+| `GET /items/{id}/download` | Download a completed private document as an attachment |
+
+A TypeScript client can create and inspect a private proposal without approving it.
+
+```ts
+const proposed = await client.integrations.prepareDesk({
+  provider: 'local',
+  kind: 'document',
+  title: 'Release notes',
+  format: 'docx',
+  body: 'The rollout is paused pending review.',
+})
+const current = await client.integrations.getDeskItem(proposed.id)
+// Render current.input, current.details, revision, expiry and status.
+// Keep approval in the explicit owner decision handler.
+```
+
+The original account arrays retain the previous permission vocabulary. Clients that understand Desk also read the optional `deskPermissions` object with `granted`, `enabled`, `missing` and `isDefaultFor`. The SDK combines these for callers. Use `capabilityVersion: 2` only when saving a complete set of enabled capabilities. Older clients preserve the permissions they cannot display. An OAuth grant and an enabled GAIA capability are both required.
+
+`DeskController` validates the closed request schema. `DeskService` resolves account access and previews through `DeskAccess` and `ConnectedDeskGateway`. `KnexDeskRepository` encrypts the payload, scopes reads to the owner and uses conditional updates to claim an exact revision. `ApprovedExternalOperationService` records a distinct operation for each batch member. Contact evidence and selected document content are checked again before dispatch. Desk excerpts are displayed as data and are excluded from the preparation tool result.
+
+Pending reviews and read-only results expire after 24 hours. Saved private originals persist. Most terminal receipts expire after seven days. Listing the Desk clears expired records for the owner. Inspect an uncertain outcome at the provider. A stalled dispatch is checked against the operation ledger on read after 30 minutes. Recovery never repeats a send. A confirmation means the provider accepted the operation. It cannot establish delivery to an inbox.
+
+If a review is stale, reload it and verify the current selection. For missing provider actions, check enabled capabilities, granted scopes, provider configuration and account status. For a missing spoken proposal, verify the delegated task result and ask for missing text. Never approve a guessed recipient.
+
 ### Gmail, Google Drive and Calendar
 
 Google Workspace uses a separate account connection from Google sign-in. In Settings → Integrations,
@@ -150,14 +223,13 @@ create/update/cancel events and respond to invitations. Every calendar write req
 Microsoft exposes corresponding account lifecycle routes under `/microsoft`: `oauth/start`,
 `oauth/transactions/:txnId`, `accounts`, `accounts/:id`, `defaults/:service`, `accounts/:id/calendars`,
 `accounts/:id/default-calendar` and `downloads/:id`. Microsoft default service names are `outlook`,
-`onedrive` and `calendar`. The SDK adds typed Microsoft lifecycle methods,
+`onedrive`, `contacts` and `calendar`. The SDK adds typed Microsoft lifecycle methods,
 `listIntegrationCalendars(provider, accountId, pageToken?)`,
 `setPreferredIntegrationCalendar(provider, accountId, calendarId)` and `downloadMicrosoftFile(id)`.
 
 Calendar previews include exact account/calendar identity, before/after fields, time zones, attendees,
 notification effects and whether the change applies to one occurrence or an entire recurring series.
-Future-only series splitting, calendar administration, OneDrive writes and mailbox management are outside
-this delivery. Changing defaults cannot redirect an already approved action. Stale events require a new approval.
+Use Personal desk for supported OneDrive writes and mailbox organization. Future-only series splitting and calendar administration remain unavailable. Changing defaults cannot redirect an already approved action. Stale events require a new approval.
 
 Microsoft mail acceptance is not proof of delivery. Unknown send/write outcomes cannot be automatically
 repeated. Personal-account availability is derived from accessible events; organizational scheduling can

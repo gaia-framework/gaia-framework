@@ -1,3 +1,4 @@
+import { requireWorkspaceRead } from '../../../../../../shared/integrations/WorkspaceReadPolicy.js';
 import { inject, injectable } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import { BaseTool } from '../../base/BaseTool.js';
@@ -164,7 +165,7 @@ abstract class GoogleWorkspaceTool extends BaseTool {
 
     return definition.operation === 'gmail.send'
       ? this.google.prepareSend(userId, args as Record<string, unknown>)
-      : this.google.prepareRead(userId, definition.operation, args as Record<string, unknown>);
+      : this.google.prepareRead(userId, requireWorkspaceRead(definition.operation), args as Record<string, unknown>);
   }
 
   getFunctions(): ToolFunctionSpec[] {
@@ -180,7 +181,7 @@ abstract class GoogleWorkspaceTool extends BaseTool {
         },
       } : {}),
       handler: async (args: Record<string, unknown>, userId, _conversationId, context) => {
-        if (definition.operation !== 'gmail.send') return this.google.execute(userId, definition.operation, args);
+        if (definition.operation !== 'gmail.send') return this.google.execute(userId, requireWorkspaceRead(definition.operation), args);
 
         if (!context?.runId || !context.invocation?.providerToolCallId || typeof args.digest !== 'string') {
           throw new ToolExecutionFailure(

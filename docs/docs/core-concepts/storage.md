@@ -13,7 +13,7 @@ processing.
 
 ## Media Registry And Library
 
-Every durable image, audio, video, document, or downloadable file has one Media record containing its owner, type,
+The registry stores one Media record per durable media asset. It records the owner, type,
 MIME type, size, content hash, origin, and private storage coordinates. Canonical content stores only
 `{ type, mediaId }`; bucket names, keys, physical paths, signed URLs, and base64 are infrastructure
 details and never enter durable Run or Message JSON.
@@ -38,6 +38,23 @@ artifacts whose MIME type is image, audio, or video. Safe non-artifact image, au
 retain inline delivery. Workspace output and its
 `media_references` rows commit in one database transaction, so referenced artifacts cannot be
 permanently deleted while a Workspace Run or Message still owns them.
+
+## Personal desk storage
+
+[Personal desk](./integrations.md#personal-desk) keeps private document text, contacts, drafts and
+review details in encrypted SQL payloads in `integration_desk`. The database also holds searchable
+metadata such as owner, kind, status and expiry. Preserve `integrations.oauthTokenEncryptionKey`
+in a secret store. Configure every replica with that key, including after a database restore.
+
+A completed private document is rendered on demand for its owner. The
+[download endpoint](./integrations.md#developer-contract) returns an attachment with `no-store`.
+It creates no Media record, bucket URL or workspace path. Restoring object storage alone cannot
+recover these documents.
+
+Pending reviews and read-only results expire after 24 hours. Saved private originals persist.
+Most terminal receipts expire after seven days. Listing the Desk removes expired rows for the
+owner except those still `dispatching` or `unknown`. Follow the
+[recovery procedure](./activity-recovery.md#recover-a-personal-desk-action) for unresolved writes.
 
 ## Message Media Lifecycle
 

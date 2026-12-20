@@ -225,6 +225,7 @@ export function VoiceActivity({ live, onReturn, videoReview }: {
       className={'voice-task-modal voice-activity-modal ' + theme} data-bs-theme={theme} aria-labelledby={titleId}>
       <Modal.Header closeButton><Modal.Title ref={title} tabIndex={-1} id={titleId}>Activity</Modal.Title></Modal.Header>
       <Modal.Body className="voice-activity-body">
+        <a href={import.meta.env.BASE_URL + "desk"} target="_blank" rel="noopener noreferrer" className="text-reset">Review contacts, drafts and files in your personal desk</a>
         <ConversationSubagents conversationId={live.conversationId} embedded onInspectionChange={setInspectingSubagents}
           parents={parents} activity={activity} messages={[]} titles={titles}>
         <div className={'voice-activity-layout' + (selected ? ' has-selection' : '')}>

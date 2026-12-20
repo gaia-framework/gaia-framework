@@ -17,6 +17,7 @@ const routerFiles: Record<string, string> = {
   CodeReviewRouter: 'code-review/infrastructure/api/CodeReviewRouter.ts',
   CodeReviewWebhookRouter: 'code-review/infrastructure/api/CodeReviewWebhookRouter.ts',
   ExecutionRunRouter: 'executions/infrastructure/api/ExecutionRunRouter.ts',
+  DeskController: 'integrations/infrastructure/api/DeskController.ts',
   IntegrationsRouter: 'integrations/infrastructure/api/IntegrationsRouter.ts',
   GoogleIntegrationsController: 'integrations/infrastructure/api/GoogleIntegrationsController.ts',
   MicrosoftIntegrationsController: 'integrations/infrastructure/api/MicrosoftIntegrationsController.ts',

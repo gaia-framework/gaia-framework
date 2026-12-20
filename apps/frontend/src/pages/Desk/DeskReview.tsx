@@ -1,0 +1,92 @@
+import type { DeskItem } from '@gaia-framework/core-sdk';
+import { labels } from './DeskForm';
+import { documentEvidence } from './documentEvidence';
+
+const caption: Record<string, string> = {
+  title: 'Title', to: 'To', cc: 'Cc', bcc: 'Bcc', email: 'Email', alias: 'Nickname', phone: 'Phone',
+  format: 'File format', body: 'Content', action: 'Action', providerAccountId: 'Account reference',
+  recipientSources: 'Contact references', attachmentId: 'Attachment reference', resourceId: 'Source reference', version: 'Source version',
+  destinationId: 'Destination reference', ids: 'Selected items',
+};
+
+const contactKeys = new Set(['id', 'provider', 'providerAccountId', 'version', 'email']);
+
+function completeInput(item: DeskItem) {
+  const { input } = item;
+  if (!input.title?.trim() || (input.provider !== 'local' && !input.providerAccountId)) return false;
+  if (input.kind === 'send' && (!input.to?.length || !input.body?.trim() || input.provider === 'local')) return false;
+  if ((input.attachmentId || input.kind === 'document') && !documentEvidence(item)) return false;
+  if (input.resourceId && !input.version) return false;
+
+  return (input.recipientSources ?? []).every(source =>
+    source.id && source.version && input.to?.includes(source.email)
+    && (source.provider === 'local' || (['google', 'microsoft'].includes(source.provider) && source.providerAccountId))
+    && Object.keys(source).every(key => contactKeys.has(key)));
+}
+
+export function canReview(item: DeskItem) {
+  return item.status === 'pending' && Object.hasOwn(labels, item.input.kind) && ['google', 'microsoft', 'local'].includes(item.input.provider) && item.details.length > 0
+    && item.details.every(line => typeof line === 'string') && item.details.some(line => line.trim()) && completeInput(item) && /^[a-f0-9]{64}$/.test(item.digest)
+    && Number.isInteger(item.revision) && item.revision > 0 && Date.parse(item.expiresAt) > Date.now()
+    && Object.keys(item.input).every(key => key === 'kind' || key === 'provider' || Object.hasOwn(caption, key));
+}
+
+export default function DeskReview({ item, busy, choose, edit, download, close }: Readonly<{
+  item: DeskItem; busy: boolean; choose: (action: 'approve' | 'cancel') => void;
+  edit: (mode: 'edit' | 'send' | 'copy') => void; download: () => void; close: () => void;
+}>) {
+  const { input } = item;
+  const privateItem = input.provider === 'local';
+  const pending = item.status === 'pending';
+  const saved = item.status === 'completed';
+  const email = input.kind === 'draft' || input.kind === 'send';
+  const fieldLabels = email ? { ...caption, title: 'Subject', body: 'Message' } : caption;
+  const reviewLabel = input.kind === 'send' ? 'Review before sending' : 'Review before saving';
+  const action = privateItem ? 'Save privately' : labels[input.kind];
+  const copyable = saved && ['draft', 'document'].includes(input.kind);
+  const entries = Object.entries(input).filter(([field]) => field !== 'provider' && field !== 'kind');
+  const fields = ['to', 'cc', 'bcc', 'title', 'email', 'phone', 'alias', 'format', 'action', 'body'];
+  const details = entries.filter(([key, value]) => fields.includes(key)
+    && !(Array.isArray(value) && value.length === 0)).sort(([a], [b]) => fields.indexOf(a) - fields.indexOf(b));
+  const references = entries.filter(([key]) => !fields.includes(key) && key !== 'recipientSources');
+  for (const source of input.recipientSources ?? []) {
+    references.push(['recipientSources', [source.email, source.provider, source.providerAccountId, source.id, source.version].filter(Boolean).join(' · ')]);
+  }
+  const fileInfo = documentEvidence(item);
+
+  return <section className="desk-review" aria-label="Item details">
+    <div className="desk-line">
+      <div>
+        <span className="desk-caption">{pending ? reviewLabel : item.status} · Revision {item.revision}</span>
+        <h2>{labels[input.kind] ?? 'Unsupported action'}</h2>
+      </div>
+      <button type="button" onClick={close} disabled={busy}>Close</button>
+    </div>
+    {item.result && <p className="desk-outcome" role="status">{item.result}</p>}
+    {item.details.map((line, index) => <div className="desk-detail" key={index}>
+      {fileInfo && line === fileInfo.line ? fileInfo.name + ' · ' + fileInfo.bytes + ' bytes' : line}
+    </div>)}
+    <dl>
+      {details.map(([key, value]) => <div key={key}>
+        <dt>{fieldLabels[key] ?? key}</dt>
+        <dd>{Array.isArray(value) ? value.join(', ') || 'None' : value}</dd>
+      </div>)}
+    </dl>
+    {(references.length > 0 || fileInfo) && <details className="desk-detail">
+      <summary>Verification details</summary>
+      {fileInfo && <div>SHA-256 · {fileInfo.hash}</div>}
+      {references.map(([field, value], index) => <div key={field + index}>{caption[field] ?? field} · {String(value)}</div>)}
+    </details>}
+    {pending && !canReview(item) && <p role="alert">This review is incomplete or expired. Refresh before continuing.</p>}
+    <div className="desk-actions">
+      {pending && <>
+        <button disabled={busy} type="button" onClick={() => choose('cancel')}>Discard</button>
+        <button disabled={busy || !canReview(item)} type="button" onClick={() => edit('edit')}>Edit</button>
+        <button className="desk-primary" disabled={busy || !canReview(item)} type="button" onClick={() => choose('approve')}>{action}</button>
+      </>}
+      {copyable && <button type="button" onClick={() => edit('copy')}>Revise a copy</button>}
+      {saved && input.kind === 'draft' && <button type="button" onClick={() => edit('send')}>Prepare a separate send</button>}
+      {saved && privateItem && input.kind === 'document' && <button type="button" onClick={download}>Download</button>}
+    </div>
+  </section>;
+}

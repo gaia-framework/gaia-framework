@@ -13,6 +13,10 @@ export type Integration = IntegrationAccount;
 export class IntegrationsService {
   constructor(private readonly client: GaiaFrameworkClient) {}
 
+  get desk() {
+    return this.client.integrations;
+  }
+
   get personalMcp() {
     return this.client.integrations;
   }
@@ -34,7 +38,7 @@ export class IntegrationsService {
   }
 
   setMicrosoftCapabilities(id: string, capabilities: MicrosoftCapability[]) {
-    return this.client.integrations.setMicrosoftCapabilities(id, capabilities);
+    return this.client.integrations.setMicrosoftCapabilities(id, capabilities, 2);
   }
 
   setMicrosoftDefault(service: MicrosoftIntegrationServiceName, id: string) {
@@ -62,7 +66,7 @@ export class IntegrationsService {
   }
 
   setGoogleCapabilities(id: string, capabilities: GoogleCapability[]) {
-    return this.client.integrations.setGoogleCapabilities(id, capabilities);
+    return this.client.integrations.setGoogleCapabilities(id, capabilities, 2);
   }
 
   setGoogleDefault(service: GoogleIntegrationServiceName, id: string) {

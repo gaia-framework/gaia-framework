@@ -1,4 +1,6 @@
 import type { ContinuityService as ActivityContinuity } from '../../delegation/application/continuity/ContinuityService.js';
+import { MailBriefings } from './mail/MailBriefings.js';
+import { MailFollowUps } from './mail/MailFollowUps.js';
 import { investigating } from './continuity/GoalProgress.js';
 import { SpokenBriefing, type VoiceRequest } from './continuity/SpokenBriefing.js';
 import { interruptionHold } from './Availability.js';
@@ -202,6 +204,14 @@ export class InsightService {
       this.display.bind(this),
     );
   }
+  get mailBriefings() {
+    return new MailBriefings(this.db, this.sources, this.config, this.clock);
+  }
+
+  get mailFollowUps() {
+    return new MailFollowUps(this.db, this.sources, this.config, this.clock);
+  }
+
   get operations() {
     return new InsightOperations(this.db, this.sources, this.config, this.clock);
   }

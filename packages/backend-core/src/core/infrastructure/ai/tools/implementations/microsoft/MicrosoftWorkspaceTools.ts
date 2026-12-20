@@ -1,3 +1,4 @@
+import { requireWorkspaceRead } from '../../../../../../shared/integrations/WorkspaceReadPolicy.js';
 import { inject, injectable } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
 import { BaseTool } from '../../base/BaseTool.js';
@@ -192,7 +193,7 @@ abstract class MicrosoftWorkspaceTool extends BaseTool {
 
     return definition.operation === 'outlook.send'
       ? this.microsoft.prepareSend(userId, args as Record<string, unknown>)
-      : this.microsoft.prepareRead(userId, definition.operation, args as Record<string, unknown>);
+      : this.microsoft.prepareRead(userId, requireWorkspaceRead(definition.operation), args as Record<string, unknown>);
   }
 
   getFunctions(): ToolFunctionSpec[] {
@@ -226,7 +227,7 @@ abstract class MicrosoftWorkspaceTool extends BaseTool {
       handler: async (args: Record<string, unknown>, userId, _conversationId, context) => {
         if (definition.operation !== 'outlook.send') {
           try {
-            return await this.microsoft.execute(userId, definition.operation, args, undefined, context?.abortSignal);
+            return await this.microsoft.execute(userId, requireWorkspaceRead(definition.operation), args, undefined, context?.abortSignal);
           } catch (error) {
             translateIntegrationReadFailure(error, context?.abortSignal);
           }

@@ -3080,6 +3080,7 @@ __metadata:
     express-rate-limit: "npm:^8.7.1"
     express-validator: "npm:7.3.2"
     fast-glob: "npm:^3.3.3"
+    fflate: "npm:~0.8.2"
     figlet: "npm:1.12.0"
     file-type: "npm:^22.1.1"
     fluent-ffmpeg: "npm:^2.1.3"

@@ -2,6 +2,11 @@ import { SharedTypes } from '../../../../shared/di/types.js';
 import { IntegrationApplicationTypes } from '../../application/di/types.js';
 
 export const IntegrationTypes = {
+  DeskService: Symbol.for('DeskService'),
+  DeskRepository: Symbol.for('DeskRepository'),
+  DeskAccess: Symbol.for('DeskAccess'),
+  DeskRenderer: Symbol.for('DeskRenderer'),
+  DeskGateway: Symbol.for('DeskGateway'),
   GoogleCalendarService: SharedTypes.GoogleCalendarService,
   MicrosoftCalendarService: SharedTypes.MicrosoftCalendarService,
   ExternalOperationRepository: Symbol.for('ExternalOperationRepository'),

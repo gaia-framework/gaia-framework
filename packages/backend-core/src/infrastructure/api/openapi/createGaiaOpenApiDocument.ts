@@ -72,6 +72,7 @@ export function getGaiaHttpContracts() {
 
 /** These adapters register directly on IntegrationsRouter through mount(router, ...). */
 const integrationAdapterMounts: Readonly<Record<string, string>> = {
+  DeskController: gaiaRouterMounts.IntegrationsRouter,
   GoogleIntegrationsController: gaiaRouterMounts.IntegrationsRouter,
   MicrosoftIntegrationsController: gaiaRouterMounts.IntegrationsRouter,
 };

@@ -1,3 +1,5 @@
+import { GOOGLE_CAPABILITIES } from '../../../../src/shared/integrations/google/GoogleIntegrationService.js';
+import { MICROSOFT_CAPABILITIES } from '../../../../src/shared/integrations/microsoft/MicrosoftIntegrationService.js';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import express, { type RequestHandler } from 'express';
@@ -119,7 +121,12 @@ describe('Workspace integration HTTP contracts', () => {
     validateResponse('/', 'get', 200, available._getJSONData());
 
     assert.equal(available._getJSONData().integrations.length, 2);
-    assert.equal(available._getJSONData().integrations[0].capabilities.length, 5);
+    const catalog = available._getJSONData().integrations;
+    for (const item of catalog) {
+      const expected = item.provider === 'google' ? GOOGLE_CAPABILITIES : MICROSOFT_CAPABILITIES;
+      const ids = item.capabilities.map((entry: { id: string }) => entry.id);
+      assert.deepEqual(ids.sort(), [...expected].sort());
+    }
 
     const connected = createResponse<Response>();
 

@@ -36,13 +36,17 @@ Configure delegated Microsoft Graph permissions, not application permissions:
 | Read Outlook | `Mail.Read` |
 | Send Outlook | `Mail.Send` |
 | Read OneDrive | `Files.Read` |
+| Find contacts | `Contacts.Read` |
+| Create contacts | `Contacts.ReadWrite` |
+| Save drafts or organize messages | `Mail.ReadWrite` |
+| Create documents in the app folder | `Files.ReadWrite.AppFolder` |
+| Manage supported files elsewhere in OneDrive | `Files.ReadWrite` |
 | Read Calendar | `Calendars.Read` |
 | Manage calendar events | `Calendars.ReadWrite` |
 
 GAIA derives requested permissions from the user's selected capabilities; do not add a static
 `oauth.scopes` list to this provider. Calendar write permission also grants
-provider read access; the user still controls which capabilities GAIA enables. No mailbox modification,
-OneDrive write, calendar-sharing or tenant-wide application permission is required. Tenant administrators
+provider read access; the user still controls which capabilities GAIA enables. [Personal desk](../core-concepts/integrations.md#personal-desk) checks draft, organization, send and file permissions separately. Select the least access needed. Calendar-sharing and tenant-wide application permissions are unnecessary. Tenant administrators
 may require approval for delegated consent. See the [Graph permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference).
 
 ## Configure GAIA

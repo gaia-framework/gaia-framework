@@ -187,6 +187,7 @@
     "express-rate-limit": "^8.7.1",
     "express-validator": "7.3.2",
     "fast-glob": "^3.3.3",
+    "fflate": "~0.8.2",
     "figlet": "1.12.0",
     "file-type": "^22.1.1",
     "fluent-ffmpeg": "^2.1.3",

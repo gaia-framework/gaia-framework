@@ -3,6 +3,58 @@ import { test } from 'node:test';
 import { InsightsClient } from '../src/clients/InsightsClient';
 import { InsightActions } from '../src/models/insights/Insight';
 
+test('mail briefings use explicit owner opt-in with local schedule and bounded Inbox count', async () => {
+  const path = '/me/insights/mail-briefings';
+  const input = {
+    provider: 'microsoft', providerAccountId: 'work', lookbackHours: 12,
+    timeZone: 'America/New_York', localTime: '10:30', weekdaysOnly: true,
+  } as const;
+  const created = { ...input, id: 'schedule', status: 'scheduled' };
+  const client = new InsightsClient({
+    async request(url, init) {
+      if (init.method === 'DELETE') {
+        assert.equal(url, path + '/items/schedule');
+        return Response.json({ cancelled: true });
+      }
+      assert.equal(url, path);
+      if (init.method === 'GET') return Response.json({ items: [{ ...created, status: 'available', unread: 12, partial: false }] });
+      assert.equal(init.method, 'POST');
+      assert.deepEqual(JSON.parse(String(init.body)), input);
+      return Response.json(created);
+    },
+  });
+  assert.deepEqual(await client.scheduleMailBriefing(input), created);
+  assert.equal((await client.mailBriefings()).items[0].unread, 12);
+  assert.deepEqual(await client.cancelMailBriefing('schedule'), { cancelled: true });
+  assert.throws(() => client.cancelMailBriefing('../other'), TypeError);
+});
+
+test('mail follow-ups use owner-only Insights requests with exact recipient, message and deadline', async () => {
+  const path = '/me/insights/mail-follow-ups';
+  const input = {
+    provider: 'microsoft', providerAccountId: 'work', messageId: 'sent', version: 'c1',
+    expectedEmail: 'owner@example.test', dueAt: '2027-01-01T19:00:00.000Z', timeZone: 'America/New_York',
+  } as const;
+  const created = { ...input, id: 'watch', status: 'waiting' };
+  const client = new InsightsClient({
+    async request(url, init) {
+      if (init.method === 'DELETE') {
+        assert.equal(url, path + '/items/watch');
+        return Response.json({ cancelled: true });
+      }
+      assert.equal(url, path);
+      if (init.method === 'GET') return Response.json({ items: [created] });
+      assert.equal(init.method, 'POST');
+      assert.deepEqual(JSON.parse(String(init.body)), input);
+      return Response.json(created);
+    },
+  });
+  assert.deepEqual(await client.followMail(input), created);
+  assert.deepEqual((await client.mailFollowUps()).items, [created]);
+  assert.deepEqual(await client.cancelMailFollowUp('watch'), { cancelled: true });
+  assert.throws(() => client.cancelMailFollowUp('../other'), TypeError);
+});
+
 test('situation edits are revision checked and keep the selected project, Assistant and zero limit', async () => {
   const scope = { projectId: 'project', assistantId: 'assistant' };
   const commands: unknown[] = [];

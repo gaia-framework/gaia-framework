@@ -1,0 +1,242 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { FiFileText, FiInbox, FiUsers } from 'react-icons/fi';
+import type { DeskInput, DeskItem, DeskEntry } from '@gaia-framework/core-sdk';
+import { useServices } from '../../hooks/useServices';
+import { useTheme } from '../../hooks/useTheme';
+import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
+import DeskForm, { type Account, labels, permitted } from './DeskForm';
+import InboxBriefings from './InboxBriefings';
+import MailFollowUps from './MailFollowUps';
+import DeskReview from './DeskReview';
+import { matchesAttachment, verifiedDownload } from './documentEvidence';
+import './Desk.css';
+
+const groups = [
+  { title: 'People', summary: 'Save addresses and nicknames.', icon: FiUsers, actions: ['contact'] },
+  { title: 'Mail', summary: 'Draft mail and track replies.', icon: FiInbox, actions: ['draft', 'summary', 'organize', 'send'] },
+  { title: 'Files', summary: 'Create, compare or update files.', icon: FiFileText, actions: ['document', 'folder', 'compare', 'edit', 'copy', 'rename', 'move'] },
+] as const;
+
+const statusLabels: Record<DeskItem['status'], string> = {
+  pending: 'Review', completed: 'Completed', cancelled: 'Canceled', dispatching: 'In progress',
+  failed: 'Failed', unknown: 'Check provider',
+};
+
+type Editing = { input: DeskInput; id?: string; revision?: number };
+
+function failureMessage(error: unknown) {
+  const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+  switch (status) {
+    case 400: return 'Check the selected account, fields and addresses. Each recipient should appear only once.';
+    case 403: return 'Check account permissions in Integrations. Your server may also restrict this action.';
+    case 404: return 'This selection expired or is unavailable. Return to your desk and choose it again.';
+    case 409: return 'A contact, source or review changed. Reload the item and verify your selection again.';
+    case 422: return 'This change is unsupported. Check the original in the connected service.';
+    case 429: return 'Too many recent requests. Wait a moment, then refresh to check the result.';
+    default: return 'Could not confirm this action. Check the latest status before trying again.';
+  }
+}
+
+export default function DeskPage() {
+  const { theme } = useTheme();
+  const { integrationsService } = useServices();
+  const desk = integrationsService.desk;
+  const navigate = useNavigate();
+  const { id } = useParams();
+  const [items, setItems] = useState<DeskItem[]>([]);
+  const [contacts, setContacts] = useState<DeskEntry[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [tracking, setTracking] = useState<'replies' | 'inbox'>();
+  const [editing, setEditing] = useState<Editing>();
+  const [item, setItem] = useState<DeskItem>();
+  const [busy, setBusy] = useState(true);
+  const [query, setQuery] = useState('');
+  const [reload, refresh] = useState(0);
+  const [error, report] = useState('');
+  const [accountWarning, warn] = useState(false);
+  const lock = useRef(false);
+  const generation = useRef(0);
+  const root = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const current = ++generation.current;
+    setBusy(true);
+    setTracking(undefined);
+    setItem(undefined);
+    setEditing(undefined);
+    report('');
+    const list = async () => {
+      const [content, review, google, microsoft] = await Promise.all([
+        desk.listDesk(), id ? desk.getDeskItem(id) : undefined,
+        integrationsService.listGoogleAccounts().catch(() => undefined),
+        integrationsService.listMicrosoftAccounts().catch(() => undefined),
+      ]);
+      if (current !== generation.current) return;
+      const all = [...google?.accounts ?? [], ...microsoft?.accounts ?? []];
+      warn(!google && !microsoft);
+      setAccounts(all.filter(account => account.status === 'connected').map(account => ({
+        provider: account.provider,
+        id: account.providerAccountId,
+        label: (account.provider === 'google' ? 'Google' : 'Microsoft') + ' · ' + (account.email ?? account.providerAccountUsername),
+        permissions: account.enabledCapabilities.filter(permission => (account.grantedCapabilities as string[]).includes(permission)),
+      })));
+      setItems(content.items);
+      setContacts(content.contacts);
+      setItem(review);
+    };
+    void list().catch(() => {
+      if (current === generation.current) report('Could not refresh this desk. Check your connection or return to the desk.');
+    }).finally(() => {
+      if (current === generation.current) setBusy(false);
+    });
+
+    return () => { generation.current = current + 1; };
+  }, [desk, integrationsService, id, reload]);
+
+  useEffect(() => {
+    root.current?.scrollTo?.(0, 0);
+  }, [id, editing]);
+
+  function home() {
+    setEditing(undefined);
+    setItem(undefined);
+    void navigate('/desk');
+    refresh(count => count + 1);
+  }
+
+  async function perform(work: () => Promise<DeskItem>) {
+    if (lock.current) return;
+    const current = generation.current;
+    lock.current = true;
+    setBusy(true);
+    report('');
+    try {
+      const response = await work();
+      if (current !== generation.current) return;
+      setEditing(undefined);
+      if (id !== response.id) {
+        setItem(undefined);
+        void navigate('/desk/' + encodeURIComponent(response.id));
+      } else {
+        setItem(response);
+      }
+    } catch (error) {
+      if (current === generation.current) report(failureMessage(error));
+    } finally {
+      lock.current = false;
+      if (current === generation.current) setBusy(false);
+    }
+  }
+
+  async function decide(record: DeskItem, decision: 'approve' | 'cancel') {
+    if (decision === 'approve' && record.input.attachmentId) {
+      const source = await desk.getDeskItem(record.input.attachmentId);
+      if (!matchesAttachment(record, source)) {
+        throw Object.assign(new Error('Attachment changed.'), { status: 409 });
+      }
+    }
+
+    return desk.decideDesk(record.id, { decision, digest: record.digest, revision: record.revision, reviewVersion: 1 });
+  }
+
+  async function download(record: DeskItem) {
+    try {
+      const response = await desk.downloadDeskDocument(record.id);
+      const url = URL.createObjectURL(await verifiedDownload(record, response));
+      const anchor = document.createElement('a');
+      const suffix = record.input.format === 'docx' ? '.docx' : record.input.format === 'markdown' ? '.md' : '.txt';
+      const title = record.input.title;
+      anchor.download = title.toLowerCase().endsWith(suffix) ? title : title + suffix;
+      anchor.href = url;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch {
+      report('Could not verify the download. Check the connection and reopen the document.');
+    }
+  }
+
+  function start(kind: DeskInput['kind']) {
+    setEditing({ input: { kind, title: ['compare', 'organize', 'summary'].includes(kind) ? labels[kind] : '', provider: 'local' } });
+  }
+
+  const matches = (text: string) => text.toLowerCase().includes(query.toLowerCase().trim());
+  const records = items.filter(record =>
+    matches(record.input.title) || matches(record.status) || matches(statusLabels[record.status] ?? ''))
+    .sort((left, right) => Number(right.status === 'pending') - Number(left.status === 'pending'));
+  const people = contacts.filter(person => matches(person.title + ' ' + person.detail));
+
+  return <main ref={root} className={'desk-page workspace-page-scroll ' + theme} data-bs-theme={theme}>
+    <div className="workspace-page-body">
+      <WorkspacePageHeader title="Personal desk" icon={<FiInbox />}
+        description="Manage contacts, draft replies and review files before saving.">
+        <Link to="/integrations">Integrations</Link>
+        {id ? <button onClick={home} disabled={busy}>All items</button> :
+          <button disabled={busy || !!editing || !!tracking} onClick={() => refresh(count => count + 1)}>Refresh</button>}
+      </WorkspacePageHeader>
+      {error && <p role="alert">{error}</p>}
+      {busy && <div role="status">Checking your desk…</div>}
+      {editing && <DeskForm value={editing.input} accounts={accounts} contacts={contacts} items={items}
+        pending={busy} cancel={() => setEditing(undefined)}
+        submit={input => void perform(() => desk.prepareDesk({ ...input, id: editing.id, revision: editing.revision }))} />}
+      {!editing && item && item.id === id && <DeskReview item={item} busy={busy} close={home} download={() => void download(item)}
+        edit={mode => {
+          if (mode === 'edit') setEditing({ input: item.input, id: item.id, revision: item.revision });
+          else setEditing({ input: { ...item.input, kind: mode === 'send' ? 'send' : item.input.kind } });
+        }}
+        choose={decision => void perform(() => decide(item, decision))} />}
+      {!id && tracking === 'inbox' && <InboxBriefings accounts={accounts} close={() => setTracking(undefined)} />}
+      {!id && tracking === 'replies' && <MailFollowUps accounts={accounts} close={() => setTracking(undefined)} />}
+      {!tracking && !editing && !id && !busy && <>
+        <div className="desk-groups">{groups.map(group => <section key={group.title}>
+          <h2><group.icon aria-hidden /> {group.title}</h2>
+          <p>{group.summary}</p>
+          <div className="desk-actions">
+            <button onClick={() => start(group.actions[0])}>
+              {group.title === 'People' ? 'New contact' : group.title === 'Mail' ? 'New draft' : 'New document'}
+            </button>
+            {(group.title === 'Mail' || group.actions.slice(1).some(kind =>
+              kind === 'compare' || accounts.some(account => permitted(account, kind)))) &&
+              <select aria-label={group.title + ' actions'} value="" onChange={event => {
+                const action = event.target.value;
+                if (action === 'replies' || action === 'inbox') setTracking(action);
+                else start(action as DeskInput['kind']);
+              }}>
+                <option value="" disabled>More actions</option>
+                {group.title === 'Mail' && <>
+                  <option value="replies">Follow-ups</option>
+                  <option value="inbox">Inbox briefings</option>
+                </>}
+                {group.actions.slice(1).filter(kind => kind === 'compare' || accounts.some(account => permitted(account, kind))).map(kind =>
+                  <option key={kind} value={kind}>{labels[kind]}</option>)}
+              </select>}
+          </div>
+        </section>)}</div>
+        {!accounts.length && <p>{accountWarning ? 'Connected services unavailable.' : 'Using private storage.'} Connect Google or Microsoft for mailbox and cloud actions.</p>}
+        <label className="desk-filter">Find items or people
+          <input type="search" placeholder="Search by name, address or status" value={query} onChange={e => setQuery(e.target.value)} />
+        </label>
+        <div className="desk-columns">
+          <section><h2>Reviews and recent items</h2>
+            {records.length === 0 && <p>{query ? 'No matching items.' : 'Drafts and requests from GAIA will appear here.'}</p>}
+            {records.map(record => <Link className="desk-row" key={record.id} to={'/desk/' + encodeURIComponent(record.id)}>
+              <div><strong>{record.input.title}</strong>
+                <span>{labels[record.input.kind]} · {new Date(record.createdAt).toLocaleString()}</span></div>
+              <span data-status={record.status}>{statusLabels[record.status] ?? 'Check status'}</span>
+            </Link>)}
+          </section>
+          <section><h2>Private contacts</h2>
+            {people.length === 0 && <p>{query ? 'No matching contacts.' : 'Save a contact to use it in a draft.'}</p>}
+            {people.map(person => <div className="desk-row" key={person.id}>
+              <div><strong>{person.title}</strong><span>{person.detail}</span></div>
+              <button onClick={() => setEditing({ input: {
+                kind: 'contact', provider: 'local', title: person.title, email: person.email, alias: person.alias,
+                phone: person.phone, resourceId: person.id, version: person.version,
+              } })}>Edit</button>
+            </div>)}
+          </section>
+        </div>
+      </>}
+    </div>
+  </main>;
+}

@@ -1,3 +1,4 @@
+import { followAllowed } from '../../domain/MailFollowUp.js';
 import { observeSituations } from '../../application/continuity/Observations.js';
 import type { Candidate } from '../../domain/Insight.js';
 import { outcomes } from '../../domain/reliability/Policy.js';
@@ -29,6 +30,22 @@ export async function signals(db: Knex, userId: string): Promise<Signal[]> {
 async function latest(tx: Knex, userId: string): Promise<Continuity | undefined> {
   const state = await tx('insight_accounts').where({ userId }).first('continuity');
   return state?.continuity ? JSON.parse(state.continuity) : undefined;
+}
+
+// Runs under the worker's account lease. The current settings revision and
+// the list of watched IDs were checked by sync before this write.
+export async function recordMail(tx: Knex, account: Account) {
+  const { mailFollowUps, mailBriefings } = account.continuity ?? {};
+  if (!mailFollowUps && !mailBriefings) return;
+  const current = await latest(tx, account.userId);
+  if (!current) return;
+  const before = JSON.stringify(current);
+  if (mailFollowUps && current.mailFollowUps) current.mailFollowUps = mailFollowUps;
+  if (mailBriefings && current.mailBriefings) current.mailBriefings = mailBriefings;
+  if (before === JSON.stringify(current)) return;
+  await tx('insight_accounts')
+    .where({ userId: account.userId })
+    .update({ continuity: JSON.stringify(current) });
 }
 
 export async function recordSituations(
@@ -80,6 +97,17 @@ export async function persistChoices(
   const { userId } = a;
   const next = retained(update?.next ?? a.continuity ?? emptyContinuity(), p);
   await mergeObservations(tx, a, next, p);
+  if (a.continuity?.mailFollowUps || a.continuity?.mailBriefings || update?.mailChanged) {
+    // Worker observations do not change the owner's preferences revision.
+    // A concurrent user edit must preserve newer stopped/replied states.
+    const current = await latest(tx, userId);
+    const merge = <T extends { id: string; source: string }>(input: T[] = [], saved: T[] = []) =>
+      (update?.mailChanged ? input : saved)
+        .filter(row => followAllowed(p, row.source))
+        .map(row => saved.find(other => other.id === row.id) ?? row);
+    next.mailFollowUps = merge(next.mailFollowUps, current?.mailFollowUps);
+    next.mailBriefings = merge(next.mailBriefings, current?.mailBriefings);
+  }
   const row = () => tx(table).where({ userId });
   if (p.personalize !== a.settings.personalize) next.rankingSince = now;
   if (!p.reliability?.learnOutcomes || !p.personalize) await row().where('reason', 'like', 'outcome%').del();

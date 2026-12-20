@@ -3,6 +3,7 @@ import { currentUsage, ordinaryCount } from './InterruptionBudget.js';
 import { sent, type Receipt, type Dispatch } from '../../application/reliability/Alerts.js';
 import { feedbackReflection, type FeedbackContext } from '../../application/FeedbackReflection.js';
 import {
+  recordMail,
   recordSituations,
   signals,
   persistChoices,
@@ -283,6 +284,7 @@ export class KnexInsightRepository implements Repository {
         .where('leaseUntil', '>', now)
         .update({ failed: false });
       if (!locked) return false;
+      if (!scope.projectId && !scope.assistantId) await recordMail(tx, account);
       await reviewPatterns(tx, account, scope, now);
       for (const row of rows) {
         const previous = await tx(items).where({ userId, fingerprint: row.fingerprint }).forUpdate().first();

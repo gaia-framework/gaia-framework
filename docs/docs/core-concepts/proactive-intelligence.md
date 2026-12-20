@@ -221,7 +221,7 @@ With activity access, GAIA checks for active reminders matching the complete com
 | [Conversation recall](../using-gaia/conversation-recall.mdx) | An approved investigation can search for up to three matching excerpts in the current destination. Enable both recall access and investigations. |
 | [Adaptive Identity](./adaptive-identity.md) | An eligible assistant lesson can suggest an approach. It keeps its original attribution. |
 | Tasks and Watchers | Failed scheduled tasks or Watchers needing attention. |
-| Connected services | A selected GitHub repository can verify an explicit pull request reference. Google or Microsoft mail can check a follow-up naming a specific thread ID. A selected calendar can surface accepted meetings in the next day. Linked file metadata requires its own grant. |
+| Connected services | A selected GitHub repository can verify an explicit pull request reference. Google or Microsoft mail can check an explicitly followed sent message or a follow-up naming a specific thread ID. A selected calendar can surface accepted meetings in the next day. Linked file metadata requires its own grant. |
 | Connected devices | Selected event streams can report recent errors or sustained capacity thresholds. A capacity alert requires an observed recovery baseline below 80% and uninterrupted samples. A rolling window alone cannot start a second incident. This access grants no device commands or media access. |
 
 **Personal**, each project and each named assistant have separate views. Grant the source and each relevant destination. A conversation with a named assistant in a project requires both selections. Fresh conversations and calls are excluded. Calendar and device observations stay in the personal view. A repository or mail thread can appear in a scoped view through a matching commitment there.
@@ -243,6 +243,23 @@ General context uses the newest 300 records per memory source. On larger sources
 Once Insights is enabled, return to **Sources and access** and select each eligible repository, mailbox, calendar, linked document source or device. Only supported adapters appear. An unavailable grant can be removed without reconnecting. When linking a mail thread, specify the mailbox address if multiple accounts are selected. GAIA skips ambiguous matches and never substitutes another mailbox when the named account loses access. The owner can revoke a grant independently of signing out from the integration. A single account can select up to 100 sources, including projects and assistants.
 
 For a commitment that explicitly names a blocking pull request, GAIA checks the current head and available required checks, review decision and merge conflicts. Partial results and changed heads cannot establish readiness. A verified merge establishes that the PR merged. It cannot establish that packages were published or downstream applications were upgraded. Signed GitHub events can prompt a fresh check for an exact opted-in repository. Periodic checks cover missed hints.
+
+### Follow a sent message
+
+From **Desk**, open **Mail follow-ups**. Enable Personal Insights, the follow-up category and the specific mailbox in **Sources and access**. The mailbox also needs an active Gmail or Outlook read grant. Select a recent sent message with one recipient and no Cc or Bcc, verify the recipient and choose a future deadline up to 90 days away. GAIA can actively follow up to five threads at once. It never sends a reply on your behalf.
+
+A watch belongs to Personal Insights. It does not create a memory or a commitment. Chat text, files, email bodies, calls and Fresh sessions cannot enroll a thread. The owner must select the message in the signed-in app. The backend verifies the sent folder, owner, account, source grant, message version and recipient. It rejects a thread that already has newer activity. Checks use message metadata for the selected thread only. No mailbox-wide scheduled scan is needed.
+
+| Status | Meaning and next step |
+| --- | --- |
+| `waiting` | The selected thread had no newer activity when checked. The deadline is still ahead. |
+| `due` | A successful check at or after the deadline found no reply in that thread. Check other channels before contacting the recipient. |
+| `reply` | A later message matched the expected address and referenced the original message. Tracking stopped. The match alone cannot authenticate a sender. |
+| `check` | The thread changed ambiguously, for example an automated response, a forward or a different sender. Tracking stopped. Inspect the mailbox directly. |
+| `unavailable` | A check failed, is stale or cannot run. Check worker health, access and the integration. A provider outage cannot establish that a response is missing. Reconnect and create a new follow-up after revocation. |
+| `expired` | Polling ended seven days after the deadline. Remove the record or set up a new follow-up. |
+
+The Insights worker checks at most once every five minutes per active thread, with a check on the first sweep that crosses the deadline. A thread over 50 messages or an incomplete response cannot establish a missing reply. Source checks and normal interruption limits still apply. If the inbox is quiet, inspect `GET /status`, the watch’s `checkedAt`, your delivery preferences and the deployment’s `proactiveIntelligence.mailEnabled` switch. The worker stores identifiers, address, timing and status in the owner's versioned Insights state. It drops expired records on a later active sweep 14 days after the deadline. Removing the mailbox source or disabling Insights clears its watches. Cancelling a follow-up leaves the original mail unchanged.
 
 ### Compare a failing check
 
@@ -458,6 +475,8 @@ Use a signed-in owner session at `/api/v1/me/insights`. API keys and service act
 | Operation | Contract |
 | --- | --- |
 | Goals and learning | When `GET /status` returns `continuityEnabled: true`, use `GET /continuity` for the selected destination. Send `POST /continuity` with optional `projectId` and `assistantId`, the returned `revision` and a `settings`, `save_goal`, `delete_goal`, `situation_link` or `reset` action. The revision is shared with preferences. On 409 reload both before applying an edit. |
+| Inbox briefings | `GET /mail-briefings` lists the owner's schedules and last counts. `POST /mail-briefings` takes `provider`, `providerAccountId`, `timeZone`, `localTime`, `lookbackHours` and `weekdaysOnly`. `DELETE /mail-briefings/items/{id}` removes the schedule and count and returns `{"cancelled":true}`. |
+| Mail follow-ups | `GET /mail-follow-ups` returns the owner's `items`. `POST /mail-follow-ups` takes `provider`, `providerAccountId`, `messageId`, `version`, `expectedEmail`, `dueAt` (UTC) and `timeZone` (IANA). It returns the watch with its `id`, `status` and optional `checkedAt`. `DELETE /mail-follow-ups/items/{id}` returns `{"cancelled":true}`. |
 | Check availability | `GET /status` returns deployment mode, heartbeat status, oldest due time, server time and model and action availability. `notificationsEnabled` and `voiceEnabled` report effective deployment switches. Each channel also requires owner consent and client support. Older servers may return 404. |
 | Review changes | When `GET /status` returns `reviewEnabled: true`, request `GET /catch-up` with optional `projectId` and `assistantId`. Send those same fields and the exact non-null `checkpoint` to `POST /catch-up/acknowledge` after explicit review. Refetch for the next page of up to 30 or on 409. |
 | Explain alerts | `POST /quiet` takes the same destination and an optional `preview` object with any of `level`, `quietStart`, `quietEnd`, `dailyLimit`, `toast`, `push` and `voice`. Compare `eligible` and `reasons` with the returned preview. A count of zero denotes a general rule. |
@@ -640,6 +659,79 @@ console.log(revised?.startBy, revised?.milestones);
 ```
 
 For a project or named assistant, pass the same destination to each `continuity()` read and include it in each goal write. On a timeout, check the destination for the saved goal before retrying a create. See [goal updates and forecasts](#goal-updates-and-forecasts) for the difference between omitting and clearing a field.
+
+### Use a reviewed message with the SDK
+
+Use an authenticated Node or browser SDK client as in the [planning example](#configure-working-hours-create-a-goal-and-read-its-forecast). The example takes a mailbox ID, an explicitly selected message ID and a deadline from the owner's form. Render the sender, recipient and deadline before calling `followMail`. A 403 requires checking both the mailbox grant and the Insights source. On 409, reload the sent items and existing watches before offering another attempt. A 422 can mean the thread has changed or the active limit has been reached.
+
+```ts
+import type { GaiaFrameworkClient } from '@gaia-framework/node-sdk';
+
+async function followReviewedMessage(
+  client: GaiaFrameworkClient,
+  provider: 'google' | 'microsoft',
+  providerAccountId: string,
+  messageId: string,
+  reviewedVersion: string,
+  expectedEmail: string,
+  deadline: Date,
+  timeZone: string,
+) {
+  const page = await client.integrations.searchDesk({
+    provider, providerAccountId, source: 'mail', query: 'in:sent',
+  });
+  const message = page.entries.find(entry => entry.id === messageId);
+  if (!message?.version || message.version !== reviewedVersion ||
+      message.followUpEmail !== expectedEmail) {
+    throw new Error('Select the current sent message and confirm the recipient again.');
+  }
+
+  return client.insights.followMail({
+    provider, providerAccountId, messageId, version: message.version,
+    expectedEmail, dueAt: deadline.toISOString(), timeZone,
+  });
+}
+```
+
+Use `await client.insights.mailFollowUps()` to retrieve `items`. Call `await client.insights.cancelMailFollowUp(id)` only when the owner chooses to stop tracking that item. Creating or cancelling a watch advances the shared Insights preferences revision. Reload preferences before another edit.
+
+### Schedule a private Inbox briefing
+
+The owner can choose **Inbox briefings** in Desk to count recent unread messages in one Gmail or Outlook Inbox. Scheduling uses the same personal Insights, follow-up category and mailbox read permissions as a thread watch. It requires a separate opt-in per mailbox. Up to five mailboxes can have a schedule. Scheduling never starts a voice announcement, model request, notification or automatic action.
+
+The existing Insights worker checks once per eligible local day on its first sweep at or after the selected time. If today's time has passed when the schedule is created, it starts on the next eligible day. A missing clock time during daylight saving moves to the first later sweep. A repeated hour runs once. Missed days are not replayed. `weekdaysOnly` means Monday through Friday in the selected IANA time zone.
+
+Each read requests one page of message IDs for the preceding 12 or 24 hours. The worker retains the latest count and check time without storing IDs, message text or headers. An available result with `partial: true` is a lower bound. Refreshing the list reads saved state without polling the provider. Pausing Insights suspends checks. Removing the source or disabling Insights removes the schedule. A detected mailbox revocation stops its checks, even after reconnection. Remove the old schedule and explicitly create a new one if required.
+
+```ts
+import type { GaiaFrameworkClient } from '@gaia-framework/node-sdk';
+
+// Call only after the owner confirms the mailbox and local schedule.
+async function scheduleInbox(client: GaiaFrameworkClient, providerAccountId: string) {
+  return client.insights.scheduleMailBriefing({
+    provider: 'google',
+    providerAccountId,
+    timeZone: 'America/New_York',
+    localTime: '09:00',
+    weekdaysOnly: true,
+    lookbackHours: 24,
+  });
+}
+
+async function currentCounts(client: GaiaFrameworkClient) {
+  const { items } = await client.insights.mailBriefings();
+  return items.map(item => ({
+    id: item.id,
+    checkedAt: item.checkedAt,
+    status: item.status,
+    count: item.status === 'available'
+      ? (item.partial ? 'At least ' : '') + item.unread
+      : undefined,
+  }));
+}
+```
+
+Cancel with `await client.insights.cancelMailBriefing(id)` after an explicit owner choice. Reload preferences after either write. On 409, reload the schedules before trying to create another. If the status is `scheduled`, check the worker, local clock, weekday and opt-in time. `unavailable` means no count can be shown. Check the mailbox grant, Insights source, pause and shadow settings. Temporary outages leave the count unavailable until a successful later scheduled check. Always show `checkedAt` alongside the count so the owner can distinguish yesterday’s result from a current one.
 
 ### Read an inbox with the SDK
 

@@ -1,3 +1,4 @@
+import { preserveDeskPermissions } from '../../../domain/models/DeskPermissions.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { inject, injectable } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
@@ -20,7 +21,7 @@ import {
 } from '../../../domain/models/MicrosoftCapabilities.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 
-const SERVICES = ['outlook', 'onedrive', 'calendar'] as const;
+const SERVICES = ['outlook', 'onedrive', 'calendar', 'contacts'] as const;
 const LEASE_MS = 30_000;
 const CACHE_WAIT_MS = 30_000;
 const CACHE_POLL_MS = 250;
@@ -257,10 +258,11 @@ export class MicrosoftIntegrationAppService {
     );
   }
 
-  async setCapabilities(userId: string, accountId: string, capabilities: MicrosoftCapability[]) {
+  async setCapabilities(userId: string, accountId: string, capabilities: MicrosoftCapability[], capabilityVersion?: 2) {
     this.ensureEnabled();
 
     const value = await this.account(userId, accountId);
+    capabilities = preserveDeskPermissions(capabilities, value.enabledCapabilities, capabilityVersion);
     if (!(await this.repository.setPolicy(userId, accountId, capabilities, value.version)))
       throw accountChanged();
 

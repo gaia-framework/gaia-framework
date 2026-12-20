@@ -41,6 +41,9 @@ function eligible(feature: Feature, context: ReadContext) {
     if (feature === 'calendar') return categories.includes('meeting');
     return categories.includes('device') || categories.includes('trend');
   }
+  if (feature === 'mail' && !scope.projectId && !scope.assistantId && !account.settings.shadow
+    && account.continuity?.mailFollowUps?.some(row => row.status === 'due' || row.status === 'check'))
+    return categories.includes('follow_up');
   if (!commitments(context).length) return false;
   return categories.includes(feature === 'github' ? 'dependency' : 'follow_up');
 }

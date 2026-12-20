@@ -146,6 +146,7 @@ export interface Initiative {
   applyStanding(a: Account, c: Candidate, item: Item, now: number): Promise<void>;
 }
 export interface Sources {
+  followedMail?: import('./mail/MailFollowUps.js').FollowProvider;
   scheduleReminder?(a: Account, c: Candidate, id: string, dueAt: string): Promise<void>;
   checkSteps?(account: Account, scope: Scope, goals: Goal[]): Promise<Checks>;
   reviewSources?(account: Account, scope: Scope, ids: string[]): Promise<string[]>;

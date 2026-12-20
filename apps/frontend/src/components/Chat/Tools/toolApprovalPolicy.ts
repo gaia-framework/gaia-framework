@@ -35,6 +35,7 @@ export function reviewableTools(pendingApproval: PendingRunApproval) {
   return {
     gatedToolCalls,
     incompleteEnvelope,
-    canApprove: !incompleteEnvelope && !incompleteEmail && !incompleteCalendar && !incompletePersonalMemory,
+    canApprove: !gatedToolCalls.some(call => call.toolName === 'prepare_desk_item')
+      && !incompleteEnvelope && !incompleteEmail && !incompleteCalendar && !incompletePersonalMemory,
   };
 }

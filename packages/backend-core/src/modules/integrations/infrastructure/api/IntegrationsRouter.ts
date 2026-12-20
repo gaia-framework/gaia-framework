@@ -1,3 +1,5 @@
+import { DeskController } from './DeskController.js';
+import { DeskService } from '../../application/services/desk/DeskService.js';
 import express, { Request, Response, NextFunction } from 'express';
 import { inject, injectable, optional } from 'inversify';
 import CoreTypes from '../../../../core/infrastructure/di/types.js';
@@ -38,6 +40,7 @@ export class IntegrationsRouter {
     @inject(IntegrationTypes.MicrosoftIntegrationsController) @optional()
     private readonly microsoftController?: MicrosoftIntegrationsController,
     @inject(SharedTypes.PersonalMcpAccounts) @optional() private readonly personalMcp?: PersonalMcpAccounts,
+    @inject(IntegrationTypes.DeskService) @optional() private readonly desk?: DeskService,
   ) {
     this.oauthCallbackLimiter = this.createLimiter(
       "integration-oauth-callback",
@@ -80,6 +83,14 @@ export class IntegrationsRouter {
 
   initializeRoutes() {
     const enabledIntegrations: string[] = [];
+    if (this.desk) {
+      const byOwner = (req: Request) => (req as AuthenticatedRequest).userId!;
+      const limiter = this.createLimiter('integration-desk', 90, 'Too many requests. Try again shortly.', 'deskLimiter', byOwner);
+      const decisions = this.createLimiter('integration-desk-decisions', 45, 'Too many decisions. Try again shortly.', 'deskDecisions', byOwner);
+      const cancellations = this.createLimiter('integration-desk-cancellations', 90, 'Too many cancellations. Try again shortly.', 'deskCancellations', byOwner);
+      new DeskController(this.desk).mount(this.router, this.authMiddleware.authenticateHumanSession, limiter,
+        (req, res, next) => (req.body?.decision === 'cancel' ? cancellations : decisions)(req, res, next));
+    }
     if (this.personalMcp) {
       const controller = new PersonalMcpController(this.personalMcp);
       const byOwner = (req: Request) => (req as AuthenticatedRequest).userId!;

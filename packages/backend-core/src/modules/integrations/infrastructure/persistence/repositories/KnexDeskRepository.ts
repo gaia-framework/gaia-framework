@@ -1,0 +1,113 @@
+import { inject, injectable } from 'inversify';
+import type { Knex } from 'knex';
+import type { ConfigService } from '@gaia-framework/config';
+import { SharedTypes } from '../../../../../shared/di/types.js';
+import { decrypt, encrypt } from '../../../../../shared/utils/crypto.js';
+import { AppError } from '../../../../../shared/types/errorTypes.js';
+import { retainedDeskExpiry, type DeskItem } from '../../../domain/models/Desk.js';
+import type { DeskRepository } from '../../../domain/ports/repositories/DeskRepository.js';
+
+const table = 'integration_desk';
+
+@injectable()
+export class KnexDeskRepository implements DeskRepository {
+  constructor(
+    @inject(SharedTypes.KnexClient) private readonly db: Knex,
+    @inject(SharedTypes.ConfigService) private readonly config: ConfigService,
+  ) {}
+
+  private key() {
+    const key = Buffer.from(this.config.getString('integrations.oauthTokenEncryptionKey'), 'hex');
+    if (key.length !== 32) throw new AppError(503, 'Configure integration encryption to use the desk.');
+
+    return key;
+  }
+
+  private decode(userId: string, row: { id: string; payload: string }): DeskItem {
+    const data = JSON.parse(decrypt(JSON.parse(row.payload), this.key()));
+    if (data.userId !== userId || data.item.id !== row.id) throw new AppError(409, 'Invalid record.');
+
+    return data.item;
+  }
+
+  async get(userId: string, id: string) {
+    const row = await this.db(table).where({ userId, id }).first();
+
+    return row ? this.decode(userId, row) : undefined;
+  }
+
+  async list(userId: string) {
+    await this.db(table).where({ userId }).where('expiresAt', '<', new Date().toISOString())
+      .whereNotIn('status', ['dispatching', 'unknown']).del();
+    const rows = await this.db(table).where({ userId }).orderBy('updatedAt', 'desc').limit(100);
+
+    // Retain saved originals and unfinished work independently of the recent receipts window.
+    const retained = await this.db(table).where({ userId }).where(query =>
+      query.whereIn('status', ['pending', 'dispatching', 'unknown'])
+        .orWhere({ status: 'completed', expiresAt: retainedDeskExpiry }))
+      .orderBy('updatedAt', 'desc').limit(500);
+    const entries = new Map([...rows, ...retained].map(row => [row.id, row]));
+
+    return [...entries.values()].map(row => this.decode(userId, row));
+  }
+
+  async interrupted(userId: string, item: DeskItem, keys: string[]) {
+    const cutoff = new Date(Date.now() - 30 * 60000).toISOString();
+    const stalled = await this.db(table)
+      .where({ userId, id: item.id, revision: item.revision, status: 'dispatching' })
+      .where('updatedAt', '<', cutoff).first('id');
+    if (!stalled) return undefined;
+    const rows = await this.db('integration_external_operations').where({
+      userId, digest: item.digest, provider: item.input.provider, providerAccountId: item.input.providerAccountId!,
+      operation: 'desk.' + item.input.kind,
+    }).whereIn('operationKey', keys).select('operationKey', 'status');
+
+    return new Map<string, string>(rows.map(row => [row.operationKey, row.status]));
+  }
+
+  async replaceContact(userId: string, original: DeskItem, replacement: DeskItem, pending: DeskItem, receipt: DeskItem) {
+    await this.db.transaction(async transaction => {
+      await this.save(userId, replacement, original, transaction);
+      await this.save(userId, receipt, pending, transaction);
+    });
+  }
+
+  async propose(userId: string, item: DeskItem, proposalKey: string): Promise<DeskItem> {
+    return this.db.transaction(async db => {
+      const now = new Date().toISOString();
+      await db(table).where({ userId, proposalKey }).where('expiresAt', '<=', now).del();
+      await db(table).insert({ userId, id: item.id, ...this.encode(userId, item), proposalKey })
+        .onConflict(['userId', 'proposalKey']).ignore();
+      const row = await db(table).where({ userId, proposalKey, status: 'pending' }).first();
+      if (!row) throw new AppError(409, 'Review has already been handled.');
+
+      return this.decode(userId, row);
+    });
+  }
+
+  private encode(userId: string, item: DeskItem) {
+    return {
+      proposalKey: null,
+      revision: item.revision,
+      kind: item.input.kind,
+      status: item.status,
+      updatedAt: new Date().toISOString(),
+      expiresAt: item.expiresAt,
+      payload: JSON.stringify(encrypt(JSON.stringify({ userId, item }), this.key())),
+    };
+  }
+
+  async save(userId: string, item: DeskItem, expected?: DeskItem, db: Knex = this.db) {
+    const data = this.encode(userId, item);
+    if (!expected) {
+      await db(table).insert({ userId, id: item.id, ...data });
+
+      return;
+    }
+
+    const affected = await db(table).where({
+      userId, id: item.id, revision: expected.revision, status: expected.status,
+    }).update(data);
+    if (affected !== 1) throw new AppError(409, 'This review has changed. Refresh to continue.');
+  }
+}

@@ -17,8 +17,8 @@ export class IntegrationToolService {
   async setPrimaryAccount(userId: string, provider: string, accountId: string, service?: string): Promise<string> {
     requireGenericProvider(provider);
     if (provider === 'google') {
-      if (service !== 'gmail' && service !== 'drive' && service !== 'calendar') {
-        throw new Error('Choose gmail, drive or calendar when setting a Google default account.');
+      if (service !== 'gmail' && service !== 'drive' && service !== 'calendar' && service !== 'contacts') {
+        throw new Error('Choose gmail, drive, contacts or calendar when setting a Google default account.');
       }
 
       await this.google.setDefault(userId, service, accountId);
@@ -27,8 +27,8 @@ export class IntegrationToolService {
     }
 
     if (provider === 'microsoft') {
-      if (!this.microsoft || (service !== 'outlook' && service !== 'onedrive' && service !== 'calendar')) {
-        throw new Error('Choose outlook, onedrive or calendar when setting a Microsoft default account.');
+      if (!this.microsoft || (service !== 'outlook' && service !== 'onedrive' && service !== 'calendar' && service !== 'contacts')) {
+        throw new Error('Choose outlook, onedrive, contacts or calendar when setting a Microsoft default account.');
       }
 
       await this.microsoft.setDefault(userId, service, accountId);

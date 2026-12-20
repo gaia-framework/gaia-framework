@@ -22,6 +22,21 @@ Each read starts from the authenticated account. GAIA checks the current project
 
 Use the freshest revision of a duplicate row. Treat a partial response as incomplete coverage. A malformed state or a failed adapter can affect counts. The standard SQL readers walk successive windows of up to 400 rows. Continue with the returned cursor to reach older history. Recheck the source before concluding that a job disappeared. After reconnecting or receiving a change hint, refetch the authoritative page. An older client should leave unknown controls unavailable and refresh on a stale decision. Selecting a context item or claiming a handoff conveys no approval.
 
+## Recover a Personal desk action
+
+Open [Personal desk](./integrations.md#personal-desk) from Activity or Integrations as the original
+owner. Desk decisions have their own receipts. Restarting an assignment worker cannot resolve them.
+
+1. Reload the item after a disconnect. A stale decision (`409`) requires a fresh review. Check the
+   current account, contacts, attachments and destination. Prepare a new review if the source changed.
+2. For a connected item still `dispatching` after 30 minutes, reopen it. A read checks the operation
+   ledger for the approved revision and records the available outcomes without repeating the write.
+3. For `unknown`, check Sent, Drafts or the destination in the provider before acting again.
+   A missing response can still mean the write succeeded. For a batch, check each message separately.
+   Earlier changes can stand even if later messages failed or were skipped.
+4. Treat a confirmed send as provider acceptance. Inbox delivery and a recipient's reply require
+   separate evidence.
+
 ## Recover a worker
 
 The scheduling host checks SQL every five seconds. The durable due time is on the assignment row. Losing an event, queue wakeup or client connection does not erase that time. The scheduling host must itself be running. Diagnose queue dependencies of each downstream service separately.

@@ -2,8 +2,6 @@ import { z } from 'zod';
 import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-openapi';
 import type { HttpApiContract } from '../../../../../shared/http/openapi/HttpApiContract.js';
 import { jsonBody, jsonResponse, pathParameter, queryParameter, readSecurity, writeSecurity } from '../../../../../shared/http/openapi/contractHelpers.js';
-import { GOOGLE_CAPABILITIES } from '../../../../../shared/integrations/google/GoogleIntegrationService.js';
-import { MICROSOFT_CAPABILITIES } from '../../../../../shared/integrations/microsoft/MicrosoftIntegrationService.js';
 import {
   googleOAuthStartSchema,
   microsoftOAuthStartSchema,
@@ -26,15 +24,19 @@ const accountFields = {
   reconnectRequired: z.boolean(),
   status: z.enum(['connected', 'reconnect_required']),
   preferredCalendarId: z.string().optional(),
+  deskPermissions: z.object({
+    granted: z.array(z.string()), enabled: z.array(z.string()), missing: z.array(z.string()),
+    isDefaultFor: z.array(z.string()),
+  }).optional(),
 };
 
 const googleAccount = z.object({
   ...accountFields,
   provider: z.literal('google'),
-  grantedCapabilities: z.array(z.enum(GOOGLE_CAPABILITIES)),
-  enabledCapabilities: z.array(z.enum(GOOGLE_CAPABILITIES)),
-  missingCapabilities: z.array(z.enum(GOOGLE_CAPABILITIES)),
-  isDefaultFor: z.array(googleServiceSchema),
+  grantedCapabilities: z.array(z.enum(['gmail.read', 'gmail.send', 'drive.read', 'calendar.read', 'calendar.write'])),
+  enabledCapabilities: z.array(z.enum(['gmail.read', 'gmail.send', 'drive.read', 'calendar.read', 'calendar.write'])),
+  missingCapabilities: z.array(z.enum(['gmail.read', 'gmail.send', 'drive.read', 'calendar.read', 'calendar.write'])),
+  isDefaultFor: z.array(googleServiceSchema.exclude(['contacts'])),
   revocationPending: z.boolean().optional(),
 }).meta({ id: 'GoogleIntegrationAccount' });
 
@@ -43,10 +45,10 @@ const microsoftAccount = z.object({
   provider: z.literal('microsoft'),
   tenantId: z.string(),
   accountKind: z.enum(['personal', 'organization']),
-  grantedCapabilities: z.array(z.enum(MICROSOFT_CAPABILITIES)),
-  enabledCapabilities: z.array(z.enum(MICROSOFT_CAPABILITIES)),
-  missingCapabilities: z.array(z.enum(MICROSOFT_CAPABILITIES)),
-  isDefaultFor: z.array(microsoftServiceSchema),
+  grantedCapabilities: z.array(z.enum(['outlook.read', 'outlook.send', 'onedrive.read', 'calendar.read', 'calendar.write'])),
+  enabledCapabilities: z.array(z.enum(['outlook.read', 'outlook.send', 'onedrive.read', 'calendar.read', 'calendar.write'])),
+  missingCapabilities: z.array(z.enum(['outlook.read', 'outlook.send', 'onedrive.read', 'calendar.read', 'calendar.write'])),
+  isDefaultFor: z.array(microsoftServiceSchema.exclude(['contacts'])),
 }).meta({ id: 'MicrosoftIntegrationAccount' });
 
 const calendarSummary = z.object({
@@ -132,7 +134,9 @@ function workspaceContract(config: ProviderContract): HttpApiContract {
     },
     [`${prefix}/accounts`]: {
       get: operation('ListAccounts', 'List accounts, enabled/granted permissions and service defaults', z.object({
-        accounts: z.array(config.account), defaults: z.partialRecord(config.services, z.string()),
+        accounts: z.array(config.account), defaults: z.partialRecord(
+          provider === 'google' ? googleServiceSchema.exclude(['contacts']) : microsoftServiceSchema.exclude(['contacts']), z.string(),
+        ),
       }), { accounts: [sampleAccount], defaults: {} })
     },
     [`${prefix}/accounts/{id}`]: {
