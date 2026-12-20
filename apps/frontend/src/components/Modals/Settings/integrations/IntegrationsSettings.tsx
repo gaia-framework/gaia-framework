@@ -1,3 +1,6 @@
+import type { GitHubAppInstallation } from '@gaia-framework/core-sdk';
+import { ApiClientError } from '@gaia-framework/browser-sdk';
+import { toast } from 'react-toastify';
 import { FiGrid } from 'react-icons/fi';
 import UserMcpEndpoints from "./components/UserMcpEndpoints";
 import PersonalMcpAccounts from './components/PersonalMcpAccounts';
@@ -13,14 +16,26 @@ import '../../../Layout/WorkspacePage.css';
 import logger from '../../../../utils/logger';
 import { useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { integrationPath, integrationSettingsHash, type IntegrationDetailProvider } from './navigation';
-import ProviderCard from './components/ProviderCard';
+import { consumeGithubSetup, githubSetupReturnUrl } from './githubSetup';
+import ProviderDetails from './components/ProviderDetails';
 import WorkspaceProviderSummary from './components/WorkspaceProviderSummary';
 import DisconnectModal from './modals/DisconnectModal';
 import GithubInstallationsModal from './modals/GithubInstallationsModal';
 import { getProviderInfo } from './providerDisplay';
 import type { AvailableIntegration, ConnectedAccount, DisconnectModalState } from './types';
-import { getBrandChipColor } from './utils';
 
+function discoveryFailure(error: unknown) {
+  const code = error instanceof ApiClientError ? error.code : undefined;
+  if (code === 'integration_method_unavailable') {
+    return 'Listing installations is unavailable on this server.';
+  }
+
+  if (code === 'no_app_oauth_credential' || code === 'no_refresh_token' || code === 'refresh_rejected') {
+    return 'GitHub authorization is no longer valid. Reauthorize to list installations.';
+  }
+
+  return 'Couldn’t load GitHub installations. Try again in a moment.';
+}
 
 const IntegrationsSettings: React.FC = () => {
   const [mcpAccounts, setMcpAccounts] = useState<string[]>();
@@ -75,7 +90,7 @@ const IntegrationsSettings: React.FC = () => {
   }, []);
 
   const [catalog, setCatalog] = useState<{ available: AvailableIntegration[]; connected: ConnectedAccount[] }>();
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailure, setLoadFailure] = useState<string>();
   const [query, setQuery] = useState('');
   const latestRequest = useRef(0);
   const connected = useMemo(() => catalog?.connected ?? [], [catalog]);
@@ -83,16 +98,26 @@ const IntegrationsSettings: React.FC = () => {
 
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [disconnectModal, setDisconnectModal] = useState<DisconnectModalState | null>(null);
-  const [linkAppLoading, setLinkAppLoading] = useState<string | null>(null);
 
-  const [discoveryInstallations, setDiscoveryInstallations] = useState<any[]>([]);
+  const [discoveryInstallations, setDiscoveryInstallations] = useState<GitHubAppInstallation[]>([]);
   const [installationError, setInstallationError] = useState<string>();
   const [showDiscoveryModal, setShowDiscoveryModal] = useState(false);
-  const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [linkingInstallationId, setLinkingInstallationId] = useState<string | null>(null);
   const [integrationError, setIntegrationError] = useState<string | null>(null);
+  const interactionVersion = useRef(0);
+  const focusPrimaryAfterLink = useRef(false);
+  const invalidateInteractions = useCallback(() => { interactionVersion.current++; }, []);
 
-  const fetchIntegrations = useCallback(async () => {
+  useLayoutEffect(() => {
+    setIntegrationError(null);
+    setShowDiscoveryModal(false);
+    setDisconnectModal(null);
+    setActionLoading(current => current === 'list-installations' ? null : current);
+
+    return invalidateInteractions;
+  }, [detailProvider, invalidateInteractions]);
+
+  const fetchIntegrations = useCallback(async (completedAction?: string) => {
     const request = ++latestRequest.current;
     setLoading(true);
 
@@ -104,19 +129,25 @@ const IntegrationsSettings: React.FC = () => {
 
       if (request !== latestRequest.current) return;
       setCatalog({ available: avail, connected: conn });
-      setLoadFailed(false);
+      setLoadFailure(undefined);
+      if (completedAction) toast.success(completedAction);
     } catch (error) {
       logger.error('Failed to fetch integrations:', error);
-      if (request === latestRequest.current) setLoadFailed(true);
+      if (request !== latestRequest.current) return;
+      setLoadFailure(completedAction
+        ? `${completedAction} Couldn’t refresh the account list. Retry to see the latest changes.`
+        : 'Couldn’t load integrations.');
     } finally {
       if (request === latestRequest.current) setLoading(false);
     }
   }, [integrationsService]);
 
+  const invalidateRequests = useCallback(() => { latestRequest.current++; }, []);
+
   useEffect(() => {
     void fetchIntegrations();
-    return () => { latestRequest.current++; };
-  }, [fetchIntegrations]);
+    return invalidateRequests;
+  }, [fetchIntegrations, invalidateRequests]);
 
   const connectedByProvider = useMemo(() => {
     const grouped: Record<string, ConnectedAccount[]> = Object.create(null);
@@ -150,7 +181,7 @@ const IntegrationsSettings: React.FC = () => {
   const providers = useMemo(() => {
     const items = new Map<string, AvailableIntegration>();
     for (const item of catalog?.available ?? []) {
-      if (item.enabled) items.set(item.provider, item);
+      if (item.enabled || connectedByProvider[item.provider]?.length) items.set(item.provider, item);
     }
     for (const account of connected) {
       if (!items.has(account.provider)) items.set(account.provider, { provider: account.provider, enabled: false });
@@ -159,7 +190,7 @@ const IntegrationsSettings: React.FC = () => {
       if (visible && !items.has(id)) items.set(id, { provider: id, enabled: false });
     }
     return Array.from(items.values());
-  }, [catalog, connected, workspaceAvailability]);
+  }, [catalog, connected, connectedByProvider, workspaceAvailability]);
   const normalizedQuery = query.trim().toLowerCase();
   const matches = (item: AvailableIntegration) =>
     [item.provider, item.name, item.description, item.provider === 'x' ? 'Twitter' : undefined, getProviderInfo(item.provider, item.name).label]
@@ -167,49 +198,49 @@ const IntegrationsSettings: React.FC = () => {
   const mcpMatches = mcpAvailable && ['MCP servers', 'Remote tools', ...(mcpAccounts ?? []), ...(mcpEndpoints ?? [])]
     .some(label => label.toLowerCase().includes(normalizedQuery));
   const selected = providers.find(item => item.provider === detailProvider);
+  const githubAuthorized = connectedByProvider.github?.some(account => account.authType === 'app_oauth');
+  const linking = detailProvider === 'github' && linkingInstallationId !== null;
+  const blockedAction = loadFailure ? 'stale' : actionLoading;
+  const canLinkGithub = selected?.provider === 'github' && !!selected.enabled
+    && selected.supportsAppInstallationLink !== false && selected.supportsAppOAuthFlow !== false;
+  const providerHeading = detailProvider ? getProviderInfo(detailProvider, selected?.name) : null;
+  const HeadingIcon = providerHeading?.Icon ?? FiGrid;
 
-  const handleConnect = async (provider: string) => {
-    setActionLoading(`connect-${provider}`);
-
-    try {
-      await integrationsService.connectIntegration(provider, `${window.location.origin}/${integrationSettingsHash(provider)}`);
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleInstallApp = async (provider: string) => {
-    setActionLoading(`install-app-${provider}`);
-
-    try {
-      await integrationsService.installApp(provider, `${window.location.origin}/${integrationSettingsHash(provider)}`);
-      // Redirect occurs here
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleEnableGithubDiscovery = async () => {
+  const startAuthorization = async (provider: string, action: 'connect' | 'install-app' | 'authorize') => {
+    const redirectUri = `${window.location.origin}/${integrationSettingsHash(provider)}`;
     setIntegrationError(null);
-    setLinkAppLoading('github');
+    setActionLoading(`${action}-${provider}`);
 
     try {
-      await integrationsService.startGithubAppDiscovery(`${window.location.origin}/${integrationSettingsHash('github')}`);
-      // Redirect occurs here
+      if (action === 'authorize') {
+        const returnUrl = canLinkGithub && !githubAuthorized ? githubSetupReturnUrl(redirectUri) : redirectUri;
+        await integrationsService.startGithubAppDiscovery(returnUrl);
+      } else if (action === 'install-app') {
+        await integrationsService.installApp(provider, redirectUri);
+      } else {
+        await integrationsService.connectIntegration(provider, redirectUri);
+      }
+    } catch {
+      setIntegrationError('Could not start the connection. Try again.');
     } finally {
-      setLinkAppLoading(null);
+      setActionLoading(null);
     }
   };
 
   const handleSetPrimary = async (provider: string, accountId: string) => {
+    const request = interactionVersion.current;
     setActionLoading(`primary-${provider}-${accountId}`);
 
     try {
       setIntegrationError(null);
       await integrationsService.setPrimaryIntegration(provider, accountId);
-      await fetchIntegrations();
-    } catch {
-      setIntegrationError('The primary account could not be changed. Try again.');
+      await fetchIntegrations('Primary account updated.');
+    } catch (error) {
+      if (request !== interactionVersion.current) return;
+
+      setIntegrationError(error instanceof ApiClientError && error.code === 'ambiguous_account'
+        ? 'Two GitHub connections share this ID. GAIA kept your existing primary selection.'
+        : 'The primary account could not be changed. Try again.');
     } finally {
       setActionLoading(null);
     }
@@ -221,13 +252,16 @@ const IntegrationsSettings: React.FC = () => {
     providerAccountUsername: string,
     authType?: string
   ) => {
+    const request = interactionVersion.current;
     setActionLoading(`disconnect-${provider}-${providerAccountId}-${authType}`);
 
     try {
       setIntegrationError(null);
       await integrationsService.disconnectIntegration(provider, providerAccountUsername, authType);
-      await fetchIntegrations();
+      await fetchIntegrations(authType === 'app_oauth' ? 'GitHub authorization removed.' : 'Account disconnected.');
     } catch {
+      if (request !== interactionVersion.current) return;
+
       setIntegrationError('The account could not be disconnected. Check its status and try again.');
     } finally {
       setActionLoading(null);
@@ -235,34 +269,70 @@ const IntegrationsSettings: React.FC = () => {
     }
   };
 
-  const handleShowInstallations = async () => {
+  const handleShowInstallations = useCallback(async () => {
+    const request = ++interactionVersion.current;
+    focusPrimaryAfterLink.current = false;
     setIntegrationError(null);
     setInstallationError(undefined);
-    setDiscoveryLoading(true);
+    setActionLoading('list-installations');
 
     try {
       const installs = await integrationsService.getGithubAppInstallations();
 
+      if (request !== interactionVersion.current) return;
       setDiscoveryInstallations(installs);
       setShowDiscoveryModal(true);
     } catch (e) {
+      if (request !== interactionVersion.current) return;
       logger.error('Failed to fetch installations:', e);
-      setIntegrationError('GitHub authorization is unavailable. Authorize GitHub again and retry.');
+      setIntegrationError(discoveryFailure(e));
     } finally {
-      setDiscoveryLoading(false);
+      if (request === interactionVersion.current) setActionLoading(null);
     }
+  }, [integrationsService]);
+
+  useEffect(() => {
+    if (loading) return;
+
+    const setup = consumeGithubSetup(location.search);
+    if (!setup) return;
+
+    void navigate({ pathname: location.pathname, search: setup.cleanSearch, hash: location.hash }, {
+      replace: true,
+      state: location.state,
+    });
+
+    if (setup.requested && !loadFailure && canLinkGithub && githubAuthorized) {
+      void handleShowInstallations();
+    }
+  }, [loading, location, navigate, loadFailure, canLinkGithub, githubAuthorized, handleShowInstallations]);
+
+  const restoreInstallationFocus = () => {
+    const page = rootRef.current;
+    if (!page || previousProvider.current !== 'github') return;
+
+    const primary = focusPrimaryAfterLink.current && page.querySelector<HTMLElement>('.integration-set-primary:enabled');
+    const target = primary || page.querySelector<HTMLElement>('.integration-list-installations:enabled')
+      || page.querySelector<HTMLElement>('.alert button:enabled');
+    target?.focus();
   };
 
   const handleLinkInstallation = async (installationId: string, accountLogin: string, accountType?: string) => {
+    const request = interactionVersion.current;
     setInstallationError(undefined);
     setLinkingInstallationId(installationId);
 
     try {
       await integrationsService.linkGithubAppInstallationById(installationId, accountLogin, accountType);
-      await fetchIntegrations();
+      await fetchIntegrations(`Linked the GitHub installation for ${accountLogin}.`);
 
+      if (request !== interactionVersion.current) return;
+
+      focusPrimaryAfterLink.current = !connectedByProvider.github?.some(account => account.authType !== 'app_oauth');
       setShowDiscoveryModal(false);
     } catch (e) {
+      if (request !== interactionVersion.current) return;
+
       logger.error('Failed to link installation:', e);
       setInstallationError(`Could not link ${accountLogin}. Check your GitHub access and try again.`);
     } finally {
@@ -296,10 +366,10 @@ const IntegrationsSettings: React.FC = () => {
             </Button>
           )}
           <div className="workspace-heading">
-            <span className="workspace-heading__icon" aria-hidden="true"><FiGrid /></span>
+            <span className="workspace-heading__icon" aria-hidden="true"><HeadingIcon /></span>
             <div>
               <h1 id="integrations-heading" tabIndex={-1} className="integrations-title">
-                {detailProvider ? getProviderInfo(detailProvider, selected?.name).label : 'Integrations'}
+                {providerHeading?.label ?? 'Integrations'}
               </h1>
               {!detailProvider && <p>Connect the services you want to use with GAIA.</p>}
             </div>
@@ -313,8 +383,8 @@ const IntegrationsSettings: React.FC = () => {
         </Alert>
       ) : null}
 
-      {loadFailed && <Alert variant="warning">
-        Couldn’t load integrations.{catalog && ' Showing the last available list.'}{' '}
+      {loadFailure && <Alert variant="warning">
+        {loadFailure}{' '}
         <Button variant="link" size="sm" disabled={loading} onClick={() => void fetchIntegrations()}>Retry</Button>
       </Alert>}
       {!detailProvider && (providers.length > 0 || mcpAvailable) && <label className="integration-search">
@@ -327,7 +397,7 @@ const IntegrationsSettings: React.FC = () => {
           <Spinner animation="border" role="status" aria-label="Loading integrations" />
         </div>
       )}
-      <div className={`integrations-grid ${detailProvider ? 'integration-detail' : 'integration-catalog'}`}>
+      <div className={`integrations-grid ${detailProvider ? 'integration-detail gaia-themed-actions' : 'integration-catalog'}`}>
         {(['google', 'microsoft'] as const).map(id => {
           const item = providers.find(provider => provider.provider === id);
           if (!catalog && detailProvider !== id) return null;
@@ -337,7 +407,7 @@ const IntegrationsSettings: React.FC = () => {
               onManage={detailProvider === id ? undefined : () => openProvider(id)} />
           </div>;
         })}
-        {catalog && !loadFailed && !detailProvider && !mcpLoading && !mcpAvailable && !providers.length && Object.keys(workspaceAvailability).length === 2 && (
+        {catalog && !loadFailure && !detailProvider && !mcpLoading && !mcpAvailable && !providers.length && Object.keys(workspaceAvailability).length === 2 && (
           <output className="workspace-empty">
             <FiGrid aria-hidden="true" />
             No integrations enabled on this deployment.
@@ -366,18 +436,6 @@ const IntegrationsSettings: React.FC = () => {
               ? providerConnected.filter((acc) => acc.authType === 'app_oauth')
               : [];
 
-          const connectLoading = actionLoading === `connect-${integration.provider}`;
-          const installAppLoading = actionLoading === `install-app-${integration.provider}`;
-
-          const brandChip = getBrandChipColor(providerInfo.color, theme);
-
-          const brandStyle = {
-            '--brand': providerInfo.color,
-            '--brand-chip': brandChip,
-          } as React.CSSProperties;
-
-          const showInstallApp = !!integration.supportsAppInstallFlow;
-
           if (!detailProvider) {
             return <WorkspaceProviderSummary key={integration.provider} provider={integration.provider}
               label={providerInfo.label} description={integration.description}
@@ -389,23 +447,16 @@ const IntegrationsSettings: React.FC = () => {
           }
 
           return (
-            <ProviderCard
+            <ProviderDetails
               key={integration.provider}
               integration={integration}
               providerInfo={providerInfo}
-              brandStyle={brandStyle}
-              primary={accounts.find(account => account.isPrimary)}
               accounts={accounts}
               discoveryAccounts={discoveryAccounts}
-              showInstallApp={showInstallApp}
-              connectLoading={connectLoading}
-              installAppLoading={installAppLoading}
-              enableDiscoveryLoading={linkAppLoading === 'github'}
-              discoveryLoading={discoveryLoading}
-              actionLoading={actionLoading}
-              onConnect={handleConnect}
-              onInstallApp={handleInstallApp}
-              onEnableGithubDiscovery={handleEnableGithubDiscovery}
+              actionLoading={linking ? 'link-installation' : blockedAction}
+              onConnect={provider => startAuthorization(provider, 'connect')}
+              onInstallApp={provider => startAuthorization(provider, 'install-app')}
+              onEnableGithubDiscovery={() => startAuthorization('github', 'authorize')}
               onListInstallations={handleShowInstallations}
               onSetPrimary={handleSetPrimary}
               onRequestDisconnect={(
@@ -443,8 +494,12 @@ const IntegrationsSettings: React.FC = () => {
         error={installationError}
         connected={connected}
         linkingInstallationId={linkingInstallationId}
-        canLink={catalog?.available.some(integration => integration.provider === 'github'
-          && integration.enabled && integration.supportsAppInstallationLink !== false) ?? false}
+        canLink={canLinkGithub}
+        onInstall={selected?.enabled && selected.supportsAppInstallFlow ? () => {
+          setShowDiscoveryModal(false);
+          void startAuthorization('github', 'install-app');
+        } : undefined}
+        onExited={restoreInstallationFocus}
         onClose={() => setShowDiscoveryModal(false)}
         onLink={handleLinkInstallation}
       />

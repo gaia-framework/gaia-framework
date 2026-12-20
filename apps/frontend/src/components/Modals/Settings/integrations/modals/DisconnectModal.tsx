@@ -1,6 +1,8 @@
 import React from 'react';
 import { Button, Modal, Spinner } from 'react-bootstrap';
 import type { DisconnectModalState } from '../types';
+import { useTheme } from '../../../../../hooks/useTheme';
+import { connectionLabel } from '../utils';
 
 type Props = {
   state: DisconnectModalState | null;
@@ -12,19 +14,38 @@ type Props = {
 };
 
 const DisconnectModal: React.FC<Props> = ({ state, providerLabel, disconnecting, onClose, onConfirm }) => {
+  const { theme } = useTheme();
+  const github = state?.provider === 'github';
+  const authorization = github && state.authType === 'app_oauth';
+  const installation = github && state.authType === 'app_installation';
+  const confirmLabel = authorization ? 'Remove authorization' : 'Disconnect';
+
   return (
-    <Modal aria-labelledby="disconnectmodal-disconnect-account" show={!!state} onHide={onClose} centered>
-      <Modal.Header closeButton>
-        <Modal.Title id="disconnectmodal-disconnect-account">Disconnect account</Modal.Title>
+    <Modal
+      show={!!state}
+      onHide={disconnecting ? undefined : onClose}
+      centered
+      data-bs-theme={theme}
+      className={`settings-nested-modal integration-disconnect-modal ${theme}`}
+      aria-labelledby="disconnectmodal-disconnect-account"
+      aria-describedby="disconnectmodal-description"
+    >
+      <Modal.Header closeButton={!disconnecting}>
+        <Modal.Title id="disconnectmodal-disconnect-account">
+          {authorization ? 'Remove GitHub authorization?' : 'Disconnect account?'}
+        </Modal.Title>
       </Modal.Header>
 
-      <Modal.Body>
-        <div className="disconnect-modal-body">
+      <Modal.Body id="disconnectmodal-description">
+        <div className="disconnect-modal-body text-break">
           <p className="mb-2">
-            Disconnect <b>{state?.providerAccountUsername}</b> from <b>{providerLabel}</b>?
+            <strong>{state?.providerAccountUsername}</strong> · {providerLabel}
+            {github && <> · {connectionLabel(state.authType)}</>}
           </p>
           <p className="mb-0 text-muted">
-            This account will no longer be available for connected features until you reconnect it.
+            {authorization && 'Installations stay linked, but GAIA may lose access to repositories that use this authorization.'}
+            {installation && 'GAIA will disconnect this installation. The app will stay installed on GitHub.'}
+            {!authorization && !installation && 'GAIA will lose access through this connection until you reconnect it.'}
           </p>
         </div>
       </Modal.Body>
@@ -42,10 +63,10 @@ const DisconnectModal: React.FC<Props> = ({ state, providerLabel, disconnecting,
           {disconnecting ? (
             <>
               <Spinner size="sm" animation="border" className="me-2" />
-              Disconnecting…
+              {authorization ? 'Removing…' : 'Disconnecting…'}
             </>
           ) : (
-            'Disconnect'
+            confirmLabel
           )}
         </Button>
       </Modal.Footer>

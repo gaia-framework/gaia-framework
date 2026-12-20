@@ -1,57 +1,90 @@
-/* Responsive tweaks */
-@media (max-width: 520px) {
-  .integrations-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .provider-card__header {
+@container (max-width: 44rem) {
+  .integration-section-heading {
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
   }
 
-  .workspace-provider-header .provider-identity {
-    flex: none;
+  .integration-section-heading .integration-actions {
+    justify-content: flex-start;
   }
 
-  .provider-actions {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
-  }
-
-  .workspace-provider-actions {
-    margin-top: 0;
-  }
-
-  .provider-connect-btn.btn {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .account-actions {
-    align-self: flex-start;
-  }
-
-  .account-username__text {
-    max-width: 160px;
-  }
-
-  .discovery-panel__row {
-    flex-direction: column;
-    align-items: stretch;
+  .integration-hint {
+    max-width: none;
   }
 }
 
-/* Reduce motion */
-@media (prefers-reduced-motion: reduce) {
-  .provider-connect-btn.btn,
-  .account-tile {
-    transition: none;
+@container (max-width: 40rem) {
+  .integration-meta .integration-date {
+    flex-basis: 100%;
+    margin-top: .125rem;
   }
 
-  .provider-connect-btn.btn:hover:not(:disabled),
-  .account-tile:hover {
-    transform: none;
+  .integration-meta .integration-date::before {
+    content: none;
+  }
+}
+
+@container (max-width: 32rem) {
+  .integration-grant-user {
+    width: 100%;
+    margin-top: .25rem;
+  }
+
+  .integration-grant-actions {
+    padding-inline-start: 1.5rem;
+  }
+
+  .integration-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: .625rem;
+  }
+
+  .integration-identity {
+    align-items: flex-start;
+    gap: .75rem;
+  }
+
+  .integration-row > .integration-actions {
+    display: contents;
+  }
+
+  .integration-row .integration-set-primary {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: start;
+    margin-inline-start: 3.375rem;
+    max-width: calc(100% - 3.375rem);
+  }
+
+  .integration-detail .btn {
+    min-height: 2.75rem;
+  }
+
+  .integration-row .integration-disconnect {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .integration-disconnect.btn {
+    width: 2.75rem;
+  }
+}
+
+@container (max-width: 23rem) {
+  .integration-grant-actions {
+    padding-inline-start: 0;
+  }
+
+  .integration-grant-actions .btn {
+    font-size: .8125rem;
+    gap: .375rem;
+  }
+
+  .integration-section-heading > .btn,
+  .integration-section-heading .integration-actions,
+  .integration-section-heading .integration-actions .btn {
+    width: 100%;
   }
 }

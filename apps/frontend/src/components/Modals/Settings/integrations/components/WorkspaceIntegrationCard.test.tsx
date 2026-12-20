@@ -58,6 +58,32 @@ beforeEach(() => {
 });
 
 describe('workspace permission drafts', () => {
+  it.each(['google', 'microsoft'] as const)('keeps %s consent and privacy controls separate from existing account access', async provider => {
+    service.listIntegrationCalendars.mockResolvedValue({ calendars: [calendar('saved')] });
+    const actions = panel(provider);
+    await screen.findByRole('option', { name: 'Calendar saved' });
+
+    expect(screen.getByText(/Every email send and calendar change requires approval/)).toBeVisible();
+    fireEvent.click(screen.getByText('Data and privacy details'));
+    expect(screen.getByText(/Provider credentials remain on the server/)).toBeVisible();
+
+    fireEvent.click(screen.getByText('Connect another account'));
+    const choices = within(screen.getByRole('group', { name: 'Access to request' }));
+    const permission = choices.getByRole('checkbox', { name: 'Read calendar' });
+    const next = screen.getByRole('button', { name: `Continue to ${provider}` });
+    expect(permission).not.toBeChecked();
+    expect(permission).toHaveAccessibleDescription('Read test calendar');
+    expect(next).toBeDisabled();
+
+    fireEvent.click(permission);
+    expect(next).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save permissions' })).toBeDisabled();
+
+    fireEvent.click(next);
+    expect(actions.connect).toHaveBeenCalledWith(['calendar.read']);
+    expect(actions.save).not.toHaveBeenCalled();
+  });
+
   it.each(['google', 'microsoft'] as const)('can disable all %s access without reconnecting an expired grant', provider => {
     const actions = panel(provider, true);
     const account = within(screen.getByRole('article', { name: `${provider} account fixture@example.test` }));

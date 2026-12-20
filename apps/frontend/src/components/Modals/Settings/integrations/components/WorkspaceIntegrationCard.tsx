@@ -1,9 +1,11 @@
 import { type Ref, useEffect, useRef, useState } from 'react';
-import { Alert, Badge, Button, Card, Form, Modal, Spinner } from 'react-bootstrap';
+import { Alert, Button, Form, Modal, Spinner } from 'react-bootstrap';
+import { FiAlertCircle, FiCheckCircle, FiChevronDown, FiRefreshCw, FiShield, FiStar } from 'react-icons/fi';
 import { useServices } from '../../../../../hooks/useServices';
 import { useTheme } from '../../../../../hooks/useTheme';
 import { useIntegrationCalendars } from './useIntegrationCalendars';
 import WorkspaceProviderSummary from './WorkspaceProviderSummary';
+import '../styles/workspace-detail.css';
 
 export interface WorkspacePanelAccount<C extends string, S extends string> {
   providerAccountId: string;
@@ -63,34 +65,40 @@ function PermissionChoices<C extends string>({ value, onChange, disabled, prefix
   if (remaining.length > 0) groups.push({ id: 'other', label: 'Other access', permissions: remaining });
 
   return (
-    <fieldset ref={fieldsetRef} id={`${prefix}-permissions`} disabled={disabled} className="google-permissions">
-      <legend className="fs-6 fw-semibold">{granted ? 'Enabled for GAIA' : 'Access to request'}</legend>
-      {groups.map(group => <fieldset key={group.id} className="workspace-permission-group">
-        <legend>{group.label}</legend>
-        <div className="workspace-permission-options">
-          {group.permissions.map(permission => {
-            const id = `${prefix}-${permission.id}`;
+    <fieldset ref={fieldsetRef} id={`${prefix}-permissions`} disabled={disabled} className="workspace-permissions">
+      <legend className="visually-hidden">{granted ? 'Enabled for GAIA' : 'Access to request'}</legend>
+      <div className="workspace-permission-grid">
+        {groups.map(group => <fieldset key={group.id} className="workspace-permission-group">
+          <legend>{group.label}</legend>
+          <div className="workspace-permission-options">
+            {group.permissions.map(permission => {
+              const id = `${prefix}-${permission.id}`;
 
-            return (
-              <label key={id} htmlFor={id} className="google-permission">
-                <Form.Check.Input
-                  id={id}
-                  type="checkbox"
-                  checked={value.includes(permission.id)}
-                  aria-labelledby={`${id}-name`}
-                  aria-describedby={`${id}-description${granted ? ` ${id}-grant` : ''}`}
-                  onChange={event => onChange(event.target.checked ? [...value, permission.id] : value.filter(item => item !== permission.id))}
-                />
-                <span className="google-permission-copy">
-                  <span id={`${id}-name`} className="fw-semibold">{permission.name}</span>
-                  <span id={`${id}-description`} className="google-muted">{permission.description}</span>
-                  {granted && <span id={`${id}-grant`} className="google-permission-grant">{granted.includes(permission.id) ? `Permission granted by ${label}` : `${label} permission required`}</span>}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>)}
+              return (
+                <label key={id} htmlFor={id} className="workspace-permission">
+                  <input
+                    id={id}
+                    type="checkbox"
+                    checked={value.includes(permission.id)}
+                    aria-labelledby={`${id}-name`}
+                    aria-describedby={`${id}-description${granted ? ` ${id}-grant` : ''}`}
+                    onChange={event => onChange(event.target.checked ? [...value, permission.id] : value.filter(item => item !== permission.id))}
+                  />
+                  <span className="workspace-permission-copy">
+                    <span id={`${id}-name`} className="fw-semibold">{permission.name}</span>
+                    <span id={`${id}-description`} className="google-muted">{permission.description}</span>
+                    {granted && (
+                      <span id={`${id}-grant`} className="workspace-permission-grant">
+                        {granted.includes(permission.id) ? `Permission granted by ${label}` : `${label} permission required`}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>)}
+      </div>
     </fieldset>
   );
 }
@@ -185,50 +193,80 @@ function AccountPanel<C extends string, S extends string, A extends WorkspacePan
     && account.enabledCapabilities.some(item => item.startsWith(`${service}.`) && account.grantedCapabilities.includes(item));
 
   return (
-    <Card as="article" className="google-account-card mb-3" aria-label={`${definition.label} account ${account.email || account.providerAccountUsername}`}>
-      <Card.Body>
-        <div className="workspace-account-header">
-          <div className="workspace-account-identity">
-            <h3 className="h6 text-break mb-1">{account.email || account.providerAccountUsername}</h3>
-            {account.displayName && <p className="google-muted mb-0">{account.displayName}</p>}
-          </div>
-          <Badge bg={accountStatus === 'Connected' ? 'secondary' : 'warning'} text={accountStatus === 'Connected' ? undefined : 'dark'}>{accountStatus}</Badge>
+    <article className="workspace-account" aria-label={`${definition.label} account ${account.email || account.providerAccountUsername}`}>
+      <header className="workspace-account-header">
+        <div className="workspace-account-identity">
+          <h3 className="h6 text-break mb-1">{account.email || account.providerAccountUsername}</h3>
+          {account.displayName && <p className="google-muted mb-0">{account.displayName}</p>}
         </div>
-        <p className="google-muted workspace-account-summary">Saved access: {account.enabledCapabilities.length} enabled · {account.grantedCapabilities.length} granted by {definition.label}</p>
-        {unverified ? <Alert variant="warning">Account status could not be confirmed. Refresh account status before changing this account. You can still disconnect.</Alert>
-          : account.revocationPending ? <Alert variant="warning">Access is disabled. {definition.label} has not confirmed revocation; retry Disconnect to finish.</Alert>
-            : account.reconnectRequired && <Alert variant="warning" className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-              <span>Reconnect this account to restore access.</span>
-              {actions.authorizationAvailable && <Button variant="outline-secondary" size="sm" disabled={actions.busy}
-                aria-controls={`${permissionPrefix}-permissions`} onClick={reviewPermissions}>Review permissions</Button>}
-            </Alert>}
-        <p className="google-muted">Choose what GAIA can use for this account, then save your changes.</p>
-        <PermissionChoices value={selected} onChange={setSelected} disabled={disabled} prefix={permissionPrefix} fieldsetRef={permissionsRef} permissions={definition.permissions} services={definition.services} granted={account.grantedCapabilities} label={definition.label} />
-        {missing.length > 0 && <p className="text-warning">Additional {definition.label} permission is needed for: {missing.map(item => definition.permissions.find(permission => permission.id === item)?.description).join('; ')}.</p>}
-        <div className="google-account-actions">
-          <div className="d-flex flex-wrap gap-2 align-items-center">
-            <Button disabled={disabled || (!needsConsent && !changed) || (needsConsent && selected.length === 0)} onClick={() => void (needsConsent ? actions.connect(selected, account.providerAccountId) : actions.save(account.providerAccountId, selected))}>{needsConsent ? `Continue to ${definition.label}` : 'Save permissions'}</Button>
-            {changed && <><Button variant="outline-secondary" disabled={actions.busy} onClick={() => setSelected(account.enabledCapabilities)}>Cancel changes</Button><span className="google-muted">Save or cancel permission changes before choosing a default.</span></>}
-          </div>
-          <div className="workspace-account-defaults">
-            <p className="fw-semibold mb-2">Default account</p>
-            <div className="workspace-default-services">
-              {definition.services.map(service => <div key={service.id} className="workspace-default-service">
-                <span className="fw-semibold">{service.label}</span>
-                {account.isDefaultFor.includes(service.id)
-                  ? <Badge bg="secondary" className="google-default-badge">Default for {service.label}</Badge>
-                  : <Button variant="outline-secondary" disabled={disabled || changed || !eligible(service.id)} onClick={() => void actions.setDefault(service.id, account.providerAccountId)}>Use for {service.label}</Button>}
-              </div>)}
-            </div>
-          </div>
-          {eligible('calendar') && <PreferredCalendar provider={definition.provider} account={account} disabled={disabled || changed} onSaved={actions.refresh} />}
-          <div className="google-account-maintenance">
-            {!needsConsent && <Button variant="outline-secondary" disabled={disabled || selected.length === 0} onClick={() => void actions.connect(selected, account.providerAccountId)}>Reconnect</Button>}
-            <Button variant="outline-danger" disabled={actions.busy} onClick={onDisconnect}>{account.revocationPending ? 'Retry disconnect' : 'Disconnect'}</Button>
+        {accountStatus === 'Connected' ? (
+          <span className="integration-default"><FiCheckCircle aria-hidden="true" /> {accountStatus}</span>
+        ) : (
+          <span className="workspace-status-warning"><FiAlertCircle aria-hidden="true" /> {accountStatus}</span>
+        )}
+      </header>
+      <p className="google-muted workspace-account-summary">Saved access: {account.enabledCapabilities.length} enabled · {account.grantedCapabilities.length} granted by {definition.label}</p>
+      {unverified ? <Alert variant="warning">Account status could not be confirmed. Refresh account status before changing this account. You can still disconnect.</Alert>
+        : account.revocationPending ? <Alert variant="warning">Access is disabled. {definition.label} has not confirmed revocation; retry Disconnect to finish.</Alert>
+          : account.reconnectRequired && <Alert variant="warning" className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <span>Reconnect this account to restore access.</span>
+            {actions.authorizationAvailable && <Button variant="outline-secondary" size="sm" disabled={actions.busy}
+              aria-controls={`${permissionPrefix}-permissions`} onClick={reviewPermissions}>Review permissions</Button>}
+          </Alert>}
+      <p className="google-muted">Choose what GAIA can use for this account, then save your changes.</p>
+      <PermissionChoices
+        value={selected}
+        onChange={setSelected}
+        disabled={disabled}
+        prefix={permissionPrefix}
+        fieldsetRef={permissionsRef}
+        permissions={definition.permissions}
+        services={definition.services}
+        granted={account.grantedCapabilities}
+        label={definition.label}
+      />
+      {missing.length > 0 && (
+        <Alert variant="warning">
+          Additional {definition.label} permission is needed for {missing.map(item => definition.permissions.find(permission => permission.id === item)?.description).join('; ')}.
+        </Alert>
+      )}
+      <div className="workspace-account-actions">
+        <div className="d-flex flex-wrap gap-2 align-items-center">
+          <Button
+            disabled={disabled || (!needsConsent && !changed)}
+            onClick={() => void (needsConsent
+              ? actions.connect(selected, account.providerAccountId)
+              : actions.save(account.providerAccountId, selected))}
+          >
+            {needsConsent ? `Continue to ${definition.label}` : 'Save permissions'}
+          </Button>
+          {changed && (
+            <>
+              <Button variant="outline-secondary" disabled={actions.busy} onClick={() => setSelected(account.enabledCapabilities)}>
+                Cancel changes
+              </Button>
+              <span className="google-muted">Save or cancel permission changes before choosing a default.</span>
+            </>
+          )}
+        </div>
+        <div className="workspace-account-defaults">
+          <h4 className="h6 fw-semibold mb-3">Default account</h4>
+          <div className="workspace-default-services">
+            {definition.services.map(service => <div key={service.id} className="workspace-default-service">
+              <span className="fw-semibold">{service.label}</span>
+              {account.isDefaultFor.includes(service.id)
+                ? <span className="integration-default"><FiStar aria-hidden="true" /> Default for {service.label}</span>
+                : <Button size="sm" variant="outline-secondary" disabled={disabled || changed || !eligible(service.id)} onClick={() => void actions.setDefault(service.id, account.providerAccountId)}>Use for {service.label}</Button>}
+            </div>)}
           </div>
         </div>
-      </Card.Body>
-    </Card>
+        {eligible('calendar') && <PreferredCalendar provider={definition.provider} account={account} disabled={disabled || changed} onSaved={actions.refresh} />}
+        <div className="workspace-account-maintenance">
+          {!needsConsent && <Button variant="outline-secondary" disabled={disabled || selected.length === 0} onClick={() => void actions.connect(selected, account.providerAccountId)}>Reconnect</Button>}
+          <Button variant="outline-danger" disabled={actions.busy} onClick={onDisconnect}>{account.revocationPending ? 'Retry disconnect' : 'Disconnect'}</Button>
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -270,35 +308,85 @@ export default function WorkspaceIntegrationCard<C extends string, S extends str
         authorizationAvailable={actions.authorizationAvailable} error={actions.error} notice={actions.notice} onManage={onManage}
       />}
       <div hidden={!!onManage}>
-        {(detailOpen || detailVisited) && <section className="provider-card p-3 google-integration gaia-themed-actions" aria-label={`${definition.label} integrations`}>
-          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-            <h2 className="h5 mb-0">Accounts and permissions</h2>
-            <Button variant="outline-secondary" size="sm" aria-label={`Refresh ${definition.label} accounts`}
-              disabled={actions.busy || actions.loading} onClick={() => void actions.refresh()}>Refresh accounts</Button>
-          </div>
+        {(detailOpen || detailVisited) && <section className="workspace-integration gaia-themed-actions" aria-label={`${definition.label} integrations`}>
+          <header className="integration-section-heading">
+            <div>
+              <h2>
+                Accounts and permissions
+                {!actions.loading && !actions.error && (
+                  <span className="integration-count">
+                    {actions.accounts.length}
+                    <span className="visually-hidden">{actions.accounts.length === 1 ? ' account' : ' accounts'}</span>
+                  </span>
+                )}
+              </h2>
+              <p className="integration-hint">{definition.description}</p>
+            </div>
+            <Button
+              variant="outline-secondary"
+              size="sm"
+              aria-label={`Refresh ${definition.label} accounts`}
+              disabled={actions.busy || actions.loading}
+              onClick={() => void actions.refresh()}
+            >
+              <FiRefreshCw aria-hidden="true" />
+              Refresh accounts
+            </Button>
+          </header>
           {!actions.authorizationAvailable && <Alert variant="warning">{definition.label} integration is unavailable. Existing accounts can still be viewed or disconnected.</Alert>}
-          <p>{definition.description}</p>
-          <div className="google-data-disclosure">
-            <p>Requested content is shared with your selected AI provider and kept in chat history. Existing memory settings apply. Every email send and calendar change requires approval.</p>
-            <details><summary>Data and privacy details</summary>
-              <p className="mt-2">Content may be saved or recalled according to your memory and conversation recall settings. GAIA does not automatically archive or index your mailbox, files or calendars.</p>
-              <p>Provider credentials remain on the server. Disconnecting removes future GAIA access without deleting existing history or saved memories.</p>
-              {definition.provider === 'google' ? <p>Google revocation may also revoke other grants within this GAIA Google project.</p> : <p>Disconnecting does not revoke all Microsoft consent grants. You can manage those separately in your Microsoft account or organization.</p>}
-            </details>
+          <div className="workspace-privacy">
+            <FiShield aria-hidden="true" />
+            <div>
+              <p>Requested content is shared with your selected AI provider and kept in chat history. Existing memory settings apply. Every email send and calendar change requires approval.</p>
+              <details>
+                <summary>Data and privacy details <FiChevronDown aria-hidden="true" /></summary>
+                <p>Content may be saved or recalled according to your memory and conversation recall settings. GAIA does not automatically archive or index your mailbox, files or calendars.</p>
+                <p>Provider credentials remain on the server. Disconnecting removes future GAIA access without deleting existing history or saved memories.</p>
+                {definition.provider === 'google' ? <p>Google revocation may also revoke other grants within this GAIA Google project.</p> : <p>Disconnecting does not revoke all Microsoft consent grants. You can manage those separately in your Microsoft account or organization.</p>}
+              </details>
+            </div>
           </div>
           {actions.error && <Alert variant="danger">{actions.error}</Alert>}
           {actions.notice && <Alert variant="info">{actions.notice}</Alert>}
-          {actions.loading ? <Spinner animation="border" aria-label={`Loading ${definition.label} connections`} /> : actions.accounts.map(account => <AccountPanel key={account.providerAccountId} account={account} actions={actions} definition={definition} onDisconnect={() => setDisconnect(account)} />)}
-          <details className="google-new-account" open={actions.accounts.length === 0 || undefined}>
-            <summary>{actions.accounts.length === 0 ? `Connect a ${definition.label} account` : 'Connect another account'}</summary>
-            <p className="google-muted mt-3" id={`new-${definition.provider}-permissions-help`}>Choose at least one permission to continue. These choices apply only to the account you connect next.</p>
-            <PermissionChoices value={selected} onChange={setSelected} disabled={!actions.authorizationAvailable || actions.busy || actions.loading} prefix={`new-${definition.provider}`} permissions={definition.permissions} services={definition.services} label={definition.label} />
-            <Button className="mt-3" aria-describedby={`new-${definition.provider}-permissions-help`} disabled={!actions.authorizationAvailable || actions.busy || actions.loading || selected.length === 0} onClick={() => void actions.connect(selected)}>Continue to {definition.label}</Button>
+          {actions.loading ? (
+            <Spinner animation="border" aria-label={`Loading ${definition.label} connections`} />
+          ) : actions.accounts.map(account => (
+            <AccountPanel
+              key={account.providerAccountId}
+              account={account}
+              actions={actions}
+              definition={definition}
+              onDisconnect={() => setDisconnect(account)}
+            />
+          ))}
+          <details className="workspace-new-account" open={actions.accounts.length === 0 || undefined}>
+            <summary>
+              {actions.accounts.length === 0 ? `Connect a ${definition.label} account` : 'Connect another account'}
+              <FiChevronDown aria-hidden="true" />
+            </summary>
+            <p className="google-muted" id={`new-${definition.provider}-permissions-help`}>Choose at least one permission to continue. These choices apply only to the account you connect next.</p>
+            <PermissionChoices
+              value={selected}
+              onChange={setSelected}
+              disabled={!actions.authorizationAvailable || actions.busy || actions.loading}
+              prefix={`new-${definition.provider}`}
+              permissions={definition.permissions}
+              services={definition.services}
+              label={definition.label}
+            />
+            <Button
+              aria-describedby={`new-${definition.provider}-permissions-help`}
+              disabled={!actions.authorizationAvailable || actions.busy || actions.loading || selected.length === 0}
+              onClick={() => void actions.connect(selected)}
+            >
+              Continue to {definition.label}
+            </Button>
           </details>
           <Modal
             show={!!disconnect}
             onHide={() => !actions.busy && setDisconnect(undefined)}
             centered
+            data-bs-theme={theme}
             className={`settings-nested-modal ${theme}`}
             aria-labelledby={`${definition.provider}-disconnect-title`}
             aria-describedby={`${definition.provider}-disconnect-description`}
