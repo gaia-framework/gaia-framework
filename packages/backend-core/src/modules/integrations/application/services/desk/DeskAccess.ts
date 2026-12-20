@@ -5,7 +5,7 @@ import { GoogleIntegrationAppService } from '../google/GoogleIntegrationAppServi
 import { MicrosoftIntegrationAppService } from '../microsoft/MicrosoftIntegrationAppService.js';
 import { IntegrationTypes } from '../../../infrastructure/di/types.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
-import type { DeskInput } from '../../../domain/models/Desk.js';
+import { compareDeskIds, type DeskInput } from '../../../domain/models/Desk.js';
 
 type Permission = GoogleCapability | MicrosoftCapability;
 
@@ -82,7 +82,7 @@ export function withDeskDispatch<T>(
     return access.use(userId, input, required, work, signal);
 
   const senderId = input.providerAccountId!;
-  const accounts = [...new Set([senderId, ...contacts])].sort();
+  const accounts = [...new Set([senderId, ...contacts])].sort(compareDeskIds);
   const held = new Map<string, Access>();
 
   async function acquire(index: number): Promise<T> {

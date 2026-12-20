@@ -145,7 +145,7 @@ async function setup(db: Knex) {
   };
 
   return {
-    app, api, enable, tick, input, reads, config, messages, repo, mailbox, check, inbox,
+    app, api, enable, tick, input, reads, config, messages, repo, mailbox, check, inbox, clock,
     offline: (value: boolean) => { outage = value; },
   };
 }
@@ -278,6 +278,24 @@ describe('Mail follow-ups with HTTP, controlled Gmail, Insights worker and SQLit
     config.shadow = false;
     await request(app).post(path).send({ ...input, version: 'wrong' }).expect(409);
     await request(app).post(path).send({ ...input, expectedEmail: 'new@example.test' }).expect(422);
+  });
+
+  it('waits for a fresh mailbox check at the deadline without reporting an outage or alerting early', async () => {
+    const { app, api, clock, enable, input, reads, tick } = await setup(db);
+    await enable();
+    await request(app).post(path).send(input).expect(200);
+    assert.equal(await tick(day - 60_000), 'waiting');
+    const count = reads.length;
+    clock.now += 60_000;
+    const pending = await request(app).get(path).expect(200);
+    assert.equal(pending.body.items[0].status, 'waiting');
+    assert.equal((await api.list(owner, {})).items.length, 0);
+    assert.equal(reads.length, count);
+    assert.equal(await tick(60_000), 'due');
+    assert.ok(reads.length > count);
+    clock.now += 31 * 60_000;
+    const stale = await request(app).get(path).expect(200);
+    assert.equal(stale.body.items[0].status, 'unavailable');
   });
 
   it('persists one reviewed thread, abstains offline, surfaces only in Personal then permanently stops on reply', async () => {

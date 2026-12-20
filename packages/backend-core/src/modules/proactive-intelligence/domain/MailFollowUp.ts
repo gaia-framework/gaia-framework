@@ -38,8 +38,11 @@ export function followExpired(record: FollowRecord, now: number) {
 export function followStatus(record: FollowRecord, now: number): FollowStatus {
   if (followExpired(record, now)) return 'expired';
   if (record.status === 'reply' || record.status === 'check') return record.status;
-  if (!record.checkedAt || now - Date.parse(record.checkedAt) > 30 * 60_000) return 'unavailable';
-  if (record.status === 'waiting' && Date.parse(record.dueAt) <= now) return 'unavailable';
+  const checked = Date.parse(record.checkedAt ?? '');
+  if (!Number.isFinite(checked) || now - checked > 30 * 60_000) return 'unavailable';
+
+  // A deadline can fall between sweeps. Only a mailbox check can move waiting to due.
+  if (record.status === 'due' && checked < Date.parse(record.dueAt)) return 'unavailable';
 
   return record.status;
 }

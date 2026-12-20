@@ -1,5 +1,12 @@
 export const retainedDeskExpiry = '9999-12-31T23:59:59.000Z';
 
+// Revisions and account lock order must agree across workers regardless of host locale.
+export function compareDeskIds(left: string, right: string) {
+  if (left === right) return 0;
+
+  return left < right ? -1 : 1;
+}
+
 export function receiptExpiry(status: DeskItem['status']) {
   return status === 'unknown' ? retainedDeskExpiry : new Date(Date.now() + 7 * 86400000).toISOString();
 }
