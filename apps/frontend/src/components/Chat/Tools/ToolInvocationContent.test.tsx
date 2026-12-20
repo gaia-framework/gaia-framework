@@ -32,6 +32,36 @@ const approval: PendingRunApproval = {
 };
 
 describe('ToolInvocationContent', () => {
+  it('offers the safe text view even with diagnostics off, then restores diagnostics independently', async () => {
+    const item = {
+      type: 'tool_invocation' as const,
+      toolInvocationId: 'quiz',
+      toolId: 'interactiveAnswers',
+      functionName: 'present_ui',
+      status: 'completed' as const,
+      displayResult: {
+        value: {
+          version: 1,
+          title: 'Capitals',
+          sections: [{ kind: 'quiz', heading: 'Europe', items: [
+            { label: 'France?', detail: 'Paris', value: '' },
+            { label: 'Germany?', detail: 'Berlin', value: '' },
+          ] }],
+        },
+        redactions: [], collapsed: [],
+      },
+    };
+    const { rerender } = render(<ToolInvocationContent fallbackId="quiz" item={item} showDetails={false} />);
+    expect(screen.queryByText('Tool details')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reveal answer' }, { timeout: 4000 }));
+    expect(screen.getByText('Paris')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Text view' }));
+    expect(screen.getByRole('list')).toHaveTextContent('Germany? — Berlin');
+    rerender(<ToolInvocationContent fallbackId="quiz" item={item} showDetails />);
+    expect(screen.getByText('Tool details')).toBeVisible();
+    expect(screen.getByRole('list')).toHaveTextContent('France? — Paris');
+  });
+
   it('retains playable music and a library link with activity details disabled', () => {
     const item = {
       type: 'tool_invocation' as const,

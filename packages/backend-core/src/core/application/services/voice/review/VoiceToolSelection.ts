@@ -48,7 +48,7 @@ export class VoiceToolSelection {
     const allowChildren = supportsSubagents && this.subagents?.isEnabled(conversation, assistant);
     let requested = tools?.filter(tool => !isSubagentTool(tool.name));
     if (allowChildren) {
-      const selected = requested ?? [...this.catalog.names()].filter(name => !isSubagentTool(name)).map(name => ({ name }));
+      const selected = requested ?? [...this.catalog.names('implicit')].filter(name => !isSubagentTool(name)).map(name => ({ name }));
       requested = [...selected, ...SUBAGENT_TOOL_NAMES.map(name => ({ name }))];
     }
 

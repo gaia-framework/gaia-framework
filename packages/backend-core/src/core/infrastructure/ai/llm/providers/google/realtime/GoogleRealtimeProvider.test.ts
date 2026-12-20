@@ -11,6 +11,7 @@ import { SpeechProviderFactory } from '../../../../../../domain/factories/speech
 import { OpenAILiveProvider } from '../../openai/live/OpenAILiveProvider.js';
 import { DefaultToolExecutor } from '../../../../tools/executors/DefaultToolExecutor.js';
 import { ToolRegistry } from '../../../../tools/registry/ToolRegistry.js';
+import { SpecTool } from '../../../../tools/base/SpecTool.js';
 import { ConfigService } from '@gaia-framework/config';
 import { RealtimeTranscriptSession } from '../../../../../../application/services/realtime/RealtimeTranscriptSession.js';
 import { RealtimeWorkingContextRegistry } from '../../../../../../application/services/realtime/RealtimeWorkingContextRegistry.js';
@@ -317,6 +318,18 @@ describe('GoogleRealtimeProvider', () => {
       await open('gemini-4-live');
     });
 
+    it('carries the authorized selection only for an offered explicit-only function', async () => {
+      const lookup = new SpecTool({
+        id: 'directory', description: 'Directory', requiresExplicitSelection: true,
+        functions: [{ schema: { name: 'lookup', description: 'Look up a value.' }, handler: () => 'result' }],
+      });
+      tools.findToolForFunction.withArgs('lookup').returns(lookup);
+      await receive({ toolCall: { functionCalls: [{ id: 'ignored', name: 'not_offered', args: {} },
+        { id: 'selected', name: 'lookup', args: {} }] } });
+      sinon.assert.calledOnce(executor.execute);
+      expect(executor.execute.firstCall.args[0].context.selectedFunctionNames).to.deep.equal(['lookup']);
+    });
+
     it('waits for an owner decision, retains the original call ID and arguments, and executes only once', async () => {
       const first = propose();
       const duplicate = propose();
@@ -335,6 +348,7 @@ describe('GoogleRealtimeProvider', () => {
 
       sinon.assert.calledOnce(executor.execute);
       expect(executor.execute.firstCall.args[0]).to.deep.include({ toolName: call.name, toolArguments: call.args, providerToolCallId: call.id });
+      expect(executor.execute.firstCall.args[0].context.selectedFunctionNames).to.be.undefined;
       expect(completedResponses()).to.deep.equal([{ id: call.id, name: call.name, response: { output: '{"result":391}' } }]);
       expect(responses.args.map(([payload]) => payload.data.contentItem?.status).filter(Boolean))
         .to.deep.equal(['requires_approval', 'executing', 'completed']);

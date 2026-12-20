@@ -195,6 +195,10 @@ import { MemoryRepositoryImpl } from '../persistence/repositories/memory/MemoryR
 import { KnexMemorySearchRepository } from '../persistence/repositories/memory/KnexMemorySearchRepository.js';
 import { KnexMemoryEmbeddingProjectionRepository } from '../persistence/repositories/memory/KnexMemoryEmbeddingProjectionRepository.js';
 import { MessageRepositoryImpl } from '../persistence/repositories/messages/MessageRepositoryImpl.js';
+import { KnexInteractiveStateRepository } from '../persistence/repositories/messages/KnexInteractiveStateRepository.js';
+import type { InteractiveStateRepository } from '../../domain/ports/repositories/conversations/InteractiveStateRepository.js';
+import { InteractiveStateAppService } from '../../application/services/messages/InteractiveStateAppService.js';
+import { InteractiveStateController } from '../api/v1/controllers/messages/InteractiveStateController.js';
 import { AzureBlobStorageService } from '../services/storage/azure/AzureBlobStorageService.js';
 import { AzureContainerInstanceService } from '../services/compute/azure/AzureContainerInstanceService.js';
 import { FileShareService, AzureFileShareService } from '../services/storage/azure/AzureFileShareService.js';
@@ -1359,6 +1363,9 @@ export function registerCore(container: Container) {
   // Repositories
   container.bind<ConversationParticipantStateRepository>(CoreTypes.ConversationParticipantStateRepository).to(ConversationParticipantStateRepositoryImpl).inSingletonScope();
   container.bind<MessageRepository>(CoreTypes.MessageRepository).to(MessageRepositoryImpl).inSingletonScope();
+  container.bind<InteractiveStateRepository>(CoreTypes.InteractiveStateRepository).to(KnexInteractiveStateRepository).inSingletonScope();
+  container.bind(InteractiveStateAppService).toSelf().inSingletonScope();
+  container.bind(InteractiveStateController).toSelf().inTransientScope();
   container.bind<ConversationRepository>(CoreTypes.ConversationRepository).to(ConversationRepositoryImpl).inSingletonScope();
   container.bind<MemoryRepository>(CoreTypes.MemoryRepository).to(MemoryRepositoryImpl).inSingletonScope();
   container.bind<MemorySearchRepository>(CoreTypes.MemorySearchRepository).to(KnexMemorySearchRepository).inSingletonScope();

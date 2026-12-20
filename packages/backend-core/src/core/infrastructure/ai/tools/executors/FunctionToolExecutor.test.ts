@@ -188,6 +188,16 @@ describe("FunctionToolExecutor", () => {
     sinon.assert.notCalled(toolStub.handle);
   });
 
+  it('requires an admitted function name for an explicit-only tool even without a selection list', async () => {
+    toolStub.requiresExplicitSelection = true;
+    toolRegistryStub.findToolForFunction.returns(toolStub);
+    const input = { toolName: 'get_news', toolArguments: {}, context: { userId: 'owner' } };
+    await assert.rejects(executor.execute(input), { code: 'tool_not_selected' });
+    sinon.assert.notCalled(toolStub.handle);
+    await executor.execute({ ...input, context: { ...input.context, selectedFunctionNames: ['get_news'] } });
+    sinon.assert.calledOnce(toolStub.handle);
+  });
+
 
 
   it('derives the canonical invocation from trusted provider identity, never tool arguments', async () => {

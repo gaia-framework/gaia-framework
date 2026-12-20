@@ -124,6 +124,31 @@ describe('Compiled candidate backend HTTP smoke', function () {
     assert.equal((await candidate.request(`/conversations/${conversation.id}`)).status, 404);
   });
 
+  it('protects private answer state with authentication, CSRF, ownership and revision validation', async () => {
+    const contract = '/conversations/{conversationId}/messages/{messageId}/interactive-state/{invocationId}';
+    const route = '/conversations/missing/messages/67658732-5038-4124-846d-c67a1061d390/interactive-state/missing';
+    const url = candidate.base + candidate.prefix + route;
+    const state = { revision: 0, values: {} };
+    assert.equal((await fetch(url)).status, 401);
+    const denied = await fetch(url, {
+      method: 'PUT',
+      headers: { cookie: candidate.headers.cookie, origin: candidate.base, 'x-gaia-client': 'gaia-web', 'Content-Type': 'application/json' },
+      body: JSON.stringify(state),
+    });
+    assert.equal(denied.status, 403);
+    await assertJsonResponse(contract, 'put', denied);
+
+    const invalid = await candidate.request(route, { ...state, revision: -1 }, 'PUT');
+    assert.equal(invalid.status, 400);
+    await assertJsonResponse(contract, 'put', invalid);
+    for (const method of ['get', 'put'] as const) {
+      const response = await candidate.request(route, method === 'put' ? state : undefined, method.toUpperCase());
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get('cache-control'), 'private, no-store');
+      await assertJsonResponse(contract, method, response);
+    }
+  });
+
   it('validates authenticated catalogs and owned resource lists against their response contracts', async () => {
     const routes = [
       '/tools', '/users/me', '/sessions/local-agent', '/notifications', '/connected-devices',

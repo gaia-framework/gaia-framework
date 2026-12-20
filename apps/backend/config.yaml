@@ -1061,6 +1061,8 @@ tools:
   defaults:
     enabled: ${TOOLS_DEFAULTS_ENABLED:-false}
   capabilities:
+    interactiveAnswers:
+      enabled: ${GAIA_A2UI_PREVIEW:-false}
     workflows:
       enabled: ${WORKFLOWS_TOOL_ENABLED:-true}
     delegation:

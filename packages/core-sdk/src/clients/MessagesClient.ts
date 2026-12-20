@@ -1,8 +1,59 @@
 import { Transport } from "../transport";
 import { RequestOptions } from "../types";
+import { createApiClientError } from "./AuthClient";
+
+/** Only bounded control selections are persisted. An empty values map resets the answer. */
+export interface InteractiveAnswerState {
+  revision: number;
+  values: Record<string, string>;
+}
+
+function stateId(id: string) {
+  if (!id || id === '.' || id === '..') throw new Error('Invalid interactive answer identifier.');
+  return encodeURIComponent(id);
+}
 
 export class MessagesClient {
   constructor(private readonly transport: Transport) {}
+
+  private path(conversationId: string, messageId: string, invocationId: string) {
+    return `/conversations/${stateId(conversationId)}/messages/${stateId(messageId)}/interactive-state/${stateId(invocationId)}`;
+  }
+
+  async getInteractiveState(
+    conversationId: string,
+    messageId: string,
+    invocationId: string,
+    options?: RequestOptions,
+  ): Promise<InteractiveAnswerState> {
+    const response = await this.transport.request(this.path(conversationId, messageId, invocationId), {
+      method: 'GET',
+      signal: options?.signal,
+      headers: options?.headers,
+    }, options?.token);
+
+    if (!response.ok) throw await createApiClientError(response, 'Could not load interactive answer state.');
+    return response.json();
+  }
+
+  /** Pass the last observed revision. On HTTP 409, reload before making a new edit. */
+  async putInteractiveState(
+    conversationId: string,
+    messageId: string,
+    invocationId: string,
+    state: InteractiveAnswerState,
+    options?: RequestOptions,
+  ): Promise<InteractiveAnswerState> {
+    const response = await this.transport.request(this.path(conversationId, messageId, invocationId), {
+      method: 'PUT',
+      signal: options?.signal,
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify({ revision: state.revision, values: state.values }),
+    }, options?.token);
+
+    if (!response.ok) throw await createApiClientError(response, 'Could not save interactive answer state.');
+    return response.json();
+  }
 
   async getMessagesByConversationId(
     conversationId: string,

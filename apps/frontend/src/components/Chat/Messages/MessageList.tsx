@@ -1,3 +1,4 @@
+import { AnswerHistoryProvider } from '../InteractiveAnswer/AnswerHistory';
 import React, { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
 import Message, { type MessageContentAnnotation } from './Message';
 import { SubagentsPanel, type SubagentPanelNavigation } from '../Subagents/SubagentsPanel';
@@ -21,7 +22,7 @@ import { normalizeImageUrl } from '../../../utils/imageUtils';
 import './MessageList.css';
 import RunFailureNotice from '../Runs/RunFailureNotice';
 import { MediaDeliveryRecoveryGate } from '../../../utils/MediaDeliveryRecoveryGate';
-import { hasRenderableToolContent } from '../../../utils/toolPresentation';
+import { hasRenderableToolContent, isInteractiveAnswer } from '../../../utils/toolPresentation';
 import { createRunFailureNotice } from '../../../utils/runMessageUtils';
 import { voiceTaskPresentation } from '../../../services/voice/VoiceTaskPresentation';
 import type { PresentedVoiceRequest } from '../../../services/voice/VoiceRequestPresentation';
@@ -164,6 +165,18 @@ const getImageKey = (
 };
 
 const getMessageKey = (message: ChatMessage, localMessageOccurrences: Map<string, number>) => {
+  // An answer may be usable before the final transcript replaces the
+  // streaming message. Its invocation survives that change of message id.
+  if (message.role === 'assistant') {
+    const answer = message.content.find(isInteractiveAnswer);
+    if (answer?.type === 'tool_invocation' && answer.toolInvocationId) {
+      const key = 'interactive:' + answer.toolInvocationId;
+      const occurrence = localMessageOccurrences.get(key) ?? 0;
+      localMessageOccurrences.set(key, occurrence + 1);
+      return key + ':' + occurrence;
+    }
+  }
+
   if (message.renderKey) return `render:${message.renderKey}`;
 
   if (message.id) {
@@ -527,7 +540,7 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
   ));
 
   return (
-    <>
+    <AnswerHistoryProvider messages={messages} conversation={conversationId}>
       {messages.map((message, messageIndex) => {
         const messageKey = getMessageKey(message, localMessageOccurrences);
         const parentRunId = runForMessage(message);
@@ -672,7 +685,7 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
         <ImageModal show onClose={handleCloseModal} imageSrc={selectedImage.src}
           crossOrigin={selectedImage.crossOrigin} maskUrl={getMaskUrl(selectedImage.selection)} />
       )}
-    </>
+    </AnswerHistoryProvider>
   );
 };
 

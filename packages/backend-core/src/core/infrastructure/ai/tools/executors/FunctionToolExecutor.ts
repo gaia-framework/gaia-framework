@@ -93,7 +93,7 @@ export class FunctionToolExecutor implements ToolExecutor {
       return { error: `No tool found to handle function: ${toolName}` };
     }
 
-    if (context.selectedFunctionNames && !context.selectedFunctionNames.includes(toolName)) {
+    if ((tool.requiresExplicitSelection || context.selectedFunctionNames) && !context.selectedFunctionNames?.includes(toolName)) {
       throw new ToolExecutionFailure('tool_not_selected', false, 'not_executed', 'This tool was not selected for this request.');
     }
 

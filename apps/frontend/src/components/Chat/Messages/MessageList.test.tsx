@@ -34,6 +34,24 @@ vi.mock('../../Modals/ImageModal', () => ({
 }));
 
 describe('MessageList', () => {
+  it('preserves interactive answer state when a saved transcript replaces the temporary message', () => {
+    const call = {
+      type: 'tool_invocation', toolId: 'interactiveAnswers', functionName: 'present_ui',
+      toolInvocationId: 'a1', status: 'completed',
+    } as const;
+    const view = render(<MessageList conversationId="one" messages={[
+      { role: 'assistant', renderKey: 'temporary', isStreaming: true, content: [call] },
+    ]} />);
+    const answer = screen.getByText('present_ui');
+    const saved = { role: 'assistant', id: 'saved', content: [{ ...call }] };
+
+    view.rerender(<MessageList conversationId="one" messages={[saved]} />);
+    expect(screen.getByText('present_ui')).toBe(answer);
+
+    view.rerender(<MessageList conversationId="two" messages={[saved]} />);
+    expect(screen.getByText('present_ui')).not.toBe(answer);
+  });
+
   it('keeps a saved source-only message visible with technical tools hidden', () => {
     const view = render(<MessageList showToolInvocations={false} messages={[{ id: 'sources', role: 'assistant',
       webSources: { version: 1, entries: [{ sourceRef: 'saved', toolInvocationId: 'lookup', url: 'https://example.com',

@@ -1,0 +1,343 @@
+.compose-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.compose-root {
+  border-top: 1px solid var(--answer-line);
+  padding: 1rem 1.15rem 1.25rem;
+  font-size: .94rem;
+  text-align: start;
+}
+
+.compose-root :where(.compose-cell, .compose-field, .compose-copy, .compose-group, [role="tabpanel"]) {
+  min-width: 0;
+}
+
+.compose-row, .compose-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+}
+
+.compose-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: stretch;
+}
+
+.compose-row > .compose-cell > .visual-figure {
+  height: 100%;
+}
+
+.compose-card {
+  border-radius: .85rem;
+  border: 1px solid var(--answer-line);
+  padding: .95rem;
+}
+
+.compose-root .compose-label,
+.compose-root .compose-heading {
+  color: inherit;
+  margin: 0;
+  font-size: .95rem;
+  font-weight: 625;
+  line-height: 1.4;
+  letter-spacing: -.012em;
+  grid-column: 1 / -1;
+}
+
+.compose-root .compose-heading {
+  font-size: 1.08rem;
+}
+
+.compose-accordion {
+  gap: 0;
+}
+
+.compose-accordion > details + details {
+  border-top: 1px solid var(--answer-line);
+}
+
+.compose-accordion > details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font-weight: 560;
+  cursor: pointer;
+  padding-block: .85rem;
+}
+
+.compose-accordion > details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.compose-accordion > details > summary svg {
+  color: var(--answer-secondary);
+  flex-shrink: 0;
+}
+
+.compose-accordion > details[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.compose-accordion > details > div {
+  padding-bottom: 1rem;
+}
+
+.compose-tabs > [role="tablist"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  border-radius: .8rem;
+  background: var(--answer-panel);
+  padding: .25rem;
+  margin-bottom: 1.1rem;
+}
+
+.interactive-answer .compose-tabs button[role="tab"] {
+  flex: 1 1 auto;
+  justify-content: center;
+  line-height: 1.25;
+  padding: .6rem .75rem;
+  min-height: 2.4rem;
+  font-size: .9rem;
+  font-weight: 580;
+  color: var(--answer-secondary);
+}
+
+.interactive-answer .compose-tabs button[aria-selected="true"] {
+  background: var(--answer-bg);
+  color: inherit;
+  box-shadow: 0 1px 4px #0001, inset 0 0 0 1px var(--answer-line);
+}
+
+.compose-note {
+  grid-column: 1 / -1;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.compose-accordion > details > div > .compose-card,
+.compose-root .compose-tabs [role="tabpanel"] > .compose-card,
+.compose-root .answer-section {
+  border: none;
+  padding: 0;
+}
+
+.compose-root small {
+  font-size: .82rem;
+  color: var(--answer-secondary);
+  line-height: 1.45;
+}
+
+.compose-field, .compose-copy {
+  display: grid;
+  gap: .45rem;
+}
+
+.compose-copy > span, .answer-text p {
+  white-space: pre-wrap;
+}
+
+.compose-copy p, .compose-copy ul, .compose-copy ol {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.compose-field :is(input, select) {
+  min-height: 2.65rem;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--answer-line);
+  border-radius: .6rem;
+  padding: .45rem .7rem;
+  background-color: var(--answer-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.App.dark .compose-field :is(input, select) {
+  color-scheme: dark;
+}
+
+.compose-root :is(input, select, summary, [role="tabpanel"]):focus-visible,
+.compose-check:focus-within .answer-box {
+  outline: 2px solid var(--answer-accent);
+  outline-offset: 3px;
+}
+
+.compose-check {
+  position: relative;
+  display: flex;
+  gap: .65rem;
+  align-items: center;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.compose-check input {
+  position: absolute;
+  opacity: 0;
+}
+
+.compose-check input:checked + .answer-box {
+  background: var(--answer-accent);
+  border-color: var(--answer-accent);
+  color: var(--answer-bg);
+}
+
+.compose-choices {
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.compose-choices > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .55rem;
+  width: 100%;
+}
+
+/* Compact three-way choices stay on one row at tablet widths. Give
+   longer descriptions room to wrap. */
+.compose-choices > .compact-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+}
+
+.compose-choices legend {
+  float: none;
+  width: auto;
+  padding: 0 0 .6rem;
+}
+
+.compose-choices label {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-items: end;
+  grid-template-columns: 1fr auto;
+  align-content: start;
+  gap: .35rem;
+  border-radius: .8rem;
+  border: 1px solid var(--answer-line);
+  padding: .75rem;
+  cursor: pointer;
+}
+
+.compose-choices label strong {
+  align-self: start;
+}
+
+.compose-choices label:hover,
+.compose-accordion summary:hover {
+  color: var(--answer-accent);
+}
+
+.compose-choices label:has(:checked) {
+  border-color: var(--answer-accent);
+  background: var(--answer-tint);
+}
+
+.compose-choices input {
+  grid-area: 1 / 2;
+  align-self: start;
+  margin: .16rem 0 0;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--answer-accent);
+}
+
+.compose-choices span, .compose-choices small {
+  grid-column: 1 / -1;
+}
+
+.compose-choices span, .compose-slider output {
+  color: var(--answer-accent);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.compose-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: .1rem .65rem;
+}
+
+.compose-slider .compose-label {
+  grid-column: auto;
+}
+
+.compose-slider input {
+  width: 100%;
+  grid-column: 1 / -1;
+  min-width: 0;
+  height: 1.75rem;
+  margin: 0;
+  accent-color: var(--answer-accent);
+  cursor: pointer;
+}
+
+.compose-slider > :last-child {
+  text-align: end;
+}
+
+.compose-icon, .compose-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--answer-accent);
+}
+
+.compose-badge {
+  font-size: .82rem;
+  font-weight: 580;
+  padding: .3rem .6rem;
+  border-radius: .5rem;
+  background: var(--answer-tint);
+}
+
+.compose-root hr {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--answer-line);
+  opacity: 1;
+}
+
+@container (max-width: 26rem) {
+  .compose-root { padding-inline: .85rem; }
+  .compose-choices > div { grid-template-columns: minmax(0, 1fr); }
+  .compose-choices label { padding: .65rem .75rem; }
+  .compose-field :is(input, select) { font-size: 1rem; }
+}
+
+
+.compose-root .answer-task {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+.compose-row:has(> .compose-cell > .visual-figure):not(:has(> .compose-cell > :not(.visual-figure))) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+
+
+@media (pointer: coarse) {
+  .interactive-answer .compose-tabs button[role="tab"],
+  .interactive-answer .answer-connected button,
+  .compose-slider input {
+    min-height: 2.75rem;
+  }
+}
+
+.answer-text > section + section {
+  margin-top: .85rem;
+}
+
+.answer-text p {
+  margin: .25rem 0;
+}

@@ -12,6 +12,7 @@ export class SpecTool extends BaseTool {
   }
 
   get voiceResource() { return this.spec.voiceResource; }
+  get requiresExplicitSelection() { return this.spec.requiresExplicitSelection; }
 
   getFunctions(): ToolFunctionSpec[] {
     return this.spec.functions;

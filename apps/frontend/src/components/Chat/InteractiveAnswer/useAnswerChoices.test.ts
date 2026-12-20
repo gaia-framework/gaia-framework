@@ -1,0 +1,109 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { Entry, Storage } from './AnswerHistory';
+import { carryChoices, readChoices, writeChoices } from './answerChoices';
+import { useAnswerChoices } from './useAnswerChoices';
+
+const controls = [
+  { id: 'rate', label: 'Rate', kind: 'slider', value: '30|10|50|5', items: [] },
+  { id: 'food', label: 'Meals', kind: 'checkbox', value: 'false', items: [] },
+  { id: 'hotel', label: 'Lodging', kind: 'options', value: '80', items: [
+    { label: 'Inn', value: '80', detail: '' }, { label: 'Hotel', value: '140', detail: '' },
+  ] },
+  { id: 'pack', label: 'Checklist', kind: 'checklist', value: '', items: [
+    { label: 'Passport', value: '', detail: '' }, { label: 'Phone', value: '', detail: '' },
+  ] },
+] as const;
+
+const entry: Entry = {
+  anchor: 'answer',
+  parts: [{ message: 'msg', invocation: 'tool', controls: controls.map(item => ({ ...item, items: [...item.items] })) }],
+};
+const choices = entry.parts[0].controls;
+const empty = { revision: 0, values: {} };
+const before = { revision: 2, values: { rate: '40', hotel: '1', pack: '10', food: 'true' } };
+
+function service() {
+  const get = vi.fn().mockResolvedValue(empty);
+  const put = vi.fn().mockImplementation(async (_c, _m, _i, { revision, values }) => ({ revision: revision + 1, values }));
+  const storage: Storage = { conversation: 'chat', api: { getInteractiveState: get, putInteractiveState: put } };
+  return { get, put, storage };
+}
+
+describe('Personal answer choices', () => {
+  it('accepts only compatible controls in updated layouts and matches reordered choices by label', () => {
+    const after = structuredClone(choices);
+    after[0].value = '30|10|35|5';
+    after[1].label = 'VIP rail pass';
+    after[2].items.reverse();
+    after[2].items[0].value = '170';
+    after[3].items.reverse();
+    const revised = carryChoices(choices, after, readChoices(choices, before.values));
+    expect(Object.fromEntries(revised)).toEqual({ hotel: '170', pack: '01' });
+    expect(writeChoices(after, revised)).toEqual({ hotel: '0', pack: '01' });
+    expect(readChoices(choices, { rate: '41', hotel: '-1', food: 'yes', pack: '111' }).size).toBe(0);
+  });
+
+  it('keeps edits during streaming, excludes text and dates and flushes a pending change on navigation', async () => {
+    const { storage, put } = service();
+    const draft = { ...entry, parts: [{ ...entry.parts[0], message: '' }] };
+    const view = renderHook((current: Entry) => useAnswerChoices(storage, current), { initialProps: draft });
+    act(() => {
+      view.result.current.change('name', 'Private');
+      view.result.current.change('date', '2026-01-01');
+      view.result.current.change('food', 'true');
+    });
+    expect(put).not.toHaveBeenCalled();
+    view.rerender(entry);
+    await waitFor(() => expect(view.result.current.status).toBe('saved'));
+    expect(put).toHaveBeenCalledWith('chat', 'msg', 'tool', { revision: 0, values: { food: 'true' } });
+    act(() => view.result.current.reset());
+    expect(view.result.current.inputs.get('name')).toBe('Private');
+    view.unmount();
+    expect(put).toHaveBeenLastCalledWith('chat', 'msg', 'tool', { revision: 1, values: {} });
+  });
+
+  it('never overwrites a concurrent edit and explicitly reloads after a conflict', async () => {
+    const { storage, put, get } = service();
+    put.mockRejectedValueOnce({ status: 409 });
+    const { result } = renderHook(() => useAnswerChoices(storage, entry));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    act(() => result.current.change('rate', '20'));
+    await waitFor(() => expect(result.current.status).toBe('conflict'));
+    get.mockResolvedValueOnce(before);
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.status).toBe('saved'));
+    expect(result.current.inputs.get('rate')).toBe('40');
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the original revision after a network failure while saving', async () => {
+    const { storage, put, get } = service();
+    get.mockResolvedValueOnce(before);
+    put.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce({ status: 409 });
+    const { result } = renderHook(() => useAnswerChoices(storage, entry));
+    await waitFor(() => expect(result.current.status).toBe('saved'));
+    act(() => result.current.change('rate', '20'));
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.status).toBe('conflict'));
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
+  });
+
+  it('inherits saved choices once and respects an explicit reset after reload', async () => {
+    const { storage, put, get } = service();
+    const current = { ...entry, previous: { anchor: 'old', parts: [{ ...entry.parts[0], message: 'earlier' }] } };
+    get.mockResolvedValueOnce(empty).mockResolvedValueOnce(before);
+    const view = renderHook(() => useAnswerChoices(storage, current));
+    await waitFor(() => expect(view.result.current.status).toBe('saved'));
+    expect(put).toHaveBeenCalledWith('chat', 'msg', 'tool', { revision: 0, values: before.values });
+    view.unmount();
+
+    get.mockResolvedValueOnce({ revision: 2, values: {} });
+    const { result } = renderHook(() => useAnswerChoices(storage, current));
+    await waitFor(() => expect(result.current.status).toBe('saved'));
+    expect(result.current.inputs.size).toBe(0);
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+});

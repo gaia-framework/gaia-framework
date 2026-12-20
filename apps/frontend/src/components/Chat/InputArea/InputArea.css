@@ -520,6 +520,48 @@
   font-size: 1.2rem;
 }
 
+.interactive-request {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.65rem;
+  color: var(--composer-control-text);
+  background: transparent;
+  border: 1px solid var(--composer-border);
+  border-radius: 999px;
+  font-size: 0.825rem;
+  font-weight: 500;
+}
+
+.toolbar-row:has(.interactive-request) {
+  flex-wrap: wrap;
+}
+
+.interactive-request svg {
+  font-size: 1rem;
+}
+
+.interactive-request:hover:not(:disabled) {
+  background: var(--composer-control-hover);
+}
+
+.interactive-request[aria-pressed="true"] {
+  border-color: var(--composer-accent);
+  color: var(--composer-accent);
+  background: color-mix(in srgb, var(--composer-accent) 9%, transparent);
+}
+
+.interactive-request:focus-visible {
+  outline: 2px solid var(--composer-accent);
+  outline-offset: 2px;
+}
+
+.interactive-request:disabled {
+  opacity: 0.55;
+}
+
 /* Send button */
 .send-button {
   min-width: 0;
