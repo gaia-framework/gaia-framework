@@ -267,6 +267,16 @@ describe("ScheduledRunDispatchService", () => {
     sinon.assert.notCalled(runRepository.saveWithTrigger);
   });
 
+  it("respects the scheduled context window when compaction is disabled", async () => {
+    configValues['ai.llm.options.execution'] = { context: { mode: 'disabled', contextWindowTokens: 16_384 } };
+
+    await service.dispatch(task, execution, 'conv-1');
+
+    const budget = messageContextService.trimToContextLimit.firstCall.args[4];
+    expect(budget?.contextWindowTokens).to.equal(16_384);
+    expect(budget?.preserveProjection).to.be.undefined;
+  });
+
   it("uses full authorized history for automatic context and preserves explicitly requested unlimited duration", async () => {
     configValues['ai.llm.options.execution'] = { context: { mode: 'auto' }, maxDurationMs: null };
     configValues['runs.subagents.maxTaskDurationMs'] = 60000;

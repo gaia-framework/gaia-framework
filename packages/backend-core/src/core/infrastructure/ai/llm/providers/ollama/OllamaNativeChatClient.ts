@@ -139,6 +139,10 @@ export class OllamaNativeChatClient {
             sawContent ||= Boolean(responseContent);
             fullContent += responseContent;
 
+            const finishReason = response.done
+              ? toFinishReason(response.done_reason, sawToolCalls, request.requireCompleteOutput)
+              : null;
+
             if (response.done) terminal = response;
 
             if (response.done && !sawToolCalls && !sawContent) {
@@ -167,9 +171,7 @@ export class OllamaNativeChatClient {
                     : {}),
                   ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
                 },
-                finish_reason: response.done
-                  ? toFinishReason(response.done_reason, sawToolCalls)
-                  : null,
+                finish_reason: finishReason,
               }],
             };
           }
@@ -282,13 +284,7 @@ export class OllamaNativeChatClient {
     }
 
     const toolCalls = normalizeToolCalls(response.message.tool_calls, randomUUID());
-    const finishReason = toFinishReason(response.done_reason, toolCalls.length > 0);
-
-    if (request.requireCompleteOutput && finishReason === "length") {
-      throw new LLMResponseIncompleteError(
-        "Ollama exhausted its output token budget",
-      );
-    }
+    const finishReason = toFinishReason(response.done_reason, toolCalls.length > 0, request.requireCompleteOutput);
 
     if (toolCalls.length === 0 && !response.message.content) {
       throw new LLMResponseIncompleteError(
@@ -459,7 +455,12 @@ function parseToolArguments(value: string): Record<string, unknown> {
 function toFinishReason(
   doneReason: string | undefined,
   hasToolCalls: boolean,
+  requireCompleteOutput?: boolean,
 ): "stop" | "length" | "tool_calls" {
+  if (doneReason === "length" && (requireCompleteOutput || hasToolCalls)) {
+    throw new LLMResponseIncompleteError("length");
+  }
+
   if (hasToolCalls) return "tool_calls";
   return doneReason === "length" ? "length" : "stop";
 }

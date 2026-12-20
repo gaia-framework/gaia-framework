@@ -300,6 +300,44 @@ describe("ModelServiceImpl", () => {
   });
 
   describe("resolveModel", () => {
+    it("does not redirect former OpenAI chat selections before or after catalog discovery", async () => {
+      setProviderId(providerMock1, "openai");
+      sandbox.stub(modelService, "getDefaultModel").returns("azure/other");
+      providerMock1.isValidModel.resolves(false);
+      providerMock1.getModels.resolves([]);
+      providerMock2.getModels.resolves([]);
+
+      const checkSelections = async () => {
+        for (const model of [
+          "openai/gpt-4o-audio-preview", "openai/gpt-4o-mini-audio-preview",
+          "openai/gpt-4o-transcribe", "openai/gpt-4o-mini-transcribe",
+        ]) {
+          await rejects(modelService.resolveModel(model), { code: "run_model_unavailable" });
+        }
+        expect(await modelService.resolveModel("openai/another-model")).to.equal("azure/other");
+      };
+
+      await checkSelections();
+      await modelService.getModels();
+      await checkSelections();
+    });
+
+    it("checks a retired default only when needed and honors a registered custom route", async () => {
+      const retired = "openai/gpt-4o-transcribe";
+      setProviderId(providerMock1, "openai");
+      sandbox.stub(modelService, "getDefaultModel").returns(retired);
+      providerMock1.isValidModel.resolves(false);
+      providerMock1.isValidModel.withArgs("openai/available").resolves(true);
+
+      await rejects(modelService.resolveModel(), { code: "run_model_unavailable" });
+      await rejects(modelService.resolveModel("openai/missing"), { code: "run_model_unavailable" });
+      expect(await modelService.resolveModel("openai/available")).to.equal("openai/available");
+
+      providerMock1.isValidModel.withArgs(retired).resolves(true);
+      expect(await modelService.resolveModel(retired)).to.equal(retired);
+      expect(await modelService.resolveModel()).to.equal(retired);
+    });
+
     it("rejects unavailable MiniMax models and keeps unavailable local selections off MiniMax", async () => {
       setProviderId(providerMock1, "minimax");
       sandbox.stub(modelService, "getDefaultModel").returns("minimax/MiniMax-M4");
@@ -511,7 +549,7 @@ describe("ModelServiceImpl", () => {
       providerMock1.getModels.resolves([profile.info]);
       providerMock2.getModels.resolves([]);
 
-      expect(await modelService.getMaxTokensForModel(profile.info.id)).to.equal(1_015_808);
+      expect(await modelService.getMaxTokensForModel(profile.info.id, undefined, undefined, {})).to.equal(983_040);
       expect(await modelService.getMaxTokensForModel(profile.info.id, 65_536)).to.equal(983_040);
     });
 
@@ -561,8 +599,8 @@ describe("ModelServiceImpl", () => {
       ]);
       providerMock2.getModels.resolves([]);
 
-      expect(await modelService.getMaxTokensForModel("legacy/unknown-model")).to.equal(28_672);
-      expect(await modelService.getMaxTokensForModel("legacy/unknown-model")).to.equal(28_672);
+      expect(await modelService.getMaxTokensForModel("legacy/unknown-model")).to.equal(24_576);
+      expect(await modelService.getMaxTokensForModel("legacy/unknown-model")).to.equal(24_576);
 
       sinon.assert.calledOnceWithExactly(
         loggerMock.warn,
@@ -610,12 +648,34 @@ describe("ModelServiceImpl", () => {
       expect(await automatic(model.id)).to.equal(128_000);
       expect(await automatic(model.id, 64)).to.equal(399_936);
       expect(await automatic("fixture/default")).to.equal(398_000);
-      expect(await automatic("fixture/full")).to.equal(395_904);
-      expect(await modelService.getMaxTokensForModel(model.id)).to.equal(395_904);
+      expect(await automatic("fixture/full")).to.equal(391_808);
+      expect(await modelService.getMaxTokensForModel(model.id)).to.equal(128_000);
       type Resolver = NonNullable<LLMProvider["resolveRequestSettings"]>;
       providerMock1.resolveRequestSettings = sandbox.stub<Parameters<Resolver>, ReturnType<Resolver>>()
         .returns({ maxTokens: 100_000 });
       expect(await automatic(model.id)).to.equal(300_000);
+    });
+
+    it("uses the configured fallback without replacing a known limit or a caller's override", async () => {
+      const model: LLMInfo = {
+        id: "fixture/text", providerModel: "text", displayName: "Text", provider: "fixture", type: "llm",
+      };
+
+      setProviderId(providerMock1, "fixture");
+      configMock.getOptionalNumber.withArgs("ai.llm.options.fallbackOutputTokens").returns(6_000);
+      providerMock1.getModels.resolves([
+        model,
+        { ...model, id: "fixture/known", maxOutputTokens: 16_000 },
+        { ...model, id: "fixture/large", maxOutputTokens: 65_536 },
+      ]);
+      const service = new ModelServiceImpl([providerMock1], loggerMock, configMock);
+
+      expect(await service.getMaxTokensForModel(model.id)).to.equal(26_768);
+      expect(await service.getMaxTokensForModel(model.id, 512)).to.equal(32_256);
+      expect(await service.getMaxTokensForModel("fixture/known")).to.equal(16_768);
+      expect(await service.getMaxTokensForModel("fixture/large")).to.equal(26_768);
+      expect(await service.getMaxTokensForModel("fixture/large", undefined, 8_192)).to.equal(6_144);
+      expect(await service.getMaxTokensForModel("fixture/large", undefined, 131_072)).to.equal(65_536);
     });
 
     it("uses local token estimates for missing windows and respects a configured window", async () => {
@@ -635,11 +695,12 @@ describe("ModelServiceImpl", () => {
 
       const bounded = await estimate();
       // Reserve space for the serialized messages, framing margin, and output.
-      expect(bounded).to.deep.equal(history.slice(-25));
+      expect(bounded).to.deep.equal(history.slice(-21));
       expect(await estimate(65_536)).to.equal(history);
       expect(await estimate(16_384)).to.deep.equal(history.slice(-7));
-      // An operator-specified window must leave room for the selected output cap.
-      await rejects(estimate(8192), /output tokens exceed or match/);
+      // Shrink an implicit allowance to fit the operator window, never a requested limit.
+      expect(await estimate(8192)).to.deep.equal(history.slice(-5));
+      await rejects(modelService.getMaxTokensForModel(model.id, 8192, 8192, {}), /output tokens exceed or match/);
       const small = await service.trimToContextLimit("owner", history, "", model.id, {
         preserveProjection: true, contextWindowTokens: 8192, settings: { maxTokens: 2048 },
       });
@@ -671,7 +732,8 @@ describe("ModelServiceImpl", () => {
       providerMock1.getModels.resolves(models);
       providerMock2.getModels.resolves([]);
 
-      await rejects(modelService.getMaxTokensForModel("modelZ"), {
+      expect(await modelService.getMaxTokensForModel("modelZ")).to.equal(3072);
+      await rejects(modelService.getMaxTokensForModel("modelZ", 4096), {
         message: "Configured output tokens exceed or match total context window.",
       });
     });

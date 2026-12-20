@@ -14,7 +14,7 @@ import { ConfigService } from "@gaia-framework/config";
 import { ToolProcessor } from "../../../../tools/processing/ToolProcessor.js";
 import { ToolReference } from "../../../../../../domain/models/tools/ToolReference.js";
 import { buildAnthropicMessagesTools } from "../../anthropic/AnthropicMessagesToolAdapter.js";
-import { resolveAnthropicMaxTokens, resolveAnthropicOutputConfig, resolveAnthropicSummaryOutputConfig, resolveAnthropicThinkingPolicy } from "../../anthropic/AnthropicThinkingPolicy.js";
+import { resolveAnthropicRequestBudget, resolveAnthropicOutputConfig, resolveAnthropicSummaryOutputConfig } from "../../anthropic/AnthropicThinkingPolicy.js";
 import { classifyAnthropicErrorForLogging } from "../../anthropic/AnthropicErrorPolicy.js";
 import { collectAnthropicMessageStream, type AnthropicMessageStream } from "../../anthropic/AnthropicMessageStream.js";
 
@@ -61,16 +61,15 @@ export class AzureAnthropicService {
     reasoningEffort?: ReasoningEffort,
   ): Anthropic.Messages.MessageCreateParamsNonStreaming {
     const policyModel = resolveAzureModelBaseModel(this.configService, modelInfo.id);
-    const thinkingPolicy = resolveAnthropicThinkingPolicy(policyModel, maxTokens, toolExecutionContext);
+
     return {
       model: modelInfo.providerModel,
-      max_tokens: resolveAnthropicMaxTokens(maxTokens, modelInfo.defaultSettings?.maxTokens, thinkingPolicy.minimumMaxTokens, toolExecutionContext),
+      ...resolveAnthropicRequestBudget(modelInfo, maxTokens, toolExecutionContext, policyModel),
       messages: [...messages],
       tools: includeTools
         ? buildAnthropicMessagesTools(this.toolProcessor, tools)
         : undefined,
       system: modelInfo.supportsInstructions ? instructions ?? undefined : undefined,
-      thinking: thinkingPolicy.thinking,
       output_config: resolveAnthropicOutputConfig(policyModel, reasoningEffort),
     };
   }

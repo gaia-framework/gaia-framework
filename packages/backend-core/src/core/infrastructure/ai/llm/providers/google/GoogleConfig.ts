@@ -1,6 +1,5 @@
 import { chatAttachmentLimits, type LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
 
-export const GOOGLE_GEMINI4_DEFAULT_OUTPUT_TOKENS = 32_768;
 export const GOOGLE_GEMINI4_MAX_OUTPUT_TOKENS = 65_536;
 
 export type GoogleModelKind = "text" | "image";
@@ -119,7 +118,6 @@ function gemini4Model(
       ...profile.info,
       supportedReasoningEfforts: profile.supportedThinkingLevels,
       maxOutputTokens: GOOGLE_GEMINI4_MAX_OUTPUT_TOKENS,
-      defaultSettings: { maxTokens: GOOGLE_GEMINI4_DEFAULT_OUTPUT_TOKENS },
     },
   };
 }

@@ -8,7 +8,6 @@ export const deepSeekModelInfo: LLMInfo[] = [
     provider: `DeepSeek`,
     type: 'llm',
     defaultSettings: {
-      maxTokens: 100,
       temperature: 0.5
     }
   },
@@ -19,7 +18,6 @@ export const deepSeekModelInfo: LLMInfo[] = [
     provider: `DeepSeek`,
     type: 'llm',
     defaultSettings: {
-      maxTokens: 100,
       temperature: 0.5
     }
   }

@@ -121,6 +121,19 @@ describe('Amazon Bedrock', () => {
     );
   });
 
+  it('uses the foundation model limits for profiles and prefers live Converse metadata', () => {
+    const [profile] = catalogModels([opus], [inferenceProfile]);
+    const [live] = catalogModels([{ ...opus, converse: { maxTokensMaximum: 20_000 } }], [inferenceProfile]);
+    const [other] = catalogModels([{ ...opus, modelId: 'vendor.other', inferenceTypesSupported: ['ON_DEMAND'] }], []);
+
+    assert.equal(profile.maxContextLength, 1_000_000);
+    assert.equal(profile.maxOutputTokens, 128_000);
+    assert.equal(live.maxOutputTokens, 20_000);
+    assert.equal(live.defaultSettings?.maxTokens, undefined);
+    assert.equal(other.maxOutputTokens, undefined);
+    assert.equal(other.defaultSettings?.maxTokens, 4_096);
+  });
+
   it('uses the selected Claude profile exactly once and surfaces an AWS account denial', async () => {
     const config = sinon.createStubInstance(ConfigService);
     config.getString.withArgs('ai.llm.providers.amazon.region').returns('us-east-2');
@@ -146,6 +159,7 @@ describe('Amazon Bedrock', () => {
 
     assert.ok(command instanceof ConverseCommand);
     assert.equal(command.input.modelId, inferenceProfile.inferenceProfileId);
+    assert.equal(command.input.inferenceConfig?.maxTokens, 128_000);
   });
 
   it('preserves system instructions and groups parallel tool results into one user turn', () => {
@@ -197,13 +211,15 @@ describe('Amazon Bedrock', () => {
         },
         false,
       ),
+      { code: 'llm_output_limit_reached' },
     );
+
     async function* interrupted(): AsyncGenerator<ConverseStreamOutput> {
       yield { contentBlockDelta: { contentBlockIndex: 0, delta: { text: 'partial' } } };
     }
 
     await assert.rejects(async () => {
       for await (const chunk of bedrockChunks(interrupted(), false)) assert.ok(chunk);
-    });
+    }, { code: 'llm_response_incomplete' });
   });
 });

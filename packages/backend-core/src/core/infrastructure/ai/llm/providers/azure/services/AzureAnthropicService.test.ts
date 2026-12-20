@@ -8,6 +8,8 @@ import { AzureAnthropicService, toAnthropicFoundryBaseURL } from "./AzureAnthrop
 describe("AzureAnthropicService", () => {
   const deployments = {
     "team-opus": { template: "claude-opus-4-8", deploymentName: "company-opus-prod" },
+    "team-small": { template: "claude-sonnet-5-5", maxOutputTokens: 2_048 },
+    "team-limited": { template: "claude-sonnet-5-5", maxOutputTokens: 32_768 },
     "team-legacy": { template: "claude-opus-4-6", deploymentName: "company-legacy-prod" },
   };
 
@@ -31,6 +33,24 @@ describe("AzureAnthropicService", () => {
       .to.equal("https://project.services.ai.azure.com/anthropic/");
     expect(toAnthropicFoundryBaseURL("https://project.services.ai.azure.com/anthropic/anthropic"))
       .to.equal("https://project.services.ai.azure.com/anthropic/");
+  });
+
+  it("streams the model or deployment maximum even for a buffered answer", async () => {
+    const { service, stream } = createService();
+
+    await service.createMessage([], "azure/team-opus");
+    service.createMessageStream([], "azure/team-limited");
+
+    expect(stream.firstCall.args[0].max_tokens).to.equal(128_000);
+    expect(stream.secondCall.args[0].max_tokens).to.equal(32_768);
+  });
+
+  it("keeps the smaller deployment allowance for delegated calls without a requested ceiling", async () => {
+    const { service, stream } = createService();
+
+    await service.createMessage([], "azure/team-small", undefined, undefined, undefined, { userId: "user", subagentBudget: true });
+
+    expect(stream.firstCall.args[0].max_tokens).to.equal(2_048);
   });
 
   it("targets the customer deployment while applying the template's effort policy", async () => {

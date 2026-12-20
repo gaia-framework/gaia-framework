@@ -1,4 +1,5 @@
 import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
+import { accountedOutputTokens } from '../../../../../domain/services/models/ModelService.js';
 import { inject, injectable } from "inversify";
 import { xaiModelInfo } from "./XAIConfig.js";
 import { ConfigService } from "@gaia-framework/config";
@@ -43,7 +44,7 @@ export class XAIService {
       messages: messages,
       temperature: settings?.temperature ?? modelInfo.defaultSettings?.temperature,
       top_p: settings?.topP,
-      max_tokens: settings?.maxTokens ?? modelInfo.defaultSettings?.maxTokens,
+      max_tokens: accountedOutputTokens(modelInfo, settings),
       ...(toolSchemas.length ? { tools: toolSchemas, tool_choice: "auto" } : {}),
     };
 

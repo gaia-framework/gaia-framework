@@ -10,7 +10,6 @@ export const cloudflareModelInfo: LLMInfo[] = [
     supportsTools: false,
     type: 'llm',
     defaultSettings: {
-      maxTokens: 500,
       temperature: 0.7
     }
   },
@@ -23,7 +22,6 @@ export const cloudflareModelInfo: LLMInfo[] = [
     supportsTools: false,
     type: 'llm',
     defaultSettings: {
-      maxTokens: 500,
       temperature: 0.7
     }
   },
@@ -36,7 +34,6 @@ export const cloudflareModelInfo: LLMInfo[] = [
     supportsTools: false,
     type: 'llm',
     defaultSettings: {
-      maxTokens: 500,
       temperature: 0.7
     }
   },
@@ -49,7 +46,6 @@ export const cloudflareModelInfo: LLMInfo[] = [
     supportsTools: false,
     type: 'llm',
     defaultSettings: {
-      maxTokens: 500,
       temperature: 0.7
     }
   },
@@ -62,7 +58,6 @@ export const cloudflareModelInfo: LLMInfo[] = [
     supportsTools: false,
     type: 'llm',
     defaultSettings: {
-      maxTokens: 500,
       temperature: 0.7
     }
   },
@@ -75,7 +70,6 @@ export const cloudflareModelInfo: LLMInfo[] = [
     supportsTools: false,
     type: 'llm',
     defaultSettings: {
-      maxTokens: 500,
       temperature: 0.7
     }
   },
@@ -88,7 +82,6 @@ export const cloudflareModelInfo: LLMInfo[] = [
     supportsTools: false,
     type: 'llm',
     defaultSettings: {
-      maxTokens: 500,
       temperature: 0.7
     }
   },
@@ -101,7 +94,6 @@ export const cloudflareModelInfo: LLMInfo[] = [
     supportsTools: false,
     type: 'llm',
     defaultSettings: {
-      maxTokens: 1000,
       temperature: 0.7
     }
   },
@@ -113,7 +105,6 @@ export const cloudflareModelInfo: LLMInfo[] = [
     type: 'llm',
     supportsTools: true,
     maxContextLength: 24_000,
-    defaultSettings: { maxTokens: 1024 },
   },
   {
     id: 'cloudflare/@cf/meta/llama-3.1-8b-instruct-fast',
@@ -123,7 +114,6 @@ export const cloudflareModelInfo: LLMInfo[] = [
     type: 'llm',
     supportsTools: true,
     maxContextLength: 60_000,
-    defaultSettings: { maxTokens: 1024 },
   },
   {
     id: 'cloudflare/@cf/openai/gpt-oss-20b',
@@ -133,6 +123,5 @@ export const cloudflareModelInfo: LLMInfo[] = [
     type: 'llm',
     supportsTools: true,
     maxContextLength: 128_000,
-    defaultSettings: { maxTokens: 1024 },
   }
 ];

@@ -22,6 +22,7 @@ describe("NvidiaCatalog", () => {
     assert.equal(fetch.callCount, 1);
     assert.equal(models.size, 5);
     assert.equal(models.get("nvidia/vendor/new")?.maxContextLength, 32768);
+    assert.deepEqual(models.get("nvidia/vendor/new")?.defaultSettings, { temperature: 0.2 });
     assert.equal(models.get("nvidia/mistralai/mistral-large-4-1t-a52b")?.displayName, "Mistral Large 4");
   });
 

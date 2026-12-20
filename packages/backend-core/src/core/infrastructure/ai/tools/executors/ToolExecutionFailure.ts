@@ -10,7 +10,7 @@ import { AIExecutionFailure, createAIExecutionFailure } from '../../../../domain
 import { describeWebRetrievalFailure } from './WebRetrievalToolFailure.js';
 
 const AI_FAILURE_CODES = new Set([
-  'llm_context_window_exceeded', 'llm_response_incomplete', 'provider_rate_limited',
+  'llm_context_window_exceeded', 'llm_response_incomplete', 'llm_output_limit_reached', 'provider_rate_limited',
   'provider_request_rejected', 'provider_authentication_failed', 'provider_access_denied',
   'provider_model_unavailable', 'provider_unavailable', 'provider_timeout',
   'content_storage_unavailable', 'unsupported_media_input', 'voice_operation_recovery_required',

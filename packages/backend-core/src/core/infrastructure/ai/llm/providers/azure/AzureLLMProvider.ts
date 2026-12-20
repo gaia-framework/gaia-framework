@@ -1,4 +1,5 @@
-import { resolveAnthropicThinkingPolicy } from '../anthropic/AnthropicThinkingPolicy.js';
+import { providerOutputTokens } from '../../execution/ModelRequestPolicy.js';
+import { resolveAnthropicRequestBudget } from '../anthropic/AnthropicThinkingPolicy.js';
 import { createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
 import { resolveAzureModelBaseModel } from './AzureConfig.js';
 import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
@@ -70,35 +71,34 @@ export class AzureLLMProvider extends BaseLLMProvider {
     this.modelMap = new Map(azureModelInfo.map(model => [model.id, model]));
   }
 
-  async getResponse(options: LLMResponseOptions): Promise<LLMResponse> {
+  private async prepareRequest(options: LLMResponseOptions) {
     this.validateOutputSchema(options);
     await this.validateSettings(options.model, options.settings);
-    const modelInfo = this.modelMap.get(options.model);
 
-    if (!modelInfo) {
+    const model = this.modelMap.get(options.model);
+
+    if (!model) {
       throw new Error(`Model ${options.model} is not supported by Azure LLM Provider`);
     }
 
-    const handler = this.router.resolve(modelInfo);
+    const settings = this.resolveOutputSettings(options.model, options.settings, options.toolExecutionContext);
 
-    return handler.getResponse(options);
+    return { handler: this.router.resolve(model), request: { ...options, settings } };
+  }
+
+  async getResponse(options: LLMResponseOptions): Promise<LLMResponse> {
+    const { handler, request } = await this.prepareRequest(options);
+
+    return handler.getResponse(request);
   }
 
   async *getResponseStream(options: LLMResponseOptions): AsyncGenerator<LLMExecutionEvent> {
-    this.validateOutputSchema(options);
-    await this.validateSettings(options.model, options.settings);
-    const modelInfo = this.modelMap.get(options.model);
-
-    if (!modelInfo) {
-      throw new Error(`Model ${options.model} is not supported by Azure LLM Provider`);
-    }
-
-    const handler = this.router.resolve(modelInfo);
+    const { handler, request } = await this.prepareRequest(options);
 
     if (typeof handler.getResponseStream === "function") {
       let lastSequenceNumber = 0;
 
-      for await (const event of handler.getResponseStream(options)) {
+      for await (const event of handler.getResponseStream(request)) {
         if (event.sequence_number === undefined) {
           lastSequenceNumber += 1;
           event.sequence_number = lastSequenceNumber;
@@ -111,7 +111,7 @@ export class AzureLLMProvider extends BaseLLMProvider {
       return;
     }
 
-    const message = await handler.getResponse(options);
+    const message = await handler.getResponse(request);
 
     if (!("role" in message)) {
       yield message;
@@ -127,20 +127,12 @@ export class AzureLLMProvider extends BaseLLMProvider {
   }
 
   async *getResponseEvents(options: LLMResponseOptions): AsyncGenerator<LLMExecutionEvent> {
-    this.validateOutputSchema(options);
-    await this.validateSettings(options.model, options.settings);
-    const modelInfo = this.modelMap.get(options.model);
-
-    if (!modelInfo) {
-      throw new Error(`Model ${options.model} is not supported by Azure LLM Provider`);
-    }
-
-    const handler = this.router.resolve(modelInfo);
+    const { handler, request } = await this.prepareRequest(options);
 
     if (typeof handler.getResponseEvents === "function") {
       let lastSequenceNumber = 0;
 
-      for await (const event of handler.getResponseEvents(options)) {
+      for await (const event of handler.getResponseEvents(request)) {
         if (event.sequence_number === undefined) {
           lastSequenceNumber += 1;
           event.sequence_number = lastSequenceNumber;
@@ -153,7 +145,7 @@ export class AzureLLMProvider extends BaseLLMProvider {
       return;
     }
 
-    const message = await handler.getResponse(options);
+    const message = await handler.getResponse(request);
 
     if (!("role" in message)) {
       yield message;
@@ -169,21 +161,31 @@ export class AzureLLMProvider extends BaseLLMProvider {
   }
 
   resolveRequestSettings(model: string, settings?: LLMSettings | null): LLMSettings {
+    return this.resolveOutputSettings(model, settings);
+  }
+
+  private resolveOutputSettings(
+    model: string,
+    settings?: LLMSettings | null,
+    context?: LLMResponseOptions['toolExecutionContext'],
+  ): LLMSettings {
     const info = this.modelMap.get(model);
 
     if (!info) throw createAIExecutionFailure('provider_request_rejected');
 
-    const messages = resolveAzureModelApi(info) === 'messages';
-    const thinkingPolicy = messages ? resolveAnthropicThinkingPolicy(resolveAzureModelBaseModel(this.configService, model)) : undefined;
-    const minimum = thinkingPolicy?.minimumMaxTokens ?? 1;
-    const minimumRequested = thinkingPolicy?.thinking?.type === 'enabled' ? 1025 : minimum;
-    const requested = settings?.maxTokens;
+    if (resolveAzureModelApi(info) === 'messages') {
+      const policyModel = resolveAzureModelBaseModel(this.configService, model);
+      const { max_tokens: maxTokens } = resolveAnthropicRequestBudget(info, settings?.maxTokens, context, policyModel);
 
-    if (requested !== undefined && (!Number.isSafeInteger(requested) || requested < minimumRequested)) throw createAIExecutionFailure('provider_request_rejected');
+      return { ...settings, maxTokens };
+    }
 
-    const maxTokens = requested ?? Math.max(info.defaultSettings?.maxTokens ?? (messages ? 2000 : info.maxOutputTokens ?? 8192), minimum);
+    const maxTokens = providerOutputTokens(info, settings?.maxTokens, context);
 
-    if (info.maxOutputTokens !== undefined && maxTokens > info.maxOutputTokens) throw createAIExecutionFailure('provider_request_rejected');
+    if (!Number.isSafeInteger(maxTokens) || maxTokens < 1
+      || (info.maxOutputTokens !== undefined && maxTokens > info.maxOutputTokens)) {
+      throw createAIExecutionFailure('provider_request_rejected');
+    }
 
     return { ...settings, maxTokens };
   }

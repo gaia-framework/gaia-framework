@@ -12,6 +12,5 @@ export const cohereModelInfo: LLMInfo[] = [
     outputModalities: ['text'],
     maxContextLength: 128_000,
     maxOutputTokens: 64_000,
-    defaultSettings: { maxTokens: 2048 },
   }
 ];

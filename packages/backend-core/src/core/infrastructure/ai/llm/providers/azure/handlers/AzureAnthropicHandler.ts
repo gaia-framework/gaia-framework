@@ -2,7 +2,7 @@ import { PortableContextAdapter } from '../../../context/PortableContextAdapter.
 import { anthropicContextCodec } from '../../../context/codecs/PortableContextCodecs.js';
 import { estimateChatRequestTokens } from '../../../context/counting/ChatContextTokenEstimator.js';
 import { anthropicUsage } from '../../../../../services/chat/ProviderRequestUsage.js';
-import { contextSummaryOutputCap, delegatedOutputCap, reserveContextSummary } from '../../../execution/ModelRequestPolicy.js';
+import { contextSummaryOutputCap, reserveContextSummary } from '../../../execution/ModelRequestPolicy.js';
 import { inject, optional } from "inversify";
 import { AzureAnthropicService } from "../services/AzureAnthropicService.js";
 import CoreTypes from "../../../../../di/types.js";
@@ -20,6 +20,7 @@ import { ToolReference } from "../../../../../../domain/models/tools/ToolReferen
 import { LoggerService } from "../../../../../../domain/ports/services/LoggerService.js";
 import { DefaultToolExecutor } from "../../../../tools/executors/DefaultToolExecutor.js";
 import { getAzureModelInfo, resolveAzureModelBaseModel } from "../AzureConfig.js";
+import { resolveAnthropicRequestBudget } from "../../anthropic/AnthropicThinkingPolicy.js";
 import { resolveClaudeContextSummaryInstructions } from "../../anthropic/AnthropicModelCapabilities.js";
 import { ConfigService } from "@gaia-framework/config";
 import { ClaudeChatMessageTransformer } from "../../../../../transformers/anthropic/ClaudeChatMessageTransformer.js";
@@ -324,11 +325,12 @@ export class AzureAnthropicHandler extends BaseAzureModelHandler {
 
     if (!session) return undefined;
 
-    const reserved = delegatedOutputCap(maxTokens, context) ?? model.defaultSettings?.maxTokens ?? model.maxOutputTokens ?? 8192;
+    const policyModel = resolveAzureModelBaseModel(this.configService, model.id);
+    const reserved = resolveAnthropicRequestBudget(model, maxTokens, context, policyModel).max_tokens;
     const summaryInput = (history: readonly Anthropic.Messages.MessageParam[]): Anthropic.Messages.MessageParam[] => [
       ...history, { role: 'user', content: 'Return the historical summary JSON now.' },
     ];
-    const summaryInstructions = resolveClaudeContextSummaryInstructions(resolveAzureModelBaseModel(this.configService, model.id));
+    const summaryInstructions = resolveClaudeContextSummaryInstructions(policyModel);
     const adapter = new PortableContextAdapter(model.maxContextLength, reserved, anthropicContextCodec, {
       mediaRetrievalAvailable: this.azureAnthropicService.canRetrieveContextMedia(model, tools),
       countTokens: items => Promise.resolve(estimateChatRequestTokens({ messages: items, tools, instructions })),

@@ -2,6 +2,7 @@ import type { LLMSettings } from '../../../../../domain/models/llms/LLMSettings.
 import type { Cohere, CohereClientV2 } from 'cohere-ai';
 import { ConfigService } from '@gaia-framework/config';
 import { LLMInfo } from '../../../../../domain/models/llms/LLMInfo.js';
+import { accountedOutputTokens } from '../../../../../domain/services/models/ModelService.js';
 import { cohereModelInfo } from './CohereConfig.js';
 import { injectable, inject } from 'inversify';
 import CoreTypes from '../../../../di/types.js';
@@ -21,19 +22,19 @@ export class CohereService {
   }
 
   async performRequest(messages: Cohere.ChatMessages, model: string, tools?: any, abortSignal?: AbortSignal | null, settings?: LLMSettings | null) {
-    if (!this.modelMap.has(model)) {
+    const modelInfo = this.modelMap.get(model);
+
+    if (!modelInfo) {
       throw new Error('Invalid model for Cohere service');
     }
-
-    const modelToUse = this.modelMap.get(model)?.providerModel ?? cohereModelInfo[0].providerModel;
 
     const client = await this.clientLoader.getClient(abortSignal ?? undefined);
     const response = await client.chat(
       {
         messages: messages,
-        model: modelToUse,
+        model: modelInfo.providerModel,
         tools: tools,
-        maxTokens: settings?.maxTokens,
+        maxTokens: accountedOutputTokens(modelInfo, settings),
         temperature: settings?.temperature,
         p: settings?.topP,
       },

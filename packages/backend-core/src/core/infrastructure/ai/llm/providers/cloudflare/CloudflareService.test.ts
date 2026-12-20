@@ -35,6 +35,6 @@ describe('Cloudflare model validation', () => {
     const [url, options] = fetch.firstCall.args;
     expect(String(url)).to.include(cloudflareModelInfo[0].providerModel);
     expect(options?.signal).to.equal(controller.signal);
-    expect(options?.body).to.equal(JSON.stringify({ messages: [] }));
+    expect(options?.body).to.equal(JSON.stringify({ messages: [], max_tokens: 1_992 }));
   });
 });

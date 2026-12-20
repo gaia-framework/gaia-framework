@@ -1,4 +1,5 @@
 import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
+import { accountedOutputTokens } from '../../../../../domain/services/models/ModelService.js';
 import { inject, injectable } from "inversify";
 import { ConfigService } from "@gaia-framework/config";
 import { cerebrasModelInfo } from "./CerebrasConfig.js";
@@ -41,14 +42,15 @@ export class CerebrasService {
     abortSignal?: AbortSignal | null,
   ): Promise<ChatCompletion> {
     try {
-      const modelToUse = this.modelMap.get(model)?.providerModel;
-      if (!modelToUse) throw new Error(`Unknown Cerebras model: ${model}`);
+      const modelInfo = this.modelMap.get(model);
+
+      if (!modelInfo) throw new Error(`Unknown Cerebras model: ${model}`);
       const llmTools = this.toolProcessor.toTools(tools) as ChatCompletionCreateParams.Tool[];
       const params: ChatCompletionCreateParamsNonStreaming = {
         messages: [...messages],
-        model: modelToUse,
+        model: modelInfo.providerModel,
         tools: llmTools,
-        max_completion_tokens: settings?.maxTokens,
+        max_completion_tokens: accountedOutputTokens(modelInfo, settings),
         temperature: settings?.temperature,
         top_p: settings?.topP,
       };

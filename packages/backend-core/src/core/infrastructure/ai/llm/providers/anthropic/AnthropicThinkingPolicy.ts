@@ -1,6 +1,7 @@
 import type { ToolExecutionContext } from "../../../../../domain/models/tools/ToolExecutionContext.js";
 import { createAIExecutionFailure } from "../../../../../domain/errors/AIExecutionFailure.js";
-import { delegatedOutputCap, isAccountedModelRequest } from "../../execution/ModelRequestPolicy.js";
+import type { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
+import { providerOutputTokens } from "../../execution/ModelRequestPolicy.js";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { ReasoningEffort } from '../../../../../domain/models/llms/LLMSettings.js';
 import {
@@ -36,8 +37,7 @@ export interface AnthropicThinkingPolicy {
 
 export function resolveAnthropicThinkingPolicy(
   providerModel: string,
-  maxTokens?: number | null,
-  context?: ToolExecutionContext,
+  maxTokens?: number,
 ): AnthropicThinkingPolicy {
   if (usesSummarizedClaudeThinking(providerModel)) {
     return {
@@ -58,14 +58,9 @@ export function resolveAnthropicThinkingPolicy(
   }
 
   if (supportsManualThinking(providerModel)) {
-    const cap = delegatedOutputCap(maxTokens, context);
-
-    if (isAccountedModelRequest(context) && (!Number.isSafeInteger(cap) || cap! <= MINIMUM_MANUAL_THINKING_BUDGET_TOKENS)) {
-      throw createAIExecutionFailure('provider_request_rejected');
-    }
-
-    const thinkingTokens = isAccountedModelRequest(context)
-      ? Math.min(MANUAL_THINKING_BUDGET_TOKENS, cap! - 1) : MANUAL_THINKING_BUDGET_TOKENS;
+    const thinkingTokens = maxTokens === undefined
+      ? MANUAL_THINKING_BUDGET_TOKENS
+      : Math.max(MINIMUM_MANUAL_THINKING_BUDGET_TOKENS, Math.min(MANUAL_THINKING_BUDGET_TOKENS, maxTokens - 1));
 
     return {
       thinking: {
@@ -84,18 +79,20 @@ function supportsManualThinking(providerModel: string): boolean {
     || /^claude-(?:opus|sonnet|haiku)-4-5(?:$|-)/.test(providerModel);
 }
 
-/** Never expand a delegated request beyond its reserved output allowance. */
-export function resolveAnthropicMaxTokens(
-  maxTokens: number | null | undefined,
-  defaultMaxTokens: number | null | undefined,
-  minimumMaxTokens: number,
+/** Use the same output allowance for context reservation and the Messages API on both Claude routes. */
+export function resolveAnthropicRequestBudget(
+  model: LLMInfo,
+  requested?: number | null,
   context?: ToolExecutionContext,
-): number {
-  const cap = delegatedOutputCap(maxTokens, context);
+  policyModel = model.providerModel,
+) {
+  const maxTokens = providerOutputTokens(model, requested, context);
+  const { thinking, minimumMaxTokens } = resolveAnthropicThinkingPolicy(policyModel, maxTokens);
 
-  if (isAccountedModelRequest(context) && cap! < minimumMaxTokens) {
+  if (!Number.isSafeInteger(maxTokens) || maxTokens < minimumMaxTokens
+    || (model.maxOutputTokens !== undefined && maxTokens > model.maxOutputTokens)) {
     throw createAIExecutionFailure("provider_request_rejected");
   }
 
-  return Math.max(cap ?? defaultMaxTokens ?? 2000, minimumMaxTokens);
+  return { max_tokens: maxTokens, thinking };
 }

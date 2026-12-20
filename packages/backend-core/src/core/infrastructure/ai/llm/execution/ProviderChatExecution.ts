@@ -15,7 +15,7 @@ import { createChatContextCodec } from '../context/codecs/PortableContextCodecs.
 import { estimateChatRequestTokens } from '../context/counting/ChatContextTokenEstimator.js';
 import { RunContextManagementError } from '../../../../domain/errors/RunContextManagementError.js';
 import { chatCompletionUsage } from '../../../services/chat/ProviderRequestUsage.js';
-import { contextSummaryOutputCap, delegatedOutputCap, reserveContextSummary } from './ModelRequestPolicy.js';
+import { contextSummaryOutputCap, providerOutputTokens, reserveContextSummary } from './ModelRequestPolicy.js';
 import { withContextOverflowRecovery } from './ContextOverflowRecovery.js';
 
 interface ChatContextMessage {
@@ -36,7 +36,7 @@ export async function prepareProviderSingleCall<T extends ChatContextMessage>(in
 
   if (!session) return [...input.messages];
 
-  const reserved = delegatedOutputCap(options.settings?.maxTokens, options.toolExecutionContext) ?? modelInfo?.defaultSettings?.maxTokens ?? modelInfo?.maxOutputTokens ?? 8192;
+  const reserved = providerOutputTokens(modelInfo, options.settings?.maxTokens, options.toolExecutionContext);
   const adapter = new PortableContextAdapter(modelInfo?.maxContextLength, reserved,
     createChatContextCodec(input.summaryMessage), {
     countTokens: messages => Promise.resolve(estimateChatRequestTokens({ messages, model: options.model, instructions: options.instructions }, modelInfo?.providerModel)),
@@ -159,7 +159,7 @@ export function createProviderChatContextAdapter<T extends ChatContextMessage>(
     codec.createUserMessage(CONTEXT_SUMMARY_INSTRUCTIONS), ...history,
     codec.createUserMessage('Return the historical summary JSON now.'),
   ];
-  const reserved = delegatedOutputCap(options.settings?.maxTokens, options.toolExecutionContext) ?? modelInfo?.defaultSettings?.maxTokens ?? modelInfo?.maxOutputTokens ?? 8192;
+  const reserved = providerOutputTokens(modelInfo, options.settings?.maxTokens, options.toolExecutionContext);
 
   return new PortableContextAdapter(
     modelInfo?.maxContextLength, reserved,

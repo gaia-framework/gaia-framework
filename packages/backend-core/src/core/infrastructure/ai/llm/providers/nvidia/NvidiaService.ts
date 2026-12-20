@@ -6,6 +6,7 @@ import { injectable, inject, optional } from "inversify";
 import CoreTypes from "../../../../di/types.js";
 import { ToolReference } from "../../../../../domain/models/tools/ToolReference.js";
 import { LLMSettings } from "../../../../../domain/models/llms/LLMSettings.js";
+import { accountedOutputTokens } from "../../../../../domain/services/models/ModelService.js";
 import { ChatCompletion } from "../../../../models/chat/completions/ChatCompletion.js";
 import { GaiaChatCompletionProviderMessage } from "../../../../models/chat/completions/GaiaChatCompletionMessageCodec.js";
 import { readFetchChatCompletionResponse } from "../../../../models/chat/completions/FetchChatCompletionResponse.js";
@@ -44,7 +45,7 @@ export class NvidiaService {
       messages: messages,
       temperature: settings?.temperature ?? modelInfo.defaultSettings?.temperature,
       top_p: settings?.topP,
-      max_tokens: settings?.maxTokens ?? modelInfo.defaultSettings?.maxTokens
+      max_tokens: accountedOutputTokens(modelInfo, settings),
     }
 
     const options = {

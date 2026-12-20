@@ -1,7 +1,7 @@
 import { hasMediaRetrievalTools } from '../../context/MediaRetrievalAvailability.js';
 import { chatCompletionUsage } from '../../../../services/chat/ProviderRequestUsage.js';
 import type { ToolExecutionContext } from "../../../../../domain/models/tools/ToolExecutionContext.js";
-import { contextSummaryOutputCap, delegatedOutputCap, modelRequestOptions, reserveContextSummary } from "../../execution/ModelRequestPolicy.js";
+import { contextSummaryOutputCap, modelRequestOptions, providerOutputTokens, reserveContextSummary } from "../../execution/ModelRequestPolicy.js";
 import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
 import { groqModelInfo } from "./GroqConfig.js";
 import { inject, injectable } from "inversify";
@@ -47,13 +47,13 @@ export class GroqService {
     }
 
     const isLlavaModel = (model.startsWith('groq/llava'));
-    const modelToUse = groqModelInfo.find((m) => m.id === model)?.providerModel ?? 'mixtral-8x7b-32768';
+    const info = this.modelMap.get(model);
     const apiMessages = isLlavaModel ? [messages[messages.length - 1]] : messages;
 
     const params: ChatCompletionCreateParamsNonStreaming = {
       messages: [...apiMessages],
-      model: modelToUse,
-      max_completion_tokens: delegatedOutputCap(settings?.maxTokens, toolExecutionContext),
+      model: info?.providerModel ?? 'mixtral-8x7b-32768',
+      max_completion_tokens: providerOutputTokens(info, settings?.maxTokens, toolExecutionContext),
 
     };
 
@@ -82,13 +82,13 @@ export class GroqService {
     }
 
     const isLlavaModel = (model.startsWith('groq/llava'));
-    const modelToUse = groqModelInfo.find((m) => m.id === model)?.providerModel ?? 'mixtral-8x7b-32768';
+    const info = this.modelMap.get(model);
     const apiMessages = isLlavaModel ? [messages[messages.length - 1]] : messages;
 
     const params: ChatCompletionCreateParamsStreaming = {
       messages: [...apiMessages],
-      model: modelToUse,
-      max_completion_tokens: delegatedOutputCap(settings?.maxTokens, toolExecutionContext),
+      model: info?.providerModel ?? 'mixtral-8x7b-32768',
+      max_completion_tokens: providerOutputTokens(info, settings?.maxTokens, toolExecutionContext),
       stream: true
 
     };
@@ -106,8 +106,7 @@ export class GroqService {
 
   createContextAdapter(model: string, tools?: readonly ToolReference[] | null, context?: ToolExecutionContext, settings?: LLMSettings | null) {
     const info = this.modelMap.get(model);
-    const maxTokens = delegatedOutputCap(settings?.maxTokens, context)
-      ?? Math.min(info?.maxOutputTokens ?? 8192, info?.defaultSettings?.maxTokens ?? 8192);
+    const maxTokens = providerOutputTokens(info, settings?.maxTokens, context);
     const summaryInput = (history: readonly ChatCompletionMessageParam[]): ChatCompletionMessageParam[] => [
       { role: 'system', content: CONTEXT_SUMMARY_INSTRUCTIONS },
       ...history,

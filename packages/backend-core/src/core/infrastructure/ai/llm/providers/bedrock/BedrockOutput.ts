@@ -16,7 +16,7 @@ function finish(reason: StopReason | undefined, requireComplete: boolean) {
       return 'tool_calls';
     case 'max_tokens':
       if (!requireComplete) return 'length';
-      break;
+      throw createAIExecutionFailure('llm_output_limit_reached');
     case 'guardrail_intervened':
     case 'content_filtered':
       return 'content_filter';
@@ -52,7 +52,7 @@ export function bedrockCompletion(result: ConverseCommandOutput, requireComplete
       : [],
   );
   const text = blocks.map((block) => block.text ?? '').join('');
-  const reason = finish(result.stopReason, requireComplete);
+  const reason = finish(result.stopReason, requireComplete || calls.length > 0);
   if ((reason === 'tool_calls') !== Boolean(calls.length))
     throw createAIExecutionFailure('llm_response_incomplete');
 
@@ -107,7 +107,7 @@ export async function* bedrockChunks(
     } else if (delta?.delta?.text) {
       yield { choices: [{ index: 0, delta: { content: delta.delta.text } }] };
     } else if (event.messageStop) {
-      const reason = finish(event.messageStop.stopReason, requireComplete);
+      const reason = finish(event.messageStop.stopReason, requireComplete || slots.size > 0);
       if ((reason === 'tool_calls') !== Boolean(slots.size))
         throw createAIExecutionFailure('llm_response_incomplete');
 

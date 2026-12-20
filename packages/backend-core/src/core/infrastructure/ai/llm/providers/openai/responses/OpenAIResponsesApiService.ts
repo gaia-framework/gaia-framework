@@ -7,7 +7,7 @@ import { hasMediaRetrievalTools } from '../../../context/MediaRetrievalAvailabil
 import {
   isAccountedModelRequest,
   contextSummaryOutputCap,
-  delegatedOutputCap,
+  providerOutputTokens,
   reserveContextSummary,
 } from '../../../execution/ModelRequestPolicy.js';
 import { withContextOverflowRecovery } from '../../../execution/ContextOverflowRecovery.js';
@@ -694,8 +694,7 @@ export class OpenAIResponsesApiService {
     const modelInfo = this.requireModelInfo(params.model, modelInfoArray);
     // Count the larger first-turn catalog when preparing this Run's bounded history.
     const catalog = OrdinaryVoiceReceiptTurn.forRequest(params)?.offer(createParams) ?? createParams;
-    const reservedOutput = delegatedOutputCap(createParams.max_output_tokens, params.toolExecutionContext)
-      ?? modelInfo.maxOutputTokens ?? 8192;
+    const reservedOutput = providerOutputTokens(modelInfo, createParams.max_output_tokens, params.toolExecutionContext);
     // Context adapters subtract the output reservation from the window to budget input.
     const windowTokens = modelInfo.maxInputTokens === undefined
       ? modelInfo.maxContextLength
@@ -777,10 +776,6 @@ export class OpenAIResponsesApiService {
 
     const modelSettings = resolveOpenAIResponseSettings(modelInfo, params.settings);
 
-    const maxOutputTokenParams = params.settings?.maxTokens
-      ? ({ max_output_tokens: params.settings.maxTokens } as Record<string, unknown>)
-      : {};
-
     const createParams: Responses.ResponseCreateParamsNonStreaming = {
       store: false,
       model: modelToUse,
@@ -791,7 +786,7 @@ export class OpenAIResponsesApiService {
       parallel_tool_calls: this.shouldUseParallelToolCalls(),
       ...this.responseTextFormat(params),
       ...modelSettings,
-      ...maxOutputTokenParams,
+      max_output_tokens: providerOutputTokens(modelInfo, params.settings?.maxTokens, params.toolExecutionContext),
     };
 
     if (modelToUse === "computer-use-preview") {
@@ -857,10 +852,6 @@ export class OpenAIResponsesApiService {
 
     const toolsToUse = this.buildResponsesTools(params.tools, params.model, modelToUse);
 
-    const maxOutputTokenParams = params.settings?.maxTokens
-      ? ({ max_output_tokens: params.settings.maxTokens } as Record<string, unknown>)
-      : {};
-
     const modelSettings = resolveOpenAIResponseSettings(modelInfo, params.settings);
 
     const request: Responses.ResponseCreateParamsNonStreaming = {
@@ -872,7 +863,7 @@ export class OpenAIResponsesApiService {
       parallel_tool_calls: this.shouldUseParallelToolCalls(),
       ...modelSettings,
       ...this.responseTextFormat(params),
-      ...maxOutputTokenParams,
+      max_output_tokens: providerOutputTokens(modelInfo, params.settings?.maxTokens, params.toolExecutionContext),
     };
 
     const outgoing = options?.requestPolicy ? options.requestPolicy(request, params.settings, params.tools) : request;

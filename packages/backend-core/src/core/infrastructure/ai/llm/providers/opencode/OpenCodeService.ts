@@ -16,7 +16,7 @@ import CoreTypes from "../../../../di/types.js";
 import { normalizeProviderImageUrl } from "../../../../mappers/chat/normalizeProviderImageUrl.js";
 import type { OpenAICompatibleChatCompletionChunk } from "../../../../models/chat/completions/OpenAICompatibleChatCompletionProtocol.js";
 import type { ToolProcessor } from "../../../tools/processing/ToolProcessor.js";
-import { modelRequestOptions, delegatedOutputCap } from "../../execution/ModelRequestPolicy.js";
+import { modelRequestOptions, providerOutputTokens } from "../../execution/ModelRequestPolicy.js";
 import { isContextSizeRejection } from "../../execution/ContextOverflowRecovery.js";
 import { readNormalizedReasoning, type LocalLLMChatAdapter } from "../local/LocalLLMChatProviderService.js";
 import { OpenAIClient } from "../openai/OpenAIClient.js";
@@ -135,7 +135,7 @@ export class OpenCodeService implements LocalLLMChatAdapter {
     if (outputFormat && !model.inference.structuredOutput) {
       wireMessages.unshift({ role: "system", content: jsonInstruction });
     }
-    const outputCap = delegatedOutputCap(settings.maxTokens, options.toolExecutionContext);
+    const outputCap = providerOutputTokens(model, options.settings?.maxTokens, options.toolExecutionContext);
     const params: ChatCompletionCreateParamsNonStreaming = {
       model: model.providerModel, messages: wireMessages, stream: false,
       [model.inference.maxTokensField ?? "max_completion_tokens"]: outputCap,
@@ -202,6 +202,7 @@ function validateTurn(finish: string | null | undefined, calls: ReportedCall[], 
   }
   if (finish === "tool_calls" && calls.length > 0) return;
   if (!calls.length && (finish === "stop" || (!strict && (finish === "length" || finish === "content_filter")))) return;
+  if (finish === "length") throw new LLMResponseIncompleteError("length");
   throw new LLMResponseIncompleteError("OpenCode returned an incomplete or inconsistent finish reason");
 }
 

@@ -7,6 +7,9 @@ import { WinstonLoggerService } from "../logging/WinstonLoggerService.js";
 import { gaiaChatCompletionMessageCodec } from "../../models/chat/completions/GaiaChatCompletionMessageCodec.js";
 import { ChatCompletion } from "../../models/chat/completions/ChatCompletion.js";
 import { BasicChatMessage, BasicRoles } from "../../models/chat/messages/BasicChatMessage.js";
+import { DefaultToolExecutor } from "../../ai/tools/executors/DefaultToolExecutor.js";
+import { ToolProcessor } from "../../ai/tools/processing/ToolProcessor.js";
+import { LLMResponseIncompleteError } from "../../../domain/errors/LLMResponseIncompleteError.js";
 import {
   TOOL_CORRECTION_INSTRUCTION,
   ToolExecutionFailure,
@@ -69,6 +72,24 @@ describe("ChatCompletionService", () => {
     await service.getChatCompletion(request, messages, "provider/model");
 
     expect(messages).to.deep.equal([originalMessage]);
+  });
+
+  it("does not execute even a syntactically complete tool call when the turn hit its output limit", async () => {
+    const executor = sinon.createStubInstance(DefaultToolExecutor);
+    const service = new ChatCompletionService(
+      sinon.createStubInstance(WinstonLoggerService),
+      executor,
+      sinon.createStubInstance(ToolProcessor),
+    );
+    const completion = toolCompletion();
+    completion.choices[0].finish_reason = "length";
+
+    await rejects(
+      service.handleToolCompletionResponse(completion, "provider/model", gaiaChatCompletionMessageCodec, "user-1"),
+      error => error instanceof LLMResponseIncompleteError && error.outputLimitReached,
+    );
+
+    sinon.assert.notCalled(executor.execute);
   });
 
   it("executes supported parallel tool calls and preserves their provider messages", async () => {

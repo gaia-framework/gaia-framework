@@ -156,7 +156,7 @@ describe("AnthropicLLMProvider instruction support", () => {
             : supportsTools ? anthropicService.createToolMessage : anthropicService.createMessage;
 
           sinon.assert.calledOnce(request);
-          expect(request.firstCall.args[supportsTools ? 4 : 3]).to.equal(maxTokens ?? 2000);
+          expect(request.firstCall.args[supportsTools ? 4 : 3]).to.equal(maxTokens ?? 128_000);
           expect(request.firstCall.args[supportsTools ? 5 : 4]).to.equal(controller.signal);
           expect(request.firstCall.args[supportsTools ? 6 : 5]).to.equal('low');
 
@@ -242,7 +242,7 @@ describe("AnthropicLLMProvider instruction support", () => {
   it('resolves the manual-thinking allowance before reservation and retains a supported explicit cap', () => {
     const { provider, anthropicService } = createProvider();
 
-    expect(provider.resolveRequestSettings('anthropic/claude-haiku-4-5').maxTokens).to.equal(10001);
+    expect(provider.resolveRequestSettings('anthropic/claude-haiku-4-5').maxTokens).to.equal(64_000);
     expect(provider.resolveRequestSettings('anthropic/claude-haiku-4-5', { maxTokens: 12000 }).maxTokens).to.equal(12000);
     expect(provider.resolveRequestSettings('anthropic/claude-haiku-4-5', { maxTokens: 8192 }).maxTokens).to.equal(8192);
     sinon.assert.notCalled(anthropicService.createToolMessage);
@@ -515,24 +515,33 @@ describe("AnthropicLLMProvider instruction support", () => {
 
       expect(anthropicService[scenario.method].firstCall.args[scenario.maxIndex]).to.equal(4096);
 
-      if (scenario.streaming || scenario.tools) expect(reservation).to.equal(4096);
+      expect(reservation).to.equal(4096);
     });
   }
 
-  it('retains the model default when no output setting is supplied', async () => {
-    const { anthropicService, provider } = createProvider();
+  it('reserves each Claude model maximum when no output setting is supplied', () => {
+    const { provider } = createProvider();
 
-    await provider.getResponse({ messages, model: 'anthropic/claude-sonnet-4-6', userId: 'user-1' });
-
-    expect(anthropicService.createToolMessage.firstCall.args[4]).to.equal(2000);
+    for (const model of anthropicModelInfo) {
+      expect(provider.resolveRequestSettings(model.id).maxTokens, model.id).to.equal(model.maxOutputTokens);
+    }
   });
 
-  it('retains the manual thinking minimum when an ordinary output setting is smaller', async () => {
+  it('forwards the full output allowance for a Sonnet 5.5 tool call', async () => {
     const { anthropicService, provider } = createProvider();
 
-    await provider.getResponse({ messages, model: 'anthropic/claude-haiku-4-5', userId: 'user-1', settings: { maxTokens: 128 } });
+    await provider.getResponse({ messages, model: 'anthropic/claude-sonnet-5-5', userId: 'user-1' });
 
-    expect(anthropicService.createToolMessage.firstCall.args[4]).to.equal(10_001);
+    expect(anthropicService.createToolMessage.firstCall.args[4]).to.equal(128_000);
+  });
+
+  it('rejects an impossible manual thinking budget without increasing the requested allowance', async () => {
+    const { anthropicService, provider } = createProvider();
+    const options = { messages, model: 'anthropic/claude-haiku-4-5', userId: 'user-1', settings: { maxTokens: 128 } };
+
+    await rejects(provider.getResponse(options), { code: 'provider_request_rejected' });
+
+    sinon.assert.notCalled(anthropicService.createToolMessage);
   });
 
   it('rejects invalid or above-capability output settings before calling the provider', async () => {
