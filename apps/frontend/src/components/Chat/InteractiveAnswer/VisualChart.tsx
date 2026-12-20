@@ -69,7 +69,6 @@ function Legend({ kind, unit, entries, total, selected, active, select, preview 
       onKeyDown={moveFocus} onMouseLeave={() => preview()} onBlur={() => preview()}>
       {entries.map(({ id, buttonId, color, amount, label, detail }) => (
         <button type="button" key={id} id={buttonId} aria-pressed={selected === id}
-          aria-label={kind === 'line' ? [label, formatAmount(amount, unit), detail].filter(Boolean).join(', ') : undefined}
           data-highlighted={active === id}
           style={{ '--answer-color': kind === 'line' ? 'var(--answer-teal)' : color } as CSSProperties}
           onClick={() => select(id)} onMouseEnter={() => preview(id)} onFocus={() => preview(id)}>

@@ -76,7 +76,7 @@ describe('VisualBlock', () => {
   it('uses the same accessible button for a point and its legend even after sorting', () => {
     const view = render(block('line'));
     fireEvent.click(screen.getByRole('button', { name: 'Highest first' }));
-    const travel = screen.getByRole('button', { name: /Travel.*Train and taxi/ });
+    const travel = screen.getByRole('button', { name: 'Travel, $600, Train and taxi' });
     const point = view.container.querySelectorAll('.visual-point')[1];
     fireEvent.click(point);
     expect(travel).toHaveAttribute('aria-pressed', 'true');

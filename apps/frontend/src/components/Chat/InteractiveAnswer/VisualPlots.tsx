@@ -67,14 +67,14 @@ export function LinePlot({ data, unit, active, preview }: PlotProps) {
   const half = 50 / Math.max(points.length - 1, 1);
 
   return (
-    <div className="visual-trend" aria-hidden="true">
-      <div className="visual-axis">
+    <div className="visual-trend">
+      <div className="visual-axis" aria-hidden="true">
         {[high, (high + low) / 2, low].map((amount, i) => (
           <span key={i}>{formatAmount(amount, '', true)}</span>
         ))}
       </div>
       <div className="visual-plot" onMouseLeave={() => preview()}>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <defs>
             <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
               <stop stopColor="currentColor" stopOpacity=".25" />
@@ -87,16 +87,17 @@ export function LinePlot({ data, unit, active, preview }: PlotProps) {
           <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none"
             strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </svg>
-        {points.map(({ x, y, id, buttonId, amount, label }) => (
+        {points.map(({ x, y, id, buttonId, amount, label, detail }) => (
           <label key={id} htmlFor={buttonId} className="visual-point" data-highlighted={id === active}
             title={label + ' · ' + formatAmount(amount, unit)}
             style={{ left: Math.max(x - half, 0) + '%', right: Math.max(100 - x - half, 0) + '%' }}
             onMouseEnter={() => preview(id)}>
+            <span className="visually-hidden">{[label, formatAmount(amount, unit), detail].filter(Boolean).join(', ')}</span>
             <i style={{ top: y + '%', left: x === 0 || x === 100 ? x + '%' : '50%' }} />
           </label>
         ))}
       </div>
-      <div className="visual-x-axis">
+      <div className="visual-x-axis" aria-hidden="true">
         <span>{data[0].label}</span>
         {data.length > 1 && <span>{data[data.length - 1].label}</span>}
       </div>
