@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { MediaProcessing, type Content, type HttpOptions, type Part } from '@google/genai';
+import type { Content, HttpOptions, Part } from '@google/genai';
 import { GoogleAuth } from 'google-auth-library';
 import type { GoogleGenAiConnection } from '../../../../google/GoogleGenAiConnection.js';
 import type { GoogleModelProfile } from '../GoogleConfig.js';
+import { videoProcessingOptions } from './GoogleVideoProcessing.js';
 
 type VertexConnection = Extract<GoogleGenAiConnection, { kind: 'vertex' }>;
 const maxInlinePartBytes = 256_000_000;
@@ -96,13 +97,13 @@ export class VertexChatVideo {
     const blob = part.inlineData!;
     if (!blob.data || !blob.displayName) throw new Error('Video attachment is unavailable.');
 
-    const mediaProcessing = profile.info.supportsAgenticVideo ? MediaProcessing.AGENTIC : MediaProcessing.STATIC;
+    const processing = videoProcessingOptions(profile);
     const bytes = Buffer.byteLength(blob.data, 'base64');
     const bucket = this.connection.stagingBucket;
     if (!bucket) {
       if (bytes > maxInlinePartBytes) throw new Error('Configure a Vertex AI staging bucket for this video.');
 
-      return { inlineData: { mimeType: 'video/mp4', data: blob.data }, mediaProcessing };
+      return { inlineData: { mimeType: 'video/mp4', data: blob.data }, ...processing };
     }
     if (bytes > maxStoragePartBytes) throw new Error('Video exceeds the Vertex AI Cloud Storage input limit.');
 
@@ -112,6 +113,6 @@ export class VertexChatVideo {
 
     await this.staging.stage(bucket, object, blob.data, signal);
 
-    return { fileData: { mimeType: 'video/mp4', fileUri: `gs://${bucket}/${object}` }, mediaProcessing };
+    return { fileData: { mimeType: 'video/mp4', fileUri: `gs://${bucket}/${object}` }, ...processing };
   }
 }

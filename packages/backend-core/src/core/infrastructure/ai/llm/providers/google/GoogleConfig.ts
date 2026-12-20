@@ -12,6 +12,7 @@ export interface GoogleModelProfile {
   readonly supportsNativeStreaming: boolean;
   readonly supportsOutputTokenLimit?: boolean;
   readonly supportsSamplingParameters?: boolean;
+  readonly automaticVideoProcessing?: boolean;
   readonly generationPolicy?: "gemini4";
   readonly supportedThinkingLevels: readonly (
     | "minimal"
@@ -150,6 +151,10 @@ export const googleModelProfiles: readonly GoogleModelProfile[] = [
   gemini4Model("gemini-4-carbon", "Gemini 4 Carbon"),
   gemini4Model("gemini-4-hydrogen", "Gemini 4 Hydrogen", ["low", "medium", "high", "xhigh"]),
   gemini4Model("gemini-4-neon", "Gemini 4 Neon", ["low", "medium", "high", "xhigh"]),
+  {
+    ...gemini4Model("gemini-helium", "Gemini Helium", ["minimal", "low", "medium", "high", "xhigh"]),
+    automaticVideoProcessing: true,
+  },
   imageModel("gemini-3.1-flash-lite-image", "Nano Banana 2 Lite", {
     maxContextLength: 65_536,
     maxOutputTokens: 65_536,

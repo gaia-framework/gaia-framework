@@ -213,7 +213,7 @@ describe("Google GenerateContent installed-SDK transport", function() {
     });
   }
 
-  for (const model of ["google/gemini-4-carbon", "google/gemini-4-hydrogen", "google/gemini-4-neon"]) {
+  for (const model of ["google/gemini-4-carbon", "google/gemini-4-hydrogen", "google/gemini-4-neon", "google/gemini-helium"]) {
     it(`${model} combines continuation hops into one canonical completed model turn`, async () => {
       reply = (index) => ({
         status: 200,

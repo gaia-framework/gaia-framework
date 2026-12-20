@@ -26,7 +26,28 @@ describe('Vertex chat and private video transport', () => {
     assert.notDeepEqual(googleChatRoute(connection), googleChatRoute({ ...connection, location: 'eu' }));
     assert.deepEqual(vertexChatProfiles('global').filter(p => p.info.supportsAgenticVideo).map(p => p.info.providerModel).sort(), [
       'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-3.8-flash', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon',
+      'gemini-helium',
     ]);
+  });
+
+  it('offers Helium only on supported Vertex endpoints and leaves video processing automatic', async () => {
+    const helium = (location: string) => vertexChatProfiles(location).find(p => p.info.id === 'vertex/gemini-helium');
+    const selected = helium('global')!;
+    assert.equal(selected.info.providerModel, 'gemini-helium');
+    assert.deepEqual(selected.info.supportedReasoningEfforts, ['minimal', 'low', 'medium', 'high', 'xhigh']);
+    assert.deepEqual(helium('us'), selected);
+    assert.equal(helium('eu'), undefined);
+    assert.equal(helium('us-central1'), undefined);
+
+    const staging = sinon.createStubInstance(VertexVideoStaging);
+    const inline = new VertexChatVideo(connection, staging);
+    const staged = new VertexChatVideo({ ...connection, stagingBucket: 'isolated-bucket' }, staging);
+    const direct = await inline.dispatch(contents, selected, undefined, identity);
+    const uploaded = await staged.dispatch(contents, selected, undefined, identity);
+
+    assert.deepEqual(direct[0].parts?.[1], { inlineData: { mimeType: 'video/mp4', data: video.data } });
+    assert.match(uploaded[0].parts?.[1]?.fileData?.fileUri ?? '', /^gs:\/\/isolated-bucket\//);
+    assert.equal(Object.hasOwn(uploaded[0].parts![1], 'mediaProcessing'), false);
   });
 
   it('counts complete UTF-8 wire bodies including tools, schema and instructions before dispatch', async () => {
