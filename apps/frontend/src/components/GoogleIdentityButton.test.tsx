@@ -155,6 +155,49 @@ describe('GoogleIdentityButton', () => {
     }));
   });
 
+  it('switches preloaded themes without rebuilding Google controls or restarting sign-in', async () => {
+    const challenge = { challengeToken: 'login-token', nonce: 'theme-switch', expiresAt: '2099-01-01T00:00:00Z' };
+    const createChallenge = vi.fn().mockResolvedValue(challenge);
+    const complete = vi.fn().mockResolvedValue(undefined);
+    const initialize = vi.fn();
+    const renderButton = vi.fn((host: HTMLElement, options: { theme: string }) => {
+      const button = document.createElement('button');
+      button.textContent = options.theme;
+      host.appendChild(button);
+    });
+    Object.defineProperty(window, 'google', { configurable: true, value: { accounts: { id: { initialize, renderButton } } } });
+
+    const login = (theme: 'light' | 'dark') => (
+      <StrictMode>
+        <GoogleIdentityButton
+          clientId="login-theme"
+          createChallenge={createChallenge}
+          complete={complete}
+          theme={theme}
+          preloadBothThemes
+        />
+      </StrictMode>
+    );
+    const view = render(login('dark'));
+    const dark = await view.findByRole('button', { name: 'filled_black' });
+    expect(view.getAllByRole('button')).toHaveLength(1);
+
+    view.rerender(login('light'));
+    const light = view.getByRole('button', { name: 'outline' });
+    expect(dark).not.toBeVisible();
+    expect(dark.isConnected).toBe(true);
+
+    view.rerender(login('dark'));
+    expect(view.getByRole('button')).toBe(dark);
+    expect(light).not.toBeVisible();
+    expect(renderButton).toHaveBeenCalledTimes(2);
+    expect(initialize).toHaveBeenCalledOnce();
+    expect(createChallenge).toHaveBeenCalledOnce();
+
+    await act(async () => { initialize.mock.calls[0][0].callback({ credential: 'credential' }); });
+    expect(complete).toHaveBeenCalledExactlyOnceWith('credential', challenge);
+  });
+
   it('keeps the provider button mounted when the parent supplies new callbacks', async () => {
     const challenge = { challengeToken: 'stable-token', nonce: 'stable-nonce', expiresAt: '2099-01-01T00:00:00Z' };
     const createChallenge = vi.fn().mockResolvedValue(challenge);

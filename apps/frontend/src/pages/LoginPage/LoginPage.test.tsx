@@ -362,6 +362,7 @@ describe('LoginPage', () => {
     await waitFor(() => expect(googleIdentityPropsMock).toHaveBeenCalled());
     expect(googleIdentityPropsMock.mock.lastCall?.[0]).toMatchObject({
       uxMode: 'redirect',
+      preloadBothThemes: true,
       loginUri: 'https://api.gaiaframework.com/v1/auth/google/redirect',
       stateCookieDomain: 'gaiaframework.com',
     });
@@ -375,6 +376,9 @@ describe('LoginPage', () => {
     );
 
     await waitFor(() => expect(googleIdentityPropsMock).toHaveBeenCalled());
-    expect(googleIdentityPropsMock.mock.lastCall?.[0]).toMatchObject({ uxMode: 'popup' });
+    expect(googleIdentityPropsMock.mock.lastCall?.[0]).toMatchObject({
+      uxMode: 'popup',
+      preloadBothThemes: true,
+    });
   });
 });

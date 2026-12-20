@@ -587,6 +587,7 @@ const LoginPage: React.FC = () => {
                   complete={completeGoogleLogin}
                   focusOnLoad={requestedLoginMethod === 'google'}
                   theme={theme}
+                  preloadBothThemes
                   uxMode={useGoogleRedirect && capabilities.methods.google.redirectUri ? 'redirect' : 'popup'}
                   loginUri={capabilities.methods.google.redirectUri}
                   stateCookieDomain={capabilities.methods.google.stateCookieDomain}
