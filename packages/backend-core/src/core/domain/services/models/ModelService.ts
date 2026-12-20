@@ -1,5 +1,6 @@
 import { LLMInfo } from "../../models/llms/LLMInfo.js";
 import type { LLMProvider } from "../../ports/ai/llm/LLMProvider.js";
+import type { ResolvedRunExecutionSettings } from "../../models/runs/RunExecutionSettings.js";
 import type { LLMSettings } from "../../models/llms/LLMSettings.js";
 
 /** Reserve a quarter of the window, up to 4K tokens, absent a selected output size. */
@@ -17,6 +18,13 @@ export function estimateModelContextWindow(provider: BudgetProvider | undefined,
 
   return estimate !== undefined && Number.isSafeInteger(estimate) && estimate > 0
     ? estimate : UNKNOWN_MODEL_CONTEXT_LENGTH;
+}
+
+/** Disabling summaries on a versioned Run does not lift its operator window. */
+export function admissionContextWindow(execution?: ResolvedRunExecutionSettings): number | undefined {
+  const disabled = execution?.version === 1 && execution.context?.mode === "disabled";
+
+  return execution?.defaultContextBudget || disabled ? execution?.context?.contextWindowTokens : undefined;
 }
 
 interface OutputBudget {

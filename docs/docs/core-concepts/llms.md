@@ -1041,7 +1041,9 @@ SDK's `Tool` union.
 The direct OpenAI chat catalog starts at GPT-5 and uses the Responses API. GPT-4o audio
 previews and transcription models are excluded from chat selection. Use the Speech catalog
 for transcription and text-to-speech. This change leaves Azure deployments and the separate
-Realtime, speech, image, embedding and moderation catalogs intact.
+Realtime, speech, image, embedding and moderation catalogs intact. Update scheduled
+tasks pinned to one of the removed chat IDs. GAIA reports `run_model_unavailable`
+if that ID is unavailable instead of silently routing the task to the default model.
 
 Responses tool failures follow the same complete-batch continuation rule as Chat Completions. The
 provider receives one `function_call_output` for each original call ID and may issue a corrected call

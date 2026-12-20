@@ -274,7 +274,8 @@ tool catalog.
 
 GAIA reserves the same output allowance it sends to the provider. A model's
 maximum output can consume a large part of the window. Set a smaller output
-limit to leave more space for history.
+limit to leave more space for history. Disabling automatic compaction still preserves
+the configured context window for history trimming and output reservations.
 
 GAIA uses the smaller of the catalog window and the operator override when both
 exist. With neither, GAIA checks for a provider estimate for the exact model ID

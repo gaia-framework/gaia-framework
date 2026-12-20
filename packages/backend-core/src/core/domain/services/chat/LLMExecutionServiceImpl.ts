@@ -1,4 +1,4 @@
-import { resolveModelRequestSettings } from '../models/ModelService.js';
+import { admissionContextWindow, type ModelService, resolveModelRequestSettings } from '../models/ModelService.js';
 import { assertRecordingSupport } from './ChatMediaInputPolicy.js';
 import { voiceProposalHash } from '../../models/voice/VoiceFirstToolProposal.js';
 import { readVoiceToolReceipt } from '../../models/voice/VoiceToolReceipt.js';
@@ -32,7 +32,6 @@ import type { SubagentRunCoordinator } from '../../ports/services/runs/SubagentR
 import { isImageEditingToolName } from '../media/ImageReferencePolicy.js';
 import type { ToolAvailabilityService } from '../../ports/services/tools/ToolAvailabilityService.js';
 import type { LLMInfo } from "../../models/llms/LLMInfo.js";
-import type { ModelService } from '../models/ModelService.js';
 
 
 import type { WebFinalCandidateReview, WebRetrievalService } from '../../ports/services/WebRetrievalService.js';
@@ -166,7 +165,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     const accounted = request.subagentCoordination || request.subagentBudget || request.execution?.version === 1;
     const settings = accounted
       ? resolveModelRequestSettings(provider, request.model, model, request.settings, {
-        contextWindowTokens: request.execution?.defaultContextBudget ? request.execution.context?.contextWindowTokens : undefined,
+        contextWindowTokens: admissionContextWindow(request.execution),
         fallbackOutputTokens: this.modelService?.fallbackOutputTokens,
       })
       : request.settings;

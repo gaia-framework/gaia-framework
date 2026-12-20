@@ -23,6 +23,22 @@ const explicitHostedRoutes = [
 ];
 const isExplicitHostedRoute = (model: string) => explicitHostedRoutes.some(prefix => model.startsWith(prefix));
 
+// Scheduled tasks can retain former chat IDs. Never route their payload to a
+// different deployment just because those entries moved out of chat.
+const retiredChatModels = new Set([
+  "openai/gpt-4o-audio-preview",
+  "openai/gpt-4o-mini-audio-preview",
+  "openai/gpt-4o-transcribe",
+  "openai/gpt-4o-mini-transcribe",
+]);
+
+function requiresExactModel(model: string, defaultModel: string): boolean {
+  const wouldSendLocalModelToCloud = isExplicitHostedRoute(defaultModel)
+    && (model.startsWith("lmstudio/") || model.startsWith("foundry-local/"));
+
+  return retiredChatModels.has(model) || model.startsWith("ollama/") || isExplicitHostedRoute(model) || wouldSendLocalModelToCloud;
+}
+
 @injectable()
 export default class ModelServiceImpl implements ModelService {
   private readonly defaultModel: string;
@@ -107,11 +123,13 @@ export default class ModelServiceImpl implements ModelService {
         return model;
       }
 
-      const wouldSendLocalModelToCloud = isExplicitHostedRoute(defaultModel)
-        && (model.startsWith("lmstudio/") || model.startsWith("foundry-local/"));
-      if (model.startsWith("ollama/") || isExplicitHostedRoute(model) || wouldSendLocalModelToCloud) {
+      if (requiresExactModel(model, defaultModel)) {
         throw new AppError(422, `Selected model is unavailable: ${model}`, { code: "run_model_unavailable" });
       }
+    }
+
+    if (retiredChatModels.has(defaultModel) && !await this.canResolveModel(defaultModel)) {
+      throw new AppError(422, `Selected model is unavailable: ${defaultModel}`, { code: "run_model_unavailable" });
     }
 
     this.loggerService.info(`Using default model for request: ${defaultModel}`);

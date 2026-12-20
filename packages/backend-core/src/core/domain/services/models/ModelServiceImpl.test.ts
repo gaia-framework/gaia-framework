@@ -300,6 +300,44 @@ describe("ModelServiceImpl", () => {
   });
 
   describe("resolveModel", () => {
+    it("does not redirect former OpenAI chat selections before or after catalog discovery", async () => {
+      setProviderId(providerMock1, "openai");
+      sandbox.stub(modelService, "getDefaultModel").returns("azure/other");
+      providerMock1.isValidModel.resolves(false);
+      providerMock1.getModels.resolves([]);
+      providerMock2.getModels.resolves([]);
+
+      const checkSelections = async () => {
+        for (const model of [
+          "openai/gpt-4o-audio-preview", "openai/gpt-4o-mini-audio-preview",
+          "openai/gpt-4o-transcribe", "openai/gpt-4o-mini-transcribe",
+        ]) {
+          await rejects(modelService.resolveModel(model), { code: "run_model_unavailable" });
+        }
+        expect(await modelService.resolveModel("openai/another-model")).to.equal("azure/other");
+      };
+
+      await checkSelections();
+      await modelService.getModels();
+      await checkSelections();
+    });
+
+    it("checks a retired default only when needed and honors a registered custom route", async () => {
+      const retired = "openai/gpt-4o-transcribe";
+      setProviderId(providerMock1, "openai");
+      sandbox.stub(modelService, "getDefaultModel").returns(retired);
+      providerMock1.isValidModel.resolves(false);
+      providerMock1.isValidModel.withArgs("openai/available").resolves(true);
+
+      await rejects(modelService.resolveModel(), { code: "run_model_unavailable" });
+      await rejects(modelService.resolveModel("openai/missing"), { code: "run_model_unavailable" });
+      expect(await modelService.resolveModel("openai/available")).to.equal("openai/available");
+
+      providerMock1.isValidModel.withArgs(retired).resolves(true);
+      expect(await modelService.resolveModel(retired)).to.equal(retired);
+      expect(await modelService.resolveModel()).to.equal(retired);
+    });
+
     it("rejects unavailable MiniMax models and keeps unavailable local selections off MiniMax", async () => {
       setProviderId(providerMock1, "minimax");
       sandbox.stub(modelService, "getDefaultModel").returns("minimax/MiniMax-M4");

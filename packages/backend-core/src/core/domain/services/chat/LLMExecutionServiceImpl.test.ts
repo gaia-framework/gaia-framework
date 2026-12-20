@@ -533,8 +533,9 @@ describe("LLMExecutionServiceImpl", () => {
     expect(Object.isFrozen(getResponse.firstCall.args[0].toolExecutionContext)).to.equal(true);
   });
 
-  const defaultModels: Array<[LLMInfo, number]> = [
+  const defaultModels: Array<[LLMInfo, number, number?]> = [
     [cohereModelInfo[0], 64_000],
+    [cohereModelInfo[0], 4_096, 16_384],
     [groqModelInfo[0], 2_048],
     [{
       id: 'fixture/output-limit-only',
@@ -553,8 +554,8 @@ describe("LLMExecutionServiceImpl", () => {
     }, 8_192],
   ];
 
-  for (const [model, expected] of defaultModels)
-    it(`captures the advertised output default for ${model.id} without modifying shared settings`, async () => {
+  for (const [model, expected, window] of defaultModels)
+    it(`reserves and sends ${expected} tokens for ${model.id} without modifying shared settings`, async () => {
       const registry = sinon.createStubInstance(LLMProviderRegistryImpl);
       const coordinator = sinon.createStubInstance(SubagentRunCoordinatorImpl);
       const getResponse = sinon.stub().resolves({ role: 'assistant', content: [{ type: 'text', text: 'Done' }] });
@@ -586,7 +587,10 @@ describe("LLMExecutionServiceImpl", () => {
         settings,
         providerStreamingEnabled: false,
         executionSession: createRunExecutionSession('run'),
-        execution: { version: 1, durable: true, maxToolCallRounds: null, maxDurationMs: null }
+        execution: {
+          version: 1, durable: true, maxToolCallRounds: null, maxDurationMs: null,
+          ...(window && { context: { mode: 'disabled' as const, contextWindowTokens: window } }),
+        },
       })) { /* Consume admission. */ }
 
       sinon.assert.calledOnceWithExactly(coordinator.reserveModelRequest, 'run', 'user', expected, sinon.match.string);
