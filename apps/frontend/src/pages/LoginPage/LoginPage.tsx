@@ -579,12 +579,14 @@ const LoginPage: React.FC = () => {
                 </Button>
               )}
 
+              {/* Pause during verification so canceling it starts a fresh Google sign-in challenge. */}
               {capabilities?.methods.google.enabled && capabilities.methods.google.clientId && (
                 <GoogleIdentityButton
                   clientId={capabilities.methods.google.clientId}
                   challengeScope="login"
                   createChallenge={createGoogleLoginChallenge}
                   complete={completeGoogleLogin}
+                  disabled={pendingTotpChallenge?.primaryAuthMethod === 'federated'}
                   focusOnLoad={requestedLoginMethod === 'google'}
                   theme={theme}
                   preloadBothThemes

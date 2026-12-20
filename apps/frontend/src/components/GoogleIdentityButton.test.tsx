@@ -48,7 +48,12 @@ describe('GoogleIdentityButton', () => {
     expect(renderButton).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['button', 'iframe'] as const)('keeps keyboard focus on the Google %s across a resize until the user moves away', async tag => {
+  it.each([
+    ['button', false],
+    ['iframe', false],
+    ['button', true],
+    ['iframe', true],
+  ] as const)('keeps focus on the visible Google %s across a resize (preloadBothThemes=%s)', async (tag, preloadBothThemes) => {
     const challenge = { challengeToken: 'focus-challenge', nonce: 'focus-nonce', expiresAt: '2099-01-01T00:00:00Z' };
     const renderButton = (host: HTMLElement) => { host.appendChild(document.createElement(tag)); };
     Object.defineProperty(window, 'google', { configurable: true, value: { accounts: { id: { initialize: vi.fn(), renderButton } } } });
@@ -65,17 +70,25 @@ describe('GoogleIdentityButton', () => {
     try {
       const view = render(<>
         <input aria-label="Other sign-in field" />
-        <GoogleIdentityButton clientId="focus-test" challengeScope={tag} createChallenge={() => Promise.resolve(challenge)}
-          complete={vi.fn()} focusOnLoad />
+        <GoogleIdentityButton
+          clientId="focus-test"
+          challengeScope={tag}
+          createChallenge={() => Promise.resolve(challenge)}
+          complete={vi.fn()}
+          theme="dark"
+          preloadBothThemes={preloadBothThemes}
+          focusOnLoad
+        />
       </>);
       const host = view.container.querySelector('.gaia-google-identity-button__host')!;
-      await waitFor(() => expect(host.querySelector(tag)).toBe(document.activeElement));
+      const visibleControl = () => Array.from(host.querySelectorAll(tag)).find(control => !control.closest('[hidden]'));
+      await waitFor(() => expect(visibleControl()).toBe(document.activeElement));
       expect((host as HTMLElement).tabIndex).toBe(-1);
       const original = document.activeElement;
 
       act(() => { width = 270; onResize(); });
       expect(original!.isConnected).toBe(false);
-      expect(document.activeElement).toBe(host.querySelector(tag));
+      expect(document.activeElement).toBe(visibleControl());
 
       const other = view.getByLabelText('Other sign-in field');
       other.focus();
