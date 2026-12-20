@@ -44,6 +44,19 @@ describe('Personal answer choices', () => {
     expect(readChoices(choices, { rate: '41', hotel: '-1', food: 'yes', pack: '111' }).size).toBe(0);
   });
 
+  it('keeps a reworded slider only when its ID and entire scale still match', () => {
+    const earlier = { ...choices[0], label: 'Daily food · USD per day' };
+    const current = { ...earlier, label: 'Daily food · USD' };
+    const saved = readChoices([earlier], before.values);
+    const carry = (control: typeof current) => carryChoices([earlier], [control], saved);
+
+    expect(carry(current).get('rate')).toBe('40');
+    expect(carry({ ...current, id: 'fare' }).size).toBe(0);
+    expect(carry({ ...current, value: '30|10|60|5' }).size).toBe(0);
+    expect(carry({ ...current, value: '30|10|50|10' }).size).toBe(0);
+    expect(carry({ ...current, value: '20|10|50|5' }).size).toBe(0);
+  });
+
   it('keeps edits during streaming, excludes text and dates and flushes a pending change on navigation', async () => {
     const { storage, put } = service();
     const draft = { ...entry, parts: [{ ...entry.parts[0], message: '' }] };

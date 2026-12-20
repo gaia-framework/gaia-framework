@@ -64,6 +64,14 @@ function uniqueIndex(control: Choice, label: string) {
   return matches.length === 1 ? matches[0] : -1;
 }
 
+function compatibleSetting(earlier: Choice, control: Choice) {
+  // Different models can reword a slider's caption while keeping its ID,
+  // initial value, bounds and step. A checkbox still needs its original label.
+  if (control.kind === 'slider' && earlier.value === control.value) return true;
+
+  return earlier.label === control.label && earlier.value.split('|')[0] === control.value.split('|')[0];
+}
+
 // A replacement may reorder choices, change prices or redefine a control.
 // Carry only explicit compatible selections. Never copy arbitrary form text.
 export function carryChoices(before: Choice[], after: Choice[], previous: Inputs) {
@@ -83,8 +91,7 @@ export function carryChoices(before: Choice[], after: Choice[], previous: Inputs
       if (!label || uniqueIndex(earlier, label) < 0) continue;
       const choice = control.items[uniqueIndex(control, label)];
       if (choice) inputs.set(control.id, choice.value);
-    } else if (earlier.label === control.label && earlier.value.split('|')[0] === control.value.split('|')[0]
-      && decode(control, selected) !== undefined) {
+    } else if (compatibleSetting(earlier, control) && decode(control, selected) !== undefined) {
       inputs.set(control.id, selected);
     }
   }

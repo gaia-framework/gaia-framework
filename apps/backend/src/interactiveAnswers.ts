@@ -37,7 +37,7 @@ const schemas = defineFunctionToolSchemas({
         title: { type: 'string', minLength: 1, maxLength: 90 },
         revises: {
           type: 'string', enum: ['', 'previous'],
-          description: 'Use previous only when the user asks to revise the last interactive answer. Return the full updated layout. Keep IDs and option labels stable for unchanged controls. Otherwise use an empty string.',
+          description: 'Use previous only when the user asks to revise the last interactive answer. Return the full updated layout. Preserve control IDs, labels, defaults, slider ranges, steps and item labels exactly for unchanged controls. Use new IDs for different meanings or units. Otherwise use an empty string.',
         },
         nodes: {
           type: 'array', minItems: 1, maxItems: 48,
