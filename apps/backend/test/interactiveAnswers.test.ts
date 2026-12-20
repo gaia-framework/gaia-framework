@@ -86,6 +86,14 @@ describe('interactive answer preview', () => {
     }
   });
 
+  it('explains how to repair an undeclared parent without echoing model content', () => {
+    const nodes = [amount, metric].map(node => ({ ...node, parent: 'missing_container' }));
+
+    assert.throws(() => present({ ...answer, nodes }), (error: unknown) =>
+      error instanceof ToolExecutionFailure && error.message.includes('Set parent to ""')
+      && !error.message.includes('missing_container'));
+  });
+
   it('supports all preview components, including connected panels and reviewed task proposals', () => {
     const type = (kind: string, value = '', items: typeof item[] = []) => ({
       ...base, id: kind + 'Block', kind, value, items,

@@ -36,6 +36,7 @@ const layoutSchema = z.object({
   label: boundText,
   children: ChildListSchema,
   titles: z.array(boundText).max(48),
+  figuresOnly: z.boolean(),
   items,
 }).strict();
 
@@ -55,7 +56,10 @@ function layout(kind: string) {
       const id = typeof child === 'string' ? child : child.id;
       return { id, label: props.titles[i], content: buildChild(id) };
     }) : [];
-    return <LayoutBlock kind={kind} label={props.label} value={props.value} parts={children} items={props.items} />;
+    return (
+      <LayoutBlock kind={kind} label={props.label} value={props.value}
+        parts={children} items={props.items} figuresOnly={props.figuresOnly} />
+    );
   });
 }
 
@@ -85,6 +89,7 @@ function components(nodes: Block[], invocation: string) {
     return {
       children: indices.map(name),
       titles: indices.map(i => path(i, 'label')),
+      figuresOnly: indices.length > 0 && indices.every(i => ['metric', 'progress'].includes(nodes[i].kind)),
     };
   }
   return [

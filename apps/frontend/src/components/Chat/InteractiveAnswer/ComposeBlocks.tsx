@@ -11,7 +11,14 @@ import { connected, controls, sliderSettings, visuals, type Block } from './comp
 import './ComposeBlocks.css';
 
 type Child = { id: string; label: string; content: ReactNode };
-type Layout = { kind: string; label: string; value: string; parts: Child[]; items: Block['items'] };
+type Layout = {
+  kind: string;
+  label: string;
+  value: string;
+  parts: Child[];
+  items: Block['items'];
+  figuresOnly: boolean;
+};
 
 function Tabs({ label, parts: children }: Readonly<Pick<Layout, 'label' | 'parts'>>) {
   const [current, select] = useState(0);
@@ -78,7 +85,7 @@ export function LayoutBlock(props: Readonly<Layout>) {
   }
 
   return (
-    <div className={'compose-group compose-' + kind}>
+    <div className={'compose-group compose-' + kind + (kind === 'row' && props.figuresOnly ? ' compose-figures' : '')}>
       {label && <h4 className="compose-label">{label}</h4>}
       {body}
       {kind === 'accordion' ? children.map((part, i) => (

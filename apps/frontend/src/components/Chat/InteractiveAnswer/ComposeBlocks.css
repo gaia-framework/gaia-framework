@@ -26,8 +26,13 @@
   align-items: stretch;
 }
 
-.compose-row > .compose-cell > .visual-figure {
+.compose-figures {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+
+.compose-figures .visual-figure {
   height: 100%;
+  align-content: space-between;
 }
 
 .compose-card {
@@ -310,21 +315,22 @@
 
 @container (max-width: 26rem) {
   .compose-root { padding-inline: .85rem; }
+  .interactive-answer .compose-tabs button[role="tab"] {
+    min-height: 2.75rem;
+    min-width: 0;
+    padding-inline: .4rem;
+  }
+  .compose-figures { gap: .5rem; }
+  .compose-figures .answer-visual.visual-figure { padding: .75rem; }
   .compose-choices > div { grid-template-columns: minmax(0, 1fr); }
   .compose-choices label { padding: .65rem .75rem; }
   .compose-field :is(input, select) { font-size: 1rem; }
 }
 
-
 .compose-root .answer-task {
   margin-inline: 0;
   padding-inline: 0;
 }
-
-.compose-row:has(> .compose-cell > .visual-figure):not(:has(> .compose-cell > :not(.visual-figure))) {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-}
-
 
 @media (pointer: coarse) {
   .interactive-answer .compose-tabs button[role="tab"],
@@ -332,12 +338,4 @@
   .compose-slider input {
     min-height: 2.75rem;
   }
-}
-
-.answer-text > section + section {
-  margin-top: .85rem;
-}
-
-.answer-text p {
-  margin: .25rem 0;
 }

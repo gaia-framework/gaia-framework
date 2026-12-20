@@ -70,8 +70,8 @@ describe('Interactive answers', () => {
     fireEvent.click(toggle);
     expect(task).not.toBeVisible();
     const list = screen.getByRole('list');
-    expect(list).toHaveTextContent('Pack bag — Include spare socks');
-    expect(list).toHaveTextContent('Book train');
+    expect(list).toHaveTextContent('Done · Pack bag — Include spare socks');
+    expect(list).toHaveTextContent('To do · Book train');
     fireEvent.click(toggle);
     expect(task).toBeVisible();
     expect(task).toBeChecked();

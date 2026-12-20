@@ -52,7 +52,10 @@ const schemas = defineFunctionToolSchemas({
             required: ['id', 'parent', 'kind', 'label', 'value', 'items'],
             properties: {
               id: { type: 'string', pattern: identifier.source, description: 'Unique short key. Reserve root.' },
-              parent: { type: 'string', maxLength: 40, description: 'Empty at top level or an earlier row, column, grid, card, tabs or accordion id.' },
+              parent: {
+                type: 'string', maxLength: 40,
+                description: 'Use "" for every top-level node. For nested nodes, first include the parent row, column, grid, card, tabs or accordion in nodes, then use its exact id. The answer title is not a parent.',
+              },
               kind: { type: 'string', enum: kinds, description: 'Use options for selectable cards, bars for bar charts, diagram for flow steps, quiz for flashcards, button for actions.' },
               label: { type: 'string', maxLength: 140, description: 'Short visible title, control label or metric with units e.g. Remaining · USD.' },
               value: {
@@ -189,7 +192,12 @@ function validateTree(nodes: AnswerNode[]) {
   const byId = new Map<string, AnswerNode>();
   for (const node of nodes) {
     const depth = depths.get(node.parent);
-    if (byId.has(node.id) || depth === undefined || depth >= 6) invalidAnswer();
+    if (byId.has(node.id)) invalidAnswer('Give each node a unique ID.');
+    if (depth === undefined) {
+      invalidAnswer('A parent is missing or is not an earlier container. Set parent to "" for each top-level node, or declare its container first.');
+    }
+    if (depth >= 6) invalidAnswer('Simplify the layout to six levels or fewer.');
+
     byId.set(node.id, node);
     if (containers.has(node.kind)) depths.set(node.id, depth + 1);
   }

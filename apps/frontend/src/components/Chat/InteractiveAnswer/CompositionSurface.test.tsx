@@ -25,6 +25,23 @@ function present(nodes: Block[]) {
 }
 
 describe('composed answers', () => {
+  it('uses the compact row only when every cell is a figure', async () => {
+    const { container } = render(present([
+      block('summary', 'row', ''),
+      block('total', 'metric', 'Trip estimate', '2200', 'summary'),
+      block('remaining', 'metric', 'Remaining cash', '800', 'summary'),
+      block('controls', 'row', ''),
+      block('extra', 'slider', 'Upgrade', '0|0|100|10', 'controls'),
+      block('price', 'metric', 'Cost', '=2200+{extra}', 'controls'),
+    ]));
+
+    expect(await screen.findByRole('slider', { name: 'Upgrade' }, { timeout: 15000 })).toBeVisible();
+    const figures = container.querySelectorAll('.compose-figures');
+    expect(figures).toHaveLength(1);
+    expect(figures[0]).toHaveTextContent('Trip estimate');
+    expect(figures[0]).toHaveTextContent('Remaining cash');
+  }, 25000);
+
   it('binds controls, metrics and chart points, keeping focus, selection and state as sections arrive', async () => {
     const view = render(present(budget));
     const slider = await screen.findByRole('slider', { name: 'Upgrade' }, { timeout: 15000 });
@@ -48,7 +65,25 @@ describe('composed answers', () => {
     expect(screen.getByRole('radio', { name: /Resort/ })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Text view' }));
     expect(screen.getByText('740', { selector: 'p' })).toBeVisible();
+    expect(screen.getByText('Selected ·', { selector: 'strong' }).parentElement).toHaveTextContent('Selected · Resort · 160');
+    expect(screen.getByRole('button', { name: 'Interactive view' })).toBeVisible();
   }, 25000);
+
+  it('shows the current status of each task in text view and retains it on return', async () => {
+    render(present([
+      block('gear', 'checklist', 'Pack', '', '', [item('Charger', ''), item('Adapter', '')]),
+      block('train', 'checkbox', 'Rail pass', 'true'),
+    ]));
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Adapter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Text view' }));
+    expect(screen.getByText('To do · Charger')).toBeVisible();
+    expect(screen.getByText('Done · Adapter')).toBeVisible();
+    expect(screen.getByText('Checked', { selector: 'p' })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Interactive view' }));
+    expect(screen.getByRole('checkbox', { name: 'Adapter' })).toBeChecked();
+  });
 
   it('uses inert Markdown, dates, selections and local text without executing expressions from inputs', async () => {
     const { container } = render(present([
