@@ -569,7 +569,7 @@ const LoginPage: React.FC = () => {
 
               {capabilities?.methods.microsoft.enabled && (
                 <Button variant="outline-secondary" className="login-button" onClick={handleMsalLogin}>
-                  <img src={MICROSOFT_LOGO_SRC} alt="" /> Continue with Microsoft Account
+                  <img src={MICROSOFT_LOGO_SRC} alt="" /> Continue with Microsoft
                 </Button>
               )}
 

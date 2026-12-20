@@ -308,6 +308,11 @@
     padding: 24px 20px;
   }
 
+  .login-button.btn {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+
   .login-links {
     flex-direction: column;
     align-items: center;

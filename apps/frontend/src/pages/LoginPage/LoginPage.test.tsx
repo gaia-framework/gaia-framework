@@ -290,7 +290,7 @@ describe('LoginPage', () => {
     expect(await waitFor(() => getByRole('heading', { name: 'Choose an account' }))).toBeInTheDocument();
     expect(getByText('Sign in with the GAIA account you want to use with this app.')).toBeInTheDocument();
     expect(getByRole('button', { name: 'Sign In with Email' })).toBeInTheDocument();
-    expect(getByRole('button', { name: /Continue with Microsoft Account/ })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Continue with Microsoft' })).toBeInTheDocument();
   });
 
   it('starts Microsoft sign-in once when a native OAuth client requests that method', async () => {
@@ -301,7 +301,7 @@ describe('LoginPage', () => {
     );
 
     expect(getByText('Opening Microsoft sign-in...')).toBeInTheDocument();
-    expect(queryByRole('button', { name: /Continue with Microsoft Account/ })).not.toBeInTheDocument();
+    expect(queryByRole('button', { name: 'Continue with Microsoft' })).not.toBeInTheDocument();
     await waitFor(() => expect(microsoftLoginRedirectMock).toHaveBeenCalledTimes(1));
     expect(microsoftLoginRedirectMock).toHaveBeenCalledWith({
       scopes: [],
@@ -330,7 +330,7 @@ describe('LoginPage', () => {
       </MemoryRouter>
     );
 
-    fireEvent.click(await waitFor(() => getByRole('button', { name: /Continue with Microsoft Account/ })));
+    fireEvent.click(await waitFor(() => getByRole('button', { name: 'Continue with Microsoft' })));
 
     await waitFor(() => expect(microsoftLoginRedirectMock).toHaveBeenCalledWith({
       scopes: [],
