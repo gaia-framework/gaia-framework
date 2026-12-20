@@ -187,6 +187,21 @@ describe('GitHub integration management', () => {
     expect(accounts.queryByRole('button', { name: 'Set as primary: River (App installation)' })).not.toBeInTheDocument();
   });
 
+  it('explains a conflicting GitHub ID without marking either account primary', async () => {
+    const user = renderSettings([
+      { ...personal, isPrimary: false },
+      { ...installation, providerAccountId: personal.providerAccountId },
+      authorization,
+    ]);
+    service.setPrimaryIntegration.mockRejectedValue(new ApiClientError('Request failed', { code: 'ambiguous_account' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Set as primary: River (OAuth account)' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Neither can be set as primary/);
+    expect(screen.queryByText('Primary')).not.toBeInTheDocument();
+    expect(service.disconnectIntegration).not.toHaveBeenCalled();
+  });
+
   it('shows authorization without a connected account and keeps each redirect on the GitHub detail page', async () => {
     const user = renderSettings([authorization], '/integrations');
     expect(await screen.findByText('User authorized')).toBeVisible();
@@ -228,7 +243,10 @@ describe('GitHub integration management', () => {
     await user.click(await screen.findByRole('button', { name }));
     const dialog = await screen.findByRole('dialog', { name: grant ? 'Remove GitHub authorization?' : 'Disconnect account?' });
     expect(dialog).toHaveTextContent(`River · GitHub · ${label}`);
-    if (authType === 'app_oauth') expect(dialog).toHaveTextContent(/lose access to repositories/);
+    if (authType === 'app_oauth') {
+      expect(dialog).toHaveTextContent(/lose access to repositories/);
+      expect(dialog).toHaveTextContent(/disconnect and relink affected installations/);
+    }
     expect(service.disconnectIntegration).not.toHaveBeenCalled();
 
     service.getConnectedIntegrations.mockResolvedValue(connections.filter(account => account.authType !== authType));

@@ -31,7 +31,7 @@ export class KnexOAuthTokenDao implements OAuthTokenDao {
     const results = await query;
     if (!results || results.length === 0) return [];
 
-    return results.map(result => this.toDomain(result));
+    return this.toUserCredentials(results);
   }
 
   async storeTokens(token: Omit<OAuthToken, 'id' | 'createdAt' | 'updatedAt'>, replaceGrant?: boolean): Promise<OAuthToken> {
@@ -114,7 +114,7 @@ export class KnexOAuthTokenDao implements OAuthTokenDao {
       query = query.andWhere({ provider });
     }
     const results = await query;
-    return results.map(result => this.toDomain(result));
+    return this.toUserCredentials(results);
   }
 
   async findById(id: string): Promise<OAuthToken | null> {
@@ -375,6 +375,18 @@ export class KnexOAuthTokenDao implements OAuthTokenDao {
     if (Array.isArray(scopes)) return scopes as string[];
     if (typeof scopes === "string") return JSON.parse(scopes);
     return undefined;
+  }
+
+  private toUserCredentials(rows: readonly OAuthToken[]): OAuthToken[] {
+    const credentials = rows.map(row => this.toDomain(row));
+    const githubPrimaries = credentials.filter(token => token.provider === "github" && token.isPrimary);
+
+    // Legacy ID collisions could mark both a user and an installation primary. Never choose by row order.
+    if (githubPrimaries.length > 1) {
+      for (const token of githubPrimaries) token.isPrimary = false;
+    }
+
+    return credentials;
   }
 
   private toDomain(row: any): OAuthToken {

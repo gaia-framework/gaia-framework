@@ -43,7 +43,7 @@ const DisconnectModal: React.FC<Props> = ({ state, providerLabel, disconnecting,
             {github && <> · {connectionLabel(state.authType)}</>}
           </p>
           <p className="mb-0 text-muted">
-            {authorization && 'Installations stay linked, but GAIA may lose access to repositories that use this authorization.'}
+            {authorization && 'Installations stay linked, but GAIA may lose access to repositories that use this authorization. To restore access, you may need to authorize GitHub again, then disconnect and relink affected installations.'}
             {installation && 'GAIA will disconnect this installation. The app will stay installed on GitHub.'}
             {!authorization && !installation && 'GAIA will lose access through this connection until you reconnect it.'}
           </p>

@@ -174,6 +174,32 @@ describe("Knex OAuth authority DAOs", () => {
     expect((await dao.findById(anotherProvider.id))?.isPrimary).to.equal(true);
   });
 
+  it("exposes no default for conflicting legacy GitHub primaries without changing the saved links", async () => {
+    const dao = new KnexOAuthTokenDao(configService, knex);
+    const account = { userId: "owner", provider: "github", providerAccountId: "7", providerAccountUsername: "octocat" };
+    const grant = await dao.storeTokens({ ...account, authType: "app_oauth", isPrimary: true });
+    const oauth = await dao.storeTokens({ ...account, authType: "oauth", isPrimary: true });
+    const link = await dao.storeTokens({
+      ...account,
+      authType: "app_installation",
+      isPrimary: true,
+      metadata: { authorizingCredentialId: grant.id },
+    });
+    const spotify = await dao.storeTokens({ ...account, provider: "spotify", authType: "oauth", isPrimary: true });
+
+    const github = await dao.getTokens("owner", "github");
+    expect(github.map(token => token.id)).to.have.members([oauth.id, link.id, grant.id]);
+    expect(github.some(token => token.isPrimary)).to.equal(false);
+    const all = await dao.findAllByUser("owner");
+    expect(all.filter(token => token.isPrimary).map(token => token.id)).to.deep.equal([spotify.id]);
+
+    const explicit = await dao.getTokens("owner", "github", "7");
+    expect(explicit.find(token => token.authType === "app_installation")?.metadata?.authorizingCredentialId)
+      .to.equal(grant.id);
+    expect(await knex("oauth_tokens").where({ provider: "github", isPrimary: true }).pluck("id"))
+      .to.have.members([oauth.id, link.id, grant.id]);
+  });
+
   it("claims and renews provider refresh authority with token and version checks", async () => {
     const first = new KnexOAuthTokenDao(configService, knex);
     const second = new KnexOAuthTokenDao(configService, knex);

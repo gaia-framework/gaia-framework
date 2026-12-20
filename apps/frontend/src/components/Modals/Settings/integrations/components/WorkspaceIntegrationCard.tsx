@@ -283,7 +283,11 @@ export default function WorkspaceIntegrationCard<C extends string, S extends str
   const [detailVisited, setDetailVisited] = useState(detailOpen);
 
   useEffect(() => {
-    if (detailOpen) setDetailVisited(true);
+    if (detailOpen) {
+      setDetailVisited(true);
+    } else {
+      setDisconnect(undefined);
+    }
   }, [detailOpen]);
 
   useEffect(() => {
@@ -382,22 +386,40 @@ export default function WorkspaceIntegrationCard<C extends string, S extends str
               Continue to {definition.label}
             </Button>
           </details>
-          <Modal
-            show={!!disconnect}
-            onHide={() => !actions.busy && setDisconnect(undefined)}
-            centered
-            data-bs-theme={theme}
-            className={`settings-nested-modal ${theme}`}
-            aria-labelledby={`${definition.provider}-disconnect-title`}
-            aria-describedby={`${definition.provider}-disconnect-description`}
-          >
-            <Modal.Header closeButton><Modal.Title id={`${definition.provider}-disconnect-title`}>Disconnect {definition.label} account?</Modal.Title></Modal.Header>
-            <Modal.Body id={`${definition.provider}-disconnect-description`}>Remove access for {disconnect?.email || disconnect?.providerAccountUsername}? {definition.provider === 'google' ? 'Google revocation may also revoke other grants within this GAIA Google project.' : 'GAIA removes its stored credentials. Microsoft consent grants can be managed separately in your account or organization.'} Disconnecting does not delete existing conversation history or saved memories.</Modal.Body>
-            <Modal.Footer>
-              <Button variant="secondary" disabled={actions.busy} onClick={() => setDisconnect(undefined)}>Cancel</Button>
-              <Button variant="danger" disabled={actions.busy} onClick={() => { if (disconnect) void actions.disconnect(disconnect.providerAccountId).then(() => setDisconnect(undefined)); }}>Disconnect account</Button>
-            </Modal.Footer>
-          </Modal>
+          {detailOpen && (
+            <Modal
+              show={!!disconnect}
+              onHide={() => !actions.busy && setDisconnect(undefined)}
+              centered
+              data-bs-theme={theme}
+              className={`settings-nested-modal ${theme}`}
+              aria-labelledby={`${definition.provider}-disconnect-title`}
+              aria-describedby={`${definition.provider}-disconnect-description`}
+            >
+              <Modal.Header closeButton={!actions.busy}>
+                <Modal.Title id={`${definition.provider}-disconnect-title`}>Disconnect {definition.label} account?</Modal.Title>
+              </Modal.Header>
+              <Modal.Body id={`${definition.provider}-disconnect-description`}>
+                Remove access for {disconnect?.email || disconnect?.providerAccountUsername}?{' '}
+                {definition.provider === 'google'
+                  ? 'Google revocation may also revoke other grants within this GAIA Google project.'
+                  : 'GAIA removes its stored credentials. Microsoft consent grants can be managed separately in your account or organization.'}{' '}
+                Disconnecting does not delete existing conversation history or saved memories.
+              </Modal.Body>
+              <Modal.Footer>
+                <Button variant="secondary" disabled={actions.busy} onClick={() => setDisconnect(undefined)}>Cancel</Button>
+                <Button
+                  variant="danger"
+                  disabled={actions.busy || !disconnect}
+                  onClick={() => {
+                    if (disconnect) void actions.disconnect(disconnect.providerAccountId).then(() => setDisconnect(undefined));
+                  }}
+                >
+                  Disconnect account
+                </Button>
+              </Modal.Footer>
+            </Modal>
+          )}
         </section>}
       </div>
     </>

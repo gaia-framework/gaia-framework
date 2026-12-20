@@ -239,7 +239,7 @@ const IntegrationsSettings: React.FC = () => {
       if (request !== interactionVersion.current) return;
 
       setIntegrationError(error instanceof ApiClientError && error.code === 'ambiguous_account'
-        ? 'Two GitHub connections share this ID. GAIA kept your existing primary selection.'
+        ? 'Two GitHub connections share this ID. Neither can be set as primary while both are connected.'
         : 'The primary account could not be changed. Try again.');
     } finally {
       setActionLoading(null);

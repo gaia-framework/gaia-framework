@@ -43,13 +43,24 @@ function panel(provider: 'google' | 'microsoft', reconnectRequired = false) {
     connect: vi.fn(), save: vi.fn(), setDefault: vi.fn(), disconnect: vi.fn().mockResolvedValue(undefined),
     refresh: vi.fn().mockResolvedValue(undefined),
   };
-  render(<WorkspaceIntegrationCard definition={{
-    provider, label: provider, description: 'Fixture provider',
-    permissions: [{ id: 'calendar.read', name: 'Read calendar', description: 'Read test calendar' }],
-    services: [{ id: 'calendar', label: 'Calendar' }]
-  }} actions={actions} />);
+  const card = (onManage?: () => void) => (
+    <WorkspaceIntegrationCard
+      definition={{
+        provider, label: provider, description: 'Fixture provider',
+        permissions: [{ id: 'calendar.read', name: 'Read calendar', description: 'Read test calendar' }],
+        services: [{ id: 'calendar', label: 'Calendar' }],
+      }}
+      actions={actions}
+      onManage={onManage}
+    />
+  );
+  const { rerender } = render(card());
 
-  return actions;
+  return {
+    ...actions,
+    showCatalog: () => rerender(card(vi.fn())),
+    showDetails: () => rerender(card()),
+  };
 }
 
 beforeEach(() => {
@@ -234,7 +245,27 @@ describe('workspace permission drafts', () => {
   });
 });
 
-describe('workspace disconnect theme', () => {
+describe('workspace disconnect confirmation', () => {
+  it.each(['google', 'microsoft'] as const)('closes the %s dialog on navigation and preserves the draft', async provider => {
+    service.listIntegrationCalendars.mockResolvedValue({ calendars: [calendar('saved')] });
+    const actions = panel(provider);
+    await screen.findByRole('option', { name: 'Calendar saved' });
+
+    const account = within(screen.getByRole('article'));
+    fireEvent.click(account.getByRole('checkbox', { name: 'Read calendar' }));
+    fireEvent.click(account.getByRole('button', { name: 'Disconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: `Disconnect ${provider} account?` });
+
+    actions.showCatalog();
+    expect(dialog).not.toBeInTheDocument();
+
+    actions.showDetails();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('article')).getByRole('checkbox', { name: 'Read calendar' })).not.toBeChecked();
+    expect(actions.disconnect).not.toHaveBeenCalled();
+    expect(actions.save).not.toHaveBeenCalled();
+  });
+
   for (const provider of ['google', 'microsoft'] as const) {
     it.each(['light', 'dark'] as const)(`uses the current %s theme for the ${provider} confirmation`, async currentTheme => {
       theme = currentTheme;
