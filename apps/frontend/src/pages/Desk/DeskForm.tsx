@@ -104,6 +104,8 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
   const sourceKind = ['summary', 'organize', 'compare'].includes(kind);
   const file = ['move', 'copy', 'rename', 'edit'].includes(kind);
   const account = accounts.find(item => item.id === input.providerAccountId && item.provider === provider && permitted(item, kind));
+  const reply = mail && !!input.resourceId;
+  const outlookReply = reply && provider === 'microsoft';
   const missingAccount = !account && (!local || provider !== 'local');
   const canReadMail = account?.permissions.includes(provider === 'google' ? 'gmail.read' : 'outlook.read');
   const canReadContact = provider === 'google' && account?.permissions.includes('contacts.read');
@@ -112,7 +114,8 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
   const attachments = items.filter(item => item.input.kind === 'document' && item.input.provider === 'local' && item.status === 'completed');
   const missingAttachment = !!input.attachmentId && !attachments.some(item => item.id === input.attachmentId);
   const requiresSource = file && !input.resourceId;
-  const blocked = missingAccount || missingAttachment || requiresSource ||
+  const invalidReply = outlookReply && (splitAddresses(recipients.to).length !== 1 || !!recipients.cc || !!recipients.bcc);
+  const blocked = invalidReply || (outlookReply && !!input.attachmentId) || missingAccount || missingAttachment || requiresSource ||
     ((needsFolder || kind === 'copy' || kind === 'move') && !input.destinationId)
     || (sourceKind && !input.ids?.length) || (kind === 'compare' && input.ids?.length !== 2)
     || (kind === 'organize' && ['move', 'label', 'unlabel'].includes(input.action ?? '') && !input.destinationId)
@@ -141,6 +144,11 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
         ...(kind === 'contact' ? { email: entry.email, phone: entry.phone } : {}) });
     }
   }
+  function clearSource() {
+    patch({ resourceId: undefined, version: undefined, recipientSources: undefined });
+    if (mail) setRecipients({ to: '', cc: '', bcc: '' });
+  }
+
   function sourceFilter(entry: DeskEntry) {
     if (kind === 'compare' || kind === 'edit') return entry.kind === 'googleDoc';
     if (file) return entry.kind !== 'folder';
@@ -206,11 +214,17 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
             {item.input.title} · {new Date(item.createdAt).toLocaleString()}
           </button>)}
       </div>}
-      {input.resourceId && <p>Selected · {selected[input.resourceId] || input.title}
-        {(!file && (!value.resourceId || (mail && !canReadMail))) && <button type="button" onClick={() => patch({ resourceId: undefined, version: undefined })}>Clear</button>}</p>}
+      {input.resourceId && <div className="desk-selection">
+        <span>{reply ? 'Replying to' : 'Selected'} · {selected[input.resourceId] || input.title}</span>
+        {(mail || (!file && !value.resourceId)) &&
+          <button type="button" onClick={clearSource}>{mail ? 'Clear reply and recipients' : 'Clear'}</button>}
+      </div>}
+      {outlookReply && <p>Outlook replies go to the original sender only. Start a new email to add other recipients or an attachment.</p>}
+      {invalidReply && <p role="alert">Select the original message again to reset its recipients.</p>}
+      {outlookReply && input.attachmentId && <p role="alert">Remove the attachment or clear the reply before continuing.</p>}
       {!!input.ids?.length && <p>{input.ids.length} selected · {input.ids.map(id => selected[id] ?? id).join(', ')}</p>}
       {!sourceKind && <label>{mail ? 'Subject' : kind === 'contact' ? 'Name' : 'Name or title'}
-        <input required maxLength={180} value={input.title} onChange={e => patch({ title: e.target.value })} />
+        <input required readOnly={reply || kind === 'move'} maxLength={200} value={input.title} onChange={e => patch({ title: e.target.value })} />
       </label>}
       {kind === 'contact' && <>
         <label>Email<input type="email" value={input.email ?? ''} onChange={e => patch({ email: e.target.value || undefined })} /></label>
@@ -218,23 +232,23 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
         {provider === 'local' && <label>Nickname (optional)<input value={input.alias ?? ''} onChange={e => patch({ alias: e.target.value || undefined })} /></label>}
       </>}
       {mail && <>
-        <label>Choose a saved contact
+        {!outlookReply && <label>Choose a saved contact
           <select value="" onChange={e => addRecipient(contacts[Number(e.target.value)])}>
             <option value="" disabled>Add a recipient</option>
             {contacts.map((c, index) => c.email && <option key={c.id} value={index}>{c.title} · {c.detail}</option>)}
           </select>
-        </label>
-        {account?.permissions.includes('contacts.read') &&
+        </label>}
+        {!outlookReply && account?.permissions.includes('contacts.read') &&
           <SearchPicker key={account.provider + account.id} label="Find a connected contact" source="contacts" account={account} select={entry => addRecipient(entry, account)} />}
-        {(['to', 'cc', 'bcc'] as const).map(field => <label key={field}>{field === 'to' ? 'To' : field.toUpperCase()}
-          <input type="email" multiple required={field === 'to' && kind === 'send'}
+        {(outlookReply ? ['to'] as const : ['to', 'cc', 'bcc'] as const).map(field => <label key={field}>{field === 'to' ? 'To' : field.toUpperCase()}
+          <input type="email" readOnly={outlookReply} multiple required={field === 'to' && kind === 'send'}
             value={recipients[field]} onChange={e => setRecipients({ ...recipients, [field]: e.target.value })} />
         </label>)}
         <label>Attachment
-          <select value={input.attachmentId ?? ''} onChange={e => patch({ attachmentId: e.target.value || undefined })}>
+          <select disabled={outlookReply && !input.attachmentId} value={input.attachmentId ?? ''} onChange={e => patch({ attachmentId: e.target.value || undefined })}>
             <option value="">No attachment</option>
-            {missingAttachment && <option value={input.attachmentId} disabled>Attachment unavailable · remove or replace it</option>}
-            {attachments.map(item => <option key={item.id} value={item.id}>
+            {(missingAttachment || (outlookReply && !!input.attachmentId)) && <option value={input.attachmentId} disabled>Attachment unavailable · remove or replace it</option>}
+            {!outlookReply && attachments.map(item => <option key={item.id} value={item.id}>
               {item.input.title} · {item.input.format ?? 'text'} · {new Date(item.createdAt).toLocaleString()}
             </option>)}
           </select>

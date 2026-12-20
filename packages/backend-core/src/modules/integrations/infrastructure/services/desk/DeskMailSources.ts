@@ -91,6 +91,13 @@ function describe(
   ].filter(Boolean).join(' · ');
 }
 
+// Label IDs form part of the stored revision. Keep their order independent of host locale.
+function compareLabelIds(left: string, right: string) {
+  if (left === right) return 0;
+
+  return left < right ? -1 : 1;
+}
+
 function fromGoogle(message: GoogleMessage): MailSource {
   segment(message.id);
   const headers = message.payload?.headers ?? [];
@@ -101,7 +108,7 @@ function fromGoogle(message: GoogleMessage): MailSource {
   const ids = values('message-id');
   const sender = from.length === 1 ? mailbox(from[0]) : undefined;
   const alternate = reply.length !== 0 && (reply.length !== 1 || !sender || mailbox(reply[0]) !== sender);
-  const labels = [...(message.labelIds ?? [])].sort();
+  const labels = [...(message.labelIds ?? [])].sort(compareLabelIds);
   const unread = labels.includes('UNREAD');
   const draft = labels.includes('DRAFT');
   const excerpt = safeLine(message.snippet, 300);

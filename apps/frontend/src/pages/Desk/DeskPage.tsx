@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FiFileText, FiInbox, FiUsers } from 'react-icons/fi';
+import { FiFileText, FiInbox, FiUsers, FiMail } from 'react-icons/fi';
 import type { DeskInput, DeskItem, DeskEntry } from '@gaia-framework/core-sdk';
 import { useServices } from '../../hooks/useServices';
 import { useTheme } from '../../hooks/useTheme';
@@ -8,7 +8,7 @@ import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import DeskForm, { type Account, labels, permitted } from './DeskForm';
 import InboxBriefings from './InboxBriefings';
 import MailFollowUps from './MailFollowUps';
-import DeskReview from './DeskReview';
+import DeskReview, { statusLabels } from './DeskReview';
 import { matchesAttachment, verifiedDownload } from './documentEvidence';
 import './Desk.css';
 
@@ -17,11 +17,6 @@ const groups = [
   { title: 'Mail', summary: 'Draft mail and track replies.', icon: FiInbox, actions: ['draft', 'summary', 'organize', 'send'] },
   { title: 'Files', summary: 'Create, compare or update files.', icon: FiFileText, actions: ['document', 'folder', 'compare', 'edit', 'copy', 'rename', 'move'] },
 ] as const;
-
-const statusLabels: Record<DeskItem['status'], string> = {
-  pending: 'Review', completed: 'Completed', cancelled: 'Canceled', dispatching: 'In progress',
-  failed: 'Failed', unknown: 'Check provider',
-};
 
 type Editing = { input: DeskInput; id?: string; revision?: number };
 
@@ -54,7 +49,7 @@ export default function DeskPage() {
   const [query, setQuery] = useState('');
   const [reload, refresh] = useState(0);
   const [error, report] = useState('');
-  const [accountWarning, warn] = useState(false);
+  const [unavailable, warn] = useState<string[]>([]);
   const lock = useRef(false);
   const generation = useRef(0);
   const root = useRef<HTMLElement>(null);
@@ -74,7 +69,7 @@ export default function DeskPage() {
       ]);
       if (current !== generation.current) return;
       const all = [...google?.accounts ?? [], ...microsoft?.accounts ?? []];
-      warn(!google && !microsoft);
+      warn([!google && 'Google', !microsoft && 'Microsoft'].filter((name): name is string => !!name));
       setAccounts(all.filter(account => account.status === 'connected').map(account => ({
         provider: account.provider,
         id: account.providerAccountId,
@@ -86,7 +81,11 @@ export default function DeskPage() {
       setItem(review);
     };
     void list().catch(() => {
-      if (current === generation.current) report('Could not refresh this desk. Check your connection or return to the desk.');
+      if (current !== generation.current) return;
+      setAccounts([]);
+      setItems([]);
+      setContacts([]);
+      report('Could not refresh your desk. Check your connection and try again.');
     }).finally(() => {
       if (current === generation.current) setBusy(false);
     });
@@ -160,9 +159,19 @@ export default function DeskPage() {
     setEditing({ input: { kind, title: ['compare', 'organize', 'summary'].includes(kind) ? labels[kind] : '', provider: 'local' } });
   }
 
+  function writeTo(person: DeskEntry) {
+    const { id, email, version } = person;
+    if (!email || !version) return;
+    setEditing({ input: {
+      kind: 'draft', provider: 'local', title: '', to: [email],
+      recipientSources: [{ provider: 'local', id, email, version }],
+    } });
+  }
+
   const matches = (text: string) => text.toLowerCase().includes(query.toLowerCase().trim());
   const records = items.filter(record =>
-    matches(record.input.title) || matches(record.status) || matches(statusLabels[record.status] ?? ''))
+    matches(record.input.title) || matches(record.input.email ?? '') ||
+    record.input.to?.some(matches) || matches(record.status) || matches(statusLabels[record.status] ?? ''))
     .sort((left, right) => Number(right.status === 'pending') - Number(left.status === 'pending'));
   const people = contacts.filter(person => matches(person.title + ' ' + person.detail));
 
@@ -174,7 +183,10 @@ export default function DeskPage() {
         {id ? <button onClick={home} disabled={busy}>All items</button> :
           <button disabled={busy || !!editing || !!tracking} onClick={() => refresh(count => count + 1)}>Refresh</button>}
       </WorkspacePageHeader>
-      {error && <p role="alert">{error}</p>}
+      {error && <div role="alert" className="desk-selection">
+        <span>{error}</span>
+        {!editing && id && <button disabled={busy} onClick={() => refresh(count => count + 1)}>Reload item</button>}
+      </div>}
       {busy && <div role="status">Checking your desk…</div>}
       {editing && <DeskForm value={editing.input} accounts={accounts} contacts={contacts} items={items}
         pending={busy} cancel={() => setEditing(undefined)}
@@ -212,7 +224,8 @@ export default function DeskPage() {
               </select>}
           </div>
         </section>)}</div>
-        {!accounts.length && <p>{accountWarning ? 'Connected services unavailable.' : 'Using private storage.'} Connect Google or Microsoft for mailbox and cloud actions.</p>}
+        {unavailable.length > 0 && <p role="status">Couldn’t load {unavailable.join(' or ')} accounts. Refresh to try again.</p>}
+        {!accounts.length && !unavailable.length && !error && <p>Using private storage. Connect Google or Microsoft for mailbox and cloud actions.</p>}
         <label className="desk-filter">Find items or people
           <input type="search" placeholder="Search by name, address or status" value={query} onChange={e => setQuery(e.target.value)} />
         </label>
@@ -229,7 +242,10 @@ export default function DeskPage() {
             {people.length === 0 && <p>{query ? 'No matching contacts.' : 'Save a contact to use it in a draft.'}</p>}
             {people.map(person => <div className="desk-row" key={person.id}>
               <div><strong>{person.title}</strong><span>{person.detail}</span></div>
-              <button onClick={() => setEditing({ input: {
+              {person.email && person.version && <button onClick={() => writeTo(person)} aria-label={'Email ' + person.title}>
+                <FiMail aria-hidden /> Email
+              </button>}
+              <button aria-label={'Edit ' + person.title} onClick={() => setEditing({ input: {
                 kind: 'contact', provider: 'local', title: person.title, email: person.email, alias: person.alias,
                 phone: person.phone, resourceId: person.id, version: person.version,
               } })}>Edit</button>

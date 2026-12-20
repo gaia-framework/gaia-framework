@@ -53,6 +53,20 @@
   justify-content: space-between;
   flex-wrap: wrap;
 }
+.desk-columns { align-items: start; }
+.desk-selection, .desk-context {
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--gaia-dialog-field);
+  overflow-wrap: anywhere;
+}
+.desk-context { margin: 0.5rem 0 0.75rem; }
+.desk-context > .desk-detail { margin: 0; }
+.desk-context > .desk-detail + .desk-detail { margin-top: 0.45rem; }
+.desk-selection { display: flex; gap: 0.75rem; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.desk-row [data-status] { border-radius: 1rem; background: var(--gaia-dialog-field); padding: 0.25rem 0.65rem; font-size: 0.84rem; }
+.desk-row :is([data-status="failed"], [data-status="unknown"]) { color: var(--bs-danger-text-emphasis); }
+.desk-page :is(button, a, select).desk-primary:disabled { cursor: not-allowed; }
 .desk-page .desk-row { padding: 0.9rem 0; border-top: 1px solid var(--shell-border-strong); text-decoration: none; }
 .desk-page .desk-row > div { flex: 1; min-width: 8rem; overflow-wrap: anywhere; }
 .desk-row span, .desk-caption, .desk-page p, .desk-detail, .desk-results span {

@@ -2,6 +2,11 @@ import type { DeskItem } from '@gaia-framework/core-sdk';
 import { labels } from './DeskForm';
 import { documentEvidence } from './documentEvidence';
 
+export const statusLabels: Record<DeskItem['status'], string> = {
+  pending: 'Review', completed: 'Completed', cancelled: 'Canceled', dispatching: 'In progress',
+  failed: 'Failed', unknown: 'Check provider',
+};
+
 const caption: Record<string, string> = {
   title: 'Title', to: 'To', cc: 'Cc', bcc: 'Bcc', email: 'Email', alias: 'Nickname', phone: 'Phone',
   format: 'File format', body: 'Content', action: 'Action', providerAccountId: 'Account reference',
@@ -57,15 +62,17 @@ export default function DeskReview({ item, busy, choose, edit, download, close }
   return <section className="desk-review" aria-label="Item details">
     <div className="desk-line">
       <div>
-        <span className="desk-caption">{pending ? reviewLabel : item.status} · Revision {item.revision}</span>
+        <span className="desk-caption">{pending ? reviewLabel : statusLabels[item.status]} · Revision {item.revision}</span>
         <h2>{labels[input.kind] ?? 'Unsupported action'}</h2>
       </div>
       <button type="button" onClick={close} disabled={busy}>Close</button>
     </div>
     {item.result && <p className="desk-outcome" role="status">{item.result}</p>}
-    {item.details.map((line, index) => <div className="desk-detail" key={index}>
-      {fileInfo && line === fileInfo.line ? fileInfo.name + ' · ' + fileInfo.bytes + ' bytes' : line}
-    </div>)}
+    <div className="desk-context">
+      {item.details.map((line, index) => <div className="desk-detail" key={index}>
+        {fileInfo && line === fileInfo.line ? fileInfo.name + ' · ' + fileInfo.bytes + ' bytes' : line}
+      </div>)}
+    </div>
     <dl>
       {details.map(([key, value]) => <div key={key}>
         <dt>{fieldLabels[key] ?? key}</dt>

@@ -293,6 +293,8 @@ describe('Desk reviewed mailbox organization', () => {
     const input: DeskInput = { ...change, action: 'label', destinationId: label.id };
     const approved = [sender, ...await previewMail(fixture, input)];
 
+    source.labelIds.reverse();
+    expect(await previewMail(fixture, input)).to.deep.equal(approved.slice(1));
     label.name = 'After';
     await rejects(organize(fixture, input, fixture.authorize, approved), { statusCode: 409 });
     label.name = 'Before';

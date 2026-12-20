@@ -84,7 +84,9 @@ export function validateDesk(input: DeskInput) {
   if (kind === 'edit' || input.format === 'googleDoc') check(provider === 'google', 'Select Google Docs.');
   if (kind === 'copy' || kind === 'move') check(input.destinationId, 'Choose a destination folder.');
   if (['folder', 'rename', 'move', 'document', 'copy'].includes(kind)) {
-    check(!/[\\/:*?"<>|]|\.$/.test(input.title) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(input.title), 'Choose a safe name.');
+    const unsafe = /[\\/:*?"<>|]/.test(input.title) || input.title.endsWith('.');
+    const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(input.title);
+    check(!unsafe && !reserved, 'Choose a safe name.');
   }
   if (['summary', 'organize', 'compare'].includes(kind)) {
     check(input.ids?.length && input.ids.length === new Set(input.ids).size, 'Select distinct items.');

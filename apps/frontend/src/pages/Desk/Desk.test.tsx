@@ -86,6 +86,25 @@ describe('Personal desk', () => {
     expect(submit.mock.calls[0][0].resourceId).toBeUndefined();
   });
 
+  it('explains Outlook reply constraints and clears the bound recipient when detaching', () => {
+    const outlook = { provider: 'microsoft' as const, id: 'work', label: 'Outlook', permissions: ['outlook.read', 'outlook.drafts'] };
+    const reply = { ...item.input, provider: outlook.provider, providerAccountId: outlook.id,
+      resourceId: 'thread', version: 'v1', to: ['ada@example.org'], attachmentId: 'previous' };
+    const submit = vi.fn();
+    render(<DeskForm value={reply} items={[]} accounts={[outlook]} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={submit} />);
+    expect(screen.getByLabelText('To')).toHaveProperty('readOnly', true);
+    expect(screen.queryByLabelText('BCC')).toBeNull();
+    expect(screen.getByText('Review')).toHaveProperty('disabled', true);
+    fireEvent.change(screen.getByLabelText('Attachment'), { target: { value: '' } });
+    expect(screen.getByText('Review')).toHaveProperty('disabled', false);
+    fireEvent.click(screen.getByText('Clear reply and recipients'));
+    expect(screen.getByLabelText('To')).toHaveProperty('value', '');
+    expect(screen.getByLabelText('BCC')).toBeTruthy();
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit.mock.calls[0][0].resourceId).toBeUndefined();
+  });
+
   it('clears copied recipients on a mailbox change even without a reply reference', () => {
     const submit = vi.fn();
     const work = { ...account, permissions: ['gmail.drafts'] };
