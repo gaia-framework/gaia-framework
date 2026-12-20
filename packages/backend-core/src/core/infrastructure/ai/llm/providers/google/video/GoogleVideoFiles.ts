@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { FileState, MediaProcessing, type Content, type Files, type Part } from '@google/genai';
+import { FileState, type Content, type Files, type Part } from '@google/genai';
 import type { RedisClientManager } from '../../../../../../../shared/cache/redis/RedisClientManager.js';
 import type { GoogleModelProfile } from '../GoogleConfig.js';
+import { videoProcessingOptions } from './GoogleVideoProcessing.js';
 
 interface FileReference {
   name: string;
@@ -71,8 +72,10 @@ export class GoogleVideoFiles {
         const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
         const file = await this.resolve(key, blob.data, deadline);
-        parts.push({ fileData: { mimeType: blob.mimeType, fileUri: file.uri },
-          mediaProcessing: profile.info.supportsAgenticVideo ? MediaProcessing.AGENTIC : MediaProcessing.STATIC });
+        parts.push({
+          fileData: { mimeType: blob.mimeType, fileUri: file.uri },
+          ...videoProcessingOptions(profile),
+        });
       }
 
       result.push({ ...message, parts });

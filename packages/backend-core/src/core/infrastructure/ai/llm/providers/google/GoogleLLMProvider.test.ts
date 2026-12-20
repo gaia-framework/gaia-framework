@@ -311,7 +311,10 @@ describe("GoogleLLMProvider", () => {
   it('advertises schemas only for configured documented text profiles', () => {
     const provider = createProvider({});
 
-    for (const model of ['gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-pro-preview']) {
+    for (const model of [
+      'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-helium',
+      'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-pro-preview',
+    ]) {
       expect(provider.supportsStructuredOutput(`google/${model}`), model).to.equal(true);
     }
 

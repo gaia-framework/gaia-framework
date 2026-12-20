@@ -609,12 +609,29 @@ GOOGLE_LLM_PROVIDER_ENABLED=true
 GOOGLE_AI_API_KEY=replace-with-your-key
 ```
 
-The text catalog includes Gemini 4 Neon, Hydrogen, Carbon, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, 3.5 Flash, 3.5 Flash Lite, 3.1 Flash Lite,
+The text catalog includes Gemini Helium, Gemini 4 Neon, Hydrogen, Carbon, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, 3.5 Flash, 3.5 Flash Lite, 3.1 Flash Lite,
 3.1 Pro Preview, and 3 Flash Preview. The conversational image catalog includes Nano Banana 2
 Lite, Nano Banana 2, Nano Banana 2.1, Nano Banana 3, and Nano Banana Pro under their provider model IDs. Retired Gemini 2.x,
 Gemma, Imagen, and shut-down preview entries are not retained as aliases. A saved unsupported model
 selection therefore follows GAIA's normal model-resolution policy rather than silently invoking a
 different Google model under the old name.
+
+### Gemini Helium
+
+Choose **Gemini Helium** in the model picker or set the model ID to
+`google/gemini-helium` for the Gemini API. For [Vertex AI](../using-gaia/google-vertex-ai.md),
+use `vertex/gemini-helium` with `VERTEX_LOCATION=global` or `VERTEX_LOCATION=us`.
+Helium is unavailable on the `eu` endpoint. Both routes use the existing provider credentials.
+
+GAIA supports text, image and video input, streamed text, function calls, approvals and structured
+JSON output. Google chooses how to process each video, using static sampling for short clips
+and agentic processing for long recordings. Other models keep their existing video settings.
+
+Choose `minimal`, `low`, `medium`, `high` or `xhigh` reasoning. Omitting the setting uses Google's
+`high` default. Helium shares a 1,048,576-token window across input, thinking and output.
+GAIA uses the same output budget as its Gemini 4 models, with 32,768 tokens by default
+and a maximum of 65,536. See Google's [Helium guide](https://aistudio.google.com/docs/whats-new-gemini-helium)
+and [Cloud model card](https://docs.cloud.google.com/gemini/platform/models/gemini/helium).
 
 ### Gemini 4 models
 
@@ -630,7 +647,7 @@ expose the model's larger 1M-output feature. The installed Google SDK handles co
 the requested cap; cancellation applies to the whole generation, with a 20-minute Gemini 4 deadline
 and no automatic request retries. No provider conversation ID or continuation token is persisted.
 
-Automatic SDK continuation is enabled only for these Gemini 4 profiles. Legacy Gemini 3 and Nano Banana chat
+Automatic SDK continuation is enabled for these Gemini 4 profiles and Helium. Legacy Gemini 3 and Nano Banana chat
 models, and standalone Google image generation, retain their existing single-request behavior.
 
 All three models support `low`, `medium`, and `high` reasoning. Neon and Hydrogen also support `xhigh`.

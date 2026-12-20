@@ -6,7 +6,9 @@ Choose a Gemini chat model with video input, attach an MP4 with the **+** button
 
 Inline attachments share 24 MiB of encoded request space (about 18 MiB of source files). The server’s configured media limit also applies.
 
-GAIA enables agentic processing for the supported Gemini 4 chat models, Gemini 3.8 Flash, 3.6 Flash and 3.5 Flash Lite. These models can inspect different points on the timeline. The other video-capable Gemini chat models use static sampling. To create a new video, see [video generation](./gemini-omni-video.md).
+[Gemini Helium](../core-concepts/llms.md#gemini-helium) automatically chooses between static sampling and agentic processing for each clip on both the Gemini API and Vertex AI. Agentic processing lets a model inspect different points on the timeline.
+
+GAIA requests agentic processing for the supported Gemini 4 chat models, Gemini 3.8 Flash, 3.6 Flash and 3.5 Flash Lite. It also requests it for Gemini 3.7 Flash on Vertex AI. The other video-capable Gemini chat models use static sampling. To create a new video, see [video generation](./gemini-omni-video.md).
 
 Switching to a text-only model keeps the draft attachment. Choose a video-capable model or remove the attachment to send. After sending, you can switch to a text-only model and use the earlier written findings. Switch back to Gemini to ask a new question about the original clip without reattaching it. When a long chat moves past the original turn, GAIA includes video from the most recent earlier user attachment if the current chat window contains no newer clip.
 

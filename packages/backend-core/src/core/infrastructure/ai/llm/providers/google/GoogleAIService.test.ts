@@ -133,9 +133,13 @@ describe("GoogleAIService", () => {
     expect(config.thinkingConfig).to.deep.equal({ includeThoughts: true, thinkingLevel: "HIGH" });
   });
 
-  for (const model of ["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"] as const) {
+  for (const model of ["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-helium"] as const) {
     describe(`${model} generation policy`, () => {
-      for (const effort of [undefined, "low", "medium", "high"] as const) {
+      const efforts = model === "gemini-helium"
+        ? [undefined, "minimal", "low", "medium", "high", "xhigh"] as const
+        : [undefined, "low", "medium", "high"] as const;
+
+      for (const effort of efforts) {
         it(`uses ${effort ?? "provider default"} thinking without legacy sampling or penalties`, async () => {
           const generateContent = sinon.stub().resolves({ candidates: [] });
           const service = createService(generateContent);
@@ -183,12 +187,10 @@ describe("GoogleAIService", () => {
         });
       }
 
-      for (const reasoningEffort of [
-        "none",
-        "minimal",
-        "max",
-      ] as const) {
-        it(`rejects ${reasoningEffort} before a Gemini 4 request`, async () => {
+      const unsupported = model === "gemini-helium" ? ["none", "max"] as const : ["none", "minimal", "max"] as const;
+
+      for (const reasoningEffort of unsupported) {
+        it(`rejects ${reasoningEffort} before a request`, async () => {
           const generateContent = sinon.stub();
 
           await rejects(

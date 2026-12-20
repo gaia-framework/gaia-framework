@@ -31,6 +31,7 @@ describe("GoogleConfig", () => {
         "google/gemini-4-carbon",
         "google/gemini-4-hydrogen",
         "google/gemini-4-neon",
+        "google/gemini-helium",
         "google/gemini-3.1-flash-lite-image",
         "google/gemini-3.1-flash-image",
         "google/gemini-nano-banana-2.1",
@@ -63,6 +64,7 @@ describe("GoogleConfig", () => {
   it("advertises agentic video only on supported chat models", () => {
     expect(googleModelProfiles.filter(p => p.info.supportsAgenticVideo).map(p => p.info.providerModel)).to.have.members([
       "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon",
+      "gemini-helium",
     ]);
     expect(googleModelProfiles.every(p => (p.info.inputModalities?.includes("video") === true) === (p.kind === "text" || p.info.providerModel === "gemini-nano-banana-3"))).to.equal(true);
   });
@@ -76,6 +78,7 @@ describe("GoogleConfig", () => {
     ["gemini-4-carbon", "Gemini 4 Carbon", ["low", "medium", "high"]],
     ["gemini-4-hydrogen", "Gemini 4 Hydrogen", ["low", "medium", "high", "xhigh"]],
     ["gemini-4-neon", "Gemini 4 Neon", ["low", "medium", "high", "xhigh"]],
+    ["gemini-helium", "Gemini Helium", ["minimal", "low", "medium", "high", "xhigh"]],
   ] as const) {
     it(`discovers ${model} with its own reasoning levels and bounded text capabilities`, () => {
       const profile = getGoogleModelProfile(model)!;

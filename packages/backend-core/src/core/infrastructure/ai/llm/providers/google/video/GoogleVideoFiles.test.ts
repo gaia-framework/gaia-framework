@@ -18,10 +18,16 @@ describe('Google video files', () => {
     const files = new GoogleVideoFiles({ upload, get } as unknown as Files, 'config-a');
     const other = getGoogleModelProfile('gemini-3.1-flash-lite')!;
 
-    const [a, b] = await Promise.all([files.prepare(clip, profile), files.prepare(clip, other)]);
+    const helium = getGoogleModelProfile('gemini-helium')!;
+    const [a, b, automatic] = await Promise.all([
+      files.prepare(clip, profile),
+      files.prepare(clip, other),
+      files.prepare(clip, helium),
+    ]);
 
     assert.equal(a[0].parts?.[0].mediaProcessing, MediaProcessing.AGENTIC);
     assert.equal(b[0].parts?.[0].mediaProcessing, MediaProcessing.STATIC);
+    assert.deepEqual(automatic[0].parts?.[0], { fileData: a[0].parts?.[0].fileData });
     assert.deepEqual(a[0].parts?.[0].fileData, b[0].parts?.[0].fileData);
     assert.equal(upload.callCount, 1);
 
