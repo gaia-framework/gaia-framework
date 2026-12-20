@@ -21,6 +21,7 @@ const schemas = defineFunctionToolSchemas({
       + 'Across the whole reply, stay within 4 calls, 64 nodes, 160 items and 32 KiB total. Use Markdown for anything beyond that. '
       + 'Skip greetings, simple Q&A, code and text-only requests. Use a compact layout and real choices. '
       + 'A control is a variable. Use its EXACT id in every formula. Never invent other variable names. '
+      + 'Bind prices to the selected value, e.g. ={room}*{nights}. Never copy a choice default into a formula. Use plain 110 for a fixed price. '
       + 'Use options for clickable choice cards. Use a row for 2–3 metrics, a column for full width controls. '
       + 'For reminders use a button like {"id":"save","parent":"","kind":"button","label":"Create tasks","value":"create_tasks",'
       + '"items":[{"label":"Book tickets","value":"","detail":"Check dates"}]}. For follow-ups use a button with a message in value. '
@@ -204,9 +205,13 @@ function validateTree(nodes: AnswerNode[]) {
   return byId;
 }
 
+function isDecimal(value: string) {
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim()) && Number.isFinite(Number(value));
+}
+
 function decimal(value: string) {
   const amount = Number(value);
-  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim()) || !Number.isFinite(amount)) invalidAnswer();
+  if (!isDecimal(value)) invalidAnswer();
   return amount;
 }
 
@@ -281,8 +286,37 @@ function arithmetic(source: string, reference: (id: string) => number): number {
   return result;
 }
 
+// A copied default looks correct on first render but cannot respond to the selector.
+// Ask the author to disambiguate it. Never infer a binding from matching amounts.
+function validateChoiceFormulas(
+  nodes: Map<string, AnswerNode>,
+  references: ReadonlyMap<string, string | number>,
+  numericReferences: ReadonlySet<string>,
+) {
+  const disconnected = new Map<number, string>();
+  for (const node of nodes.values()) {
+    if ((node.kind !== 'options' && node.kind !== 'select') || references.has(node.id)) continue;
+    if (node.items.every(item => isDecimal(item.value))
+      && node.items.some(item => Number(item.value) !== Number(node.value))) {
+      disconnected.set(Number(node.value), node.id);
+    }
+  }
+
+  for (const id of numericReferences) {
+    const metric = nodes.get(id);
+    if (metric?.kind !== 'metric' || !metric.value.startsWith('=')) continue;
+    const literal = metric.value.slice(1).trim();
+    if (!isDecimal(literal)) continue;
+    const choice = disconnected.get(Number(literal));
+    if (choice) {
+      invalidAnswer(`Metric ${id} copies the default of unused choice ${choice}. Bind it with ={${choice}} or use a plain number without = for a fixed amount.`);
+    }
+  }
+}
+
 function validateBindings(byId: Map<string, AnswerNode>) {
   const values = new Map<string, string | number>();
+  const numericReferences = new Set<string>();
   const visiting = new Set<string>();
   function resolve(id: string): string | number {
     const cached = values.get(id);
@@ -300,6 +334,7 @@ function validateBindings(byId: Map<string, AnswerNode>) {
     return result;
   }
   function numeric(id: string): number {
+    numericReferences.add(id);
     const result = resolve(id);
     if (result === 'true' || result === 'false') return Number(result === 'true');
     return typeof result === 'number' ? result : decimal(result);
@@ -337,6 +372,8 @@ function validateBindings(byId: Map<string, AnswerNode>) {
       if (kind === 'pie' && Number(point) < 0) invalidAnswer();
     }
   }
+
+  validateChoiceFormulas(byId, values, numericReferences);
 }
 
 function validateNode(node: AnswerNode) {

@@ -164,6 +164,34 @@ describe('interactive answer preview', () => {
     reject({ ...answer, nodes: [{ ...options, kind: 'bars', items: [{ ...item, value: '10,20' }] }] });
   });
 
+  it('requests a repair when a calculation copies an unused lodging choice default', () => {
+    const lodging = {
+      ...base, id: 'lodgingChoice', kind: 'options', label: 'Lodging', value: 'Hotel',
+      items: [
+        { label: 'Capsule', value: '50', detail: '' },
+        { label: 'Hotel', value: '110', detail: '' },
+        { label: 'Ryokan', value: '180', detail: '' },
+      ],
+    };
+    const price = { ...metric, id: 'lodgingPrice', label: 'Nightly price', value: '=110' };
+    const total = { ...metric, value: '={lodgingPrice}*4+{rate}*5' };
+    const plan = (value: string) => ({ ...answer, nodes: [lodging, amount, { ...price, value }, total] });
+
+    assert.throws(() => present(plan('=110')), /lodgingPrice.*=\{lodgingChoice\}/);
+    reject(plan('= 110.00'));
+    reject({ ...answer, nodes: [{ ...lodging, kind: 'select' }, amount, price, total] });
+    assert.doesNotThrow(() => present(plan('={lodgingChoice}')));
+    assert.doesNotThrow(() => present(plan('110')));
+    assert.doesNotThrow(() => present(plan('=90')));
+    assert.doesNotThrow(() => present({
+      ...answer, nodes: [lodging, amount, price, total, { ...base, kind: 'text', value: 'Selected: {lodgingChoice}' }],
+    }));
+    assert.doesNotThrow(() => present({ ...answer, nodes: [lodging, price] }));
+    assert.doesNotThrow(() => present({
+      ...answer, nodes: [lodging, price, { ...total, value: '={lodgingChoice}+{lodgingPrice}' }],
+    }));
+  });
+
   it('keeps currency metrics numeric and accepts singular bar charts without relaxing expression rules', () => {
     const money = { ...metric, label: 'Total', value: '={rate} USD' };
     const chart = { ...base, kind: 'bar', items: [{ ...item, value: '={cost}*4' }] };

@@ -69,6 +69,29 @@ describe('composed answers', () => {
     expect(screen.getByRole('button', { name: 'Interactive view' })).toBeVisible();
   }, 25000);
 
+  it('recalculates the nightly rate and trip total as the lodging choice changes', async () => {
+    render(present([
+      block('lodgingChoice', 'options', 'Lodging', '110', '', [
+        item('Capsule', '50'), item('Hotel', '110'), item('Ryokan', '180'),
+      ]),
+      block('foodPerDay', 'slider', 'Daily food', '60|20|120|5'),
+      block('lodgingPrice', 'metric', 'Nightly rate', '={lodgingChoice}'),
+      block('total', 'metric', 'Trip cost', '={lodgingPrice}*4+{foodPerDay}*5'),
+    ]));
+
+    const total = await screen.findByRole('region', { name: 'Trip cost' });
+    const rate = screen.getByRole('region', { name: 'Nightly rate' });
+    expect(total).toHaveTextContent('740');
+
+    fireEvent.click(screen.getByRole('radio', { name: /Capsule/ }));
+    expect(rate).toHaveTextContent('50');
+    expect(total).toHaveTextContent('500');
+
+    fireEvent.click(screen.getByRole('radio', { name: /Ryokan/ }));
+    expect(rate).toHaveTextContent('180');
+    expect(total).toHaveTextContent(/1,?020/);
+  });
+
   it('shows the current status of each task in text view and retains it on return', async () => {
     render(present([
       block('gear', 'checklist', 'Pack', '', '', [item('Charger', ''), item('Adapter', '')]),
