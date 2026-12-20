@@ -1,4 +1,5 @@
 import { executeProviderChat } from '../../execution/ProviderChatExecution.js';
+import { delegatedOutputCap } from '../../execution/ModelRequestPolicy.js';
 import type { LLMResponse as DurableLLMResponse } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 import { getToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
 import { inject, injectable } from "inversify";
@@ -13,7 +14,6 @@ import { DefaultChatMessageTransformer } from "../../../../transformers/default/
 import { LLMResponseOptions } from "../../../../../domain/ports/ai/llm/LLMProvider.js";
 import { FoundryLocalService } from "./FoundryLocalService.js";
 import { ConfigService } from "@gaia-framework/config";
-import { ToolReference } from "../../../../../domain/models/tools/ToolReference.js";
 import {
   GaiaChatCompletionProviderMessage,
   gaiaChatCompletionMessageCodec,
@@ -41,8 +41,6 @@ export class FoundryLocalLLMProvider extends BaseLLMProvider {
     const {
       messages,
       model,
-      userId,
-      tools,
       instructions,
       abortSignal,
       toolExecutionContext,
@@ -71,7 +69,7 @@ export class FoundryLocalLLMProvider extends BaseLLMProvider {
         });
       }
 
-      const chatResponse = await this.processChatWithTools(mappedMessages, model, userId, tools, abortSignal, toolExecutionContext);
+      const chatResponse = await this.processChatWithTools(mappedMessages, options);
 
       return this.messageMapper.convertToMessage(chatResponse);
     } catch (error: any) {
@@ -85,12 +83,10 @@ export class FoundryLocalLLMProvider extends BaseLLMProvider {
 
   private async processChatWithTools(
     messages: readonly GaiaChatCompletionProviderMessage[],
-    model: string,
-    userId: string,
-    tools?: ToolReference[] | null,
-    abortSignal?: AbortSignal | null,
-    toolExecutionContext?: LLMResponseOptions['toolExecutionContext'],
+    options: LLMResponseOptions,
   ): Promise<ChatCompletionMessage> {
+    const { model, userId, tools, abortSignal, toolExecutionContext } = options;
+    const maxTokens = delegatedOutputCap(options.settings?.maxTokens, toolExecutionContext);
     const maxToolIterations = this.configService.getNumber('ai.llm.options.maxToolCallIterations');
     let attempts = 0;
     let localMessages = [...messages];
@@ -104,7 +100,7 @@ export class FoundryLocalLLMProvider extends BaseLLMProvider {
         localMessages,
         model,
         tools,
-        undefined,
+        maxTokens === undefined ? undefined : { maxTokens },
         abortSignal,
         toolExecutionContext,
       );

@@ -21,7 +21,7 @@ import { RunExecutionSnapshotRepository } from "../../../domain/ports/repositori
 import { RunRepository } from "../../../domain/ports/repositories/runs/RunRepository.js";
 import { LoggerService } from "../../../domain/ports/services/LoggerService.js";
 import { MessageContextService } from "../../../domain/services/chat/MessageContextService.js";
-import { ModelService } from "../../../domain/services/models/ModelService.js";
+import { admissionContextWindow, type ModelService } from "../../../domain/services/models/ModelService.js";
 import { RunEventBus } from "../../../domain/services/runs/RunEventBus.js";
 import { RunEventSequenceGenerator } from "../../../domain/services/runs/RunEventSequenceGenerator.js";
 import { RunIntakePolicy } from "../../../domain/services/runs/RunIntakePolicy.js";
@@ -130,7 +130,7 @@ export class ScheduledRunDispatchService {
       {
         settings: payload.settings,
         preserveProjection: executionSettings.defaultContextBudget,
-        contextWindowTokens: executionSettings.defaultContextBudget ? executionSettings.context?.contextWindowTokens : undefined,
+        contextWindowTokens: admissionContextWindow(executionSettings),
         tools,
       },
     );

@@ -13,7 +13,6 @@ import { ChatCompletionMessage, ChatCompletionRoles } from "../../../../models/c
 import { LLMResponseOptions } from "../../../../../domain/ports/ai/llm/LLMProvider.js";
 import { ConfigService } from "@gaia-framework/config";
 import { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
-import { ToolReference } from "../../../../../domain/models/tools/ToolReference.js";
 import {
   GaiaChatCompletionProviderMessage,
   gaiaChatCompletionMessageCodec,
@@ -41,8 +40,6 @@ export class NvidiaLLMProvider extends BaseLLMProvider {
     const {
       messages,
       model,
-      userId,
-      tools,
       instructions,
       abortSignal,
       toolExecutionContext,
@@ -71,7 +68,7 @@ export class NvidiaLLMProvider extends BaseLLMProvider {
         });
       }
 
-      const chatResponse = await this.processChatWithTools(mappedMessages, model, userId, tools, abortSignal, toolExecutionContext);
+      const chatResponse = await this.processChatWithTools(mappedMessages, options);
 
       return this.messageMapper.convertToMessage(chatResponse);
     } catch (error) {
@@ -85,12 +82,10 @@ export class NvidiaLLMProvider extends BaseLLMProvider {
 
   private async processChatWithTools(
     messages: readonly GaiaChatCompletionProviderMessage[],
-    model: string,
-    userId: string,
-    tools?: ToolReference[] | null,
-    abortSignal?: AbortSignal | null,
-    toolExecutionContext?: LLMResponseOptions['toolExecutionContext'],
+    options: LLMResponseOptions,
   ): Promise<ChatCompletionMessage> {
+    const { model, userId, tools, abortSignal, toolExecutionContext } = options;
+    const maxTokens = options.settings?.maxTokens;
     const maxToolIterations = this.configService.getNumber('ai.llm.options.maxToolCallIterations');
     let attempts = 0;
     let localMessages = [...messages];
@@ -104,7 +99,7 @@ export class NvidiaLLMProvider extends BaseLLMProvider {
         localMessages,
         model,
         tools,
-        undefined,
+        maxTokens === undefined ? undefined : { maxTokens },
         abortSignal,
         toolExecutionContext,
       );

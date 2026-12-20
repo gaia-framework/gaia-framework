@@ -1,4 +1,4 @@
-import { reserveContextSummary } from '../../../execution/ModelRequestPolicy.js';
+import { providerOutputTokens, reserveContextSummary } from '../../../execution/ModelRequestPolicy.js';
 import { PortableContextAdapter, CONTEXT_SUMMARY_INSTRUCTIONS } from '../../../context/PortableContextAdapter.js';
 import { responsesContextCodec } from '../../../context/codecs/PortableContextCodecs.js';
 import { estimateResponsesRequestTokens } from '../../../context/counting/ResponsesContextTokenEstimator.js';
@@ -28,7 +28,7 @@ export function createPortableResponsesContext(
     }));
   };
   const portable = new PortableContextAdapter(info.maxContextLength,
-    params.settings?.maxTokens ?? 8192, responsesContextCodec, {
+    providerOutputTokens(info, params.settings?.maxTokens, params.toolExecutionContext), responsesContextCodec, {
     countTokens: makeCounter(params),
     countSummaryTokens: makeCounter({ ...params, instructions: CONTEXT_SUMMARY_INSTRUCTIONS, tools: [] }),
     summarize: async (history, maxTokens, signal) => {

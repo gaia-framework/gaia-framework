@@ -2,6 +2,7 @@ import type { LLMSettings } from '../../../../../domain/models/llms/LLMSettings.
 import { ConfigService } from "@gaia-framework/config";
 import { ChatMessage } from "../../../../models/chat/ChatMessage.js";
 import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
+import { accountedOutputTokens } from '../../../../../domain/services/models/ModelService.js';
 import { cloudflareModelInfo } from "./CloudflareConfig.js";
 import { inject, injectable } from "inversify";
 import CoreTypes from "../../../../di/types.js";
@@ -20,19 +21,20 @@ export class CloudflareService {
   }
 
   async performRequest(messages: ChatMessage[], model: string, abortSignal?: AbortSignal | null, settings?: LLMSettings | null): Promise<any> {
-    if (!await this.isValidModel(model)) {
+    const modelInfo = this.modelMap.get(model);
+
+    if (!modelInfo) {
       throw new Error(`Invalid model: ${model}`);
     }
 
     const body = {
       messages: messages,
-      max_tokens: settings?.maxTokens,
+      max_tokens: accountedOutputTokens(modelInfo, settings),
       temperature: settings?.temperature,
       top_p: settings?.topP,
     }
 
-    const modelToUse = cloudflareModelInfo.find(m => m.id === model)?.providerModel ?? cloudflareModelInfo[0].providerModel;
-    const endpoint = `/client/v4/accounts/${this.configService.getString('ai.llm.providers.cloudflare.accountId')}/ai/run/${modelToUse}`;
+    const endpoint = `/client/v4/accounts/${this.configService.getString('ai.llm.providers.cloudflare.accountId')}/ai/run/${modelInfo.providerModel}`;
     const url = new URL(endpoint, this.API_BASE_URL).toString();
 
     this.loggerService.info(`Sending request to Cloudflare AI: ${url}`);

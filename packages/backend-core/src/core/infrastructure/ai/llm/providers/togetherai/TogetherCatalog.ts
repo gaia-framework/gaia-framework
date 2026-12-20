@@ -65,7 +65,6 @@ export class TogetherCatalog {
           id, providerModel: row.id, displayName: row.display_name, provider: 'Together AI', type: 'llm',
           supportsTools: true, supportsInstructions: true, supportsReasoning: true,
           inputModalities: ['text'], outputModalities: ['text'], maxContextLength: row.context_length,
-          defaultSettings: { maxTokens: 4096 },
         });
       }
 

@@ -72,7 +72,8 @@ describe("AzureConfig", () => {
       provider: "Azure",
       type: "llm",
     });
-    expect(modelInfo[0].defaultSettings).to.deep.include({ maxTokens: 2000, temperature: 0.7 });
+    expect(modelInfo[0].maxOutputTokens).to.equal(16_384);
+    expect(modelInfo[0].defaultSettings).to.deep.include({ maxTokens: 4_096, temperature: 0.7 });
     expect(modelInfo[0].supportedApis).to.include("responses");
   });
 
@@ -104,6 +105,17 @@ describe("AzureConfig", () => {
     });
 
   }
+
+  it("includes Foundry output limits for GPT, Phi and Grok deployments", () => {
+    const templates = [
+      'gpt-5.1', 'gpt-5.1-codex', 'gpt-5.1-codex-max', 'gpt-5.2', 'gpt-5.4', 'gpt-5.4-pro',
+      'Phi-4-mini-reasoning', 'grok-4-1-fast-reasoning',
+    ];
+
+    for (const template of templates) {
+      expect(azureModelTemplates[template].maxOutputTokens, template).to.equal(128_000);
+    }
+  });
 
   it("uses Foundry windows while preserving deployment-specific limits", () => {
     (configService.getOptional as sinon.SinonStub).returns({

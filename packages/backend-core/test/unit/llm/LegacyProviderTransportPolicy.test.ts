@@ -1,5 +1,11 @@
 import { CohereLLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/cohere/CohereLLMProvider.js';
 import { CloudflareLLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/cloudflare/CloudflareLLMProvider.js';
+import { CerebrasLLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/cerebras/CerebrasLLMProvider.js';
+import { MistralLLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/mistral/MistralLLMProvider.js';
+import { XAILLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/xai/XAILLMProvider.js';
+import { NvidiaLLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/nvidia/NvidiaLLMProvider.js';
+import { OpenRouterLLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/openrouter/OpenRouterLLMProvider.js';
+import { FoundryLocalLLMProvider } from '../../../src/core/infrastructure/ai/llm/providers/foundry-local/FoundryLocalLLMProvider.js';
 import { ChatCompletionService } from '../../../src/core/infrastructure/services/chat/ChatCompletionService.js';
 import { DefaultChatMessageTransformer } from '../../../src/core/infrastructure/transformers/default/DefaultChatMessageTransformer.js';
 import { BasicChatMessageMapper } from '../../../src/core/infrastructure/mappers/chat/default/BasicChatMessageMapper.js';
@@ -169,6 +175,71 @@ describe('Legacy provider physical request policy', () => {
     });
   }
 
+  function sessionlessProviders() {
+    const { config, logger } = fixture();
+    const chat = sandbox.createStubInstance(ChatCompletionService);
+    const transformer = new DefaultChatMessageTransformer();
+    const mapper = new ChatCompletionMessageMapper();
+
+    config.getNumber.returns(10);
+    chat.getChatCompletion.resolves({
+      object: 'chat.completion',
+      choices: [{ index: 0, logprobs: null, finish_reason: 'stop', message: { role: 'assistant', content: 'Done' } }],
+    });
+
+    const needsDelegatedCap = [
+      new CerebrasLLMProvider(logger, sandbox.createStubInstance(CerebrasService), chat, transformer, mapper, config),
+      new XAILLMProvider(sandbox.createStubInstance(XAIService), chat, transformer, mapper, logger, config),
+      new OpenRouterLLMProvider(logger, sandbox.createStubInstance(OpenRouterService), chat, transformer, mapper, config),
+      new FoundryLocalLLMProvider(logger, sandbox.createStubInstance(FoundryLocalService), chat, transformer, mapper, config),
+    ];
+    const providers = [
+      ...needsDelegatedCap,
+      new MistralLLMProvider(sandbox.createStubInstance(MistralService), chat, transformer, mapper, logger, config),
+      new NvidiaLLMProvider(sandbox.createStubInstance(NvidiaService), logger, chat, transformer, mapper, config),
+    ];
+
+    return { chat, providers, needsDelegatedCap };
+  }
+
+  it('forwards explicit output limits even without a durable execution session', async () => {
+    const { chat, providers } = sessionlessProviders();
+
+    for (const provider of providers) {
+      chat.getChatCompletion.resetHistory();
+      await provider.getResponse({ model: provider.id + '/fixture', messages: [], userId: 'owner', settings });
+
+      sinon.assert.calledOnce(chat.getChatCompletion);
+      assert.deepEqual(chat.getChatCompletion.firstCall.args[4], { maxTokens: 123 }, provider.id);
+    }
+  });
+
+  it('keeps sessionless child requests within their reservation when no settings are supplied', async () => {
+    const { chat, needsDelegatedCap } = sessionlessProviders();
+
+    for (const provider of needsDelegatedCap) {
+      chat.getChatCompletion.resetHistory();
+      await provider.getResponse({
+        model: provider.id + '/fixture', messages: [], userId: 'owner',
+        toolExecutionContext: { userId: 'owner', subagentBudget: true },
+      });
+
+      sinon.assert.calledOnce(chat.getChatCompletion);
+      assert.deepEqual(chat.getChatCompletion.firstCall.args[4], { maxTokens: 8_192 }, provider.id);
+    }
+  });
+
+  it('uses the shared fallback for legacy routes without a reported output ceiling', async () => {
+    const f = fixture();
+    const { signal } = f.cancellation;
+
+    await new DeepSeekService(f.config).getChatCompletion([], 'deepseek/deepseek-chat', [], undefined, signal);
+    await new MistralService(f.config).performRequest([], 'mistral/mistral-large-latest', [], undefined, signal);
+    await new XAIService(f.processor, f.logger, f.config).getChatCompletion([], 'xai/grok-4-0709', [], undefined, signal);
+
+    assert.deepEqual(f.bodies.map(body => body.max_tokens), [8_192, 8_192, 8_192]);
+  });
+
   for (const id of ['cohere', 'cloudflare'] as const) {
     it('uses the selected model and shared tool transport for ' + id + ' Runs', async () => {
       const f = fixture();
@@ -191,6 +262,7 @@ describe('Legacy provider physical request policy', () => {
         : 'https://api.cloudflare.com/client/v4/accounts/fixture-value/ai/v1/chat/completions');
       assert.deepEqual(f.bodies[0].tools, schemas);
       assert.equal(f.bodies[0].model, upstream);
+      assert.equal(f.bodies[0].max_tokens, id === 'cohere' ? 64_000 : 8_192);
     });
   }
 
@@ -237,8 +309,26 @@ describe('Legacy provider physical request policy', () => {
       { role: 'user' as const, content: [{ type: 'image' as const, url }] },
     ] };
     assert.deepEqual(await provider.getResponse(options), { role: 'assistant', content: [{ type: 'text', text: 'Hello there.' }] });
+    assert.equal(chat.firstCall.args[0].maxTokens, 64_000);
     assert.deepEqual(chat.firstCall.args[0].messages[0].content[1], { type: 'image_url', imageUrl: { url, detail: 'high' } });
     await assert.rejects(provider.getResponse(options), { code: 'llm_response_incomplete' });
+  });
+
+  it('bounds tool-free native Cohere child requests without explicit settings', async () => {
+    const f = fixture();
+    const service = new CohereService(f.config);
+    const provider = new CohereLLMProvider(service, f.logger, new DefaultChatMessageTransformer(),
+      new ChatCompletionMessageMapper(), f.config, sandbox.createStubInstance(ChatCompletionService));
+    const chat = sandbox.stub().resolves({ message: { content: [{ type: 'text', text: 'Complete' }] } });
+    sandbox.stub(Reflect.get(service, 'clientLoader'), 'getClient').resolves({ chat });
+
+    await provider.getResponse({
+      model: 'cohere/command-a-plus-05-2026', messages: [], userId: 'owner',
+      toolExecutionContext: { userId: 'owner', subagentBudget: true },
+    });
+
+    sinon.assert.calledOnce(chat);
+    assert.equal(chat.firstCall.args[0].maxTokens, 8_192);
   });
 
   it('sends Cohere native output settings, cancellation and zero hidden retries while retaining raw token usage', async () => {

@@ -462,6 +462,18 @@ describe("RunAppServiceImpl", () => {
     }
   };
 
+  it('retains the operator window when a child inherits disabled compaction', async () => {
+    const f = childAdmissionFixture({ ...unlimitedChildExecution, context: { mode: 'disabled' } });
+    executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({
+      context: { mode: 'auto', contextWindowTokens: 16_384 },
+    });
+
+    const input = await service.prepareSubagentRun(f.lease);
+
+    expect(input.execution?.defaultContextBudget).to.be.undefined;
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.contextWindowTokens).to.equal(16_384);
+  });
+
   it('inherits durable child execution from the current requesting parent of a retained worker', async () => {
     const f = childAdmissionFixture(unlimitedChildExecution);
     const originSnapshot: RunExecutionSnapshot = {
@@ -691,6 +703,9 @@ describe("RunAppServiceImpl", () => {
 
   for (const mode of ['default', 'auto', 'disabled'] as const) {
     it(`loads every authorized message before applying the ${mode} context budget`, async () => {
+      executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({
+        context: { mode: 'auto', contextWindowTokens: 16_384 },
+      });
       const history = Array.from({ length: 140 }, (_, index) => ({
         id: 'message-' + index, role: index % 2 ? 'assistant' as const : 'user' as const,
         content: [{ type: 'text' as const, text: 'History ' + index }],
@@ -713,6 +728,7 @@ describe("RunAppServiceImpl", () => {
       sinon.assert.notCalled(chatSessionService.getRecentMessages);
       sinon.assert.calledOnce(messageContextService.trimToContextLimit);
       expect(snapshot.execution?.defaultContextBudget).to.equal(mode === 'disabled' ? undefined : true);
+      expect(messageContextService.trimToContextLimit.firstCall.args[4]?.contextWindowTokens).to.equal(16_384);
       expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection)
         .to.equal(snapshot.execution?.defaultContextBudget);
     });

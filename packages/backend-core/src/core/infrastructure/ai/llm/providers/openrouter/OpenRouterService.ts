@@ -8,6 +8,7 @@ import CoreTypes from "../../../../di/types.js";
 import { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { ToolReference } from "../../../../../domain/models/tools/ToolReference.js";
 import { LLMSettings } from "../../../../../domain/models/llms/LLMSettings.js";
+import { accountedOutputTokens } from "../../../../../domain/services/models/ModelService.js";
 import { ChatCompletion } from "../../../../models/chat/completions/ChatCompletion.js";
 import { validateChatCompletionResponse } from "../../../../models/chat/completions/ChatCompletionResponseValidator.js";
 
@@ -55,7 +56,7 @@ export class OpenRouterService {
       messages: [...messages],
       model: modelToUse,
       tools: toolSchemas as OpenAI.Chat.ChatCompletionTool[] | undefined,
-      max_tokens: settings?.maxTokens,
+      max_tokens: accountedOutputTokens(modelInfo, settings),
       temperature: settings?.temperature,
       top_p: settings?.topP,
     };

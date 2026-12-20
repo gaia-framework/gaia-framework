@@ -75,7 +75,7 @@ import { ImageEditingError, type ImageEditSelection } from '../../../domain/mode
 import { freshChatGuidance, isMemoryToolReference, onRequestGuidance } from '../../../domain/services/memory/FreshChatPolicy.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { supportsPaintedImageEditing } from '../../../domain/services/runs/RunToolApprovalProviderCapability.js';
-import { ModelService } from "../../../domain/services/models/ModelService.js";
+import { admissionContextWindow, type ModelService } from "../../../domain/services/models/ModelService.js";
 import { PromptsAppService } from "../prompts/PromptsAppService.js";
 import { ConversationContextService } from "../../../domain/services/index.js";
 import { RunEventSequenceGenerator } from "../../../domain/services/runs/RunEventSequenceGenerator.js";
@@ -834,7 +834,7 @@ export class RunAppServiceImpl implements RunAppService {
         tools,
         settings,
         preserveProjection: execution?.defaultContextBudget,
-        contextWindowTokens: execution?.defaultContextBudget ? execution.context?.contextWindowTokens : undefined,
+        contextWindowTokens: admissionContextWindow(execution),
       },
     );
 
@@ -1696,7 +1696,7 @@ export class RunAppServiceImpl implements RunAppService {
             tools,
             settings,
             preserveProjection: execution?.defaultContextBudget,
-            contextWindowTokens: execution?.defaultContextBudget ? execution.context?.contextWindowTokens : undefined,
+            contextWindowTokens: admissionContextWindow(execution),
           },
         ),
       );

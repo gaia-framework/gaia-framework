@@ -62,6 +62,7 @@ describe("OllamaCloudService", () => {
     assert.deepEqual(selected.inputModalities, ["text", "image"]);
     assert.deepEqual(selected.supportedReasoningEfforts, ["none", "low", "high", "max"]);
     assert.equal(selected.maxContextLength, 1048576);
+    assert.equal(selected.defaultSettings?.maxTokens, undefined);
     await assert.rejects(service.validateRequest(selected, { ...options, settings: { reasoningEffort: "medium" } }),
       { code: "provider_request_rejected", statusCode: 422, message: /reasoning effort/ });
     assert.equal((await service.getModels("flash"))[0].maxContextLength, 1048576);
@@ -109,6 +110,22 @@ describe("OllamaCloudService", () => {
     includeModel = false;
     clock.tick(60_001);
     await assert.rejects(service.getModelInfo(model.id), { code: "provider_model_unavailable" });
+  });
+
+  it("uses the shared hosted fallback and leaves room for input on small contexts", async () => {
+    const { service } = fixture();
+    const outputs: number[] = [];
+    sinon.stub(globalThis, "fetch").callsFake(async (_url, init) => {
+      outputs.push(JSON.parse(String(init?.body)).max_tokens);
+      return Response.json({
+        choices: [{ message: { role: "assistant", content: "OK" }, finish_reason: "stop" }],
+      });
+    });
+
+    await service.complete([], { ...model, maxContextLength: 32_768 }, options);
+    await service.complete([], { ...model, maxContextLength: 4_096 }, options);
+
+    assert.deepEqual(outputs, [8_192, 1_024]);
   });
 
   it("uses the OpenAI SDK cloud chat route, preserves tool messages and thinking, and isolates credentials", async () => {
@@ -237,6 +254,6 @@ describe("OllamaCloudService", () => {
     fetchStub.onSecondCall().resolves(Response.json({
       choices: [{ message: { role: "assistant", content: "unfinished" }, finish_reason: "length" }],
     }));
-    await assert.rejects(service.complete([], model, { ...options, requireCompleteOutput: true }), /incomplete chat response/);
+    await assert.rejects(service.complete([], model, { ...options, requireCompleteOutput: true }), { outputLimitReached: true });
   });
 });

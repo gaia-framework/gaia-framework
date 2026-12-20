@@ -120,7 +120,7 @@ describe('Cohere deferred clients', () => {
       messages,
       model: 'command-a-plus-05-2026',
       tools,
-      maxTokens: undefined,
+      maxTokens: 64_000,
       temperature: undefined,
       p: undefined
     }, { abortSignal: controller.signal, maxRetries: 0 }]);

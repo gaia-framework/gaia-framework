@@ -11,7 +11,7 @@ import { BaseLLMProvider } from '../../base/BaseLLMProvider.js';
 import { PortableContextAdapter, CONTEXT_SUMMARY_INSTRUCTIONS } from '../../context/PortableContextAdapter.js';
 import { responsesContextCodec } from '../../context/codecs/PortableContextCodecs.js';
 import { estimateResponsesRequestTokens } from '../../context/counting/ResponsesContextTokenEstimator.js';
-import { reserveContextSummary } from '../../execution/ModelRequestPolicy.js';
+import { providerOutputTokens, reserveContextSummary } from '../../execution/ModelRequestPolicy.js';
 import { responseUsage } from '../../../../services/chat/ProviderRequestUsage.js';
 import { ResponsesApiStreamService } from '../../../../services/chat/ResponsesApiStreamService.js';
 import { OpenAIResponsesApiMessageMapper } from '../../../../mappers/chat/openai/OpenAIResponsesApiMessageMapper.js';
@@ -55,7 +55,7 @@ export class TogetherLLMProvider extends BaseLLMProvider {
     const input = prepareOpenAIResponsesInput(options.messages, options.instructions);
     const messages = await this.transformAndMapMessages(input.messages, this.transformer, this.mapper);
 
-    const maxTokens = options.settings?.maxTokens ?? model.defaultSettings?.maxTokens ?? 4096;
+    const maxTokens = providerOutputTokens(model, options.settings?.maxTokens, options.toolExecutionContext);
     const settings = { ...options.settings, maxTokens };
     const params = { ...options, messages, settings, instructions: input.instructions };
 

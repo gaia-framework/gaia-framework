@@ -7,6 +7,7 @@ import { anthropicContextCodec, chatContextCodec, googleContextCodec } from '../
 import { RunContextManagementError } from '../../../src/core/domain/errors/RunContextManagementError.js';
 import { RunContextManager } from '../../../src/core/application/services/runs/RunContextManager.js';
 import { estimateChatRequestTokens } from '../../../src/core/infrastructure/ai/llm/context/counting/ChatContextTokenEstimator.js';
+import { accountedOutputTokens } from '../../../src/core/domain/services/models/ModelService.js';
 import { cloudflareModelInfo } from '../../../src/core/infrastructure/ai/llm/providers/cloudflare/CloudflareConfig.js';
 
 describe('portable context compaction', () => {
@@ -14,7 +15,7 @@ describe('portable context compaction', () => {
 
   it('accepts a first Cloudflare text turn whose byte length exceeds its token window', async () => {
     const info = cloudflareModelInfo.find(model => model.providerModel === '@cf/meta/llama-3.3-70b-instruct-fp8-fast')!;
-    const adapter = new PortableContextAdapter(info.maxContextLength, info.defaultSettings!.maxTokens!, chatContextCodec, {
+    const adapter = new PortableContextAdapter(info.maxContextLength, accountedOutputTokens(info), chatContextCodec, {
       countTokens: async messages => estimateChatRequestTokens({ messages, model: info.id }, info.providerModel),
       summarize: async () => assert.fail('must not request a summary'),
     });

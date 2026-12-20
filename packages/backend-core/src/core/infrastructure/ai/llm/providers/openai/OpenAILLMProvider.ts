@@ -69,7 +69,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
   }
 
   override supportsToolFreeCompletion(model: string): boolean {
-    return !model.includes('deep-research');
+    return !model.includes('deep-research') && openaiModelInfo.some(info => info.id === model);
   }
 
   supportsFinalCandidatePolicy(model: string): boolean {

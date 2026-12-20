@@ -1,4 +1,5 @@
 import { expect } from "chai";
+import assert from "node:assert/strict";
 import sinon from "sinon";
 import { LMStudioResponsesClient } from "./LMStudioResponsesClient.js";
 import { chatCompletionUsage } from "../../../../services/chat/ProviderRequestUsage.js";
@@ -315,23 +316,32 @@ describe("LMStudioResponsesClient", () => {
     expect(chunks[1].choices[0].finish_reason).to.equal("stop");
   });
 
-  it("fails closed when a required response is incomplete", async () => {
-    sinon.stub(globalThis, "fetch").resolves(json({
-      id: "resp_1",
-      status: "incomplete",
-      incomplete_details: { reason: "max_output_tokens" },
-      output: [{
-        type: "message",
-        content: [{ type: "output_text", text: "partial" }],
-      }],
-    }));
+  for (const reason of ["max_output_tokens", "content_filter", undefined]) {
+    it(`distinguishes incomplete responses with reason ${reason} in both transports`, async () => {
+      const partial = {
+        id: "resp_1",
+        status: "incomplete",
+        incomplete_details: { reason },
+        output: [{
+          type: "message",
+          content: [{ type: "output_text", text: "partial" }],
+        }],
+      };
+      const fetch = sinon.stub(globalThis, "fetch");
+      fetch.onFirstCall().resolves(json(partial));
+      fetch.onSecondCall().resolves(sse([{ type: "response.incomplete", response: partial }]));
 
-    await expectRejected(createClient().complete({
-      providerModel: "google/gemma-4-12b",
-      messages: [{ role: "user", content: "inspect" }],
-      requireCompleteOutput: true,
-    }), "output token budget");
-  });
+      const request = {
+        providerModel: "google/gemma-4-12b",
+        messages: [{ role: "user" as const, content: "inspect" }],
+        requireCompleteOutput: true,
+      };
+      const expected = { outputLimitReached: reason === "max_output_tokens" };
+
+      await assert.rejects(createClient().complete(request), expected);
+      await assert.rejects(consume(await createClient().stream(request)), expected);
+    });
+  }
 });
 
 function createClient(): LMStudioResponsesClient {

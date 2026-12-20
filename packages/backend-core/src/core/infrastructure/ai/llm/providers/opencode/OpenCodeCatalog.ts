@@ -68,7 +68,6 @@ function mapModel(row: z.infer<typeof chatModel>): OpenCodeModelInfo {
     ...(supportsReasoning && efforts?.length ? { supportedReasoningEfforts: efforts } : {}),
     inputModalities: imageMimeTypes.length ? ["text", "image"] : ["text"], outputModalities: ["text"],
     maxContextLength: context, maxOutputTokens: row.limit.output,
-    defaultSettings: { maxTokens: Math.min(4096, row.limit.output, Math.max(1, Math.floor(context / 4))) },
     inference: {
       temperature: capabilities?.temperature === true, topP: capabilities?.top_p === true,
       structuredOutput: capabilities?.structured_output === true, imageMimeTypes,

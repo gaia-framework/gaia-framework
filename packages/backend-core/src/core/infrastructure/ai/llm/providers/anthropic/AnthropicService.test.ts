@@ -36,6 +36,23 @@ describe('AnthropicService explicit effort', () => {
     }
   }
 
+  it('uses SDK streams for default tool and plain answers above the non-streaming ceiling', async () => {
+    const { service, stream, create } = fixture();
+    const model = anthropicModelInfo.find(candidate => candidate.providerModel === 'claude-sonnet-5-5')!;
+
+    await service.createMessage([], model.id);
+    await service.createToolMessage([], model);
+    service.createMessageStream([], model.id);
+    service.createToolMessageStream([], model);
+
+    sinon.assert.notCalled(create);
+    sinon.assert.callCount(stream, 4);
+
+    for (const request of stream.getCalls()) {
+      expect(request.args[0].max_tokens).to.equal(128_000);
+    }
+  });
+
   it('rejects schema plus actual tool declarations before dispatch', async () => {
     const { service, create, toolProcessor } = fixture();
 
@@ -73,8 +90,8 @@ describe('AnthropicService explicit effort', () => {
 
           expect(options).to.deep.equal({ signal: controller.signal });
           expect(body.output_config).to.deep.equal(providerModel === 'claude-sonnet-5' ? { effort: 'low' } : undefined);
-          expect(body.max_tokens).to.equal(providerModel === 'claude-sonnet-5' ? 4096 : 10001);
-          expect(body.thinking).to.deep.equal(providerModel === 'claude-sonnet-5' ? undefined : { type: 'enabled', budget_tokens: 10000 });
+          expect(body.max_tokens).to.equal(4096);
+          expect(body.thinking).to.deep.equal(providerModel === 'claude-sonnet-5' ? undefined : { type: 'enabled', budget_tokens: 4095 });
         });
       }
     }

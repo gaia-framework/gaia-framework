@@ -8,8 +8,8 @@ import { LoggerService } from "../../../../../domain/ports/services/LoggerServic
 import { DefaultToolExecutor } from "../../../tools/executors/DefaultToolExecutor.js";
 import { AnthropicService } from "./AnthropicService.js";
 import { assertAnthropicStructuredOutput, supportsAnthropicStructuredOutput } from './AnthropicStructuredOutputPolicy.js';
-import { resolveAnthropicThinkingPolicy } from './AnthropicThinkingPolicy.js';
-import { contextSummaryOutputCap, delegatedOutputCap, isAccountedModelRequest, reserveContextSummary } from '../../execution/ModelRequestPolicy.js';
+import { resolveAnthropicRequestBudget } from './AnthropicThinkingPolicy.js';
+import { contextSummaryOutputCap, reserveContextSummary } from '../../execution/ModelRequestPolicy.js';
 import CoreTypes from "../../../../di/types.js";
 import { LLMInputContentItem, Message, MessageContentInput } from "../../../../../domain/models/messages/Message.js";
 import { ClaudeChatMessageMapper } from "../../../../mappers/chat/anthropic/ClaudeChatMessageMapper.js";
@@ -123,7 +123,7 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
         throw new Error(`Invalid model for Anthropic: ${model}`);
       }
 
-      const maxTokens = this.outputBudget(modelInfo, options.settings?.maxTokens, toolExecutionContext);
+      const maxTokens = resolveAnthropicRequestBudget(modelInfo, options.settings?.maxTokens, toolExecutionContext).max_tokens;
       const effectiveInstructions = modelInfo.supportsInstructions
         ? instructions || this.getSystemMessageText(messages)
         : undefined;
@@ -224,7 +224,7 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
       throw new Error(`Invalid model for Anthropic: ${model}`);
     }
 
-    const maxTokens = this.outputBudget(modelInfo, options.settings?.maxTokens, toolExecutionContext);
+    const maxTokens = resolveAnthropicRequestBudget(modelInfo, options.settings?.maxTokens, toolExecutionContext).max_tokens;
     const effectiveInstructions = modelInfo.supportsInstructions
       ? instructions || this.getSystemMessageText(messages)
       : undefined;
@@ -258,8 +258,9 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
       return;
     }
 
+    const prepare = this.contextPreparation(toolExecutionContext, modelInfo, maxTokens, [], effectiveInstructions);
     const response = await this.requestWithoutToolSupport(
-      mappedMessages,
+      prepare ? await prepare(mappedMessages) : mappedMessages,
       model,
       effectiveInstructions,
       maxTokens,
@@ -456,30 +457,9 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
 
     if (!info) throw createAIExecutionFailure('provider_request_rejected');
 
-    const policy = resolveAnthropicThinkingPolicy(info.providerModel);
-    const minimum = policy.thinking?.type === 'enabled' ? 1025 : policy.minimumMaxTokens;
-
-    if (settings?.maxTokens !== undefined && settings.maxTokens < minimum) throw createAIExecutionFailure('provider_request_rejected');
-
-    const maxTokens = settings?.maxTokens ?? this.outputBudget(info);
-
-    if (!Number.isSafeInteger(maxTokens) || maxTokens < minimum || (info.maxOutputTokens !== undefined && maxTokens > info.maxOutputTokens))
-      throw createAIExecutionFailure('provider_request_rejected');
+    const maxTokens = resolveAnthropicRequestBudget(info, settings?.maxTokens).max_tokens;
 
     return { ...settings, maxTokens };
-  }
-
-  private outputBudget(model: LLMInfo, requested?: number, context?: ToolExecutionContext): number {
-    const configured = delegatedOutputCap(requested, context) ?? model.defaultSettings?.maxTokens ?? 2000;
-    const minimum = resolveAnthropicThinkingPolicy(model.providerModel, configured, context).minimumMaxTokens;
-    const maxTokens = Math.max(configured, minimum);
-
-    if (!Number.isSafeInteger(configured) || configured < 1 || (isAccountedModelRequest(context) && configured < minimum)
-      || (model.maxOutputTokens !== undefined && maxTokens > model.maxOutputTokens)) {
-      throw createAIExecutionFailure('provider_request_rejected');
-    }
-
-    return maxTokens;
   }
 
   async getModels(): Promise<LLMInfo[]> {

@@ -95,7 +95,7 @@ describe("GoogleConfig", () => {
         supportsReasoning: true,
       });
       expect(profile.info.supportedReasoningEfforts).to.deep.equal(efforts);
-      expect(profile.info.defaultSettings).to.deep.equal({ maxTokens: 32_768 });
+      expect(profile.info.defaultSettings?.maxTokens).to.be.undefined;
       expect(profile.info.inputModalities).to.deep.equal(["text", "image", "video"]);
       expect(profile.info.outputModalities).to.deep.equal(["text"]);
       expect(profile.info.supportsConversationalImageEditing).to.be.undefined;
