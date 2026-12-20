@@ -61,6 +61,7 @@
 .login-page__theme-toggle {
   width: 40px;
   height: 40px;
+  padding: 0;
   display: inline-grid;
   place-items: center;
   border: 1px solid var(--login-border);
@@ -72,6 +73,11 @@
 
 .login-page__theme-toggle:hover {
   background: var(--gaia-dialog-hover);
+}
+
+/* Switch foregrounds with the panel so labels never fade through its new background. */
+.login-page :is(.btn, .login-link, .login-page__theme-toggle) {
+  transition: none;
 }
 
 .login-page__theme-toggle:focus-visible,
