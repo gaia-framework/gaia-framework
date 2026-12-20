@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import sinon from "sinon";
 import sharp from "sharp";
-import { GoogleGenAI, type Content, type Part } from "@google/genai";
+import { Files, FileState, GoogleGenAI, MediaProcessing, type Content, type Part } from "@google/genai";
 import { ConfigService } from "@gaia-framework/config";
 import { ToolProcessor } from "../../../src/core/infrastructure/ai/tools/processing/ToolProcessor.js";
 import type { LoggerService } from "../../../src/core/domain/ports/services/LoggerService.js";
@@ -125,6 +125,34 @@ describe("Google GenerateContent installed-SDK transport", function() {
       assert.equal(transportReservations, 1);
     });
   }
+
+  it("keeps video processing model-specific when the SDK reuses an uploaded clip", async () => {
+    const file = {
+      name: "files/fixture",
+      uri: "https://example.test/files/fixture",
+      state: FileState.ACTIVE,
+      expirationTime: new Date(Date.now() + 3_600_000).toISOString(),
+    };
+    const upload = sandbox.stub(Files.prototype, "upload").resolves(file);
+    sandbox.stub(Files.prototype, "get").resolves(file);
+
+    const clip: Content[] = [{
+      role: "user",
+      parts: [{ inlineData: { mimeType: "video/mp4", displayName: "fixture", data: "AQID" } }],
+    }];
+    const fileData = { mimeType: "video/mp4", fileUri: file.uri };
+
+    await service.getModelResponse(clip, "google/gemini-4-hydrogen");
+    await service.getModelResponse(clip, "google/gemini-helium");
+    await service.getModelResponse(clip, "google/gemini-3.7-flash");
+
+    sinon.assert.calledOnce(upload);
+    assert.deepEqual(requests.map(request => request.contents[0].parts?.[0]), [
+      { fileData, mediaProcessing: MediaProcessing.AGENTIC },
+      { fileData },
+      { fileData, mediaProcessing: MediaProcessing.STATIC },
+    ]);
+  });
 
   it("serializes Hydrogen's supported XHIGH value through the installed SDK", async () => {
     await service.getModelResponse(prompt, "google/gemini-4-hydrogen", {

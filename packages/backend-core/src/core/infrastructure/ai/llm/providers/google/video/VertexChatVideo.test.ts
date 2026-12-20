@@ -118,19 +118,25 @@ describe('Vertex chat and private video transport', () => {
     }
   });
 
-  it('keeps approved bytes inline for both static and agentic requests when no bucket is configured', async () => {
-    const staging = sinon.createStubInstance(VertexVideoStaging);
-    const transport = new VertexChatVideo(connection, staging);
+  it('preserves explicit static and agentic processing for both inline and staged clips', async () => {
     const staticProfile = vertexChatProfiles('global').find(p => p.info.providerModel === 'gemini-3.1-flash-lite')!;
 
     for (const [selected, processing] of [[profile, MediaProcessing.AGENTIC], [staticProfile, MediaProcessing.STATIC]] as const) {
-      const prepared = await transport.dispatch(contents, selected, undefined, identity);
+      const staging = sinon.createStubInstance(VertexVideoStaging);
+      const inline = new VertexChatVideo(connection, staging);
+      const staged = new VertexChatVideo({ ...connection, stagingBucket: 'isolated-bucket' }, staging);
+      const prepared = await inline.dispatch(contents, selected, undefined, identity);
 
       assert.deepEqual(prepared[0].parts?.[1], { inlineData: { mimeType: 'video/mp4', data: video.data }, mediaProcessing: processing });
+      sinon.assert.notCalled(staging.stage);
+
+      const uploaded = await staged.dispatch(contents, selected, undefined, identity);
+
+      assert.equal(uploaded[0].parts?.[1]?.mediaProcessing, processing);
+      assert.match(uploaded[0].parts?.[1]?.fileData?.fileUri ?? '', /^gs:\/\/isolated-bucket\//);
+      sinon.assert.calledOnce(staging.stage);
       assert.deepEqual(contents[0].parts?.[1], { inlineData: video });
     }
-
-    sinon.assert.notCalled(staging.stage);
   });
 
   it('derives the same immutable object across workers and scopes its URI to the deployment and media', async () => {
