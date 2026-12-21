@@ -7,11 +7,13 @@ import PersonalMemoryPreview from '../PersonalMemoryPreview';
 import { getPersonalMemoryPreview, isPersonalMemoryApproval } from '../personalMemoryPreviewPolicy';
 import { isMailTracking, mailTrackingPreview } from './mailTrackingPreview';
 import MailTrackingDetails from './MailTrackingDetails';
+import type { MailScheduleReview } from './useMailScheduleReview';
 
 type GatedToolCall = PendingRunApproval['gatedToolCalls'][number];
 
 type GatedToolCallCardProps = {
   toolCall: GatedToolCall;
+  scheduleReview: MailScheduleReview;
   compactArguments: boolean;
   openByDefault: boolean;
 };
@@ -61,6 +63,7 @@ const getArgumentCount = (toolCall: GatedToolCall) => {
 
 const GatedToolCallCard: React.FC<GatedToolCallCardProps> = ({
   toolCall,
+  scheduleReview,
   compactArguments,
   openByDefault,
 }) => {
@@ -88,7 +91,7 @@ const GatedToolCallCard: React.FC<GatedToolCallCardProps> = ({
         )}
       </summary>
       {isPersonalMemory && <PersonalMemoryPreview value={getPersonalMemoryPreview(toolCall)} />}
-      {tracking && <MailTrackingDetails preview={preview} />}
+      {tracking && <MailTrackingDetails preview={preview} scheduleKey={scheduleReview.keyFor(toolCall)} confirm={scheduleReview.confirm} />}
       {!tracking && !isPersonalMemory && (isEmailSend ? <GmailSendPreview value={displayArguments?.value} /> : isCalendarWrite ? <CalendarMutationPreview value={displayArguments?.value} toolName={toolCall.toolName} /> : displayArguments && (
         <ApprovalArguments
           displayArguments={displayArguments}

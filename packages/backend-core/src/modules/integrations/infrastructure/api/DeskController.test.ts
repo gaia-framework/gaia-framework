@@ -28,6 +28,7 @@ describe('Desk boundary and durable decisions', () => {
   let service: DeskService;
   let repository: KnexDeskRepository;
   let onLookup: (() => Promise<void>) | undefined;
+  let revokeDuringRead: boolean;
   let calls: string[];
   let authorized: boolean;
   let failAfterDispatch: boolean;
@@ -62,6 +63,7 @@ describe('Desk boundary and durable decisions', () => {
       },
     } as unknown as DeskAccess;
     onLookup = undefined;
+    revokeDuringRead = false;
     disabled = undefined;
     authorized = true;
     failAfterDispatch = false;
@@ -80,15 +82,22 @@ describe('Desk boundary and durable decisions', () => {
 
         return 'https://mail.google.com/mail/u/?authuser=owner%40example.com#all/ab12';
       },
-      checkDraft: async () => 'changed',
-      search: async (_token, query) => ({
-        entries: query.source === 'mail'
-          ? [{ id: 'mail-1', title: 'Release', detail: 'Draft', kind: 'mail', mailState: 'draft', canReply: false }]
-          : [],
-        partial: false,
-      }),
+      checkDraft: async () => {
+        if (revokeDuringRead) authorized = false;
+        return 'changed';
+      },
+      search: async (_token, query) => {
+        if (revokeDuringRead) authorized = false;
+        return {
+          entries: query.source === 'mail'
+            ? [{ id: 'mail-1', title: 'Release', detail: 'Draft', kind: 'mail', mailState: 'draft', canReply: false }]
+            : [],
+          partial: false,
+        };
+      },
       inspect: async ({ input }) => {
         previews++;
+        if (revokeDuringRead) authorized = false;
         if (swap && previews === 5) return ['second'];
 
         return [input.ids?.[0] ?? 'preview'];
@@ -126,6 +135,35 @@ describe('Desk boundary and durable decisions', () => {
     await request(app).post('/desk/search').send({ ...search, canReply: true }).expect(400);
     authorized = false;
     await request(app).post('/desk/search').send(search).expect(403);
+  });
+
+  it('withholds lookup results and draft status when access is lost during the provider read', async () => {
+    const draft = await prepare({ ...sent, kind: 'draft' });
+    await decision(draft).expect(200);
+    revokeDuringRead = true;
+    const search = { provider: 'google', providerAccountId: 'work', source: 'mail', query: 'Release' };
+    await request(app).post('/desk/search').send(search).expect(403);
+    authorized = true;
+    await request(app).post('/desk/items/' + draft.id + '/check-draft').send({}).expect(403);
+    expect(calls).to.deep.equal(['draft']);
+  });
+
+  it('does not retain a summary or read another batch item after losing provider access', async () => {
+    revokeDuringRead = true;
+    const input = { provider: 'microsoft', providerAccountId: 'work', title: 'Inbox', ids: ['one', 'two'] };
+    await request(app).post('/desk/prepare').send({ ...input, kind: 'summary' }).expect(403);
+    authorized = true;
+    await request(app).post('/desk/prepare').send({ ...input, kind: 'organize', action: 'archive' }).expect(403);
+    expect(previews).to.equal(2);
+    expect((await service.list('owner')).items).to.be.empty;
+    expect(calls).to.be.empty;
+  });
+
+  it('does not save a private nickname when the connected address book is revoked during verification', async () => {
+    onLookup = async () => { authorized = false; };
+    const source = { provider: 'google', providerAccountId: 'work', id: 'person', version: '1', email: contact.email };
+    await request(app).post('/desk/prepare').send({ ...contact, recipientSources: [source] }).expect(403);
+    expect((await service.list('owner')).items).to.be.empty;
   });
 
   it('resolves a message only in the authorized mailbox, with no URL supplied by the client', async () => {

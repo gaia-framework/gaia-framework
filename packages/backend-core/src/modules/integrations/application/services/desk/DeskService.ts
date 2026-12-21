@@ -64,6 +64,14 @@ function parts(input: DeskInput) {
   return input.kind === 'organize' ? input.ids!.map(id => ({ ...input, ids: [id] })) : [input];
 }
 
+// A provider read may outlive its grant. Verify before exposing or retaining its result.
+async function verifiedRead<T>(pending: Promise<T>, verify: () => Promise<void>) {
+  const result = await pending;
+  await verify();
+
+  return result;
+}
+
 @injectable()
 export class DeskService {
   constructor(
@@ -166,8 +174,7 @@ export class DeskService {
 
     return this.access.use(userId, target, [google ? 'gmail.read' : 'outlook.read'], async ({ token, sender, verify }) => {
       if (!this.gateway.messageLink) throw new AppError(422, 'Open the message in your mailbox.');
-      const url = await this.gateway.messageLink(token, google, sender, target.messageId);
-      await verify();
+      const url = await verifiedRead(this.gateway.messageLink(token, google, sender, target.messageId), verify);
 
       return { url };
     });
@@ -180,7 +187,12 @@ export class DeskService {
     const google = input.provider === 'google';
 
     return this.access.use(userId, input, google ? ['gmail.read', 'gmail.drafts'] : ['outlook.read', 'outlook.drafts'],
-      async ({ token }) => ({ status: await this.gateway.checkDraft?.(token, input, result) ?? 'unavailable' }));
+      async ({ token, verify }) => {
+        const status = this.gateway.checkDraft
+          ? await verifiedRead(this.gateway.checkDraft(token, input, result), verify) : 'unavailable';
+
+        return { status };
+      });
   }
 
   async download(userId: string, id: string) {
@@ -199,7 +211,7 @@ export class DeskService {
 
   search(userId: string, query: DeskSearch) {
     return observeDesk(this.meters, 'lookup', () => this.access.use(
-      userId, query, [readPermission(query)], ({ token }) => this.gateway.search(token, query),
+      userId, query, [readPermission(query)], ({ token, verify }) => verifiedRead(this.gateway.search(token, query), verify),
     ));
   }
 
@@ -247,8 +259,8 @@ export class DeskService {
       return this.gateway.contact(account.token, false, source.id).catch(account.reject);
     }
 
-    return this.access.use(userId, source, ['contacts.read'], ({ token }) =>
-      this.gateway.contact(token, source.provider === 'google', source.id));
+    return this.access.use(userId, source, ['contacts.read'], ({ token, verify }) =>
+      verifiedRead(this.gateway.contact(token, source.provider === 'google', source.id), verify));
   }
 
   // Resolve private nicknames before acquiring provider leases. A link can only target
@@ -311,10 +323,10 @@ export class DeskService {
       return ['Private to your GAIA account', ...details];
     }
 
-    return this.access.use(userId, input, permissions(input), async ({ token, sender }) => {
+    return this.access.use(userId, input, permissions(input), async ({ token, sender, verify }) => {
       details.push(input.provider + ' · ' + sender);
       for (const part of parts(input)) {
-        const preview = await this.gateway.inspect({ input: part, sender, token, document });
+        const preview = await verifiedRead(this.gateway.inspect({ input: part, sender, token, document }), verify);
         details.push(...preview);
       }
 

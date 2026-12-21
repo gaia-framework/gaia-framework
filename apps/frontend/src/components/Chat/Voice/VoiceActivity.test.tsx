@@ -7,7 +7,10 @@ import type { SubagentDto } from '@gaia-framework/browser-sdk';
 
 const fixtures = vi.hoisted(() => ({
   message: vi.fn(),
-  services: { subagentsService: { findActiveParentRun: vi.fn(async () => undefined), listSubagents: vi.fn(async () => [] as SubagentDto[]) } },
+  services: {
+    subagentsService: { findActiveParentRun: vi.fn(async () => undefined), listSubagents: vi.fn(async () => [] as SubagentDto[]) },
+    insightsService: { mailBriefings: vi.fn() },
+  },
   subagents: vi.fn(),
   second: undefined as unknown,
   review: {
@@ -139,6 +142,37 @@ it.each([true, false])('requires an exact in-call briefing preview before approv
     expect(approve).toBeDisabled();
     expect(dialog.getByRole('alert')).toHaveTextContent('exact mail settings');
     expect(fixtures.review.decide).not.toHaveBeenCalled();
+  }
+});
+
+it.each([true, false])('locks the in-call cancellation until the matching schedule loads (available = %s)', async available => {
+  const id = 'ea89d666-4c4a-41e7-a8dd-33374dea70d0';
+  const lookup = Promise.withResolvers<unknown>();
+  fixtures.services.insightsService.mailBriefings.mockReturnValueOnce(lookup.promise);
+  const call = { providerCallId: 'mail', toolName: 'cancel_mail_tracking', summary: 'Cancel this check',
+    requestedPayloadPreview: { type: 'briefing', id } };
+  const pendingApproval = { approvalRequestId: 'stop', status: 'pending', gatedToolCalls: [call] };
+  fixtures.second = { ...fixtures.review, state: { run: { id: 'second', status: 'running' }, snapshot: { pendingApproval } } };
+  render(<LiveVoiceControls live={{ ...live, taskIds: ['second'], pendingRequests: [] }} ready recordingAllowed={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Activity' }));
+  const approve = dialog.getByRole('button', { name: 'Approve' });
+  const reject = dialog.getByRole('button', { name: 'Reject' });
+  expect(approve).toBeDisabled();
+  expect(reject).toBeEnabled();
+  await act(async () => {
+    if (available) lookup.resolve({ items: [{ id, provider: 'google', providerAccountId: 'work', localTime: '09:15',
+      timeZone: 'America/Chicago', weekdaysOnly: true, lookbackHours: 24 }] });
+    else lookup.reject(new Error('offline'));
+  });
+  if (available) {
+    expect(approve).toBeEnabled();
+    fireEvent.click(approve);
+    expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('stop', 'approve');
+  } else {
+    expect(approve).toBeDisabled();
+    fireEvent.click(reject);
+    expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('stop', 'reject');
   }
 });
 

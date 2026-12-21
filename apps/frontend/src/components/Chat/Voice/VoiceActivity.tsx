@@ -8,6 +8,7 @@ import { useSubagentTaskGroups } from '../../../hooks/useSubagentTaskGroups';
 import type { VoiceTaskReview } from '../../../services/voice/VoiceTaskReview';
 import { voiceTaskPresentation } from '../../../services/voice/VoiceTaskPresentation';
 import { reviewableTools } from '../Tools/toolApprovalPolicy';
+import { useMailScheduleReview, type MailScheduleReview } from '../Tools/useMailScheduleReview';
 import ToolApprovalContent from '../Tools/ToolApprovalContent';
 import Message from '../Messages/Message';
 import { ConversationSubagents } from '../Subagents/ConversationSubagents';
@@ -54,7 +55,7 @@ function status(review?: VoiceTaskReview): string {
   return (review?.state?.run.statusDetail ?? review?.state?.run.status ?? 'Loading').replaceAll('_', ' ');
 }
 
-function TaskDetails({ review, visible }: { review?: VoiceTaskReview; visible: boolean }) {
+function TaskDetails({ review, visible, schedules }: { review?: VoiceTaskReview; visible: boolean; schedules: MailScheduleReview }) {
   const state = review?.state;
   const result = state?.result?.message;
   const approval = state?.snapshot.pendingApproval;
@@ -81,13 +82,13 @@ function TaskDetails({ review, visible }: { review?: VoiceTaskReview; visible: b
         {review?.answering ? 'Sending…' : review?.answerSubmittedFor === context.holdId ? 'Answer submitted' : review?.retryAnswerText ? 'Retry answer' : 'Send answer'}
       </Button>
     </Form>}
-    {approval?.status === 'pending' && <ToolApprovalContent pendingApproval={approval} compactHeading />}
+    {approval?.status === 'pending' && <ToolApprovalContent pendingApproval={approval} scheduleReview={schedules} compactHeading />}
     {state && <Message message={{
       ...result, id: result?.id ?? state.run.id, runId: state.run.id, role: 'assistant', content: displayContent,
     }} activity={<SubagentsPanel parentRunId={state.run.id} active={isActive(review)} embedded />} />}
   </div>;
 }
-function TaskActions({ review }: { review?: VoiceTaskReview }) {
+function TaskActions({ review, schedulesReady }: { review?: VoiceTaskReview; schedulesReady: boolean }) {
   const approval = review?.state?.snapshot.pendingApproval;
   return <>
     {review?.state && isActive(review) && <div className="voice-activity-cancel">
@@ -98,7 +99,7 @@ function TaskActions({ review }: { review?: VoiceTaskReview }) {
     {approval?.status === 'pending' && <div className="voice-activity-decisions" aria-label="Approval decision">
       <Button variant="outline-secondary" disabled={review?.decision !== null}
         onClick={() => void review?.decide(approval.approvalRequestId, 'reject')}>{review?.decision === 'reject' ? 'Rejecting…' : 'Reject'}</Button>
-      <Button variant="primary" disabled={review?.decision !== null || !reviewableTools(approval).canApprove}
+      <Button variant="primary" disabled={review?.decision !== null || !schedulesReady || !reviewableTools(approval).canApprove}
         onClick={() => void review?.decide(approval.approvalRequestId, 'approve')}>{review?.decision === 'approve' ? 'Approving…' : 'Approve'}</Button>
     </div>}
   </>;
@@ -166,6 +167,7 @@ export function VoiceActivity({ live, onReturn, videoReview }: {
   const needsAttention = childApproval || requests.some(request => request.question) || live.taskIds.some(id => attention(reviews[id]));
   const activityVariant = needsAttention ? 'outline-warning' : 'outline-secondary';
   const selectedReview = selected ? reviews[selected] : undefined;
+  const schedules = useMailScheduleReview(selectedReview?.state?.snapshot.pendingApproval);
   useLayoutEffect(() => {
     if (onReturn) setOpen(false);
   }, [onReturn]);
@@ -254,13 +256,13 @@ export function VoiceActivity({ live, onReturn, videoReview }: {
                 {isActive(selectedReview) && !attention(selectedReview) && <Spinner as="span" size="sm" animation="border" aria-hidden="true" />}
                 {status(selectedReview)}
               </p>
-              <TaskDetails review={selectedReview} visible={open} />
+              <TaskDetails review={selectedReview} visible={open} schedules={schedules} />
             </section>
           </section> : <p className="voice-activity-empty">Select a task to view its details.</p>}
         </div>
         </ConversationSubagents>
       </Modal.Body>
-      {selectedReview?.state && !inspectingSubagents && (isActive(selectedReview) || selectedReview.state.snapshot.pendingApproval?.status === 'pending') && <Modal.Footer className="voice-activity-footer"><TaskActions review={selectedReview} /></Modal.Footer>}
+      {selectedReview?.state && !inspectingSubagents && (isActive(selectedReview) || selectedReview.state.snapshot.pendingApproval?.status === 'pending') && <Modal.Footer className="voice-activity-footer"><TaskActions review={selectedReview} schedulesReady={schedules.ready} /></Modal.Footer>}
     </Modal>
   </>;
 }

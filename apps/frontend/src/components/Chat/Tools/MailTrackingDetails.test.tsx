@@ -63,8 +63,46 @@ describe('Mail tracking approvals', () => {
     insightsService.mailBriefings.mockResolvedValueOnce({ items: [{ ...briefing, id }] });
     show(request('cancel_mail_tracking', { id, type: 'briefing' }));
     expect(screen.getByText(id)).toBeVisible();
+    expect(screen.getByText('Approve')).toBeDisabled();
     expect(await screen.findByText(/09:15.*America\/New_York/)).toBeVisible();
+    expect(screen.getByText('Approve')).toBeEnabled();
     expect(insightsService.mailFollowUps).not.toHaveBeenCalled();
+  });
+
+  it('requires every schedule in a batch and permits rejecting a missing target', async () => {
+    insightsService.mailBriefings.mockResolvedValueOnce({ items: [{ ...briefing, id }] });
+    insightsService.mailFollowUps.mockResolvedValueOnce({ items: [] });
+    const approval = request('cancel_mail_tracking', { id, type: 'briefing' });
+    const second = request('cancel_mail_tracking', { id, type: 'followUp' }).gatedToolCalls[0];
+    approval.gatedToolCalls.push({ ...second, providerCallId: 'second' });
+    show(approval);
+    expect(await screen.findByText(/09:15.*America\/New_York/)).toBeVisible();
+    expect(await screen.findByText(/no longer available/)).toBeVisible();
+    expect(screen.getByText('Approve')).toBeDisabled();
+    expect(screen.getByText('Reject')).toBeEnabled();
+  });
+
+  it('rejects a partial schedule even when its ID matches', async () => {
+    insightsService.mailBriefings.mockResolvedValueOnce({ items: [{ id, provider: 'google' }] });
+    show(request('cancel_mail_tracking', { id, type: 'briefing' }));
+    expect(await screen.findByText(/Couldn’t verify/)).toBeVisible();
+    expect(screen.getByText('Approve')).toBeDisabled();
+    expect(screen.getByText('Reject')).toBeEnabled();
+  });
+
+  it('does not carry a verified schedule into another approval for the same target', async () => {
+    insightsService.mailFollowUps.mockResolvedValueOnce({ items: [{ ...follow, id }] }).mockRejectedValueOnce(new Error('offline'));
+    const approval = request('cancel_mail_tracking', { id, type: 'followUp' });
+    const content = (pendingApproval: PendingRunApproval) => <ToolApprovalMessage pendingApproval={pendingApproval}
+      decisionInFlight={null} onApprovalDecision={vi.fn()} />;
+    const view = render(content(approval));
+    expect(await screen.findByText(/sam@example.org/)).toBeVisible();
+    expect(screen.getByText('Approve')).toBeEnabled();
+    view.rerender(content({ ...approval, approvalRequestId: 'replacement' }));
+    expect(screen.getByText('Approve')).toBeDisabled();
+    expect(await screen.findByText(/Couldn’t verify/)).toBeVisible();
+    expect(screen.getByText('Approve')).toBeDisabled();
+    expect(screen.getByText('Reject')).toBeEnabled();
   });
 
   it.each([
