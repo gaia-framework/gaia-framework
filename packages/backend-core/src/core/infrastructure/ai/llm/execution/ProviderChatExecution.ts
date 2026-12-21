@@ -1,3 +1,4 @@
+import { observeChatCompletion } from '../../../services/chat/InferenceObservation.js';
 import { hasMediaRetrievalTools } from '../context/MediaRetrievalAvailability.js';
 import { mergeAssistantDisplayContentPrefix } from '../../../../domain/models/messages/ContentItemGuards.js';
 import type { ContentItem } from '../../../../domain/models/messages/Message.js';
@@ -176,7 +177,8 @@ export function createProviderChatContextAdapter<T extends ChatContextMessage>(
       countSummaryTokens: history => Promise.resolve(estimateChatRequestTokens({ messages: summaryInput(history), model: options.model }, modelInfo?.providerModel)),
       summarize: async (history, maxTokens, signal) => {
         const settle = await reserveContextSummary(maxTokens, options.toolExecutionContext);
-        const response = await request(summaryInput(history), options.model, [], { ...options.settings, maxTokens }, signal);
+        const response = await observeChatCompletion(options.model,
+          () => request(summaryInput(history), options.model, [], { ...options.settings, maxTokens }, signal), signal);
 
         await settle?.(chatCompletionUsage(response.usage));
         const choice = response.choices[0];

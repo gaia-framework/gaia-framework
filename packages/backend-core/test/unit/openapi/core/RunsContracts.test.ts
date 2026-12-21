@@ -6,6 +6,7 @@ import { ConfigService } from '@gaia-framework/config';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import type { FormatsPlugin } from 'ajv-formats';
+import { RunInspectionService } from '../../../../src/core/application/services/runs/RunInspectionService.js';
 import { RunsController } from '../../../../src/core/infrastructure/api/v1/controllers/runs/RunsController.js';
 import { RunAppServiceImpl } from '../../../../src/core/application/services/runs/RunAppServiceImpl.js';
 import type { RunAppService } from '../../../../src/core/application/services/runs/RunAppService.js';
@@ -52,6 +53,7 @@ describe('Runs HTTP contracts', () => {
 
   function setup() {
     const service = sandbox.createStubInstance(RunAppServiceImpl);
+    const inspection = sandbox.createStubInstance(RunInspectionService);
 
     service.resolveRunEventForDelivery.callsFake(async event => event);
     const tracker = sandbox.createStubInstance(InMemoryRunSseConnectionTracker);
@@ -59,11 +61,11 @@ describe('Runs HTTP contracts', () => {
     tracker.register.returns(() => { });
 
     return {
-      service,
+      service, inspection,
       controller: new RunsController(
         sandbox.createStubInstance(ConfigService), service,
         sandbox.createStubInstance(InMemoryRunEventBus), sandbox.createStubInstance(WinstonLoggerService),
-        tracker, sandbox.createStubInstance(InMemoryRunEventTimingTracker),
+        tracker, sandbox.createStubInstance(InMemoryRunEventTimingTracker), undefined, inspection,
       ),
     };
   }
@@ -84,6 +86,40 @@ describe('Runs HTTP contracts', () => {
 
     return validate;
   }
+
+  it('validates the inspection path, enforces authentication and conceals other owners', async () => {
+    const { controller, inspection } = setup();
+    const validate = validator('/components/schemas/CoreRunInspection');
+    const runId = '6f246d2a-7c17-4e7d-8492-8e9278c61f91';
+    const invoke = async (userId?: string, id = runId) => {
+      const response = nodeMocksHttp.createResponse();
+      const req = nodeMocksHttp.createRequest<AuthenticatedRequest>({ userId, params: { runId: id } });
+
+      await controller.getRunInspection(req, response);
+
+      return response;
+    };
+
+    expect((await invoke()).statusCode).to.equal(401);
+    expect((await invoke('owner', 'invalid')).statusCode).to.equal(400);
+    sinon.assert.notCalled(inspection.inspect);
+    inspection.inspect.resolves(null);
+    const missing = await invoke('other');
+    expect(missing.statusCode).to.equal(404);
+    expect(missing._getJSONData()).to.deep.equal({ error: 'Run not found' });
+    sinon.assert.calledOnceWithExactly(inspection.inspect, 'other', runId);
+    inspection.inspect.resolves({
+      runId, status: 'running', createdAt: time, context: {}, gaps: ['snapshot_unavailable'],
+      usage: { reservations: 1, unpriced: 1, missingTokenReports: 1 },
+      timeline: [{ kind: 'reservation', at: time, usage: {} }, { kind: 'approval', at: time, status: 'pending' }],
+    });
+    const response = await invoke('owner');
+    expect(response.statusCode).to.equal(200);
+    expect(response.getHeader('Cache-Control')).to.equal('private, no-store');
+    expect(validate(response._getJSONData()), JSON.stringify(validate.errors)).to.equal(true);
+    expect(validate({ ...response._getJSONData(), model: null })).to.equal(false);
+    expect(runsContract.paths['/{runId}/inspection']?.get?.security).to.deep.equal(readSecurity);
+  });
 
   it('documents and validates explicit active filtering while preserving the serialized listing envelope', async () => {
     const { service, controller } = setup();

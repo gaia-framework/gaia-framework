@@ -2210,18 +2210,74 @@ describe("NativeRunEngine", () => {
     });
   }
 
+  function observedLeaseFixture() {
+    const fixture = workspaceAttachmentFixture();
+    const lease = new AbortController();
+    const observeSkippedAttempt = sinon.stub();
+    Object.assign(engine, { traces: { observeSkippedAttempt } });
+    fixture.input.executionControl = {
+      ownerId: 'worker', abortSignal: lease.signal,
+      shouldContinue: () => !lease.signal.aborted, getStopReason: () => lease.signal.aborted ? 'lease_lost' : null,
+    };
+
+    return { ...fixture, lease, observeSkippedAttempt };
+  }
+
+  it('preserves lease loss before deadline settlement even when the observer throws', async () => {
+    const { run, input, lease, observeSkippedAttempt } = observedLeaseFixture();
+    input.execution!.deadlineAt = new Date(0).toISOString();
+    runEventSequenceGenerator.initialize.callsFake(async () => lease.abort('lease_lost'));
+    observeSkippedAttempt.throws(new Error('Telemetry unavailable'));
+
+    await engine.startRun(input);
+
+    sinon.assert.calledOnceWithExactly(observeSkippedAttempt, run.id, 'lease_lost');
+    sinon.assert.notCalled(runRepository.update);
+    sinon.assert.notCalled(runEventRepository.append);
+    sinon.assert.notCalled(chatService.executeEvents);
+  });
+
+  for (const boundary of ['before attachment', 'after attachment', 'while streaming', 'at stream end'] as const) {
+    it(`attributes lease loss ${boundary} to the attempt without finalizing the Run`, async () => {
+      const { run, input, attach, lease, observeSkippedAttempt } = observedLeaseFixture();
+
+      if (boundary === 'before attachment') {
+        runRepository.update.callsFake(async value => {
+          lease.abort('lease_lost');
+          return Object.assign(run, value);
+        });
+      } else if (boundary === 'after attachment') {
+        attach.callsFake(async () => lease.abort('lease_lost'));
+      }
+
+      chatService.executeEvents.callsFake(() => (async function*(): AsyncGenerator<LLMExecutionEvent> {
+        lease.abort('lease_lost');
+        if (boundary === 'while streaming') yield {
+          event: 'message.completed', type: 'message.completed',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'Late response.' }] },
+        };
+      })());
+
+      await engine.startRun(input);
+
+      sinon.assert.calledOnceWithExactly(observeSkippedAttempt, run.id, 'lease_lost');
+      if (boundary === 'before attachment') sinon.assert.notCalled(attach);
+      else sinon.assert.calledOnce(attach);
+      if (boundary === 'before attachment' || boundary === 'after attachment') sinon.assert.notCalled(chatService.executeEvents);
+      else sinon.assert.calledOnce(chatService.executeEvents);
+      expect(run.status).to.equal('running');
+      sinon.assert.notCalled(messageRepository.save);
+      sinon.assert.notCalled(runEventRepository.append);
+    });
+  }
+
   for (const reason of ['cancellation', 'deadline', 'lease loss'] as const) {
     it(`aborts attachment on ${reason} without opening the provider`, async () => {
       const clock = sinon.useFakeTimers();
 
       try {
-        const { run, input, attach, cleanup } = workspaceAttachmentFixture();
+        const { run, input, attach, cleanup, lease, observeSkippedAttempt } = observedLeaseFixture();
         const entered = createDeferred<void>();
-        const lease = new AbortController();
-        input.executionControl = {
-          ownerId: 'worker', abortSignal: lease.signal,
-          shouldContinue: () => !lease.signal.aborted, getStopReason: () => lease.signal.aborted ? 'lease_lost' : null
-        };
 
         if (reason === 'deadline') input.execution!.deadlineAt = new Date(Date.now() + 100).toISOString();
 
@@ -2256,6 +2312,9 @@ describe("NativeRunEngine", () => {
         sinon.assert.notCalled(chatService.executeEvents);
         expect(attach.firstCall.args[4]?.aborted).to.equal(true);
         expect(run.status).to.equal(reason === 'cancellation' ? 'cancelled' : 'running');
+
+        if (reason === 'lease loss') sinon.assert.calledOnceWithExactly(observeSkippedAttempt, run.id, 'lease_lost');
+        else sinon.assert.notCalled(observeSkippedAttempt);
 
         if (reason === 'deadline') expect(run.statusDetail).to.equal('waiting_for_budget');
 
@@ -3874,8 +3933,9 @@ describe("NativeRunEngine", () => {
 
   it("stops without terminal side effects when execution control is lost", async () => {
     const approvals = sinon.createStubInstance(DefaultRunApprovalService);
+    const observeSkippedAttempt = sinon.spy();
 
-    Object.assign(engine, { runApprovalService: approvals });
+    Object.assign(engine, { runApprovalService: approvals, traces: { observeSkippedAttempt } });
     const run = {
       id: "run-1",
       conversationId: "conversation-1",
@@ -3910,6 +3970,7 @@ describe("NativeRunEngine", () => {
       },
     });
 
+    sinon.assert.calledOnceWithExactly(observeSkippedAttempt, run.id, 'lease_lost');
     sinon.assert.calledOnce(runRepository.update);
     sinon.assert.notCalled(runEventRepository.append);
     sinon.assert.notCalled(messageRepository.save);

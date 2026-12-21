@@ -7,39 +7,66 @@ receivers:
         endpoint: 0.0.0.0:4317
 
 processors:
-  batch: {}
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 384
+    spike_limit_mib: 96
+  transform/privacy:
+    # Defense in depth for spans produced by auto-instrumentation.
+    trace_statements:
+      - context: span
+        statements:
+          - delete_matching_keys(span.attributes, "^(http[.](url|target|request[.]header[.].*|response[.]header[.].*)|url[.](full|path|query))$")
+          - delete_matching_keys(span.attributes, "^(db[.](statement|query[.]text)|exception[.](message|stacktrace))$")
+          - delete_matching_keys(span.attributes, "^(gen_ai[.](input[.]messages|output[.]messages|system_instructions|tool[.]call[.](arguments|result)))$")
+      - context: spanevent
+        statements:
+          - delete_matching_keys(spanevent.attributes, "^(http[.](url|target|request[.]header[.].*|response[.]header[.].*)|url[.](full|path|query))$")
+          - delete_matching_keys(spanevent.attributes, "^(db[.](statement|query[.]text)|exception[.](message|stacktrace))$")
+          - delete_matching_keys(spanevent.attributes, "^(gen_ai[.](input[.]messages|output[.]messages|system_instructions|tool[.]call[.](arguments|result)))$")
+    log_statements:
+      - context: log
+        statements:
+          - delete_matching_keys(log.attributes, "^(http[.](url|target|request[.]header[.].*|response[.]header[.].*)|url[.](full|path|query))$")
+          - delete_matching_keys(log.attributes, "^(db[.](statement|query[.]text)|exception[.](message|stacktrace))$")
+          - delete_matching_keys(log.attributes, "^(gen_ai[.](input[.]messages|output[.]messages|system_instructions|tool[.]call[.](arguments|result)))$")
 
 exporters:
-  otlp/jaeger:
+  otlp_grpc/jaeger:
     endpoint: jaeger:4317
+    sending_queue: &export_queue
+      sizer: items
+      queue_size: 20000
+      batch:
+        enabled: true
+        min_size: 512
+        max_size: 1024
+        flush_timeout: 200ms
     tls:
       insecure: true
   zipkin:
-    endpoint: "http://zipkin:9411/api/v2/spans"
+    sending_queue: *export_queue
+    endpoint: http://zipkin:9411/api/v2/spans
   prometheus:
-    endpoint: "0.0.0.0:8889" 
-  otlphttp:
+    endpoint: 0.0.0.0:8889
+    metric_expiration: 3m
+    translation_strategy: UnderscoreEscapingWithSuffixes
+    enable_open_metrics: true
+  otlp_http/loki:
+    sending_queue: *export_queue
     endpoint: http://loki:3100/otlp
-  debug: {}
-  # For local debugging purposes
-  file/logs:
-    path: /out/otel-logs.jsonl
-  file/traces:
-    path: /out/otel-traces.jsonl
-  file/metrics:
-    path: /out/otel-metrics.jsonl
 
 service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [batch]
-      exporters: [otlp/jaeger, zipkin, file/traces]
+      processors: [memory_limiter, transform/privacy]
+      exporters: [otlp_grpc/jaeger, zipkin]
     metrics:
       receivers: [otlp]
-      processors: [batch]
-      exporters: [prometheus, file/metrics]
+      processors: [memory_limiter]
+      exporters: [prometheus]
     logs:
       receivers: [otlp]
-      processors: [batch]
-      exporters: [otlphttp, debug, file/logs]
+      processors: [memory_limiter, transform/privacy]
+      exporters: [otlp_http/loki]

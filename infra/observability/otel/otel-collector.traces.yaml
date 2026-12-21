@@ -1,0 +1,8 @@
+# Read only exporter settings. The base trace pipeline still applies privacy filtering.
+exporters:
+  otlp_http/forward: ${file:/run/secrets/gaia_trace_exporter}
+
+service:
+  pipelines:
+    traces:
+      exporters: [otlp_grpc/jaeger, zipkin, otlp_http/forward]

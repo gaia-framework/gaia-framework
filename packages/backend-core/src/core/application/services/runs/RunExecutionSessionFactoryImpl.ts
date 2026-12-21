@@ -1,3 +1,5 @@
+import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
+import type { RunTraceContext } from '../../../domain/ports/services/runs/RunTraceContext.js';
 import type { WorkspaceRun } from '../../../../shared/domain/models/workspaces/WorkspaceRun.js';
 import type { WorkspaceRunAppService } from '../../../../shared/application/services/workspaces/WorkspaceRunAppService.js';
 import { SharedTypes } from '../../../../shared/di/types.js';
@@ -38,6 +40,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
     @inject(CoreTypes.MediaPageService) @optional() private readonly mediaPages?: MediaPageService,
     @inject(CoreTypes.LoggerService) @optional() private readonly logger?: LoggerService,
     @inject(SharedTypes.WorkspaceRunAppService) @optional() private readonly workspaces?: WorkspaceRunAppService,
+    @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
   ) { }
 
   async create({ authority, userId, settings, signal }: Parameters<RunExecutionSessionFactory['create']>[0]) {
@@ -216,7 +219,6 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
           if (this.repository.confirmUnchanged) initialItems = structuredClone(initial.stored);
         }
 
-        const startedAt = performance.now();
         const mediaPrepared = mediaContext && adapter ? await mediaContext.prepare(candidate, adapter, {
           protect: template => this.protector.protect({
             checkpointId: authority.runId, runId: authority.runId, provider: binding.provider,
@@ -233,9 +235,13 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         const measuredInputTokens = projected.inputTokens !== undefined && (!mediaPrepared || isDeepStrictEqual(candidate, projected.items))
           ? projected.inputTokens : undefined;
         const context = settings.context ?? { mode: 'disabled' as const };
-        const prepared = await time('countAndCompact', () => settings.defaultContextBudget && context.mode === 'auto'
+        const startedAt = performance.now();
+        const prepare = () => time('countAndCompact', () => settings.defaultContextBudget && context.mode === 'auto'
           ? manager.prepareDefault(candidate, context, adapter, signal, measuredInputTokens)
           : manager.prepare(candidate, context, adapter, signal, measuredInputTokens));
+        const prepared = await (this.traces?.stage?.('context', prepare) ?? prepare());
+        const elapsed = performance.now() - startedAt;
+
         const next = {
           ...state,
           binding,
@@ -256,7 +262,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
             return this.repository.save({ ...next, workingContext: protectedInput }, authority, stored);
           });
         }
-        this.recordContextMetrics(binding.provider, prepared, toolRoundBudget.consumed - state.rounds, startedAt);
+        recordTelemetry(() => this.recordContextMetrics(binding.provider, prepared, toolRoundBudget.consumed - state.rounds, elapsed));
 
         firstRequest = false;
         preparedInput = prepared.items;
@@ -272,7 +278,11 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
           // reopen an unlimited retry loop against the same rejected boundary.
           latest = await this.repository.save({ ...latest, contextRecoveryBoundary: boundary }, authority);
 
-          const reduced = await manager.recover(preparedInput as readonly T[], settings.context ?? { mode: 'disabled' }, adapter, signal);
+          const recoveryStart = performance.now();
+          const recover = () => manager.recover(preparedInput as readonly T[], settings.context ?? { mode: 'disabled' }, adapter, signal);
+
+          const reduced = await (this.traces?.stage?.('context_recovery', recover) ?? recover());
+          const recoveryElapsed = performance.now() - recoveryStart;
 
           if (JSON.stringify(reduced.items) === JSON.stringify(preparedInput)) throw new RunContextManagementError('input_too_large');
 
@@ -282,6 +292,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
             compactions: latest.compactions + Number(reduced.compacted),
             contextCountingSkips: (latest.contextCountingSkips ?? 0) + Number(reduced.countingSkipped !== undefined),
           }, authority, saved.stored);
+          recordTelemetry(() => this.recordContextMetrics(binding.provider, reduced, 0, recoveryElapsed));
           preparedInput = reduced.items;
 
           return reduced.items;
@@ -293,12 +304,17 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
     };
   }
 
-  private recordContextMetrics(provider: RunExecutionBinding['provider'], prepared: PreparedRunContext<unknown>, completedRounds: number, startedAt: number) {
+  private recordContextMetrics(provider: RunExecutionBinding['provider'], prepared: PreparedRunContext<unknown>, completedRounds: number, elapsed: number) {
+    this.traces?.observeContext?.(prepared);
+    if (prepared.countingSkipped) {
+      this.metrics?.incrementCounter('run_context_count_skips_total', 1, { provider, reason: prepared.countingSkipped });
+    }
+
     this.metrics?.incrementCounter('run_tool_rounds_total', Math.max(0, completedRounds), { provider });
 
     if (prepared.compacted) {
       this.metrics?.incrementCounter('run_context_compactions_total', 1, { provider });
-      this.metrics?.recordHistogram('run_context_compaction_duration_ms', performance.now() - startedAt, { provider });
+      this.metrics?.recordHistogram('run_context_compaction_duration_ms', elapsed, { provider });
     }
 
     if (prepared.inputTokens !== undefined) {

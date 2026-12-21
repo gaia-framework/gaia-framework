@@ -1,3 +1,4 @@
+import { monitorRunQueue } from "../../orchestration/bullmq/monitorRunQueue.js";
 import { DelayedError, Queue, Worker, type Job, type WorkerOptions } from "bullmq";
 import { randomUUID } from "node:crypto";
 import { MetricsService } from "../../../domain/ports/metrics/MetricsService.js";
@@ -48,42 +49,7 @@ export function startRunWorker(
     workerAttributes,
   );
 
-  const recordQueueSnapshot = async (source: string, runId?: string) => {
-    try {
-      const counts = await queue.getJobCounts("waiting", "prioritized", "delayed", "active");
-      const queuedCount =
-        (counts.waiting ?? 0) +
-        (counts.prioritized ?? 0) +
-        (counts.delayed ?? 0);
-      const activeCount = counts.active ?? 0;
-      const jobs = await queue.getJobs(["waiting", "prioritized", "delayed"], 0, 0, true);
-      const oldestQueuedAgeMs = jobs[0]?.timestamp
-        ? Math.max(0, Date.now() - jobs[0].timestamp)
-        : 0;
-
-      metricsService.setGauge("run_queue_depth", queuedCount, queueAttributes);
-      metricsService.setGauge("run_active_count", activeCount, queueAttributes);
-      metricsService.setGauge("run_oldest_queued_age_ms", oldestQueuedAgeMs, queueAttributes);
-
-      loggerService.debug("[RunWorker] Queue snapshot recorded", {
-        source,
-        runId: runId ?? null,
-        dispatchClass,
-        queueName,
-        queuedCount,
-        activeCount,
-        oldestQueuedAgeMs,
-      });
-    } catch (error: any) {
-      loggerService.warn("[RunWorker] Failed to record queue snapshot", {
-        source,
-        runId: runId ?? null,
-        dispatchClass,
-        queueName,
-        error: error?.message || String(error),
-      });
-    }
-  };
+  const stopMonitoring = monitorRunQueue(queue, redisClient, metricsService, loggerService, dispatchClass, queueName);
 
   const worker = new Worker<RunJobData>(
     queueName,
@@ -118,8 +84,6 @@ export function startRunWorker(
           retry_source: "worker_attempt",
         });
       }
-
-      await recordQueueSnapshot("job_start", payload.runId);
 
       await executeWithRunProcessingLease({
         runId: payload.runId,
@@ -156,7 +120,6 @@ export function startRunWorker(
       dispatchClass,
       error: err?.message || String(err),
     });
-    void recordQueueSnapshot("job_failed", job?.data?.payload?.runId);
   });
 
   worker.on("ready", () => {
@@ -166,7 +129,6 @@ export function startRunWorker(
       queuePrefix,
       concurrency,
     });
-    void recordQueueSnapshot("worker_ready");
   });
 
   worker.on("completed", (job) => {
@@ -175,7 +137,6 @@ export function startRunWorker(
       runId: job.data?.payload?.runId,
       dispatchClass,
     });
-    void recordQueueSnapshot("job_completed", job.data?.payload?.runId);
   });
 
   worker.on("closed", () => {
@@ -189,6 +150,7 @@ export function startRunWorker(
       dispatchClass,
       queueName,
     });
+    stopMonitoring();
     void queue.close().catch(() => undefined);
   });
 

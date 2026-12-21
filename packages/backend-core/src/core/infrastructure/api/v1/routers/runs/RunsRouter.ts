@@ -48,6 +48,10 @@ export class RunsRouter {
       (req, res) => this.runsController.getRunToolResult(req, res)
     );
     this.router.get(
+      '/:runId/inspection',
+      (req, res) => this.runsController.getRunInspection(req, res)
+    );
+    this.router.get(
       '/:runId/execution',
       (req, res) => this.runsController.getRunExecutionStatus(req, res)
     );

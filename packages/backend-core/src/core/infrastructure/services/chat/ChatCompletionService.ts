@@ -1,3 +1,4 @@
+import { observeChatCompletion } from './InferenceObservation.js';
 import { inject, injectable } from "inversify";
 import { chatCompletionUsage } from './ProviderRequestUsage.js';
 import { settleToolBatch } from '../../ai/tools/executors/SettleToolBatch.js';
@@ -77,11 +78,13 @@ export class ChatCompletionService {
     settings?: LLMSettings | null,
     abortSignal?: AbortSignal | null,
     context?: ToolExecutionContext,
+    telemetryModel = model,
   ): Promise<ChatCompletion> {
     this.loggerService.info(`Initiating chat completion for model ${model}`);
     this.throwIfAborted(abortSignal);
 
-    const completion = await completionRequest([...messages], model, tools, settings, abortSignal);
+    const completion = await observeChatCompletion(telemetryModel,
+      () => completionRequest([...messages], model, tools, settings, abortSignal), abortSignal);
 
     await context?.onModelUsage?.(chatCompletionUsage(completion.usage));
 

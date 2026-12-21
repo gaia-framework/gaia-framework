@@ -1,3 +1,5 @@
+import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
+import type { RunTraceContext } from '../../../domain/ports/services/runs/RunTraceContext.js';
 import { prepareMemoryRange } from '../../../domain/ports/services/RunMemoryContext.js';
 import { sourceText } from '../../../domain/services/memory/MemorySourceText.js';
 import { projectPendingRunApprovalForDelivery } from '../../../domain/services/runs/RunApprovalDeliveryProjection.js';
@@ -200,6 +202,7 @@ export class RunAppServiceImpl implements RunAppService {
     @inject(CoreTypes.ToolAvailabilityService) @optional() private readonly toolAvailability?: ToolAvailabilityService,
     @inject(SharedTypes.ComputerAppService) @optional() private readonly computers?: ComputerAppService,
     @inject(CoreTypes.ImageEditingAppService) @optional() private readonly imageEditing?: ImageEditingAppService,
+    @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
   ) {}
 
 
@@ -451,7 +454,7 @@ export class RunAppServiceImpl implements RunAppService {
     automation?: AutomationRunIdentity & { runId: string; trigger?: Message },
     captureOwnerTurn?: true,
   ) {
-    return measureLatency(this.loggerService, 'run.admission', { conversationId: dto.conversationId }, async () => {
+    const admit = () => measureLatency(this.loggerService, 'run.admission', { conversationId: dto.conversationId }, async () => {
       const startedAt = Date.now();
       const timings: Record<string, number> = {};
 
@@ -504,10 +507,14 @@ export class RunAppServiceImpl implements RunAppService {
         contextScope,
       } = await timeStep(
         "prepareRunExecutionContext",
-        () => this.prepareRunExecutionContext(dto, conversation, runId, voice, execution, automation, captureOwnerTurn),
+        () => {
+          const prepare = () => this.prepareRunExecutionContext(dto, conversation, runId, voice, execution, automation, captureOwnerTurn);
+
+          return this.traces?.stage?.('prepare', prepare) ?? prepare();
+        },
       );
 
-      this.metricsService.incrementModelRequest(model);
+      recordTelemetry(() => this.metricsService.incrementModelRequest(model));
       const now = new Date();
 
       const run: Run = {
@@ -572,7 +579,9 @@ export class RunAppServiceImpl implements RunAppService {
       const firstToolProposal = matchVoiceProposal(voice, runId, savedTriggerMessage, {
         model, settings, instructions, tools, trimmedMessageHistory, contextScope,
       });
+      const traceContext = this.traces?.capture();
       const startRunInput = {
+        ...(traceContext && { traceContext }),
         ...(automation && 'phase' in automation && automation.phase === "evaluate" ? { watcherEvaluation: true as const } : {}),
         ...(firstToolProposal ? { firstToolProposal } : {}),
         ...(deferAudio && { deferAudio: true }),
@@ -731,6 +740,8 @@ export class RunAppServiceImpl implements RunAppService {
       };
 
     });
+
+    return this.traces?.stage?.('admission', admit) ?? admit();
   }
 
   private async resolveRunPlacement(request: CreateRunRequestDto, startedAt: number, explicitPlacementOnly: boolean) {
@@ -1936,10 +1947,30 @@ export class RunAppServiceImpl implements RunAppService {
           await step('voiceAuthority', async () => this.voiceGuard?.assertCurrent(runId, userId));
       }
 
-      const request = decision === "approved"
-        ? await step('recordDecision', () => this.runApprovalService!.approve(runId, approvalRequestId, userId, audit))
-        : await step('recordDecision', () => this.runApprovalService!.reject(runId, approvalRequestId, userId, audit));
+      const recordDecision = async () => {
+        const saved = decision === "approved"
+          ? await step('recordDecision', () => this.runApprovalService!.approve(runId, approvalRequestId, userId, audit))
+          : await step('recordDecision', () => this.runApprovalService!.reject(runId, approvalRequestId, userId, audit));
 
+        // Record only accepted decisions and keep their log on the approval span, before any requeue.
+        recordTelemetry(() => {
+          const elapsed = saved.decidedAt && saved.createdAt
+            ? saved.decidedAt.getTime() - saved.createdAt.getTime()
+            : Number.NaN;
+          const waitMs = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined;
+
+          recordTelemetry(() => this.traces?.observeApproval?.({
+            runId, traceContext: snapshot.input.traceContext, decision, waitMs, gatedCalls: saved.gatedToolCalls.length,
+          }));
+
+          this.metricsService.incrementCounter('run_approval_decisions_total', 1, { decision });
+          if (waitMs != null) this.metricsService.recordHistogram('run_approval_wait_ms', waitMs, { decision });
+        });
+
+        return saved;
+      };
+
+      const request = await (this.traces?.stage?.('approval', recordDecision, snapshot.input) ?? recordDecision());
       const voice = snapshot.input.voice;
 
       const control = voice !== undefined

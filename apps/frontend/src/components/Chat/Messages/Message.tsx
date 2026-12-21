@@ -34,6 +34,7 @@ export type MessageContentAnnotation = { before?: React.ReactNode; after?: React
 
 interface MessageProps {
   message: ChatMessage;
+  inspectionRunId?: string;
   showReasoningText?: boolean;
   showToolInvocations?: boolean;
   onToolApprovalDecision?: (approvalRequestId: string, decision: 'approve' | 'reject') => void | Promise<void>;
@@ -284,6 +285,7 @@ const COPIED_FEEDBACK_MS = 2000;
 
 const Message: React.FC<MessageProps> = ({
   message,
+  inspectionRunId,
   showReasoningText = true,
   showToolInvocations = true,
   onToolApprovalDecision,
@@ -545,7 +547,7 @@ const Message: React.FC<MessageProps> = ({
           {recordedAudio ? 'No transcript is available for this recording.' : 'No transcript is available for this message.'}
         </small>
       )}
-      <MessageActions playbackDescription={transcriptIds} message={message} showOriginalActions={showOriginalActions} hasAssistantTextContent={hasAssistantTextContent}
+      <MessageActions inspectionRunId={inspectionRunId ?? message.runId} playbackDescription={transcriptIds} message={message} showOriginalActions={showOriginalActions} hasAssistantTextContent={hasAssistantTextContent}
         hasRecordedAudio={Boolean(recordedAudio)} isVoiceTaskResult={isVoiceTaskResult} sessionId={sessionId}
         playbackLabel={playbackLabel} playbackActive={playbackActive} playbackLoading={callReplay.loading}
         copied={copied} onReadAloud={handleReadAloud} onCopy={handleCopy} />

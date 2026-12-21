@@ -1,3 +1,4 @@
+import { openAnthropicStream } from './AnthropicInference.js';
 import { hasMediaRetrievalTools } from '../../context/MediaRetrievalAvailability.js';
 import type { ToolExecutionContext } from "../../../../../domain/models/tools/ToolExecutionContext.js";
 import { modelRequestOptions } from "../../execution/ModelRequestPolicy.js";
@@ -56,7 +57,7 @@ export class AnthropicService {
         throw new Error(`Model ${model} not found`);
       }
 
-      return await collectAnthropicMessageStream(this.anthropic.messages.stream(
+      return await collectAnthropicMessageStream(openAnthropicStream(model, this.anthropic,
         {
           model: modelInfo.providerModel,
           ...resolveAnthropicRequestBudget(modelInfo, maxTokens, toolExecutionContext),
@@ -85,7 +86,7 @@ export class AnthropicService {
     _toolExecutionContext?: ToolExecutionContext,
   ): Promise<Anthropic.Messages.Message> {
     // SDK non-streaming requests reject large output ceilings even when the actual summary is short.
-    const stream = this.anthropic.messages.stream({
+    const stream = openAnthropicStream(model.id, this.anthropic, {
       model: model.providerModel,
       messages: [...messages],
       system: instructions,
@@ -134,7 +135,7 @@ export class AnthropicService {
 
       const messageTools = buildAnthropicMessagesTools(this.toolProcessor, tools);
 
-      return await collectAnthropicMessageStream(this.anthropic.messages.stream(
+      return await collectAnthropicMessageStream(openAnthropicStream(model.id, this.anthropic,
         {
           model: model.providerModel,
           ...resolveAnthropicRequestBudget(modelInfo, maxTokens, toolExecutionContext),
@@ -172,7 +173,7 @@ export class AnthropicService {
         throw new Error(`Model ${model} not found`);
       }
 
-      return this.anthropic.messages.stream(
+      return openAnthropicStream(model, this.anthropic,
         {
           model: modelInfo.providerModel,
           ...resolveAnthropicRequestBudget(modelInfo, maxTokens, toolExecutionContext),
@@ -211,7 +212,7 @@ export class AnthropicService {
 
       const messageTools = buildAnthropicMessagesTools(this.toolProcessor, tools);
 
-      return this.anthropic.messages.stream(
+      return openAnthropicStream(model.id, this.anthropic,
         {
           model: model.providerModel,
           ...resolveAnthropicRequestBudget(modelInfo, maxTokens, toolExecutionContext),

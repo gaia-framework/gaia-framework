@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { RunInspectionIdSchema } from '../../../requests/runs/RunInspectionRequestSchema.js';
+import { RunInspectionSchema, inspectionExample } from './RunInspection.openapi.js';
 import { RunCompanionRequestSchema } from '../../../requests/runs/RunCompanionRequestSchema.js';
 import { VoiceCompanionDirectionSchema } from '../../../requests/voice/VoiceSessionHttpRequestSchemas.js';
 import { ActiveRunsOnlyQuerySchema, HasSubagentsQuerySchema } from '../../../requests/runs/ListRunsRequestSchema.js';
@@ -193,6 +195,7 @@ export const runsContract: HttpApiContract = {
   components: {
     schemas: {
       CoreRun: RunSchema,
+      CoreRunInspection: RunInspectionSchema,
       CoreRunRecovery: RunRecoverySchema,
       CoreRunResult: RunResultSchema,
       CoreRunCreationFailure: RunFailureSchema,
@@ -306,6 +309,27 @@ export const runsContract: HttpApiContract = {
           ...errorResponses(401, 403, 429, 500),
           404: jsonResponse(HttpErrorSchema, 'Tool result missing or inaccessible', { error: 'Tool result not found' }),
           501: jsonResponse(HttpErrorSchema, 'The configured Run service does not support tool result retrieval', { error: 'Tool result retrieval is unavailable' }),
+        },
+      },
+    },
+    '/{runId}/inspection': {
+      parameters: [pathParameter('runId', RunInspectionIdSchema)],
+      get: {
+        operationId: 'getRunInspection',
+        summary: 'Inspect retained execution metadata for an owned Run',
+        description:
+          'A private, non-cacheable snapshot. Includes up to the latest 100 records per category, ordered by creation time with current status. Usage sums only the reservations shown for this Run. Child Runs have separate usage. Omitted counters are unknown. A reservation does not prove a provider call completed. Missing and unowned Runs share the same 404. No OpenTelemetry deployment required.',
+        tags: ['Runs'],
+        security: readSecurity,
+        responses: {
+          200: {
+            ...jsonResponse(RunInspectionSchema, 'Run metadata, activity timeline and usage', inspectionExample),
+            headers: { 'Cache-Control': { schema: { type: 'string', const: 'private, no-store' } } },
+          },
+          ...errorResponses(401, 403, 429, 500),
+          400: jsonResponse(HttpErrorSchema, 'Malformed Run identifier', { error: 'Invalid Run ID' }),
+          404: jsonResponse(HttpErrorSchema, 'Run missing or inaccessible', { error: 'Run not found' }),
+          501: jsonResponse(HttpErrorSchema, 'Inspection service unavailable', { error: 'Run inspection is unavailable' }),
         },
       },
     },

@@ -1,3 +1,5 @@
+import { cloudflareUsage } from '../../../../services/chat/ProviderRequestUsage.js';
+import { observeInference } from '../../../../services/telemetry/InferenceTelemetry.js';
 import type { LLMSettings } from '../../../../../domain/models/llms/LLMSettings.js';
 import { ConfigService } from "@gaia-framework/config";
 import { ChatMessage } from "../../../../models/chat/ChatMessage.js";
@@ -37,7 +39,7 @@ export class CloudflareService {
     const endpoint = `/client/v4/accounts/${this.configService.getString('ai.llm.providers.cloudflare.accountId')}/ai/run/${modelInfo.providerModel}`;
     const url = new URL(endpoint, this.API_BASE_URL).toString();
 
-    this.loggerService.info(`Sending request to Cloudflare AI: ${url}`);
+    this.loggerService.info('Sending request to Cloudflare AI');
 
     const options = {
       method: 'POST',
@@ -49,13 +51,18 @@ export class CloudflareService {
       signal: abortSignal ?? undefined,
     };
 
-    const response = await fetch(url, options);
+    return observeInference(model, async () => {
+      const response = await fetch(url, options);
 
-    if (!response.ok) {
-      throw new Error(`Failed to send request to Cloudflare AI: ${response.status}`);
-    }
+      if (!response.ok) {
+        throw new Error(`Failed to send request to Cloudflare AI: ${response.status}`);
+      }
 
-    return await response.json();
+      return response.json();
+    }, result => ({
+      usage: cloudflareUsage(result),
+      outcome: result && typeof result === 'object' && 'success' in result && result.success ? 'completed' : 'failed',
+    }), abortSignal);
   }
 
   getModels(filter?: string): LLMInfo[] {

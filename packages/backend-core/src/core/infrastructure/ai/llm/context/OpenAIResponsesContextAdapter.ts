@@ -1,3 +1,4 @@
+import { observeResponsesRequest } from '../../../services/chat/InferenceObservation.js';
 import type OpenAI from 'openai';
 import { HOSTED_REVIEW_TOKENS, requiresHostedReview } from '../providers/openai/responses/OpenAIHostedVideoReview.js';
 import { assertInlineMediaLimit } from '../providers/openai/responses/OpenAIConversationMedia.js';
@@ -40,6 +41,7 @@ export class OpenAIResponsesContextAdapter implements RunContextAdapter<Response
     private readonly countOptions?: Pick<InputTokenCountParams, 'text' | 'reasoning' | 'parallel_tool_calls' | 'tool_choice'>,
     private readonly projectMedia?: (items: ResponseInputItem[]) => ResponseInputItem[],
     private readonly hostedVideo = false,
+    private readonly telemetryModel = model,
   ) { }
 
   async countTokens(items: readonly ResponseInputItem[], signal?: AbortSignal): Promise<number> {
@@ -76,11 +78,11 @@ export class OpenAIResponsesContextAdapter implements RunContextAdapter<Response
     // Native compaction exposes no output-token setting. Reserve the full known
     // model window rather than pretending the ordinary generation cap applies.
     const settle = await this.executionContext?.reserveAdditionalModelRequest?.(this.contextWindowTokens ?? this.reservedOutputTokens);
-    const result = await this.client.responses.compact({
+    const result = await observeResponsesRequest(this.telemetryModel, () => this.client.responses.compact({
       model: this.model,
       input: items.map((item, index) => normalizeHistoricalAssistantMessage(item, index)),
       instructions: compactionInstructions(this.instructions),
-    }, { signal, ...(settle ? { maxRetries: 0 } : {}) });
+    }, { signal, ...(settle ? { maxRetries: 0 } : {}) }), signal);
 
     await settle?.(responseUsage(result.usage));
 

@@ -10,7 +10,7 @@ type Stage = 'voice.provider.rtc.sample' | 'voice.provider.rtc.state' | 'voice.p
   | 'voice.connection.recovery_failed';
 
 export type VoiceConnectionObserver = (stage: Stage, fields: Fields) => void;
-export type VoiceMetrics = Pick<MetricsService, 'incrementCounter' | 'recordHistogram'>;
+export type VoiceMetrics = Pick<MetricsService, 'incrementCounter' | 'recordHistogram' | 'isEnabled'>;
 
 // Provider error codes can contain arbitrary text. Only emit known categories in connection traces.
 export const voiceDiagnosticStages = [

@@ -1,4 +1,6 @@
 import { inject, injectable } from "inversify";
+import { RunInspectionService } from '../../../../../application/services/runs/RunInspectionService.js';
+import { RunInspectionIdSchema } from '../../requests/runs/RunInspectionRequestSchema.js';
 import { RunAppService } from "../../../../../application/services/runs/RunAppService.js";
 import CoreTypes from "../../../../di/types.js";
 import { AuthenticatedRequest } from "../../../../../../shared/types/authTypes.js";
@@ -49,6 +51,7 @@ export class RunsController {
     private readonly runEventTimingTracker: RunEventTimingTracker,
     @inject(CoreTypes.RunStreamObservabilityRecorder)
     private readonly streamObservabilityRecorder: RunStreamObservabilityRecorder = NOOP_RUN_STREAM_OBSERVABILITY_RECORDER,
+    @inject(RunInspectionService) private readonly inspection?: RunInspectionService,
   ) { }
 
   async createRun(req: AuthenticatedRequest, res: Response) {
@@ -148,6 +151,24 @@ export class RunsController {
     );
 
     if (!result) return res.status(404).json({ error: 'Tool result not found' });
+
+    return res.json(result);
+  }
+
+  async getRunInspection(req: AuthenticatedRequest, res: Response) {
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const id = RunInspectionIdSchema.safeParse(req.params.runId);
+
+    if (!id.success) return res.status(400).json({ error: 'Invalid Run ID' });
+
+    if (!this.inspection) return res.status(501).json({ error: 'Run inspection is unavailable' });
+
+    const result = await this.inspection.inspect(req.userId, id.data);
+
+    if (!result) return res.status(404).json({ error: 'Run not found' });
 
     return res.json(result);
   }

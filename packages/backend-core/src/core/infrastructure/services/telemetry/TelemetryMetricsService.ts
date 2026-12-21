@@ -20,6 +20,22 @@ interface MetricDefinition {
 interface GaugeValueEntry {
   attributes: MetricAttributes;
   value: number;
+  expiresAt?: number;
+}
+
+const SECONDS = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+const MILLISECONDS = SECONDS.map(seconds => Math.round(seconds * 1000));
+const TOKENS = [128, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 128000, 256000, 512000, 1000000, 2000000];
+const BYTES = [128, 512, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864, 268435456, 1073741824];
+const QUEUE_GAUGES = new Set(['run_queue_depth', 'run_active_count', 'run_oldest_queued_age_ms']);
+
+function histogramBoundaries(name: string, unit?: string): number[] | undefined {
+  if (name === 'run_context_input_tokens') return TOKENS;
+  if (name === 'run_approval_wait_ms') return [...MILLISECONDS, 21_600_000, 86_400_000, 604_800_000];
+  if (unit === 'ms' || name.endsWith('_ms')) return MILLISECONDS;
+  if (unit === 's' || name === 'gaia.subagents.execution_duration') return SECONDS;
+  if (unit === 'By' || name.endsWith('_bytes')) return BYTES;
+  return undefined;
 }
 
 const VOICE_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
@@ -44,6 +60,18 @@ const IDENTITY_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
 };
 
 const RUN_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
+  run_queue_sample_timestamp_seconds: { description: 'Unix timestamp of the most recent successful queue snapshot' },
+  run_attempts_total: { description: 'Worker execution attempts including resumptions, by observed exit state' },
+  run_attempt_duration_ms: { description: 'Worker time per execution attempt, excluding parked time', unit: 'ms' },
+  run_context_input_tokens: { description: 'Measured context input tokens per preparation, including recovery' },
+  run_context_compaction_duration_ms: { description: 'Context manager duration when a compaction occurred', unit: 'ms' },
+  run_context_count_skips_total: { description: 'Context preparations without a token count' },
+  run_approval_wait_ms: { description: 'Time from request creation to a persisted approval decision', unit: 'ms' },
+  run_approval_decisions_total: { description: 'Approval decisions accepted by the approval service' },
+  run_tool_invocations_total: { description: 'Fresh function adapter invocations by outcome' },
+  run_tool_duration_ms: { description: 'Fresh function adapter execution time', unit: 'ms' },
+  run_tool_replays_total: { description: 'Durable tool results reused without execution' },
+  voice_turn_latency_ms: { description: 'Elapsed time between observed voice events, by named interval', unit: 'ms' },
   runs_created_total: {
     description: 'Total number of runs created',
   },
@@ -96,7 +124,7 @@ const RUN_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
     description: 'Current active run count by workload class',
   },
   run_oldest_queued_age_ms: {
-    description: 'Age in milliseconds of the oldest queued run by workload class',
+    description: 'Age of the oldest sampled queue head across waiting, prioritized and delayed states',
     unit: 'ms',
   },
   run_queue_wait_ms: {
@@ -281,11 +309,12 @@ export class TelemetryMetricsService implements MetricsService {
       description: 'Total number of requests by route and method',
     });
     this.otelModelRequestCounter = this.otelMeter.createCounter('model_requests_total', {
-      description: 'Total number of requests per model',
+      description: 'Run admissions reaching context preparation by selected model (legacy, not provider calls)',
     });
     this.otelRequestDurationHistogram = this.otelMeter.createHistogram('http_request_duration_seconds', {
       description: 'Duration of HTTP requests in seconds',
       unit: 's',
+      advice: { explicitBucketBoundaries: SECONDS },
     });
     this.otelErrorCounter = this.otelMeter.createCounter('http_request_errors_total', {
       description: 'Total number of error responses by route, method, and status code',
@@ -296,11 +325,17 @@ export class TelemetryMetricsService implements MetricsService {
     this.otelRequestSizeHistogram = this.otelMeter.createHistogram('http_request_size_bytes', {
       description: 'Size of HTTP requests in bytes',
       unit: 'By',
+      advice: { explicitBucketBoundaries: BYTES },
     });
     this.otelResponseSizeHistogram = this.otelMeter.createHistogram('http_response_size_bytes', {
       description: 'Size of HTTP responses in bytes',
       unit: 'By',
+      advice: { explicitBucketBoundaries: BYTES },
     });
+  }
+
+  public isEnabled(): boolean {
+    return this.isOtelEnabled;
   }
 
   public incrementRouteRequest(route: string, method: string): void {
@@ -386,6 +421,7 @@ export class TelemetryMetricsService implements MetricsService {
     storage.set(this.serializeAttributes(attributes), {
       attributes,
       value,
+      ...(QUEUE_GAUGES.has(name) ? { expiresAt: Date.now() + 45_000 } : {}),
     });
     this.gaugeValues.set(name, storage);
   }
@@ -412,7 +448,9 @@ export class TelemetryMetricsService implements MetricsService {
     }
 
     const definition = this.getMetricDefinition(name);
+    const boundaries = histogramBoundaries(name, definition.unit);
     const histogram = this.otelMeter.createHistogram(name, {
+      ...(boundaries ? { advice: { explicitBucketBoundaries: boundaries } } : {}),
       description: definition.description,
       ...(definition.unit ? { unit: definition.unit } : {}),
     });
@@ -452,7 +490,9 @@ export class TelemetryMetricsService implements MetricsService {
         return;
       }
 
+      const now = Date.now();
       for (const entry of storage.values()) {
+        if (entry.expiresAt !== undefined && entry.expiresAt <= now) continue;
         observableResult.observe(entry.value, entry.attributes);
       }
     });

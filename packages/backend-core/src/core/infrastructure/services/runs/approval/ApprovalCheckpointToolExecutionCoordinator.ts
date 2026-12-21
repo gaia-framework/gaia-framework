@@ -1,3 +1,4 @@
+import { recordTelemetry } from '../../../../domain/ports/metrics/recordTelemetry.js';
 import { freshWorkspaceCommandClaim } from '../../../../../shared/runtime/workspaces/WorkspaceGuiInvocationAdmission.js';
 import { poolHeldCapacityMessage } from '../../../../../shared/domain/errors/WorkspaceCapacityFullError.js';
 import { SubagentBudgetAdmissionSuspended } from '../../../../domain/errors/SubagentBudgetAdmissionSuspended.js';
@@ -110,8 +111,10 @@ export class ApprovalCheckpointToolExecutionCoordinator {
         work: (async () => {
           const stored = toStoredResult(call);
 
-          if (stored)
+          if (stored) {
+            recordTelemetry(() => this.toolExecutor.observeReplay?.(call.toolName, stored.executionStatus));
             return stored;
+          }
 
           if (call.approvalRequired && call.approvalStatus === "rejected") {
             const rejected = rejectedToolCall(call.providerCallId);

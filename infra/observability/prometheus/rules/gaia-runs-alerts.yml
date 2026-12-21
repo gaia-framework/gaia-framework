@@ -3,7 +3,7 @@ groups:
     interval: 30s
     rules:
       - alert: GaiaInteractiveRunQueueBacklog
-        expr: max(run_queue_depth{dispatch_class="interactive"}) > 5
+        expr: max(run_queue_depth{dispatch_class="interactive"} and on (job, instance, queue_name, dispatch_class) (time() - run_queue_sample_timestamp_seconds <= 120)) > 5
         for: 5m
         labels:
           severity: warning
@@ -14,15 +14,15 @@ groups:
           description: The interactive run queue depth has stayed above 5 for at least 5 minutes.
 
       - alert: GaiaRecoveryQueueAgeHigh
-        expr: max(run_oldest_queued_age_ms{dispatch_class="recovery"}) > 300000
+        expr: max(run_oldest_queued_age_ms_milliseconds{dispatch_class="recovery"} and on (job, instance, queue_name, dispatch_class) (time() - run_queue_sample_timestamp_seconds <= 120)) > 300000
         for: 10m
         labels:
           severity: warning
           area: runs
           component: recovery
         annotations:
-          summary: Recovery queue items are aging
-          description: Recovery queue items have been waiting for more than 5 minutes for at least 10 minutes.
+          summary: Recovery queue heads are aging
+          description: Observed recovery queue heads have been waiting for more than 5 minutes for at least 10 minutes.
 
       - alert: GaiaInteractiveQueueWaitP95High
         expr: histogram_quantile(0.95, sum by (le) (rate(run_queue_wait_ms_milliseconds_bucket{dispatch_class="interactive"}[10m]))) > 10000
@@ -58,7 +58,7 @@ groups:
           description: At least one run lost its processing lease in the last 10 minutes.
 
       - alert: GaiaRecoveryCandidateSpike
-        expr: increase(run_recovery_candidates_total[15m]) > 20
+        expr: sum(increase(run_recovery_candidates_total[15m])) > 20
         for: 10m
         labels:
           severity: warning
@@ -80,7 +80,7 @@ groups:
           description: The p95 time from cancel request to stop has stayed above 5 seconds for at least 15 minutes.
 
       - alert: GaiaRunFailuresElevated
-        expr: increase(runs_failed_total[15m]) > 3
+        expr: sum(increase(runs_failed_total[15m])) > 3
         for: 10m
         labels:
           severity: warning
@@ -172,3 +172,64 @@ groups:
         annotations:
           summary: Policy-denied actions are elevated
           description: More than 10 policy-denied auth actions have been recorded over the last 15 minutes.
+
+  - name: gaia-agent-observability
+    interval: 30s
+    rules:
+      - alert: GaiaCollectorScrapeUnavailable
+        expr: up{job="gaia-backend-local"} == 0
+        for: 1m
+        labels:
+          severity: warning
+          area: observability
+        annotations:
+          summary: Prometheus cannot scrape the local Collector
+          description: Check Collector health and connectivity before interpreting missing data.
+
+      - alert: GaiaQueueObservationStale
+        expr: |
+          time() - max by (queue_name, dispatch_class) (
+            max_over_time(run_queue_sample_timestamp_seconds[15m])
+          ) > 120
+        for: 1m
+        labels:
+          severity: warning
+          area: runs
+          component: scheduling
+        annotations:
+          summary: Run queue observations are stale
+          description: No observer of {{ $labels.queue_name }} has reported a recent sample. Check workers, Redis and the telemetry pipeline.
+
+      - alert: GaiaInferenceFailuresElevated
+        expr: |
+          (
+            sum by (gen_ai_provider_name) (
+              increase(gen_ai_client_inference_duration_seconds_count{gaia_outcome=~"failed|incomplete"}[10m])
+            ) /
+            sum by (gen_ai_provider_name) (
+              increase(gen_ai_client_inference_duration_seconds_count{gaia_outcome!="cancelled"}[10m])
+            ) > 0.2
+          ) and (
+            sum by (gen_ai_provider_name) (
+              increase(gen_ai_client_inference_duration_seconds_count{gaia_outcome!="cancelled"}[10m])
+            ) >= 20
+          )
+        for: 5m
+        labels:
+          severity: warning
+          area: runs
+          component: inference
+        annotations:
+          summary: Elevated inference failure rate
+          description: More than 20% of inference attempts for {{ $labels.gen_ai_provider_name }} failed or were incomplete. Cancellations are excluded.
+
+      - alert: GaiaToolErrorsElevated
+        expr: sum by (category) (increase(run_tool_invocations_total{outcome="error"}[10m])) >= 5
+        for: 5m
+        labels:
+          severity: warning
+          area: runs
+          component: tools
+        annotations:
+          summary: Repeated tool execution errors
+          description: Check {{ $labels.category }} tool spans. Suspensions, cancellations and replays are excluded.

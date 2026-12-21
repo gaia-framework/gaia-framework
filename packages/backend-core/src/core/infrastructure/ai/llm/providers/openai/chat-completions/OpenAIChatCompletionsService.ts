@@ -1,3 +1,4 @@
+import { observeChatCompletion, observeChatStream } from '../../../../../services/chat/InferenceObservation.js';
 import { hasMediaRetrievalTools } from '../../../context/MediaRetrievalAvailability.js';
 import { chatCompletionUsage } from '../../../../../services/chat/ProviderRequestUsage.js';
 import type { ToolExecutionContext } from "../../../../../../domain/models/tools/ToolExecutionContext.js";
@@ -76,7 +77,8 @@ export class OpenAIChatCompletionsService {
         )),
         summarize: async (history, maxTokens, signal) => {
           const settle = await reserveContextSummary(maxTokens, context);
-          const result = await this.getChatCompletion(summaryInput(history), model, [], { maxTokens }, signal, context);
+          const result = await observeChatCompletion(model,
+            () => this.getChatCompletion(summaryInput(history), model, [], { maxTokens }, signal, context), signal);
 
           await settle?.(chatCompletionUsage(result.usage));
           const choice = result.choices[0];
@@ -100,10 +102,10 @@ export class OpenAIChatCompletionsService {
     toolExecutionContext?: ToolExecutionContext,
   ) {
     const body = this.getRequestBody(messages, model, tools, { ...settings, maxTokens: providerOutputTokens(this.modelMap.get(model), settings?.maxTokens, toolExecutionContext) });
-    return this.client.chat.completions.create(
+    return observeChatStream(model, () => this.client.chat.completions.create(
       { ...body, stream: true } as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
       modelRequestOptions(abortSignal, toolExecutionContext),
-    );
+    ), abortSignal);
   }
 
   private async getResponse(
