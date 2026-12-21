@@ -33,7 +33,7 @@ export class MailBriefings {
     return { items: rows.map(row => publicBriefing(row, enabled && followAllowed(account.settings, row.source))) };
   }
 
-  async create(owner: string, input: BriefingRequest) {
+  async create(owner: string, input: BriefingRequest, authorize?: () => Promise<void>) {
     const account = await this.db.account(owner);
     if (!mailEnabled(account, this.config) || !this.sources.followedMail?.enabled()) throw blocked();
     const rows = account.continuity?.mailBriefings ?? [];
@@ -42,6 +42,7 @@ export class MailBriefings {
     if (rows.length >= 5) throw new AppError(422, 'You can schedule up to five mailboxes.');
     const source = await this.sources.followedMail.authorizeBriefing(account, input);
     if (!followAllowed(account.settings, source)) throw blocked();
+    if (authorize) await authorize();
     const record: BriefingRecord = {
       ...input, id: randomUUID(), source, createdAt: this.clock(), status: 'scheduled',
     };
@@ -50,10 +51,11 @@ export class MailBriefings {
     return publicBriefing(record, true);
   }
 
-  async cancel(owner: string, id: string) {
+  async cancel(owner: string, id: string, authorize?: () => Promise<void>) {
     const account = await this.db.account(owner);
     const rows = account.continuity?.mailBriefings ?? [];
     if (!rows.some(row => row.id === id)) throw new AppError(404, 'Briefing unavailable.');
+    if (authorize) await authorize();
     await this.save(account, rows.filter(row => row.id !== id));
 
     return { cancelled: true };

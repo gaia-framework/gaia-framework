@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { GoogleMailComposer } from '../../../application/ports/providers/GoogleMailComposer.js';
 import type { DeskContext } from '../../../application/ports/providers/DeskGateway.js';
 import { parseDraftReceipt } from '../../../application/services/desk/DeskDraftReceipt.js';
+import { sameMailbox } from '../../../../../shared/integrations/MailAddress.js';
 import type { DeskInput } from '../../../domain/models/Desk.js';
 import { type DeskHttp, gmail, graph, fingerprint, requireVersion, segment, unsupported } from './DeskHttp.js';
 import { previewChange } from './DeskMailChanges.js';
@@ -34,7 +35,7 @@ async function replySource(http: DeskHttp, input: DeskInput) {
   const google = input.provider === 'google';
   const source = await mailSource(http, google, input.resourceId);
   requireVersion(input.version, source.entry.version!);
-  if (!source.canReply || !source.entry.email || input.to?.[0] !== source.entry.email)
+  if (!source.canReply || !input.to || !sameMailbox(input.to[0], source.entry.email))
     unsupported('Check the original sender and Reply-To. Start a new email to use a different address.');
   if (!source.subject || replySubject(input.title) !== replySubject(source.subject))
     unsupported('Keep the original subject to reply in this thread.');

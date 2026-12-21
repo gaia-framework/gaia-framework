@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sameMailbox } from '../../../../../shared/integrations/MailAddress.js';
 import type { FollowRecord } from '../../../domain/MailFollowUp.js';
 import { changed, type DeskHttp, gmail, graph, segment } from '../../../../integrations/infrastructure/services/desk/DeskHttp.js';
 
@@ -82,7 +83,7 @@ async function outlookThread(http: DeskHttp, thread: string) {
     return {
       id: row.id, headers: row.internetMessageHeaders ?? [], received: Date.parse(row.receivedDateTime),
       sent: row.parentFolderId === folder.id, draft: row.isDraft,
-      from: from === row.sender?.emailAddress?.address ? from : undefined,
+      from: sameMailbox(from, row.sender?.emailAddress?.address) ? from : undefined,
     };
   });
 }
@@ -110,7 +111,7 @@ export async function inspectFollowedThread(http: DeskHttp, selected: Thread): P
 
   for (const row of changes) {
     if (row.draft || row.sent || row.received === original.received || automatic(row.headers)) continue;
-    if (row.from?.toLowerCase() !== selected.expectedEmail.toLowerCase()) continue;
+    if (!sameMailbox(row.from, selected.expectedEmail)) continue;
     if (single(row.headers, 'in-reply-to')?.trim() === selected.anchor) return 'reply';
   }
 

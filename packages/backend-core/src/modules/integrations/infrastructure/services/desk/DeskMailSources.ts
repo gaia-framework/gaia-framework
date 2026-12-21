@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sameMailbox } from '../../../../../shared/integrations/MailAddress.js';
 import { compareDeskIds, type DeskEntry } from '../../../domain/models/Desk.js';
 import { changed, type DeskHttp, fingerprint, gmail, graph, segment } from './DeskHttp.js';
 
@@ -120,7 +121,7 @@ function fromGoogle(message: GoogleMessage): MailSource {
   const subject = values('subject');
   const ids = values('message-id');
   const sender = from.length === 1 ? mailbox(from[0]) : undefined;
-  const alternate = reply.length !== 0 && (reply.length !== 1 || !sender || mailbox(reply[0]) !== sender);
+  const alternate = reply.length !== 0 && (reply.length !== 1 || !sameMailbox(mailbox(reply[0]), sender));
   const labels = [...(message.labelIds ?? [])].sort(compareDeskIds);
   const unread = labels.includes('UNREAD');
   const draft = labels.includes('DRAFT');
@@ -155,7 +156,7 @@ function fromOutlook(message: MicrosoftMessage, sent = false): MailSource {
     ? address(message.toRecipients[0].emailAddress?.address) : undefined;
   const sender = address(original);
   const replies = message.replyTo ?? [];
-  const alternate = replies.length !== 0 && (replies.length !== 1 || replies[0].emailAddress?.address !== sender);
+  const alternate = replies.length !== 0 && (replies.length !== 1 || !sameMailbox(address(replies[0].emailAddress?.address), sender));
   const excerpt = safeLine(message.bodyPreview, 300);
   const detail = describe(
     sender ?? safeLine(original, 254),

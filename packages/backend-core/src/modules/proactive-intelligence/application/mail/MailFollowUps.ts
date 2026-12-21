@@ -45,7 +45,7 @@ export class MailFollowUps {
     return { items };
   }
 
-  async create(owner: string, input: FollowRequest) {
+  async create(owner: string, input: FollowRequest, authorize?: () => Promise<void>) {
     const account = await this.db.account(owner);
     if (!mailEnabled(account, this.config) || !this.sources.followedMail?.enabled()) throw blocked();
     const due = Date.parse(input.dueAt);
@@ -59,6 +59,7 @@ export class MailFollowUps {
     if (!followAllowed(account.settings, binding.source)) throw blocked();
     if (rows.some(item => item.source === binding.source && item.thread === binding.thread && !finished(item)))
       throw new AppError(409, 'You already follow this thread.');
+    if (authorize) await authorize();
     const createdAt = this.clock();
     if (createdAt >= due) throw stale();
     const { provider, providerAccountId, messageId, expectedEmail, dueAt, timeZone } = input;
@@ -72,10 +73,11 @@ export class MailFollowUps {
     return publicFollow(record, createdAt);
   }
 
-  async cancel(owner: string, id: string) {
+  async cancel(owner: string, id: string, authorize?: () => Promise<void>) {
     const account = await this.db.account(owner);
     const rows = account.continuity?.mailFollowUps ?? [];
     if (!rows.some(item => item.id === id)) throw new AppError(404, 'Follow-up unavailable.');
+    if (authorize) await authorize();
     await this.save(account, rows.filter(item => item.id !== id));
 
     return { cancelled: true };

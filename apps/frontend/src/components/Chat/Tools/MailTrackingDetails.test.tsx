@@ -47,6 +47,18 @@ describe('Mail tracking approvals', () => {
     expect(screen.getByText('Approve')).toBeEnabled();
   });
 
+  it('requires agreement with the frozen request and accepts UTC minute precision', () => {
+    const approval = request('track_mail_reply', { ...follow, dueAt: '2030-01-01T15:00Z' });
+    const [call] = approval.gatedToolCalls;
+    expect(reviewableTools(approval).canApprove).toBe(true);
+    call.displayArguments = { value: follow, redactions: [], collapsed: [] };
+    expect(reviewableTools(approval).canApprove).toBe(false);
+    call.displayArguments = undefined;
+    expect(reviewableTools(approval).canApprove).toBe(true);
+    call.approvalCategory = 'other';
+    expect(reviewableTools(approval).canApprove).toBe(false);
+  });
+
   it('looks up only the matching schedule for a cancellation', async () => {
     insightsService.mailBriefings.mockResolvedValueOnce({ items: [{ ...briefing, id }] });
     show(request('cancel_mail_tracking', { id, type: 'briefing' }));
@@ -60,6 +72,9 @@ describe('Mail tracking approvals', () => {
     ['schedule_mail_briefing', { ...briefing, extra: true }],
     ['track_mail_reply', { ...follow, timeZone: 'Invalid zone' }],
     ['track_mail_reply', { ...follow, version: '' }],
+    ['track_mail_reply', { ...follow, dueAt: '2030-02-31T15:00:00Z' }],
+    ['track_mail_reply', { ...follow, messageId: '..' }],
+    ['track_mail_reply', { ...follow, expectedEmail: 'sam@' }],
     ['cancel_mail_tracking', { id, type: 'unknown' }],
   ] as const)('disables incomplete chat and voice approvals for %s', (name, payload) => {
     const approval = request(name, payload);

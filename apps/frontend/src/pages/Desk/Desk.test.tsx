@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { DeskEntry, DeskItem } from '@gaia-framework/core-sdk';
 import DeskPage from './DeskPage';
+import * as evidence from './documentEvidence';
 import DeskReview, { canReview } from './DeskReview';
 import DeskForm, { permitted, SearchPicker } from './DeskForm';
 import InboxBriefings from './InboxBriefings';
@@ -18,6 +19,7 @@ const api = vi.hoisted(() => ({
   listDesk: vi.fn(async (): Promise<{ items: DeskItem[]; contacts: DeskEntry[] }> => ({ items: [], contacts: [] })),
   getDeskItem: vi.fn(),
   decideDesk: vi.fn(),
+  downloadDeskDocument: vi.fn(),
   prepareDesk: vi.fn(),
 }));
 const integrationsService = vi.hoisted(() => ({
@@ -344,6 +346,34 @@ describe('Personal desk', () => {
     expect(screen.queryByText('Linked contacts')).toBeNull();
   });
 
+  it('retains a connected address-book selection when choosing the first mailbox for a private draft', () => {
+    const submit = vi.fn();
+    const source = { provider: 'microsoft' as const, providerAccountId: 'directory', id: 'contact', version: 'v1', email: 'sam@example.org' };
+    const value = { ...item.input, recipientSources: [source], to: [source.email], cc: ['copy@example.org'] };
+    render(<DeskForm value={value} items={[]} accounts={[mailbox]} contacts={[]}
+      pending={false} submit={submit} cancel={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Account'), { target: { value: '0' } });
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      to: value.to, cc: value.cc, provider: 'google', recipientSources: [source],
+    }));
+  });
+
+  it('keeps the original Gmail sender first when refreshing a contact proof', () => {
+    const submit = vi.fn();
+    const value = { ...item.input, provider: mailbox.provider, providerAccountId: mailbox.id,
+      resourceId: 'message', version: 'v1', to: ['sam@example.org', 'extra@example.org'] };
+    const entry = { id: 'one', title: 'Sam', email: 'sam@EXAMPLE.org', version: 'v2', detail: '' };
+    render(<DeskForm value={value} items={[]} accounts={[mailbox]} contacts={[entry]}
+      pending={false} submit={submit} cancel={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Choose a saved contact'), { target: { value: '0' } });
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      to: [entry.email, 'extra@example.org'],
+      recipientSources: [expect.objectContaining({ id: entry.id, email: entry.email, version: entry.version })],
+    }));
+  });
+
   it('binds an explicitly selected secondary address to its original contact and revision', () => {
     const submit = vi.fn();
     const entry = { id: 'one', title: 'Sam', email: 'first@example.org', otherEmails: ['alt@example.org'], version: 'v1', detail: '' };
@@ -403,13 +433,40 @@ describe('Personal desk', () => {
       expect(button).toBeEnabled();
       vi.setSystemTime(Date.now() + 1200);
       fireEvent.click(button);
+      fireEvent.click(screen.getByText('Discard'));
       expect(choose).not.toHaveBeenCalled();
       act(() => vi.advanceTimersByTime(1000));
       expect(button).toBeDisabled();
+      expect(screen.getByText('Discard')).toBeDisabled();
       expect(screen.getByText('Edit')).toBeDisabled();
       expect(screen.getByRole('alert')).toHaveTextContent('expired');
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('does not start a private download after leaving the review', async () => {
+    api.getDeskItem.mockResolvedValueOnce({
+      ...item, status: 'completed', input: { kind: 'document', provider: 'local', title: 'Report', body: 'abc' },
+    });
+    const verification = vi.spyOn(evidence, 'verifiedDownload');
+    const createUrl = vi.fn();
+    vi.stubGlobal('URL', class extends URL { static createObjectURL = createUrl; });
+    try {
+      const { promise: file, resolve: finish } = Promise.withResolvers<Blob>();
+      verification.mockReturnValueOnce(file);
+      const view = render(<MemoryRouter initialEntries={['/desk/id']}>
+        <Routes><Route path="/desk/:id" element={<DeskPage />} /></Routes>
+      </MemoryRouter>);
+      fireEvent.click(await screen.findByText('Download'));
+      await waitFor(() => expect(verification).toHaveBeenCalled());
+      view.unmount();
+      finish(new Blob(['abc']));
+      await file;
+      expect(createUrl).not.toHaveBeenCalled();
+    } finally {
+      verification.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 

@@ -1,6 +1,7 @@
 import { AppError } from '../../../../../../shared/types/errorTypes.js';
 import type { MailProposal } from '../../../../../../shared/integrations/DeskAssistance.js';
 import { deskPrepare } from '../../../../../../shared/integrations/DeskSchemas.js';
+import { addressKey } from '../../../../../../shared/integrations/MailAddress.js';
 import type { DeskInput } from '../../../../domain/models/Desk.js';
 import type { DeskService } from '../DeskService.js';
 
@@ -42,12 +43,6 @@ function mailbox(previous: DeskInput | undefined, proposal: MailProposal) {
 
 type Source = NonNullable<DeskInput['recipientSources']>[number];
 
-function addressKey(address: string) {
-  const at = address.lastIndexOf('@');
-
-  return address.slice(0, at) + address.slice(at).toLowerCase();
-}
-
 function addresses(current: string[] | undefined, supplied: string[] | undefined, replace: boolean) {
   if (!supplied) return current;
   if (replace || !current?.length) return supplied;
@@ -60,8 +55,9 @@ function addresses(current: string[] | undefined, supplied: string[] | undefined
 }
 
 function recipients(previous: DeskInput | undefined, proposal: MailProposal, resolved: Source[]) {
+  const selected = [...(proposal.recipientSources ?? []), ...resolved];
   const sources = new Map<string, Source>();
-  for (const source of [...(previous?.recipientSources ?? []), ...(proposal.recipientSources ?? []), ...resolved]) {
+  for (const source of [...(previous?.recipientSources ?? []), ...selected]) {
     const key = addressKey(source.email);
     const earlier = sources.get(key);
     if (earlier && (source.id !== earlier.id || source.provider !== earlier.provider
@@ -70,9 +66,11 @@ function recipients(previous: DeskInput | undefined, proposal: MailProposal, res
     sources.set(key, source);
   }
   const replace = proposal.recipientMode === 'replace';
-  const explicit = addresses(previous?.to, proposal.to, replace);
+  // A named or connected contact supplies To even without a literal address list.
+  const supplied = proposal.to ?? (selected.length ? [] : undefined);
+  const explicit = addresses(previous?.to, supplied, replace);
   const to = (explicit ?? []).map(email => sources.get(addressKey(email))?.email ?? email);
-  for (const source of [...(proposal.recipientSources ?? []), ...resolved]) {
+  for (const source of selected) {
     if (!to.includes(source.email)) to.push(source.email);
   }
   const linked = [...sources.values()].filter(source => to.includes(source.email));

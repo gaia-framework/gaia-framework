@@ -443,9 +443,43 @@ describe('Mail follow-ups with HTTP, controlled Gmail, Insights worker and SQLit
     assert.equal(tracking.briefings[0].id, daily.id);
     await cancel.handler({ id: watch.id, type: 'followUp' }, owner, 'personal', approved);
     await cancel.handler({ id: daily.id, type: 'briefing' }, owner, 'personal', approved);
-    assert.equal(approvals, 5);
+    // One denied attempt, then four changes authorized both before lookup and before saving.
+    assert.equal(approvals, 9);
     assert.deepEqual((await request(app).get(path).expect(200)).body.items, []);
     assert.deepEqual((await request(app).get(schedulePath).expect(200)).body.items, []);
+  });
+
+  it('does not save an approved mail check if the run is cancelled during provider lookup', async () => {
+    const { api, enable, input, check } = await setup(db);
+    await enable();
+    const [, track, briefing] = mailTrackingTools(api, async () => {});
+    for (const [tool, args] of [[track, input], [briefing, schedule]] as const) {
+      const controller = new AbortController();
+      check.beforeAccess = async () => controller.abort();
+      const context = {
+        userId: owner, runId: 'run', conversation: { id: 'personal' },
+        authorizeDispatch: async () => {}, abortSignal: controller.signal,
+      };
+      await assert.rejects(async () => tool.handler(args, owner, 'personal', context), { name: 'AbortError' });
+    }
+    assert.deepEqual((await api.mailFollowUps.list(owner)).items, []);
+    assert.deepEqual((await api.mailBriefings.list(owner)).items, []);
+  });
+
+  it('keeps existing mail checks when a cancellation loses authority during lookup', async () => {
+    const { api, app, enable, input } = await setup(db);
+    await enable();
+    const watch = (await request(app).post(path).send(input).expect(200)).body;
+    const daily = (await request(app).post(schedulePath).send(schedule).expect(200)).body;
+    const [, , , cancel] = mailTrackingTools(api, async () => {});
+    for (const args of [{ id: watch.id, type: 'followUp' }, { id: daily.id, type: 'briefing' }]) {
+      const authorizeDispatch = sinon.stub().resolves();
+      authorizeDispatch.onSecondCall().rejects(new Error('Approval revoked'));
+      const context = { userId: owner, runId: 'run', conversation: { id: 'personal' }, authorizeDispatch };
+      await assert.rejects(async () => cancel.handler(args, owner, 'personal', context), /Approval revoked/);
+    }
+    await request(app).get(path).expect(200, { items: [watch] });
+    await request(app).get(schedulePath).expect(200, { items: [daily] });
   });
 
   it('persists one reviewed thread, abstains offline, surfaces only in Personal then permanently stops on reply', async () => {
@@ -516,6 +550,12 @@ describe('Mail follow-ups with HTTP, controlled Gmail, Insights worker and SQLit
     assert.equal(await inspectFollowedThread(http, watched), 'unchanged');
     rows.push(incoming);
     assert.equal(await inspectFollowedThread(http, watched), 'reply');
+    incoming.from = recipient('contact@EXAMPLE.test');
+    assert.equal(await inspectFollowedThread(http, watched), 'reply');
+    incoming.from = recipient('Contact@example.test');
+    incoming.sender = recipient('Contact@example.test');
+    assert.equal(await inspectFollowedThread(http, watched), 'check');
+    incoming.from = recipient(expectedEmail);
     incoming.sender = recipient('other@example.test');
     assert.equal(await inspectFollowedThread(http, watched), 'check');
     incoming.sender = recipient(expectedEmail);

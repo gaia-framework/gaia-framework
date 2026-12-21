@@ -186,9 +186,12 @@ export default function DeskPage() {
   }
 
   async function download(record: DeskItem) {
+    const current = generation.current;
     try {
       const response = await desk.downloadDeskDocument(record.id);
-      const url = URL.createObjectURL(await verifiedDownload(record, response));
+      const file = await verifiedDownload(record, response);
+      if (current !== generation.current) return;
+      const url = URL.createObjectURL(file);
       const anchor = document.createElement('a');
       const suffix = record.input.format === 'docx' ? '.docx' : record.input.format === 'markdown' ? '.md' : '.txt';
       const title = record.input.title;
@@ -197,7 +200,7 @@ export default function DeskPage() {
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch {
-      report('Could not verify the download. Check the connection and reopen the document.');
+      if (current === generation.current) report('Could not verify the download. Check the connection and reopen the document.');
     }
   }
 

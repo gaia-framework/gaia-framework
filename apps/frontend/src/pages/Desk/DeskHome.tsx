@@ -130,10 +130,10 @@ export default function DeskHome({ items, contacts, accounts, edit, track }: Rea
 
   return <>
     <nav className="desk-sections" aria-label="Personal desk sections">
-      {Object.entries(sections).map(([key, { icon: Symbol, name }]) => {
+      {Object.entries(sections).map(([key, { icon: SectionIcon, name: sectionName }]) => {
         const count = items.filter(item => item.status === 'pending' && sectionOf(item.input.kind) === key).length;
         return <Link key={key} to={key === 'mail' ? '/desk' : '/desk?view=' + key} aria-current={section === key ? 'page' : undefined}>
-          <Symbol aria-hidden /> {name}{count > 0 && <span className="desk-count">{count}<span className="visually-hidden"> awaiting review</span></span>}
+          <SectionIcon aria-hidden /> {sectionName}{count > 0 && <span className="desk-count">{count}<span className="visually-hidden"> awaiting review</span></span>}
         </Link>;
       })}
     </nav>

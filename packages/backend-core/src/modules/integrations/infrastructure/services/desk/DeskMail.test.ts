@@ -179,6 +179,19 @@ describe('Desk mailbox reads', () => {
 });
 
 describe('Desk reviewed mail', () => {
+  it('accepts domain casing only when checking reply addresses on both providers', async () => {
+    const original = google();
+    original.payload.headers.push({ name: 'Reply-To', value: 'author@EXAMPLE.test' });
+    const outlookMessage = { ...outlook(), replyTo: [address('author@EXAMPLE.test')] };
+    for (const provider of ['google', 'microsoft'] as const) {
+      const fixture = new Provider(() => provider === 'google' ? original : outlookMessage);
+      const reply = await fixture.reply(provider);
+      await previewMail(fixture, { ...reply, to: ['author@Example.TEST'] });
+      await rejects(previewMail(fixture, { ...reply, to: ['Author@example.test'] }), { statusCode: 422 });
+      expect(fixture.writes).to.be.empty;
+    }
+  });
+
   for (const kind of ['draft', 'send'] as const) {
     it('builds an exact Gmail threaded ' + kind + ' with reviewed attachment, To and Bcc', async () => {
       const fixture = new Provider(() => google());

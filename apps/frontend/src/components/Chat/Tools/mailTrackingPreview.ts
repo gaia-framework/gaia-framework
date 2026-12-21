@@ -1,4 +1,5 @@
 import type { PendingRunApproval } from '@gaia-framework/browser-sdk';
+import { z } from 'zod';
 
 type Call = PendingRunApproval['gatedToolCalls'][number];
 type Preview = { title: string; fields: Record<string, string>; stop?: { id: string; briefing: boolean } };
@@ -33,27 +34,46 @@ function briefing(input: Record<string, unknown>, account: string, zone: string)
   } };
 }
 
+const followFields = z.object({
+  messageId: z.string().max(512).regex(/^[\w=+@.~!-]+$/).refine(id => id !== '.' && id !== '..'),
+  expectedEmail: z.string().email().max(254),
+  dueAt: z.string().datetime(),
+});
+
 function followUp(input: Record<string, unknown>, account: string, zone: string): Preview | undefined {
-  if (Object.keys(input).length !== 7 || !text(input.messageId, 512) || !text(input.version, 1024)
-    || !text(input.expectedEmail, 254) || !input.expectedEmail.includes('@') || !text(input.dueAt)
-    || !input.dueAt.endsWith('Z') || !Number.isFinite(Date.parse(input.dueAt))) return;
+  const fields = followFields.safeParse(input);
+  if (!fields.success || Object.keys(input).length !== 7 || !text(input.version, 1024)) return;
+  const { expectedEmail, dueAt, messageId } = fields.data;
 
   return { title: 'Track a reply', fields: {
     Mailbox: account,
-    'Waiting for': input.expectedEmail,
-    Deadline: new Date(input.dueAt).toLocaleString(undefined, { timeZone: zone }) + ' · ' + zone,
-    'Exact time (UTC)': input.dueAt,
-    'Sent message ID': input.messageId,
+    'Waiting for': expectedEmail,
+    Deadline: new Date(dueAt).toLocaleString(undefined, { timeZone: zone }) + ' · ' + zone,
+    'Exact time (UTC)': dueAt,
+    'Sent message ID': messageId,
     'Message version': input.version,
   } };
+}
+
+// Tracking requests contain only scalar fields. If two representations arrive,
+// neither may omit or change any field of the frozen approval.
+function matchesDisplay(display: Call['displayArguments'], payload: Record<string, unknown>) {
+  if (display === undefined) return true;
+  const shown = display?.value;
+  if (!shown || typeof shown !== 'object' || Array.isArray(shown)
+    || display.redactions?.length !== 0 || display.collapsed?.length !== 0) return false;
+
+  return Object.keys(shown).length === Object.keys(payload).length
+    && Object.entries(shown).every(([key, value]) => Object.hasOwn(payload, key) && payload[key] === value);
 }
 
 export function mailTrackingPreview(call: Call): Preview | undefined {
   const data = call.requestedPayloadPreview;
   if (!isMailTracking(call.toolName) || !data || typeof data !== 'object' || Array.isArray(data)
-    || call.displayArguments?.redactions?.length || call.displayArguments?.collapsed?.length) return;
+    || (call.approvalCategory !== undefined && call.approvalCategory !== 'automation')) return;
 
   const input = data as Record<string, unknown>;
+  if (!matchesDisplay(call.displayArguments, input)) return;
   if (call.toolName === 'cancel_mail_tracking') return cancellation(input);
   if (!text(input.providerAccountId) || !text(input.timeZone)
     || (input.provider !== 'google' && input.provider !== 'microsoft')) return;

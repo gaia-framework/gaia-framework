@@ -222,6 +222,25 @@ describe('Desk boundary and durable decisions', () => {
     expect(calls).to.deep.equal([]);
   });
 
+  it('replaces To with selected contacts even when the assistant omits literal addresses', async () => {
+    const ai = new DeskAssistant(service);
+    await decision(await prepare(contact)).expect(200);
+    const first = await ai.mail('owner', 'chat', {
+      ...sent, kind: 'send', provider: 'google', to: ['former@example.org'], cc: ['copy@example.org'],
+    });
+    const { reviewId } = first;
+    const original = await service.get('owner', reviewId);
+    await ai.mail('owner', 'chat', {
+      reviewId, revision: 1, recipientMode: 'replace', recipientNames: ['Tester'],
+    });
+    const updated = await service.get('owner', reviewId);
+    expect(updated.input.to).to.deep.equal([contact.email]);
+    expect(updated.input.recipientSources?.map(source => source.email)).to.deep.equal([contact.email]);
+    expect(updated.input.cc).to.deep.equal(['copy@example.org']);
+    await decision(original).expect(409);
+    expect(calls).to.deep.equal([]);
+  });
+
   it('keeps ambiguous contacts and unrelated proposal IDs out of mail revisions', async () => {
     const ai = new DeskAssistant(service);
     const local = await prepare(contact);

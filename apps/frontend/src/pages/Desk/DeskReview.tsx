@@ -178,7 +178,7 @@ export default function DeskReview({ item, busy, choose, edit, download, close, 
     {saved && !privateItem && input.kind === 'draft' && check && <DraftStatus key={item.id} check={check} />}
     <div className="desk-actions">
       {pending && <>
-        <button disabled={busy} type="button" onClick={() => choose('cancel')}>Discard</button>
+        <button disabled={busy || !valid} type="button" onClick={() => canReview(item) && choose('cancel')}>Discard</button>
         <button disabled={busy || !valid} type="button" onClick={() => canReview(item) && edit('edit')}>Edit</button>
         {email && <button disabled={busy || !valid} type="button" onClick={() => {
           if (canReview(item)) edit(input.kind === 'send' ? 'draft' : 'send');

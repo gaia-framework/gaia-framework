@@ -262,8 +262,11 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       email: contact.email, version: contact.version,
     };
     patch({ recipientSources: [...(input.recipientSources ?? []).filter(item => addressKey(item.email) !== addressKey(source.email)), source] });
-    const others = splitAddresses(recipients.to).filter(email => addressKey(email) !== addressKey(source.email));
-    const list = [...others, contact.email];
+    const list = splitAddresses(recipients.to);
+    // Keep the original sender first on threaded replies.
+    const index = list.findIndex(email => addressKey(email) === addressKey(source.email));
+    if (index < 0) list.push(contact.email);
+    else list[index] = contact.email;
     setRecipients({ ...recipients, to: list.join(', ') });
   };
   function selectSource(entry: DeskEntry) {
@@ -306,7 +309,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
     if (kind === 'contact' && value.resourceId) return;
     const next = accounts[Number(index)];
     const linked = input.recipientSources ?? [];
-    const privateRecipients = linked.filter(source => source.provider === 'local');
+    const retained = provider === 'local' ? linked : linked.filter(source => source.provider === 'local');
     if (mail && input.resourceId) {
       setRecipients({ to: '', cc: '', bcc: '' });
     } else if (mail && provider !== 'local') {
@@ -320,7 +323,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       body: input.body, email: input.email, phone: input.phone,
       sourceDocumentId: input.sourceDocumentId,
       format: input.format === 'googleDoc' && next?.provider !== 'google' ? undefined : input.format,
-      attachmentId: input.attachmentId, recipientSources: !input.resourceId && privateRecipients.length ? privateRecipients : undefined,
+      attachmentId: input.attachmentId, recipientSources: !input.resourceId && retained.length ? retained : undefined,
     });
   }
 

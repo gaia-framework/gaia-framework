@@ -13,7 +13,7 @@ type MailSettings = Pick<InsightService, 'mailFollowUps' | 'mailBriefings'>;
 
 function trackingTool<T extends z.ZodObject>(
   check: Check, name: string, description: string, request: T,
-  apply: (owner: string, input: z.infer<T>) => Promise<unknown>, summary?: string,
+  apply: (owner: string, input: z.infer<T>, authorize: () => Promise<void>) => Promise<unknown>, summary?: string,
 ): ToolFunctionSpec {
   const parameters = portableToolParameters(request);
 
@@ -26,10 +26,15 @@ function trackingTool<T extends z.ZodObject>(
         || !conversation || context.userId !== owner || (summary && !context.authorizeDispatch))
         throw new AppError(403, 'Use a personal conversation and approve the exact change.');
       const input = request.parse(args);
-      await check(owner, conversation, context);
-      if (summary) await context.authorizeDispatch!();
-      context.abortSignal?.throwIfAborted();
-      const result = await apply(owner, input);
+      // A provider or account lookup can outlive the run or its approval.
+      const authorize = async () => {
+        context.abortSignal?.throwIfAborted();
+        await check(owner, conversation, context);
+        if (summary) await context.authorizeDispatch!();
+        context.abortSignal?.throwIfAborted();
+      };
+      await authorize();
+      const result = await apply(owner, input, authorize);
       await check(owner, conversation, context);
 
       return result;
@@ -48,14 +53,17 @@ export function mailTrackingTools(service: MailSettings, check: Check): ToolFunc
     trackingTool(check, 'track_mail_reply',
       'On explicit request, watch one already sent message for a reply, without contacting anyone. Use find_desk_items source sent for messageId, version and expectedEmail. Never infer these fields or use an incoming message. ' +
       'Clarify ambiguous recipients and dates. Supply dueAt in UTC and the owner’s IANA timeZone. Requires approval and mailbox Insights access.',
-      followRequest, (owner, request) => service.mailFollowUps.create(owner, request), 'Watch this sent message for a reply'),
+      followRequest, (owner, request, authorize) => service.mailFollowUps.create(owner, request, authorize),
+      'Watch this sent message for a reply'),
     trackingTool(check, 'schedule_mail_briefing',
       'On explicit request schedule a daily unread inbox count. Supply selected mailbox, local time HH:mm, IANA timeZone, weekdaysOnly, and lookbackHours 12 or 24. ' +
       'Call this to request the in-app approval, not verbal confirmation. Requires mailbox Insights access. Never enable Insights or expand permissions.',
-      briefingRequest, (owner, request) => service.mailBriefings.create(owner, request), 'Schedule this inbox briefing'),
+      briefingRequest, (owner, request, authorize) => service.mailBriefings.create(owner, request, authorize),
+      'Schedule this inbox briefing'),
     trackingTool(check, 'cancel_mail_tracking',
       'Only when asked stop one specific reply follow-up or briefing from list_mail_tracking. Requires explicit approval.',
-      removal, (owner, { type, id }) => type === 'briefing'
-        ? service.mailBriefings.cancel(owner, id) : service.mailFollowUps.cancel(owner, id), 'Stop this mail schedule'),
+      removal, (owner, { type, id }, authorize) => type === 'briefing'
+        ? service.mailBriefings.cancel(owner, id, authorize)
+        : service.mailFollowUps.cancel(owner, id, authorize), 'Stop this mail schedule'),
   ];
 }
