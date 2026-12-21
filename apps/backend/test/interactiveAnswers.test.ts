@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { ToolExecutionFailure } from '@gaia-framework/backend-core';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createConfigServiceFromFiles, ToolExecutionFailure } from '@gaia-framework/backend-core';
+import { load } from 'js-yaml';
 import { interactiveAnswerTools } from '../src/interactiveAnswers.js';
 
 const item = { label: 'Forest', value: '40', detail: 'Shady' };
@@ -17,28 +21,46 @@ function reject(input: unknown) {
     && error.code === 'invalid_tool_arguments' && error.outcome === 'not_executed' && !error.retryable);
 }
 
-describe('interactive answer preview', () => {
-  const initial = process.env.GAIA_A2UI_PREVIEW;
+describe('interactive answers', () => {
+  it('offers the tool by default and lets administrators disable it in YAML', () => {
+    const originalEnv = process.env;
+    const basePath = mkdtempSync(join(tmpdir(), 'gaia-interactive-answers-'));
+    const enabled = () => createConfigServiceFromFiles({ basePath, argv: [], cache: false })
+      .getBoolean('tools.capabilities.interactiveAnswers.enabled');
 
-  beforeEach(() => { process.env.GAIA_A2UI_PREVIEW = 'true'; });
-  afterEach(() => {
-    if (initial === undefined) delete process.env.GAIA_A2UI_PREVIEW;
-    else process.env.GAIA_A2UI_PREVIEW = initial;
+    try {
+      // Keep local GAIA_CONFIG overrides and deployment credentials out of this fixture.
+      process.env = { NODE_ENV: 'test', GAIA_ENV: 'test' };
+      const { tools } = load(readFileSync(new URL('../config.yaml', import.meta.url), 'utf8')) as { tools: unknown };
+      writeFileSync(join(basePath, 'config.yaml'), JSON.stringify({ tools }));
+
+      assert.equal(enabled(), true);
+
+      process.env.GAIA_A2UI_PREVIEW = 'false';
+      assert.equal(enabled(), false);
+      assert.equal(interactiveAnswerTools().length, 1);
+
+      process.env.GAIA_A2UI_PREVIEW = 'true';
+      writeFileSync(join(basePath, 'config.local.yaml'), [
+        'tools:',
+        '  capabilities:',
+        '    interactiveAnswers:',
+        '      enabled: false',
+      ].join('\n'));
+      assert.equal(enabled(), false);
+    } finally {
+      process.env = originalEnv;
+      rmSync(basePath, { recursive: true, force: true });
+    }
   });
 
-  it('registers just one function only on explicit opt-in', () => {
+  it('registers one function for explicit selection without overriding the capability setting', () => {
     const tools = interactiveAnswerTools();
     assert.equal(tools.length, 1);
     assert.equal(tools[0].id, 'interactiveAnswers');
     assert.equal(tools[0].isEnabled, undefined);
     assert.equal(tools[0].requiresExplicitSelection, true);
     assert.deepEqual(tools[0].functions.map(fn => fn.schema.name), ['present_ui']);
-    delete process.env.GAIA_A2UI_PREVIEW;
-    assert.deepEqual(interactiveAnswerTools(), []);
-    for (const disabled of ['false', '1', 'TRUE']) {
-      process.env.GAIA_A2UI_PREVIEW = disabled;
-      assert.deepEqual(interactiveAnswerTools(), []);
-    }
   });
 
   it('can revise only the preceding answer without a model-provided target', () => {

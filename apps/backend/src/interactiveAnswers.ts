@@ -413,7 +413,6 @@ function presentAnswer(input: unknown) {
 }
 
 export function interactiveAnswerTools(): ToolSpec[] {
-  if (process.env.GAIA_A2UI_PREVIEW !== 'true') return [];
   return [{
     id: 'interactiveAnswers',
     description: 'Optional interactive answers in chat.',
