@@ -44,6 +44,18 @@ beforeEach(() => {
 });
 
 describe('Microsoft connections', () => {
+  it('keeps the legacy permission request when editing calendar access and versions new grants', async () => {
+    const connected = account();
+    service.listMicrosoftAccounts.mockResolvedValue({ accounts: [connected], defaults: {} });
+    const { result } = renderHook(() => useMicrosoftIntegrations(service));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(() => result.current.save(connected.providerAccountId, ['outlook.read']));
+    expect(service.setMicrosoftCapabilities).toHaveBeenLastCalledWith(connected.providerAccountId, ['outlook.read']);
+    await act(() => result.current.save(connected.providerAccountId, ['contacts.read']));
+    expect(service.setMicrosoftCapabilities).toHaveBeenLastCalledWith(connected.providerAccountId, ['contacts.read'], 2);
+  });
+
   function completeConsent(connected: MicrosoftIntegrationAccount) {
     sessionStorage.setItem(microsoftTransactionKey, 'txn');
     window.history.replaceState({}, '', '/?integrationProvider=microsoft&integrationTxnId=txn#settings/integrations');

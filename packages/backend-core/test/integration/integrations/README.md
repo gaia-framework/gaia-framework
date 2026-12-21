@@ -2,7 +2,8 @@
 
 ## PostgreSQL Desk recovery
 
-Set `GAIA_RUN_POSTGRES_DESK_TESTS=true` and point `POSTGRES_INTEGRATION_DATABASE_URL` to a disposable
+The main CI workflow runs this suite against its disposable PostgreSQL service. For a local run,
+set `GAIA_RUN_POSTGRES_DESK_TESTS=true` and point `POSTGRES_INTEGRATION_DATABASE_URL` to a disposable
 PostgreSQL database where the test user can create schemas. From `packages/backend-core` run
 `node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config test/integration/integrations/DeskPersistencePostgres.integration.test.ts`.
 The fixture creates a unique schema, races two independent pools, verifies encrypted records and receipt

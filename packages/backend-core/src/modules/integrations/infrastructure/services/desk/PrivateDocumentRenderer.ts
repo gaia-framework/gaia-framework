@@ -27,7 +27,8 @@ export class PrivateDocumentRenderer implements DeskRenderer {
     if (body.length > 32000 || title.length > 200 || body.split('\n').length > 2000)
       throw new AppError(422, 'Reduce the number of paragraphs or the document length.');
 
-    const worker = new Worker(new URL('./WordRenderer.js', import.meta.url), {
+    const workerUrl = new URL(import.meta.url.endsWith('.ts') ? './WordRenderer.ts' : './WordRenderer.js', import.meta.url);
+    const worker = new Worker(workerUrl, {
       env: {}, execArgv: [], workerData: { kind: 'word', title, body, report },
       resourceLimits: { maxOldGenerationSizeMb: 48, maxYoungGenerationSizeMb: 8 },
     });

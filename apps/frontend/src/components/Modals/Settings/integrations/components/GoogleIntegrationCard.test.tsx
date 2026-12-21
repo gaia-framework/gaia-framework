@@ -168,6 +168,17 @@ describe('Google consent lifecycle', () => {
     expect(navigate).toHaveBeenCalledWith('https://accounts.google.com/authorize');
   });
 
+  it('versions the removal of the last Desk permission before reconnecting', async () => {
+    const connected = account({ enabledCapabilities: ['contacts.read', 'gmail.read'] });
+    service.listGoogleAccounts.mockResolvedValue({ accounts: [connected], defaults: {} });
+    service.startGoogleConnection.mockResolvedValue({ txnId: 'new-txn', url: 'https://accounts.google.com/authorize' });
+    const { result } = renderHook(() => useGoogleIntegrations(service, vi.fn()));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(() => result.current.connect(['gmail.read'], connected.providerAccountId));
+    expect(service.setGoogleCapabilities).toHaveBeenCalledWith(connected.providerAccountId, ['gmail.read'], 2);
+  });
+
   it('persists capability removals before requesting additional consent for an existing account', async () => {
     const navigate = vi.fn();
     const selected = ['gmail.read', 'drive.read'] as const;

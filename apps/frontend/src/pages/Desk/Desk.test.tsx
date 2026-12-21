@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { DeskEntry, DeskItem } from '@gaia-framework/core-sdk';
 import DeskPage from './DeskPage';
@@ -16,6 +16,8 @@ const api = vi.hoisted(() => ({
   followMail: vi.fn(),
   searchDesk: vi.fn(),
   listDesk: vi.fn(async (): Promise<{ items: DeskItem[]; contacts: DeskEntry[] }> => ({ items: [], contacts: [] })),
+  getDeskItem: vi.fn(),
+  decideDesk: vi.fn(),
   prepareDesk: vi.fn(),
 }));
 const integrationsService = vi.hoisted(() => ({
@@ -261,6 +263,28 @@ describe('Personal desk', () => {
     expect(screen.getByRole('alert')).toHaveFocus();
     expect(screen.queryByText(/Private error/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Name')).toHaveValue('Ada');
+  });
+
+  it('withholds stale approval controls after a lost decision and a failed refresh', async () => {
+    const review = {
+      ...item, input: { kind: 'send', provider: 'google', providerAccountId: 'work',
+        title: 'A note', body: 'Hello', to: ['alex@example.org'] },
+    };
+    api.getDeskItem.mockResolvedValueOnce(review).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ...review, status: 'completed' });
+    api.decideDesk.mockRejectedValueOnce(new Error('response lost'));
+    render(<MemoryRouter initialEntries={['/desk/id']}>
+      <Routes><Route path="/desk/:id" element={<DeskPage />} /></Routes>
+    </MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Send email' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm');
+    expect(screen.queryByRole('button', { name: 'Send email' })).toBeNull();
+    fireEvent.click(screen.getByText('Reload item'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not refresh');
+    expect(screen.queryByRole('button', { name: 'Send email' })).toBeNull();
+    fireEvent.click(screen.getByText('Reload item'));
+    expect(await screen.findByText(/Completed · Revision/)).toBeInTheDocument();
+    expect(api.decideDesk).toHaveBeenCalledTimes(1);
   });
 
   it('renders source instructions literally and rejects stale or unrecognized fields', () => {

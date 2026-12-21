@@ -2,6 +2,7 @@ import { ExternalProviderRejection } from '../../../../../shared/integrations/Ex
 import { z } from 'zod';
 import type { GoogleMailComposer } from '../../../application/ports/providers/GoogleMailComposer.js';
 import type { DeskContext } from '../../../application/ports/providers/DeskGateway.js';
+import { parseDraftReceipt } from '../../../application/services/desk/DeskDraftReceipt.js';
 import type { DeskInput } from '../../../domain/models/Desk.js';
 import { type DeskHttp, gmail, graph, fingerprint, requireVersion, segment, unsupported } from './DeskHttp.js';
 import { previewChange } from './DeskMailChanges.js';
@@ -131,9 +132,9 @@ export async function applyMail(
 }
 
 export async function checkDraft(http: DeskHttp, input: DeskInput, receipt: string) {
-  const match = /^Draft saved to mailbox · ID: (\S+) · Revision: ([0-9a-f]{64})$/.exec(receipt);
-  if (!match) return 'unavailable' as const;
-  const [, id, revision] = match;
+  const parsed = parseDraftReceipt(receipt);
+  if (!parsed?.revision) return 'unavailable' as const;
+  const { id, revision } = parsed;
   // Older receipts hashed missing version fields. They cannot prove that the draft changed.
   if (revision === fingerprint([id, undefined, undefined, input])) return 'unavailable' as const;
   const google = input.provider === 'google';

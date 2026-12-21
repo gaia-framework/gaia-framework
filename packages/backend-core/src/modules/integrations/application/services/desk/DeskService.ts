@@ -12,6 +12,7 @@ import type { DeskRenderer } from '../../ports/providers/DeskRenderer.js';
 import { receiptExpiry, retainedDeskExpiry, type DeskDecision, type DeskDocument, type DeskInput, type DeskItem, type DeskSearch } from '../../../domain/models/Desk.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 import { ApprovedExternalOperationFailure } from '../../../../../shared/integrations/ApprovedExternalOperationFailure.js';
+import { ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
 import { ApprovedExternalOperationService } from '../ApprovedExternalOperationService.js';
 import { operationKey as keyFor, recoverDeskItem } from './DeskRecovery.js';
 import { DeskAccess, withDeskDispatch } from './DeskAccess.js';
@@ -44,6 +45,15 @@ function failedReceipt(code?: string) {
 
 function stale(): never {
   throw new AppError(409, 'This review is no longer current. Refresh and review the changes.');
+}
+
+// The contact account already handled its own rejection. A nested 401 must not
+// be interpreted as a rejection of the enclosing Gmail sender's credentials.
+function isolateContactRejection(error: unknown): never {
+  if (error instanceof ExternalProviderRejection && error.statusCode === 401)
+    throw new AppError(403, 'Reconnect the selected contact account.', { code: 'desk_reconnect_required' });
+
+  throw error;
 }
 
 function requirePending(item: DeskItem, revision?: number) {
@@ -391,7 +401,7 @@ export class DeskService {
           || item.details.length !== header + 1 + parts(item.input).length * details.length
           || digest(item.details.slice(offset, offset + details.length)) !== digest(details)) stale();
         const message = await this.gateway.apply(data, operationKey, async () => {
-          await this.checkRecipients(userId, input, contactTokens);
+          await this.checkRecipients(userId, input, contactTokens).catch(isolateContactRejection);
           await verify();
           await authorizeDispatch();
           context.abortSignal.throwIfAborted();

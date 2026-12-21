@@ -151,7 +151,11 @@ export default function DeskPage() {
         setItems(previous => [response, ...previous.filter(row => row.id !== response.id)]);
       }
     } catch (error) {
-      if (current === generation.current) report(failureMessage(error));
+      if (current !== generation.current) return;
+      // A lost decision response can mean the provider already completed the action.
+      // Only a new read may enable the decision again. Preserve unsaved form edits.
+      if (!editing) setItem(undefined);
+      report(failureMessage(error));
     } finally {
       lock.current = false;
       if (current === generation.current) setBusy(false);

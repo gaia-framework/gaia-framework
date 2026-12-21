@@ -101,6 +101,28 @@ suite('PostgreSQL Desk isolation and recovery', function () {
     }
   });
 
+  it('recovers only the confirmed draft revision for the correct owner after a worker restart', async () => {
+    const item = pending();
+    item.input.kind = 'draft';
+    item.status = 'dispatching';
+    await first.save('owner', item);
+    await db('integration_desk').where({ id: item.id }).update({ updatedAt: new Date(0).toISOString() });
+    const message = 'Draft saved to mailbox · ID: mailbox-1 · Revision: ' + randomBytes(32).toString('hex');
+    const receipt = {
+      operationKey: operationKey(item, 0), operation: 'desk.draft', provider: 'google',
+      providerAccountId: 'account', digest: item.digest, status: 'succeeded',
+    };
+    await db('integration_external_operations').insert([
+      { ...receipt, userId: 'owner', result: JSON.stringify({ message }) },
+      { ...receipt, userId: 'other', result: JSON.stringify({ message: message.replace('mailbox-1', 'mailbox-2') }) },
+    ]);
+
+    const recovered = await recoverDeskItem(second, 'owner', item);
+    assert.equal(recovered.status, 'completed');
+    assert.equal(recovered.result, message);
+    assert.equal((await first.get('owner', item.id))?.result, message);
+  });
+
   it('preserves encrypted records across a proposal schema rollback and re-upgrade', async () => {
     const item = pending();
     await first.save('owner', item);

@@ -5,9 +5,20 @@ import { SharedTypes } from '../../../../../shared/di/types.js';
 import { decrypt, encrypt } from '../../../../../shared/utils/crypto.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 import { retainedDeskExpiry, type DeskItem } from '../../../domain/models/Desk.js';
-import type { DeskRepository } from '../../../domain/ports/repositories/DeskRepository.js';
+import type { DeskOperationOutcome, DeskRepository } from '../../../domain/ports/repositories/DeskRepository.js';
+import { parseDraftReceipt } from '../../../application/services/desk/DeskDraftReceipt.js';
 
 const table = 'integration_desk';
+
+function draftReceipt(result?: string | null) {
+  if (!result) return;
+  try {
+    return parseDraftReceipt(JSON.parse(result)?.message)?.receipt;
+  } catch {
+    // A legacy or incomplete receipt cannot prove which mailbox draft to check.
+    return undefined;
+  }
+}
 
 @injectable()
 export class KnexDeskRepository implements DeskRepository {
@@ -57,12 +68,16 @@ export class KnexDeskRepository implements DeskRepository {
       .where({ userId, id: item.id, revision: item.revision, status: 'dispatching' })
       .where('updatedAt', '<', cutoff).first('id');
     if (!stalled) return undefined;
+    const draft = item.input.kind === 'draft';
     const rows = await this.db('integration_external_operations').where({
       userId, digest: item.digest, provider: item.input.provider, providerAccountId: item.input.providerAccountId!,
       operation: 'desk.' + item.input.kind,
-    }).whereIn('operationKey', keys).select('operationKey', 'status');
+    }).whereIn('operationKey', keys).select('operationKey', 'status', ...(draft ? ['result'] : []));
 
-    return new Map<string, string>(rows.map(row => [row.operationKey, row.status]));
+    return new Map<string, DeskOperationOutcome>(rows.map(row => [row.operationKey, {
+      status: row.status,
+      draftReceipt: draft && row.status === 'succeeded' ? draftReceipt(row.result) : undefined,
+    }]));
   }
 
   async replaceContact(userId: string, original: DeskItem, replacement: DeskItem, pending: DeskItem, receipt: DeskItem) {

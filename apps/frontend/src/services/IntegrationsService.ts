@@ -37,8 +37,8 @@ export class IntegrationsService {
     return this.client.integrations.getMicrosoftTransaction(txnId);
   }
 
-  setMicrosoftCapabilities(id: string, capabilities: MicrosoftCapability[]) {
-    return this.client.integrations.setMicrosoftCapabilities(id, capabilities, 2);
+  setMicrosoftCapabilities(id: string, capabilities: MicrosoftCapability[], capabilityVersion?: 2) {
+    return this.client.integrations.setMicrosoftCapabilities(id, capabilities, capabilityVersion);
   }
 
   setMicrosoftDefault(service: MicrosoftIntegrationServiceName, id: string) {
@@ -65,8 +65,8 @@ export class IntegrationsService {
     return this.client.integrations.getGoogleTransaction(txnId);
   }
 
-  setGoogleCapabilities(id: string, capabilities: GoogleCapability[]) {
-    return this.client.integrations.setGoogleCapabilities(id, capabilities, 2);
+  setGoogleCapabilities(id: string, capabilities: GoogleCapability[], capabilityVersion?: 2) {
+    return this.client.integrations.setGoogleCapabilities(id, capabilities, capabilityVersion);
   }
 
   setGoogleDefault(service: GoogleIntegrationServiceName, id: string) {

@@ -3,26 +3,36 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import createKnex, { type Knex } from 'knex';
 import { ConfigService } from '@gaia-framework/config';
+import { ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
 import type { DeskInput, DeskItem } from '../../../domain/models/Desk.js';
 import { KnexDeskRepository } from '../../../infrastructure/persistence/repositories/KnexDeskRepository.js';
 import { KnexExternalOperationRepository } from '../../../infrastructure/persistence/repositories/KnexExternalOperationRepository.js';
+import { KnexGoogleIntegrationRepository } from '../../../infrastructure/persistence/repositories/KnexGoogleIntegrationRepository.js';
 import { KnexMicrosoftIntegrationRepository } from '../../../infrastructure/persistence/repositories/KnexMicrosoftIntegrationRepository.js';
+import { GoogleWorkspaceGatewayImpl } from '../../../infrastructure/services/google/GoogleWorkspaceGatewayImpl.js';
+import { DeskHttp, fingerprint } from '../../../infrastructure/services/desk/DeskHttp.js';
+import { checkDraft } from '../../../infrastructure/services/desk/DeskMail.js';
 import { MsalMicrosoftIdentityGateway } from '../../../infrastructure/services/microsoft/MsalMicrosoftIdentityGateway.js';
 import { up as microsoft } from '../../../infrastructure/persistence/db/knex/migrations/microsoft_integrations/20261023000400_create_microsoft_integrations.js';
 import { up as operations } from '../../../infrastructure/persistence/db/knex/migrations/google_integrations/20261023000300_create_external_operations.js';
 import { up as desk } from '../../../infrastructure/persistence/db/knex/migrations/google_integrations/20261219000100_create_integration_desk.js';
 import { up as proposals } from '../../../infrastructure/persistence/db/knex/migrations/google_integrations/20261219000200_desk_proposals.js';
 import { OAuthTempStateAppService } from '../oauth/OAuthTempStateAppService.js';
+import { OAuthTokenAppService } from '../oauth/OAuthTokenAppService.js';
 import { GoogleIntegrationAppService } from '../google/GoogleIntegrationAppService.js';
 import { MicrosoftIntegrationAppService } from '../microsoft/MicrosoftIntegrationAppService.js';
 import { ApprovedExternalOperationService } from '../ApprovedExternalOperationService.js';
 import { DeskAccess } from './DeskAccess.js';
+import { operationKey } from './DeskRecovery.js';
 import { DeskService } from './DeskService.js';
 
-describe('Desk Outlook approval with exclusive Microsoft cache leases', () => {
+describe('Desk mail approval with multiple connected accounts', () => {
   const sandbox = sinon.createSandbox();
   let db: Knex;
   let service: DeskService;
+  let repository: KnexDeskRepository;
+  let draftHttp: sinon.SinonStubbedInstance<DeskHttp>;
+  let tokens: sinon.SinonStubbedInstance<OAuthTokenAppService>;
   let accounts: KnexMicrosoftIntegrationRepository;
   let beforeSend: () => Promise<void>;
   let sent: string[];
@@ -30,11 +40,12 @@ describe('Desk Outlook approval with exclusive Microsoft cache leases', () => {
   let version: string;
   let issued: Map<string, string[]>;
   let omitContacts: boolean;
+  let rejectedAccount: string | undefined;
 
   beforeEach(async () => {
     db = createKnex({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     await db.schema.createTable('users', table => { table.string('id').primary(); });
-    await db('users').insert({ id: 'owner' });
+    await db('users').insert([{ id: 'owner' }, { id: 'other' }]);
     await microsoft(db);
     await operations(db);
     await desk(db);
@@ -55,6 +66,7 @@ describe('Desk Outlook approval with exclusive Microsoft cache leases', () => {
 
     issued = new Map();
     omitContacts = false;
+    rejectedAccount = undefined;
     beforeSend = async () => undefined;
     version = 'v1';
     reads = [];
@@ -69,26 +81,42 @@ describe('Desk Outlook approval with exclusive Microsoft cache leases', () => {
     const microsoftAccess = new MicrosoftIntegrationAppService(
       config, sandbox.createStubInstance(OAuthTempStateAppService), accounts, identity,
     );
-    const access = new DeskAccess(sandbox.createStubInstance(GoogleIntegrationAppService), microsoftAccess);
-    service = new DeskService(new KnexDeskRepository(db, config), access, {
+    tokens = sandbox.createStubInstance(OAuthTokenAppService);
+    const googleAccess = new GoogleIntegrationAppService(
+      config, tokens, sandbox.createStubInstance(OAuthTempStateAppService),
+      sandbox.createStubInstance(KnexGoogleIntegrationRepository), sandbox.createStubInstance(GoogleWorkspaceGatewayImpl),
+    );
+    sandbox.stub(googleAccess, 'authorizedCredential').callsFake(async (userId, _permission, id) => ({
+      userId, id: id!, provider: 'google', authType: 'oauth', providerAccountId: id!,
+      providerAccountUsername: id + '@example.com', accessToken: id, createdAt: new Date(), updatedAt: new Date(),
+    }));
+    const access = new DeskAccess(googleAccess, microsoftAccess);
+    repository = new KnexDeskRepository(db, config);
+    draftHttp = sandbox.createStubInstance(DeskHttp);
+    service = new DeskService(repository, access, {
       search: async () => ({ entries: [], partial: false }),
+      checkDraft: (_token, input, receipt) => checkDraft(draftHttp, input, receipt),
       contact: async (token, google, id) => {
-        expect(google).to.be.false;
         expect(token).to.equal(id);
-        expect(issued.get(token)).to.include('Contacts.Read');
+        if (!google) expect(issued.get(token)).to.include('Contacts.Read');
+        if (token === rejectedAccount) throw new ExternalProviderRejection(401, 'Unauthorized', 'desk_rejected');
         reads.push(token);
 
         return { id, version, email: 'ada@example.com', title: 'Ada', detail: '' };
       },
       inspect: async ({ token, input }) => {
         expect(token).to.equal(input.providerAccountId);
-        expect(issued.get(token)).to.include.members(['Mail.Read', input.kind === 'send' ? 'Mail.Send' : 'Mail.ReadWrite']);
+        if (input.provider === 'microsoft') {
+          expect(issued.get(token)).to.include(input.kind === 'send' ? 'Mail.Send' : 'Mail.ReadWrite');
+          if (input.resourceId) expect(issued.get(token)).to.include('Mail.Read');
+        }
 
         return ['Reply to message'];
       },
       apply: async ({ token }, _key, authorize) => {
         await beforeSend();
         await authorize();
+        if (token === rejectedAccount) throw new ExternalProviderRejection(401, 'Unauthorized', 'desk_rejected');
         sent.push(token);
 
         return 'Accepted';
@@ -109,6 +137,86 @@ describe('Desk Outlook approval with exclusive Microsoft cache leases', () => {
   });
   const approve = (item: DeskItem) => service.decide('owner', item.id, {
     decision: 'approve', reviewVersion: 1, revision: item.revision, digest: item.digest,
+  });
+
+  async function interruptedDraft(item: DeskItem, result: string, overrides: { userId?: string; digest?: string } = {}) {
+    await repository.save('owner', { ...item, status: 'dispatching' }, item);
+    await db('integration_desk').where({ id: item.id }).update({ updatedAt: new Date(0).toISOString() });
+    const identity = {
+      operationKey: operationKey(item, 0), provider: item.input.provider, providerAccountId: item.input.providerAccountId,
+      operation: 'desk.draft', digest: item.digest, status: 'succeeded',
+    };
+    await db('integration_external_operations').insert({ userId: 'owner', ...identity, ...overrides, result });
+
+    return service.get('owner', item.id);
+  }
+
+  for (const provider of ['google', 'microsoft'] as const) {
+    it('retains the exact ' + provider + ' draft revision on recovery without another write', async () => {
+      const item = await service.prepare('owner', {
+        kind: 'draft', title: 'Report', body: 'Ready', provider, providerAccountId: 'a',
+      });
+      const id = 'draft-1=';
+      const current = provider === 'google'
+        ? { id, message: { id: 'v1' } } : { id, changeKey: 'v1', isDraft: true };
+      const revision = fingerprint([id, current.message?.id, current.changeKey, item.input]);
+      const message = 'Draft saved to mailbox · ID: ' + id + ' · Revision: ' + revision;
+      const recovered = await interruptedDraft(item, JSON.stringify({ message, extra: 'private metadata' }));
+      expect(recovered.status).to.equal('completed');
+      expect(recovered.result).to.equal(message);
+      expect((await service.get('owner', item.id)).result).to.equal(message);
+      sinon.assert.notCalled(draftHttp.json);
+      draftHttp.json.resolves(current);
+      expect(await service.checkDraft('owner', item.id)).to.deep.equal({ status: 'unchanged' });
+      sinon.assert.calledOnce(draftHttp.json);
+      expect(sent).to.be.empty;
+    });
+
+    it('keeps the Gmail sender connected when the last ' + provider + ' contact lookup returns 401', async () => {
+      const item = await service.prepare('owner', {
+        kind: 'send', title: 'Report', body: 'Ready', provider: 'google', providerAccountId: 'a',
+        to: ['ada@example.com'],
+        recipientSources: [{ provider, providerAccountId: 'b', id: 'b', version: 'v1', email: 'ada@example.com' }],
+      });
+      beforeSend = async () => { rejectedAccount = 'b'; };
+      expect((await approve(item)).status).to.equal('failed');
+      expect(sent).to.be.empty;
+      const marked = tokens.markReconnectRequired.getCalls().map(call => call.args[0].providerAccountId);
+      expect(marked).to.deep.equal(provider === 'google' ? ['b'] : []);
+      expect(await db('microsoft_integration_accounts').whereNotNull('cacheLeaseOwner')).to.be.empty;
+    });
+  }
+
+  it('never recovers a matching draft ID from a different owner or review', async () => {
+    const result = JSON.stringify({ message: 'Draft saved to mailbox · ID: other-1 · Revision: ' + 'a'.repeat(64) });
+    for (const overrides of [{ userId: 'other' }, { digest: 'different' }]) {
+      const item = await prepare('a', 'a', 'draft');
+      const recovered = await interruptedDraft(item, result, overrides);
+      expect(recovered.status).to.equal('unknown');
+      expect(recovered.result).not.to.include('other-1');
+    }
+    expect(sent).to.be.empty;
+    sinon.assert.notCalled(draftHttp.json);
+  });
+
+  it('never exposes arbitrary ledger text or malformed results when recovering a confirmed draft', async () => {
+    for (const result of ['incomplete JSON', JSON.stringify({ message: 'private metadata' })]) {
+      const item = await prepare('a', 'a', 'draft');
+      const recovered = await interruptedDraft(item, result);
+      expect(recovered.status).to.equal('completed');
+      expect(recovered.result).to.equal('Confirmed by the provider');
+    }
+    expect(sent).to.be.empty;
+  });
+
+  it('still marks the Gmail sender when sending itself returns 401', async () => {
+    const item = await service.prepare('owner', {
+      kind: 'send', title: 'Report', body: 'Ready', provider: 'google', providerAccountId: 'a', to: ['ada@example.com'],
+    });
+    beforeSend = async () => { rejectedAccount = 'a'; };
+    expect((await approve(item)).status).to.equal('failed');
+    sinon.assert.calledOnce(tokens.markReconnectRequired);
+    expect(tokens.markReconnectRequired.firstCall.args[0].providerAccountId).to.equal('a');
   });
 
   it('reuses one scoped lease for a sender and contact on the same account for drafts and sends', async () => {

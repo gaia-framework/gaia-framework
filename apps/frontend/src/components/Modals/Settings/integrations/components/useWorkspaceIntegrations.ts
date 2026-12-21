@@ -21,11 +21,15 @@ export interface WorkspaceConnectionService<C extends string, S extends string, 
   list(): Promise<{ accounts: A[]; defaults: Partial<Record<S, string>> }>;
   transaction(id: string): Promise<WorkspaceTransaction>;
   start(input: { capabilities: C[]; providerAccountId?: string; redirectUri: string }): Promise<{ txnId: string; url: string }>;
-  save(id: string, capabilities: C[]): Promise<unknown>;
+  save(id: string, capabilities: C[], capabilityVersion?: 2): Promise<unknown>;
   setDefault(service: S, id: string): Promise<unknown>;
   disconnect(id: string): Promise<unknown>;
 }
 
+const legacyCapabilities = new Set([
+  'gmail.read', 'gmail.send', 'drive.read', 'outlook.read', 'outlook.send', 'onedrive.read',
+  'calendar.read', 'calendar.write',
+]);
 const callbackKeys = ['integrationTxnId', 'integrationProvider', 'integrationStatus', 'error', 'errorCode'];
 const redirect = (url: string) => window.location.assign(url);
 const replaceHistoryUrl = (url: URL) => window.history.replaceState(window.history.state, '', url);
@@ -202,13 +206,21 @@ export function useWorkspaceIntegrations<C extends string, S extends string, A e
     }
   }
 
+  function saveCapabilities(id: string, capabilities: C[]) {
+    // Old servers reject extra fields. Include the version when removing the last Desk grant, too.
+    const previous = accounts.find(account => account.providerAccountId === id)?.enabledCapabilities ?? [];
+    const hasDesk = [...previous, ...capabilities].some(permission => !legacyCapabilities.has(permission));
+
+    return hasDesk ? service.save(id, capabilities, 2) : service.save(id, capabilities);
+  }
+
   function connect(capabilities: C[], providerAccountId?: string) {
     if (!authorizationAvailable || !capabilities.length || (providerAccountId && unverifiedAccountIds.includes(providerAccountId))
       || accounts.some(account => account.providerAccountId === providerAccountId && account.revocationPending)) return;
 
     return perform(async isCurrent => {
       if (providerAccountId) {
-        await service.save(providerAccountId, capabilities);
+        await saveCapabilities(providerAccountId, capabilities);
         if (!isCurrent()) return;
       }
 
@@ -230,7 +242,7 @@ export function useWorkspaceIntegrations<C extends string, S extends string, A e
       if (!authorizationAvailable || unverifiedAccountIds.includes(id)
         || accounts.some(account => account.providerAccountId === id && account.revocationPending)) return;
 
-      return perform(() => service.save(id, value));
+      return perform(() => saveCapabilities(id, value));
     },
     setDefault: (name: S, id: string) => {
       if (!authorizationAvailable || unverifiedAccountIds.includes(id)

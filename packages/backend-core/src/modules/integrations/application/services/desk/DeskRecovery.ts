@@ -17,10 +17,11 @@ export async function recoverDeskItem(repository: DeskRepository, owner: string,
   const receipts: string[] = [];
   let status: DeskItem['status'] = 'completed';
   for (const [index, key] of keys.entries()) {
-    const result = outcomes.get(key);
+    const outcome = outcomes.get(key);
+    const result = outcome?.status;
     const label = count === 1 ? '' : 'Message ' + (index + 1) + ' · ';
     if (result === 'succeeded') {
-      receipts.push(label + 'Confirmed by the provider');
+      receipts.push(label + (outcome?.draftReceipt ?? 'Confirmed by the provider'));
     } else if (result === 'failed' || result === 'cancelled' || result === 'not_dispatched') {
       if (status !== 'unknown') status = 'failed';
       receipts.push(label + 'Not completed');
