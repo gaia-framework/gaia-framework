@@ -104,6 +104,68 @@ describe('Personal answer choices', () => {
     expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
   });
 
+  it('respects another device’s edits and reset when loading older messages', async () => {
+    const { storage, put, get } = service();
+    get.mockResolvedValueOnce(before)
+      .mockResolvedValueOnce({ revision: 3, values: { rate: '25' } })
+      .mockResolvedValueOnce({ revision: 4, values: {} });
+    const view = renderHook((current: Entry) => useAnswerChoices(storage, current), { initialProps: entry });
+    await waitFor(() => expect(view.result.current.status).toBe('saved'));
+    act(() => view.result.current.change('notes', 'Local only'));
+
+    view.rerender({ ...entry, previous: { anchor: 'earlier', parts: entry.parts } });
+    await waitFor(() => expect(view.result.current.status).toBe('saved'));
+    expect(Object.fromEntries(view.result.current.inputs)).toEqual({ rate: '25', notes: 'Local only' });
+
+    view.rerender(entry);
+    await waitFor(() => expect(view.result.current.status).toBe('saved'));
+    expect(Object.fromEntries(view.result.current.inputs)).toEqual({ notes: 'Local only' });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('waits for a pending write before refreshing and keeps edits made during the new read', async () => {
+    const { storage, put, get } = service();
+    const write = Promise.withResolvers<{ revision: number; values: Record<string, string> }>();
+    const read = Promise.withResolvers<typeof before>();
+    put.mockReturnValueOnce(write.promise);
+    get.mockResolvedValueOnce(empty).mockReturnValueOnce(read.promise);
+    const view = renderHook((current: Entry) => useAnswerChoices(storage, current), { initialProps: entry });
+    await waitFor(() => expect(view.result.current.status).toBe('ready'));
+    act(() => view.result.current.change('rate', '40'));
+    view.rerender({ ...entry, previous: { anchor: 'old', parts: entry.parts } });
+    expect(get).toHaveBeenCalledTimes(1);
+
+    await act(async () => write.resolve({ revision: 1, values: { rate: '40' } }));
+    await waitFor(() => expect(view.result.current.status).toBe('loading'));
+    act(() => view.result.current.change('rate', '45'));
+    await act(async () => read.resolve(before));
+    await waitFor(() => expect(view.result.current.status).toBe('saved'));
+    expect(put).toHaveBeenLastCalledWith('chat', 'msg', 'tool', {
+      revision: 2, values: { ...before.values, rate: '45' },
+    });
+  });
+
+  it('keeps a conflict visible when the transcript reconnects during a save', async () => {
+    const { storage, put, get } = service();
+    const write = Promise.withResolvers<never>();
+    put.mockReturnValueOnce(write.promise);
+    get.mockResolvedValueOnce(before).mockResolvedValueOnce({ revision: 3, values: { rate: '50' } });
+    const view = renderHook((current: Entry) => useAnswerChoices(storage, current), { initialProps: entry });
+    await waitFor(() => expect(view.result.current.status).toBe('saved'));
+    act(() => view.result.current.change('rate', '20'));
+
+    view.rerender({ ...entry, previous: { anchor: 'old', parts: entry.parts } });
+    await act(async () => write.reject({ status: 409 }));
+    expect(view.result.current.status).toBe('conflict');
+    view.rerender(entry);
+    expect(view.result.current.status).toBe('conflict');
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(put).toHaveBeenCalledTimes(1);
+    act(() => view.result.current.retry());
+    await waitFor(() => expect(view.result.current.inputs.get('rate')).toBe('50'));
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
   it('inherits saved choices once and respects an explicit reset after reload', async () => {
     const { storage, put, get } = service();
     const current = { ...entry, previous: { anchor: 'old', parts: [{ ...entry.parts[0], message: 'earlier' }] } };

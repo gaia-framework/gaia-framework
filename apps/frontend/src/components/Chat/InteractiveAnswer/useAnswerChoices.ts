@@ -29,7 +29,8 @@ class SelectionStore {
   private pending?: ReturnType<typeof setTimeout>;
   private remote: Remote[] = [];
   private loadId = 0;
-  private active = false;
+  private refreshPending = false;
+  private readonly editsDuringLoad = new Set<string>();
   private loading?: AbortController;
   private writing = false;
   private storage?: Storage;
@@ -48,19 +49,37 @@ class SelectionStore {
   }
 
   connect(storage?: Storage, entry?: Entry) {
-    this.active = true;
     this.storage = storage;
     this.entry = entry;
-    if (storage && savedParts(entry?.parts).length) void this.load();
+    if (storage && savedParts(entry?.parts).length) {
+      // Loading older messages can link a previous version during a write.
+      // Finish the original revision first, including any conflict resolution.
+      this.refreshPending = this.writing || (this.state.status === 'error' && this.remote.length > 0);
+      if (!this.refreshPending && this.state.status !== 'conflict') void this.load();
+    }
+
     return () => {
+      this.refreshPending = false;
       if (this.pending) void this.flush();
       this.loading?.abort();
-      this.active = false;
       this.loadId++;
     };
   }
 
+  private restore(current: Remote[], restored: Map<string, string>) {
+    // A previously confirmed choice may have changed or been reset elsewhere.
+    // Preserve transient fields and edits made while streaming or loading only.
+    const persisted = new Set(current.flatMap(row => row.part.controls.map(control => control.id)));
+    for (const [key, value] of this.state.inputs) {
+      if (!persisted.has(key) || this.editsDuringLoad.has(key)) restored.set(key, value);
+    }
+    this.editsDuringLoad.clear();
+    this.remote = current;
+    this.notify('ready', restored);
+  }
+
   private async load() {
+    this.refreshPending = false;
     this.remote = [];
     const storage = this.storage;
     const entry = this.entry;
@@ -91,9 +110,7 @@ class SelectionStore {
       const restored = new Map(current.flatMap(row => [
         ...(row.revision ? row.inputs : carryChoices(before, row.part.controls, prior)),
       ]));
-      this.remote = current;
-      // Controls may already have been edited during streaming or hydration.
-      this.notify('ready', new Map([...restored, ...this.state.inputs]));
+      this.restore(current, restored);
       await this.flush();
     } catch {
       if (id === this.loadId) this.notify('error');
@@ -101,6 +118,7 @@ class SelectionStore {
   }
 
   change = (key: string, value: string) => {
+    if (!this.remote.length) this.editsDuringLoad.add(key);
     const inputs = new Map(this.state.inputs).set(key, value.slice(0, 180));
     this.notify(this.state.status, inputs);
     if (this.remote.some(item => item.part.controls.some(control => control.id === key))) this.schedule();
@@ -142,36 +160,32 @@ class SelectionStore {
   private async flush() {
     clearTimeout(this.pending);
     this.pending = undefined;
-    if (this.writing || !this.storage || !this.remote.length) return;
+    const storage = this.storage;
+    if (this.writing || !storage || !this.remote.length) return;
     this.writing = true;
-    const id = this.loadId;
     try {
       for (const remote of this.remote) {
         const { invocation, message, controls } = remote.part;
         const values = writeChoices(controls, this.state.inputs);
         if (remote.value === savedValue(values)) continue;
         this.notify('saving');
-        const saved = await this.storage.api.putInteractiveState(
-          this.storage.conversation, message, invocation, { revision: remote.revision, values });
-        if (id !== this.loadId) return;
+        const saved = await storage.api.putInteractiveState(
+          storage.conversation, message, invocation, { revision: remote.revision, values });
         remote.revision = saved.revision;
         remote.value = savedValue(saved.values);
       }
-      if (id !== this.loadId) return;
       if (this.remote.some(row => row.value !== savedValue(writeChoices(row.part.controls, this.state.inputs)))) {
         this.schedule();
       } else {
         this.notify(this.remote.some(row => row.revision) ? 'saved' : 'ready');
       }
     } catch (error) {
-      if (id === this.loadId) {
-        clearTimeout(this.pending);
-        this.pending = undefined;
-        this.notify((error as { status?: number })?.status === 409 ? 'conflict' : 'error');
-      }
+      clearTimeout(this.pending);
+      this.pending = undefined;
+      this.notify((error as { status?: number })?.status === 409 ? 'conflict' : 'error');
     } finally {
       this.writing = false;
-      if (this.active && id !== this.loadId && this.state.status === 'ready') this.schedule();
+      if (this.refreshPending && ['saved', 'ready'].includes(this.state.status)) void this.load();
     }
   }
 }
