@@ -49,6 +49,105 @@ const item: DeskItem = {
 };
 
 describe('Personal desk', () => {
+  it('groups mail decisions and history separately from saved files and contacts', async () => {
+    api.listDesk.mockResolvedValueOnce({
+      contacts: [],
+      items: [
+        item,
+        { ...item, id: 'saved', status: 'completed', input: { ...item.input, title: 'Saved example' } },
+        { ...item, id: 'error', status: 'unknown', input: { ...item.input, title: 'Uncertain email' } },
+        { ...item, id: 'closed', status: 'cancelled', input: { ...item.input, title: 'Canceled example' } },
+        { ...item, id: 'file', input: { ...item.input, kind: 'document', title: 'Report' } },
+      ],
+    });
+    render(<MemoryRouter initialEntries={['/desk']}><DeskPage /></MemoryRouter>);
+    await screen.findByText('Ask GAIA');
+    expect(screen.queryByRole('combobox', { name: 'Mail actions' })).toBeNull();
+    expect(screen.queryByText('New draft')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send email' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Follow-ups' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Scheduled briefings' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: /Awaiting your review/ }).parentElement).toHaveTextContent('A draft');
+    expect(screen.getByRole('heading', { name: /Saved drafts/ }).parentElement).toHaveTextContent('Saved example');
+    expect(screen.getByRole('heading', { name: /Check with the provider/ }).parentElement).toHaveTextContent('Uncertain email');
+    expect(screen.getByRole('heading', { name: /Recent activity/ }).parentElement).toHaveTextContent('Canceled example');
+    expect(screen.queryByText('Report')).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: /Files.*1.*awaiting review/ }));
+    expect(screen.getByText('Report')).toBeVisible();
+    expect(screen.queryByText('Saved example')).toBeNull();
+  });
+
+  it.each([['draft', 'send', 'Prepare to send'], ['send', 'draft', 'Save as draft instead']] as const)(
+    'converts a pending %s to a %s with a fresh review of the same item', async (kind, target, action) => {
+      const previous = { ...item, input: { ...item.input, kind, provider: 'google', providerAccountId: 'work', to: ['sam@example.org'] } };
+      const next = { ...previous, input: { ...previous.input, kind: target }, revision: 3, digest: 'a'.repeat(64) };
+      const accounts = vi.spyOn(integrationsService, 'listGoogleAccounts').mockResolvedValueOnce({ accounts: [{
+        status: 'connected', provider: 'google', providerAccountId: 'work', email: 'work@example.org',
+        enabledCapabilities: ['gmail.send', 'gmail.drafts'], grantedCapabilities: ['gmail.send', 'gmail.drafts'],
+      }] });
+      try {
+        api.decideDesk.mockClear();
+        api.getDeskItem.mockResolvedValueOnce(previous);
+        api.prepareDesk.mockResolvedValueOnce(next);
+        api.decideDesk.mockResolvedValueOnce({ ...next, status: 'completed' });
+        render(<MemoryRouter initialEntries={['/desk/id']}>
+          <Routes><Route path="/desk/:id" element={<DeskPage />} /></Routes>
+        </MemoryRouter>);
+        fireEvent.click(await screen.findByText(action));
+        expect(screen.getByLabelText('To')).toHaveValue('sam@example.org');
+        fireEvent.click(screen.getByText('Review'));
+        await screen.findByText(/Revision 3/);
+        expect(api.prepareDesk).toHaveBeenLastCalledWith(expect.objectContaining({
+          id: previous.id, revision: previous.revision, kind: target, providerAccountId: 'work', to: previous.input.to,
+        }));
+        expect(api.decideDesk).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: target === 'draft' ? 'Save draft' : 'Send email' }));
+        await screen.findByText('Completed · Revision 3');
+        expect(api.decideDesk).toHaveBeenLastCalledWith(next.id, { decision: 'approve', revision: 3, digest: next.digest, reviewVersion: 1 });
+      } finally {
+        api.decideDesk.mockClear();
+        accounts.mockRestore();
+      }
+    },
+  );
+
+  it('rechecks a proposal changed from chat when returning to the review tab', async () => {
+    api.getDeskItem.mockResolvedValueOnce(item).mockResolvedValueOnce({ ...item, revision: 3, input: { ...item.input, body: 'Revised text' } });
+    render(<MemoryRouter initialEntries={['/desk/id']}>
+      <Routes><Route path="/desk/:id" element={<DeskPage />} /></Routes>
+    </MemoryRouter>);
+    await screen.findByText(item.input.body!);
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    try {
+      fireEvent(document, new Event('visibilitychange'));
+      expect(await screen.findByText('Revised text')).toBeVisible();
+      expect(screen.queryByText(item.input.body!)).toBeNull();
+    } finally {
+      visible.mockRestore();
+    }
+  });
+
+  it('abandons an approval if the review closes during attachment verification', async () => {
+    const pending = Promise.withResolvers<DeskItem>();
+    const attachmentId = '9d81a53f-3231-49f0-820a-3ff1fa4ffb43';
+    const evidence = 'Report.txt · 4 bytes · SHA-256 ' + 'a'.repeat(64);
+    const details = ['Private to GAIA', evidence];
+    api.decideDesk.mockClear();
+    api.getDeskItem.mockResolvedValueOnce({ ...item, details, input: { ...item.input, attachmentId } })
+      .mockReturnValueOnce(pending.promise);
+    const view = render(<MemoryRouter initialEntries={['/desk/id']}>
+      <Routes><Route path="/desk/:id" element={<DeskPage />} /></Routes>
+    </MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Report.txt' })).toHaveAttribute('href', '/desk/' + attachmentId);
+    fireEvent.click(screen.getByText('Save privately'));
+    expect(api.getDeskItem).toHaveBeenLastCalledWith(attachmentId);
+    view.unmount();
+    await act(async () => pending.resolve({
+      ...item, id: attachmentId, status: 'completed', details, input: { ...item.input, kind: 'document', title: 'Report.txt' },
+    }));
+    expect(api.decideDesk).not.toHaveBeenCalled();
+  });
+
   it('blocks drafts and unsupported replies without parsing preview text from older servers', async () => {
     api.searchDesk.mockResolvedValueOnce({ entries: inbox });
     const draft = { ...item.input, provider: mailbox.provider, providerAccountId: mailbox.id };
@@ -203,7 +302,7 @@ describe('Personal desk', () => {
   it('allows private work while an unrelated connected provider is still loading', async () => {
     const slow = vi.spyOn(integrationsService, 'listGoogleAccounts').mockReturnValueOnce(new Promise(() => {}));
     try {
-      render(<MemoryRouter><DeskPage /></MemoryRouter>);
+      render(<MemoryRouter initialEntries={['/desk?view=people']}><DeskPage /></MemoryRouter>);
       fireEvent.click(await screen.findByText('New contact'));
       expect(screen.getByLabelText('Account')).toHaveValue('-1');
       expect(screen.getByText(/Checking connected accounts/)).toBeInTheDocument();
@@ -217,7 +316,7 @@ describe('Personal desk', () => {
     const slow = vi.spyOn(integrationsService, 'listGoogleAccounts').mockReturnValueOnce(new Promise(() => {}));
     try {
       render(<MemoryRouter><DeskPage /></MemoryRouter>);
-      fireEvent.change(await screen.findByLabelText('Mail actions'), { target: { value: 'replies' } });
+      fireEvent.click(await screen.findByRole('button', { name: 'Follow-ups' }));
       expect(screen.getByText(/Checking connected accounts/)).toBeInTheDocument();
       expect(screen.queryByText(/Enable mailbox reading/)).not.toBeInTheDocument();
     } finally {
@@ -231,11 +330,18 @@ describe('Personal desk', () => {
       otherEmails: ['work@example.org'], alias: 'Studio',
     }] });
     render(<MemoryRouter><DeskPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('link', { name: 'People' }));
     fireEvent.change(await screen.findByLabelText('Find items or people'), { target: { value: 'studio' } });
     fireEvent.click(screen.getByRole('button', { name: 'Draft email to Sam at work@example.org' }));
     expect(screen.getByLabelText('To')).toHaveValue('work@example.org');
     expect(screen.getByLabelText('Account')).toHaveValue('-1');
     expect(screen.getByRole('heading', { name: 'Save draft' })).toHaveFocus();
+    const linked = screen.getByText('Linked contacts').parentElement;
+    expect(linked).toHaveTextContent('Sam · work@example.org');
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'work@EXAMPLE.ORG' } });
+    expect(linked).toBeVisible();
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'elsewhere@example.org' } });
+    expect(screen.queryByText('Linked contacts')).toBeNull();
   });
 
   it('binds an explicitly selected secondary address to its original contact and revision', () => {
@@ -253,7 +359,7 @@ describe('Personal desk', () => {
 
   it('shows safe setup guidance on preparation failure without discarding the contact', async () => {
     api.prepareDesk.mockRejectedValueOnce({ status: 403, code: 'desk_google_people_disabled', message: 'Private error' });
-    render(<MemoryRouter><DeskPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/desk?view=people']}><DeskPage /></MemoryRouter>);
     fireEvent.click(await screen.findByText('New contact'));
     fireEvent.change(screen.getByLabelText('Account'), { target: { value: '0' } });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada' } });

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { DeskEntry, MailFollowUp } from '@gaia-framework/core-sdk';
 import { useServices } from '../../hooks/useServices';
 import { AccountHint, type Account } from './DeskForm';
+import DeskMessageLink from './DeskMessageLink';
 
 const states: Record<MailFollowUp['status'], string> = {
   waiting: 'Waiting for a reply', due: 'Time to follow up', reply: 'Reply received',
@@ -128,6 +129,7 @@ export default function MailFollowUps({ accounts, close, accountsReady = true }:
     {items.map(item => <div className="desk-row" key={item.id}>
       <div><strong>{item.expectedEmail}</strong><span>{states[item.status]} · {new Date(item.dueAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {zone}</span>
         <span>{accounts.find(a => a.provider === item.provider && a.id === item.providerAccountId)?.label ?? item.provider}</span>
+        <DeskMessageLink source={{ provider: item.provider, providerAccountId: item.providerAccountId, messageId: item.messageId }} />
       </div>
       <button disabled={busy} onClick={() => void change(() => stop(item.id))}>Remove</button>
     </div>)}

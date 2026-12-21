@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { rejects as assertRejects } from 'node:assert/strict';
 import { expect } from 'chai';
 import { randomBytes } from 'node:crypto';
 import express, { type RequestHandler } from 'express';
@@ -10,6 +11,7 @@ import { AppError } from '../../../../shared/types/errorTypes.js';
 import { requireWorkspaceRead } from '../../../../shared/integrations/WorkspaceReadPolicy.js';
 import type { DeskItem } from '../../domain/models/Desk.js';
 import { preserveDeskPermissions } from '../../domain/models/DeskPermissions.js';
+import { DeskAssistant } from '../../application/services/desk/assistant/DeskAssistant.js';
 import { DeskService } from '../../application/services/desk/DeskService.js';
 import { DeskAccess } from '../../application/services/desk/DeskAccess.js';
 import { ApprovedExternalOperationService } from '../../application/services/ApprovedExternalOperationService.js';
@@ -73,6 +75,11 @@ describe('Desk boundary and durable decisions', () => {
 
         return { id: 'person', version: '1', title: 'Ada', detail: '', email: 'ada@example.com' };
       },
+      messageLink: async (_token, google, _sender, id) => {
+        if (!google || id !== 'ab12') throw new AppError(422, 'Link unavailable.');
+
+        return 'https://mail.google.com/mail/u/?authuser=owner%40example.com#all/ab12';
+      },
       checkDraft: async () => 'changed',
       search: async (_token, query) => ({
         entries: query.source === 'mail'
@@ -119,6 +126,185 @@ describe('Desk boundary and durable decisions', () => {
     await request(app).post('/desk/search').send({ ...search, canReply: true }).expect(400);
     authorized = false;
     await request(app).post('/desk/search').send(search).expect(403);
+  });
+
+  it('resolves a message only in the authorized mailbox, with no URL supplied by the client', async () => {
+    const path = '/desk/message-link';
+    const input = { provider: 'google', providerAccountId: 'work', messageId: 'ab12' };
+    const response = await request(app).post(path).send(input).expect(200);
+    expect(response.body.url).to.equal('https://mail.google.com/mail/u/?authuser=owner%40example.com#all/ab12');
+    expect(response.headers['cache-control']).to.equal('no-store');
+    await request(app).post(path).send({ ...input, url: 'https://example.com' }).expect(400);
+    await request(app).post(path).send({ ...input, messageId: '../item' }).expect(400);
+    await request(app).post(path).send({ ...input, messageId: 'gone' }).expect(422);
+    authorized = false;
+    await request(app).post(path).send(input).expect(403);
+  });
+
+  it('revises one send, preserves named contact evidence, removes the attachment and saves only an approved draft', async () => {
+    const ai = new DeskAssistant(service);
+    const person = await prepare(contact);
+    await decision(person).expect(200);
+    const file = await prepare({ kind: 'document', provider: 'local', title: 'Notes', body: 'Release notes' });
+    await decision(file).expect(200);
+    const first = { ...sent, kind: 'send' as const, provider: 'google' as const, recipientNames: ['Tester'], attachmentId: file.id };
+    const reference = await ai.mail('owner', 'chat', first);
+    expect(await ai.mail('owner', 'chat', first)).to.deep.equal(reference);
+    const item = await service.get('owner', reference.reviewId);
+    expect(item.input.recipientSources?.[0].id).to.equal(person.id);
+    expect(item.input.attachmentId).to.equal(file.id);
+    expect(await ai.find('owner', { source: 'reviews', reviewId: item.id }))
+      .to.deep.include({ hasAttachment: true, toCount: 1 });
+    const patch = { reviewId: item.id, revision: 1, body: 'The release passed.', removeAttachment: true };
+    await assertRejects(ai.mail('other', 'chat', patch));
+    const update = await ai.mail('owner', 'chat', patch);
+    expect(update).to.deep.equal({ status: 'pending', reviewId: item.id, revision: 2 });
+    await assertRejects(ai.mail('owner', 'chat', patch));
+    await decision(item).expect(409);
+    const edited = await service.get('owner', item.id);
+    expect(edited.input.attachmentId).to.equal(undefined);
+    expect(edited.input.recipientSources).to.deep.equal(item.input.recipientSources);
+    const review = await ai.mail('owner', 'chat', {
+      reviewId: item.id, revision: 2, kind: 'draft', to: ['ada@EXAMPLE.com', 'sam@example.com'],
+    });
+    await decision(edited).expect(409);
+    expect(calls).to.deep.equal([]);
+    const final = await service.get('owner', review.reviewId);
+    expect(final.input.to).to.deep.equal(['ada@example.com', 'sam@example.com']);
+    expect(final.input.recipientSources).to.deep.equal(item.input.recipientSources);
+    expect(final.input.body).to.equal('The release passed.');
+    await decision(final).expect(200);
+    await decision(final).expect(409);
+    expect(calls).to.deep.equal(['draft']);
+  });
+
+  it('converts a connected draft to a send with only its reference and preserves the reviewed envelope', async () => {
+    const ai = new DeskAssistant(service);
+    await decision(await prepare(contact)).expect(200);
+    const file = await prepare({ kind: 'document', provider: 'local', title: 'Garden report', body: 'Notes' });
+    await decision(file).expect(200);
+    const created = await ai.mail('owner', 'chat', {
+      ...sent, kind: 'draft', provider: 'google', recipientNames: ['Tester'], attachmentId: file.id,
+    });
+    const original = await service.get('owner', created.reviewId);
+    const changed = await ai.mail('owner', 'next-chat', { reviewId: created.reviewId, revision: 1, kind: 'send' });
+    expect(changed).to.deep.equal({ status: 'pending', reviewId: original.id, revision: 2 });
+    const review = await service.get('owner', changed.reviewId);
+    expect(review.input).to.deep.equal({ ...original.input, kind: 'send' });
+    await decision(original).expect(409);
+    expect(calls).to.deep.equal([]);
+  });
+
+  it('adds a second named recipient even when the assistant repeats just their address, and replaces only explicit lists', async () => {
+    const ai = new DeskAssistant(service);
+    await decision(await prepare(contact)).expect(200);
+    await decision(await prepare({ ...contact, title: 'Sam', alias: 'Second', email: 'sam@example.org' })).expect(200);
+    const first = await ai.mail('owner', 'chat', {
+      ...sent, kind: 'send', provider: 'google', recipientNames: ['Tester'], cc: ['work@example.org'], bcc: ['me@example.org'],
+    });
+    const reviewId = first.reviewId;
+    await ai.mail('owner', 'chat', {
+      reviewId, revision: 1, recipientNames: ['Second'], to: ['sam@EXAMPLE.org'], cc: ['other@example.org'],
+    });
+    const next = await service.get('owner', reviewId);
+    expect(next.input.to).to.deep.equal(['ada@example.com', 'sam@example.org']);
+    expect(next.input.recipientSources).to.have.length(2);
+    expect(next.input.cc).to.deep.equal(['work@example.org', 'other@example.org']);
+    await ai.mail('owner', 'chat', {
+      reviewId, revision: 2, recipientMode: 'replace', to: ['sam@example.org'], cc: [],
+    });
+    const replaced = await service.get('owner', reviewId);
+    expect(replaced.input.to).to.deep.equal(['sam@example.org']);
+    expect(replaced.input.recipientSources?.map(source => source.email)).to.deep.equal(['sam@example.org']);
+    expect(replaced.input.cc).to.deep.equal([]);
+    expect(replaced.input.bcc).to.deep.equal(['me@example.org']);
+    await decision(next).expect(409);
+    expect(calls).to.deep.equal([]);
+  });
+
+  it('keeps ambiguous contacts and unrelated proposal IDs out of mail revisions', async () => {
+    const ai = new DeskAssistant(service);
+    const local = await prepare(contact);
+    await assertRejects(ai.mail('owner', 'chat', { reviewId: local.id, revision: 1, body: 'Hi' }));
+    await decision(local).expect(200);
+    await decision(await prepare({ ...contact, email: 'other@example.com' })).expect(200);
+    await assertRejects(ai.mail('owner', 'chat', { title: 'Report', body: 'Hi', recipientNames: ['Tester'] }));
+    expect((await service.list('owner')).items).to.have.length(2);
+    expect(calls).to.deep.equal([]);
+  });
+
+  it('resolves the owner’s saved drafts and files without silently writing to a connected provider', async () => {
+    const ai = new DeskAssistant(service);
+    const draft = await prepare({ kind: 'draft', title: 'Plan', body: 'This is an example', provider: 'local' });
+    await decision(draft).expect(200);
+    const drafts = await ai.find('owner', { source: 'drafts', query: 'Plan' });
+    expect(drafts).to.deep.include({ partial: false });
+    expect(JSON.stringify(drafts)).to.include(draft.id).and.not.include(draft.input.body!);
+    expect(await ai.find('other', { source: 'drafts' })).to.deep.equal({ entries: [], partial: false });
+    const send = await ai.mail('owner', 'chat', { savedDraftId: draft.id, kind: 'send', provider: 'microsoft',
+      providerAccountId: 'work', to: ['alex@example.com'] });
+    const item = await service.get('owner', send.reviewId);
+    expect(item.input.body).to.equal(draft.input.body);
+    const archive = await ai.action('owner', 'chat', {
+      provider: 'google', providerAccountId: 'work', kind: 'organize', title: 'Archive', action: 'archive', ids: ['one'],
+    });
+    expect(archive.status).to.equal('pending');
+    expect(calls).to.deep.equal([]);
+    await decision(await service.get('owner', archive.reviewId)).expect(200);
+    expect(calls).to.deep.equal(['one']);
+  });
+
+  it('recovers exact email selections across turns without exposing excerpts or treating a summary as approval', async () => {
+    const ai = new DeskAssistant(service);
+    const summary = await ai.action('owner', 'chat', {
+      kind: 'summary', title: 'Team news', provider: 'google', providerAccountId: 'work', ids: ['one', 'two'],
+    });
+    expect(summary.status).to.equal('completed');
+    const source = 'summaries' as const;
+    const row = await ai.find('owner', { source, reviewId: summary.reviewId });
+    expect(row).to.deep.include({ ids: ['one', 'two'] });
+    expect(row).not.to.have.property('body');
+    expect(await ai.find('owner', { source, providerAccountId: 'personal' })).to.deep.equal({ entries: [], partial: false });
+    expect(await ai.find('other', { source })).to.deep.equal({ entries: [], partial: false });
+    await assertRejects(ai.find('other', { source, reviewId: summary.reviewId }));
+    expect(await ai.find('owner', { source, query: 'team' })).to.deep.equal({ entries: [row], partial: false });
+    const change = await ai.action('owner', 'chat', {
+      kind: 'organize', title: 'Read', provider: 'google', providerAccountId: 'work', ids: ['one', 'two'], action: 'read',
+    });
+    expect(change.status).to.equal('pending');
+    expect(change.reviewId).not.to.equal(summary.reviewId);
+    expect(calls).to.deep.equal([]);
+  });
+
+  it('finds a pending send by subject under drafts, reviews and activity for an edit from a later turn', async () => {
+    const review = await prepare(sent);
+    const ai = new DeskAssistant(service);
+    for (const source of ['drafts', 'activity', 'reviews'] as const) {
+      const matches = await ai.find('owner', { source, query: 'report' });
+      expect(JSON.stringify(matches)).to.include(review.id).and.include('pending').and.not.include(sent.body);
+    }
+    const edited = await ai.mail('owner', 'chat', { reviewId: review.id, revision: 1, kind: 'draft' });
+    expect(edited.revision).to.equal(2);
+    await decision(review).expect(409);
+    expect(calls).to.deep.equal([]);
+  });
+
+  it('attaches an exact saved title, asking for disambiguation when a second title matches', async () => {
+    const ai = new DeskAssistant(service);
+    const document = { provider: 'local', kind: 'document', title: 'Release report', body: 'Tested' };
+    const report = await prepare(document);
+    await decision(report).expect(200);
+    const attachment = await ai.find('owner', {
+      source: 'documents', provider: 'google', providerAccountId: 'work', query: 'release REPORT',
+    });
+    expect(JSON.stringify(attachment)).to.include(report.id).and.not.include('Tested');
+    const request = { title: 'Review', body: 'Here is the file.', attachmentTitle: 'release REPORT' };
+    const mail = await ai.mail('owner', 'chat', request);
+    expect((await service.get('owner', mail.reviewId)).input.attachmentId).to.equal(report.id);
+    await decision(await prepare(document)).expect(200);
+    await assertRejects(ai.mail('owner', 'chat', request));
+    await assertRejects(ai.mail('other', 'chat', request));
+    expect(calls).to.deep.equal([]);
   });
 
   it('checks only a completed draft for the signed-in owner with current mailbox access', async () => {

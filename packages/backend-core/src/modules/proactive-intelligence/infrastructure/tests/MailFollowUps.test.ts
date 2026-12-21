@@ -21,6 +21,7 @@ import { inspectFollowedThread } from '../connected/workspace/FollowedThread.js'
 import { FollowedMail } from '../connected/workspace/FollowedMail.js';
 import { KnexInsightRepository } from '../persistence/KnexInsightRepository.js';
 import * as accounts from '../persistence/db/knex/migrations/insights/20261213000100_create_insights.js';
+import { mailTrackingTools } from '../ai/MailTrackingTools.js';
 import * as visits from '../persistence/db/knex/migrations/insights/20261213000500_insight_reviews.js';
 import * as initiative from '../persistence/db/knex/migrations/insights/20261213000200_initiative.js';
 import * as controls from '../persistence/db/knex/migrations/insights/20261214000100_insight_controls.js';
@@ -417,6 +418,34 @@ describe('Mail follow-ups with HTTP, controlled Gmail, Insights worker and SQLit
     clock.now += 31 * 60_000;
     const stale = await request(app).get(path).expect(200);
     assert.equal(stale.body.items[0].status, 'unavailable');
+  });
+
+  it('uses mandatory approval for conversational mail schedules and never grants its own access', async () => {
+    const { api, enable, input, app } = await setup(db);
+    const [list, track, scheduleTool, cancel] = mailTrackingTools(api, async () => {});
+    const context = { userId: owner, runId: 'run', conversation: { id: 'personal' } };
+    let approvals = 0;
+    const approved = { ...context, authorizeDispatch: async () => { approvals++; } };
+    for (const tool of [track, scheduleTool, cancel]) {
+      assert.equal(tool.approval?.mandatory, true);
+      assert.equal(tool.approval?.preview, 'exact');
+      assert.doesNotMatch(JSON.stringify(tool.schema.parameters), /"pattern"/);
+      await assert.rejects(async () => tool.handler({}, owner, 'personal', context));
+    }
+    await assert.rejects(async () => scheduleTool.handler(schedule, owner, 'personal', approved));
+    await enable();
+    await assert.rejects(async () => track.handler(input, owner, 'personal', { ...approved, workflowOperationId: 'job' }));
+    await assert.rejects(async () => track.handler(input, owner, 'personal', { ...approved, userId: 'other' }));
+    const watch = await track.handler(input, owner, 'personal', approved);
+    const daily = await scheduleTool.handler(schedule, owner, 'personal', approved);
+    const tracking = await list.handler({}, owner, 'personal', context);
+    assert.equal(tracking.followUps[0].id, watch.id);
+    assert.equal(tracking.briefings[0].id, daily.id);
+    await cancel.handler({ id: watch.id, type: 'followUp' }, owner, 'personal', approved);
+    await cancel.handler({ id: daily.id, type: 'briefing' }, owner, 'personal', approved);
+    assert.equal(approvals, 5);
+    assert.deepEqual((await request(app).get(path).expect(200)).body.items, []);
+    assert.deepEqual((await request(app).get(schedulePath).expect(200)).body.items, []);
   });
 
   it('persists one reviewed thread, abstains offline, surfaces only in Personal then permanently stops on reply', async () => {

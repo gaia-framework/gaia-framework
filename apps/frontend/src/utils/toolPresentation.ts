@@ -1,6 +1,29 @@
 import type { ChatContentItem } from '../types';
 import { collectToolResultMedia } from './toolResultMedia';
 
+export function isDeskPreparation(name?: string) {
+  return name === 'prepare_desk_item' || name === 'prepare_desk_mail' || name === 'prepare_desk_action';
+}
+
+export function isDeskId(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
+}
+
+/** A tool result is a pointer only. The desk always retrieves the owner's latest revision. */
+export function deskReviewId(item: ChatContentItem): string | undefined {
+  if (item.type !== 'tool_invocation' || !isDeskPreparation(item.functionName) || item.status !== 'completed') return;
+  const display = item.displayResult;
+  if (!display || typeof display !== 'object' || !('value' in display)) return;
+  const result = display.value;
+  if (!result || typeof result !== 'object' || !('status' in result)) return;
+  if (result.status !== 'pending' && !(item.functionName === 'prepare_desk_action' && result.status === 'completed')) return;
+  if (item.functionName === 'prepare_desk_item')
+    return 'reviewId' in result && isDeskId(result.reviewId) ? result.reviewId : undefined;
+  if ('deskReviewId' in result && isDeskId(result.deskReviewId)
+    && 'deskRevision' in result && typeof result.deskRevision === 'number'
+    && Number.isSafeInteger(result.deskRevision) && result.deskRevision > 0) return result.deskReviewId;
+}
+
 export function isWorkspaceStart(item: ChatContentItem): boolean {
   return item.type === 'tool_invocation'
     && (item.functionName === 'workspace_run_start' || item.functionName === 'workspace_gui_run_start');
@@ -18,13 +41,14 @@ export function startedWorkspaceId(item: ChatContentItem): string | undefined {
     && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(result.runId)) return result.runId;
 }
 
-// Hiding diagnostics must not hide generated media or a required decision.
-// Retain media invocation identity before completion so delayed outputs reconcile.
+// Keep media, Desk reviews and approvals even when diagnostics are hidden.
+// Keep the invocation before completion so delayed outputs reconcile.
 export function retainToolContent(item: ChatContentItem, showDetails = true): boolean {
   return (
     showDetails ||
     item.type !== 'tool_invocation' ||
     isWorkspaceStart(item) ||
+    isDeskPreparation(item.functionName) ||
     item.functionName === 'generate_image' ||
     item.functionName === 'edit_image' ||
     item.functionName === 'generate_video' ||
@@ -33,10 +57,11 @@ export function retainToolContent(item: ChatContentItem, showDetails = true): bo
   );
 }
 
-// Retention keeps live identity; visibility requires actual media or an approval.
+// Render hidden diagnostics only once they contain a usable result or approval.
 export function hasRenderableToolContent(item: ChatContentItem, showDetails = true): boolean {
   if (showDetails || item.type !== 'tool_invocation' || item.pendingApproval) return true;
   if (item.status !== 'completed') return false;
+  if (deskReviewId(item)) return true;
   const media = collectToolResultMedia(item.displayResult);
   if (item.functionName === 'generate_music')
     return media.some((output) => output.type === 'audio');

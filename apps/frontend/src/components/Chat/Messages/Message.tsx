@@ -19,7 +19,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ToolInvocationContent from '../Tools/ToolInvocationContent';
 import { MediaDeliveryRecoveryGate } from '../../../utils/MediaDeliveryRecoveryGate';
-import { hasRenderableToolContent } from '../../../utils/toolPresentation';
+import { deskReviewId, hasRenderableToolContent } from '../../../utils/toolPresentation';
 import { useVoiceRecordingPlayback } from '../../../hooks/audio/useVoiceRecordingPlayback';
 import { getMessagePlaybackLabel, MessageActions } from '../MessageActions';
 import { isTaskProgressContent } from '../../../utils/runMessageUtils';
@@ -319,7 +319,8 @@ const Message: React.FC<MessageProps> = ({
     message.role === 'assistant' && Boolean(renderImages),
   );
 
-  const hasTaskProgress = renderableContentItems.some(isTaskProgressContent);
+  const hasVisibleTaskResult = renderableContentItems.some(item =>
+    isTaskProgressContent(item) || (isToolInvocationContentItem(item) && deskReviewId(item)));
 
   const handleReadAloud = () => {
     if (isLiveCaption && !recordedAudio)
@@ -525,7 +526,7 @@ const Message: React.FC<MessageProps> = ({
     return renderTextContent(item, index);
   };
 
-  const collapseDetails = collapseContent && !hasTaskProgress;
+  const collapseDetails = collapseContent && !hasVisibleTaskResult;
   const actions = (
     <>
       {hasReplaySource && !hasAssistantTextContent && (

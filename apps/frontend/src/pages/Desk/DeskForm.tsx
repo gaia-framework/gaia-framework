@@ -191,6 +191,27 @@ function addressKey(address: string) {
 
 const splitAddresses = (text: string) => text.split(/[,;]/).map(address => address.trim()).filter(Boolean);
 
+function LinkedRecipients({ sources, to, contacts }: Readonly<{
+  sources: DeskInput['recipientSources']; to: string; contacts: DeskEntry[];
+}>) {
+  const addresses = new Set(splitAddresses(to).map(addressKey));
+  const linked = sources?.filter(source => addresses.has(addressKey(source.email)));
+  if (!linked?.length) return null;
+
+  return <div className="desk-context" role="status">
+    <strong>Linked contacts</strong>
+    {linked.map(source => {
+      const person = source.provider === 'local'
+        ? contacts.find(contact => contact.id === source.id && contact.version === source.version)
+        : undefined;
+      const name = person?.title ?? (source.provider === 'local' ? 'Private contact' : 'Connected contact');
+
+      return <div key={source.email}><bdi>{name}</bdi> · <bdi>{source.email}</bdi></div>;
+    })}
+    <small>GAIA will recheck these addresses before saving or sending.</small>
+  </div>;
+}
+
 export default function DeskForm({ value, items, accounts, contacts, pending, submit, cancel, accountsReady = true }: Readonly<{
   value: DeskInput; items: DeskItem[]; accounts: Account[]; contacts: DeskEntry[]; pending: boolean; accountsReady?: boolean;
   submit: (value: DeskInput) => void; cancel: () => void;
@@ -323,6 +344,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
     {mail && <p>{kind === 'send'
       ? 'Review the recipients and message next. Sending requires your approval.'
       : 'Saving a draft won’t send an email.'}</p>}
+    {mail && <LinkedRecipients sources={input.recipientSources} to={recipients.to} contacts={contacts} />}
     <fieldset disabled={pending}>
       <label>Account
         <select title={account?.label} disabled={linked || (kind === 'contact' && !!value.resourceId) || !!input.replySubject}

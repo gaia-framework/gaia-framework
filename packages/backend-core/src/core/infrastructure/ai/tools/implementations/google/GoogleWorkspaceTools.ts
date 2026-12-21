@@ -74,7 +74,7 @@ const gmailOperations: OperationDefinition[] = [
   {
     operation: 'gmail.send',
     name: 'gmail_send',
-    description: 'Submit the exact sender, recipients, subject, body and attachments for mandatory approval in GAIA. Calling this tool opens the approval request; the email is dispatched only after the user approves it there. Conversational confirmation does not replace GAIA approval. Never repeat a send with an unknown outcome.',
+    description: 'For editable Personal desk reviews or a saved Desk attachment use prepare_desk_mail instead. Do not duplicate a pending send. Submit the exact sender, recipients, subject, body and attachments for mandatory approval in GAIA. Calling this tool opens the approval request; the email is dispatched only after the user approves it there. Conversational confirmation does not replace GAIA approval. Never repeat a send with an unknown outcome.',
     capability: 'gmail.send',
     properties: {
       to: { ...addresses, minItems: 1 },

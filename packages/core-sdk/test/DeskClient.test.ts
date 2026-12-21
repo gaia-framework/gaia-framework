@@ -61,6 +61,21 @@ test('a decision sends the owner review proof without resending edited provider 
   ]);
 });
 
+test('resolves an original message in the chosen mailbox without putting its ID in the request URL', async () => {
+  const input = { provider: 'google', providerAccountId: 'work', messageId: 'ab12' } as const;
+  const url = 'https://mail.google.com/mail/u/?authuser=demo%40example.com#all/ab12';
+  const client = new IntegrationsClient({
+    async request(path, options) {
+      assert.equal(path, '/integrations/desk/message-link');
+      assert.equal(options.method, 'POST');
+      assert.deepEqual(JSON.parse(String(options.body)), input);
+
+      return Response.json({ url });
+    },
+  });
+  assert.deepEqual(await client.getDeskMessageLink(input), { url });
+});
+
 test('checks a saved draft by reference only', async () => {
   const client = new IntegrationsClient({
     async request(path, options) {

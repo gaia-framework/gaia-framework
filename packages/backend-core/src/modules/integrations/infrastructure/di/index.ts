@@ -1,3 +1,4 @@
+import { DeskAssistant } from '../../application/services/desk/assistant/DeskAssistant.js';
 import { DeskService } from '../../application/services/desk/DeskService.js';
 import { KnexDeskRepository } from '../persistence/repositories/KnexDeskRepository.js';
 import { DeskAccess } from '../../application/services/desk/DeskAccess.js';
@@ -87,6 +88,7 @@ export function registerIntegrationsModule(container: Container) {
   container.bind(IntegrationTypes.GoogleCalendarService).to(GoogleCalendarService).inSingletonScope();
   container.bind(IntegrationTypes.ExternalOperationRepository).to(KnexExternalOperationRepository).inSingletonScope();
   container.bind(IntegrationTypes.DeskService).to(DeskService).inSingletonScope();
+  container.bind(SharedTypes.DeskAssistance).to(DeskAssistant).inSingletonScope();
   container.bind(SharedTypes.DeskPreparation).toService(IntegrationTypes.DeskService);
   container.bind(IntegrationTypes.DeskRepository).to(KnexDeskRepository).inSingletonScope();
   container.bind(IntegrationTypes.DeskAccess).to(DeskAccess).inSingletonScope();

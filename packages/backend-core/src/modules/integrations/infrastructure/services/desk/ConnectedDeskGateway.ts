@@ -8,6 +8,7 @@ import { applyContact, contactPreview, findPeople, readContact } from './DeskCon
 import { applyFiles, findFiles, previewFiles } from './DeskFiles.js';
 import { organize } from './DeskMailChanges.js';
 import { destinations } from './DeskMailDestinations.js';
+import { originalMessageLink } from './OriginalMessageLink.js';
 import { findMail } from './DeskMailSources.js';
 import { applyMail, checkDraft, previewMail } from './DeskMail.js';
 
@@ -24,6 +25,10 @@ export class ConnectedDeskGateway implements DeskGateway {
       case 'mail': return findMail(http, google, query.query);
       case 'files': return findFiles(http, google, query.query);
     }
+  }
+
+  messageLink(token: string, google: boolean, sender: string, messageId: string) {
+    return originalMessageLink(new DeskHttp(token), google, sender, messageId);
   }
 
   contact(token: string, google: boolean, id: string) {

@@ -1,4 +1,6 @@
 import type { PendingRunApproval } from '@gaia-framework/browser-sdk';
+import { isDeskPreparation } from '../../../utils/toolPresentation';
+import { isMailTracking, mailTrackingPreview } from './mailTrackingPreview';
 import { isCompleteGmailSendPreview } from '../gmailSendPreviewPolicy';
 import { isCalendarMutationTool, isCompleteCalendarPreview } from '../calendarPreviewPolicy';
 import { getPersonalMemoryPreview, isPersonalMemoryApproval } from '../personalMemoryPreviewPolicy';
@@ -31,11 +33,12 @@ export function reviewableTools(pendingApproval: PendingRunApproval) {
   ));
   const incompletePersonalMemory = gatedToolCalls.some(call =>
     isPersonalMemoryApproval(call) && !getPersonalMemoryPreview(call));
+  const incompleteTracking = gatedToolCalls.some(call => isMailTracking(call.toolName) && !mailTrackingPreview(call));
 
   return {
     gatedToolCalls,
     incompleteEnvelope,
-    canApprove: !gatedToolCalls.some(call => call.toolName === 'prepare_desk_item')
-      && !incompleteEnvelope && !incompleteEmail && !incompleteCalendar && !incompletePersonalMemory,
+    canApprove: !gatedToolCalls.some(call => isDeskPreparation(call.toolName))
+      && !incompleteEnvelope && !incompleteEmail && !incompleteCalendar && !incompletePersonalMemory && !incompleteTracking,
   };
 }

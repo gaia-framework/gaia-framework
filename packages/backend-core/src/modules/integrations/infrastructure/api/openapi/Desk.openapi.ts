@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { jsonBody, jsonResponse, pathParameter, readSecurity, writeSecurity } from '../../../../../shared/http/openapi/contractHelpers.js';
-import { deskDraftCheck, deskId, deskInput, deskDecision, deskPrepare, deskSearch } from '../requests/DeskSchemas.js';
+import { deskDraftCheck, deskId, deskInput, deskDecision, deskPrepare, deskSearch, deskMessageLink } from '../requests/DeskSchemas.js';
 
 const entry = z.object({
   id: z.string(), title: z.string(), detail: z.string(), followUpEmail: z.email().optional(),
@@ -59,6 +59,19 @@ export const deskPaths: ZodOpenApiPathsObject = {
           partial: false,
         }),
         400: jsonResponse(z.object({ error: z.string(), code: z.string().optional() }), 'Invalid search', { error: 'Check the selected action and fields.' }),
+      },
+    },
+  },
+  '/desk/message-link': {
+    post: {
+      operationId: 'getDeskMessageLink', summary: 'Open the original message in the connected mailbox', tags, security: write,
+      description: 'Requires gmail.read or outlook.read. Verifies the selected message on demand. Returns only a supported provider web URL. A missing or unsafe link is unavailable (422).',
+      requestBody: jsonBody(deskMessageLink, { provider: 'google', providerAccountId: 'account', messageId: 'abcd1234' }),
+      responses: {
+        ...errors,
+        200: jsonResponse(z.object({ url: z.url() }), 'Verified mailbox link', {
+          url: 'https://mail.google.com/mail/u/?authuser=alex%40example.com#all/abcd1234',
+        }),
       },
     },
   },

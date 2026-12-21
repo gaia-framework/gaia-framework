@@ -1,23 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FiFileText, FiInbox, FiUsers, FiMail, FiSearch, FiRefreshCw, FiChevronRight } from 'react-icons/fi';
+import { FiInbox, FiRefreshCw } from 'react-icons/fi';
 import type { DeskInput, DeskItem, DeskEntry } from '@gaia-framework/core-sdk';
 import { useServices } from '../../hooks/useServices';
 import { useTheme } from '../../hooks/useTheme';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
-import DeskForm, { type Account, hasReviewAccess, labels, permitted } from './DeskForm';
+import AskDesk from './AskDesk';
+import DeskHome, { deskHome } from './DeskHome';
+import DeskForm, { type Account, hasReviewAccess, permitted } from './DeskForm';
 import InboxBriefings from './InboxBriefings';
 import MailFollowUps from './MailFollowUps';
-import DeskReview, { canReview, statusLabels } from './DeskReview';
+import DeskReview, { canReview } from './DeskReview';
 import { matchesAttachment, verifiedDownload } from './documentEvidence';
 import { providerSetupIssue } from './deskErrors';
 import './Desk.css';
-
-const groups = [
-  { title: 'People', summary: 'Save addresses and nicknames.', icon: FiUsers, actions: ['contact'] },
-  { title: 'Mail', summary: 'Draft mail and track replies.', icon: FiInbox, actions: ['draft', 'summary', 'organize', 'send'] },
-  { title: 'Files', summary: 'Create, compare or update files.', icon: FiFileText, actions: ['document', 'folder', 'compare', 'edit', 'copy', 'rename', 'move'] },
-] as const;
 
 type Editing = { input: DeskInput; id?: string; revision?: number };
 
@@ -45,11 +41,10 @@ export default function DeskPage() {
   const [items, setItems] = useState<DeskItem[]>([]);
   const [contacts, setContacts] = useState<DeskEntry[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [tracking, setTracking] = useState<'replies' | 'inbox'>();
+  const [tracking, setTracking] = useState<'replies' | 'inbox' | 'ask'>();
   const [editing, setEditing] = useState<Editing>();
   const [item, setItem] = useState<DeskItem>();
   const [busy, setBusy] = useState(true);
-  const [query, setQuery] = useState('');
   const [reload, refresh] = useState(0);
   const [error, report] = useState('');
   const [loadingAccounts, setLoadingAccounts] = useState(2);
@@ -126,10 +121,23 @@ export default function DeskPage() {
     errorAlert.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
 
+  // A chat or call may have revised the proposal while this review tab was hidden.
+  useEffect(() => {
+    if (item?.status !== 'pending' || editing || busy) return;
+    const recheck = () => {
+      if (document.visibilityState !== 'visible' || lock.current) return;
+      setItem(undefined);
+      refresh(count => count + 1);
+    };
+    document.addEventListener('visibilitychange', recheck);
+
+    return () => document.removeEventListener('visibilitychange', recheck);
+  }, [item, editing, busy]);
+
   function home() {
     setEditing(undefined);
     setItem(undefined);
-    void navigate('/desk');
+    void navigate(deskHome(item));
     refresh(count => count + 1);
   }
 
@@ -164,8 +172,9 @@ export default function DeskPage() {
 
   async function decide(record: DeskItem, decision: 'approve' | 'cancel') {
     if (decision === 'approve' && record.input.attachmentId) {
+      const current = generation.current;
       const source = await desk.getDeskItem(record.input.attachmentId);
-      if (!matchesAttachment(record, source)) {
+      if (current !== generation.current || !matchesAttachment(record, source)) {
         throw Object.assign(new Error('Attachment changed.'), { status: 409 });
       }
     }
@@ -192,31 +201,10 @@ export default function DeskPage() {
     }
   }
 
-  function start(kind: DeskInput['kind']) {
-    setEditing({ input: { kind, title: ['compare', 'organize', 'summary'].includes(kind) ? labels[kind] : '', provider: 'local' } });
-  }
-
-  function writeTo(person: DeskEntry, email = person.email) {
-    const { id, version } = person;
-    if (!email || !version) return;
-    setEditing({ input: {
-      kind: 'draft', provider: 'local', title: '', to: [email],
-      recipientSources: [{ provider: 'local', id, email, version }],
-    } });
-  }
-
-  const matches = (text: string) => text.toLowerCase().includes(query.toLowerCase().trim());
-  const records = items.filter(record =>
-    matches(record.input.title) || matches(labels[record.input.kind] ?? '') || matches(record.input.email ?? '') ||
-    record.input.to?.some(matches) || matches(record.status) || matches(statusLabels[record.status] ?? ''))
-    .sort((left, right) => Number(right.status === 'pending') - Number(left.status === 'pending'));
-  const people = contacts.filter(person =>
-    [person.title, person.detail, person.alias, person.email, ...(person.otherEmails ?? [])].some(text => text && matches(text)));
-
   return <main ref={root} className={'desk-page workspace-page-scroll ' + theme} data-bs-theme={theme}>
     <div className="workspace-page-body">
       <WorkspacePageHeader title="Personal desk" icon={<FiInbox />}
-        description="Manage contacts, draft replies and review files before saving.">
+        description="Review what GAIA prepared, track replies and manage contacts and files.">
         <Link to="/integrations">Integrations</Link>
         {!editing && !tracking && <button disabled={busy} onClick={() => refresh(count => count + 1)}>
           <FiRefreshCw aria-hidden /> {id ? 'Reload item' : 'Refresh'}
@@ -233,9 +221,14 @@ export default function DeskPage() {
         pending={busy} cancel={() => {
           report('');
           setEditing(undefined);
+          if (editing.id) {
+            setItem(undefined);
+            refresh(count => count + 1);
+          }
         }}
         submit={input => void perform(() => desk.prepareDesk({ ...input, id: editing.id, revision: editing.revision }))} />}
       {!editing && item && item.id === id && <DeskReview item={item} busy={busy} close={home} download={() => void download(item)}
+        mailbox={accounts.find(account => account.id === item.input.providerAccountId && account.provider === item.input.provider)?.label}
         check={() => desk.checkDeskDraft(item.id)}
         accessIssue={hasReviewAccess(item.input, accounts) ? undefined : loadingAccounts > 0
           ? 'Verifying access…' : 'Check access to the selected account and contacts in Integrations, then reload this item.'}
@@ -243,6 +236,8 @@ export default function DeskPage() {
         edit={mode => {
           report('');
           if (mode === 'edit') setEditing({ input: item.input, id: item.id, revision: item.revision });
+          else if (item.status === 'pending' && (mode === 'send' || mode === 'draft'))
+            setEditing({ input: { ...item.input, kind: mode }, id: item.id, revision: item.revision });
           else if (mode === 'attach') setEditing({ input: {
             kind: 'draft', provider: 'local', attachmentId: item.id,
             title: item.input.replySubject ?? item.input.title, body: item.input.replyBody ?? '',
@@ -259,83 +254,12 @@ export default function DeskPage() {
           else setEditing({ input: { ...item.input, kind: mode === 'send' ? 'send' : item.input.kind } });
         }}
         choose={decision => void perform(() => decide(item, decision))} />}
+      {!id && tracking === 'ask' && <AskDesk close={() => setTracking(undefined)} />}
       {!id && tracking === 'inbox' && <InboxBriefings accountsReady={accountsReady} accounts={accounts} close={() => setTracking(undefined)} />}
       {!id && tracking === 'replies' && <MailFollowUps accountsReady={accountsReady} accounts={accounts} close={() => setTracking(undefined)} />}
       {!tracking && !editing && !id && !busy && <>
-        <div className="desk-groups">{groups.map(group => <section key={group.title}>
-          <h2><group.icon aria-hidden /> {group.title}</h2>
-          <p>{group.summary}</p>
-          <div className="desk-actions">
-            <button onClick={() => start(group.actions[0])}>
-              {group.title === 'People' ? 'New contact' : group.title === 'Mail' ? 'New draft' : 'New document'}
-            </button>
-            {(group.title === 'Mail' || group.actions.slice(1).some(kind =>
-              kind === 'compare' || accounts.some(account => permitted(account, kind)))) &&
-              <select aria-label={group.title + ' actions'} value="" onChange={event => {
-                const action = event.target.value;
-                if (action === 'replies' || action === 'inbox') setTracking(action);
-                else start(action as DeskInput['kind']);
-              }}>
-                <option value="" disabled>More actions</option>
-                {group.title === 'Mail' && <>
-                  <option value="replies">Follow-ups</option>
-                  <option value="inbox">Inbox briefings</option>
-                </>}
-                {group.actions.slice(1).filter(kind => kind === 'compare' || accounts.some(account => permitted(account, kind))).map(kind =>
-                  <option key={kind} value={kind}>{labels[kind]}</option>)}
-              </select>}
-          </div>
-        </section>)}</div>
-        {accountsReady && !accounts.length && !error && <p>Using private storage. Connect Google or Microsoft for mailbox and cloud actions.</p>}
-        <label className="desk-filter">Find items or people
-          <span className="workspace-search">
-            <FiSearch aria-hidden />
-            <input type="search" placeholder="Name, address or status" value={query} onChange={e => setQuery(e.target.value)} />
-          </span>
-        </label>
-        <div className="desk-columns">
-          <section><h2>Reviews and recent items</h2>
-            {records.length === 0 && <p>{query ? 'No matching items.' : 'Drafts and requests from GAIA will appear here.'}</p>}
-            {records.map(record => <Link className="desk-row" key={record.id} to={'/desk/' + encodeURIComponent(record.id)}>
-              <div><strong>{record.input.title}</strong>
-                <span>{labels[record.input.kind]} · {new Date(record.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
-              <span className="desk-state">
-                <span data-status={record.status}>{statusLabels[record.status] ?? 'Check status'}</span>
-                <FiChevronRight aria-hidden />
-              </span>
-            </Link>)}
-          </section>
-          <section><h2>Private contacts</h2>
-            {people.length === 0 && <p>{query ? 'No matching contacts.' : 'Save a contact to use it in a draft.'}</p>}
-            {people.map(person => <div className="desk-row" key={person.id}>
-              <div>
-                <strong>{person.title}</strong>
-                {person.email && person.version && person.otherEmails?.length ? <>
-                  <span>{[person.alias, person.phone, person.relationship, person.importantDate].filter(Boolean).join(' · ')}</span>
-                  <div className="desk-addresses">
-                    {[person.email, ...person.otherEmails].map(email =>
-                      <button key={email} onClick={() => writeTo(person, email)}
-                        aria-label={'Draft email to ' + person.title + ' at ' + email}>
-                        <FiMail aria-hidden /> {email}
-                      </button>)}
-                  </div>
-                </> : <span>{person.detail}</span>}
-              </div>
-              <span className="desk-person-actions">
-                {person.email && person.version && !person.otherEmails?.length && <button onClick={() => writeTo(person)}
-                  aria-label={'Draft email to ' + person.title + ' at ' + person.email}>
-                  <FiMail aria-hidden /> Draft
-                </button>}
-                <button aria-label={'Edit ' + person.title} onClick={() => setEditing({ input: {
-                  kind: 'contact', provider: 'local', title: person.title, email: person.email, alias: person.alias,
-                  otherEmails: person.otherEmails, relationship: person.relationship, importantDate: person.importantDate,
-                  recipientSources: items.find(row => row.id === person.id)?.input.recipientSources,
-                  phone: person.phone, resourceId: person.id, version: person.version,
-                } })}>Edit</button>
-              </span>
-            </div>)}
-          </section>
-        </div>
+        <DeskHome items={items} accounts={accounts} contacts={contacts} edit={input => setEditing({ input })} track={setTracking} />
+        {accountsReady && !accounts.length && !error && <p className="desk-connect">Using private storage. <Link to="/integrations">Connect Google or Microsoft</Link> for mailbox and cloud actions.</p>}
       </>}
     </div>
   </main>;

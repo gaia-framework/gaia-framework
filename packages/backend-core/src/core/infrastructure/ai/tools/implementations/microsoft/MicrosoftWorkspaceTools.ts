@@ -87,7 +87,7 @@ const outlook: Definition[] = [
     operation: 'outlook.send',
     name: 'outlook_send',
     description:
-      'Submit exact sender, recipients, subject, body and attachments for mandatory GAIA approval. Optional replyToMessageId replies to that message. Microsoft acceptance does not confirm delivery. Never resend an uncertain operation.',
+      'For editable Personal desk reviews or a saved Desk attachment use prepare_desk_mail instead. Do not duplicate a pending send. Submit exact sender, recipients, subject, body and attachments for mandatory GAIA approval. Optional replyToMessageId replies to that message. Microsoft acceptance does not confirm delivery. Never resend an uncertain operation.',
     capability: 'outlook.send',
     properties: {
       to: { ...addresses, minItems: 1 },

@@ -5,6 +5,8 @@ import CalendarMutationPreview from '../CalendarMutationPreview';
 import { isCalendarMutationTool } from '../calendarPreviewPolicy';
 import PersonalMemoryPreview from '../PersonalMemoryPreview';
 import { getPersonalMemoryPreview, isPersonalMemoryApproval } from '../personalMemoryPreviewPolicy';
+import { isMailTracking, mailTrackingPreview } from './mailTrackingPreview';
+import MailTrackingDetails from './MailTrackingDetails';
 
 type GatedToolCall = PendingRunApproval['gatedToolCalls'][number];
 
@@ -67,23 +69,27 @@ const GatedToolCallCard: React.FC<GatedToolCallCardProps> = ({
   const isEmailSend = toolCall.toolName === 'gmail_send' || toolCall.toolName === 'outlook_send';
   const isCalendarWrite = isCalendarMutationTool(toolCall.toolName);
   const isPersonalMemory = isPersonalMemoryApproval(toolCall);
+  const tracking = isMailTracking(toolCall.toolName);
+  const preview = mailTrackingPreview(toolCall);
+  const title = isPersonalMemory ? 'Save personal memory' : preview?.title ?? toolCall.toolName;
 
   return (
-    <details className="approval-message__tool approval-message__tool--collapsible" open={openByDefault || isEmailSend || isCalendarWrite || isPersonalMemory}>
+    <details className="approval-message__tool approval-message__tool--collapsible" open={openByDefault || isEmailSend || isCalendarWrite || isPersonalMemory || tracking}>
       <summary className="approval-message__tool-summary-toggle">
         <span className="approval-message__tool-chevron" aria-hidden="true" />
         <span className="approval-message__tool-summary-content">
-          <span className="approval-message__meta">{isPersonalMemory ? 'Save personal memory' : toolCall.toolName}</span>
+          <span className="approval-message__meta">{title}</span>
           <span className="approval-message__tool-summary-inline">{toolCall.summary}</span>
         </span>
-        {argumentCount > 0 && !isPersonalMemory && (
+        {argumentCount > 0 && !isPersonalMemory && !tracking && (
           <span className="approval-message__tool-argument-count">
             {argumentCount} arg{argumentCount === 1 ? '' : 's'}
           </span>
         )}
       </summary>
       {isPersonalMemory && <PersonalMemoryPreview value={getPersonalMemoryPreview(toolCall)} />}
-      {!isPersonalMemory && (isEmailSend ? <GmailSendPreview value={displayArguments?.value} /> : isCalendarWrite ? <CalendarMutationPreview value={displayArguments?.value} toolName={toolCall.toolName} /> : displayArguments && (
+      {tracking && <MailTrackingDetails preview={preview} />}
+      {!tracking && !isPersonalMemory && (isEmailSend ? <GmailSendPreview value={displayArguments?.value} /> : isCalendarWrite ? <CalendarMutationPreview value={displayArguments?.value} toolName={toolCall.toolName} /> : displayArguments && (
         <ApprovalArguments
           displayArguments={displayArguments}
           maxVisibleRows={compactArguments ? 5 : undefined}

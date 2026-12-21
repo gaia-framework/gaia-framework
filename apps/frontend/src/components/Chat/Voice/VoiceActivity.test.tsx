@@ -116,6 +116,32 @@ it('never enables the in-call Approve button for incomplete tool details', () =>
   }
 });
 
+it.each([true, false])('requires an exact in-call briefing preview before approval (complete = %s)', complete => {
+  const schedule = {
+    provider: 'google', providerAccountId: 'personal', localTime: '09:15',
+    timeZone: 'America/Chicago', weekdaysOnly: true, lookbackHours: complete ? 24 : null,
+  };
+  const call = { providerCallId: 'mail', toolName: 'schedule_mail_briefing', summary: 'Schedule an inbox check',
+    requestedPayloadPreview: schedule };
+  const pendingApproval = { approvalRequestId: 'mail-check', status: 'pending', summary: call.summary, gatedToolCalls: [call] };
+  fixtures.second = { ...fixtures.review, state: { run: { id: 'second', status: 'running' }, snapshot: { pendingApproval } } };
+  render(<LiveVoiceControls live={{ ...live, taskIds: ['second'], pendingRequests: [] }} ready recordingAllowed={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Activity' }));
+  const approve = dialog.getByRole('button', { name: 'Approve' });
+  expect(dialog.getByRole('button', { name: 'Reject' })).toBeEnabled();
+  if (complete) {
+    expect(dialog.getByText('09:15 · America/Chicago')).toBeVisible();
+    expect(dialog.getByText('Last 24 hours')).toBeVisible();
+    fireEvent.click(approve);
+    expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('mail-check', 'approve');
+  } else {
+    expect(approve).toBeDisabled();
+    expect(dialog.getByRole('alert')).toHaveTextContent('exact mail settings');
+    expect(fixtures.review.decide).not.toHaveBeenCalled();
+  }
+});
+
 it('keeps observing approval work while minimized and brings the caller back before reviewing', () => {
   const onReturn = vi.fn();
   const view = render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact onReturn={onReturn} />);

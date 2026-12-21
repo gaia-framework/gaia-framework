@@ -94,11 +94,17 @@ export class DeskService {
       input.to = [source.email];
       input.recipientSources = [source];
     }
-    const key = digest([userId, conversationId, input]);
-
-    const item = await this.prepare(userId, input, key);
+    const item = await this.proposeReview(userId, conversationId, input);
 
     return { status: 'pending' as const, reviewId: item.id };
+  }
+
+  async proposeReview(userId: string, conversationId: string, input: DeskInput & { id?: string; revision?: number }) {
+    // Revisions use the same conditional save as the editor. Only new proposals need a deduplication key.
+    const direct = input.id || input.kind === 'summary' || input.kind === 'compare';
+    const key = direct ? undefined : digest([userId, conversationId, input]);
+
+    return this.prepare(userId, input, key);
   }
 
   async resolveAttendees(userId: string, names: string[]) {
@@ -153,6 +159,18 @@ export class DeskService {
     if (!item || Date.parse(item.expiresAt) <= Date.now()) throw new AppError(404, 'Review unavailable or expired.');
 
     return item;
+  }
+
+  async messageLink(userId: string, target: Pick<DeskSearch, 'provider' | 'providerAccountId'> & { messageId: string }) {
+    const google = target.provider === 'google';
+
+    return this.access.use(userId, target, [google ? 'gmail.read' : 'outlook.read'], async ({ token, sender, verify }) => {
+      if (!this.gateway.messageLink) throw new AppError(422, 'Open the message in your mailbox.');
+      const url = await this.gateway.messageLink(token, google, sender, target.messageId);
+      await verify();
+
+      return { url };
+    });
   }
 
   async checkDraft(userId: string, id: string) {

@@ -3,7 +3,7 @@ import { ZodError } from 'zod';
 import type { AuthenticatedRequest } from '../../../../shared/types/authTypes.js';
 import { AppError } from '../../../../shared/types/errorTypes.js';
 import type { DeskService } from '../../application/services/desk/DeskService.js';
-import { deskDraftCheck, deskId, deskPrepare, deskSearch, deskDecision } from './requests/DeskSchemas.js';
+import { deskDraftCheck, deskId, deskPrepare, deskSearch, deskDecision, deskMessageLink } from './requests/DeskSchemas.js';
 
 export class DeskController {
   constructor(private readonly desk: DeskService) {}
@@ -26,6 +26,8 @@ export class DeskController {
     router.get('/desk', authenticate, handle(async (owner, _, res) => res.json(await this.desk.list(owner))));
     router.post('/desk/search', authenticate, limit, handle(async (owner, req, res) =>
       res.json(await this.desk.search(owner, deskSearch.parse(req.body)))));
+    router.post('/desk/message-link', authenticate, limit, handle(async (owner, req, res) =>
+      res.json(await this.desk.messageLink(owner, deskMessageLink.parse(req.body)))));
     router.post('/desk/prepare', authenticate, limit, handle(async (owner, req, res) =>
       res.json(await this.desk.prepare(owner, deskPrepare.parse(req.body)))));
     router.get('/desk/items/:id', authenticate, handle(async (owner, req, res) =>

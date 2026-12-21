@@ -251,6 +251,10 @@ export class IntegrationsClient {
     return this.workspaceRequest('desk', '/search', 'POST', query);
   }
 
+  getDeskMessageLink(input: Pick<DeskSearch, 'provider' | 'providerAccountId'> & { messageId: string }): Promise<{ url: string }> {
+    return this.workspaceRequest('desk', '/message-link', 'POST', input);
+  }
+
   prepareDesk(input: DeskInput & { id?: string; revision?: number }): Promise<DeskItem> {
     return this.workspaceRequest('desk', '/prepare', 'POST', input);
   }

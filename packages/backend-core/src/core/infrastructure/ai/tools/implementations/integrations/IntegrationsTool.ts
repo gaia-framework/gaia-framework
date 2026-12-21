@@ -1,3 +1,6 @@
+import type { DeskAssistance } from '../../../../../../shared/integrations/DeskAssistance.js';
+import type { CognitiveMemoryStore } from '../../../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
+import { deskTools, requirePrivateDeskRun } from './DeskTools.js';
 import { AppError } from '../../../../../../shared/types/errorTypes.js';
 import { SharedTypes } from '../../../../../../shared/di/types.js';
 import { privateDeskProposal, type DeskPreparation } from '../../../../../../shared/integrations/DeskPreparation.js';
@@ -16,6 +19,8 @@ export class IntegrationsTool extends BaseTool {
   constructor(
     @inject(CoreTypes.IntegrationToolService) private readonly integrationService: IntegrationToolService,
     @inject(SharedTypes.DeskPreparation) @optional() private readonly desk?: DeskPreparation,
+    @inject(SharedTypes.DeskAssistance) @optional() private readonly assistant?: DeskAssistance,
+    @inject(CoreTypes.CognitiveMemoryStore) @optional() private readonly privacy?: Pick<CognitiveMemoryStore, 'privateChat'>,
   ) {
     super();
   }
@@ -34,10 +39,7 @@ export class IntegrationsTool extends BaseTool {
         },
       },
       handler: async (args, userId, conversationId, context) => {
-        if (!context?.runId || context.userId !== userId || !conversationId || context.workflowOperationId
-          || context.contextScope?.fresh || context.contextScope?.mode === 'project-only')
-          throw new Error('Open your private desk to prepare this item.');
-        context.abortSignal?.throwIfAborted();
+        const conversation = await requirePrivateDeskRun(this.privacy, userId, conversationId, context);
 
         const proposal = privateDeskProposal.safeParse(args);
         if (!proposal.success)
@@ -47,7 +49,10 @@ export class IntegrationsTool extends BaseTool {
           return { status: 'needs_input', message: 'Ask for the exact email address. Do not infer it.' };
 
         try {
-          return await this.desk!.propose(userId, conversationId, input);
+          const result = await this.desk!.propose(userId, conversation, input);
+          await requirePrivateDeskRun(this.privacy, userId, conversation, context);
+
+          return result;
         } catch (error) {
           if (input.recipientName && error instanceof AppError && [403, 404, 409, 422].includes(error.statusCode))
             return { status: 'needs_input', message: 'Select the contact and exact address in Personal desk. No draft was created.' };
@@ -58,6 +63,7 @@ export class IntegrationsTool extends BaseTool {
 
     return [
       ...preparation,
+      ...(this.assistant && this.privacy ? deskTools(this.assistant, this.privacy) : []),
       {
         schema: integrationsToolSchemas.set_primary_integration_account,
         handler: async (args: any, userId: string) =>
