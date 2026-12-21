@@ -11,7 +11,7 @@ import CoreTypes from "../../../../di/types.js";
 import { ToolProcessor } from "../../../tools/processing/ToolProcessor.js";
 import { ToolReference } from "../../../../../domain/models/tools/ToolReference.js";
 import { buildAnthropicMessagesTools } from "./AnthropicMessagesToolAdapter.js";
-import { resolveAnthropicMaxTokens, resolveAnthropicSummaryOutputConfig, resolveAnthropicThinkingPolicy } from "./AnthropicThinkingPolicy.js";
+import { resolveAnthropicRequestBudget, resolveAnthropicSummaryOutputConfig } from "./AnthropicThinkingPolicy.js";
 import { anthropicStructuredOutputConfig } from './AnthropicStructuredOutputPolicy.js';
 import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 import type { ReasoningEffort } from '../../../../../domain/models/llms/LLMSettings.js';
@@ -56,15 +56,12 @@ export class AnthropicService {
         throw new Error(`Model ${model} not found`);
       }
 
-      const thinkingPolicy = resolveAnthropicThinkingPolicy(modelInfo.providerModel, maxTokens, toolExecutionContext);
-
       return await collectAnthropicMessageStream(this.anthropic.messages.stream(
         {
           model: modelInfo.providerModel,
-          max_tokens: resolveAnthropicMaxTokens(maxTokens, modelInfo.defaultSettings?.maxTokens, thinkingPolicy.minimumMaxTokens, toolExecutionContext),
+          ...resolveAnthropicRequestBudget(modelInfo, maxTokens, toolExecutionContext),
           messages: [...messages],
           system: modelInfo.supportsInstructions ? instructions ?? undefined : undefined,
-          thinking: thinkingPolicy.thinking,
           output_config: anthropicStructuredOutputConfig(modelInfo.id, modelInfo.providerModel, reasoningEffort, outputSchema),
         },
         modelRequestOptions(abortSignal, toolExecutionContext),
@@ -135,18 +132,15 @@ export class AnthropicService {
         throw new Error(`Model ${model.id} not found`);
       }
 
-      const thinkingPolicy = resolveAnthropicThinkingPolicy(model.providerModel, maxTokens, toolExecutionContext);
-      const maxTokensFinal = resolveAnthropicMaxTokens(maxTokens, modelInfo.defaultSettings?.maxTokens, thinkingPolicy.minimumMaxTokens, toolExecutionContext);
       const messageTools = buildAnthropicMessagesTools(this.toolProcessor, tools);
 
       return await collectAnthropicMessageStream(this.anthropic.messages.stream(
         {
           model: model.providerModel,
-          max_tokens: maxTokensFinal,
+          ...resolveAnthropicRequestBudget(modelInfo, maxTokens, toolExecutionContext),
           messages: [...messages],
           tools: messageTools,
           system: modelInfo.supportsInstructions ? instructions ?? undefined : undefined,
-          thinking: thinkingPolicy.thinking,
           output_config: anthropicStructuredOutputConfig(modelInfo.id, modelInfo.providerModel, reasoningEffort, outputSchema, messageTools.length > 0),
         },
         modelRequestOptions(abortSignal, toolExecutionContext),
@@ -178,15 +172,12 @@ export class AnthropicService {
         throw new Error(`Model ${model} not found`);
       }
 
-      const thinkingPolicy = resolveAnthropicThinkingPolicy(modelInfo.providerModel, maxTokens, toolExecutionContext);
-
       return this.anthropic.messages.stream(
         {
           model: modelInfo.providerModel,
-          max_tokens: resolveAnthropicMaxTokens(maxTokens, modelInfo.defaultSettings?.maxTokens, thinkingPolicy.minimumMaxTokens, toolExecutionContext),
+          ...resolveAnthropicRequestBudget(modelInfo, maxTokens, toolExecutionContext),
           messages: [...messages],
           system: modelInfo.supportsInstructions ? instructions ?? undefined : undefined,
-          thinking: thinkingPolicy.thinking,
           output_config: anthropicStructuredOutputConfig(modelInfo.id, modelInfo.providerModel, reasoningEffort, outputSchema),
         },
         modelRequestOptions(abortSignal, toolExecutionContext),
@@ -218,17 +209,15 @@ export class AnthropicService {
         throw new Error(`Model ${model.id} not found`);
       }
 
-      const thinkingPolicy = resolveAnthropicThinkingPolicy(model.providerModel, maxTokens, toolExecutionContext);
       const messageTools = buildAnthropicMessagesTools(this.toolProcessor, tools);
 
       return this.anthropic.messages.stream(
         {
           model: model.providerModel,
-          max_tokens: resolveAnthropicMaxTokens(maxTokens, modelInfo.defaultSettings?.maxTokens, thinkingPolicy.minimumMaxTokens, toolExecutionContext),
+          ...resolveAnthropicRequestBudget(modelInfo, maxTokens, toolExecutionContext),
           messages: [...messages],
           tools: messageTools,
           system: modelInfo.supportsInstructions ? instructions ?? undefined : undefined,
-          thinking: thinkingPolicy.thinking,
           output_config: anthropicStructuredOutputConfig(modelInfo.id, modelInfo.providerModel, reasoningEffort, outputSchema, messageTools.length > 0),
         },
         modelRequestOptions(abortSignal, toolExecutionContext),

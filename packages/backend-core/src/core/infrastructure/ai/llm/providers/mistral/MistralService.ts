@@ -10,6 +10,7 @@ import { GaiaChatCompletionProviderMessage } from "../../../../models/chat/compl
 import { InvalidChatCompletionResponseError } from "../../../../models/chat/completions/ChatCompletionResponseValidator.js";
 import { readFetchChatCompletionResponse } from "../../../../models/chat/completions/FetchChatCompletionResponse.js";
 import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
+import { accountedOutputTokens } from '../../../../../domain/services/models/ModelService.js';
 
 function decodeMistralContent(parts: unknown[]): string | null {
   const text: string[] = [];
@@ -58,7 +59,7 @@ export class MistralService {
       messages: messages,
       temperature: settings?.temperature ?? modelInfo.defaultSettings?.temperature,
       top_p: settings?.topP,
-      max_tokens: settings?.maxTokens ?? modelInfo.defaultSettings?.maxTokens
+      max_tokens: accountedOutputTokens(modelInfo, settings)
     }
 
     const options = {

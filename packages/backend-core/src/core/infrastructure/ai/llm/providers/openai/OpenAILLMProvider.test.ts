@@ -6,7 +6,7 @@ import { WinstonLoggerService } from "../../../../services/logging/WinstonLogger
 import { OperationCancelledError } from "../../../../../domain/errors/OperationCancelledError.js";
 import { OpenAIChatMessageMapper } from "../../../../mappers/chat/openai/OpenAIChatMessageMapper.js";
 import { OpenAIResponsesApiMessageMapper } from "../../../../mappers/chat/openai/OpenAIResponsesApiMessageMapper.js";
-import { OpenAIModelNotSupportedError } from "./OpenAIConfig.js";
+import { OpenAIModelNotSupportedError, requireOpenAIModelInfo } from "./OpenAIConfig.js";
 import type { RunApprovalCheckpoint } from '../../../../../domain/models/runs/RunApproval.js';
 import type { RunExecutionSession } from '../../../../../domain/services/runs/RunExecutionSession.js';
 import { ToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
@@ -202,7 +202,11 @@ describe("OpenAILLMProvider", () => {
     };
     const provider = createProvider(completedResponsesService(), chat);
 
-    Object.assign(provider, { openAIChatCompletionsService: { createContextAdapter: sinon.stub() } });
+    // Exercise durable Chat Completions replay without registering a legacy model in the chat catalog.
+    Object.assign(provider, {
+      requireModelInfo: (id: string) => ({ ...requireOpenAIModelInfo(id), api: 'chat_completions' }),
+      openAIChatCompletionsService: { createContextAdapter: sinon.stub() },
+    });
     const checkpoint: RunApprovalCheckpoint = {
       id: 'batch',
       runId: 'parent',
@@ -235,7 +239,7 @@ describe("OpenAILLMProvider", () => {
         content: [{ type: 'text', text: 'Pretrimmed input must not duplicate saved history' }]
       }],
       instructions: 'Current canonical parent observation: child finished with 42',
-      model: 'openai/gpt-4o-audio-preview',
+      model: 'openai/gpt-5',
       userId: 'owner',
       runId: 'parent',
       approvalResumeCheckpoint: checkpoint,
@@ -564,45 +568,30 @@ describe("OpenAILLMProvider", () => {
     });
   }
 
-  it("keeps retained audio models on Chat Completions without calling Responses", async () => {
-    const responsesService = { getResponse: sinon.stub() };
-    const chatCompletionService = {
-      getChatCompletion: sinon.stub().resolves({
-        choices: [{ message: { role: "assistant", content: "ok" } }],
-      }),
-    };
-    const provider = createProvider(responsesService, chatCompletionService);
-    const chatPath = sinon.stub(provider as any, "processChatWithTools").resolves({
-      role: "assistant",
-      content: "ok",
+  for (const model of [
+    'openai/gpt-4o-audio-preview', 'openai/gpt-4o-mini-audio-preview',
+    'openai/gpt-4o-transcribe', 'openai/gpt-4o-mini-transcribe', 'openai/not-a-model',
+  ]) {
+    it(`rejects ${model} before dispatching to either OpenAI chat API`, async () => {
+      const responses = { ...completedResponsesService(), getResponseEvents: sinon.stub() };
+      const chat = { getChatCompletion: sinon.stub() };
+      const stream = { getResponseStream: sinon.stub() };
+      const provider = createProvider(responses, chat, stream);
+      const options = { messages: [], model, userId: 'user-1' };
+
+      expect(provider.supportsToolFreeCompletion(model)).to.equal(false);
+      expect(provider.supportsFinalCandidatePolicy(model)).to.equal(false);
+      expect(provider.supportsStructuredOutput(model)).to.equal(false);
+      await expect(provider.getResponse(options)).to.be.rejectedWith(OpenAIModelNotSupportedError);
+      await expect(provider.getResponseEvents(options).next()).to.be.rejectedWith(OpenAIModelNotSupportedError);
+      await expect(provider.getResponseStream(options).next()).to.be.rejectedWith(OpenAIModelNotSupportedError);
+
+      sinon.assert.notCalled(responses.getResponse);
+      sinon.assert.notCalled(responses.getResponseEvents);
+      sinon.assert.notCalled(chat.getChatCompletion);
+      sinon.assert.notCalled(stream.getResponseStream);
     });
-
-    await provider.getResponse({
-      messages: [],
-      model: "openai/gpt-4o-audio-preview",
-      userId: "user-1",
-      conversationId: "conversation-1",
-    });
-
-    sinon.assert.calledOnce(chatPath);
-    sinon.assert.notCalled(responsesService.getResponse);
-  });
-
-  it("rejects an unknown model before calling either OpenAI API", async () => {
-    const responsesService = { getResponse: sinon.stub() };
-    const chatCompletionService = { getChatCompletion: sinon.stub() };
-    const provider = createProvider(responsesService, chatCompletionService);
-
-    await expect(provider.getResponse({
-      messages: [],
-      model: "openai/not-a-model",
-      userId: "user-1",
-      conversationId: "conversation-1",
-    })).to.be.rejectedWith(OpenAIModelNotSupportedError);
-
-    sinon.assert.notCalled(responsesService.getResponse);
-    sinon.assert.notCalled(chatCompletionService.getChatCompletion);
-  });
+  }
 
   it("propagates lifecycle stream failures without fabricating a completed message", async () => {
     const providerFailure = new Error("stream failed");

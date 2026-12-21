@@ -16,6 +16,7 @@ export type AIExecutionFailureCode =
   | "tool_round_limit_exceeded"
   | "llm_context_window_exceeded"
   | "llm_response_incomplete"
+  | "llm_output_limit_reached"
   | "provider_rate_limited"
   | "provider_request_rejected"
   | "tool_preparation_failed"
@@ -138,6 +139,12 @@ const FAILURE_DETAILS: Record<AIExecutionFailureCode, Omit<AIExecutionFailureDet
     category: "context_window_exceeded",
     statusCode: 422,
   },
+  llm_output_limit_reached: {
+    message: "The model reached its output limit. Ask for a shorter answer, split the request into steps, or increase the output limit if available.",
+    retryable: true,
+    category: "response_incomplete",
+    statusCode: 502,
+  },
   llm_response_incomplete: {
     message: "The model response ended before it completed. Please try again.",
     retryable: true,
@@ -238,6 +245,10 @@ export function classifyAIExecutionFailure(error: unknown): AIExecutionFailure {
 
   if (hasCause(error, (candidate) => candidate instanceof LLMContextWindowExceededError)) {
     return createFailure("llm_context_window_exceeded", error);
+  }
+
+  if (hasCause(error, (candidate) => candidate instanceof LLMResponseIncompleteError && candidate.outputLimitReached)) {
+    return createFailure("llm_output_limit_reached", error);
   }
 
   if (hasCause(error, (candidate) => candidate instanceof LLMResponseIncompleteError)) {

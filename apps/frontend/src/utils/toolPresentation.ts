@@ -1,4 +1,5 @@
 import type { ChatContentItem } from '../types';
+import type { ToolInfo } from '@gaia-framework/browser-sdk';
 import { collectToolResultMedia } from './toolResultMedia';
 
 export function isDeskPreparation(name?: string) {
@@ -24,6 +25,31 @@ export function deskReviewId(item: ChatContentItem): string | undefined {
     && Number.isSafeInteger(result.deskRevision) && result.deskRevision > 0) return result.deskReviewId;
 }
 
+export const interactiveFunction = 'present_ui';
+export const interactiveTool = 'interactiveAnswers';
+
+export function isPresentationName(name: string): boolean {
+  const trimmed = name.trim();
+  return trimmed === interactiveFunction || trimmed === interactiveTool;
+}
+
+/** Presentation is a per-chat preference, never a bulk tool selection. */
+export function regularTools(tools: readonly ToolInfo[]): ToolInfo[] {
+  return tools.filter(tool => !isPresentationName(tool.id))
+    .map(tool => ({ ...tool, functions: tool.functions.filter(fn => !isPresentationName(fn.name)) }))
+    .filter(tool => tool.functions.length > 0);
+}
+
+export function offersInteractiveAnswers(tools: readonly ToolInfo[]) {
+  return tools.some(tool => tool.provider === 'gaia-framework' && tool.id === interactiveTool
+    && tool.functions.some(func => func.name === interactiveFunction));
+}
+
+export function isInteractiveAnswer(item: ChatContentItem) {
+  return item.type === 'tool_invocation' && item.toolId === interactiveTool
+    && item.functionName === interactiveFunction;
+}
+
 export function isWorkspaceStart(item: ChatContentItem): boolean {
   return item.type === 'tool_invocation'
     && (item.functionName === 'workspace_run_start' || item.functionName === 'workspace_gui_run_start');
@@ -41,14 +67,15 @@ export function startedWorkspaceId(item: ChatContentItem): string | undefined {
     && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(result.runId)) return result.runId;
 }
 
-// Keep media, Desk reviews and approvals even when diagnostics are hidden.
-// Keep the invocation before completion so delayed outputs reconcile.
+// Hiding diagnostics must not hide generated content or a required decision.
+// Retain media invocation identity before completion so delayed outputs reconcile.
 export function retainToolContent(item: ChatContentItem, showDetails = true): boolean {
   return (
     showDetails ||
     item.type !== 'tool_invocation' ||
     isWorkspaceStart(item) ||
     isDeskPreparation(item.functionName) ||
+    isInteractiveAnswer(item) ||
     item.functionName === 'generate_image' ||
     item.functionName === 'edit_image' ||
     item.functionName === 'generate_video' ||
@@ -57,11 +84,11 @@ export function retainToolContent(item: ChatContentItem, showDetails = true): bo
   );
 }
 
-// Render hidden diagnostics only once they contain a usable result or approval.
+// Retention keeps live identity; visibility requires a result or an approval.
 export function hasRenderableToolContent(item: ChatContentItem, showDetails = true): boolean {
   if (showDetails || item.type !== 'tool_invocation' || item.pendingApproval) return true;
   if (item.status !== 'completed') return false;
-  if (deskReviewId(item)) return true;
+  if (isInteractiveAnswer(item) || deskReviewId(item)) return true;
   const media = collectToolResultMedia(item.displayResult);
   if (item.functionName === 'generate_music')
     return media.some((output) => output.type === 'audio');

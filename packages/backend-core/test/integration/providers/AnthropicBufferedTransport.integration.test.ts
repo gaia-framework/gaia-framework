@@ -167,7 +167,7 @@ for (const provider of ['direct', 'foundry'] as const) {
       });
     }
 
-    it('keeps the 2,000-token default and an explicit 4,096-token output cap', async () => {
+    it('uses the model maximum unless explicitly capped, with and without tools', async () => {
       const caps: unknown[] = [];
       const fetch = sandbox.stub().callsFake((_input: unknown, init?: RequestInit) => {
         caps.push((JSON.parse(String(init?.body)) as Record<string, unknown>).max_tokens);
@@ -175,10 +175,13 @@ for (const provider of ['direct', 'foundry'] as const) {
       });
       const { service, model } = createHarness(provider, sandbox, fetch);
 
-      await createReply(service, model, false);
-      await createReply(service, model, true, 4096);
+      for (const tools of [false, true]) {
+        await createReply(service, model, tools);
+        await createReply(service, model, tools, 4_096);
+      }
 
-      assert.deepEqual(caps, [2000, 4096]);
+      assert.equal(model.maxOutputTokens, 128_000);
+      assert.deepEqual(caps, [128_000, 4_096, 128_000, 4_096]);
     });
 
     it('preserves a truncated stop reason for provider-level validation', async () => {

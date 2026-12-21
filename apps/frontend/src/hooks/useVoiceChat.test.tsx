@@ -57,7 +57,7 @@ vi.mock('./useSettings', () => ({
   useSettings: () => ({
     settings: {
       instructions: 'Answer in haiku form',
-      enabledTools: { open_url: true, take_screenshot: false },
+      enabledTools: { open_url: true, take_screenshot: false, present_ui: true, interactiveAnswers: true },
       realtimeUseCustomInstructions: true,
       realtimeUseSelectedTools: true,
       realtimeVoice: 'marin',

@@ -68,6 +68,28 @@ describe('Voice call tool selection', () => {
     assert.throws(() => policy.resolve([{ name: 'memory' }, { name: 'memory' }]), /duplicate/);
   });
 
+  it('keeps per-request tools out of inherited voice selections', async () => {
+    const tools = ['weather', 'interactiveAnswers', 'present_ui'].map(name => ({ name }));
+    const conversation = { id: 'chat', userId: 'owner', title: 'Chat', model: 'model' };
+    const assistant = {
+      id: 'helper', name: 'Helper', description: '', model: 'model', instructions: '',
+      createdAt: '', createdBy: 'owner', tools,
+    };
+    const signal = new AbortController().signal;
+    const policy = new VoiceToolSelection({
+      names: mode => new Set(mode === 'implicit' ? ['weather'] : tools.map(tool => tool.name)),
+      schemas: names => names.map(name => ({ name, description: 'Tool' })),
+    }, undefined, { resolveForUser: async (_, selected) => [...(selected ?? [])] });
+
+    for (const chat of [conversation, { ...conversation, tools }]) {
+      const inherited = await policy.hostedCatalog('owner', 'chat', undefined, false, chat, assistant, signal);
+      assert.deepEqual(inherited.functions.map(fn => fn.name), ['weather']);
+    }
+
+    const empty = await policy.hostedCatalog('owner', 'chat', [], false, conversation, assistant, signal);
+    assert.deepEqual(empty.functions, []);
+  });
+
   it('sends only scoped functions and resources to a hosted model', async () => {
     const conversation = { id: 'chat', userId: 'owner', title: 'Chat', model: 'model' };
     const signal = new AbortController().signal;

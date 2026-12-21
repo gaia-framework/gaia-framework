@@ -79,7 +79,50 @@ describe("AzureLLMProvider streaming", () => {
     const ordinary = options('azure/custom-chat');
 
     expect(await provider.getResponse(ordinary)).to.deep.equal(message);
-    sinon.assert.calledOnceWithExactly(handler.getResponse, ordinary);
+    sinon.assert.calledOnceWithExactly(handler.getResponse, { ...ordinary, settings: { maxTokens: 8_192 } });
+  });
+
+  it('applies the resolved ceiling to direct and delegated requests across all three Azure APIs', async () => {
+    const handler = { getResponse: sinon.stub().resolves({ role: 'assistant', content: [] }) };
+    const provider = createProvider({ resolve: sinon.stub().returns(handler) }, {
+      responses: { template: 'gpt-5.4' },
+      messages: { template: 'claude-sonnet-5-5' },
+      chat: { supportedApis: ['chat_completions'], maxContextLength: 64_000, maxOutputTokens: 12_000 },
+    });
+
+    await provider.getResponse(options('azure/messages'));
+    await collect(provider.getResponseStream(options('azure/responses')));
+    await collect(provider.getResponseEvents(options('azure/chat')));
+    await provider.getResponse({
+      ...options('azure/responses'),
+      toolExecutionContext: { userId: 'user-1', subagentBudget: true },
+    });
+    await provider.getResponse({ ...options('azure/messages'), settings: { maxTokens: 2_048 } });
+
+    expect(handler.getResponse.getCalls().map(call => call.args[0].settings.maxTokens)).to.deep.equal([
+      128_000, 128_000, 12_000, 8_192, 2_048,
+    ]);
+  });
+
+  it('resolves Messages and Responses allowances from the deployment, model and caller', () => {
+    const provider = createProvider({ resolve: sinon.stub() }, {
+      claude: { template: 'claude-sonnet-5-5', deploymentName: 'sonnet-prod' },
+      restricted: { template: 'claude-sonnet-5-5', maxOutputTokens: 16_384, defaultSettings: { maxTokens: 3_500 } },
+      'gpt-5.4': {},
+      'gpt-4o': {},
+      recent: { template: 'gpt-4o', maxOutputTokens: 16_384 },
+      smaller: { template: 'gpt-4o', maxOutputTokens: 1_024 },
+    });
+
+    expect(provider.resolveRequestSettings('azure/claude').maxTokens).to.equal(128_000);
+    expect(provider.resolveRequestSettings('azure/restricted').maxTokens).to.equal(3_500);
+    expect(provider.resolveRequestSettings('azure/restricted', { maxTokens: 12_000 }).maxTokens).to.equal(12_000);
+    expect(() => provider.resolveRequestSettings('azure/restricted', { maxTokens: 16_385 })).to.throw(AIExecutionFailure);
+    expect(provider.resolveRequestSettings('azure/gpt-5.4').maxTokens).to.equal(128_000);
+    expect(provider.resolveRequestSettings('azure/gpt-4o').maxTokens).to.equal(4_096);
+    expect(provider.resolveRequestSettings('azure/gpt-4o', { maxTokens: 16_384 }).maxTokens).to.equal(16_384);
+    expect(provider.resolveRequestSettings('azure/recent').maxTokens).to.equal(16_384);
+    expect(provider.resolveRequestSettings('azure/smaller').maxTokens).to.equal(1_024);
   });
 
   it('resolves a Foundry Claude thinking allowance before reservation without expanding explicit caps', () => {
@@ -87,7 +130,7 @@ describe("AzureLLMProvider streaming", () => {
       'claude-haiku-4-5': { supportedApis: ['messages'], maxContextLength: 200_000, maxOutputTokens: 64_000 },
     });
 
-    expect(provider.resolveRequestSettings('azure/claude-haiku-4-5').maxTokens).to.equal(10001);
+    expect(provider.resolveRequestSettings('azure/claude-haiku-4-5').maxTokens).to.equal(64_000);
     expect(provider.resolveRequestSettings('azure/claude-haiku-4-5', { maxTokens: 12000 }).maxTokens).to.equal(12000);
     expect(provider.resolveRequestSettings('azure/claude-haiku-4-5', { maxTokens: 8192 }).maxTokens).to.equal(8192);
     expect(() => provider.resolveRequestSettings('azure/claude-haiku-4-5', { maxTokens: 1024 })).to.throw(AIExecutionFailure);
@@ -179,6 +222,7 @@ describe("AzureLLMProvider streaming", () => {
 
     expect(events).to.deep.equal([nativeEvent]);
     sinon.assert.calledOnce(handler.getResponseStream);
+    expect(handler.getResponseStream.firstCall.args[0].settings.maxTokens).to.equal(128_000);
     sinon.assert.notCalled(handler.getResponse);
   });
 

@@ -9,6 +9,91 @@ For the first owner, public Vite settings, sign-in buttons, and provider callbac
 
 The frontend uses the durable runs API for active chat execution.
 
+### Interactive answers
+
+The standard backend offers interactive answers by default. Each user starts
+with **Off**. Choose a personal chat model with function calling, then open
+**Settings → Tools → Interactive answers** to select a mode.
+Administrators can [disable interactive answers for the deployment](../../docs/docs/guides/interactive-answers.md#administrator-settings).
+
+| Mode | Behavior |
+| --- | --- |
+| Off (default) | New replies use standard chat. Existing interactive answers remain available. |
+| On request | Press **Interactive** in the message box for one reply. The button resets when the Run starts. If the send fails before then, the draft keeps your selection. |
+| Automatic | The model can choose an interactive layout when it helps. Simple questions and code generally stay in Markdown. |
+
+This setting applies to your account and backend in this browser. Other tabs
+pick up changes automatically. **Enable All** leaves it unchanged. **Disable
+All** turns it off. Interactive answers may require an extra model turn.
+
+Try “Chart my week in hours (coding 16, design 10, meetings 7, testing 5)
+and give me three focus habits I can check off.” In **On request** mode,
+select **Interactive** before sending. The model can still reply in plain text.
+
+- **Selection.** GAIA offers `present_ui` in personal chat when the server,
+  model and user allow it. Assistants, voice sessions, Watchers and delegated
+  agents cannot inherit this permission. Tools marked
+  `requiresExplicitSelection` are excluded from default tool sets.
+- **Composition.** Models choose GAIA components, nest them in rows, columns,
+  grids, cards, tabs and accordions, and reference other controls by id. A
+  nightly rate slider with value `120|60|250|10` starts at 120, runs from 60
+  to 250 and steps by 10. Set a metric or pie slice to `=4*{rate}` for four
+  nights. A second metric can subtract that total from the budget. GAIA
+  supports references, decimal numbers, parentheses and basic arithmetic.
+  An invalid calculation shows a dash. No JavaScript interpreter is involved.
+- **Delivery.** Each completed `present_ui` result travels through normal
+  tool events and history. A version 2 answer allows 48 nodes, six levels,
+  16 items per node, 130 total items and 24 KiB. Consecutive independent
+  results with the same title and disjoint ids can extend the same surface
+  within these bounds. A section can be used as soon as its call completes.
+  Incomplete tool argument fragments are never rendered. Each additional
+  call can add latency and model tokens. Older version 1 answers still work.
+- **Rendering.** React validates the sanitized result, maps it to a local
+  [A2UI catalog](https://a2ui.org/guides/defining-a-catalog/) and binds
+  components to the answer's data model. Only GAIA supplies protocol
+  operations, paths and event handlers. Redacted or truncated results stay
+  unavailable. **Text view** shows the data even if the renderer fails.
+- **Saved choices.** A signed-in owner can resume sliders, option selections,
+  checkboxes and checklist progress in a saved chat on another device.
+  GAIA stores validated numeric values, indexes and bits separately from the
+  message, scoped by account, conversation, message and tool call. A revision
+  check protects concurrent updates. **Load latest** resolves a conflict.
+  **Reset choices** clears saved selections. Text, dates, table filters, chart
+  highlights and quiz answers stay in the current view. Choices are never
+  silently added to the model context. Replies can offer an editable follow-up.
+  Review it, add it to an empty composer and send it yourself. The normal
+  tool selection, authorization and approval flow applies.
+- **Revisions.** Ask “Make that trip seven days and add Kyoto.” The model
+  can set `revises` to `previous` and provide a complete replacement. The
+  client links the preceding loaded answer in this chat and preserves
+  compatible controls using stable IDs and option labels. Old versions stay
+  readable. Changed defaults and incompatible ranges can reset a control.
+  To include a private preference in the prompt, state it explicitly.
+- **Account access.** Open a panel to read your tasks, workflows, devices,
+  pending chat approvals or media. Visible status panels refresh once a
+  minute until hidden, paginated or interrupted by a failure. The model
+  does not receive those results. Choose media from the authenticated
+  library. Approval links open the usual chat review. `create_tasks`
+  suggestions need a date, time and confirmation per one-time message
+  reminder. They cannot schedule autonomous runs.
+- **Portability.** The provider-neutral graph lives in the existing tool
+  result. React maps it to A2UI v1.0 locally. The Android, Windows and
+  Apple apps render the same graph with native controls. See the
+  [interactive answers guide](../../docs/docs/guides/interactive-answers.md)
+  for setup, the trip planner example and cross-device behavior.
+- **Validation boundary.** Both result versions have structural and size
+  checks before schema validation. Each assistant message can render up to four
+  completed interactive tool results with a combined limit of 64 sections or
+  nodes, 160 items and 32 KiB of validated UTF-8 JSON. The client counts calls
+  before joining adjacent results. The first excess result and all later
+  interactive results in that message are replaced by one notice. Normal text,
+  media and approval requests remain visible. The next message starts fresh.
+  The A2UI SDK requires Zod 3.25.76, which
+  is still flagged by [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5).
+  Keep these guards on history and live results. Only bounded GAIA-built
+  messages enter the strict A2UI processor. Recheck upstream compatibility
+  before upgrading the peer dependency.
+
 ### Transport strategy
 
 - The frontend creates a run with `POST /runs` and includes `conversationId` in the request body.

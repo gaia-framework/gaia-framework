@@ -246,7 +246,7 @@ export class ChatCompletionStreamService {
     if (!required) return;
 
     if (reason !== 'stop') {
-      throw new LLMResponseIncompleteError('Chat completion stream exhausted its output token budget');
+      throw new LLMResponseIncompleteError(reason === 'length' ? 'max_output_tokens' : 'chat_completion_incomplete');
     }
 
     if (!state.fullContent) {

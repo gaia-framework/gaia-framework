@@ -15,6 +15,7 @@ import { UpdateConversationRequestSchema } from '../../../requests/conversations
 import { MarkConversationReadRequestSchema } from '../../../requests/conversations/MarkConversationReadRequestSchema.js';
 import { UpdateConversationRecallPreferenceRequestSchema } from '../../../requests/conversations/UpdateConversationRecallPreferenceRequestSchema.js';
 import { AddMessageRequestSchema } from '../../../requests/messages/AddMessageRequestSchema.js';
+import { InteractiveStateParams, InteractiveStateSchema, InteractiveStateUpdateSchema } from '../../../requests/messages/InteractiveStateSchema.js';
 import { savedWebMessageExample } from '../../../openapi/messageExamples.js';
 import {
   AppErrorSchema,
@@ -36,6 +37,15 @@ export const ConversationReadSchema = z.object({
 });
 const recallPreference = z.object({ enabled: z.boolean(), available: z.boolean() });
 const errors = errorResponses(401, 403, 429, 500);
+const privateStateHeaders = {
+  'Cache-Control': {
+    description: 'Do not cache private answer selections.',
+    schema: { type: 'string' as const, const: 'private, no-store' },
+  },
+};
+const interactiveAnswerMissing = jsonResponse(HttpErrorSchema, 'Answer does not exist or is not owned by this user', {
+  error: 'Interactive answer not found.', status: 404,
+});
 const example = {
   id: 'conversation-1',
   title: 'Research',
@@ -267,6 +277,51 @@ export const conversationsContract: HttpApiContract = {
           ...errors,
           404: mutationOwnershipMiss,
           409: managedConversationConflict,
+        },
+      },
+    },
+    '/{conversationId}/messages/{messageId}/interactive-state/{invocationId}': {
+      parameters: [
+        pathParameter('conversationId', InteractiveStateParams.shape.conversationId),
+        pathParameter('messageId', InteractiveStateParams.shape.messageId),
+        pathParameter('invocationId', InteractiveStateParams.shape.invocationId),
+      ],
+      get: {
+        operationId: 'getInteractiveState',
+        summary: 'Read private selections for a saved interactive answer',
+        description: 'Requires an owned chat and a completed interactive answer in this assistant message. Revision zero and empty values indicate no saved selections. State is separate from the transcript.',
+        tags: ['Conversations'],
+        security: readSecurity,
+        responses: {
+          200: {
+            ...jsonResponse(InteractiveStateSchema, 'Current selections', { revision: 0, values: {} }),
+            headers: privateStateHeaders,
+          },
+          400: jsonResponse(HttpErrorSchema, 'Invalid identifiers', { error: 'Invalid interactive answer identifiers.' }),
+          404: interactiveAnswerMissing,
+          ...errors,
+        },
+      },
+      put: {
+        operationId: 'putInteractiveState',
+        summary: 'Replace or reset private selections for a saved interactive answer',
+        description: 'Send the last observed revision and a map keyed by control ID. Values are checkbox booleans as strings, zero-based choice index strings, valid slider positions as strings or checklist bit strings in item order. Legacy checklists use section0, section1 and so on. Free text and dates are rejected. Empty values reset selections and advance the revision.',
+        tags: ['Conversations'],
+        security: writeSecurity,
+        requestBody: jsonBody(InteractiveStateUpdateSchema, { revision: 0, values: { packing: '101', nights: '4' } }),
+        responses: {
+          200: {
+            ...jsonResponse(InteractiveStateSchema, 'Saved selections', { revision: 1, values: { packing: '101', nights: '4' } }),
+            headers: privateStateHeaders,
+          },
+          400: jsonResponse(HttpErrorSchema, 'Invalid identifier, revision or control value', {
+            error: 'Invalid interactive answer selection.', status: 400,
+          }),
+          404: interactiveAnswerMissing,
+          409: jsonResponse(HttpErrorSchema, 'Another update won. Read the current revision before retrying.', {
+            error: 'This answer changed on another device. Reload the latest selections.', status: 409,
+          }),
+          ...errors,
         },
       },
     },

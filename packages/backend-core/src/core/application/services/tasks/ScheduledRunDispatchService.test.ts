@@ -176,12 +176,26 @@ describe("ScheduledRunDispatchService", () => {
       config,
       providers,
       undefined,
-      scopes
+      scopes,
+      () => ({ names: mode => new Set(mode === 'implicit' ? ['weather'] : ['weather', 'interactiveAnswers', 'present_ui']) })
     );
   });
 
   afterEach(() => {
     sinon.restore();
+  });
+
+  it('excludes per-request tools from inherited scheduled run snapshots', async () => {
+    conversationRepository.getConversationById.resolves({
+      id: 'conv-1', userId: 'user-1', title: 'Task', model: 'model',
+      tools: ['weather', 'interactiveAnswers', 'present_ui', 'custom'].map(name => ({ name })),
+    });
+    messageRepository.getMessages.resolves([]);
+    await service.dispatch(task, execution, 'conv-1');
+
+    const expected = [{ name: 'weather' }, { name: 'custom' }];
+    expect(runExecutionSnapshotRepository.save.firstCall.args[1].tools).to.deep.equal(expected);
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.tools).to.deep.equal(expected);
   });
 
   it('keeps a text-only scheduled follow-up usable after a model switch away from image support', async () => {
@@ -265,6 +279,16 @@ describe("ScheduledRunDispatchService", () => {
     await expect(service.dispatch(task, execution, 'conv-1')).to.be.rejectedWith('Model unavailable');
     sinon.assert.notCalled(messageRepository.save);
     sinon.assert.notCalled(runRepository.saveWithTrigger);
+  });
+
+  it("respects the scheduled context window when compaction is disabled", async () => {
+    configValues['ai.llm.options.execution'] = { context: { mode: 'disabled', contextWindowTokens: 16_384 } };
+
+    await service.dispatch(task, execution, 'conv-1');
+
+    const budget = messageContextService.trimToContextLimit.firstCall.args[4];
+    expect(budget?.contextWindowTokens).to.equal(16_384);
+    expect(budget?.preserveProjection).to.be.undefined;
   });
 
   it("uses full authorized history for automatic context and preserves explicitly requested unlimited duration", async () => {

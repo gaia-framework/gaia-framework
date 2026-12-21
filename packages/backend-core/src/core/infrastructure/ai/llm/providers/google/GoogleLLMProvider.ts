@@ -1,8 +1,9 @@
+import { accountedOutputTokens } from '../../../../../domain/services/models/ModelService.js';
 import type { LLMSettings } from '../../../../../domain/models/llms/LLMSettings.js';
 import {
   isAccountedModelRequest,
   contextSummaryOutputCap,
-  delegatedOutputCap,
+  providerOutputTokens,
   reserveContextSummary,
 } from '../../execution/ModelRequestPolicy.js';
 import { googleUsage } from '../../../../services/chat/ProviderRequestUsage.js';
@@ -17,6 +18,7 @@ import type { RunApprovalContinuationProtector } from "../../../../../domain/por
 
 import { ConfigService } from "@gaia-framework/config";
 import { LLMResponseIncompleteError } from "../../../../../domain/errors/LLMResponseIncompleteError.js";
+import { RunContextCompactionIneligibleError } from "../../../../../domain/errors/RunContextManagementError.js";
 import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
 import {
   LLMInputContentItem,
@@ -68,7 +70,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
       ...settings,
       // Reserve the full possible output when Google has no parameter to bound the request.
       maxTokens: profile.supportsOutputTokenLimit === false ? info.maxOutputTokens
-        : settings?.maxTokens ?? info.defaultSettings?.maxTokens ?? info.maxOutputTokens ?? 8192
+        : accountedOutputTokens(info, settings)
     };
   }
 
@@ -349,8 +351,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
     const profile = this.requireProfile(options.model);
     const instructions = this.resolveInstructions(options);
     const tools = profile.supportsFunctionCalling ? options.tools : [];
-    const maxTokens = delegatedOutputCap(options.settings?.maxTokens, context)
-      ?? profile.info.defaultSettings?.maxTokens ?? profile.info.maxOutputTokens ?? 8192;
+    const maxTokens = providerOutputTokens(profile.info, options.settings?.maxTokens, context);
     const summaryInput = (history: readonly Content[]): Content[] => [
       ...history,
       { role: 'user', parts: [{ text: 'Return the historical summary JSON now.' }] },
@@ -369,6 +370,11 @@ export class GoogleLLMProvider extends BaseLLMProvider {
           responseJsonSchema: CONTEXT_SUMMARY_JSON_SCHEMA,
         }),
         summarize: async (history, maxTokens, signal) => {
+          // A model without output controls cannot safely fit a smaller summary reservation.
+          if (profile.supportsOutputTokenLimit === false && maxTokens < (profile.info.maxOutputTokens ?? Infinity)) {
+            throw new RunContextCompactionIneligibleError();
+          }
+
           const settle = await reserveContextSummary(maxTokens, context);
           const result = await this.googleService.getModelResponse(summaryInput(history), options.model, {
             instructions: CONTEXT_SUMMARY_INSTRUCTIONS,

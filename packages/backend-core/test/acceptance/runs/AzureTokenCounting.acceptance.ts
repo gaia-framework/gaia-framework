@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import OpenAI from 'openai';
+import { resolveExecutable } from '../../../../../scripts/lib/resolve-executable.js';
 import { createAzureResponsesTokenCounter } from '../../../src/core/infrastructure/ai/llm/context/counting/AzureResponsesTokenCounter.js';
 import type { ResponsesTokenCountRequest } from '../../../src/core/infrastructure/ai/llm/context/OpenAIResponsesContextAdapter.js';
 
@@ -13,9 +14,10 @@ const enabled = process.env.GAIA_AZURE_TOKEN_COUNT_LIVE === 'true';
   this.timeout(180_000);
 
   it('compares complete synthetic request estimates with actual model usage', async () => {
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const git = resolveExecutable('GIT_BINARY', 'git');
+    const head = execFileSync(git, ['rev-parse', 'HEAD'], { encoding: 'utf8', shell: false }).trim();
     assert.equal(head, process.env.GAIA_TOKEN_COUNT_FROZEN_HEAD);
-    assert.equal(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim(), '');
+    assert.equal(execFileSync(git, ['status', '--porcelain'], { encoding: 'utf8', shell: false }).trim(), '');
     const directory = process.env.GAIA_TOKEN_COUNT_EVIDENCE;
     const endpoint = process.env.AZURE_FOUNDRY_PROJECT_ENDPOINT;
     const key = process.env.AZURE_FOUNDRY_PROJECT_API_KEY;

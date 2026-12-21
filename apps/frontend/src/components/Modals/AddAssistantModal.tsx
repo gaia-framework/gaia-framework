@@ -9,7 +9,8 @@ import { useServices } from '../../hooks/useServices';
 import useModels from '../../hooks/useModels';
 import logger from '../../utils/logger';
 import type { Assistant, ToolInfo } from '@gaia-framework/browser-sdk';
-import { hasExplicitToolAllowlist } from '../../utils/runTools';
+import { assistantToolNames, hasExplicitToolAllowlist } from '../../utils/runTools';
+import { regularTools } from '../../utils/toolPresentation';
 import { filterToolsByQuery } from './Settings/ToolSettings';
 
 export interface AssistantEditorValues {
@@ -38,10 +39,6 @@ interface AddAssistantModalProps {
   assistantId?: string;
   updateAssistant?: (id: string, updates: AssistantEditorValues) => void | Promise<void>;
 }
-
-const toolNamesFrom = (assistant?: Assistant | null): string[] => (
-  assistant?.tools?.map(tool => tool.name).filter(Boolean) ?? []
-);
 
 const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
   show,
@@ -93,7 +90,7 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
     setOriginalModel(assistant.model ?? '');
     setSelectedAssistantModel(assistant.model ?? '');
     setAssistantToolsExplicit(hasExplicitToolAllowlist(assistant));
-    setSelectedTools(hasExplicitToolAllowlist(assistant) ? toolNamesFrom(assistant) : []);
+    setSelectedTools(assistantToolNames(assistant));
   };
 
   useEffect(() => {
@@ -116,7 +113,7 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
       try {
         const tools: ToolInfo[] = await toolService.listTools();
         if (!cancelled) {
-          setTools(tools);
+          setTools(regularTools(tools));
         }
       } catch (error: any) {
         if (!cancelled) {

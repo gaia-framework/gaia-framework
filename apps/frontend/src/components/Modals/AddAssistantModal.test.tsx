@@ -46,6 +46,10 @@ describe('AddAssistantModal', () => {
     vi.clearAllMocks();
     listToolsMock.mockResolvedValue([
       {
+        id: 'interactiveAnswers', provider: 'gaia-framework', description: 'Personal chat',
+        functions: [{ name: 'present_ui' }],
+      },
+      {
         id: 'knowledge',
         description: 'Search connected knowledge.',
         provider: 'GAIA',
@@ -163,7 +167,7 @@ describe('AddAssistantModal', () => {
       instructions: 'Cite the source material.',
       model: 'model-a',
       voiceDelegationMode: 'client',
-      tools: [{ name: 'search_docs' }],
+      tools: [{ name: 'search_docs' }, { name: 'present_ui' }],
     });
 
     render(
@@ -182,6 +186,7 @@ describe('AddAssistantModal', () => {
     expect(screen.getByLabelText('Instructions')).toHaveValue('Cite the source material.');
     expect(screen.getByLabelText('Model')).toHaveValue('model-a');
     expect(screen.getByLabelText('Live voice tool handling')).toHaveValue('client');
+    expect(screen.queryByText('present_ui')).toBeNull();
     await user.selectOptions(screen.getByLabelText('Live voice tool handling'), '');
     expect(screen.getByRole('checkbox', { name: 'Toggle enabled for search_docs' })).toBeChecked();
 

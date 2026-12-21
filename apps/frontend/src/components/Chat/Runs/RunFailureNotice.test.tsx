@@ -33,6 +33,18 @@ describe('RunFailureNotice', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
+  it('distinguishes an output limit from other incomplete responses', () => {
+    const message = 'Ask for a shorter answer or split the request into steps.';
+    render(<RunFailureNotice failure={{
+      runId: 'truncated', code: 'llm_output_limit_reached', message, retryable: true, createdAt: 1,
+    }} />);
+
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveTextContent('Output limit reached');
+    expect(notice).toHaveTextContent(message);
+    expect(notice).not.toHaveTextContent('Response not completed');
+  });
+
   it('restores a retryable request through the explicit action', () => {
     const failure = {
       runId: 'run-2',

@@ -80,6 +80,7 @@ describe('MiniMax Responses', () => {
     const llm = provider(true);
     const [models, valid] = await Promise.all([llm.getModels(), llm.isValidModel('minimax/' + model)]);
     assert.deepEqual(models.map(m => m.id), ['minimax/MiniMax-M4', 'minimax/MiniMax-M3']);
+    assert.deepEqual(models.map(m => m.maxOutputTokens), [256_000, 512_000]);
     assert.equal(models[0].providerModel, model);
     assert.deepEqual(models[0].inputModalities, ['text', 'image']);
     assert.equal(await llm.isValidModel(model), false);
@@ -128,6 +129,7 @@ describe('MiniMax Responses', () => {
       assert.equal(binding.transportIdentity, identity);
     };
     session.prepareRequest = async (_binding, items, adapter) => {
+      assert.equal(adapter?.reservedOutputTokens, 256_000);
       assert.equal(await adapter?.countTokens(items), 275);
       return [...items];
     };
@@ -159,6 +161,8 @@ describe('MiniMax Responses', () => {
       'https://minimax.test/v1/responses/input_tokens',
       'https://minimax.test/v1/responses',
     ]);
+    assert.equal(JSON.parse(String(fetch.thirdCall.args[1]?.body)).max_output_tokens, 256_000);
+
     for (const call of fetch.getCalls().slice(1)) {
       const body = JSON.parse(String(call.args[1]?.body));
       assert.equal(body.model, model);
@@ -311,7 +315,7 @@ describe('MiniMax Responses', () => {
         });
 
         await assert.rejects(async () => { for await (const _ of stream) { /* consume the terminal event */ } },
-          { code: 'llm_response_incomplete' });
+          { code: status === 'incomplete' ? 'llm_output_limit_reached' : 'llm_response_incomplete' });
         sinon.assert.calledOnceWithExactly(onModelUsage, {
           inputTokens: 11, outputTokens: 24, reasoningOutputTokens: 19, cachedInputTokens: undefined,
         });

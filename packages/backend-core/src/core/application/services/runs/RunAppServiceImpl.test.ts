@@ -462,6 +462,18 @@ describe("RunAppServiceImpl", () => {
     }
   };
 
+  it('retains the operator window when a child inherits disabled compaction', async () => {
+    const f = childAdmissionFixture({ ...unlimitedChildExecution, context: { mode: 'disabled' } });
+    executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({
+      context: { mode: 'auto', contextWindowTokens: 16_384 },
+    });
+
+    const input = await service.prepareSubagentRun(f.lease);
+
+    expect(input.execution?.defaultContextBudget).to.be.undefined;
+    expect(messageContextService.trimToContextLimit.firstCall.args[4]?.contextWindowTokens).to.equal(16_384);
+  });
+
   it('inherits durable child execution from the current requesting parent of a retained worker', async () => {
     const f = childAdmissionFixture(unlimitedChildExecution);
     const originSnapshot: RunExecutionSnapshot = {
@@ -691,6 +703,9 @@ describe("RunAppServiceImpl", () => {
 
   for (const mode of ['default', 'auto', 'disabled'] as const) {
     it(`loads every authorized message before applying the ${mode} context budget`, async () => {
+      executionConfig.getOptional.withArgs('ai.llm.options.execution').returns({
+        context: { mode: 'auto', contextWindowTokens: 16_384 },
+      });
       const history = Array.from({ length: 140 }, (_, index) => ({
         id: 'message-' + index, role: index % 2 ? 'assistant' as const : 'user' as const,
         content: [{ type: 'text' as const, text: 'History ' + index }],
@@ -713,6 +728,7 @@ describe("RunAppServiceImpl", () => {
       sinon.assert.notCalled(chatSessionService.getRecentMessages);
       sinon.assert.calledOnce(messageContextService.trimToContextLimit);
       expect(snapshot.execution?.defaultContextBudget).to.equal(mode === 'disabled' ? undefined : true);
+      expect(messageContextService.trimToContextLimit.firstCall.args[4]?.contextWindowTokens).to.equal(16_384);
       expect(messageContextService.trimToContextLimit.firstCall.args[4]?.preserveProjection)
         .to.equal(snapshot.execution?.defaultContextBudget);
     });
@@ -1141,6 +1157,7 @@ describe("RunAppServiceImpl", () => {
       voiceGuard: { assertProposalCurrent: sandbox.stub() },
       voiceSessions: { find: sandbox.stub().resolves(session), entries: sandbox.stub().resolves(entries) },
       toolCatalog: {
+        names: () => new Set(['lookup']),
         voiceResources, readVoiceAnswer, voiceAnswerFunctions: () => ['lookup'],
         schemas: (names: string[]) => names.map(name => ({ name, description: 'Check the weather.',
           parameters: { type: 'object', required: ['city'], properties: { city: { type: 'string' } } } }))
@@ -3310,6 +3327,57 @@ describe("RunAppServiceImpl", () => {
         dispatchClass: "interactive",
       });
     });
+
+  for (const fresh of [false, true]) {
+    it(`expands only implicit tools for a delegated Run with no tool selection (fresh=${fresh})`, async () => {
+      const names = sandbox.stub().withArgs('implicit').returns(new Set(['lookup']));
+      Object.assign(service, {
+        toolCatalog: { names },
+        scopes: { resolve: async () => ({ ...PERSONAL_CONTEXT_SCOPE, fresh }) },
+      });
+      conversationRepository.getConversationById.resolves({
+        id: 'conversation-1', userId: 'user-1', model: 'gpt-5.4', title: 'Chat', delegation: { enabled: true },
+      });
+      runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+      runOrchestrator.dispatchRun.resolves({});
+      await service.createRun({
+        userId: 'user-1', conversationId: 'conversation-1', content: [{ type: 'text', text: 'Hello' }],
+      });
+      sinon.assert.calledOnceWithExactly(names, 'implicit');
+      expect(runOrchestrator.dispatchRun.firstCall.args[0].tools).to.deep.include({ name: 'lookup' });
+    });
+  }
+
+  for (const source of ['conversation', 'assistant', 'assistant request', 'schedule request', 'personal request']) {
+    it(`accepts explicit-only tools only with a personal per-run request (source=${source})`, async () => {
+      const selected = [{ name: 'lookup' }, { name: 'dynamic' }, { name: 'panel' }, { name: ' render_panel ' }];
+      const assistantBound = source.startsWith('assistant');
+      const names = (kind = 'all') => new Set(kind === 'implicit' ? ['lookup'] : ['lookup', 'panel', 'render_panel']);
+      Object.assign(service, { toolCatalog: { names } });
+
+      conversationRepository.getConversationById.resolves({
+        id: 'conversation-1', userId: 'user-1', model: 'gpt-5.4', title: 'Chat',
+        assistantId: assistantBound ? 'assistant-1' : undefined,
+        tools: source === 'conversation' ? selected : undefined,
+      });
+      assistantService.getAssistantForUser.resolves({
+        id: 'assistant-1', name: 'Assistant', description: '', model: 'gpt-5.4',
+        instructions: 'Be helpful', createdAt: new Date().toISOString(), createdBy: 'user-1', tools: selected,
+      });
+      runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+      runOrchestrator.dispatchRun.resolves({});
+
+      await service.createRun({
+        userId: 'user-1', conversationId: 'conversation-1', content: [{ type: 'text', text: 'Hello' }],
+        tools: source.endsWith('request') ? selected : undefined,
+        origin: source === 'schedule request' ? 'schedule' : 'interactive',
+      });
+
+      const expected = source === 'personal request' ? selected : selected.slice(0, 2);
+      expect(runExecutionSnapshotRepository.save.firstCall.args[1].tools).to.deep.equal(expected);
+      expect(runOrchestrator.dispatchRun.firstCall.args[0].tools).to.deep.equal(expected);
+    });
+  }
 
   it("propagates assistant tools into the dispatched run when the conversation is assistant-bound", async () => {
     const assistantTools = [{ name: "search" }];

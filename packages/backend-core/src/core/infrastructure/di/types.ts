@@ -324,6 +324,7 @@ const CoreTypes = {
   UserDao: Symbol.for('UserDao'),
   // Repositories
   MessageRepository: Symbol.for('MessageRepository'),
+  InteractiveStateRepository: Symbol.for('InteractiveStateRepository'),
   ConversationRepository: Symbol.for('ConversationRepository'),
   ConversationParticipantStateRepository: Symbol.for('ConversationParticipantStateRepository'),
   AssistantRepository: Symbol.for('AssistantRepository'),

@@ -18,6 +18,7 @@ import { useTheme } from '../../../hooks/useTheme';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ToolInvocationContent from '../Tools/ToolInvocationContent';
+import { completedAnswer, messageAnswers } from '../InteractiveAnswer/appendAnswers';
 import { MediaDeliveryRecoveryGate } from '../../../utils/MediaDeliveryRecoveryGate';
 import { deskReviewId, hasRenderableToolContent } from '../../../utils/toolPresentation';
 import { useVoiceRecordingPlayback } from '../../../hooks/audio/useVoiceRecordingPlayback';
@@ -75,10 +76,14 @@ function getRenderableContentItems(
   message: ChatMessage,
   showReasoningText: boolean,
   includeImages: boolean,
+  limitedAt?: ToolInvocationContentItem,
 ): RenderableContentItem[] {
   const items: RenderableContentItem[] = [];
+  let pastLimit = false;
 
   for (const item of message.content) {
+    if (pastLimit && completedAnswer(item)) continue;
+    if (item === limitedAt) pastLimit = true;
     if (includeImages && isNativeImageContentItem(item)) {
       const previous = items.at(-1);
       if (previous?.type === 'image_group') {
@@ -313,10 +318,12 @@ const Message: React.FC<MessageProps> = ({
 
   const { theme } = useTheme();
   const textContentItems = getTextContentItems(message);
+  const answers = React.useMemo(() => messageAnswers(message), [message]);
   const renderableContentItems = getRenderableContentItems(
     message,
     showReasoningText,
     message.role === 'assistant' && Boolean(renderImages),
+    answers?.limitedAt,
   );
 
   const hasVisibleTaskResult = renderableContentItems.some(item =>
@@ -511,10 +518,15 @@ const Message: React.FC<MessageProps> = ({
 
     if (isToolInvocationContentItem(item)) {
       if (!hasRenderableToolContent(item, showToolInvocations)) return null;
+      if (item === answers?.limitedAt) {
+        return <p className="answer-limit">This reply reached its interactive limit. Ask for the rest in a separate message.</p>;
+      }
+      if (completedAnswer(item) && !answers?.documents.get(item)) return <small>This interactive answer is unavailable.</small>;
       return (
         <ToolInvocationContent
           key={String(item.toolInvocationId ?? `${item.type}-${index}`)}
           item={item}
+          appended={answers?.groups.get(item)}
           fallbackId={`${item.type}-${index}`}
           parentRunId={message.runId}
           showDetails={showToolInvocations}

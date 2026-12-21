@@ -1,4 +1,5 @@
 import { executeProviderChat } from '../../execution/ProviderChatExecution.js';
+import { delegatedOutputCap } from '../../execution/ModelRequestPolicy.js';
 import type { LLMResponse as DurableLLMResponse } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 import { getToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
 import { inject, injectable } from "inversify";
@@ -12,7 +13,6 @@ import { ChatCompletionMessageMapper } from "../../../../mappers/chat/default/Ch
 import Cerebras from "@cerebras/cerebras_cloud_sdk";
 import { LLMResponseOptions } from "../../../../../domain/ports/ai/llm/LLMProvider.js";
 import { ConfigService } from "@gaia-framework/config";
-import { ToolReference } from "../../../../../domain/models/tools/ToolReference.js";
 import { DefaultChatMessageTransformer } from "../../../../transformers/default/DefaultChatMessageTransformer.js";
 import { createOpenAICompatibleMessageCodec } from "../../../../models/chat/completions/OpenAICompatibleChatCompletionProtocol.js";
 import { ChatCompletionMessage, ChatCompletionRoles } from "../../../../models/chat/messages/ChatCompletionMessage.js";
@@ -41,8 +41,6 @@ export class CerebrasLLMProvider extends BaseLLMProvider {
     const {
       messages,
       model,
-      userId,
-      tools,
       instructions,
       abortSignal,
       toolExecutionContext,
@@ -71,7 +69,7 @@ export class CerebrasLLMProvider extends BaseLLMProvider {
         });
       }
 
-      const chatResponse = await this.processChatWithTools(mappedMessages, model, userId, tools, abortSignal, toolExecutionContext);
+      const chatResponse = await this.processChatWithTools(mappedMessages, options);
 
       return this.messageMapper.convertToMessage(
         new ChatCompletionMessage(
@@ -90,12 +88,10 @@ export class CerebrasLLMProvider extends BaseLLMProvider {
 
   private async processChatWithTools(
     messages: readonly CerebrasChatCompletionMessageParam[],
-    model: string,
-    userId: string,
-    tools?: ToolReference[] | null,
-    abortSignal?: AbortSignal | null,
-    toolExecutionContext?: LLMResponseOptions['toolExecutionContext'],
+    options: LLMResponseOptions,
   ): Promise<Cerebras.Chat.ChatCompletionCreateParams.AssistantMessageRequest> {
+    const { model, userId, tools, abortSignal, toolExecutionContext } = options;
+    const maxTokens = delegatedOutputCap(options.settings?.maxTokens, toolExecutionContext);
     const maxToolIterations = this.configService.getNumber('ai.llm.options.maxToolCallIterations');
     let attempts = 0;
     let localMessages = [...messages];
@@ -109,7 +105,7 @@ export class CerebrasLLMProvider extends BaseLLMProvider {
         localMessages,
         model,
         tools,
-        undefined,
+        maxTokens === undefined ? undefined : { maxTokens },
         abortSignal,
         toolExecutionContext,
       );

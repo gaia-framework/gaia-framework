@@ -8,7 +8,7 @@ export const mistralModelInfo: LLMInfo[] = [
     displayName: 'Mistral Small',
     provider: 'Mistral',
     type: 'llm',
-    defaultSettings: { maxTokens: 2000, temperature: 0.5 },
+    defaultSettings: { temperature: 0.5 },
   },
   {
     id: 'mistral/mistral-large-latest',
@@ -17,7 +17,7 @@ export const mistralModelInfo: LLMInfo[] = [
     displayName: 'Mistral Large',
     provider: 'Mistral',
     type: 'llm',
-    defaultSettings: { maxTokens: 2000, temperature: 0.5 },
+    defaultSettings: { temperature: 0.5 },
   },
   {
     id: 'mistral/ministral-8b-latest',
@@ -26,6 +26,6 @@ export const mistralModelInfo: LLMInfo[] = [
     displayName: 'Ministral 8B',
     provider: 'Mistral',
     type: 'llm',
-    defaultSettings: { maxTokens: 2000, temperature: 0.5 },
+    defaultSettings: { temperature: 0.5 },
   },
 ];

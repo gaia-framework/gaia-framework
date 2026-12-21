@@ -10,7 +10,7 @@ import { ChatCompletion } from "../../../../models/chat/completions/ChatCompleti
 import { GaiaChatCompletionProviderMessage } from "../../../../models/chat/completions/GaiaChatCompletionMessageCodec.js";
 import { readFetchChatCompletionResponse } from "../../../../models/chat/completions/FetchChatCompletionResponse.js";
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
-import { delegatedOutputCap } from '../../execution/ModelRequestPolicy.js';
+import { providerOutputTokens } from '../../execution/ModelRequestPolicy.js';
 
 @injectable()
 export class DeepSeekService {
@@ -36,7 +36,7 @@ export class DeepSeekService {
     if (tools?.length && !this.toolProcessor) throw new Error('Tool schema processing is unavailable.');
 
     const toolSchemas = tools?.length ? this.toolProcessor!.toTools(tools) : undefined;
-    const modelInfo = deepSeekModelInfo.find(m => m.id === model);
+    const modelInfo = this.modelMap.get(model);
 
     if (!modelInfo) {
       throw new Error(`Model ${model} not found in DeepSeek model info`);
@@ -50,8 +50,7 @@ export class DeepSeekService {
       messages: messages,
       temperature: settings?.temperature ?? modelInfo.defaultSettings?.temperature,
       top_p: settings?.topP,
-      max_tokens: toolExecutionContext?.subagentBudget || toolExecutionContext?.subagentCoordination
-        ? delegatedOutputCap(settings?.maxTokens, toolExecutionContext) : settings?.maxTokens ?? modelInfo.defaultSettings?.maxTokens
+      max_tokens: providerOutputTokens(modelInfo, settings?.maxTokens, toolExecutionContext),
     }
 
     const options = {

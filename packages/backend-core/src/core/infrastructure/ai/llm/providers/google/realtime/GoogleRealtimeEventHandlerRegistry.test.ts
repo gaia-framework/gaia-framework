@@ -41,7 +41,7 @@ describe("GoogleRealtimeEventHandlerRegistry", () => {
       new RealtimeWorkingContextRegistry(), ...persistence(), sinon.createStubInstance(ConfigService), sinon.createStubInstance(ToolRegistry), media);
     registry.configure('one', [{ name: 'lookup', description: 'Lookup' }]);
 
-    await registry.register();
+    registry.register();
     await dispatcher.dispatch({ setupComplete: {} }, 'one');
 
     emit.resetHistory();
@@ -284,7 +284,7 @@ describe("GoogleRealtimeEventHandlerRegistry", () => {
 
     expect(sendMessage.lastCall.args[1].toolResponse.functionResponses[0].response.error).to.be.a('string');
   });
-  it("publishes known-empty working context after setup and forwards it to tools", async () => {
+  it("handles setup immediately after registration and forwards the empty working context to tools", async () => {
     const logger = {
       debug: sinon.stub(),
       info: sinon.stub(),
@@ -296,12 +296,13 @@ describe("GoogleRealtimeEventHandlerRegistry", () => {
       event => Object.keys(event)[0] ?? "",
     );
     const workingContextRegistry = new RealtimeWorkingContextRegistry();
+    const emit = sinon.stub();
     const execute = sinon.stub().resolves("done");
     const sendMessage = sinon.stub();
     const registry = new GoogleRealtimeEventHandlerRegistry(
       dispatcher,
       logger,
-      sinon.stub(),
+      emit,
       sinon.stub(),
       { sendMessage } as unknown as WebSocketService,
       { execute } as unknown as ToolExecutor,
@@ -313,11 +314,12 @@ describe("GoogleRealtimeEventHandlerRegistry", () => {
       ...persistence(), sinon.createStubInstance(ConfigService), sinon.createStubInstance(ToolRegistry),
     );
 
-    await registry.register();
+    registry.register();
 
     registry.configure("connection-1", [{ name: "search_conversations", description: "Search conversations" }]);
     await dispatcher.dispatch({ setupComplete: {} }, "connection-1");
 
+    sinon.assert.calledOnceWithExactly(emit, { connectionId: "connection-1", data: { type: "session.created" } });
     expect(workingContextRegistry.snapshot("connection-1")).to.deep.equal({
       conversationId: "conversation-1",
       state: "known",

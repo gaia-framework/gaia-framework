@@ -8,6 +8,7 @@ import { SubagentPolicyResolver } from '../../../policies/subagents/SubagentPoli
 import { inject, injectable, optional } from 'inversify';
 import CoreTypes from '../../../../infrastructure/di/types.js';
 import type { ToolSelectionCatalog } from '../../../../domain/ports/services/tools/ToolSelectionCatalog.js';
+import { inheritedToolSelection } from '../../../../domain/services/tools/InheritedToolSelection.js';
 import type { ToolReference } from '../../../../domain/models/tools/ToolReference.js';
 import { waitForSharedPromise } from '../../../../../shared/runtime/waitForSharedPromise.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
@@ -46,9 +47,11 @@ export class VoiceToolSelection {
       throw new Error('Hosted voice delegation requires a scoped tool catalog');
 
     const allowChildren = supportsSubagents && this.subagents?.isEnabled(conversation, assistant);
-    let requested = tools?.filter(tool => !isSubagentTool(tool.name));
+    const inherited = conversation.tools ?? assistant?.tools;
+    const selectedTools = tools ?? (inherited && inheritedToolSelection(inherited, this.catalog));
+    let requested = selectedTools?.filter(tool => !isSubagentTool(tool.name));
     if (allowChildren) {
-      const selected = requested ?? [...this.catalog.names()].filter(name => !isSubagentTool(name)).map(name => ({ name }));
+      const selected = requested ?? [...this.catalog.names('implicit')].filter(name => !isSubagentTool(name)).map(name => ({ name }));
       requested = [...selected, ...SUBAGENT_TOOL_NAMES.map(name => ({ name }))];
     }
 

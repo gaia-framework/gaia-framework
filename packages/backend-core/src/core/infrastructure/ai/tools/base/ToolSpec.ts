@@ -44,6 +44,8 @@ export interface ToolSpec {
   voiceResource?: VoiceResourceReader;
   id: string;
   description: string;
+  /** Keep this tool discoverable but require selection by tool ID or function name. */
+  requiresExplicitSelection?: boolean;
   isEnabled?: boolean | (() => boolean);
   functions: ToolFunctionSpec[];
 }

@@ -10,6 +10,7 @@ interface ComposerDraft {
   reading: number;
   submitting: boolean;
   delegationEnabled: boolean;
+  interactiveRequestScope?: string;
 }
 
 export class DraftEntry {
@@ -34,6 +35,7 @@ export class DraftEntry {
       text: this.value.textRevision === submitted.textRevision ? '' : text,
       files: files.filter(file => !submitted.files.includes(file)),
       images: images.filter(image => !submitted.images.includes(image)),
+      interactiveRequestScope: undefined,
     });
   }
 }

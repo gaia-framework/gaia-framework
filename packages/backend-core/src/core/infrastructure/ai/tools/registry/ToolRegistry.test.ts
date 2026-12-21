@@ -5,6 +5,12 @@ import { SubagentReportTool } from '../implementations/subagents/SubagentReportT
 import { expect } from "chai";
 import sinon from "sinon";
 import { ToolRegistry } from "./ToolRegistry.js";
+import { SpecTool } from '../base/SpecTool.js';
+import { ToolProcessor } from '../processing/ToolProcessor.js';
+import { directRealtimeToolSchemas } from './DirectRealtimeToolPolicy.js';
+import { RegisteredToolSelectionCatalog } from '../../../services/tools/RegisteredToolSelectionCatalog.js';
+import { VoiceToolSelection } from '../../../../application/services/voice/review/VoiceToolSelection.js';
+import { SubagentPolicyResolver } from '../../../../application/policies/subagents/SubagentPolicyResolver.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../../domain/models/projects/ContextScope.js';
 import { createAvailabilityRequest } from '../base/ToolAvailabilityRequest.js';
 import { Tool } from "../base/Tool.js";
@@ -144,6 +150,41 @@ describe("ToolRegistry", () => {
     expect(schemas.length).to.equal(2);
     expect(schemas[0]).to.equal(schemaA);
     expect(schemas[1]).to.equal(schemaB);
+  });
+
+  it('keeps explicitly selected tools discoverable without offering them to default chat, agents or voice', async () => {
+    toolA.id = 'weather';
+    registry.refreshTools([toolA, new SpecTool({
+      id: 'news', description: 'News', requiresExplicitSelection: true,
+      functions: [{ schema: schemaB, handler: () => 'news' }],
+    })]);
+    const catalog = new RegisteredToolSelectionCatalog(registry);
+    const processor = new ToolProcessor(registry);
+    const policy = sinon.createStubInstance(SubagentPolicyResolver);
+    policy.isEnabled.returns(true);
+    const voice = new VoiceToolSelection(catalog, policy, registry);
+    const hosted = async (tools?: { name: string }[]) => voice.hostedCatalog('owner', 'chat', tools, true,
+      { id: 'chat', userId: 'owner', title: 'Chat', model: 'model' }, undefined, new AbortController().signal);
+
+    expect(registry.getAllSupportedTools()[1]).to.deep.equal({
+      id: 'news', description: 'News', provider: 'gaia-framework', functions: [schemaB],
+    });
+    expect([...catalog.names()]).to.include.members(['news', 'get_news']);
+    expect([...catalog.names('implicit')]).to.include.members(['weather', 'get_weather', 'web_search_preview'])
+      .and.not.include('news').and.not.include('get_news');
+    expect(await registry.resolveForUser('owner')).to.deep.equal([{ name: 'get_weather' }]);
+    expect(processor.getSchemasForTools(null)).to.deep.equal([schemaA]);
+    expect(directRealtimeToolSchemas(registry)).to.deep.equal([schemaA]);
+    expect((await hosted()).functions.map(fn => fn.name)).to.include('get_weather').and.not.include('get_news');
+
+    for (const name of ['news', 'get_news']) {
+      const requested = [{ name }];
+      const selected = await registry.resolveForUser('owner', requested);
+      expect(selected).to.deep.equal([{ name: 'get_news' }]);
+      expect(processor.getSchemasForTools(requested)).to.deep.equal([schemaB]);
+      expect(directRealtimeToolSchemas(registry, selected)).to.deep.equal([schemaB]);
+      expect((await hosted(voice.resolve(requested))).functions).to.deep.equal([schemaB]);
+    }
   });
 
   it('expands selected groups and filters each function for the requesting user', async () => {

@@ -11,6 +11,7 @@ export interface ToolSelectionCatalog {
   voiceReceiptCoverage?(names: readonly string[]): VoiceResultCoverage | undefined;
   providerTools?(names: readonly string[]): Pick<FunctionToolSchema, 'name' | 'description'>[];
   schemas?(names: readonly string[]): FunctionToolSchema[];
-  names(): ReadonlySet<string>;
+  /** Discovery includes explicit-only tools. Use implicit when expanding an omitted selection. */
+  names(selection?: 'all' | 'implicit'): ReadonlySet<string>;
   resolveFunctions?(names: readonly string[]): ReadonlySet<string>;
 }

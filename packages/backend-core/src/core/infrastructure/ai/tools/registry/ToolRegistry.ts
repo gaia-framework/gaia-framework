@@ -145,13 +145,11 @@ export class ToolRegistry {
     return this.findToolForFunction(functionName)?.requiresDurableRun === true;
   }
 
-  /**
-   * Get all available schemas from registered tools.
-   * @returns {FunctionToolSchema[]} - All tool schemas.
-   */
+  /** Default schemas offered when the caller omits its selection. */
   public getAllSchemas(): FunctionToolSchema[] {
     return this.tools
-      .filter(tool => this.isToolEnabled(tool) && tool.id !== 'subagents' && tool.id !== 'subagent_progress')
+      .filter(tool => !tool.requiresExplicitSelection && this.isToolEnabled(tool)
+        && tool.id !== 'subagents' && tool.id !== 'subagent_progress')
       .flatMap(tool => tool.getSchemas());
   }
 
@@ -265,9 +263,9 @@ export class ToolRegistry {
       .find(projector => projector !== undefined);
   }
 
-  public getAllSupportedTools(): SupportedTool[] {
+  public getAllSupportedTools(selection: 'all' | 'implicit' = 'all'): SupportedTool[] {
     return this.tools
-      .filter(tool => this.isToolEnabled(tool))
+      .filter(tool => (selection === 'all' || !tool.requiresExplicitSelection) && this.isToolEnabled(tool))
       .map(tool => ({
         id: tool.id,
         description: tool.description,

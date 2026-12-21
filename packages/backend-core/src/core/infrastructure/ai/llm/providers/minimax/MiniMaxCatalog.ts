@@ -3,11 +3,16 @@ import type { LLMInfo } from '../../../../../domain/models/llms/LLMInfo.js';
 import { createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
 
 // The models endpoint also lists legacy M2 IDs which have no Responses endpoint.
-const profiles = ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'];
+const profiles = new Map([
+  ['MiniMax-M4', 256_000],
+  ['MiniMax-M3.1-Flash', 512_000],
+  ['MiniMax-M3', 512_000],
+]);
 const listing = z.object({ data: z.array(z.object({ id: z.string() })) });
 
 export function miniMaxProfile(providerModel: string): LLMInfo | undefined {
-  if (!profiles.includes(providerModel)) return undefined;
+  const maxOutputTokens = profiles.get(providerModel);
+  if (!maxOutputTokens) return undefined;
 
   return {
     id: 'minimax/' + providerModel,
@@ -18,6 +23,7 @@ export function miniMaxProfile(providerModel: string): LLMInfo | undefined {
     inputModalities: ['text', 'image'],
     outputModalities: ['text'],
     maxContextLength: 1_000_000,
+    maxOutputTokens,
     supportsTools: true,
     supportsInstructions: true,
     supportsReasoning: true,
@@ -61,7 +67,7 @@ export class MiniMaxCatalog {
 
     const { data } = listing.parse(await response.json());
     const available = new Set(data.map(row => row.id));
-    const models = profiles.filter(id => available.has(id)).map(id => miniMaxProfile(id)!);
+    const models = [...profiles.keys()].filter(id => available.has(id)).map(id => miniMaxProfile(id)!);
     this.cached = { models, expires: Date.now() + 300_000 };
 
     return models;
