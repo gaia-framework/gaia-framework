@@ -7,7 +7,7 @@ import type {
   CalendarMutationPreview,
   CalendarReadOperation,
   CalendarSummary,
-  ExternalOperationContext,
+  CalendarMutationContext,
 } from '../../../../../../shared/integrations/calendar/CalendarIntegrationService.js';
 import type { MicrosoftGraphGateway } from '../../../ports/providers/MicrosoftGraphGateway.js';
 import type { MicrosoftIntegrationRepository } from '../../../../domain/ports/repositories/MicrosoftIntegrationRepository.js';
@@ -405,7 +405,7 @@ export class MicrosoftCalendarService implements CalendarIntegrationService {
   executeMutation(
     userId: string,
     preview: CalendarMutationPreview,
-    context: ExternalOperationContext,
+    context: CalendarMutationContext,
   ): Promise<Record<string, unknown>> {
     if (preview.provider !== 'microsoft') throw invalid('Incorrect calendar provider.');
 
@@ -478,9 +478,12 @@ export class MicrosoftCalendarService implements CalendarIntegrationService {
   private async dispatch(
     userId: string,
     preview: CalendarMutationPreview,
-    context: ExternalOperationContext,
+    context: CalendarMutationContext,
     markDispatched: () => void,
   ): Promise<Record<string, unknown>> {
+    // A guest may link to this same Microsoft account. Resolve links before taking its exclusive lease.
+    const recheck = await context.verifyAttendees?.();
+
     return this.accounts.withAccess(
       userId,
       preview.providerAccountId,
@@ -499,6 +502,7 @@ export class MicrosoftCalendarService implements CalendarIntegrationService {
         await this.accounts.authorizedAccount(userId, 'calendar.write', preview.providerAccountId);
         await context.authorizeDispatch!();
         await assertAuthority();
+        if (recheck) await recheck();
         context.abortSignal!.throwIfAborted();
         markDispatched();
 

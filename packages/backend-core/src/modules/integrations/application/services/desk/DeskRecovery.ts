@@ -20,7 +20,11 @@ export async function recoverDeskItem(repository: DeskRepository, owner: string,
     const outcome = outcomes.get(key);
     const result = outcome?.status;
     const label = count === 1 ? '' : 'Message ' + (index + 1) + ' · ';
-    if (result === 'succeeded') {
+    // Serial execution stops at the first failure. An absent later claim is a
+    // skipped operation only if the preceding ledger proves that stop.
+    if (!outcome && status === 'failed') {
+      receipts.push(label + 'Skipped');
+    } else if (result === 'succeeded') {
       receipts.push(label + (outcome?.draftReceipt ?? 'Confirmed by the provider'));
     } else if (result === 'failed' || result === 'cancelled' || result === 'not_dispatched') {
       if (status !== 'unknown') status = 'failed';

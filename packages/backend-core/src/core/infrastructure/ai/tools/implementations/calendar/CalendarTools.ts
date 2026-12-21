@@ -1,5 +1,5 @@
 import type { DeskPreparation } from '../../../../../../shared/integrations/DeskPreparation.js';
-import { prepareCalendarContacts, verifyCalendarContacts } from './CalendarContacts.js';
+import { prepareCalendarContacts, bindCalendarContacts } from './CalendarContacts.js';
 import type { ConfigService } from '@gaia-framework/config';
 import { BaseTool } from '../../base/BaseTool.js';
 import type { ToolFunctionSpec } from '../../base/ToolSpec.js';
@@ -184,11 +184,13 @@ export abstract class CalendarTool extends BaseTool {
         }
 
         try {
-          const prepared = 'attendeeContacts' in args
-            ? await verifyCalendarContacts(args, userId, this.desk, context.workflowOperationId ? undefined : context.contextScope)
-            : args;
+          const guests = 'attendeeContacts' in args
+            ? bindCalendarContacts(args, userId, this.desk, context.workflowOperationId ? undefined : context.contextScope)
+            : undefined;
+          const prepared = guests?.calendar ?? args;
 
           return await this.calendar.executeMutation(userId, prepared as unknown as CalendarMutationPreview, {
+            verifyAttendees: guests?.verifyAttendees,
             operationKey: `${context.runId}:${context.invocation.providerToolCallId}`, approvedDigest: args.digest,
             abortSignal: context.abortSignal, authorizeDispatch: context.authorizeDispatch,
           });

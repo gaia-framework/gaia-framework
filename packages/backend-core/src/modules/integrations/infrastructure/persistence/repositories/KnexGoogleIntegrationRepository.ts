@@ -39,10 +39,17 @@ export class KnexGoogleIntegrationRepository implements GoogleIntegrationReposit
     const enabledCapabilities = JSON.stringify(capabilities);
 
     if (expectedVersion !== undefined) {
-      const updated = await this.knex('google_integration_accounts').where({ userId, providerAccountId, version: expectedVersion })
-        .update({ enabledCapabilities, version: expectedVersion + 1 });
+      return this.knex.transaction(async transaction => {
+        const updated = await transaction('google_integration_accounts').where({ userId, providerAccountId, version: expectedVersion })
+          .update({ enabledCapabilities, version: expectedVersion + 1 });
+        if (updated !== 1) return false;
 
-      return updated === 1;
+        const enabled = capabilities.map(capability => capability.split('.')[0]);
+        await transaction('google_integration_defaults').where({ userId, providerAccountId })
+          .whereNotIn('service', enabled).delete();
+
+        return true;
+      });
     }
 
     const rows = await this.knex('google_integration_accounts').insert({ userId, providerAccountId, enabledCapabilities, version: 0 })

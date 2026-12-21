@@ -5,10 +5,10 @@ import type { DeskInput, DeskItem, DeskEntry } from '@gaia-framework/core-sdk';
 import { useServices } from '../../hooks/useServices';
 import { useTheme } from '../../hooks/useTheme';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
-import DeskForm, { type Account, labels, permitted } from './DeskForm';
+import DeskForm, { type Account, hasReviewAccess, labels, permitted } from './DeskForm';
 import InboxBriefings from './InboxBriefings';
 import MailFollowUps from './MailFollowUps';
-import DeskReview, { statusLabels } from './DeskReview';
+import DeskReview, { canReview, statusLabels } from './DeskReview';
 import { matchesAttachment, verifiedDownload } from './documentEvidence';
 import { providerSetupIssue } from './deskErrors';
 import './Desk.css';
@@ -170,6 +170,9 @@ export default function DeskPage() {
       }
     }
 
+    if (decision === 'approve' && (!canReview(record) || !hasReviewAccess(record.input, accounts)))
+      throw Object.assign(new Error('Review changed.'), { status: 409 });
+
     return desk.decideDesk(record.id, { decision, digest: record.digest, revision: record.revision, reviewVersion: 1 });
   }
 
@@ -234,6 +237,8 @@ export default function DeskPage() {
         submit={input => void perform(() => desk.prepareDesk({ ...input, id: editing.id, revision: editing.revision }))} />}
       {!editing && item && item.id === id && <DeskReview item={item} busy={busy} close={home} download={() => void download(item)}
         check={() => desk.checkDeskDraft(item.id)}
+        accessIssue={hasReviewAccess(item.input, accounts) ? undefined : loadingAccounts > 0
+          ? 'Verifying access…' : 'Check access to the selected account and contacts in Integrations, then reload this item.'}
         canCopyToCloud={accounts.some(account => permitted(account, 'document'))}
         edit={mode => {
           report('');
@@ -246,8 +251,11 @@ export default function DeskPage() {
             kind: 'document', title: item.input.title, format: item.input.format, body: item.input.body,
             provider: accounts.find(row => permitted(row, 'document'))!.provider, sourceDocumentId: item.id,
           } });
-          else if (item.input.kind === 'document' && item.input.provider === 'local')
-            setEditing({ input: { ...item.input, sourceDocumentId: item.id } });
+          else if (item.input.kind === 'document' && (item.input.provider === 'local' || item.input.sourceDocumentId))
+            setEditing({ input: {
+              ...item.input, provider: 'local', providerAccountId: undefined, destinationId: undefined,
+              sourceDocumentId: item.input.provider === 'local' ? item.id : item.input.sourceDocumentId,
+            } });
           else setEditing({ input: { ...item.input, kind: mode === 'send' ? 'send' : item.input.kind } });
         }}
         choose={decision => void perform(() => decide(item, decision))} />}

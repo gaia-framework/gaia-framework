@@ -25,6 +25,7 @@ describe('Desk boundary and durable decisions', () => {
   let app: ReturnType<typeof express>;
   let service: DeskService;
   let repository: KnexDeskRepository;
+  let onLookup: (() => Promise<void>) | undefined;
   let calls: string[];
   let authorized: boolean;
   let failAfterDispatch: boolean;
@@ -58,6 +59,7 @@ describe('Desk boundary and durable decisions', () => {
         return action({ sender: 'owner@example.com', token: 'opaque', verify });
       },
     } as unknown as DeskAccess;
+    onLookup = undefined;
     disabled = undefined;
     authorized = true;
     failAfterDispatch = false;
@@ -66,7 +68,11 @@ describe('Desk boundary and durable decisions', () => {
     previews = 0;
     swap = false;
     service = new DeskService(repository, access, {
-      contact: async () => ({ id: 'person', version: '1', title: 'Ada', detail: '', email: 'ada@example.com' }),
+      contact: async () => {
+        await onLookup?.();
+
+        return { id: 'person', version: '1', title: 'Ada', detail: '', email: 'ada@example.com' };
+      },
       checkDraft: async () => 'changed',
       search: async (_token, query) => ({
         entries: query.source === 'mail'
@@ -247,6 +253,33 @@ describe('Desk boundary and durable decisions', () => {
     expect(calls).to.be.empty;
   });
 
+  it('retains people, decisions and interrupted writes beyond 500 newer saved drafts', async () => {
+    const person = await prepare(contact);
+    await decision(person).expect(200);
+    const pending = await prepare(sent);
+    const interrupted = await prepare(sent);
+    await repository.save('owner', { ...interrupted, status: 'dispatching' }, interrupted);
+    await db('integration_desk').update({ updatedAt: new Date(0).toISOString() });
+    for (let n = 0; n < 500; n++) {
+      const newer = await service.prepare('owner', { kind: 'draft', provider: 'local', title: 'Saved ' + n });
+      await service.decide('owner', newer.id, {
+        revision: newer.revision, digest: newer.digest, decision: 'approve', reviewVersion: 1,
+      });
+    }
+
+    const list = await service.list('owner');
+    expect(list.items).to.have.lengthOf(503);
+    expect(list.contacts.map(row => row.id)).to.deep.equal([person.id]);
+    expect(list.items.find(row => row.id === pending.id)?.status).to.equal('pending');
+    expect(list.items.find(row => row.id === interrupted.id)?.status).to.equal('unknown');
+    expect((await service.resolveAttendees('owner', ['Tester']))[0].id).to.equal(person.id);
+    expect((await service.list('other')).items).to.be.empty;
+    await decision(await prepare(contact)).expect(200);
+    await request(app).get('/desk').expect(200).expect(({ body }) => expect(body.contacts).to.have.length(2));
+    const error = await service.resolveAttendees('owner', ['Tester']).catch(error => error);
+    expect(error.statusCode).to.equal(422);
+  });
+
   it('keeps older private attachments selectable beyond the receipt window', async () => {
     const file = await prepare({ kind: 'document', title: 'Archive', provider: 'local', body: 'Keep me' });
     await decision(file).expect(200);
@@ -270,6 +303,24 @@ describe('Desk boundary and durable decisions', () => {
     await decision(right).expect(200);
     const result = await prepare({ ...document, kind: 'compare', ids: [left.id, right.id] });
     expect(result.details.at(-1)).to.include('− Old\n+ New');
+    expect(calls).to.be.empty;
+  });
+
+  it('recovers a stopped batch without implying the untouched suffix was dispatched', async () => {
+    const item = await prepare({
+      kind: 'organize', title: 'Archive', action: 'archive', ids: ['one', 'two', 'three'],
+      provider: 'google', providerAccountId: 'acct',
+    });
+    await repository.save('owner', { ...item, status: 'dispatching' }, item);
+    await db('integration_desk').where({ id: item.id }).update({ updatedAt: new Date(0).toISOString() });
+    await db('integration_external_operations').insert(['succeeded', 'failed'].map((status, index) => ({
+      userId: 'owner', operationKey: 'desk:' + item.id + ':1:' + index, provider: 'google',
+      providerAccountId: 'acct', operation: 'desk.organize', digest: item.digest, status,
+    })));
+
+    const recovered = await service.get('owner', item.id);
+    expect(recovered.status).to.equal('failed');
+    expect(recovered.result).to.include('Message 3 · Skipped');
     expect(calls).to.be.empty;
   });
 
@@ -301,6 +352,29 @@ describe('Desk boundary and durable decisions', () => {
     expect(reread.items[0].status).to.equal('unknown');
     expect(Date.parse(reread.items[0].expiresAt)).to.be.greaterThan(Date.now() + 30 * 86400000);
     await decision(item).expect(409);
+    expect(calls).to.be.empty;
+  });
+
+  it('rejects a concurrent private contact edit during the final connected lookup', async () => {
+    const saved = await prepare({ ...contact, email: 'private@example.com' });
+    await decision(saved).expect(200);
+    const send = await prepare({
+      ...sent, to: ['private@example.com', contact.email], recipientSources: [
+        { provider: 'local', id: saved.id, email: 'private@example.com', version: saved.digest },
+        { provider: 'google', providerAccountId: 'work', id: 'person', email: contact.email, version: '1' },
+      ],
+    });
+    let count = 0;
+    onLookup = async () => {
+      if (++count !== 2) return;
+      const edit = await prepare({ ...contact, resourceId: saved.id, version: saved.digest, email: 'new@example.com' });
+      await decision(edit).expect(200);
+    };
+
+    const response = await decision(send).expect(200);
+    expect(count).to.equal(2);
+    expect(response.body.status).to.equal('failed');
+    expect((await db('integration_external_operations').first()).status).to.equal('not_dispatched');
     expect(calls).to.be.empty;
   });
 

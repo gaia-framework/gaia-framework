@@ -12,6 +12,8 @@ import { ExternalProviderRejection } from '../../../../shared/integrations/Exter
 import { ApprovedExternalOperationFailure } from '../../../../shared/integrations/ApprovedExternalOperationFailure.js';
 
 interface ReconciliationOptions {
+  /** Durable review UIs need a definitive receipt when cancellation prevented dispatch. */
+  reportCancellation?: boolean;
   /** Read-only lookup using a provider idempotency identity; it must never dispatch the mutation again. */
   reconcile?: () => Promise<Record<string, unknown> | undefined>;
 }
@@ -90,7 +92,7 @@ export class ApprovedExternalOperationService {
     const result = error instanceof ExternalProviderRejection ? { code: error.code, retryAfterSeconds: error.retryAfterSeconds } : undefined;
 
     await this.repository.finish(identity, status, result).catch(() => undefined);
-    if (status === 'cancelled') throw error;
+    if (status === 'cancelled' && !options?.reportCancellation) throw error;
     if (status !== 'unknown') throw new ApprovedExternalOperationFailure(error, 'not_executed');
 
     const reconciled = await this.reconcile(identity, options);

@@ -24,7 +24,7 @@ const integrationsService = vi.hoisted(() => ({
   desk: api,
   listGoogleAccounts: async () => ({ accounts: [{
     status: 'connected', provider: 'google', providerAccountId: 'work', email: 'alex@example.org',
-    enabledCapabilities: ['contacts.write'], grantedCapabilities: ['contacts.write'],
+    enabledCapabilities: ['contacts.write', 'gmail.send', 'drive.create'], grantedCapabilities: ['contacts.write', 'gmail.send', 'drive.create'],
   }] }),
   listMicrosoftAccounts: async () => ({ accounts: [] }),
 }));
@@ -260,7 +260,7 @@ describe('Personal desk', () => {
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.org' } });
     fireEvent.click(screen.getByText('Review'));
     expect(await screen.findByRole('alert')).toHaveTextContent('enable the People API');
-    expect(screen.getByRole('alert')).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
     expect(screen.queryByText(/Private error/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Name')).toHaveValue('Ada');
   });
@@ -285,6 +285,70 @@ describe('Personal desk', () => {
     fireEvent.click(screen.getByText('Reload item'));
     expect(await screen.findByText(/Completed · Revision/)).toBeInTheDocument();
     expect(api.decideDesk).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables an open approval at expiry and rechecks when the timer has been suspended', () => {
+    vi.useFakeTimers();
+    try {
+      const choose = vi.fn();
+      const review = { ...item, expiresAt: new Date(Date.now() + 1000).toISOString() };
+      render(<DeskReview item={review} busy={false} choose={choose} close={vi.fn()} download={vi.fn()} edit={vi.fn()} />);
+      const button = screen.getByText('Save privately');
+      expect(button).toBeEnabled();
+      vi.setSystemTime(Date.now() + 1200);
+      fireEvent.click(button);
+      expect(choose).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(1000));
+      expect(button).toBeDisabled();
+      expect(screen.getByText('Edit')).toBeDisabled();
+      expect(screen.getByRole('alert')).toHaveTextContent('expired');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers an editable private revision after a saved document was copied to the cloud', async () => {
+    api.getDeskItem.mockResolvedValueOnce({
+      ...item, status: 'completed',
+      details: ['Report.txt · 8 bytes · SHA-256 ' + 'a'.repeat(64), 'New copy of Report · Original unchanged', 'google · alex@example.org'],
+      input: { kind: 'document', title: 'Report', provider: 'google', providerAccountId: 'work',
+        body: 'original', format: 'text', sourceDocumentId: 'original-id', destinationId: 'folder' },
+    });
+    render(<MemoryRouter initialEntries={['/desk/id']}>
+      <Routes><Route path="/desk/:id" element={<DeskPage />} /></Routes>
+    </MemoryRouter>);
+    fireEvent.click(await screen.findByText('Revise a copy'));
+    expect(screen.getByDisplayValue('Report')).not.toHaveAttribute('readonly');
+    expect(screen.getByDisplayValue('original')).not.toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Account')).toHaveValue('-1');
+    fireEvent.change(screen.getByDisplayValue('original'), { target: { value: 'updated' } });
+    api.prepareDesk.mockRejectedValueOnce({ status: 409 });
+    fireEvent.click(screen.getByText('Review'));
+    await screen.findByRole('alert');
+    expect(api.prepareDesk).toHaveBeenLastCalledWith(expect.objectContaining({
+      body: 'updated', provider: 'local', sourceDocumentId: 'original-id', providerAccountId: undefined, destinationId: undefined,
+    }));
+  });
+
+  it('blocks a send if the mailbox is available but the selected contact account is missing', async () => {
+    api.getDeskItem.mockResolvedValueOnce({
+      ...item, input: { kind: 'send', title: 'Report', provider: 'google', providerAccountId: 'work', body: 'Hi',
+        to: ['a@example.test'], recipientSources: [{ provider: 'microsoft', id: 'c1', version: 'v1',
+          email: 'a@example.test', providerAccountId: 'gone' }] },
+    });
+    render(<MemoryRouter initialEntries={['/desk/id']}>
+      <Routes><Route path="/desk/:id" element={<DeskPage />} /></Routes>
+    </MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Send email' })).toBeDisabled();
+    expect(await screen.findByText(/Check access to the selected account/)).toBeVisible();
+    expect(screen.getByText('Discard')).toBeEnabled();
+  });
+
+  it('does not copy or send a completed draft with unrecognized data', () => {
+    const draft: DeskItem = { ...item, status: 'completed', input: { ...item.input, ...{ futureField: 'unsupported' } } };
+    render(<DeskReview item={draft} busy={false} choose={vi.fn()} close={vi.fn()} download={vi.fn()} edit={vi.fn()} />);
+    expect(screen.queryByText('Prepare a separate send')).toBeNull();
+    expect(screen.queryByText('Revise a copy')).toBeNull();
   });
 
   it('renders source instructions literally and rejects stale or unrecognized fields', () => {
@@ -330,6 +394,37 @@ describe('Personal desk', () => {
     expect(screen.queryByText('Reply to a message (optional)')).toBeNull();
     fireEvent.click(screen.getByText('Review'));
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({ providerAccountId: other.id }));
+  });
+
+  it('binds connected contact edits to the original account', () => {
+    const accounts = ['first', 'second'].map(id => ({ ...account, id, permissions: ['contacts.write', 'contacts.read'] }));
+    const submit = vi.fn();
+    render(<DeskForm value={{ kind: 'contact', provider: 'google', providerAccountId: 'first', resourceId: 'person',
+      version: 'v1', title: 'John', email: 'john@example.org' }} items={[]} accounts={accounts} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={submit} />);
+    expect(screen.getByLabelText('Account')).toBeDisabled();
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'person', providerAccountId: 'first' }));
+  });
+
+  it('preserves contact verification on a domain case change and clears it when switching mailboxes', () => {
+    const email = 'Person@EXAMPLE.test';
+    const person = { id: 'p', email, provider: 'google' as const, providerAccountId: 'first', version: 'r' };
+    const accounts = ['first', 'second'].map(id => ({ ...account, id, permissions: ['gmail.send', 'contacts.read'] }));
+    const submit = vi.fn();
+    render(<DeskForm value={{ kind: 'send', provider: 'google', providerAccountId: 'first', title: 'Test', body: 'Hi',
+      to: [email], recipientSources: [person] }} items={[]} accounts={accounts} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={submit} />);
+    const field = screen.getByLabelText('To');
+    fireEvent.change(field, { target: { value: 'Person@example.test' } });
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ to: [email], recipientSources: [person] }));
+    fireEvent.change(field, { target: { value: 'person@example.test' } });
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ to: ['person@example.test'], recipientSources: undefined }));
+    fireEvent.change(field, { target: { value: 'Person@example.test' } });
+    fireEvent.change(screen.getByLabelText('Account'), { target: { value: '1' } });
+    expect(field).toHaveValue('');
   });
 
   it('drops the previous mailbox reply and bound recipient when changing the sending account', () => {

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../../../shared/types/errorTypes.js';
-import { visible } from '../../domain/CategoryPolicy.js';
 import { emptyContinuity } from '../../domain/continuity/Continuity.js';
 import { day, iso, type InsightSettings } from '../../domain/Insight.js';
 import {
@@ -11,18 +10,14 @@ import {
   type FollowRequest,
 } from '../../domain/MailFollowUp.js';
 import type { Account, Repository, Sources } from '../Ports.js';
-
+import { mailEnabled, MailPollSuspended, type CheckMailRead, type MailPoll } from './MailPoll.js';
 import type { BriefingProvider } from './MailBriefings.js';
 
 export interface FollowProvider extends BriefingProvider {
   bind(account: Account, request: FollowRequest): Promise<Pick<FollowRecord, 'source' | 'thread' | 'anchor'>>;
-  check(account: Account, record: FollowRecord): Promise<'unchanged' | 'reply' | 'check'>;
+  check(account: Account, record: FollowRecord, check: CheckMailRead): Promise<'unchanged' | 'reply' | 'check'>;
 }
 
-export const mailEnabled = (account: Account, settings: InsightSettings) =>
-  settings.enabled && !settings.shadow && visible(settings, 'follow_up')
-  && account.settings.enabled && !account.settings.paused && !account.settings.shadow
-  && account.settings.categories.includes('follow_up');
 const finished = (record: FollowRecord) => !!record.stopped || record.status === 'reply' || record.status === 'check';
 const blocked = () => new AppError(403, 'Enable personal Insights, follow-ups and the selected mailbox first.');
 const stale = () => new AppError(409, 'Your follow-ups changed. Refresh before continuing.');
@@ -38,9 +33,10 @@ export class MailFollowUps {
   async list(owner: string) {
     const account = await this.db.account(owner);
     const now = this.clock();
+    const enabled = mailEnabled(account, this.config) && this.sources.followedMail?.enabled();
     const items = (account.continuity?.mailFollowUps ?? []).map(record => {
       const item = publicFollow(record, now);
-      if (!mailEnabled(account, this.config) && !finished(record) && item.status !== 'expired')
+      if (!enabled && !finished(record) && item.status !== 'expired')
         item.status = 'unavailable';
 
       return item;
@@ -51,7 +47,7 @@ export class MailFollowUps {
 
   async create(owner: string, input: FollowRequest) {
     const account = await this.db.account(owner);
-    if (!mailEnabled(account, this.config) || !this.sources.followedMail) throw blocked();
+    if (!mailEnabled(account, this.config) || !this.sources.followedMail?.enabled()) throw blocked();
     const due = Date.parse(input.dueAt);
     const now = this.clock();
     if (!Number.isFinite(due) || due <= now || due > now + 90 * day)
@@ -94,7 +90,9 @@ export class MailFollowUps {
   }
 }
 
-async function observe(provider: FollowProvider, account: Account, record: FollowRecord, now: number): Promise<FollowRecord> {
+async function observe(
+  provider: FollowProvider, account: Account, record: FollowRecord, now: number, poll: MailPoll,
+): Promise<FollowRecord> {
   const due = Date.parse(record.dueAt);
   if (finished(record) || followExpired(record, now)) return record;
   if (!followAllowed(account.settings, record.source)) return { ...record, status: 'unavailable' };
@@ -103,11 +101,14 @@ async function observe(provider: FollowProvider, account: Account, record: Follo
   const checkedAt = iso(now);
 
   try {
-    const result = await provider.check(account, record);
+    const check = poll(record);
+    await check();
+    const result = await provider.check(account, record, check);
     const status = result === 'unchanged' ? (now >= due ? 'due' : 'waiting') : result;
 
     return { ...record, checkedAt, status };
   } catch (error) {
+    if (error instanceof MailPollSuspended) return record;
     // A revoked account stops the watch. A temporary outage never means "no reply".
     const revoked = error instanceof AppError && [401, 403].includes(error.statusCode);
 
@@ -117,14 +118,14 @@ async function observe(provider: FollowProvider, account: Account, record: Follo
 
 /** Worker only. Foreground reads cannot start a mailbox poll. */
 export async function observeMail(
-  account: Account, sources: Pick<Sources, 'followedMail'>, settings: InsightSettings, now: number,
+  account: Account, sources: Pick<Sources, 'followedMail'>, settings: InsightSettings, now: number, poll: MailPoll,
 ): Promise<Account> {
   const rows = account.continuity?.mailFollowUps;
-  if (!rows?.length || !mailEnabled(account, settings) || !sources.followedMail) return account;
+  if (!rows?.length || !mailEnabled(account, settings) || !sources.followedMail?.enabled()) return account;
   const next: FollowRecord[] = [];
   for (let i = 0; i < rows.length; i += 2) {
     const pair = rows.slice(i, i + 2).filter(row => now < Date.parse(row.dueAt) + 14 * day);
-    next.push(...await Promise.all(pair.map(row => observe(sources.followedMail!, account, row, now))));
+    next.push(...await Promise.all(pair.map(row => observe(sources.followedMail!, account, row, now, poll))));
   }
 
   return { ...account, continuity: { ...account.continuity!, mailFollowUps: next } };

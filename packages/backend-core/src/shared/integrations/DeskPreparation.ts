@@ -23,6 +23,7 @@ export interface DeskAttendee {
 
 export interface DeskPreparation {
   resolveAttendees?(userId: string, names: string[]): Promise<DeskAttendee[]>;
-  verifyAttendees?(userId: string, contacts: DeskAttendee[]): Promise<void>;
+  /** Check linked sources before acquiring the calendar lease. The returned check only reads local versions. */
+  verifyAttendees?(userId: string, contacts: DeskAttendee[]): Promise<void | (() => Promise<void>)>;
   propose(userId: string, conversationId: string, draft: z.infer<typeof privateDeskProposal>): Promise<{ status: 'pending'; reviewId: string }>;
 }

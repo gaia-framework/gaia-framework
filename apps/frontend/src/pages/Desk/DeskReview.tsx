@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { DeskItem } from '@gaia-framework/core-sdk';
 import { labels } from './DeskForm';
 import { documentEvidence } from './documentEvidence';
@@ -29,14 +29,19 @@ function completeInput(item: DeskItem) {
   return (input.recipientSources ?? []).every(source =>
     source.id && source.version && (input.kind === 'contact' ? source.email === input.email : input.to?.includes(source.email))
     && (source.provider === 'local' || (['google', 'microsoft'].includes(source.provider) && source.providerAccountId))
-    && Object.keys(source).every(key => contactKeys.has(key)));
+  );
+}
+
+function knownFields(item: DeskItem) {
+  return Object.keys(item.input).every(key => key === 'kind' || key === 'provider' || Object.hasOwn(caption, key))
+    && (item.input.recipientSources ?? []).every(source => Object.keys(source).every(key => contactKeys.has(key)));
 }
 
 export function canReview(item: DeskItem) {
   return item.status === 'pending' && Object.hasOwn(labels, item.input.kind) && ['google', 'microsoft', 'local'].includes(item.input.provider) && item.details.length > 0
     && item.details.every(line => typeof line === 'string') && item.details.some(line => line.trim()) && completeInput(item) && /^[a-f0-9]{64}$/.test(item.digest)
     && Number.isInteger(item.revision) && item.revision > 0 && Date.parse(item.expiresAt) > Date.now()
-    && Object.keys(item.input).every(key => key === 'kind' || key === 'provider' || Object.hasOwn(caption, key));
+    && knownFields(item);
 }
 
 type DraftCheck = () => Promise<{ status: 'changed' | 'unchanged' | 'unavailable' }>;
@@ -64,9 +69,9 @@ function DraftStatus({ check }: Readonly<{ check: DraftCheck }>) {
   </div>;
 }
 
-export default function DeskReview({ item, busy, choose, edit, download, close, check, canCopyToCloud }: Readonly<{
+export default function DeskReview({ item, busy, choose, edit, download, close, check, canCopyToCloud, accessIssue }: Readonly<{
   item: DeskItem; busy: boolean; choose: (action: 'approve' | 'cancel') => void;
-  check?: DraftCheck; canCopyToCloud?: boolean;
+  check?: DraftCheck; canCopyToCloud?: boolean; accessIssue?: string;
   edit: (mode: 'edit' | 'send' | 'copy' | 'attach' | 'cloud') => void; download: () => void; close: () => void;
 }>) {
   const { input } = item;
@@ -77,7 +82,18 @@ export default function DeskReview({ item, busy, choose, edit, download, close, 
   const fieldLabels = email ? { ...caption, title: 'Subject', body: 'Message' } : caption;
   const reviewLabel = input.kind === 'send' ? 'Review before sending' : 'Review changes';
   const action = privateItem ? 'Save privately' : labels[input.kind];
-  const copyable = saved && ['draft', 'document'].includes(input.kind);
+  const copyable = saved && knownFields(item) && ['draft', 'document'].includes(input.kind);
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const delay = Date.parse(item.expiresAt) - Date.now();
+    if (!pending || !(delay > 0)) return;
+    const timer = window.setTimeout(() => refresh(count => count + 1), delay);
+
+    return () => window.clearTimeout(timer);
+  }, [pending, item.expiresAt]);
+
+  const valid = canReview(item);
+  const blocked = busy || !valid || !!accessIssue;
   const entries = Object.entries(input).filter(([field]) => field !== 'provider' && field !== 'kind');
   const fields = ['to', 'cc', 'bcc', 'title', 'email', 'phone', 'alias', 'otherEmails', 'relationship', 'importantDate', 'format', 'action', 'body', 'replySubject', 'replyBody'];
   const details = entries.filter(([key, value]) => fields.includes(key)
@@ -113,17 +129,18 @@ export default function DeskReview({ item, busy, choose, edit, download, close, 
       {fileInfo && <div>SHA-256 · {fileInfo.hash}</div>}
       {references.map(([field, value], index) => <div key={field + index}>{caption[field] ?? field} · {String(value)}</div>)}
     </details>}
-    {pending && !canReview(item) && <p role="alert">This review is incomplete or expired. Refresh before continuing.</p>}
+    {pending && valid && accessIssue && <p role="status">{accessIssue}</p>}
+    {pending && !valid && <p role="alert">This review is incomplete or expired. Refresh before continuing.</p>}
     {saved && !privateItem && input.kind === 'draft' && check && <DraftStatus key={item.id} check={check} />}
     <div className="desk-actions">
       {pending && <>
         <button disabled={busy} type="button" onClick={() => choose('cancel')}>Discard</button>
-        <button disabled={busy || !canReview(item)} type="button" onClick={() => edit('edit')}>Edit</button>
-        <button className="desk-primary" disabled={busy || !canReview(item)} type="button" onClick={() => choose('approve')}>{action}</button>
+        <button disabled={busy || !valid} type="button" onClick={() => canReview(item) && edit('edit')}>Edit</button>
+        <button className="desk-primary" disabled={blocked} type="button" onClick={() => canReview(item) && choose('approve')}>{action}</button>
       </>}
       {copyable && <button type="button" onClick={() => edit('copy')}>Revise a copy</button>}
-      {saved && input.kind === 'draft' && <button type="button" onClick={() => edit('send')}>Prepare a separate send</button>}
-      {saved && privateItem && input.kind === 'document' && <>
+      {copyable && input.kind === 'draft' && <button type="button" onClick={() => edit('send')}>Prepare a separate send</button>}
+      {copyable && privateItem && input.kind === 'document' && <>
         <button type="button" onClick={download}>Download</button>
         {canCopyToCloud && <button type="button" onClick={() => edit('cloud')}>Save to cloud</button>}
         <button type="button" onClick={() => edit('attach')}>Attach to new draft</button>

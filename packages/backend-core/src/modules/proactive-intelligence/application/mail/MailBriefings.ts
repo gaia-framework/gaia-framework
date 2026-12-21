@@ -5,11 +5,12 @@ import { iso, type InsightSettings } from '../../domain/Insight.js';
 import { briefingDue, publicBriefing, type BriefingRecord, type BriefingRequest } from '../../domain/MailBriefing.js';
 import { followAllowed } from '../../domain/MailFollowUp.js';
 import type { Account, Repository, Sources } from '../Ports.js';
-import { mailEnabled } from './MailFollowUps.js';
+import { mailEnabled, MailPollSuspended, type CheckMailRead, type MailPoll } from './MailPoll.js';
 
 export interface BriefingProvider {
+  enabled(): boolean;
   authorizeBriefing(account: Account, input: BriefingRequest): Promise<string>;
-  countUnread(account: Account, target: BriefingRecord, now: number): Promise<{ unread: number; partial: boolean }>;
+  countUnread(account: Account, target: BriefingRecord, now: number, check: CheckMailRead): Promise<{ unread: number; partial: boolean }>;
 }
 
 type Source = Pick<Sources, 'followedMail'>;
@@ -26,7 +27,7 @@ export class MailBriefings {
 
   async list(owner: string) {
     const account = await this.db.account(owner);
-    const enabled = mailEnabled(account, this.config) && !!this.sources.followedMail;
+    const enabled = mailEnabled(account, this.config) && !!this.sources.followedMail?.enabled();
     const rows = account.continuity?.mailBriefings ?? [];
 
     return { items: rows.map(row => publicBriefing(row, enabled && followAllowed(account.settings, row.source))) };
@@ -34,7 +35,7 @@ export class MailBriefings {
 
   async create(owner: string, input: BriefingRequest) {
     const account = await this.db.account(owner);
-    if (!mailEnabled(account, this.config) || !this.sources.followedMail) throw blocked();
+    if (!mailEnabled(account, this.config) || !this.sources.followedMail?.enabled()) throw blocked();
     const rows = account.continuity?.mailBriefings ?? [];
     if (rows.some(row => row.provider === input.provider && row.providerAccountId === input.providerAccountId))
       throw new AppError(409, 'Remove the existing briefing for this mailbox before scheduling another.');
@@ -68,16 +69,19 @@ export class MailBriefings {
 }
 
 async function observe(
-  provider: BriefingProvider, account: Account, record: BriefingRecord, now: number,
+  provider: BriefingProvider, account: Account, record: BriefingRecord, now: number, poll: MailPoll,
 ): Promise<BriefingRecord> {
   if (!briefingDue(record, now)) return record;
   const checkedAt = iso(now);
   try {
     if (!followAllowed(account.settings, record.source)) throw blocked();
-    const { unread, partial } = await provider.countUnread(account, record, now);
+    const check = poll(record);
+    await check();
+    const { unread, partial } = await provider.countUnread(account, record, now, check);
 
     return { ...record, checkedAt, status: 'available', unread, partial };
   } catch (error) {
+    if (error instanceof MailPollSuspended) return record;
     const stopped = error instanceof AppError && [401, 403].includes(error.statusCode);
 
     return { ...record, checkedAt, status: 'unavailable', unread: undefined, partial: undefined, stopped };
@@ -86,16 +90,16 @@ async function observe(
 
 // No candidate, prompt, model or notification. Only the owner sees the result.
 export async function observeBriefings(
-  account: Account, sources: Source, settings: InsightSettings, now: number,
+  account: Account, sources: Source, settings: InsightSettings, now: number, poll: MailPoll,
 ): Promise<Account> {
   const records = account.continuity?.mailBriefings;
   const provider = sources.followedMail;
-  if (!records?.length || !mailEnabled(account, settings) || !provider) return account;
+  if (!records?.length || !mailEnabled(account, settings) || !provider?.enabled()) return account;
   const next: BriefingRecord[] = [];
   for (let i = 0; i < records.length; i += 2) {
     const batch = records.slice(i, i + 2);
 
-    next.push(...await Promise.all(batch.map(row => observe(provider, account, row, now))));
+    next.push(...await Promise.all(batch.map(row => observe(provider, account, row, now, poll))));
   }
 
   return { ...account, continuity: { ...account.continuity!, mailBriefings: next } };

@@ -15,6 +15,8 @@ async function compareDocs(http: DeskHttp, input: DeskInput) {
     const file = await lookup(http, true, id, false, false);
     if (file.mimeType !== googleDoc) unsupported('Choose two Google Docs for text comparison.');
     const snapshot = await readDoc(http, id);
+    const current = await lookup(http, true, id, false, false);
+    requireVersion(file.version, current.version!);
 
     return { name: file.name, version: file.version, text: snapshot.text.split('\n') };
   }));

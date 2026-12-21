@@ -51,6 +51,15 @@ describe('Desk contact selection and consent', () => {
     expect(denied.calls).to.have.length(1);
   });
 
+  it('rejects an edit when Google resolves the reviewed ID to a different contact with the same source revision', async () => {
+    const record = await readContact(gateway([person]).http, true, 'c1');
+    const input = { kind: 'contact' as const, provider: 'google' as const, title: 'Ada',
+      resourceId: record.id, version: record.version, email: 'updated@example.org' };
+    const { http, calls } = gateway([{ ...person, resourceName: 'people/c2' }]);
+    await rejects(applyContact(http, input, async () => undefined), { statusCode: 409 });
+    expect(calls.map(call => call.method)).to.deep.equal(['GET']);
+  });
+
   it('keeps Graph pagination partial, binds a selected address, and refuses unsupported overwrite', async () => {
     const contact = { id: 'm1', displayName: 'Ada', changeKey: 'k', emailAddresses: [{ address: 'ada@example.org' }] };
     const { http, calls } = gateway([{ value: [contact], '@odata.nextLink': 'https://untrusted.invalid' }, contact, {}]);

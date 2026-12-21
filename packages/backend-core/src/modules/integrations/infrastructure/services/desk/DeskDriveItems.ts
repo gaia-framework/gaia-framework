@@ -1,3 +1,4 @@
+import { ConfirmationAuthorizationError, ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 import type { DeskEntry } from '../../../domain/models/Desk.js';
 import { changed, DeskHttp, drive, graph, segment, unsupported } from './DeskHttp.js';
@@ -31,7 +32,10 @@ export interface FileInfo {
 export async function confirmWrite(read: () => Promise<string>) {
   try {
     return await read();
-  } catch {
+  } catch (error) {
+    if (error instanceof ExternalProviderRejection && error.statusCode === 401)
+      throw new ConfirmationAuthorizationError(error);
+
     throw new AppError(502, 'Check the destination before requesting another copy.');
   }
 }

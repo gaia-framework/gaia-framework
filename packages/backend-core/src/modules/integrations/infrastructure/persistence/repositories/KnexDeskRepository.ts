@@ -47,19 +47,39 @@ export class KnexDeskRepository implements DeskRepository {
     return row ? this.decode(userId, row) : undefined;
   }
 
+  async contactsById(userId: string, ids: string[]) {
+    const rows = await this.db(table).where({ userId, kind: 'contact', status: 'completed' })
+      .whereIn('id', ids).where('expiresAt', '>', new Date().toISOString()).select('id', 'payload');
+
+    return new Map<string, DeskItem>(rows.map(row => [row.id, this.decode(userId, row)]));
+  }
+
   async list(userId: string) {
     await this.db(table).where({ userId }).where('expiresAt', '<', new Date().toISOString())
       .whereNotIn('status', ['dispatching', 'unknown']).del();
-    const rows = await this.db(table).where({ userId }).orderBy('updatedAt', 'desc').limit(100);
 
-    // Retain saved originals and unfinished work independently of the recent receipts window.
-    const retained = await this.db(table).where({ userId }).where(query =>
-      query.whereIn('status', ['pending', 'dispatching', 'unknown'])
-        .orWhere({ status: 'completed', expiresAt: retainedDeskExpiry }))
-      .orderBy('updatedAt', 'desc').limit(500);
-    const entries = new Map([...rows, ...retained].map(row => [row.id, row]));
+    // Page by immutable ID. The complete contact set is needed to detect duplicate
+    // nicknames, and recent receipts must never displace saved or unfinished work.
+    const recent = this.db(table).select('id').where({ userId })
+      .orderBy('updatedAt', 'desc').orderBy('id').limit(100);
+    const query = this.db(table).where({ userId }).where(filter =>
+      filter.whereIn('status', ['pending', 'dispatching', 'unknown'])
+        .orWhere({ status: 'completed', expiresAt: retainedDeskExpiry })
+        .orWhereIn('id', recent));
 
-    return [...entries.values()].map(row => this.decode(userId, row));
+    const entries: { updatedAt: string; item: DeskItem }[] = [];
+    const pageSize = 200;
+    let cursor: string | undefined;
+    for (;;) {
+      const page = query.clone().select('id', 'updatedAt', 'payload').orderBy('id').limit(pageSize);
+      if (cursor) page.where('id', '>', cursor);
+      const rows = await page;
+      for (const row of rows) entries.push({ updatedAt: row.updatedAt, item: this.decode(userId, row) });
+      if (rows.length < pageSize) break;
+      cursor = rows[rows.length - 1].id;
+    }
+
+    return entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(entry => entry.item);
   }
 
   async interrupted(userId: string, item: DeskItem, keys: string[]) {

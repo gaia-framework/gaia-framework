@@ -15,7 +15,7 @@ import { ApprovedExternalOperationFailure } from '../../../../../shared/integrat
 import { ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
 import { ApprovedExternalOperationService } from '../ApprovedExternalOperationService.js';
 import { operationKey as keyFor, recoverDeskItem } from './DeskRecovery.js';
-import { DeskAccess, withDeskDispatch } from './DeskAccess.js';
+import { type ContactAccounts, DeskAccess, withDeskDispatch } from './DeskAccess.js';
 import { validateDesk, permissions, readPermission, requireDeskWrite } from './DeskPolicy.js';
 
 const reportLayout = 'Word report · Headings, bullet lists and simple tables. Other text stays literal.';
@@ -116,14 +116,15 @@ export class DeskService {
 
   async verifyAttendees(userId: string, contacts: DeskAttendee[]) {
     const recipientSources = contacts.map(person => ({ ...person, provider: 'local' as const }));
-    await this.checkRecipients(userId, { provider: 'local', kind: 'draft', title: 'Guests', recipientSources });
+    const input: DeskInput = { provider: 'local', kind: 'draft', title: 'Guests', recipientSources };
+    await this.checkRecipients(userId, input);
+
+    return async () => { await this.resolveRecipients(userId, input); };
   }
 
   private matchInIndex(
-    { contacts, items }: Awaited<ReturnType<DeskService['list']>>, name: string,
+    { contacts }: Awaited<ReturnType<DeskService['list']>>, name: string,
   ): RecipientSource | undefined {
-    // A bounded index cannot establish that a name is unique if older entries were omitted.
-    if (items.length >= 500) return undefined;
     const normalize = (value?: string) => value?.normalize('NFC').trim().toLowerCase();
     const wanted = normalize(name);
     const matches = contacts.filter(row => normalize(row.alias) === wanted || normalize(row.title) === wanted);
@@ -220,12 +221,12 @@ export class DeskService {
     ];
   }
 
-  private connectedContact(userId: string, source: RecipientSource, contactTokens?: ReadonlyMap<string, string>) {
-    if (source.provider === 'microsoft' && contactTokens) {
-      const token = contactTokens.get(source.providerAccountId!);
-      if (!token) stale();
+  private connectedContact(userId: string, source: RecipientSource, contactAccounts?: ContactAccounts) {
+    if (source.provider === 'microsoft' && contactAccounts) {
+      const account = contactAccounts.get(source.providerAccountId!);
+      if (!account) stale();
 
-      return this.gateway.contact(token, false, source.id);
+      return this.gateway.contact(account.token, false, source.id).catch(account.reject);
     }
 
     return this.access.use(userId, source, ['contacts.read'], ({ token }) =>
@@ -235,13 +236,16 @@ export class DeskService {
   // Resolve private nicknames before acquiring provider leases. A link can only target
   // one connected contact, so there is no recursive chain of aliases to follow.
   private async resolveRecipients(userId: string, input: DeskInput) {
+    const ids = (input.recipientSources ?? []).filter(source => source.provider === 'local').map(source => source.id);
+    const saved = ids.length ? await this.repository.contactsById(userId, ids) : undefined;
     const resolved: RecipientSource[] = [];
     for (const source of input.recipientSources ?? []) {
       if (source.provider !== 'local') {
         resolved.push(source);
         continue;
       }
-      const contact = await this.get(userId, source.id);
+      const contact = saved?.get(source.id);
+      if (!contact) stale();
       const record = contact.input;
       if (record.kind !== 'contact' || record.provider !== 'local' || record.resourceId
         || contact.status !== 'completed' || contact.digest !== source.version
@@ -252,10 +256,10 @@ export class DeskService {
     return resolved;
   }
 
-  private async checkRecipients(userId: string, input: DeskInput, contactTokens?: ReadonlyMap<string, string>) {
+  private async checkRecipients(userId: string, input: DeskInput, contactAccounts?: ContactAccounts) {
     const resolved = await this.resolveRecipients(userId, input);
     for (const source of resolved) {
-      const contact = await this.connectedContact(userId, source, contactTokens);
+      const contact = await this.connectedContact(userId, source, contactAccounts);
       if (contact.id !== source.id || contact.version !== source.version
         || ![contact.email, ...(contact.otherEmails ?? [])].includes(source.email)) stale();
     }
@@ -392,7 +396,7 @@ export class DeskService {
     const context = { operationKey, approvedDigest: item.digest, abortSignal: AbortSignal.timeout(90000), authorizeDispatch };
 
     return this.operations.execute(identity, context, authorizeDispatch, async mark => withDeskDispatch(
-      this.access, userId, { ...input, recipientSources: await this.resolveRecipients(userId, input) }, permissions(input), context.abortSignal, async ({ token, sender, verify }, contactTokens) => {
+      this.access, userId, { ...input, recipientSources: await this.resolveRecipients(userId, input) }, permissions(input), context.abortSignal, async ({ token, sender, verify }, contactAccounts) => {
         const data = { input, token, sender, document };
         const details = await this.gateway.inspect(data);
         const header = Number(!!document) + Number(!!input.recipientSources?.length) + Number(!!input.sourceDocumentId);
@@ -401,16 +405,18 @@ export class DeskService {
           || item.details.length !== header + 1 + parts(item.input).length * details.length
           || digest(item.details.slice(offset, offset + details.length)) !== digest(details)) stale();
         const message = await this.gateway.apply(data, operationKey, async () => {
-          await this.checkRecipients(userId, input, contactTokens).catch(isolateContactRejection);
+          await this.checkRecipients(userId, input, contactAccounts).catch(isolateContactRejection);
           await verify();
           await authorizeDispatch();
+          // A private contact can change while provider lookups or leases are pending.
+          await this.resolveRecipients(userId, input);
           context.abortSignal.throwIfAborted();
           mark();
         }, item.details);
 
         return { message };
       },
-    ));
+    ), { reportCancellation: true });
   }
 
   private async finish(userId: string, current: DeskItem, status: DeskItem['status'], result: string) {

@@ -11,7 +11,7 @@ import {
   type OAuthTokenStore
 } from '../../../../../shared/interfaces/OauthTokenStore.js';
 import type { OAuthToken } from '../../../../../shared/domain/models/OAuthToken.js';
-import { ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
+import { ConfirmationAuthorizationError, ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
 import type { OAuthTempState } from '../../../../../shared/domain/models/OAuthTempState.js';
 import type {
   GoogleAccountDto,
@@ -373,7 +373,7 @@ export class GoogleIntegrationAppService {
     try {
       return await operation(credential.accessToken!);
     } catch (error) {
-      if (error instanceof ExternalProviderRejection && error.statusCode === 401) {
+      if (error instanceof ConfirmationAuthorizationError || (error instanceof ExternalProviderRejection && error.statusCode === 401)) {
         await this.tokens.markReconnectRequired(credential, 'provider_rejected_authorization');
       }
 

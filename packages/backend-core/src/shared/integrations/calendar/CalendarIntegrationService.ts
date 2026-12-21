@@ -74,11 +74,16 @@ export interface ExternalOperationContext {
   authorizeDispatch?: () => Promise<void>;
 }
 
+export interface CalendarMutationContext extends ExternalOperationContext {
+  /** Only for a new write. Check linked guests outside provider leases, then recheck local versions before sending. */
+  verifyAttendees?: () => Promise<void | (() => Promise<void>)>;
+}
+
 export interface CalendarIntegrationService {
   availableCapabilities(userId: string): Promise<string[]>;
   prepareRead(userId: string, operation: CalendarReadOperation, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   read(userId: string, operation: CalendarReadOperation, args: Record<string, unknown>, abortSignal?: AbortSignal): Promise<Record<string, unknown>>;
   prepareMutation(userId: string, operation: CalendarMutation, args: Record<string, unknown>): Promise<CalendarMutationPreview>;
-  executeMutation(userId: string, preview: CalendarMutationPreview, context: ExternalOperationContext): Promise<Record<string, unknown>>;
+  executeMutation(userId: string, preview: CalendarMutationPreview, context: CalendarMutationContext): Promise<Record<string, unknown>>;
   setPreferredCalendar(userId: string, providerAccountId: string, calendarId: string): Promise<void>;
 }

@@ -209,6 +209,22 @@ export class KnexInsightRepository implements Repository {
         .update({ lease: token, leaseUntil: now + 120000 }),
     );
   }
+
+  async mailLease(
+    { userId, revision }: Account, token: string, now: number,
+  ): Promise<Pick<Account, 'settings' | 'continuity'> | undefined> {
+    const row = await this.db(users)
+      .where({ userId, revision, lease: token, enabled: true })
+      .where('leaseUntil', '>', now)
+      .first('settings', 'continuity');
+    if (!row?.continuity) return undefined;
+
+    return {
+      settings: { ...defaults(), ...JSON.parse(row.settings) },
+      continuity: JSON.parse(row.continuity),
+    };
+  }
+
   async release(userId: string, token: string, next: number, started: number, failed: boolean) {
     await this.db(users)
       .where({ userId, lease: token })

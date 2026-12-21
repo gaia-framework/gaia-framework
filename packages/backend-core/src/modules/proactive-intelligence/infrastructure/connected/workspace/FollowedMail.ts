@@ -9,6 +9,7 @@ import { mailSource } from '../../../../integrations/infrastructure/services/des
 import type { BriefingRecord, BriefingRequest } from '../../../domain/MailBriefing.js';
 import { inboxCount } from './UnreadInbox.js';
 import { followAllowed, type FollowRequest, type FollowRecord } from '../../../domain/MailFollowUp.js';
+import { MailPollSuspended, type CheckMailRead } from '../../../application/mail/MailPoll.js';
 import type { FollowProvider } from '../../../application/mail/MailFollowUps.js';
 import type { Account } from '../../../application/Ports.js';
 import { accountKey, authorized, type Office, verifyAccount } from './Accounts.js';
@@ -20,13 +21,25 @@ const blocked = () => new AppError(403, 'Enable Insights access to the selected 
 export class FollowedMail implements FollowProvider {
   constructor(private readonly services: Container) {}
 
+  enabled() {
+    const config = this.services.get<ConfigService>(SharedTypes.ConfigService);
+
+    return config.getOptionalBoolean('proactiveIntelligence.mailEnabled') !== false;
+  }
+
+  private requireEnabled(check?: CheckMailRead) {
+    if (this.enabled()) return;
+    if (check) throw new MailPollSuspended();
+    throw blocked();
+  }
+
   private async read<T>(
     account: Account, target: FollowRequest | FollowRecord | BriefingRequest | BriefingRecord,
     work: (http: DeskHttp, sender: string, source: string) => Promise<T>,
+    check?: CheckMailRead,
   ): Promise<T> {
     const { userId } = account;
-    const config = this.services.get<ConfigService>(SharedTypes.ConfigService);
-    if (config.getOptionalBoolean('proactiveIntelligence.mailEnabled') === false) throw blocked();
+    this.requireEnabled(check);
     const { provider, providerAccountId } = target;
     const office: Office = provider === 'google'
       ? { provider, client: this.services.get(SharedTypes.GoogleIntegrationService) }
@@ -40,6 +53,8 @@ export class FollowedMail implements FollowProvider {
     const access = this.services.get<DeskAccess>(IntegrationTypes.DeskAccess);
 
     return access.use(userId, target, [permission], async ({ token, sender, verify }) => {
+      if (check) await check();
+      this.requireEnabled(check);
       const result = await work(new DeskHttp(token), mailbox.email ?? sender, source);
       await verify();
       try {
@@ -57,8 +72,8 @@ export class FollowedMail implements FollowProvider {
     return this.read(account, input, async (_http, _sender, source) => source);
   }
 
-  countUnread(account: Account, target: BriefingRecord, now: number) {
-    return this.read(account, target, http => inboxCount(http, target, now));
+  countUnread(account: Account, target: BriefingRecord, now: number, check: CheckMailRead) {
+    return this.read(account, target, http => inboxCount(http, target, now), check);
   }
 
   bind(account: Account, request: FollowRequest) {
@@ -77,7 +92,7 @@ export class FollowedMail implements FollowProvider {
     });
   }
 
-  check(account: Account, record: FollowRecord) {
-    return this.read(account, record, http => inspectFollowedThread(http, record));
+  check(account: Account, record: FollowRecord, check: CheckMailRead) {
+    return this.read(account, record, http => inspectFollowedThread(http, record), check);
   }
 }

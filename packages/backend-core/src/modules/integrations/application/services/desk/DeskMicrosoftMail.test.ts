@@ -11,6 +11,7 @@ import { KnexGoogleIntegrationRepository } from '../../../infrastructure/persist
 import { KnexMicrosoftIntegrationRepository } from '../../../infrastructure/persistence/repositories/KnexMicrosoftIntegrationRepository.js';
 import { GoogleWorkspaceGatewayImpl } from '../../../infrastructure/services/google/GoogleWorkspaceGatewayImpl.js';
 import { DeskHttp, fingerprint } from '../../../infrastructure/services/desk/DeskHttp.js';
+import { confirmWrite } from '../../../infrastructure/services/desk/DeskDriveItems.js';
 import { checkDraft } from '../../../infrastructure/services/desk/DeskMail.js';
 import { MsalMicrosoftIdentityGateway } from '../../../infrastructure/services/microsoft/MsalMicrosoftIdentityGateway.js';
 import { up as microsoft } from '../../../infrastructure/persistence/db/knex/migrations/microsoft_integrations/20261023000400_create_microsoft_integrations.js';
@@ -34,12 +35,14 @@ describe('Desk mail approval with multiple connected accounts', () => {
   let draftHttp: sinon.SinonStubbedInstance<DeskHttp>;
   let tokens: sinon.SinonStubbedInstance<OAuthTokenAppService>;
   let accounts: KnexMicrosoftIntegrationRepository;
+  let googleSender: string | undefined;
   let beforeSend: () => Promise<void>;
   let sent: string[];
   let reads: string[];
   let version: string;
   let issued: Map<string, string[]>;
   let omitContacts: boolean;
+  let rejectedConfirmation: boolean;
   let rejectedAccount: string | undefined;
 
   beforeEach(async () => {
@@ -64,8 +67,10 @@ describe('Desk mail approval with multiple connected accounts', () => {
       }, 'cache');
     }
 
+    googleSender = undefined;
     issued = new Map();
     omitContacts = false;
+    rejectedConfirmation = false;
     rejectedAccount = undefined;
     beforeSend = async () => undefined;
     version = 'v1';
@@ -88,7 +93,7 @@ describe('Desk mail approval with multiple connected accounts', () => {
     );
     sandbox.stub(googleAccess, 'authorizedCredential').callsFake(async (userId, _permission, id) => ({
       userId, id: id!, provider: 'google', authType: 'oauth', providerAccountId: id!,
-      providerAccountUsername: id + '@example.com', accessToken: id, createdAt: new Date(), updatedAt: new Date(),
+      providerAccountUsername: googleSender ?? id + '@example.com', accessToken: id, createdAt: new Date(), updatedAt: new Date(),
     }));
     const access = new DeskAccess(googleAccess, microsoftAccess);
     repository = new KnexDeskRepository(db, config);
@@ -118,6 +123,9 @@ describe('Desk mail approval with multiple connected accounts', () => {
         await authorize();
         if (token === rejectedAccount) throw new ExternalProviderRejection(401, 'Unauthorized', 'desk_rejected');
         sent.push(token);
+        if (rejectedConfirmation) return confirmWrite(async () => {
+          throw new ExternalProviderRejection(401, 'Unauthorized', 'desk_rejected');
+        });
 
         return 'Accepted';
       },
@@ -152,6 +160,19 @@ describe('Desk mail approval with multiple connected accounts', () => {
   }
 
   for (const provider of ['google', 'microsoft'] as const) {
+    it('marks ' + provider + ' for reconnect without retrying an accepted write after a 401 confirmation', async () => {
+      const item = await service.prepare('owner', {
+        kind: 'send', title: 'Report', body: 'Ready', provider, providerAccountId: 'a',
+        to: ['ada@example.com'],
+      });
+      rejectedConfirmation = true;
+      expect((await approve(item)).status).to.equal('unknown');
+      expect((await db('integration_external_operations').first()).status).to.equal('unknown');
+      expect((await accounts.getAccount('owner', 'a'))?.reconnectRequired).to.equal(provider === 'microsoft');
+      expect(tokens.markReconnectRequired.callCount).to.equal(provider === 'google' ? 1 : 0);
+      expect(sent).to.deep.equal(['a']);
+    });
+
     it('retains the exact ' + provider + ' draft revision on recovery without another write', async () => {
       const item = await service.prepare('owner', {
         kind: 'draft', title: 'Report', body: 'Ready', provider, providerAccountId: 'a',
@@ -244,6 +265,42 @@ describe('Desk mail approval with multiple connected accounts', () => {
     expect((await approve(await prepare('a', 'a'))).status).to.equal('failed');
     expect(sent).to.be.empty;
   });
+
+  it('rejects a Google sender identity that changes after provider inspection', async () => {
+    const review = await service.prepare('owner', {
+      kind: 'send', title: 'Report', body: 'Ready', provider: 'google', providerAccountId: 'a',
+      to: ['ada@example.com'],
+    });
+    beforeSend = async () => { googleSender = 'different@example.com'; };
+
+    expect((await approve(review)).status).to.equal('failed');
+    expect(sent).to.be.empty;
+  });
+
+  it('reports cancellation before dispatch as a definitive failure', async () => {
+    const review = await prepare('a', 'b');
+    const controller = new AbortController();
+    sandbox.stub(AbortSignal, 'timeout').returns(controller.signal);
+    beforeSend = async () => { controller.abort(); };
+
+    const result = await approve(review);
+    expect(result.status).to.equal('failed');
+    expect(result.expiresAt).not.to.include('9999');
+    expect((await db('integration_external_operations').first()).status).to.equal('cancelled');
+    expect(sent).to.be.empty;
+  });
+
+  for (const [sender, contact, rejected] of [['a', 'b', 'a'], ['a', 'b', 'b'], ['b', 'a', 'b'], ['b', 'a', 'a'], ['b', 'b', 'b']]) {
+    it('isolates Graph 401 to account ' + rejected + ' for sender ' + sender + ' and contact ' + contact, async () => {
+      const review = await prepare(sender, contact);
+      beforeSend = async () => { rejectedAccount = rejected; };
+      expect((await approve(review)).status).to.equal('failed');
+      for (const id of ['a', 'b'])
+        expect((await accounts.getAccount('owner', id))?.reconnectRequired).to.equal(id === rejected);
+      expect(sent).to.be.empty;
+      expect(await db('microsoft_integration_accounts').whereNotNull('cacheLeaseOwner')).to.be.empty;
+    });
+  }
 
   it('isolates reconnect failures to the affected Microsoft account', async () => {
     const item = await prepare('a', 'b');

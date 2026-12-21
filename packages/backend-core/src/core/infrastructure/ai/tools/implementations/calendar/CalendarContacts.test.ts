@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { rejects } from 'node:assert/strict';
+import { rejects, throws } from 'node:assert/strict';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import type { ConfigService } from '@gaia-framework/config';
@@ -8,7 +8,7 @@ import type { DeskPreparation } from '../../../../../../shared/integrations/Desk
 import { PERSONAL_CONTEXT_SCOPE as personal } from '../../../../../domain/models/projects/ContextScope.js';
 import { GoogleCalendarTool } from '../google/GoogleCalendarTools.js';
 import { MicrosoftCalendarTool } from '../microsoft/MicrosoftWorkspaceTools.js';
-import { verifyCalendarContacts } from './CalendarContacts.js';
+import { bindCalendarContacts } from './CalendarContacts.js';
 
 const contact = { email: 'owner@example.test', version: '1'.repeat(64), id: '614dc823-0c69-4627-9908-422d272b9d16' };
 const selection = { changes: { summary: 'Private test' }, privateAttendees: ['Nick'] };
@@ -22,7 +22,12 @@ describe('Personal contacts in exact calendar approvals', () => {
       const prepareMutation = sinon.stub().callsFake(async (_owner, operation, args) => ({
         operation, changes: args.changes, digest: 'approved',
       }));
-      const executeMutation = sinon.stub().resolves({});
+      const dispatched = sinon.spy();
+      const executeMutation = sinon.stub().callsFake(async (_owner, _preview, context) => {
+        await context.verifyAttendees();
+
+        return dispatched();
+      });
       const service = { prepareMutation, executeMutation } as unknown as CalendarIntegrationService;
       const tool = new Tool(service, {} as ConfigService, desk);
       const name = tool.id + '_create';
@@ -38,13 +43,15 @@ describe('Personal contacts in exact calendar approvals', () => {
       const spec = tool.getFunctions().find(entry => entry.schema.name === name)!;
       const context = { runId: 'run', invocation: { providerToolCallId: 'call' }, contextScope: personal };
       const perform = () => spec.handler(preview, 'owner', 'conversation', context as Parameters<typeof spec.handler>[3]);
-      await rejects(verifyCalendarContacts({ ...preview, changes: { attendees: [] } }, 'owner', desk, personal));
+      throws(() => bindCalendarContacts({ ...preview, changes: { attendees: [] } }, 'owner', desk, personal));
+      const changes = { attendees: [{ email: contact.email }, { email: 'other@example.test' }] };
+      throws(() => bindCalendarContacts({ ...preview, changes, attendeeContacts: [contact, contact] }, 'owner', desk, personal));
       verifyAttendees.onFirstCall().rejects(new Error('Stale contact'));
       await rejects(perform());
-      sinon.assert.notCalled(executeMutation);
+      sinon.assert.notCalled(dispatched);
       await perform();
       sinon.assert.calledWith(verifyAttendees, 'owner', [contact]);
-      sinon.assert.calledOnce(executeMutation);
+      sinon.assert.calledOnce(dispatched);
       expect(executeMutation.firstCall.args[1]).not.to.have.property('attendeeContacts');
     });
   }

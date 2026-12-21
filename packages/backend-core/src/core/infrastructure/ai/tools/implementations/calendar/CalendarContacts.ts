@@ -33,18 +33,20 @@ export async function prepareCalendarContacts(
   return { ...preview, attendeeContacts: contacts };
 }
 
-export async function verifyCalendarContacts(
+export function bindCalendarContacts(
   preview: Record<string, unknown>, userId: string, desk?: DeskPreparation, scope?: ContextScope,
 ) {
   requirePersonalAccess(scope);
   const { attendeeContacts, ...calendar } = preview;
   const contacts = references.parse(attendeeContacts);
   const { attendees } = z.object({ attendees: z.array(z.object({ email: z.email() })) }).parse(calendar.changes);
-  const addresses = new Set(attendees.map(guest => guest.email.toLowerCase()));
+  const addresses = new Set(attendees.map(guest => guest.email));
   if (!desk?.verifyAttendees || calendar.operation !== 'create' || attendees.length !== contacts.length
-    || contacts.some(person => !addresses.has(person.email.toLowerCase())))
+    || contacts.some(person => !addresses.delete(person.email)))
     throw new Error('Review the calendar guest list again.');
-  await desk.verifyAttendees(userId, contacts);
 
-  return calendar;
+  // Never resolve a linked contact while recovering the receipt of an earlier write.
+  const verify = desk.verifyAttendees.bind(desk);
+
+  return { calendar, verifyAttendees: () => verify(userId, contacts) };
 }

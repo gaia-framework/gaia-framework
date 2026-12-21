@@ -1,3 +1,4 @@
+import { ConfirmationAuthorizationError, ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
 import { inject, injectable } from 'inversify';
 import type { GoogleCapability } from '../../../../../shared/integrations/google/GoogleIntegrationService.js';
 import type { MicrosoftCapability } from '../../../../../shared/integrations/microsoft/MicrosoftIntegrationService.js';
@@ -13,6 +14,22 @@ interface Access {
   token: string;
   sender: string;
   verify: () => Promise<void>;
+  reject?: (error: unknown) => Promise<never>;
+}
+
+export type ContactAccounts = ReadonlyMap<string, Access>;
+
+// Tag a definitive Graph rejection while the failing account still owns its lease.
+// The outer sender must never consume a nested contact account's rejection.
+async function rejectGraph(error: unknown, markReconnect: () => Promise<void>): Promise<never> {
+  if (error instanceof ConfirmationAuthorizationError) {
+    await markReconnect();
+    // Consume the authentication signal here, before unwinding nested leases.
+    throw new AppError(502, error.message, { cause: error });
+  }
+  if (!(error instanceof ExternalProviderRejection) || error.statusCode !== 401) throw error;
+  await markReconnect();
+  throw new ExternalProviderRejection(403, 'Reconnect the selected Microsoft account.', 'desk_reconnect_required');
 }
 
 // A reconnect error must only invalidate the account whose lease produced it.
@@ -44,23 +61,30 @@ export class DeskAccess {
       const check = (permission: Permission) =>
         this.google.authorizedCredential(userId, permission as GoogleCapability, id);
       const account = await check(required[0]);
+      const sender = String(account.metadata?.email || account.providerAccountUsername);
       const verify = async () => {
-        for (const permission of required) await check(permission);
+        for (const permission of required) {
+          const current = await check(permission);
+          if (current.id !== account.id || current.providerAccountId !== id || current.userId !== userId
+            || (current.metadata?.email || current.providerAccountUsername) !== sender)
+            throw new AppError(409, 'The Google account changed. Review this action again.');
+        }
       };
       await verify();
 
       return this.google.withAuthorization(account, token =>
-        work({ token, sender: String(account.metadata?.email || account.providerAccountUsername), verify }));
+        work({ token, sender, verify }));
     }
 
     if (target.provider !== 'microsoft') throw new AppError(403, 'No connected account selected.');
 
     const [first, ...additional] = required as MicrosoftCapability[];
 
-    return this.microsoft.withAccess(userId, id, first, async (token, account, verify) => {
+    return this.microsoft.withAccess(userId, id, first, async (token, account, verify, markReconnect) => {
       await verify();
+      const reject = (error: unknown) => rejectGraph(error, markReconnect);
 
-      return work({ token, sender: account.username, verify });
+      return work({ token, sender: account.username, verify, reject }).catch(reject);
     }, signal, additional);
   }
 }
@@ -73,7 +97,7 @@ export function withDeskDispatch<T>(
   input: DeskInput,
   required: Permission[],
   signal: AbortSignal,
-  work: (sender: Access, contactTokens?: ReadonlyMap<string, string>) => Promise<T>,
+  work: (sender: Access, contacts?: ContactAccounts) => Promise<T>,
 ): Promise<T> {
   const contacts = new Set(input.recipientSources
     ?.filter(source => source.provider === 'microsoft')
@@ -90,9 +114,9 @@ export function withDeskDispatch<T>(
       const verify = async () => {
         for (const account of held.values()) await account.verify().catch(isolateReconnect);
       };
-      const tokens = new Map([...contacts].map(id => [id, held.get(id)!.token]));
+      const sender = held.get(senderId)!;
 
-      return work({ ...held.get(senderId)!, verify }, tokens);
+      return work({ ...sender, verify }, held).catch(sender.reject);
     }
     const id = accounts[index];
     const grants = id === senderId ? [...required] : [];

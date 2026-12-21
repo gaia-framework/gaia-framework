@@ -340,6 +340,7 @@ export class MicrosoftIntegrationAppService {
       accessToken: string,
       account: MicrosoftAccount,
       assertAuthority: () => Promise<void>,
+      markReconnect: () => Promise<void>,
     ) => Promise<T>,
     abortSignal?: AbortSignal,
     additionalCapabilities: readonly MicrosoftCapability[] = [],
@@ -420,7 +421,9 @@ export class MicrosoftIntegrationAppService {
         abortSignal?.throwIfAborted();
       };
 
-      return await action(token.accessToken, current, assertAuthority);
+      const markReconnect = () => this.repository.markReconnect(userId, selected.providerAccountId, owner);
+
+      return await action(token.accessToken, current, assertAuthority, markReconnect);
     } catch (error) {
       if (error instanceof AppError && error.code === 'microsoft_reconnect_required')
         await this.repository.markReconnect(userId, selected.providerAccountId, owner);

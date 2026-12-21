@@ -74,6 +74,7 @@ export interface Repository {
   request(userId: string, now: number): Promise<void>;
   due(now: number): Promise<string[]>;
   claim(userId: string, token: string, now: number): Promise<boolean>;
+  mailLease(account: Account, token: string, now: number): Promise<Pick<Account, 'settings' | 'continuity'> | undefined>;
   release(userId: string, token: string, next: number, started: number, failed: boolean): Promise<void>;
   heartbeat(now: number): Promise<void>;
   health(userId: string): Promise<{ heartbeat: number | null; due: number | null; failed?: boolean }>;

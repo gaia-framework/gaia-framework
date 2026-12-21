@@ -63,7 +63,12 @@ async function setup(db: Knex) {
     provider: 'google', providerAccountId: 'acc', providerAccountUsername: sender, email: sender,
     status: 'connected', grantedCapabilities: ['gmail.read'], enabledCapabilities: ['gmail.read'],
   };
-  const check = { revoke: false };
+  const check = {
+    revoke: false,
+    mailEnabled: true,
+    beforeAccess: undefined as (() => Promise<void>) | undefined,
+    inThread: undefined as (() => Promise<void>) | undefined,
+  };
   const access = {
     use: async (user: string, target: { providerAccountId: string }, permissions: string[],
       work: (scope: object) => Promise<unknown>) => {
@@ -75,11 +80,13 @@ async function setup(db: Knex) {
         if (check.revoke) mailbox.enabledCapabilities = [];
       };
 
+      await check.beforeAccess?.();
+
       return work({ sender, token: 'synthetic', verify });
     },
   };
   container.bind(IntegrationTypes.DeskAccess).toConstantValue(access);
-  container.bind(SharedTypes.ConfigService).toConstantValue({ getOptionalBoolean: (key: string) => key.endsWith('.mailEnabled') });
+  container.bind(SharedTypes.ConfigService).toConstantValue({ getOptionalBoolean: (key: string) => check.mailEnabled && key.endsWith('.mailEnabled') });
   container.bind(SharedTypes.GoogleIntegrationService).toConstantValue({ listAccounts: async () => ({ accounts: [mailbox] }) });
   const connected = new ConnectedSources(container);
   const clock = { now: start };
@@ -126,7 +133,11 @@ async function setup(db: Knex) {
     reads.push(url);
     if (url.includes('/messages?')) return { messages: [{ id: 'm1' }] };
     if (url.includes('/messages/m1?')) return original;
-    if (url.includes('/threads/thread1?')) return { id: 'thread1', messages };
+    if (url.includes('/threads/thread1?')) {
+      await check.inThread?.();
+
+      return { id: 'thread1', messages };
+    }
     throw new Error('Unexpected mailbox request');
   });
   const selected = (await findMail(new DeskHttp(''), true, 'in:sent')).entries[0];
@@ -178,6 +189,116 @@ describe('Mail follow-ups with HTTP, controlled Gmail, Insights worker and SQLit
     await request(app).delete(stop).set('user', 'other').expect(404);
     await request(app).delete(stop).expect(200, { cancelled: true });
     await request(app).get(schedulePath).expect(200, { items: [] });
+    assert.equal(inbox.calls.length, 0);
+  });
+
+  it('skips a queued briefing cancelled over HTTP during a thread poll', async () => {
+    const { app, enable, tick, input, inbox, check } = await setup(db);
+    await enable();
+    await request(app).post(path).send(input).expect(200);
+    const { body } = await request(app).post(schedulePath).send(schedule).expect(200);
+    let cancelled = false;
+    check.inThread = async () => {
+      await request(app).delete(schedulePath + '/items/' + body.id).expect(200, { cancelled: true });
+      await request(app).get(schedulePath).expect(200, { items: [] });
+      cancelled = true;
+    };
+
+    await tick(day + 15 * 60_000);
+    assert.equal(cancelled, true);
+    assert.equal(inbox.calls.length, 0);
+  });
+
+  it('skips a follow-up cancelled during an earlier batch in the same sweep', async () => {
+    const { app, enable, tick, input, reads, repo, check } = await setup(db);
+    await enable();
+    await request(app).post(path).send(input).expect(200);
+    const { continuity } = await repo.account(owner);
+    const first = continuity!.mailFollowUps![0];
+    const more = ['thread2', 'thread3'].map(thread => ({ ...first, thread, id: crypto.randomUUID() }));
+    const state = { ...continuity, mailFollowUps: [first, ...more] };
+    await db('insight_accounts').where({ userId: owner }).update({ continuity: JSON.stringify(state) });
+    check.inThread = async () => {
+      await request(app).delete(path + '/items/' + more[1].id).expect(200);
+    };
+
+    await tick();
+    const list = await request(app).get(path).expect(200);
+    assert.equal(list.body.items.length, 2);
+    assert.ok(!reads.some(url => url.includes('/threads/thread3?')));
+  });
+
+  for (const kind of ['briefing', 'follow-up']) {
+    it('rechecks ' + kind + ' cancellation after mailbox authorization', async () => {
+      const { app, enable, tick, input, reads, inbox, check } = await setup(db);
+      await enable();
+      const briefing = kind === 'briefing';
+      const endpoint = briefing ? schedulePath : path;
+      const { body } = await request(app).post(endpoint).send(briefing ? schedule : input).expect(200);
+      const before = reads.length;
+      check.beforeAccess = async () => {
+        await request(app).delete(endpoint + '/items/' + body.id).expect(200);
+      };
+
+      await tick(day + 15 * 60_000);
+      await request(app).get(endpoint).expect(200, { items: [] });
+      assert.equal(inbox.calls.length, 0);
+      assert.equal(reads.length, before);
+    });
+  }
+
+  it('resumes due watches and briefings after a temporary mail shutdown without treating it as revocation', async () => {
+    const { app, enable, tick, input, reads, check, inbox, repo } = await setup(db);
+    await enable();
+    await request(app).post(path).send(input).expect(200);
+    await request(app).post(schedulePath).send(schedule).expect(200);
+    const before = reads.length;
+    check.mailEnabled = false;
+    assert.equal(await tick(day + 15 * 60_000), 'unavailable');
+    const { body } = await request(app).get(schedulePath).expect(200);
+    assert.equal(body.items[0].status, 'unavailable');
+    assert.equal(inbox.calls.length, 0);
+    assert.equal(reads.length, before);
+    const state = (await repo.account(owner)).continuity!;
+    assert.ok(!state.mailBriefings![0].stopped && !state.mailFollowUps![0].stopped);
+
+    check.mailEnabled = true;
+    assert.equal(await tick(60_000), 'due');
+    assert.equal(inbox.calls.length, 1);
+    assert.ok(reads.length > before);
+    await tick();
+    assert.equal(inbox.calls.length, 2);
+  });
+
+  for (const suspended of ['shadow', 'deployment gate']) {
+    it('suspends a poll during credential acquisition and resumes it after ' + suspended, async () => {
+      const { app, enable, tick, config, check, inbox } = await setup(db);
+      await enable();
+      await request(app).post(schedulePath).send(schedule).expect(200);
+      check.beforeAccess = async () => {
+        check.mailEnabled = suspended !== 'deployment gate';
+        config.shadow = suspended === 'shadow';
+      };
+
+      await tick(day + 15 * 60_000);
+      assert.equal(inbox.calls.length, 0);
+      assert.equal((await request(app).get(schedulePath).expect(200)).body.items[0].status, 'unavailable');
+      check.beforeAccess = undefined;
+      check.mailEnabled = true;
+      config.shadow = false;
+      await tick(60_000);
+      assert.equal(inbox.calls.length, 1);
+    });
+  }
+
+  it('does not start mailbox reads after a lease expires during credential acquisition', async () => {
+    const { app, enable, tick, clock, check, inbox } = await setup(db);
+    await enable();
+    await request(app).post(schedulePath).send(schedule).expect(200);
+    check.beforeAccess = async () => { clock.now += 120_001; };
+
+    await tick(day + 15 * 60_000);
+    assert.equal(clock.now, start + day + 15 * 60_000 + 120_001);
     assert.equal(inbox.calls.length, 0);
   });
 

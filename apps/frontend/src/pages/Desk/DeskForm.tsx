@@ -49,6 +49,26 @@ function canPickFolder(account: Account) {
     : grants.includes('onedrive.read') && grants.includes('onedrive.write');
 }
 
+export function hasReviewAccess(input: DeskInput, accounts: Account[]) {
+  for (const source of input.recipientSources ?? []) {
+    if (source.provider === 'local') continue;
+    if (!accounts.some(account => account.provider === source.provider
+      && account.id === source.providerAccountId && account.permissions.includes('contacts.read'))) return false;
+  }
+  if (input.provider === 'local') return true;
+  const account = accounts.find(row => row.id === input.providerAccountId && row.provider === input.provider);
+  if (!account || !permitted(account, input.kind)) return false;
+  const google = account.provider === 'google';
+  if (input.kind === 'document' || input.kind === 'folder')
+    return input.destinationId ? canPickFolder(account) : account.permissions.includes(google ? 'drive.create' : 'onedrive.create');
+  if (!input.resourceId) return true;
+  if (input.kind === 'contact') return google && account.permissions.includes('contacts.read');
+  if (input.kind === 'draft' || input.kind === 'send')
+    return account.permissions.includes(google ? 'gmail.read' : 'outlook.read');
+
+  return true;
+}
+
 function mailRestriction(input: DeskInput, entry: Pick<DeskEntry, 'mailState' | 'canReply'>) {
   const reply = input.kind === 'draft' || input.kind === 'send';
   if (reply && entry.mailState === 'draft') return 'Choose the original message to reply.';
@@ -162,6 +182,13 @@ function addressChoices(entry: DeskEntry): DeskEntry[] {
   return [entry.email, ...entry.otherEmails].flatMap(email => email ? [{ ...entry, email, detail: email }] : []);
 }
 
+// Keep the contact's exact address for verification. Only the domain is case-insensitive.
+function addressKey(address: string) {
+  const split = address.lastIndexOf('@');
+
+  return split === -1 ? address : address.slice(0, split) + address.slice(split).toLowerCase();
+}
+
 const splitAddresses = (text: string) => text.split(/[,;]/).map(address => address.trim()).filter(Boolean);
 
 export default function DeskForm({ value, items, accounts, contacts, pending, submit, cancel, accountsReady = true }: Readonly<{
@@ -213,8 +240,9 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       id: contact.id, provider: origin?.provider ?? 'local' as const, providerAccountId: origin?.id,
       email: contact.email, version: contact.version,
     };
-    patch({ recipientSources: [...(input.recipientSources ?? []).filter(item => item.email !== contact.email), source] });
-    const list = [...new Set([...splitAddresses(recipients.to), contact.email])];
+    patch({ recipientSources: [...(input.recipientSources ?? []).filter(item => addressKey(item.email) !== addressKey(source.email)), source] });
+    const others = splitAddresses(recipients.to).filter(email => addressKey(email) !== addressKey(source.email));
+    const list = [...others, contact.email];
     setRecipients({ ...recipients, to: list.join(', ') });
   };
   function selectSource(entry: DeskEntry) {
@@ -254,14 +282,15 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
   }
 
   function chooseAccount(index: string) {
+    if (kind === 'contact' && value.resourceId) return;
     const next = accounts[Number(index)];
     const linked = input.recipientSources ?? [];
     const privateRecipients = linked.filter(source => source.provider === 'local');
     if (mail && input.resourceId) {
       setRecipients({ to: '', cc: '', bcc: '' });
     } else if (mail && provider !== 'local') {
-      const providerAddresses = new Set(linked.filter(source => source.provider !== 'local').map(source => source.email));
-      const remaining = splitAddresses(recipients.to).filter(email => !providerAddresses.has(email));
+      const providerAddresses = new Set(linked.filter(source => source.provider !== 'local').map(source => addressKey(source.email)));
+      const remaining = splitAddresses(recipients.to).filter(email => !providerAddresses.has(addressKey(email)));
       setRecipients({ to: remaining.join(', '), cc: '', bcc: '' });
     }
     select({});
@@ -282,7 +311,8 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       return submit({ ...input, otherEmails: otherEmails.length ? otherEmails : undefined });
     }
     if (!mail) return submit(input);
-    const to = splitAddresses(recipients.to);
+    const linked = new Map(input.recipientSources?.map(source => [addressKey(source.email), source.email]));
+    const to = splitAddresses(recipients.to).map(email => linked.get(addressKey(email)) ?? email);
     const sources = input.recipientSources?.filter(source => to.includes(source.email));
     submit({
       ...input, to, cc: splitAddresses(recipients.cc), bcc: splitAddresses(recipients.bcc),
@@ -295,7 +325,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       : 'Saving a draft won’t send an email.'}</p>}
     <fieldset disabled={pending}>
       <label>Account
-        <select title={account?.label} disabled={linked || (kind === 'contact' && !!value.resourceId && value.provider === 'local') || !!input.replySubject}
+        <select title={account?.label} disabled={linked || (kind === 'contact' && !!value.resourceId) || !!input.replySubject}
           value={account ? accounts.indexOf(account) : missingAccount ? -2 : -1} onChange={e => chooseAccount(e.target.value)}>
           {missingAccount && <option value={-2} disabled>Choose an account</option>}
           {local && !cloudCopy && <option value={-1}>Private in GAIA</option>}

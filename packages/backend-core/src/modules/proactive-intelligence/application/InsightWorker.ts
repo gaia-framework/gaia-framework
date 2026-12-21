@@ -1,4 +1,5 @@
 import { observeBriefings } from './mail/MailBriefings.js';
+import { mailPoll } from './mail/MailPoll.js';
 import { observeMail } from './mail/MailFollowUps.js';
 import { interruptionHold } from './Availability.js';
 import type { MetricAttributes, MetricsService } from '../../../core/domain/ports/metrics/MetricsService.js';
@@ -115,8 +116,9 @@ export class InsightWorker {
       const current = await this.db.account(userId);
       this.measure('insights_queue_lag_ms', Math.max(0, started - current.due));
       if (!this.shouldScan(current)) return;
-      const watched = await observeMail(current, this.sources, this.config, started);
-      const a = await observeBriefings(watched, this.sources, this.config, started);
+      const poll = mailPoll(this.db, current, token, this.config, this.clock, signal);
+      const watched = await observeMail(current, this.sources, this.config, started, poll);
+      const a = await observeBriefings(watched, this.sources, this.config, started, poll);
       const diagnostics: SourceDiagnostic[] = [];
       const destinations = await this.sources.destinations(a);
       // Defer only when destinations compete for the same interruption allowance.

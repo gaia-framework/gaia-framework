@@ -1,5 +1,5 @@
 import type { DeskInput, DeskEntry } from '../../../domain/models/Desk.js';
-import { DeskHttp, graph, people, fingerprint, requireVersion, segment, unsupported } from './DeskHttp.js';
+import { changed, DeskHttp, graph, people, fingerprint, requireVersion, segment, unsupported } from './DeskHttp.js';
 
 interface GooglePerson {
   resourceName: string;
@@ -98,7 +98,9 @@ export async function findPeople(http: DeskHttp, google: boolean, query: string)
 async function existing(http: DeskHttp, input: DeskInput) {
   if (input.provider !== 'google') unsupported('Edit existing Outlook contacts in Outlook to preserve concurrent changes.');
   const person = await http.json<GooglePerson>(people + '/' + segment(input.resourceId) + '?personFields=' + fields);
-  requireVersion(input.version, googleEntry(person).version!);
+  const current = googleEntry(person);
+  if (current.id !== input.resourceId) changed();
+  requireVersion(input.version, current.version!);
   if (!person.metadata?.sources?.some(source => source.type === 'CONTACT' && source.etag))
     unsupported('Select a contact with a current Google revision.');
   if ((person.emailAddresses?.length ?? 0) > 1 || (person.phoneNumbers?.length ?? 0) > 1)

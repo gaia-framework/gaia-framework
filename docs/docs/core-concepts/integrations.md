@@ -75,6 +75,8 @@ Open **Personal desk** from Integrations or Activity. People, Mail and Files sha
 
 Use **Follow-ups** for a specific single-recipient message from Sent. Select the mailbox, confirm the expected recipient and choose a future time in your displayed time zone. Enable the corresponding mailbox and follow-up category in [Insights](./proactive-intelligence.md). A watch checks for replies without sending an email.
 
+Removing a follow-up or briefing stops new scheduled checks. A provider request already in progress may finish. Setting `proactiveIntelligence.mailEnabled` to `false` suspends checks without erasing schedules or treating accounts as disconnected. When the service resumes, normal eligibility and expiration rules apply. Reconnecting a revoked account does not silently restart a stopped watch.
+
 **Inbox briefings.** In Mail, choose More actions and then Inbox briefings. Select an authorized mailbox, a check time, weekdays or every day, and the last 12 or 24 hours. GAIA checks the unread count in the inbox. A partial result is a lower bound. Turning on mailbox reading alone does not schedule any checks. Stop a schedule here at any time.
 
 **Files.** Create plain text, Markdown or a Word document from text. Compare the saved text of two private documents or two supported Google Docs. A comparison excludes formatting. Revise a private document as a separate copy. To make a private Word report, start the first line with `# `. Use one to three heading markers, `- ` for bullets, and pipe-delimited Markdown tables with a separator row and up to eight columns. Other text stays literal. To save a connected copy, first review the document privately, then choose the destination. The title, format and file contents stay fixed during that step. Google edits are restricted to a verified simple document and use a revision guard. Review the proposed text range. Use the provider editor for complex documents. The Word writer creates a new file from literal paragraphs. It never opens a supplied archive, template, macro or local path. It runs in a bounded worker thread in the application process. Do not extend it to parse arbitrary provider bytes.
@@ -88,6 +90,12 @@ With OneDrive read and write access, leave the destination search blank to choos
 Ask for a private Word report and a suggested email in an ordinary chat or supported voice session. Open the pending item in Personal desk on any signed-in client. Review both texts, save the document privately and select **Attach to new draft**. Check the recipient and attachment. Keeping a private draft, saving a mailbox copy and sending each require their own decision. Saying “yes” in a call cannot make those decisions.
 
 To use a saved address for an invitation, ask GAIA to create a new event with the exact private contact name or nickname in an ordinary personal chat. The calendar review shows the actual guest email before approval. An ambiguous match, multiple addresses, an inaccessible contact or a changed selection requires another explicit selection. Calendar access and the existing notification policy still apply. The contact lookup does not import the address book or write an event.
+
+#### Review and recovery behavior
+
+Desk keeps saved private items, pending decisions and unresolved writes separate from the recent receipt limit. Private name matching considers all saved contacts. If two people share a nickname, choose the address explicitly. A mailbox change clears recipients selected from the previous account. Changing only the capitalization of the domain keeps the original verified address.
+
+A cancelled operation that never reached dispatch is reported as **Not completed**. In a batch, messages after a confirmed failure are skipped. If a provider accepted a copy but the confirmation read failed, inspect the destination before trying again. Reconnect the affected account if requested. A repeated approval can recover a confirmed receipt without issuing the write again.
 
 #### Developer contract
 
