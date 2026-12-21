@@ -67,6 +67,7 @@ describe('Desk boundary and durable decisions', () => {
     swap = false;
     service = new DeskService(repository, access, {
       contact: async () => ({ id: 'person', version: '1', title: 'Ada', detail: '', email: 'ada@example.com' }),
+      checkDraft: async () => 'changed',
       search: async (_token, query) => ({
         entries: query.source === 'mail'
           ? [{ id: 'mail-1', title: 'Release', detail: 'Draft', kind: 'mail', mailState: 'draft', canReply: false }]
@@ -112,6 +113,19 @@ describe('Desk boundary and durable decisions', () => {
     await request(app).post('/desk/search').send({ ...search, canReply: true }).expect(400);
     authorized = false;
     await request(app).post('/desk/search').send(search).expect(403);
+  });
+
+  it('checks only a completed draft for the signed-in owner with current mailbox access', async () => {
+    const draft = await prepare({ ...sent, kind: 'draft' });
+    const check = () => request(app).post('/desk/items/' + draft.id + '/check-draft');
+    await check().send({}).expect(400);
+    await decision(draft).expect(200);
+    await check().set('owner', 'other').send({}).expect(404);
+    await check().send({ providerAccountId: 'other' }).expect(400);
+    await check().send({}).expect(200, { status: 'changed' });
+    authorized = false;
+    await check().send({}).expect(403);
+    expect(calls).to.deep.equal(['draft']);
   });
 
   it('rejects unsafe names while allowing periods within a document title', async () => {

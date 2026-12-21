@@ -123,6 +123,8 @@ export async function applyMail(
   if (input.kind === 'send') return 'Accepted by the mail provider';
   if (!result.id) unsupported('The mailbox did not return a draft ID. Check the mailbox before retrying.');
   segment(result.id);
+  if (!(input.provider === 'google' ? result.message?.id : result.changeKey))
+    return 'Draft saved to mailbox · ID: ' + result.id + ' · No revision available';
   const version = fingerprint([result.id, result.message?.id, result.changeKey, input]);
 
   return 'Draft saved to mailbox · ID: ' + result.id + ' · Revision: ' + version;
@@ -132,6 +134,8 @@ export async function checkDraft(http: DeskHttp, input: DeskInput, receipt: stri
   const match = /^Draft saved to mailbox · ID: (\S+) · Revision: ([0-9a-f]{64})$/.exec(receipt);
   if (!match) return 'unavailable' as const;
   const [, id, revision] = match;
+  // Older receipts hashed missing version fields. They cannot prove that the draft changed.
+  if (revision === fingerprint([id, undefined, undefined, input])) return 'unavailable' as const;
   const google = input.provider === 'google';
   const url = google
     ? gmail + '/drafts/' + segment(id) + '?format=minimal&fields=id,message(id)'

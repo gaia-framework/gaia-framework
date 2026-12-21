@@ -7,6 +7,8 @@ const revision = z.number().int().positive();
 const provider = z.enum(['google', 'microsoft']);
 export const deskId = z.uuid();
 
+export const deskDraftCheck = z.object({}).strict();
+
 export const deskSearch = z.object({
   provider,
   providerAccountId: line,

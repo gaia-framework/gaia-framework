@@ -47,7 +47,7 @@ function DraftStatus({ check }: Readonly<{ check: DraftCheck }>) {
     checking: 'Checking the mailbox…',
     unchanged: 'The mailbox draft matched at the last check.',
     changed: 'The mailbox draft changed. Open it in your mailbox to see the latest text.',
-    unavailable: 'This draft is no longer available in the mailbox.',
+    unavailable: 'GAIA couldn’t verify this version. Check the draft in your mailbox.',
     error: 'Could not check this draft. Verify your mailbox access and try again.',
   };
 

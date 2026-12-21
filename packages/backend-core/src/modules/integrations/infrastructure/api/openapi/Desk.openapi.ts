@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { jsonBody, jsonResponse, pathParameter, readSecurity, writeSecurity } from '../../../../../shared/http/openapi/contractHelpers.js';
-import { deskId, deskInput, deskDecision, deskPrepare, deskSearch } from '../requests/DeskSchemas.js';
+import { deskDraftCheck, deskId, deskInput, deskDecision, deskPrepare, deskSearch } from '../requests/DeskSchemas.js';
 
 const entry = z.object({
   id: z.string(), title: z.string(), detail: z.string(), followUpEmail: z.email().optional(),
@@ -23,7 +23,7 @@ const item = z.object({
   result: z.string().optional(),
   digest: z.string(),
 }).meta({ id: 'DeskItem' });
-const errors = Object.fromEntries([400, 401, 403, 404, 409, 422, 429, 500, 502, 503].map(code => [
+const errors = Object.fromEntries([400, 401, 403, 404, 405, 409, 413, 422, 429, 500, 502, 503].map(code => [
   String(code), jsonResponse(z.object({ error: z.string(), code: z.string().optional() }), 'Request refused or unavailable'),
 ]));
 const tags = ['Integrations'];
@@ -80,7 +80,8 @@ export const deskPaths: ZodOpenApiPathsObject = {
     post: {
       operationId: 'checkDeskDraft', summary: 'Compare a saved mailbox draft revision without fetching its body',
       tags, security: write, parameters,
-      requestBody: jsonBody(z.object({}).strict(), {}),
+      description: 'Requires read and draft access to the original mailbox. Send an empty JSON object. Only the stored review selects a draft. The result describes the last check and cannot authorize sending or overwriting it.',
+      requestBody: jsonBody(deskDraftCheck, {}),
       responses: {
         ...errors,
         200: jsonResponse(z.object({ status: z.enum(['unchanged', 'changed', 'unavailable']) }),

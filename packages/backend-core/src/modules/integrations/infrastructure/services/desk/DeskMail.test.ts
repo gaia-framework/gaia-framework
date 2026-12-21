@@ -2,7 +2,7 @@ import { rejects } from 'node:assert/strict';
 import { expect } from 'chai';
 import type { DeskInput } from '../../../domain/models/Desk.js';
 import { NodemailerGoogleMailComposer } from '../google/NodemailerGoogleMailComposer.js';
-import { DeskHttp, gmail, graph } from './DeskHttp.js';
+import { DeskHttp, fingerprint, gmail, graph } from './DeskHttp.js';
 import { applyMail, checkDraft, previewMail } from './DeskMail.js';
 import { organize } from './DeskMailChanges.js';
 import { destinations } from './DeskMailDestinations.js';
@@ -254,6 +254,20 @@ describe('Desk reviewed mail', () => {
     expect(mime).to.include('In-Reply-To: <request@example.test>').and.include('report.txt');
     expect(mime).to.include(Buffer.from('Reviewed report.').toString('base64'));
     expect(mime).not.to.include(fakeInstruction);
+  });
+
+  it('does not report a change when the original save omitted version metadata', async () => {
+    for (const provider of ['google', 'microsoft'] as const) {
+      const fixture = new Provider(() => ({ id: 'receipt-1', changeKey: 'v1', isDraft: true, message: { id: 'v1' } }));
+      const input = { ...draft, provider };
+      const receipt = await fixture.deliver(input);
+      expect(receipt).to.include('No revision available');
+      expect(await checkDraft(fixture, input, receipt)).to.equal('unavailable');
+      const legacy = 'Draft saved to mailbox · ID: receipt-1 · Revision: '
+        + fingerprint(['receipt-1', undefined, undefined, input]);
+      expect(await checkDraft(fixture, input, legacy)).to.equal('unavailable');
+      expect(fixture.reads).to.be.empty;
+    }
   });
 
   it('checks only version metadata for each saved draft without overwriting it', async () => {
