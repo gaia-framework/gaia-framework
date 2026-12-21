@@ -73,6 +73,25 @@ describe('Desk contact selection and consent', () => {
     expect(calls).to.have.length(3);
   });
 
+  it('omits null Graph fields from search and direct lookup without changing the primary address', async () => {
+    const contacts = [
+      { id: 'm1', displayName: 'Ada', changeKey: 'k', mobilePhone: null, emailAddresses: [{ address: 'ada@example.org' }] },
+      { id: 'm2', displayName: null, changeKey: null, mobilePhone: '555-0123', emailAddresses: null },
+      { id: 'm3', displayName: 'Alex', changeKey: 'v', emailAddresses: [{ address: null }, { address: 'other@example.org' }, { address: null }] },
+    ];
+    const { http } = gateway([{ value: contacts }, ...contacts]);
+    const result = await findPeople(http, false, '');
+    expect(JSON.parse(JSON.stringify(result))).to.deep.equal({
+      partial: false,
+      entries: [
+        { id: 'm1', title: 'Ada', kind: 'contact', version: 'k', email: 'ada@example.org', detail: 'ada@example.org' },
+        { id: 'm2', title: 'Unnamed contact', kind: 'contact', phone: '555-0123', detail: '555-0123' },
+        { id: 'm3', title: 'Alex', kind: 'contact', version: 'v', otherEmails: ['other@example.org'], detail: '' },
+      ],
+    });
+    for (const entry of result.entries) expect(await readContact(http, false, entry.id)).to.deep.equal(entry);
+  });
+
   it('refuses external origins, embedded credentials and fragments before any request', async () => {
     const http = new DeskHttp('test');
     for (const url of ['https://untrusted.invalid', 'http://localhost/', 'https://user@graph.microsoft.com/', graph + '#redirect']) {

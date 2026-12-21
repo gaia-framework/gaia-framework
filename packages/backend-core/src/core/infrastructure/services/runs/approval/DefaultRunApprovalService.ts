@@ -216,7 +216,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
     const toolCalls = await Promise.all(calls.map(async (toolCall, index): Promise<RunToolCallCheckpoint> => {
       const policy = policies[index];
       const preparedArguments = willCheckpoint
-        ? await this.prepareToolArguments(toolCall.toolName, toolCall.toolArguments, input.userId, input.contextScope)
+        ? await this.prepareToolArguments(toolCall.toolName, toolCall.toolArguments, input)
         : toolCall.toolArguments;
 
       const toolArgumentsHash = this.hashToolArguments(preparedArguments);
@@ -364,11 +364,12 @@ export class DefaultRunApprovalService implements RunApprovalService {
   private async prepareToolArguments(
     toolName: string,
     args: RunApprovalJsonValue,
-    userId: string,
-    scope?: ContextScope
+    input: ToolApprovalBatchEvaluationInput,
   ): Promise<RunApprovalJsonValue> {
     try {
-      return await this.toolRegistry.prepareArguments(toolName, args, userId, scope) as RunApprovalJsonValue;
+      // Delegated workers can inherit the parent's context scope, never its private chat authority.
+      const runId = input.subagentBudget ? undefined : input.runId;
+      return await this.toolRegistry.prepareArguments(toolName, args, input.userId, input.contextScope, runId) as RunApprovalJsonValue;
     } catch (error) {
       if (error instanceof AIExecutionFailure || isOperationCancelledError(error)) throw error;
 

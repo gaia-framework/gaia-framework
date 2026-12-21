@@ -14,6 +14,8 @@ import type {
 import type { CalendarIntegrationService } from '../../../../../../shared/integrations/calendar/CalendarIntegrationService.js';
 import { SharedTypes } from '../../../../../../shared/di/types.js';
 import { CalendarTool } from '../calendar/CalendarTools.js';
+import type { CalendarRuns, CalendarPrivacy } from '../calendar/CalendarContacts.js';
+import CoreTypes from '../../../../di/types.js';
 import { translateExternalOperationFailure } from '../calendar/CalendarToolFailure.js';
 import { ToolExecutionFailure } from '../../executors/ToolExecutionFailure.js';
 import { translateIntegrationReadFailure } from '../IntegrationReadFailure.js';
@@ -295,7 +297,9 @@ export class MicrosoftCalendarTool extends CalendarTool {
     @inject(SharedTypes.MicrosoftCalendarService) service: CalendarIntegrationService,
     @inject(SharedTypes.ConfigService) config: ConfigService,
     @inject(SharedTypes.DeskPreparation) @optional() desk?: DeskPreparation,
+    @inject(CoreTypes.RunRepository) @optional() runs?: CalendarRuns,
+    @inject(CoreTypes.CognitiveMemoryStore) @optional() privacy?: CalendarPrivacy,
   ) {
-    super(service, config, 'microsoft', desk);
+    super(service, config, 'microsoft', desk, runs, privacy);
   }
 }

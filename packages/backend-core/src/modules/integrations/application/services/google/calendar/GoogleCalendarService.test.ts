@@ -154,14 +154,16 @@ describe('GoogleCalendarService', () => {
         const person = await save('old@example.test');
         const change = () => save('new@example.test', { resourceId: person.id, version: person.digest });
         const calendar = new GoogleCalendarService(accounts, gateway, ledger, approved);
-        const tool = new GoogleCalendarTool(calendar, config, desk);
+        const getById = sandbox.stub().resolves({ id: 'run', userId: 'owner', conversationId: 'conversation', origin: 'interactive' });
+        const privateChat = sandbox.stub().resolves(true);
+        const tool = new GoogleCalendarTool(calendar, config, desk, { getById }, { privateChat });
         const name = 'google_calendar_create';
         const prepared = await tool.prepareArguments(name,
-          { ...input, privateAttendees: ['Sky'] }, 'owner', PERSONAL_CONTEXT_SCOPE) as Record<string, unknown>;
+          { ...input, privateAttendees: ['Sky'] }, 'owner', PERSONAL_CONTEXT_SCOPE, 'run') as Record<string, unknown>;
         const spec = tool.getFunctions().find(entry => entry.schema.name === name)!;
         const verified = sandbox.spy(desk, 'verifyAttendees');
         const context = {
-          runId: 'run', invocation: { providerToolCallId: 'call' }, contextScope: PERSONAL_CONTEXT_SCOPE,
+          runId: 'run', userId: 'owner', invocation: { providerToolCallId: 'call' }, contextScope: PERSONAL_CONTEXT_SCOPE,
           abortSignal: new AbortController().signal,
           authorizeDispatch: async () => {
             if (scenario === 'final authorization' && verified.called) await change();
@@ -172,6 +174,7 @@ describe('GoogleCalendarService', () => {
         if (replay) {
           await execute();
           await change();
+          privateChat.resolves(false);
           expect(await execute()).to.include({ eventId: 'created', deduplicated: true });
         } else {
           if (scenario === 'calendar read') {

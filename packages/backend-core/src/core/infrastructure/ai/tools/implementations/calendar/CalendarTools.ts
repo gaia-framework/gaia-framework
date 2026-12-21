@@ -1,5 +1,7 @@
 import type { DeskPreparation } from '../../../../../../shared/integrations/DeskPreparation.js';
-import { prepareCalendarContacts, bindCalendarContacts } from './CalendarContacts.js';
+import {
+  prepareCalendarContacts, bindCalendarContacts, requirePrivateCalendarChat, type CalendarRuns, type CalendarPrivacy,
+} from './CalendarContacts.js';
 import type { ConfigService } from '@gaia-framework/config';
 import { BaseTool } from '../../base/BaseTool.js';
 import type { ToolFunctionSpec } from '../../base/ToolSpec.js';
@@ -75,6 +77,8 @@ export abstract class CalendarTool extends BaseTool {
     private readonly config: ConfigService,
     private readonly provider: 'google' | 'microsoft',
     private readonly desk?: DeskPreparation,
+    private readonly runs?: CalendarRuns,
+    private readonly privacy?: CalendarPrivacy,
   ) {
     super();
   }
@@ -94,7 +98,9 @@ export abstract class CalendarTool extends BaseTool {
     return capabilities.includes(reads.includes(operation as CalendarReadOperation) ? 'calendar.read' : 'calendar.write');
   }
 
-  async prepareArguments(name: string, args: unknown, userId: string, scope?: ToolAvailabilityRequest['contextScope']): Promise<unknown> {
+  async prepareArguments(
+    name: string, args: unknown, userId: string, scope?: ToolAvailabilityRequest['contextScope'], runId?: string,
+  ): Promise<unknown> {
     const operation = this.operation(name);
     if (!operation) return args;
     if (!args || typeof args !== 'object' || Array.isArray(args))
@@ -104,7 +110,8 @@ export abstract class CalendarTool extends BaseTool {
     if ('privateAttendees' in args) {
       if (operation !== 'create') throw new Error('Private contacts can be selected on new events only.');
 
-      return prepareCalendarContacts(args, userId, this.calendar, this.desk, scope);
+      return prepareCalendarContacts(args, userId, this.calendar, this.desk, scope,
+        () => requirePrivateCalendarChat(this.runs, this.privacy, userId, runId));
     }
 
     if (reads.includes(operation as CalendarReadOperation))
@@ -168,7 +175,7 @@ export abstract class CalendarTool extends BaseTool {
           summary: 'Apply this exact calendar change and notification policy?'
         }
       } : {}),
-      handler: async (args: Record<string, unknown>, userId, _conversationId, context) => {
+      handler: async (args: Record<string, unknown>, userId, conversationId, context) => {
         if (!writing) {
           try {
             return await this.calendar.read(userId, operation as CalendarReadOperation, args, context?.abortSignal);
@@ -185,7 +192,11 @@ export abstract class CalendarTool extends BaseTool {
 
         try {
           const guests = 'attendeeContacts' in args
-            ? bindCalendarContacts(args, userId, this.desk, context.workflowOperationId ? undefined : context.contextScope)
+            ? bindCalendarContacts(args, userId, this.desk, context.contextScope, async () => {
+              if (context.workflowOperationId || context.subagentBudget || context.userId !== userId || !conversationId)
+                throw new Error('Calendar contacts require a private chat.');
+              await requirePrivateCalendarChat(this.runs, this.privacy, userId, context.runId, conversationId);
+            })
             : undefined;
           const prepared = guests?.calendar ?? args;
 

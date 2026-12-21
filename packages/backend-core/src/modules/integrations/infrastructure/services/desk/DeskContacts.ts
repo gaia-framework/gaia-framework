@@ -11,13 +11,13 @@ interface GooglePerson {
 
 interface OutlookContact {
   id: string;
-  displayName: string;
-  changeKey: string;
-  emailAddresses?: { address: string }[];
-  mobilePhone?: string;
+  displayName?: string | null;
+  changeKey?: string | null;
+  emailAddresses?: { address?: string | null }[] | null;
+  mobilePhone?: string | null;
 }
 
-function additional(addresses: (string | undefined)[] | undefined) {
+function additional(addresses: (string | null | undefined)[] | undefined) {
   const values = addresses?.slice(1).filter((value): value is string => !!value);
 
   return values?.length ? values : undefined;
@@ -41,6 +41,22 @@ function googleEntry(person: GooglePerson): DeskEntry {
   };
 }
 
+function outlookEntry(person: OutlookContact): DeskEntry {
+  const email = person.emailAddresses?.[0]?.address ?? undefined;
+  const phone = person.mobilePhone ?? undefined;
+
+  return {
+    id: person.id,
+    kind: 'contact',
+    title: person.displayName || 'Unnamed contact',
+    email,
+    otherEmails: additional(person.emailAddresses?.map(row => row.address)),
+    phone,
+    detail: [email, phone].filter(Boolean).join(' · '),
+    version: person.changeKey ?? undefined,
+  };
+}
+
 export async function readContact(http: DeskHttp, google: boolean, id: string): Promise<DeskEntry> {
   if (google) {
     const person = await http.json<GooglePerson>(people + '/' + segment(id) + '?personFields=' + fields);
@@ -51,11 +67,7 @@ export async function readContact(http: DeskHttp, google: boolean, id: string): 
   const contact = await http.json<OutlookContact>(graph + '/contacts/' + segment(id)
     + '?$select=id,displayName,changeKey,emailAddresses,mobilePhone');
 
-  return {
-    id: contact.id, title: contact.displayName, version: contact.changeKey,
-    otherEmails: additional(contact.emailAddresses?.map(row => row.address)),
-    email: contact.emailAddresses?.[0]?.address, detail: contact.mobilePhone ?? '',
-  };
+  return outlookEntry(contact);
 }
 
 export async function findPeople(http: DeskHttp, google: boolean, query: string) {
@@ -67,16 +79,7 @@ export async function findPeople(http: DeskHttp, google: boolean, query: string)
 
     return {
       partial: !!result['@odata.nextLink'],
-      entries: result.value.map(person => ({
-        id: person.id,
-        kind: 'contact',
-        title: person.displayName || 'Unnamed contact',
-        detail: [person.emailAddresses?.[0]?.address, person.mobilePhone].filter(Boolean).join(' · '),
-        phone: person.mobilePhone,
-        otherEmails: additional(person.emailAddresses?.map(row => row.address)),
-        email: person.emailAddresses?.[0]?.address,
-        version: person.changeKey,
-      })),
+      entries: result.value.map(outlookEntry),
     };
   }
 
