@@ -96,7 +96,7 @@ export class GoogleRealtimeEventHandlerRegistry {
   /**
    * Registers all event handlers with the dispatcher.
    */
-  public async register(): Promise<void> {
+  public register(): void {
     this.dispatcher.on("setupComplete", this.handleSessionCreated.bind(this));
     this.dispatcher.on("serverContent", this.handleServerContent.bind(this));
     this.dispatcher.on("toolCall", this.handleToolCall.bind(this));
