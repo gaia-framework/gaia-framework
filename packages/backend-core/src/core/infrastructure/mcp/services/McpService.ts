@@ -57,17 +57,17 @@ export class McpService {
 
     for (const [name, server] of entries) {
       if (!server.enabled) {
-        this.logger.warn(`[MCP] Skipping disabled MCP server: ${name}`);
+        this.logger.warn("[MCP] Skipping disabled MCP server");
         continue;
       }
 
       if (server.type !== "http" && server.type !== "stdio") {
-        this.logger.warn(`[MCP] Unsupported transport for ${name}. Configure the provider’s Streamable HTTP endpoint with type http.`);
+        this.logger.warn("[MCP] Unsupported transport. Configure the provider’s Streamable HTTP endpoint with type http.");
         continue;
       }
 
       if (!this.transportEnabled(server)) {
-        this.logger.warn(`[MCP] Transport disabled for server: ${name}`);
+        this.logger.warn("[MCP] Server transport disabled");
         continue;
       }
 
@@ -76,11 +76,11 @@ export class McpService {
           this.registerPersonalServer(name, server);
           continue;
         }
-        this.logger.info(`[MCP] Connecting to MCP server: ${name}`);
+        this.logger.info("[MCP] Connecting to MCP server");
         const client = await this.mcpClient.connect(name, server);
         this.clients.set(name, client);
       } catch {
-        this.logger.error(`[MCP] Failed to connect to ${name}`);
+        this.logger.error("[MCP] Failed to connect to MCP server");
       }
     }
 
@@ -124,7 +124,7 @@ export class McpService {
           });
         }
       } catch {
-        this.logger.error(`[MCP] Failed to list tools for server '${serverId}'`);
+        this.logger.error("[MCP] Failed to list tools");
         continue;
       }
     }
@@ -158,9 +158,7 @@ export class McpService {
     const client = this.clients.get(cached.serverId);
     if (!client) throw new Error(`Client for server '${cached.serverId}' not found.`);
 
-    this.logger.info(
-      `[MCP] Executing tool '${cached.toolName}' (fn='${functionName}') on '${cached.serverId}'`
-    );
+    this.logger.info("[MCP] Executing tool");
 
     try {
       const result = await this.mcpClient.callTool(client, cached.toolName, toolArguments, userId);
@@ -170,7 +168,7 @@ export class McpService {
         .map(c => c.text)
         .join("\n");
     } catch {
-      this.logger.error(`[MCP] Error executing tool '${functionName}'`);
+      this.logger.error("[MCP] Error executing tool");
       throw new Error("The MCP server could not complete this request.");
     }
   }

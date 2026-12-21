@@ -29,8 +29,6 @@ export class MessagesController {
         return;
       }
 
-      this.loggerService.info(`Message filters: ${JSON.stringify(filters)}`);
-
       const conversation = await this.conversationService.getConversationById(conversationId);
       if (!conversation) {
         res.status(404).send({ message: 'Conversation not found' });

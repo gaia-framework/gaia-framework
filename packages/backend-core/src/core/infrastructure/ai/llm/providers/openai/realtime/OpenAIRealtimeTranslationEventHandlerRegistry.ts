@@ -26,7 +26,7 @@ export class OpenAIRealtimeTranslationEventHandlerRegistry {
   }
 
   private async handleError(event: OpenAIRealtimeTranslationServerEvent, connectionId: string): Promise<void> {
-    this.loggerService.error(`OpenAI realtime translation error for connectionId=${connectionId}: ${JSON.stringify(event.error ?? event)}`);
+    this.loggerService.error('OpenAI realtime translation error');
     this.emitError({ connectionId, error: event.error ?? event });
   }
 

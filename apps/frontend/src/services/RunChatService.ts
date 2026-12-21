@@ -165,6 +165,10 @@ export class RunChatService {
     return this.client.runs.listRuns(conversationId, { limit: 200, signal });
   }
 
+  getRunInspection(runId: string, signal: AbortSignal) {
+    return this.client.runs.getRunInspection(runId, { signal });
+  }
+
   async getConversationRun(runId: string, signal?: AbortSignal): Promise<RunDto> {
     return this.client.runs.getRun(runId, { signal });
   }

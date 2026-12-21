@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "partial": false,
+  "durationMs": 580,
+  "inputTokens": 250,
+  "outputTokens": 37,
+  "compactions": 0,
+  "status": "completed",
+  "approvals": [
+    "rejected"
+  ],
+  "tools": [
+    {
+      "tool": "custom_1",
+      "status": "rejected"
+    }
+  ],
+  "children": []
+}

@@ -47,3 +47,18 @@
 .run-status-row__time {
   font-variant-numeric: tabular-nums;
 }
+
+.run-status-row__inspect {
+  min-height: 28px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.run-status-row__inspect:hover {
+  color: var(--shell-focus, currentColor);
+}

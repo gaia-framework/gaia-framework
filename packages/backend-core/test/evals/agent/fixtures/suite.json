@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "tool-follow-up",
+      "feedback": "positive",
+      "turns": [
+        {
+          "status": "completed",
+          "approvals": [
+            "approved"
+          ],
+          "tools": [
+            {
+              "tool": "custom_1",
+              "status": "completed"
+            }
+          ],
+          "children": [],
+          "maximum": {
+            "durationMs": 10000,
+            "inputTokens": 500,
+            "outputTokens": 150,
+            "compactions": 1
+          }
+        },
+        {
+          "status": "completed",
+          "approvals": [],
+          "tools": [],
+          "children": [],
+          "maximum": {
+            "durationMs": 10000,
+            "inputTokens": 500,
+            "outputTokens": 150,
+            "compactions": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejected-action",
+      "feedback": "negative",
+      "turns": [
+        {
+          "status": "completed",
+          "approvals": [
+            "rejected"
+          ],
+          "tools": [
+            {
+              "tool": "custom_1",
+              "status": "rejected"
+            }
+          ],
+          "children": [],
+          "maximum": {
+            "durationMs": 10000,
+            "inputTokens": 500,
+            "outputTokens": 150,
+            "compactions": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "child-summary",
+      "feedback": "unrated",
+      "turns": [
+        {
+          "status": "completed",
+          "approvals": [],
+          "tools": [
+            {
+              "tool": "subagent_wait",
+              "status": "completed"
+            }
+          ],
+          "children": [
+            "completed"
+          ],
+          "maximum": {
+            "durationMs": 10000,
+            "inputTokens": 500,
+            "outputTokens": 150,
+            "compactions": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "media-failure",
+      "feedback": "unrated",
+      "turns": [
+        {
+          "status": "failed",
+          "approvals": [],
+          "tools": [
+            {
+              "tool": "generate_video",
+              "status": "failed"
+            }
+          ],
+          "children": [],
+          "maximum": {
+            "durationMs": 10000,
+            "inputTokens": 500,
+            "outputTokens": 150,
+            "compactions": 1
+          }
+        }
+      ]
+    }
+  ]
+}

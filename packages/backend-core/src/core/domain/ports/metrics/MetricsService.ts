@@ -1,6 +1,8 @@
 export type MetricAttributes = Record<string, string | number | boolean>;
 
 export interface MetricsService {
+  /** Allows expensive collectors to stay dormant when telemetry is disabled. */
+  isEnabled?(): boolean;
   incrementRouteRequest(route: string, method: string): void;
   incrementModelRequest(model: string): void;
   recordRequestDuration(durationSeconds: number, route: string, method: string, statusCode: number): void;

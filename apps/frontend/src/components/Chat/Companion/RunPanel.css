@@ -8,11 +8,15 @@
 }
 .run-companion-mount {
   grid-area: 1 / 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   min-height: 0;
   padding-inline: 1rem;
   overflow: clip;
 }
-.run-companion-mount > div { padding-block: .2rem; }
+.run-companion-mount > div { min-width: 0; padding-block: .2rem; }
+.run-companion-mount > .run-status-row__inspect { color: var(--shell-muted); font-size: .78rem; }
 .run-companion-slot[data-status="true"] + .message-container.assistant > .message { padding-top: .25rem; }
 /* The actual transcript row sets the minimum track height, including
    wrapped durations. With status disabled the track closes all the way. */

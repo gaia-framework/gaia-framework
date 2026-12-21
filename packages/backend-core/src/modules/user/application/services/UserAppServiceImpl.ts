@@ -25,7 +25,7 @@ export class UserAppServiceImpl implements UserAppService {
   }
 
   async registerUser(dto: UserRegistrationDto, ip: string, userAgent: string): Promise<User> {
-    this.loggerService.info(`Registering User: ${dto.email}`);
+    this.loggerService.info('Registering user');
     return this.userService.registerUser(dto, ip, userAgent);
   }
 

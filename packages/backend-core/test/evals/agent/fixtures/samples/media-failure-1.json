@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "partial": false,
+  "durationMs": 580,
+  "inputTokens": 250,
+  "outputTokens": 37,
+  "compactions": 0,
+  "status": "failed",
+  "approvals": [],
+  "tools": [
+    {
+      "tool": "generate_video",
+      "status": "failed"
+    }
+  ],
+  "children": []
+}

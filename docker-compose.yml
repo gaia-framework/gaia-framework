@@ -53,6 +53,7 @@ services:
       AZURITE_BLOB_ENDPOINT: http://azurite:10000/devstoreaccount1
       AZURITE_PUBLIC_BLOB_ENDPOINT: ${GAIA_COMPOSE_AZURITE_PUBLIC_BLOB_ENDPOINT:-http://localhost:10000/devstoreaccount1}
       BLOB_STORAGE_BUCKET_NAME: private
+      # Set OTEL_ENABLED=true in apps/backend/.env when using --profile observability.
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-http://otel-collector:4318/v1/traces}
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-http://otel-collector:4318/v1/metrics}
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-http://otel-collector:4318/v1/logs}
@@ -322,34 +323,34 @@ services:
 
   jaeger:
     profiles: ["observability"]
-    image: jaegertracing/all-in-one:latest
-    container_name: jaeger
+    # Grafana Jaeger uses /api/services, removed in Jaeger 2.21.
+    image: jaegertracing/jaeger:2.20.0@sha256:46a886260e04002d8f45e213fc39063fa11a50446048fdaa64786fc0840cb9f8
     ports:
-      - "16686:16686" # Jaeger UI
+      - "127.0.0.1:${GAIA_COMPOSE_JAEGER_PORT:-16686}:16686" # Jaeger UI
     networks:
       - gaia-network
 
   zipkin:
     profiles: ["observability"]
-    image: openzipkin/zipkin:latest
-    container_name: zipkin
+    image: openzipkin/zipkin:3.6.1@sha256:d17e856dcbba7ffeefbbfc252f89ab78a4ab6faed47e646d46daad78f91b5ee2
+    environment:
+      # The image defaults to 500,000 spans in a 160 MiB heap. Keep a small rolling sample.
+      MEM_MAX_SPANS: "10000"
+      JAVA_OPTS: "-Xms96m -Xmx384m -XX:+ExitOnOutOfMemoryError"
     ports:
-      - "9411:9411" # Zipkin UI and API
+      - "127.0.0.1:${GAIA_COMPOSE_ZIPKIN_PORT:-9411}:9411" # Zipkin UI and API
     networks:
       - gaia-network
 
   otel-collector:
     profiles: ["observability"]
-    image: otel/opentelemetry-collector-contrib:latest
-    container_name: otel-collector
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     command: ["--config=/etc/otel-collector.yaml"]
     volumes:
-      - ./infra/observability/otel/otel-collector.local.yaml:/etc/otel-collector.yaml
-      - ./out:/out
+      - ./infra/observability/otel/otel-collector.local.yaml:/etc/otel-collector.yaml:ro
     ports:
-      - "4318:4318"   # OTLP HTTP receiver (from the app)
-      - "55681:55681" # OTLP gRPC
-      - "4317:4317"   # OTLP gRPC
+      - "127.0.0.1:${GAIA_COMPOSE_OTLP_HTTP_PORT:-4318}:4318"   # OTLP HTTP receiver (from the app)
+      - "127.0.0.1:${GAIA_COMPOSE_OTLP_GRPC_PORT:-4317}:4317"   # OTLP gRPC
     networks:
       - gaia-network
     depends_on:
@@ -360,17 +361,19 @@ services:
   
   prometheus:
     profiles: ["observability"]
-    image: prom/prometheus:latest
-    container_name: prometheus
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=31d
+      - --storage.tsdb.retention.size=1GB
     ports:
-      - "9090:9090"
+      - "127.0.0.1:${GAIA_COMPOSE_PROMETHEUS_PORT:-9090}:9090"
     volumes:
-      - ./infra/observability/prometheus/prometheus.default.yml:/etc/prometheus/prometheus.yml
+      - ./infra/observability/prometheus/prometheus.default.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/observability/prometheus/rules:/etc/prometheus/rules:ro
     networks:
       - gaia-network
-    secrets:
-      - gaia_metrics_token
 
   mailpit:
     image: axllent/mailpit:latest
@@ -381,31 +384,31 @@ services:
       - gaia-network
 
   loki:
-    image: grafana/loki:latest
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     profiles: ["observability"]
-    container_name: loki
     command: -config.file=/etc/loki/loki-config.yaml
     ports:
-      - "3100:3100"
+      - "127.0.0.1:${GAIA_COMPOSE_LOKI_PORT:-3100}:3100"
     volumes:
-      - ./infra/observability/loki/loki-config.yaml:/etc/loki/loki-config.yaml
+      - ./infra/observability/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
     networks:
       - gaia-network
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
     profiles: ["observability"]
-    container_name: grafana
     ports:
-      - "3002:3000"
+      - "127.0.0.1:${GAIA_COMPOSE_GRAFANA_PORT:-3002}:3000"
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GAIA_COMPOSE_GRAFANA_PASSWORD:-admin}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
     volumes:
-      - ./infra/observability/grafana/grafana.ini:/etc/grafana/grafana.ini
-      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning
+      - ./infra/observability/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
       - prometheus
       - loki
+      - jaeger
     networks:
       - gaia-network
 
@@ -424,7 +427,5 @@ volumes:
   realtime-media-seaweedfs-data:
 
 secrets:
-  gaia_metrics_token:
-    file: ./infra/observability/prometheus/secrets/gaia_metrics_token.txt
   mqtt_dynsec_admin_password:
     environment: GAIA_COMPOSE_MQTT_DYNSEC_ADMIN_PASSWORD

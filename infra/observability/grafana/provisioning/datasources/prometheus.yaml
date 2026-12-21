@@ -4,6 +4,7 @@ prune: true
 
 datasources:
   - name: Prometheus
+    uid: prometheus
     type: prometheus
     access: proxy
     url: http://prometheus:9090
@@ -15,3 +16,6 @@ datasources:
       allowAsRecordingRulesTarget: false
       prometheusType: Prometheus
       timeInterval: 5s
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          datasourceUid: jaeger

@@ -2,6 +2,44 @@
 
 GAIA uses OpenTelemetry to trace HTTP requests, Express routes, database calls, provider calls, and related backend work. In development or production with OpenTelemetry enabled, the backend also keeps its own request logging and HTTP metrics active.
 
+## Following an agent Run
+
+Start in the [Run inspector](./runs.md#run-inspector) for one conversation. It reads retained metadata after an
+explicit request, including when OpenTelemetry is disabled. For aggregate operations and distributed traces, use the
+[observability profile](../using-gaia/metrics.md#local-observability-stack) and [model telemetry](../using-gaia/model-telemetry.md).
+
+1. The admission trace covers preparation and captures the server trace identity in the execution snapshot.
+2. A worker starts a finite `gaia.run.execute` span for each attempt, with a link back to the admission.
+   Context preparation, recovery, instrumented model requests and tool execution run under that attempt.
+   A worker that parks for approval has finished an attempt. A later resumption starts another.
+   A delivery for an already terminal Run records `already_terminal`. A lost execution lease records
+   `lease_lost`. Neither is a fresh completion.
+3. A decision has its own `gaia.run.approval` span linked to admission. Approval wait uses the persisted request
+   and decision timestamps. An invocation is counted when the function adapter runs. A replay is counted separately.
+4. Open linked traces in Jaeger for timing. Start with the inspector's admission trace ID and use
+   `gaia.run.id` on execution spans to find attempts when the backend only displays outbound links.
+   An ID can outlive sampled or retained traces. Trace access is governed by the observability deployment.
+
+An execution timer omits time parked for approval or child work. Run wall time includes those waits.
+Model reservations, provider calls, assistant replies and token reports each answer a different question.
+The legacy `model_requests_total` retains its configured model identifier. Keep private identifiers out
+of model aliases. New inference metrics group by provider and model family.
+For repeatable regression checks, [export a reviewed evaluation sample](../using-gaia/agent-evaluations.md).
+
+## Export controls
+
+GAIA batches telemetry. It does not wait for the Collector on a request. The periodic metrics reader uses
+`OTEL_METRIC_EXPORT_INTERVAL` (default 60000 ms) and `OTEL_METRIC_EXPORT_TIMEOUT` (default 30000 ms, capped
+at the interval). Choose a cadence comfortably below the local dashboard's two-minute queue freshness window.
+Snapshots run every 15 seconds while enabled. After 45 seconds without a valid snapshot, the SDK skips its
+depth, active and age measurements. Downstream caches can retain older samples. Always check the timestamp.
+
+The SDK assigns an instance ID per process. Automatic host and process resource detection is disabled. The
+export filter strips automatic URL fields, database statements and paths, exception text and raw GenAI content
+from supported span attributes. It preserves operational IDs on spans. Application log messages and custom
+instrumentation can still contain sensitive data. Keep personal data out of custom labels, span names, log
+messages and `OTEL_RESOURCE_ATTRIBUTES`. Use separate collector and dashboard access controls.
+
 ## Express 5 Router Instrumentation
 
 GAIA runs on Express 5, which uses the standalone `router` package for middleware and route dispatch. OpenTelemetry's router instrumentation creates spans for matched router layers so traces can show middleware, mounted routers, and request handlers.

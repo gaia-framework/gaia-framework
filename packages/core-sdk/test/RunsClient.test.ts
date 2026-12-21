@@ -4,6 +4,27 @@ import { ApiClientError } from "../src/clients/AuthClient.js";
 import { RunsClient } from "../src/clients/RunsClient.js";
 import type { Transport } from "../src/transport/index.js";
 
+test('Run inspection uses the public client and preserves incomplete, estimated usage', async () => {
+  const { RunsClient: PublicClient } = await import('../src/index.js');
+  const signal = new AbortController().signal;
+  const inspection = {
+    runId: 'run/1', status: 'completed', createdAt: '2026-11-06T09:00:00.000Z',
+    context: {}, gaps: ['snapshot_unavailable'],
+    usage: { reservations: 1, unpriced: 0, missingTokenReports: 1, estimatedCostMicroUnits: 7 },
+    timeline: [{ kind: 'reservation', at: '2026-11-06T09:00:01.000Z', usage: { estimatedCostMicroUnits: 7 } }],
+  };
+  const client = new PublicClient({ request: async (path, options, token) => {
+    assert.equal(path, '/runs/run%2F1/inspection');
+    assert.equal(options?.method, 'GET');
+    assert.equal(options?.signal, signal);
+    assert.equal(token, 'test-token');
+    return Response.json(inspection);
+  } });
+
+  assert.deepEqual(await client.getRunInspection('run/1', { signal, token: 'test-token' }), inspection);
+  await assert.rejects(createClient(Response.json({ error: 'Run not found' }, { status: 404 })).getRunInspection('absent'), ApiClientError);
+});
+
 const createClient = (response: Response) => new RunsClient({
   request: async () => response,
 } satisfies Transport);

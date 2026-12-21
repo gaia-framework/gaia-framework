@@ -889,10 +889,9 @@ async function configureExternalTools(
 
   externalTools.forEach((tool) => {
     container.bind<Tool>(CoreTypes.ToolSymbol).toConstantValue(tool);
-    const mappingKeys = Object.keys(tool.getFunctionMappings());
-    loggerService.info(
-      `Bound external tool (${tool.constructor.name}) with functions: ${mappingKeys.join(', ')}`
-    );
+    loggerService.info("Registered external tool.", {
+      functionCount: Object.keys(tool.getFunctionMappings()).length,
+    });
   });
 
   container
