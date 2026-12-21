@@ -662,8 +662,11 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
                   if (text || hasVisibleMessageContent(message, showReasoningText, showToolInvocations))
                     experience.visible(element, parentRunId, 'first_activity');
                   if (text) experience.visible(element, parentRunId, 'first_text');
-                  if (!message.isStreaming && runs.some(run => run.id === parentRunId && run.status === 'completed'
-                    && run.resultMessageId === message.id)) experience.visible(element, parentRunId, 'final_render');
+                  // The terminal event can identify the saved message before the Run list refreshes.
+                  if (!message.isStreaming && message.id && (experience.isResult(parentRunId, message.id)
+                    || runs.some(run => run.id === parentRunId && run.status === 'completed' && run.resultMessageId === message.id))) {
+                    experience.visible(element, parentRunId, 'final_render');
+                  }
                 }
                 if (!message.id) return;
                 if (element) messageElements.current.set(message.id, element);

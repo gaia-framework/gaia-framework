@@ -751,7 +751,7 @@ export class RunAppServiceImpl implements RunAppService {
 
     return withinRun(execute, (batch, created) => {
       if (created?.runId) sink.submit(created.runId, batch);
-    }, 'admission');
+    }, { phase: 'admission', observer: sink });
   }
 
   private async resolveRunPlacement(request: CreateRunRequestDto, startedAt: number, explicitPlacementOnly: boolean) {

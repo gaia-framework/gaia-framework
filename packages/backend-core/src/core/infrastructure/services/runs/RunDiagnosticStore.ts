@@ -66,12 +66,13 @@ export class RunDiagnosticStore implements RunDiagnosticSink {
       this.metrics.recordHistogram('run_context_utilization_percent',
         100 * counts.beforePreparationTokens / counts.usableInputTokens, {});
     }
+  }
 
-    for (const op of batch.operations) {
-      if (op.kind !== 'retry' || op.waitMs === undefined) continue;
-      this.metrics.recordHistogram('run_sdk_backoff_ms', op.waitMs, {});
-      if (op.retries) this.metrics.incrementCounter('run_sdk_retries_total', op.retries, {});
-    }
+  retry(waitMs: number, retries: number) {
+    recordTelemetry(() => {
+      this.metrics.recordHistogram('run_sdk_backoff_ms', waitMs, {});
+      if (retries) this.metrics.incrementCounter('run_sdk_retries_total', retries, {});
+    });
   }
 
   private async drain() {

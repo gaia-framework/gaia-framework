@@ -128,7 +128,7 @@ export class TracedRunEngine implements RunEngine {
         if (error instanceof RunExecutionLeaseLostError) observeAttemptOutcome(input.runId, 'lease_lost');
         throw error;
       }
-    }, batch => sink.submit(input.runId, batch), 'attempt', input.runId);
+    }, batch => sink.submit(input.runId, batch), { runId: input.runId, observer: sink });
   }
 
   private async execute(input: StartRunInput): Promise<void> {

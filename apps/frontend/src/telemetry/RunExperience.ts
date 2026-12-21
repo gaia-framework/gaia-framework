@@ -1,7 +1,12 @@
 import type { RunExperience as Batch, RunExperienceStage as Stage, RunsClient } from '@gaia-framework/browser-sdk';
 
 type Transport = Pick<RunsClient, 'recordRunExperience' | 'getRunExperienceConfig'>;
-type Marker = { start: number; pending: Set<Stage> };
+type Marker = {
+  start: number;
+  pending: Set<Stage>;
+  approvalId?: string;
+  resultMessageId?: string;
+};
 
 /** All timing boundaries are local. Identifiers never leave the client. */
 export class RunExperience {
@@ -60,7 +65,37 @@ export class RunExperience {
     this.pending.delete(key);
   }
 
-  approvalReceived(requestId: string) {
+  decision(runId: string, approvalId: string) {
+    const key = 'resume:' + runId;
+    this.forget(key);
+    const marker = this.start(key, ['approval_resume']);
+    if (marker) marker.approvalId = approvalId;
+
+    return () => {
+      if (this.pending.get(key) === marker) this.forget(key);
+    };
+  }
+
+  resumed(runId: string, nextApprovalId?: string) {
+    const key = 'resume:' + runId;
+    if (nextApprovalId && this.pending.get(key)?.approvalId === nextApprovalId) return;
+
+    this.finish(key, 'approval_resume');
+  }
+
+  completed(runId: string, resultMessageId?: string | null) {
+    this.resumed(runId);
+    const marker = this.pending.get(runId);
+    if (marker && resultMessageId) marker.resultMessageId = resultMessageId;
+  }
+
+  isResult(runId: string, messageId: string) {
+    return this.pending.get(runId)?.resultMessageId === messageId;
+  }
+
+  approvalReceived(requestId: string, runId?: string) {
+    if (runId) this.resumed(runId, requestId);
+
     // Recovery and the live stream can both surface the same pending approval.
     if (!this.enabled || document.hidden || this.approvals.has(requestId)) return;
 
@@ -74,7 +109,10 @@ export class RunExperience {
     if (!this.rate || document.hidden || start < this.visibleSince) return;
     if (this.pending.has(key) || Math.random() >= this.rate) return;
     if (this.pending.size >= 64) this.pending.delete(this.pending.keys().next().value!);
-    this.pending.set(key, { start, pending: new Set(stages) });
+    const marker: Marker = { start, pending: new Set(stages) };
+    this.pending.set(key, marker);
+
+    return marker;
   }
 
   finish(key: string, stage: Stage) {

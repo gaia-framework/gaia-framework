@@ -4,7 +4,7 @@ import { setImmediate as tick } from 'node:timers/promises';
 import { ConfigService } from '@gaia-framework/config';
 import type { Knex } from 'knex';
 import sinon from 'sinon';
-import type { OperationBatch } from '../../../../shared/utils/diagnostics/RunOperations.js';
+import { observeToolStart, recordOperation, withinRun, type OperationBatch } from '../../../../shared/utils/diagnostics/RunOperations.js';
 import { TelemetryMetricsService } from '../telemetry/TelemetryMetricsService.js';
 import { RunDiagnosticStore } from './RunDiagnosticStore.js';
 
@@ -54,8 +54,24 @@ describe('Run diagnostic writer', () => {
     sinon.assert.calledWithExactly(metrics.incrementCounter, 'run_diagnostics_dropped_total', 1, { reason: 'storage' });
     sinon.assert.calledTwice(metrics.incrementCounter.withArgs('run_diagnostic_warnings_total'));
     sinon.assert.calledTwice(metrics.recordHistogram.withArgs('run_context_utilization_percent', 40));
-    sinon.assert.calledTwice(metrics.recordHistogram.withArgs('run_sdk_backoff_ms', 35));
+    sinon.assert.notCalled(metrics.recordHistogram.withArgs('run_sdk_backoff_ms'));
     assert(!JSON.stringify(metrics.incrementCounter.args).includes('sensitive'));
+  });
+
+  it('keeps retry and repetition metrics beyond the retained operation limit without double counting', async () => {
+    const { store, metrics, insert } = writer();
+    await withinRun(async () => {
+      for (let i = 0; i < 101; i++) recordOperation(batch.operations[0]);
+      for (let n = 0; n < 4; n++) observeToolStart('private-tool');
+    }, data => store.submit('run', data), { observer: store });
+    await tick();
+
+    assert.equal(metrics.recordHistogram.withArgs('run_sdk_backoff_ms', 35).callCount, 101);
+    assert.equal(metrics.incrementCounter.withArgs('run_sdk_retries_total', 1).callCount, 101);
+    sinon.assert.calledOnce(metrics.incrementCounter.withArgs('run_diagnostic_warnings_total', 1, { reason: 'repeated_tool' }));
+    const evidence = insert.firstCall.args[0].diagnostics;
+    assert.equal(JSON.parse(evidence).truncated, true);
+    assert(!evidence.includes('private-tool'));
   });
 
   it('does not write when disabled and does not let a broken meter block persistence', async () => {

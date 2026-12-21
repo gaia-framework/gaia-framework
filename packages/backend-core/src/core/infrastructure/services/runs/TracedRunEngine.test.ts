@@ -98,6 +98,7 @@ describe('TracedRunEngine', () => {
     const wrapped = new TracedRunEngine(engine, { isEnabled: () => false } as MetricsService, {
       enabled: true,
       voice: sinon.stub(),
+      retry: sinon.stub(),
       submit: (_, batch) => statuses.push(batch.operations[0].status),
     });
     const input = { runId: 'a' } as StartRunInput;

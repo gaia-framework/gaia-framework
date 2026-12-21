@@ -849,6 +849,56 @@ describe('RunChatService', () => {
     expect(cancelRun).toHaveBeenCalledWith('run-1', {});
   });
 
+  it('measures each approval once when recovery confirms progress before the stream reconnects', async () => {
+    vi.useFakeTimers();
+    const pending = (approvalRequestId: string) => ({
+      runId: 'run', status: 'running', statusDetail: 'waiting_for_approval', pendingApproval: { approvalRequestId },
+    });
+    const recordRunExperience = vi.fn().mockResolvedValue(undefined);
+    const getRunRecovery = vi.fn()
+      .mockResolvedValueOnce(pending('first'))
+      .mockResolvedValueOnce(pending('second'))
+      .mockResolvedValueOnce({ runId: 'run', status: 'running' })
+      .mockResolvedValueOnce({ runId: 'run', status: 'completed', resultMessageId: 'result' });
+    const service = new RunChatService({ runs: {
+      getRunRecovery, recordRunExperience,
+      getRunExperienceConfig: async () => ({ sampleRate: 1, inspectionEnabled: true }),
+      getRunResult: async () => ({ message: { id: 'result', content: [] } }),
+      approveRunApproval: vi.fn(), rejectRunApproval: vi.fn(),
+    } } as any);
+    const disconnect = service.experience.connect();
+
+    try {
+      await Promise.resolve();
+      service.experience.start('run', ['final_render']);
+      await service.approveRunApproval('run', 'first');
+      vi.advanceTimersByTime(10);
+      await service.recoverRun('run');
+      vi.advanceTimersByTime(32);
+      await service.recoverRun('run');
+
+      await vi.advanceTimersByTimeAsync(5000);
+      await service.rejectRunApproval('run', 'second');
+      vi.advanceTimersByTime(75);
+      await service.recoverRun('run');
+      await service.approveRunApproval('run', 'third');
+      vi.advanceTimersByTime(15);
+      await service.recoverRun('run');
+
+      expect(service.experience.isResult('run', 'result')).toBe(true);
+      expect(service.experience.isResult('run', 'earlier')).toBe(false);
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(recordRunExperience.mock.calls.flatMap(([batch]) => batch.samples)).toEqual([
+        { stage: 'approval_resume', durationMs: 42 },
+        { stage: 'approval_resume', durationMs: 75 },
+        { stage: 'approval_resume', durationMs: 15 },
+      ]);
+    } finally {
+      disconnect();
+      vi.useRealTimers();
+    }
+  });
+
   it('returns a non-terminal recovery state without requesting a result', async () => {
     const getRunRecovery = vi.fn().mockResolvedValue({
       runId: 'run-1',

@@ -171,7 +171,9 @@ other dimension. No message IDs, Run IDs, text or device details are sent with t
 measurements. They cannot be joined to a particular Run.
 
 - First activity, first text and final display measure local progress from a submitted
-  turn. Approval display starts at client receipt. Resume starts at the decision.
+  turn. Approval display starts at client receipt. Resume measures from the decision
+  to observed progress, including a recovered completion or the next approval request.
+  Seeing the same pending request again does not count as progress.
   Catch-up measures recovery after a disrupted stream. Voice playback observes local
   player progress. Missing boundaries produce no measurement. The reports are sampled
   client observations, unsuitable for billing or access decisions.
@@ -186,6 +188,8 @@ measurements. They cannot be joined to a particular Run.
 - Failure labels use bounded categories and HTTP statuses where available. Unknown
   errors stay unknown. SDK retry and backoff reporting covers instrumented OpenAI
   clients. Other providers may retry internally without emitting this detail.
+  Aggregate retries and repeated-tool warnings continue after the inspector reaches
+  its limit of 100 recorded operations per attempt.
 - Check `up{job="gaia-collector-internal"}` for the Collector's own metrics on port
   8888. Check exporter queues, refused data and failed sends separately. A healthy scrape
   alone cannot establish delivery. The local rules also flag diagnostic write drops

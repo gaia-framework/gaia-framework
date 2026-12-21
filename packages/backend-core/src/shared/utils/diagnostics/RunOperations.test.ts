@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { OpenAIClient } from '../../../core/infrastructure/ai/llm/providers/openai/OpenAIClient.js';
 import { providerFailure } from '../../../core/infrastructure/services/telemetry/providerFailure.js';
 import { ExperienceSchema, FeedbackSchema } from '../../../core/infrastructure/api/v1/requests/runs/RunInspectionRequestSchema.js';
-import { contextCounts, recordOperation, withinRun, type OperationBatch } from './RunOperations.js';
+import { contextCounts, observeToolStart, recordOperation, withinRun, type OperationBatch } from './RunOperations.js';
 import { generatedDownload, mediaStage } from './MediaStages.js';
 import { releaseLabel } from './release.js';
 
@@ -15,8 +15,8 @@ describe('Run operation evidence', () => {
       contextCounts({ count: n, invalid: -1 });
       await delay(2);
       for (let i = 0; i < n; i++) {
-        recordOperation({ kind: 'tool', name: 'other', status: 'completed', at: new Date().toISOString() },
-          n === 5 ? 'private-name' : String(i % 2));
+        observeToolStart(n === 5 ? 'private-name' : String(i % 2));
+        recordOperation({ kind: 'tool', name: 'other', status: 'completed', at: new Date().toISOString() });
       }
     }, batch => batches.push(batch))));
     const short = batches.find(b => b.context.count === 5)!;

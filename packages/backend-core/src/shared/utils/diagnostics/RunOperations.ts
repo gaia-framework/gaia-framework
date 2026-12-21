@@ -24,9 +24,18 @@ export interface OperationBatch {
   truncated: boolean;
 }
 
-interface Scope {
-  batch: OperationBatch;
+export interface RetryObserver {
+  retry(waitMs: number, retries: number): void;
+}
+
+interface RunObservation {
+  phase?: 'attempt' | 'admission';
   runId?: string;
+  observer?: RetryObserver;
+}
+
+interface Scope extends RunObservation {
+  batch: OperationBatch;
   outcome?: string;
   lastTool?: string;
   streak: number;
@@ -57,9 +66,28 @@ export function contextCounts(counts: Record<string, number | undefined>): void 
 }
 
 /** This is a diagnostic signal only. Repeated calls can be intentional. Never inspect arguments. */
-export function recordOperation(operation: Operation, toolIdentity?: string): void {
+export function observeToolStart(toolIdentity: string): void {
   const scope = current.getStore();
   if (!scope || scope.closed) return;
+
+  // Concurrent tools can finish in a different order from the one the agent initiated.
+  scope.streak = toolIdentity === scope.lastTool ? scope.streak + 1 : 1;
+  scope.lastTool = toolIdentity;
+  if (scope.streak === 4 && !scope.batch.warnings.includes('repeated_tool')) {
+    scope.batch.warnings.push('repeated_tool');
+  }
+}
+
+export function recordOperation(operation: Operation): void {
+  const scope = current.getStore();
+  if (!scope || scope.closed) return;
+
+  // The inspector has a storage cap. The operational metrics still cover every retry.
+  if (operation.kind === 'retry' && operation.waitMs !== undefined) {
+    try {
+      scope.observer?.retry(operation.waitMs, operation.retries ?? 0);
+    } catch { /* A failed observer must not interrupt the SDK. */ }
+  }
 
   const batch = scope.batch;
   if (batch.operations.length >= 100) {
@@ -68,11 +96,6 @@ export function recordOperation(operation: Operation, toolIdentity?: string): vo
   }
 
   batch.operations.push(operation);
-  if (toolIdentity) {
-    scope.streak = toolIdentity === scope.lastTool ? scope.streak + 1 : 1;
-    scope.lastTool = toolIdentity;
-    if (scope.streak >= 4 && !batch.warnings.includes('repeated_tool')) batch.warnings.push('repeated_tool');
-  }
 }
 
 export function startOperation() {
@@ -84,11 +107,10 @@ export function startOperation() {
 export async function withinRun<T>(
   work: () => Promise<T>,
   submit: (batch: OperationBatch, result?: T) => void,
-  phase: 'attempt' | 'admission' = 'attempt',
-  runId?: string,
+  options: RunObservation = {},
 ): Promise<T> {
   const scope: Scope = {
-    runId,
+    ...options,
     batch: { operations: [], context: {}, warnings: [], truncated: false }, closed: false, streak: 0,
   };
 
@@ -104,7 +126,7 @@ export async function withinRun<T>(
       throw error;
     } finally {
       scope.closed = true;
-      if (phase === 'attempt') {
+      if (scope.phase !== 'admission') {
         const outcome = status === 'error' && !['lease_lost', 'failed'].includes(scope.outcome ?? '')
           ? status : scope.outcome ?? status;
         scope.batch.operations.unshift({ kind: 'attempt', ...timing(), status: outcome });
