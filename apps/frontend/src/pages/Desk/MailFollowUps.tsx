@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { DeskEntry, MailFollowUp } from '@gaia-framework/core-sdk';
 import { useServices } from '../../hooks/useServices';
-import type { Account } from './DeskForm';
+import { AccountHint, type Account } from './DeskForm';
 
 const states: Record<MailFollowUp['status'], string> = {
   waiting: 'Waiting for a reply', due: 'Time to follow up', reply: 'Reply received',
@@ -23,7 +23,7 @@ function localDeadline(value: string) {
   return date;
 }
 
-export default function MailFollowUps({ accounts, close }: Readonly<{ accounts: Account[]; close: () => void }>) {
+export default function MailFollowUps({ accounts, close, accountsReady = true }: Readonly<{ accounts: Account[]; accountsReady?: boolean; close: () => void }>) {
   const { insightsService, integrationsService } = useServices();
   const [items, setItems] = useState<MailFollowUp[]>([]);
   const [account, choose] = useState<Account>();
@@ -68,6 +68,7 @@ export default function MailFollowUps({ accounts, close }: Readonly<{ accounts: 
 
   function loadSent(next?: Account) {
     choose(next);
+    setTime('');
     setEntries([]);
     select(undefined);
     report('');
@@ -101,15 +102,16 @@ export default function MailFollowUps({ accounts, close }: Readonly<{ accounts: 
   }
 
   return <section className="desk-form">
-    <div className="desk-line"><h2>Mail follow-ups</h2><button disabled={busy} onClick={close}>Done</button></div>
+    <div className="desk-line"><h2 tabIndex={-1}>Mail follow-ups</h2><button disabled={busy} onClick={close}>Done</button></div>
     <p>Ask Insights to check for a reply to a specific sent message. GAIA won’t send a reminder to the recipient.</p>
     <fieldset disabled={busy}>
       {readable.length ? <label>Check sent mail in
-        <select value={account ? readable.indexOf(account) : -1} onChange={event => loadSent(readable[Number(event.target.value)])}>
+        <select title={account?.label} value={account ? readable.indexOf(account) : -1} onChange={event => loadSent(readable[Number(event.target.value)])}>
           <option value={-1}>Choose a mailbox</option>
           {readable.map((item, index) => <option key={item.provider + item.id} value={index}>{item.label}</option>)}
         </select>
-      </label> : <p>Enable mailbox reading in Integrations and follow-ups in Insights to get started.</p>}
+      </label> : accountsReady && <p>Enable mailbox reading in Integrations and follow-ups in Insights to get started.</p>}
+      <AccountHint account={account} />
       {entries.length > 0 && <div className="desk-results">{entries.map(entry =>
         <button key={entry.id} aria-pressed={selected?.id === entry.id} onClick={() => select(entry)}>
           <strong>{entry.title}</strong><span>{entry.followUpEmail} · {entry.detail}</span>
@@ -124,7 +126,7 @@ export default function MailFollowUps({ accounts, close }: Readonly<{ accounts: 
     </fieldset>
     <div role="status">{busy ? 'Checking…' : message}</div>
     {items.map(item => <div className="desk-row" key={item.id}>
-      <div><strong>{item.expectedEmail}</strong><span>{states[item.status]} · {new Date(item.dueAt).toLocaleString()}</span>
+      <div><strong>{item.expectedEmail}</strong><span>{states[item.status]} · {new Date(item.dueAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {zone}</span>
         <span>{accounts.find(a => a.provider === item.provider && a.id === item.providerAccountId)?.label ?? item.provider}</span>
       </div>
       <button disabled={busy} onClick={() => void change(() => stop(item.id))}>Remove</button>

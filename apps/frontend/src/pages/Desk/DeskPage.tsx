@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FiFileText, FiInbox, FiUsers, FiMail } from 'react-icons/fi';
+import { FiFileText, FiInbox, FiUsers, FiMail, FiSearch, FiRefreshCw, FiChevronRight } from 'react-icons/fi';
 import type { DeskInput, DeskItem, DeskEntry } from '@gaia-framework/core-sdk';
 import { useServices } from '../../hooks/useServices';
 import { useTheme } from '../../hooks/useTheme';
@@ -57,6 +57,8 @@ export default function DeskPage() {
   const lock = useRef(false);
   const generation = useRef(0);
   const root = useRef<HTMLElement>(null);
+  const errorAlert = useRef<HTMLDivElement>(null);
+  const accountsReady = loadingAccounts === 0 && unavailable.length === 0;
 
   useEffect(() => {
     const current = ++generation.current;
@@ -113,7 +115,16 @@ export default function DeskPage() {
 
   useEffect(() => {
     root.current?.scrollTo?.(0, 0);
-  }, [id, editing]);
+    if (editing || tracking || item) {
+      root.current?.querySelector<HTMLElement>('.desk-form h2, .desk-review h2')?.focus({ preventScroll: true });
+    }
+  }, [id, editing, tracking, item]);
+
+  useEffect(() => {
+    if (!error) return;
+    errorAlert.current?.focus();
+    errorAlert.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error]);
 
   function home() {
     setEditing(undefined);
@@ -178,8 +189,8 @@ export default function DeskPage() {
     setEditing({ input: { kind, title: ['compare', 'organize', 'summary'].includes(kind) ? labels[kind] : '', provider: 'local' } });
   }
 
-  function writeTo(person: DeskEntry) {
-    const { id, email, version } = person;
+  function writeTo(person: DeskEntry, email = person.email) {
+    const { id, version } = person;
     if (!email || !version) return;
     setEditing({ input: {
       kind: 'draft', provider: 'local', title: '', to: [email],
@@ -189,32 +200,39 @@ export default function DeskPage() {
 
   const matches = (text: string) => text.toLowerCase().includes(query.toLowerCase().trim());
   const records = items.filter(record =>
-    matches(record.input.title) || matches(record.input.email ?? '') ||
+    matches(record.input.title) || matches(labels[record.input.kind] ?? '') || matches(record.input.email ?? '') ||
     record.input.to?.some(matches) || matches(record.status) || matches(statusLabels[record.status] ?? ''))
     .sort((left, right) => Number(right.status === 'pending') - Number(left.status === 'pending'));
-  const people = contacts.filter(person => matches(person.title + ' ' + person.detail));
+  const people = contacts.filter(person =>
+    [person.title, person.detail, person.alias, person.email, ...(person.otherEmails ?? [])].some(text => text && matches(text)));
 
   return <main ref={root} className={'desk-page workspace-page-scroll ' + theme} data-bs-theme={theme}>
     <div className="workspace-page-body">
       <WorkspacePageHeader title="Personal desk" icon={<FiInbox />}
         description="Manage contacts, draft replies and review files before saving.">
         <Link to="/integrations">Integrations</Link>
-        {id ? <button onClick={home} disabled={busy}>All items</button> :
-          <button disabled={busy || !!editing || !!tracking} onClick={() => refresh(count => count + 1)}>Refresh</button>}
+        {!editing && !tracking && <button disabled={busy} onClick={() => refresh(count => count + 1)}>
+          <FiRefreshCw aria-hidden /> {id ? 'Reload item' : 'Refresh'}
+        </button>}
+        {id && !item && <button onClick={home} disabled={busy}>All items</button>}
       </WorkspacePageHeader>
-      {error && <div role="alert" className="desk-selection">
-        <span>{error}</span>
-        {!editing && id && <button disabled={busy} onClick={() => refresh(count => count + 1)}>Reload item</button>}
-      </div>}
+      {error && <div ref={errorAlert} tabIndex={-1} role="alert" className="desk-selection">{error}</div>}
       {busy && <div role="status">Checking your desk…</div>}
       {!busy && loadingAccounts > 0 && <p role="status">Checking connected accounts… Private items are available.</p>}
-      {editing && <DeskForm value={editing.input} accounts={accounts} contacts={contacts} items={items}
-        pending={busy} cancel={() => setEditing(undefined)}
+      {unavailable.length > 0 && <p role="status">
+        Couldn’t load {unavailable.join(' or ')} accounts. {editing || tracking ? 'Return to your desk to refresh.' : 'Refresh to try again.'}
+      </p>}
+      {editing && <DeskForm accountsReady={accountsReady} value={editing.input} accounts={accounts} contacts={contacts} items={items}
+        pending={busy} cancel={() => {
+          report('');
+          setEditing(undefined);
+        }}
         submit={input => void perform(() => desk.prepareDesk({ ...input, id: editing.id, revision: editing.revision }))} />}
       {!editing && item && item.id === id && <DeskReview item={item} busy={busy} close={home} download={() => void download(item)}
         check={() => desk.checkDeskDraft(item.id)}
         canCopyToCloud={accounts.some(account => permitted(account, 'document'))}
         edit={mode => {
+          report('');
           if (mode === 'edit') setEditing({ input: item.input, id: item.id, revision: item.revision });
           else if (mode === 'attach') setEditing({ input: {
             kind: 'draft', provider: 'local', attachmentId: item.id,
@@ -229,8 +247,8 @@ export default function DeskPage() {
           else setEditing({ input: { ...item.input, kind: mode === 'send' ? 'send' : item.input.kind } });
         }}
         choose={decision => void perform(() => decide(item, decision))} />}
-      {!id && tracking === 'inbox' && <InboxBriefings accounts={accounts} close={() => setTracking(undefined)} />}
-      {!id && tracking === 'replies' && <MailFollowUps accounts={accounts} close={() => setTracking(undefined)} />}
+      {!id && tracking === 'inbox' && <InboxBriefings accountsReady={accountsReady} accounts={accounts} close={() => setTracking(undefined)} />}
+      {!id && tracking === 'replies' && <MailFollowUps accountsReady={accountsReady} accounts={accounts} close={() => setTracking(undefined)} />}
       {!tracking && !editing && !id && !busy && <>
         <div className="desk-groups">{groups.map(group => <section key={group.title}>
           <h2><group.icon aria-hidden /> {group.title}</h2>
@@ -256,33 +274,53 @@ export default function DeskPage() {
               </select>}
           </div>
         </section>)}</div>
-        {unavailable.length > 0 && <p role="status">Couldn’t load {unavailable.join(' or ')} accounts. Refresh to try again.</p>}
-        {!loadingAccounts && !accounts.length && !unavailable.length && !error && <p>Using private storage. Connect Google or Microsoft for mailbox and cloud actions.</p>}
+        {accountsReady && !accounts.length && !error && <p>Using private storage. Connect Google or Microsoft for mailbox and cloud actions.</p>}
         <label className="desk-filter">Find items or people
-          <input type="search" placeholder="Search by name, address or status" value={query} onChange={e => setQuery(e.target.value)} />
+          <span className="workspace-search">
+            <FiSearch aria-hidden />
+            <input type="search" placeholder="Name, address or status" value={query} onChange={e => setQuery(e.target.value)} />
+          </span>
         </label>
         <div className="desk-columns">
           <section><h2>Reviews and recent items</h2>
             {records.length === 0 && <p>{query ? 'No matching items.' : 'Drafts and requests from GAIA will appear here.'}</p>}
             {records.map(record => <Link className="desk-row" key={record.id} to={'/desk/' + encodeURIComponent(record.id)}>
               <div><strong>{record.input.title}</strong>
-                <span>{labels[record.input.kind]} · {new Date(record.createdAt).toLocaleString()}</span></div>
-              <span data-status={record.status}>{statusLabels[record.status] ?? 'Check status'}</span>
+                <span>{labels[record.input.kind]} · {new Date(record.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
+              <span className="desk-state">
+                <span data-status={record.status}>{statusLabels[record.status] ?? 'Check status'}</span>
+                <FiChevronRight aria-hidden />
+              </span>
             </Link>)}
           </section>
           <section><h2>Private contacts</h2>
             {people.length === 0 && <p>{query ? 'No matching contacts.' : 'Save a contact to use it in a draft.'}</p>}
             {people.map(person => <div className="desk-row" key={person.id}>
-              <div><strong>{person.title}</strong><span>{person.detail}</span></div>
-              {person.email && person.version && <button onClick={() => writeTo(person)} aria-label={'Email ' + person.title}>
-                <FiMail aria-hidden /> Email
-              </button>}
-              <button aria-label={'Edit ' + person.title} onClick={() => setEditing({ input: {
-                kind: 'contact', provider: 'local', title: person.title, email: person.email, alias: person.alias,
-                otherEmails: person.otherEmails, relationship: person.relationship, importantDate: person.importantDate,
-                recipientSources: items.find(row => row.id === person.id)?.input.recipientSources,
-                phone: person.phone, resourceId: person.id, version: person.version,
-              } })}>Edit</button>
+              <div>
+                <strong>{person.title}</strong>
+                {person.email && person.version && person.otherEmails?.length ? <>
+                  <span>{[person.alias, person.phone, person.relationship, person.importantDate].filter(Boolean).join(' · ')}</span>
+                  <div className="desk-addresses">
+                    {[person.email, ...person.otherEmails].map(email =>
+                      <button key={email} onClick={() => writeTo(person, email)}
+                        aria-label={'Draft email to ' + person.title + ' at ' + email}>
+                        <FiMail aria-hidden /> {email}
+                      </button>)}
+                  </div>
+                </> : <span>{person.detail}</span>}
+              </div>
+              <span className="desk-person-actions">
+                {person.email && person.version && !person.otherEmails?.length && <button onClick={() => writeTo(person)}
+                  aria-label={'Draft email to ' + person.title + ' at ' + person.email}>
+                  <FiMail aria-hidden /> Draft
+                </button>}
+                <button aria-label={'Edit ' + person.title} onClick={() => setEditing({ input: {
+                  kind: 'contact', provider: 'local', title: person.title, email: person.email, alias: person.alias,
+                  otherEmails: person.otherEmails, relationship: person.relationship, importantDate: person.importantDate,
+                  recipientSources: items.find(row => row.id === person.id)?.input.recipientSources,
+                  phone: person.phone, resourceId: person.id, version: person.version,
+                } })}>Edit</button>
+              </span>
             </div>)}
           </section>
         </div>

@@ -75,7 +75,7 @@ export default function DeskReview({ item, busy, choose, edit, download, close, 
   const saved = item.status === 'completed';
   const email = input.kind === 'draft' || input.kind === 'send';
   const fieldLabels = email ? { ...caption, title: 'Subject', body: 'Message' } : caption;
-  const reviewLabel = input.kind === 'send' ? 'Review before sending' : 'Review before saving';
+  const reviewLabel = input.kind === 'send' ? 'Review before sending' : 'Review changes';
   const action = privateItem ? 'Save privately' : labels[input.kind];
   const copyable = saved && ['draft', 'document'].includes(input.kind);
   const entries = Object.entries(input).filter(([field]) => field !== 'provider' && field !== 'kind');
@@ -92,7 +92,7 @@ export default function DeskReview({ item, busy, choose, edit, download, close, 
     <div className="desk-line">
       <div>
         <span className="desk-caption">{pending ? reviewLabel : statusLabels[item.status]} · Revision {item.revision}</span>
-        <h2>{labels[input.kind] ?? 'Unsupported action'}</h2>
+        <h2 tabIndex={-1}>{labels[input.kind] ?? 'Unsupported action'}</h2>
       </div>
       <button type="button" onClick={close} disabled={busy}>Close</button>
     </div>

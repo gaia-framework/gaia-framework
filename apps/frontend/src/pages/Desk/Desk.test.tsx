@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
   mailFollowUps: vi.fn(async () => ({ items: [] })),
   followMail: vi.fn(),
   searchDesk: vi.fn(),
-  listDesk: vi.fn(async () => ({ items: [], contacts: [] })),
+  listDesk: vi.fn(async (): Promise<{ items: DeskItem[]; contacts: DeskEntry[] }> => ({ items: [], contacts: [] })),
   prepareDesk: vi.fn(),
 }));
 const integrationsService = vi.hoisted(() => ({
@@ -82,8 +82,9 @@ describe('Personal desk', () => {
     fireEvent.click(screen.getByRole('button', { name: /Read copy/ }));
     const action = screen.getByLabelText('Action');
     fireEvent.change(action, { target: { value: 'unread' } });
-    expect(screen.getByRole('button', { name: /New copy/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Read copy/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /New copy/, pressed: true })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Read copy/, pressed: true })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Remove New copy/ })).toBeEnabled();
     fireEvent.change(action, { target: { value: 'read' } });
     expect(screen.getByRole('alert')).toHaveTextContent('Read copy');
     expect(screen.getByText('Review')).toBeDisabled();
@@ -126,6 +127,51 @@ describe('Personal desk', () => {
     expect(screen.getByText('Review')).toBeEnabled();
   });
 
+  it('clears old matches on editing the query and ignores late responses for an earlier search', async () => {
+    const previous = Promise.withResolvers<{ entries: typeof inbox }>();
+    api.searchDesk.mockReturnValueOnce(previous.promise).mockResolvedValueOnce({ entries: [inbox[1]] });
+    render(<SearchPicker label="Search mail" account={account} source="mail" select={vi.fn()} />);
+    fireEvent.click(screen.getByText('Search'));
+    const field = screen.getByLabelText('Search mail');
+    fireEvent.change(field, { target: { value: 'Read' } });
+    fireEvent.click(screen.getByText('Search'));
+    expect(await screen.findByText('Read copy')).toBeInTheDocument();
+    await act(async () => previous.resolve({ entries: [inbox[0]] }));
+    expect(screen.queryByText('Draft copy')).not.toBeInTheDocument();
+    expect(screen.getByText('Read copy')).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'Other' } });
+    expect(screen.queryByText('Read copy')).not.toBeInTheDocument();
+  });
+
+  it('limits comparisons to two Google Docs and keeps selections removable after another search', async () => {
+    const drive = { ...account, permissions: ['drive.read'] };
+    const docs = ['Alpha', 'Beta', 'Gamma'].map(title => ({ id: title, title, kind: 'googleDoc', detail: '' }));
+    api.searchDesk.mockResolvedValueOnce({ entries: docs.slice(0, 2) }).mockResolvedValueOnce({ entries: [docs[2]] });
+    const submit = vi.fn();
+    render(<DeskForm value={{ kind: 'compare', title: 'Compare', provider: drive.provider, providerAccountId: drive.id }}
+      accounts={[drive]} items={[]} contacts={[]} cancel={vi.fn()} pending={false} submit={submit} />);
+    fireEvent.click(screen.getByText('Search'));
+    fireEvent.click(await screen.findByText('Alpha'));
+    fireEvent.click(screen.getByText('Beta'));
+    fireEvent.change(screen.getByLabelText('Select source'), { target: { value: 'Gamma' } });
+    fireEvent.click(screen.getByText('Search'));
+    expect(await screen.findByRole('button', { name: /Gamma/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Remove Alpha/ }));
+    expect(screen.getByText('Review')).toBeDisabled();
+    fireEvent.click(screen.getByText('Gamma'));
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ ids: ['Beta', 'Gamma'] }));
+  });
+
+  it('explains why a contact without a verified address cannot be added', async () => {
+    const addressBook = { ...account, permissions: ['contacts.read', 'gmail.drafts'] };
+    api.searchDesk.mockResolvedValueOnce({ entries: [{ id: 'no-address', title: 'Alex', detail: '' }] });
+    render(<DeskForm value={{ ...item.input, provider: addressBook.provider, providerAccountId: addressBook.id }}
+      accounts={[addressBook]} items={[]} contacts={[]} cancel={vi.fn()} pending={false} submit={vi.fn()} />);
+    fireEvent.click(screen.getByText('Search'));
+    expect(await screen.findByRole('button', { name: /Alex.*No verified address/ })).toBeDisabled();
+  });
+
   it('caps selection across searches while keeping earlier selections removable', async () => {
     const ids = Array.from({ length: 10 }, (_, i) => 'message' + i);
     const input = { kind: 'summary' as const, title: 'Review messages', provider: mailbox.provider, providerAccountId: mailbox.id, ids };
@@ -165,6 +211,31 @@ describe('Personal desk', () => {
     }
   });
 
+  it('avoids suggesting a reconnect while mailbox permissions are still loading', async () => {
+    const slow = vi.spyOn(integrationsService, 'listGoogleAccounts').mockReturnValueOnce(new Promise(() => {}));
+    try {
+      render(<MemoryRouter><DeskPage /></MemoryRouter>);
+      fireEvent.change(await screen.findByLabelText('Mail actions'), { target: { value: 'replies' } });
+      expect(screen.getByText(/Checking connected accounts/)).toBeInTheDocument();
+      expect(screen.queryByText(/Enable mailbox reading/)).not.toBeInTheDocument();
+    } finally {
+      slow.mockRestore();
+    }
+  });
+
+  it('starts a private draft for the exact address picked on a multi-address contact', async () => {
+    api.listDesk.mockResolvedValueOnce({ items: [], contacts: [{
+      id: 'sam', title: 'Sam', detail: '', email: 'sam@example.org', version: '1',
+      otherEmails: ['work@example.org'], alias: 'Studio',
+    }] });
+    render(<MemoryRouter><DeskPage /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Find items or people'), { target: { value: 'studio' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Draft email to Sam at work@example.org' }));
+    expect(screen.getByLabelText('To')).toHaveValue('work@example.org');
+    expect(screen.getByLabelText('Account')).toHaveValue('-1');
+    expect(screen.getByRole('heading', { name: 'Save draft' })).toHaveFocus();
+  });
+
   it('binds an explicitly selected secondary address to its original contact and revision', () => {
     const submit = vi.fn();
     const entry = { id: 'one', title: 'Sam', email: 'first@example.org', otherEmails: ['alt@example.org'], version: 'v1', detail: '' };
@@ -187,6 +258,7 @@ describe('Personal desk', () => {
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.org' } });
     fireEvent.click(screen.getByText('Review'));
     expect(await screen.findByRole('alert')).toHaveTextContent('enable the People API');
+    expect(screen.getByRole('alert')).toHaveFocus();
     expect(screen.queryByText(/Private error/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Name')).toHaveValue('Ada');
   });

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { MailBriefing } from '@gaia-framework/core-sdk';
 import { useServices } from '../../hooks/useServices';
-import type { Account } from './DeskForm';
+import { AccountHint, type Account } from './DeskForm';
 
 function describe(item: MailBriefing) {
   if (item.status === 'unavailable') return 'Could not check this inbox. Review mailbox access.';
@@ -11,7 +11,7 @@ function describe(item: MailBriefing) {
     + (item.checkedAt ? ' · Checked ' + new Date(item.checkedAt).toLocaleString() : '');
 }
 
-export default function InboxBriefings({ accounts, close }: Readonly<{ accounts: Account[]; close: () => void }>) {
+export default function InboxBriefings({ accounts, close, accountsReady = true }: Readonly<{ accounts: Account[]; accountsReady?: boolean; close: () => void }>) {
   const { insightsService: service } = useServices();
   const [items, setItems] = useState<MailBriefing[]>([]);
   const [selection, select] = useState<Account>();
@@ -73,7 +73,7 @@ export default function InboxBriefings({ accounts, close }: Readonly<{ accounts:
 
   return <section className="desk-form">
     <div className="desk-line">
-      <h2>Inbox briefings</h2>
+      <h2 tabIndex={-1}>Inbox briefings</h2>
       <button type="button" disabled={busy} onClick={close}>Done</button>
     </div>
     <p>Check the unread count in a selected inbox on a schedule. Results stay private. No message text is saved.</p>
@@ -87,14 +87,15 @@ export default function InboxBriefings({ accounts, close }: Readonly<{ accounts:
       </div>
       <button disabled={busy} onClick={() => void change(() => stop(item.id))}>Stop checks</button>
     </div>)}
-    {!busy && !readable.length && <p>Connect a mailbox and enable reading in Integrations to add a schedule.</p>}
+    {accountsReady && !busy && !readable.length && <p>Connect a mailbox and enable reading in Integrations to add a schedule.</p>}
     {!!unused.length && <fieldset disabled={busy || !!error}>
       <label>Mailbox
-        <select value={selection ? unused.indexOf(selection) : -1} onChange={event => select(unused[Number(event.target.value)])}>
+        <select title={selection?.label} value={selection ? unused.indexOf(selection) : -1} onChange={event => select(unused[Number(event.target.value)])}>
           <option value={-1}>Choose an inbox</option>
           {unused.map((account, index) => <option key={account.provider + account.id} value={index}>{account.label}</option>)}
         </select>
       </label>
+      <AccountHint account={selection} />
       <div className="desk-line">
         <label>Check at · {timeZone}<input type="time" value={time} onChange={event => setTime(event.target.value)} /></label>
         <label>Repeat
