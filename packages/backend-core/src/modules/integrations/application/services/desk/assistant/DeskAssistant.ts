@@ -86,7 +86,7 @@ export class DeskAssistant implements DeskAssistance {
 
   async find(owner: string, lookup: DeskLookup) {
     const { source, reviewId, query = '', ...requested } = lookup;
-    if (reviewId) return this.readReview(owner, source, reviewId);
+    if (reviewId) return this.readReview(owner, source, reviewId, requested);
     if (['sent', 'mail', 'files', 'contacts', 'destinations'].includes(source)) {
       const account = await this.selectAccount(owner, requested);
       const sent = source === 'sent' || (source === 'mail' && /^in:sent(?:\s|$)/i.test(query));
@@ -114,9 +114,10 @@ export class DeskAssistant implements DeskAssistance {
     return bounded(selected.map(metadata));
   }
 
-  private async readReview(owner: string, source: DeskLookup['source'], id: string) {
+  private async readReview(owner: string, source: DeskLookup['source'], id: string, account: Partial<DeskSearch>) {
     const item = await this.desk.get(owner, id);
-    if (!matches(source, item)) throw new AppError(404, 'Review not found.');
+    if (!matches(source, item) || (source !== 'documents' && !matchesMailbox(item, account)))
+      throw new AppError(404, 'Review not found.');
     if (source === 'activity') return metadata(item);
     if (source === 'summaries') return { ...metadata(item), ids: item.input.ids };
     const { to, cc, bcc, body, attachmentId, resourceId } = item.input;

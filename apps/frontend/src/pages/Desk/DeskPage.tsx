@@ -49,7 +49,7 @@ export default function DeskPage() {
   const [error, report] = useState('');
   const [loadingAccounts, setLoadingAccounts] = useState(2);
   const [unavailable, warn] = useState<string[]>([]);
-  const lock = useRef(false);
+  const lockedGeneration = useRef<number | null>(null);
   const generation = useRef(0);
   const root = useRef<HTMLElement>(null);
   const errorAlert = useRef<HTMLDivElement>(null);
@@ -125,7 +125,7 @@ export default function DeskPage() {
   useEffect(() => {
     if (item?.status !== 'pending' || editing || busy) return;
     const recheck = () => {
-      if (document.visibilityState !== 'visible' || lock.current) return;
+      if (document.visibilityState !== 'visible' || lockedGeneration.current === generation.current) return;
       setItem(undefined);
       refresh(count => count + 1);
     };
@@ -142,9 +142,9 @@ export default function DeskPage() {
   }
 
   async function perform(work: () => Promise<DeskItem>) {
-    if (lock.current) return;
     const current = generation.current;
-    lock.current = true;
+    if (lockedGeneration.current === current) return;
+    lockedGeneration.current = current;
     setBusy(true);
     report('');
     try {
@@ -165,7 +165,7 @@ export default function DeskPage() {
       if (!editing) setItem(undefined);
       report(failureMessage(error));
     } finally {
-      lock.current = false;
+      if (lockedGeneration.current === current) lockedGeneration.current = null;
       if (current === generation.current) setBusy(false);
     }
   }

@@ -58,7 +58,7 @@ const ToolApprovalContent: React.FC<ToolApprovalContentProps> = ({
         </details>
       )}
       {onApprovalDecision && (
-        <div className="approval-message__actions">
+        <div key={pendingApproval.approvalRequestId} className="approval-message__actions">
           <button type="button" disabled={decisionInFlight !== null} onClick={() => onApprovalDecision('reject')}>
             {decisionInFlight === 'reject' ? 'Rejecting...' : 'Reject'}
           </button>

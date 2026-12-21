@@ -3,6 +3,7 @@ import type { DeskEntry, MailFollowUp } from '@gaia-framework/core-sdk';
 import { useServices } from '../../hooks/useServices';
 import { AccountHint, type Account } from './DeskForm';
 import DeskMessageLink from './DeskMessageLink';
+import { validDeskAddress } from './deskAddress';
 
 const states: Record<MailFollowUp['status'], string> = {
   waiting: 'Waiting for a reply', due: 'Time to follow up', reply: 'Reply received',
@@ -78,7 +79,7 @@ export default function MailFollowUps({ accounts, close, accountsReady = true }:
       const results = await integrationsService.desk.searchDesk({
         provider: next.provider, providerAccountId: next.id, source: 'mail', query: 'in:sent',
       });
-      const eligible = results.entries.filter(entry => entry.followUpEmail && entry.version);
+      const eligible = results.entries.filter(entry => entry.followUpEmail && entry.version && validDeskAddress(entry.followUpEmail));
       setEntries(eligible);
       if (eligible.length === 0) report('No eligible recent messages. Choose a sent message with one recipient.');
     });

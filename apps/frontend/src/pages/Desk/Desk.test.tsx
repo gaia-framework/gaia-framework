@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { DeskEntry, DeskItem } from '@gaia-framework/core-sdk';
 import DeskPage from './DeskPage';
@@ -401,6 +401,30 @@ describe('Personal desk', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Ada');
   });
 
+  it('can decide another review while the previous response is in flight', async () => {
+    const previous = Promise.withResolvers<DeskItem>();
+    const next = { ...item, id: 'next', input: { ...item.input, title: 'Second draft' } };
+    api.getDeskItem.mockResolvedValueOnce(item).mockResolvedValueOnce(next);
+    api.decideDesk.mockClear().mockReturnValueOnce(previous.promise);
+    render(<MemoryRouter initialEntries={['/desk/id']}>
+      <Link to="/desk/next">Next item</Link>
+      <Routes><Route path="/desk/:id" element={<DeskPage />} /></Routes>
+    </MemoryRouter>);
+    fireEvent.click(await screen.findByText('Discard'));
+    fireEvent.click(screen.getByText('Next item'));
+    await screen.findByText('Second draft');
+    try {
+      api.decideDesk.mockResolvedValueOnce({ ...next, status: 'completed' });
+      fireEvent.click(screen.getByText('Save privately'));
+      expect(api.decideDesk).toHaveBeenLastCalledWith(next.id, expect.objectContaining({ decision: 'approve' }));
+      await act(async () => previous.resolve({ ...item, status: 'cancelled' }));
+      expect(await screen.findByText(/Completed · Revision/)).toBeVisible();
+      expect(screen.getByText('Second draft')).toBeVisible();
+    } finally {
+      api.decideDesk.mockReset();
+    }
+  });
+
   it('withholds stale approval controls after a lost decision and a failed refresh', async () => {
     const review = {
       ...item, input: { kind: 'send', provider: 'google', providerAccountId: 'work',
@@ -559,6 +583,43 @@ describe('Personal desk', () => {
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({ providerAccountId: other.id }));
   });
 
+  it('checks every recipient against the Desk address rules before requesting a review', () => {
+    const submit = vi.fn();
+    render(<DeskForm value={item.input} items={[]} accounts={[]} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={submit} />);
+    for (const field of ['To', 'CC', 'BCC']) {
+      const control = screen.getByLabelText(field);
+      for (const invalid of ['a@company', 'a..b@example.org', 'a@-example.org', 'a'.repeat(250) + '@example.org']) {
+        fireEvent.change(control, { target: { value: 'alex@example.org,' + invalid } });
+        fireEvent.click(screen.getByText('Review'));
+        expect(submit).not.toHaveBeenCalled();
+        expect(control).toBeInvalid();
+      }
+      fireEvent.change(control, { target: { value: 'alex+' + field + '@example.org' } });
+      expect(control).toBeValid();
+    }
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it('checks contact addresses and allows phone-only contacts', () => {
+    const submit = vi.fn();
+    render(<DeskForm value={{ kind: 'contact', title: 'Sam', provider: 'local', phone: '123' }}
+      items={[]} accounts={[]} contacts={[]} cancel={vi.fn()} pending={false} submit={submit} />);
+    const primary = screen.getByLabelText('Email');
+    const extras = screen.getByLabelText(/Additional email/);
+    fireEvent.change(primary, { target: { value: 'sam@company' } });
+    expect(primary).toBeInvalid();
+    fireEvent.change(primary, { target: { value: "Sam.O'Neil@example.org" } });
+    expect(primary).toBeValid();
+    fireEvent.change(extras, { target: { value: 'a@example.org,b..c@example.org' } });
+    expect(extras).toBeInvalid();
+    fireEvent.change(extras, { target: { value: '' } });
+    fireEvent.change(primary, { target: { value: '' } });
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
   it('binds connected contact edits to the original account', () => {
     const accounts = ['first', 'second'].map(id => ({ ...account, id, permissions: ['contacts.write', 'contacts.read'] }));
     const submit = vi.fn();
@@ -687,6 +748,7 @@ describe('Personal desk', () => {
   it('shows eligible sent mail only and requires a future time before opting in', async () => {
     api.searchDesk.mockResolvedValue({ entries: [
       { id: 'first', title: 'Unclear sender' },
+      { id: 'third', title: 'Invalid recipient', followUpEmail: 'a..b@example.org', version: 'one' },
       { id: 'second', title: 'Release', followUpEmail: 'alex@example.org', version: 'one' },
     ] });
     render(<MailFollowUps accounts={[account]} close={vi.fn()} />);
@@ -695,6 +757,7 @@ describe('Personal desk', () => {
     fireEvent.change(mailbox, { target: { value: '0' } });
     fireEvent.click(await screen.findByText('Release'));
     expect(screen.queryByText('Unclear sender')).toBeNull();
+    expect(screen.queryByText('Invalid recipient')).toBeNull();
     fireEvent.change(screen.getByLabelText(/Check for a reply from/), { target: { value: '2000-02-03T04:05' } });
     expect(screen.getByText('Add follow-up').hasAttribute('disabled')).toBe(true);
     expect(api.followMail).not.toHaveBeenCalled();

@@ -140,9 +140,13 @@ export class KnexDeskRepository implements DeskRepository {
       return;
     }
 
-    const affected = await db(table).where({
+    const update = db(table).where({
       userId, id: item.id, revision: expected.revision, status: expected.status,
-    }).update(data);
+    });
+    // A provider lookup can outlast the pending review. Once claimed, keep
+    // accepting final receipts and recovery even after the decision deadline.
+    if (expected.status === 'pending') update.where('expiresAt', '>', data.updatedAt);
+    const affected = await update.update(data);
     if (affected !== 1) throw new AppError(409, 'This review has changed. Refresh to continue.');
   }
 }

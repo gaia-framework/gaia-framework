@@ -277,7 +277,12 @@ it('names identical tasks separately and applies each footer decision only to it
   fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
   expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('approval', 'approve');
   expect(second.decide).not.toHaveBeenCalled();
+  const oldReject = within(dialog).getByRole('button', { name: 'Reject' });
+  fireEvent.pointerDown(oldReject);
   fireEvent.click(within(dialog).getByRole('button', { name: '2. Multiply numbers Needs approval' }));
+  expect(oldReject).not.toBeInTheDocument();
+  fireEvent.click(oldReject);
+  expect(second.decide).not.toHaveBeenCalled();
   expect(fixtures.subagents).toHaveBeenLastCalledWith({ parentRunId: 'second', active: true, embedded: true });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
   expect(second.decide).toHaveBeenCalledExactlyOnceWith('second-approval', 'reject');

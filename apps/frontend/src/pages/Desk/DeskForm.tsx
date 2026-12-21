@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { DeskEntry, DeskInput, DeskItem, DeskSearch } from '@gaia-framework/core-sdk';
 import { useServices } from '../../hooks/useServices';
 import { providerSetupIssue } from './deskErrors';
+import { addressValidity, splitAddresses, validDeskAddress } from './deskAddress';
 
 export type Account = { id: string; label: string; provider: 'google' | 'microsoft'; permissions: string[] };
 
@@ -173,7 +174,8 @@ export function SearchPicker({ label, account, source, select, filter, selected,
 }
 
 function addressRestriction(entry: DeskEntry) {
-  return !entry.email || !entry.version ? 'No verified address' : undefined;
+  if (!entry.email || !entry.version) return 'No verified address';
+  if (!validDeskAddress(entry.email)) return 'Unsupported email address';
 }
 
 function addressChoices(entry: DeskEntry): DeskEntry[] {
@@ -189,7 +191,12 @@ function addressKey(address: string) {
   return split === -1 ? address : address.slice(0, split) + address.slice(split).toLowerCase();
 }
 
-const splitAddresses = (text: string) => text.split(/[,;]/).map(address => address.trim()).filter(Boolean);
+function EmailField({ value, limit, ...props }: Readonly<React.ComponentPropsWithoutRef<'input'> & { value: string; limit: number }>) {
+  const issue = addressValidity(value, limit);
+
+  return <input {...props} type="email" value={value} multiple={limit > 1}
+    ref={element => element?.setCustomValidity(issue)} />;
+}
 
 function LinkedRecipients({ sources, to, contacts }: Readonly<{
   sources: DeskInput['recipientSources']; to: string; contacts: DeskEntry[];
@@ -445,9 +452,9 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
           <span>Linked address · {input.recipientSources?.[0].provider === 'google' ? 'Google' : 'Microsoft'}</span>
           {!input.resourceId && <button type="button" onClick={() => patch({ recipientSources: undefined, email: undefined })}>Clear link</button>}
         </div>}
-        <label>Email<input type="email" readOnly={linked} required={!!extras || linked} value={input.email ?? ''} onChange={e => patch({ email: e.target.value || undefined })} /></label>
+        <label>Email<EmailField limit={1} readOnly={linked} required={!!extras || linked} value={input.email ?? ''} onChange={e => patch({ email: e.target.value || undefined })} /></label>
         {!linked && <label>Additional email addresses (optional)
-          <input type="email" multiple value={extras} placeholder="Separate addresses with commas" onChange={event => setExtras(event.target.value)} />
+          <EmailField limit={provider === 'microsoft' ? 2 : 9} value={extras} placeholder="Separate addresses with commas" onChange={event => setExtras(event.target.value)} />
         </label>}
         <label>Phone<input type="tel" value={input.phone ?? ''} onChange={e => patch({ phone: e.target.value || undefined })} /></label>
         {provider === 'local' && <div className="desk-private-fields">
@@ -469,7 +476,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
           <SearchPicker key={account.provider + account.id} label="Find a connected contact" source="contacts"
             account={account} restriction={addressRestriction} select={entry => addRecipient(entry, account)} />}
         {(outlookReply ? ['to'] as const : ['to', 'cc', 'bcc'] as const).map(field => <label key={field}>{field === 'to' ? 'To' : field.toUpperCase()}
-          <input type="email" readOnly={outlookReply} multiple required={field === 'to' && kind === 'send'}
+          <EmailField limit={25} readOnly={outlookReply} required={field === 'to' && kind === 'send'}
             value={recipients[field]} onChange={e => setRecipients({ ...recipients, [field]: e.target.value })} />
         </label>)}
         <label>Attachment

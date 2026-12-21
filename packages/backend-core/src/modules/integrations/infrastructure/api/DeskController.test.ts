@@ -346,6 +346,16 @@ describe('Desk boundary and durable decisions', () => {
     expect(calls).to.deep.equal([]);
   });
 
+  it('applies the requested mailbox to an exact review ID as well as a list search', async () => {
+    const review = await prepare(sent);
+    const ai = new DeskAssistant(service);
+    const lookup = { source: 'drafts', reviewId: review.id, provider: 'google', providerAccountId: 'acct' } as const;
+    expect(await ai.find('owner', lookup)).to.include({ body: sent.body });
+    for (const mismatch of [{ provider: 'microsoft' } as const, { providerAccountId: 'personal' }]) {
+      await assertRejects(ai.find('owner', { ...lookup, ...mismatch }), { statusCode: 404 });
+    }
+  });
+
   it('attaches an exact saved title, asking for disambiguation when a second title matches', async () => {
     const ai = new DeskAssistant(service);
     const document = { provider: 'local', kind: 'document', title: 'Release report', body: 'Tested' };
@@ -433,6 +443,19 @@ describe('Desk boundary and durable decisions', () => {
     const responses = await Promise.all([decision(edit), decision(edit)]);
     expect(responses.map(r => r.status).sort()).to.deep.equal([200, 409]);
     expect(calls).to.deep.equal(['send']);
+  });
+
+  it('cannot renew a review that expires during contact verification', async () => {
+    const review = await prepare(sent);
+    onLookup = async () => {
+      await db('integration_desk').where({ id: review.id }).update({ expiresAt: new Date(0).toISOString() });
+    };
+    const source = { provider: 'google', providerAccountId: 'acct', id: 'person', email: sent.to[0], version: '1' };
+    await request(app).post('/desk/prepare').send({
+      ...sent, id: review.id, revision: review.revision, recipientSources: [source],
+    }).expect(409);
+    expect((await repository.get('owner', review.id))?.revision).to.equal(review.revision);
+    expect(calls).to.deep.equal([]);
   });
 
   it('honors a deployment rollback without blocking reads, private work or cancellation', async () => {

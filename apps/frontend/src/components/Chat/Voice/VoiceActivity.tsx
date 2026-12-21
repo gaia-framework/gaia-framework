@@ -262,7 +262,12 @@ export function VoiceActivity({ live, onReturn, videoReview }: {
         </div>
         </ConversationSubagents>
       </Modal.Body>
-      {selectedReview?.state && !inspectingSubagents && (isActive(selectedReview) || selectedReview.state.snapshot.pendingApproval?.status === 'pending') && <Modal.Footer className="voice-activity-footer"><TaskActions review={selectedReview} schedulesReady={schedules.ready} /></Modal.Footer>}
+      {selectedReview?.state && !inspectingSubagents && (isActive(selectedReview) || selectedReview.state.snapshot.pendingApproval?.status === 'pending') && (
+        <Modal.Footer className="voice-activity-footer">
+          <TaskActions key={JSON.stringify([selected, selectedReview.state.snapshot.pendingApproval?.approvalRequestId])}
+            review={selectedReview} schedulesReady={schedules.ready} />
+        </Modal.Footer>
+      )}
     </Modal>
   </>;
 }

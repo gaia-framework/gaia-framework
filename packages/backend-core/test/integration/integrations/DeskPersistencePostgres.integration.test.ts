@@ -85,6 +85,20 @@ suite('PostgreSQL Desk isolation and recovery', function () {
     assert.ok(rejected?.reason instanceof AppError && rejected.reason.statusCode === 409);
   });
 
+  it('rejects expired claims and revisions but accepts receipts after the approval deadline', async () => {
+    const original = pending();
+    const expired = { ...original, expiresAt: new Date(0).toISOString() };
+    await first.save('owner', expired);
+    await assert.rejects(second.save('owner', { ...original, revision: 2 }, original), { statusCode: 409 });
+    await assert.rejects(second.save('owner', { ...original, status: 'dispatching' }, original), { statusCode: 409 });
+    assert.equal((await first.get('owner', original.id))?.status, 'pending');
+
+    const dispatched = { ...pending(), expiresAt: expired.expiresAt, status: 'dispatching' as const };
+    await first.save('owner', dispatched);
+    await second.save('owner', { ...dispatched, status: 'completed', expiresAt: original.expiresAt }, dispatched);
+    assert.equal((await first.get('owner', dispatched.id))?.status, 'completed');
+  });
+
   it('reconstructs only the exact ledger receipt and never replays an unconfirmed operation', async () => {
     for (const confirmed of [true, false]) {
       const item = { ...pending(), status: 'dispatching' as const };

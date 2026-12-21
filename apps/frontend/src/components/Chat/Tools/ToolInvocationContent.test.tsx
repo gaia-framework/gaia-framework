@@ -293,6 +293,23 @@ describe('ToolInvocationContent', () => {
     expect(container.querySelector('#runtime-details img')).toBe(screen.getByRole('img'));
   });
 
+  it('drops a held approval button when a different request replaces the preview', () => {
+    const decide = vi.fn();
+    const show = (pendingApproval: PendingRunApproval) =>
+      <ToolInvocationContent item={{ type: 'tool_invocation', toolInvocationId: 'pending-tool',
+        toolId: 'send_email', functionName: 'send_email', status: 'requires_approval', pendingApproval }}
+        fallbackId="pending-tool" onApprovalDecision={decide} />;
+    const { rerender } = render(show(approval));
+    const previous = screen.getByRole('button', { name: 'Approve' });
+    fireEvent.pointerDown(previous);
+    rerender(show({ ...approval, approvalRequestId: 'new-request' }));
+    expect(previous).not.toBeInTheDocument();
+    fireEvent.click(previous);
+    expect(decide).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(decide).toHaveBeenCalledExactlyOnceWith('new-request', 'approve');
+  });
+
   it('keeps a pending decision available to retry when sending fails', async () => {
     const decide = vi.fn().mockRejectedValueOnce(new Error('Voice connection is not open')).mockResolvedValue(undefined);
     render(<ToolInvocationContent item={{ type: 'tool_invocation', toolInvocationId: 'pending-tool',
