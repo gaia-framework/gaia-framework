@@ -1,3 +1,5 @@
+import { recordTelemetry } from "../../../domain/ports/metrics/recordTelemetry.js";
+import { contextCounts, recordOperation } from '../../../../shared/utils/diagnostics/RunOperations.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../domain/models/projects/ContextScope.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { inject, injectable } from "inversify";
@@ -57,7 +59,7 @@ export class MemorySearchAppServiceImpl implements MemorySearchAppService {
           mergeMemorySearchCandidates(lexicalCandidates, [], maxResults), input.contextScope ?? PERSONAL_CONTEXT_SCOPE),
         mode: "lexical" as const,
       };
-      this.recordMetrics(result.mode, lexicalCandidates.length, 0, result.memories.length, startedAt);
+      this.recordMetrics(result.mode, lexicalCandidates.length, 0, result.memories.length, startedAt, "semantic_disabled");
       return result;
     }
 
@@ -69,7 +71,7 @@ export class MemorySearchAppServiceImpl implements MemorySearchAppService {
           mergeMemorySearchCandidates(lexicalCandidates, [], maxResults), input.contextScope ?? PERSONAL_CONTEXT_SCOPE),
           mode: "lexical" as const,
         };
-        this.recordMetrics(result.mode, lexicalCandidates.length, 0, result.memories.length, startedAt);
+        this.recordMetrics(result.mode, lexicalCandidates.length, 0, result.memories.length, startedAt, "no_active_generation");
         return result;
       }
       const space = target?.activeGeneration && this.generations
@@ -106,15 +108,14 @@ export class MemorySearchAppServiceImpl implements MemorySearchAppService {
       }
 
       this.loggerService.warn("Semantic memory search is unavailable; using lexical results", {
-        userId,
-        reason: error instanceof Error ? error.message : "Unknown semantic search error",
+        reason: "semantic_fallback",
       });
       const result = {
         memories: await this.memorySearchRepository.revalidate(userId,
           mergeMemorySearchCandidates(lexicalCandidates, [], maxResults), input.contextScope ?? PERSONAL_CONTEXT_SCOPE),
         mode: "lexical" as const,
       };
-      this.recordMetrics(result.mode, lexicalCandidates.length, 0, result.memories.length, startedAt);
+      this.recordMetrics(result.mode, lexicalCandidates.length, 0, result.memories.length, startedAt, "semantic_fallback");
       return result;
     }
   }
@@ -162,12 +163,21 @@ export class MemorySearchAppServiceImpl implements MemorySearchAppService {
     semanticCandidates: number,
     resultCount: number,
     startedAt: number,
+    reason?: "semantic_disabled" | "no_active_generation" | "semantic_fallback",
   ): void {
-    this.metricsService.incrementCounter("gaia.memory.search.requests", 1, { mode });
-    this.metricsService.recordHistogram("gaia.memory.search.duration_ms", Date.now() - startedAt, { mode });
-    this.metricsService.recordHistogram("gaia.memory.search.lexical_candidates", lexicalCandidates, { mode });
-    this.metricsService.recordHistogram("gaia.memory.search.semantic_candidates", semanticCandidates, { mode });
-    this.metricsService.recordHistogram("gaia.memory.search.results", resultCount, { mode });
+    contextCounts({ lexicalCandidates, semanticCandidates, returnedMemories: resultCount });
+    recordOperation({
+      kind: 'retrieval', name: 'memory_search', at: new Date(startedAt).toISOString(),
+      durationMs: Math.max(0, Date.now() - startedAt), status: mode, reason,
+    });
+    recordTelemetry(() => {
+      if (reason) this.metricsService.incrementCounter("gaia.memory.search.lexical_reasons", 1, { reason });
+      this.metricsService.incrementCounter("gaia.memory.search.requests", 1, { mode });
+      this.metricsService.recordHistogram("gaia.memory.search.duration_ms", Date.now() - startedAt, { mode });
+      this.metricsService.recordHistogram("gaia.memory.search.lexical_candidates", lexicalCandidates, { mode });
+      this.metricsService.recordHistogram("gaia.memory.search.semantic_candidates", semanticCandidates, { mode });
+      this.metricsService.recordHistogram("gaia.memory.search.results", resultCount, { mode });
+    });
   }
 
   private getSimilarityThreshold(): number {

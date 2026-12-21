@@ -233,3 +233,70 @@ groups:
         annotations:
           summary: Repeated tool execution errors
           description: Check {{ $labels.category }} tool spans. Suspensions, cancellations and replays are excluded.
+
+      - alert: GaiaCollectorUnavailable
+        expr: up{job="gaia-collector-internal"} == 0 or absent(up{job="gaia-collector-internal"})
+        for: 2m
+        labels:
+          severity: warning
+          area: runs
+          component: telemetry
+        annotations:
+          summary: Collector health endpoint unavailable
+          description: Check the Collector and its internal scrape endpoint before interpreting missing application traffic.
+
+      - alert: GaiaCollectorQueuePressure
+        expr: otelcol_exporter_queue_size / (otelcol_exporter_queue_capacity > 0) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          area: runs
+          component: telemetry
+        annotations:
+          summary: Telemetry exporter queue above 80%
+          description: Check the downstream exporter and reduce pressure before the bounded buffer fills.
+
+      - alert: GaiaCollectorSignalFailures
+        expr: |
+          sum(increase(otelcol_receiver_failed_spans[10m])) > 0 or
+          sum(increase(otelcol_receiver_failed_metric_points[10m])) > 0 or
+          sum(increase(otelcol_receiver_failed_log_records[10m])) > 0 or
+          sum(increase(otelcol_receiver_refused_spans[10m])) > 0 or
+          sum(increase(otelcol_receiver_refused_metric_points[10m])) > 0 or
+          sum(increase(otelcol_receiver_refused_log_records[10m])) > 0 or
+          sum(increase(otelcol_exporter_enqueue_failed_spans[10m])) > 0 or
+          sum(increase(otelcol_exporter_enqueue_failed_metric_points[10m])) > 0 or
+          sum(increase(otelcol_exporter_enqueue_failed_log_records[10m])) > 0 or
+          sum(increase(otelcol_exporter_send_failed_spans[10m])) > 0 or
+          sum(increase(otelcol_exporter_send_failed_metric_points[10m])) > 0 or
+          sum(increase(otelcol_exporter_send_failed_log_records[10m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          area: runs
+          component: telemetry
+        annotations:
+          summary: Telemetry pipeline reporting failures
+          description: Inspect receiver refusals and export failures. A failed attempt can still recover on retry.
+
+      - alert: GaiaRunDiagnosticsDropped
+        expr: sum(increase(run_diagnostics_dropped_total[10m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          area: runs
+          component: telemetry
+        annotations:
+          summary: Run operation history may be incomplete
+          description: Check diagnostic capacity and storage failures. Execution continues independently.
+
+      - alert: GaiaMediaDeliveryFailures
+        expr: sum(increase(gaia_media_stage_duration_seconds_count{stage=~"save|delivery|notification",status="failed"}[15m])) >= 3
+        for: 2m
+        labels:
+          severity: warning
+          area: runs
+          component: media
+        annotations:
+          summary: Repeated media persistence or delivery errors
+          description: Inspect storage and notification failures before retrying paid operations.

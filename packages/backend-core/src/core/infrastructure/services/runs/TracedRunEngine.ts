@@ -1,3 +1,6 @@
+import { releaseLabel } from '../../../../shared/utils/diagnostics/release.js';
+import { contextCounts, observeAttemptOutcome, recordOperation, startOperation, withinRun } from '../../../../shared/utils/diagnostics/RunOperations.js';
+import type { RunDiagnosticSink } from '../../../domain/ports/services/runs/RunDiagnosticSink.js';
 import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
 import { RunExecutionLeaseLostError } from '../../../domain/errors/RunExecutionLeaseLostError.js';
 import { context, createContextKey, isSpanContextValid, logs, ROOT_CONTEXT, SeverityNumber, SpanStatusCode, trace } from '@opentelemetry/api';
@@ -38,6 +41,8 @@ export class OpenTelemetryRunTraceContext implements RunTraceContext {
   }
 
   stage<T>(stage: RunStage, work: () => Promise<T>, input?: { runId: string; traceContext?: RunTraceIdentity }): Promise<T> {
+    const timing = startOperation();
+    let status = 'completed';
     return trace.getTracer('gaia.runs').startActiveSpan('gaia.run.' + stage, {
       links: linksTo(input?.traceContext),
       attributes: input ? { 'gaia.run.id': input.runId } : {},
@@ -45,9 +50,11 @@ export class OpenTelemetryRunTraceContext implements RunTraceContext {
       try {
         return await work();
       } catch (error) {
+        status = 'failed';
         recordTelemetry(() => span.setStatus({ code: SpanStatusCode.ERROR }));
         throw error;
       } finally {
+        recordOperation({ kind: stage, status, ...timing() });
         recordTelemetry(() => span.end());
       }
     });
@@ -55,11 +62,13 @@ export class OpenTelemetryRunTraceContext implements RunTraceContext {
 
   observeSkippedAttempt(runId: string, reason: 'already_terminal' | 'lease_lost'): void {
     const attempt = context.active().getValue(attemptKey) as Attempt | undefined;
+    observeAttemptOutcome(runId, reason);
     if (attempt?.runId === runId) attempt.outcome = reason;
   }
 
   observeRun(run: Pick<Run, 'id' | 'status' | 'statusDetail'>): void {
     const attempt = context.active().getValue(attemptKey) as Attempt | undefined;
+    observeAttemptOutcome(run.id, run.statusDetail ?? run.status);
     if (attempt?.runId !== run.id || attempt.outcome === 'lease_lost') return;
 
     const outcome = run.statusDetail ?? run.status;
@@ -90,6 +99,7 @@ export class OpenTelemetryRunTraceContext implements RunTraceContext {
   }
 
   observeContext(input: { compacted: boolean; inputTokens?: number; countingSkipped?: string }): void {
+    contextCounts({ preparedInputTokens: input.inputTokens });
     trace.getActiveSpan()?.addEvent('gaia.context.prepared', {
       'gaia.context.compacted': input.compacted,
       'gaia.context.input_tokens': input.inputTokens,
@@ -104,9 +114,24 @@ export class TracedRunEngine implements RunEngine {
   constructor(
     @inject(NativeRunEngine) private readonly engine: RunEngine,
     @inject(CoreTypes.MetricsService) private readonly metrics: MetricsService,
+    @inject(CoreTypes.RunDiagnosticSink) private readonly diagnostics?: RunDiagnosticSink,
   ) {}
 
   async startRun(input: StartRunInput): Promise<void> {
+    const sink = this.diagnostics;
+    if (!sink?.enabled) return this.execute(input);
+
+    return withinRun(async () => {
+      try {
+        await this.execute(input);
+      } catch (error) {
+        if (error instanceof RunExecutionLeaseLostError) observeAttemptOutcome(input.runId, 'lease_lost');
+        throw error;
+      }
+    }, batch => sink.submit(input.runId, batch), 'attempt', input.runId);
+  }
+
+  private async execute(input: StartRunInput): Promise<void> {
     if (this.metrics.isEnabled?.() === false) return this.engine.startRun(input);
 
     const role = input.subagentBudget ? 'child' : input.subagentCoordination ? 'parent' : 'ordinary';
@@ -157,6 +182,9 @@ export class TracedRunEngine implements RunEngine {
 
           this.metrics.incrementCounter('run_attempts_total', 1, { role, outcome });
           this.metrics.recordHistogram('run_attempt_duration_ms', duration, { role, outcome });
+          this.metrics.recordHistogram('run_release_attempt_ms', duration, {
+            release: releaseLabel(), result: failed ? 'error' : 'other',
+          });
         });
       }
     });

@@ -32,6 +32,30 @@ budgets across versions. This is an offline comparison. No model call, approval 
 }
 ```
 
+## Review a rated Run
+
+Use a synthetic scenario you control. Inspect the terminal Run, submit a rating and
+write an independent expectation in `expected.json`. Use the contents of a single
+`turns` entry from the example above. Include only outcomes you actually expect.
+
+Set `GAIA_EVAL_API_URL` to the trusted GAIA origin, `GAIA_EVAL_TOKEN` to a short-lived
+owner token and `GAIA_EVAL_RUN_ID` to the rated Run in a private environment. Clear these
+values when done. The command accepts HTTPS or local loopback HTTP and refuses redirects.
+Use absolute paths and a new output directory.
+
+```sh
+yarn workspace @gaia-framework/backend-core eval:agent:review decline /path/to/expected.json /path/to/new-dataset
+yarn workspace @gaia-framework/backend-core eval:agent /path/to/new-dataset
+```
+
+The review command reads the inspector to get the current rating, then validates
+the filtered sample. It writes only `suite.json` and `samples/decline-1.json`.
+The suite keeps the reviewer's expectation, rating and optional `feedbackReason`.
+It omits the source Run ID and all chat content. Choose a non-identifying case name.
+A negative rating can accompany a passing check when the checks do not cover the
+user's complaint. Review that gap before accepting a regression case. A positive
+rating never overrides a failed check. A new export is required to test a later release.
+
 ## Compare candidates
 
 Run these from the repository root. The first command checks the included synthetic examples. The second

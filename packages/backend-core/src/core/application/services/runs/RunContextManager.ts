@@ -1,3 +1,4 @@
+import { contextCounts } from '../../../../shared/utils/diagnostics/RunOperations.js';
 import { defaultOutputReservation } from '../../../domain/services/models/ModelService.js';
 import { RunContextCompactionIneligibleError, RunContextManagementError } from '../../../domain/errors/RunContextManagementError.js';
 import { RunContextContentUnsupportedError } from '../../../domain/errors/RunContextContentUnsupportedError.js';
@@ -48,6 +49,7 @@ export class RunContextManager {
 
     if (after >= count || after > target) throw new RunContextManagementError('input_too_large');
 
+    contextCounts({ lastCompactionBefore: count, lastCompactionAfter: after });
     return { items, compacted: true, inputTokens: after };
   }
 
@@ -102,6 +104,12 @@ export class RunContextManager {
 
     this.validateCount(inputTokens);
 
+    contextCounts({
+      contextWindow: budget.window, usableInputTokens: budget.usable,
+      compactionTriggerTokens: budget.trigger, compactionTargetTokens: budget.target,
+      beforePreparationTokens: inputTokens,
+    });
+
     if (inputTokens < budget.trigger) {
       return { items: [...input], compacted: false, inputTokens };
     }
@@ -144,6 +152,7 @@ export class RunContextManager {
       throw new RunContextManagementError('invalid_compaction');
     }
 
+    contextCounts({ lastCompactionBefore: inputTokens, lastCompactionAfter: compactedTokens });
     return { items, compacted: true, inputTokens: compactedTokens };
   }
 

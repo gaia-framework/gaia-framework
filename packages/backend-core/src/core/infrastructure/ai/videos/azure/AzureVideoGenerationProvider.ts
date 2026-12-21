@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
 import { inject } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import { VideoGenerationModelInfo } from '../../../../domain/models/videos/VideoGenerationModelInfo.js';
@@ -196,23 +197,16 @@ export class AzureVideoGenerationProvider implements VideoGenerationProvider {
       if (status === 'completed') {
         // Download the video binary
         const videoUrl = `${endpoint}/openai/v1/videos/${jobId}/content`;
-        const videoResponse = await fetch(videoUrl, {
-          // NOSONAR -- Poll the accepted job sequentially with a cancellable wait.
-          method: 'GET',
-          signal,
-          headers: {
-            'api-key': apiKey,
-          },
+        return mediaStage('video', 'download', async () => {
+          const response = await fetch(videoUrl, { signal, headers: { 'api-key': apiKey } });
+          if (!response.ok) {
+            await response.body?.cancel().catch(() => undefined);
+            throw new Error(`Failed to fetch generated video: ${response.statusText}`);
+          }
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          throwIfVideoAborted(signal, true);
+          return bytes;
         });
-
-        if (!videoResponse.ok) {
-          await videoResponse.body?.cancel().catch(() => undefined);
-          throw new Error(`Failed to fetch generated video: ${videoResponse.statusText}`);
-        }
-
-        const bytes = new Uint8Array(await videoResponse.arrayBuffer()); // NOSONAR -- Poll the accepted job sequentially with a cancellable wait.
-        throwIfVideoAborted(signal, true);
-        return bytes;
       }
 
       if (status === 'failed') {
@@ -269,22 +263,16 @@ export class AzureVideoGenerationProvider implements VideoGenerationProvider {
         // Download the video binary to upload to blob storage
         const generationId = generations[0].id;
         const videoUrl = `${endpoint}/openai/v1/video/generations/${generationId}/content/video?api-version=${this.apiVersion}`;
-        const videoResponse = await fetch(videoUrl, {
-          // NOSONAR -- Poll the accepted job sequentially with a cancellable wait.
-          signal,
-          headers: {
-            'api-key': apiKey,
-          },
+        return mediaStage('video', 'download', async () => {
+          const response = await fetch(videoUrl, { signal, headers: { 'api-key': apiKey } });
+          if (!response.ok) {
+            await response.body?.cancel().catch(() => undefined);
+            throw new Error(`Failed to fetch generated video: ${response.statusText}`);
+          }
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          throwIfVideoAborted(signal, true);
+          return bytes;
         });
-
-        if (!videoResponse.ok) {
-          await videoResponse.body?.cancel().catch(() => undefined);
-          throw new Error(`Failed to fetch generated video: ${videoResponse.statusText}`);
-        }
-
-        const bytes = new Uint8Array(await videoResponse.arrayBuffer()); // NOSONAR -- Poll the accepted job sequentially with a cancellable wait.
-        throwIfVideoAborted(signal, true);
-        return bytes;
       }
 
       if (status === 'failed' || status === 'cancelled') {

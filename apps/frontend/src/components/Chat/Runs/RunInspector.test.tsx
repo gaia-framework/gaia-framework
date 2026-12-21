@@ -6,7 +6,7 @@ import { MessageMoreActions } from '../MessageMoreActions';
 import { RunStatusRow } from './RunStatusRow';
 import { RunInspector } from './RunInspector';
 
-const service = vi.hoisted(() => ({ getRunInspection: vi.fn() }));
+const service = vi.hoisted(() => ({ getRunInspection: vi.fn(), rateRun: vi.fn() }));
 vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ runChatService: service }) }));
 vi.mock('../../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 
@@ -30,6 +30,41 @@ const example: RunInspection = {
 describe('Run inspector', () => {
   beforeEach(() => {
     service.getRunInspection.mockReset().mockResolvedValue(example);
+  });
+
+  it('explains overlapping operations, distinguishes retry wait and submits fixed feedback', async () => {
+    const user = userEvent.setup();
+    service.getRunInspection.mockResolvedValueOnce({
+      ...example, feedbackEnabled: true,
+      diagnostics: {
+        operations: [
+          { kind: 'tool', name: 'other', durationMs: 55, status: 'failed', at },
+          { kind: 'retry', waitMs: 22, retries: 1, status: 'success', at },
+        ],
+        warnings: ['repeated_tool'], truncated: true,
+      },
+      tree: {
+        nodes: [
+          { ...example },
+          { ...example, runId: 'child', parentRunId: 'private-run', model: 'Worker' },
+        ],
+        usage: example.usage, partial: true,
+      },
+    });
+    render(<RunInspector runId="private-run" onClose={vi.fn()} />);
+    await user.click(await screen.findByText('Execution timing'));
+    expect(screen.getByText(/possible loop/)).toBeVisible();
+    await user.click(screen.getByText('Retry'));
+    expect(screen.getByText(/Backoff 22 ms/)).toBeVisible();
+    await user.click(screen.getByText(/Agent tree/));
+    expect(screen.getByRole('button', { name: 'Worker' })).toBeVisible();
+    expect(screen.getByText(/Partial tree/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'No' }));
+    await user.click(screen.getByRole('button', { name: 'Wrong tool' }));
+    expect(await screen.findByText('Saved')).toBeVisible();
+    expect(service.rateRun).toHaveBeenCalledWith('private-run', {
+      rating: 'negative', reason: 'wrong_tool',
+    }, expect.any(AbortSignal));
   });
 
   it('loads on demand through the assistant menu, supports child navigation and restores focus', async () => {

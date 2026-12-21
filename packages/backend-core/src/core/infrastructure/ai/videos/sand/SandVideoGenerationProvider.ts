@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
 import { ConfigService } from '@gaia-framework/config';
 import { inject, injectable } from 'inversify';
 import {
@@ -119,9 +120,9 @@ export class SandVideoGenerationProvider implements VideoGenerationProvider {
       throw new VideoGenerationFailure('video_provider_failed', 502, 'Sand AI did not produce an available video.');
     }
     return videoProviderRequest(async () => {
-      const { buffer } = await this.media.fetch(url, {
+      const { buffer } = await mediaStage('video', 'download', () => this.media.fetch(url, {
         defaultMimeType: 'video/mp4', maximumBytes: 128 * 1024 ** 2, timeoutMs: 60_000, abortSignal: signal,
-      });
+      }));
       if (buffer.length < 12 || buffer.toString('ascii', 4, 8) !== 'ftyp') {
         throw new Error('Sand AI returned an invalid MP4.');
       }

@@ -1,3 +1,4 @@
+import { contextCounts, recordOperation } from '../../../../shared/utils/diagnostics/RunOperations.js';
 import type { MemoryCompositionOptions } from '../../../domain/ports/services/RunMemoryContext.js';
 import { AdaptiveIdentityService } from '../identity/AdaptiveIdentityService.js';
 import type { CognitiveMemoryStore } from '../../../domain/ports/repositories/knowledge/CognitiveMemoryStore.js';
@@ -141,6 +142,12 @@ export class MemoryContextAppServiceImpl implements MemoryContextAppService {
       const recentMemories = await this.memoryRepository.getRecentMemories(userId, limits.maxRecords, contextScope);
       const selected = selectMemoryBaseline(recentMemories, limits.maxRecords, limits.maxCharacters);
       const memoryContext = formatMemoryContext(selected);
+      contextCounts({
+        memoryCharacterLimit: limits.maxCharacters,
+        memoryRecordLimit: limits.maxRecords,
+        outsideRecentSelection: Math.max(0, summary.recordCount - recentMemories.length),
+        excludedFromBaseline: Math.max(0, recentMemories.length - selected.length),
+      });
 
       this.loggerService.debug("Prepared memory baseline context", {
         userId,
@@ -187,6 +194,13 @@ export class MemoryContextAppServiceImpl implements MemoryContextAppService {
     includedRecords: number,
     startedAt: number,
   ): void {
+    if (mode !== 'unavailable') {
+      contextCounts({ availableMemories: totalRecords, includedMemories: includedRecords });
+    }
+    recordOperation({
+      kind: 'memory', name: 'baseline', at: new Date(startedAt).toISOString(),
+      durationMs: Math.max(0, Date.now() - startedAt), status: mode,
+    });
     this.metricsService.incrementCounter("gaia.memory.context.requests", 1, { mode });
     this.metricsService.recordHistogram("gaia.memory.context.duration_ms", Date.now() - startedAt, { mode });
     this.metricsService.recordHistogram("gaia.memory.context.total_records", totalRecords, { mode });

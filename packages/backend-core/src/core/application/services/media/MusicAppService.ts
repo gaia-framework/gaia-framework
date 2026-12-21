@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../shared/utils/diagnostics/MediaStages.js';
 import { inject, injectable } from 'inversify';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -38,29 +39,31 @@ export class MusicAppService {
     signal?.throwIfAborted();
     const source = await this.source(userId, model, request, signal);
     const timeout = AbortSignal.timeout(300_000);
-    const result = await provider.generateMusic({
-      model: model.id, prompt: request.prompt, format, ...source,
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
+    const providerSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const result = await mediaStage('music', 'provider', () => provider.generateMusic({
+      model: model.id, prompt: request.prompt, format, ...source, signal: providerSignal,
+    }), providerSignal);
 
     // Once the provider has completed, save even if the client has disconnected.
     try {
-      const buffer = Buffer.from(result.bytes);
-      const audio = await this.formats.validate('audio', result.mimeType, buffer);
-      if (audio.extension !== format) throw new Error('Unexpected response format');
-      const duration = await measure(buffer, audio.mimeType, 360);
-      const contentHash = createHash('sha256').update(buffer).digest('hex');
-      return await this.uploads.store({
-        userId, buffer, ...audio, type: 'audio', contentHash, duration,
-        fileName: contentHash, displayFileName: `Music-${contentHash.slice(0, 8)}.${format}`,
-        path: `users/${userId}/generated-music/${randomUUID()}`,
-        origin: 'generated', referenceState: 'independent', listedAt: new Date(),
-        generationModel: model.id, prompt: request.prompt,
-        metadata: {
-          music: true, editable: !!result.continuation && model.capabilities.editing,
-          ...(result.songText && { songText: result.songText }),
-          ...(result.continuation && { musicContinuation: result.continuation }),
-        },
+      return await mediaStage('music', 'save', async () => {
+        const buffer = Buffer.from(result.bytes);
+        const audio = await this.formats.validate('audio', result.mimeType, buffer);
+        if (audio.extension !== format) throw new Error('Unexpected response format');
+        const duration = await measure(buffer, audio.mimeType, 360);
+        const contentHash = createHash('sha256').update(buffer).digest('hex');
+        return this.uploads.store({
+          userId, buffer, ...audio, type: 'audio', contentHash, duration,
+          fileName: contentHash, displayFileName: `Music-${contentHash.slice(0, 8)}.${format}`,
+          path: `users/${userId}/generated-music/${randomUUID()}`,
+          origin: 'generated', referenceState: 'independent', listedAt: new Date(),
+          generationModel: model.id, prompt: request.prompt,
+          metadata: {
+            music: true, editable: !!result.continuation && model.capabilities.editing,
+            ...(result.songText && { songText: result.songText }),
+            ...(result.continuation && { musicContinuation: result.continuation }),
+          },
+        });
       });
     } catch {
       throw new MusicGenerationFailure('music_save_failed', 502,

@@ -1,3 +1,4 @@
+import { withinRun } from '../../../../shared/utils/diagnostics/RunOperations.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../domain/models/projects/ContextScope.js';
 import { expect, use } from "chai";
 import chaiAsPromised from "chai-as-promised";
@@ -98,10 +99,15 @@ describe("MemorySearchAppServiceImpl", () => {
     repository.searchLexical.resolves([{ memory, score: 1 }]);
     embeddings.createEmbedding.rejects(new Error("provider unavailable"));
 
-    const result = await service.search("user", { query: "shell" });
+    const evidence: unknown[] = [];
+    const result = await withinRun(() => service.search("user", { query: "shell" }), batch => {
+      evidence.push(...batch.operations.filter(op => op.kind === "retrieval"));
+    });
 
     expect(result).to.deep.include({ mode: "lexical", memories: [memory] });
     sinon.assert.calledOnce(logger.warn);
+    expect(evidence[0]).to.include({ reason: "semantic_fallback", status: "lexical" });
+    expect(JSON.stringify([evidence, logger.warn.firstCall.args])).not.to.match(/shell|provider unavailable|user/i);
   });
 
   it("propagates semantic failures in required mode", async () => {

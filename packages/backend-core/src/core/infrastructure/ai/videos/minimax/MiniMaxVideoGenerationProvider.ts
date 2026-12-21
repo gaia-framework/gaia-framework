@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
 import { inlineReferenceBytes } from '../../../../domain/models/videos/VideoGenerationRequest.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ConfigService } from '@gaia-framework/config';
@@ -188,12 +189,13 @@ export class MiniMaxVideoGenerationProvider implements VideoGenerationProvider {
         );
       }
 
-      const result = await this.media.fetch(task.content.url, {
+      const videoSource = task.content.url;
+      const result = await mediaStage('video', 'download', () => this.media.fetch(videoSource, {
         defaultMimeType: 'video/mp4',
         maximumBytes: 128 * 1024 ** 2,
         timeoutMs: 60_000,
         abortSignal: signal,
-      });
+      }));
       if (result.buffer.length < 12 || result.buffer.toString('ascii', 4, 8) !== 'ftyp') {
         throw new Error('MiniMax returned an invalid video file.');
       }

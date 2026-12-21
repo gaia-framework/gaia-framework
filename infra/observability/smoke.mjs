@@ -59,10 +59,13 @@ async function verifyProvisioning() {
   const { data } = await read(prometheus + '/api/v1/rules');
   const rules = data.groups.flatMap(group => group.rules);
   assert(rules.some(rule => rule.name === 'GaiaInferenceFailuresElevated'));
+  assert(rules.some(rule => rule.name === 'GaiaCollectorQueuePressure'));
+  assert.equal((await query('up{job="gaia-collector-internal"}'))[0]?.value[1], '1');
+  assert((await query('otelcol_exporter_queue_capacity')).length > 0);
   assert(rules.every(rule => rule.health === 'ok'), 'Prometheus rules must evaluate successfully');
 
   const dashboards = await api('search?type=dash-db');
-  for (const uid of ['gaia-agent-operations', 'gaia-agent-channels', 'gaia-runs-scheduling-overview']) {
+  for (const uid of ['gaia-agent-operations', 'gaia-agent-channels', 'gaia-agent-reliability', 'gaia-runs-scheduling-overview']) {
     assert(dashboards.some(item => item.uid === uid), 'Missing dashboard ' + uid);
   }
   let checks = 0;
@@ -98,6 +101,13 @@ function recordSignals(service, startInference) {
   service.incrementCounter('run_tool_invocations_total', 1, { category: 'other', outcome: 'completed' });
   service.incrementCounter('run_tool_replays_total', 1, { category: 'other', status: 'completed' });
   service.incrementModelRequest('other/example');
+  service.recordHistogram('run_client_experience_ms', 450, { platform: 'web', stage: 'first_text' });
+  service.recordHistogram('run_release_attempt_ms', 550, { release: '1.0.0', result: 'other' });
+  service.recordHistogram('voice_result_submission_ms', 125, {});
+  service.recordHistogram('run_sdk_backoff_ms', 500, {});
+  service.recordHistogram('run_context_utilization_percent', 62, {});
+  service.incrementCounter('voice_result_delivery_total', 1, { status: 'accepted' });
+  service.incrementCounter('run_feedback_submissions_total', 1, { rating: 'positive', reason: 'unspecified' });
 
   return trace.getTracer('gaia.smoke').startActiveSpan('gaia.smoke', span => {
     span.setAttributes({ 'db.statement': canary, 'http.target': canary });
@@ -120,6 +130,16 @@ function recordSignals(service, startInference) {
   });
 }
 
+async function exerciseMediaStages() {
+  const { mediaStage, generatedDownload } = await import('../../packages/backend-core/src/shared/utils/diagnostics/MediaStages.ts');
+
+  await mediaStage('video', 'provider', () => generatedDownload(async () => 'synthetic'));
+  await mediaStage('video', 'save', async () => undefined);
+  await mediaStage('video', 'delivery', async () => undefined);
+  await mediaStage('video', 'notification', async () => undefined);
+  await assert.rejects(mediaStage('music', 'save', async () => { throw new Error(canary); }));
+}
+
 async function exerciseBackend() {
   const unregister = register({
     tsconfig: fileURLToPath(new URL('../../packages/backend-core/tsconfig.json', import.meta.url)),
@@ -138,6 +158,7 @@ async function exerciseBackend() {
   sdk.start();
   try {
     const service = new TelemetryMetricsService({ getBoolean: key => key === 'logging.providers.otel.enabled' });
+    await exerciseMediaStages();
     recordSignals(service, startInference);
     await metrics.getMeterProvider().forceFlush();
     // Let the first sample reach Prometheus before testing a delta.
@@ -169,8 +190,21 @@ async function verifyMetrics(instance) {
   const selector = `job="${serviceName}",instance="${instance}"`;
   const metrics = await query(`{${selector}}`);
   assert(!JSON.stringify(metrics).includes(canary));
+  const media = metrics.filter(item => item.metric.__name__ === 'gaia_media_stage_duration_seconds_count');
+  const stages = media.map(({ metric, value }) => [metric.medium, metric.stage, metric.status, value[1]].join('/'));
+  assert.deepEqual(stages.sort(), [
+    'music/save/failed/1', 'video/delivery/completed/1', 'video/download/completed/1',
+    'video/notification/completed/1', 'video/provider/completed/1', 'video/save/completed/1',
+  ]);
   for (const [name, expected] of Object.entries({
     model_requests_total: 2,
+    run_release_attempt_ms_sum: 1100,
+    run_client_experience_ms_sum: 900,
+    voice_result_submission_ms_sum: 250,
+    run_sdk_backoff_ms_sum: 1000,
+    run_context_utilization_percent_sum: 124,
+    voice_result_delivery_total: 2,
+    run_feedback_submissions_total: 2,
     run_attempts_total: 2,
     run_attempt_duration_ms_milliseconds_count: 2,
     run_oldest_queued_age_ms_milliseconds: 250,

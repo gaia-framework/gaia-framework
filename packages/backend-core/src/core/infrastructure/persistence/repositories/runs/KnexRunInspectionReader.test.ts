@@ -18,6 +18,7 @@ describe('Owner-scoped Run inspection', () => {
     db = knex({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
 
     for (const [table, fields] of Object.entries({
+      run_operation_batches: 'id runId createdAt diagnostics',
       runs: 'id userId status statusDetail origin createdAt completedAt parentRunId errorMessage',
       run_execution_snapshots: 'runId payload',
       run_continuations: 'runId state',
@@ -34,6 +35,12 @@ describe('Owner-scoped Run inspection', () => {
       });
     }
 
+    await db.schema.createTable('run_feedback', t => {
+      t.text('runId').primary();
+      t.text('rating');
+      t.text('reason');
+      t.timestamp('updatedAt');
+    });
     await db('runs').insert({
       id: runId, userId, status: 'completed', createdAt: at(0), completedAt: at(700), errorMessage: 'private',
     });
@@ -41,6 +48,61 @@ describe('Owner-scoped Run inspection', () => {
   });
 
   afterEach(async () => { await db.destroy(); });
+
+  it('combines owned generations once, keeping explicit zero, partial usage and estimates distinct', async () => {
+    const grandchild = '3825ffc3-1b82-43db-a322-99d7c5e34a38';
+    await db('runs').insert([
+      { id: child, parentRunId: runId, userId, createdAt: at(10), status: 'completed' },
+      { id: grandchild, parentRunId: child, userId, createdAt: at(20), status: 'running' },
+      { id: 'private', parentRunId: child, userId: 'other', createdAt: at(30), status: 'running' },
+    ]);
+    for (const [i, id] of [runId, child, grandchild, 'private'].entries()) {
+      await db('subagent_usage_reservations').insert({
+        id, runId: id, userId, createdAt: at(i),
+        actualUsage: JSON.stringify(i === 2 ? {} : { inputTokens: i, outputTokens: 0, costMicroUnits: i }),
+        estimatedCostMicroUnits: i + 10,
+      });
+    }
+    const detail = await inspector.inspect(userId, runId);
+    assert.deepEqual(detail?.tree?.nodes.map(n => n.runId), [runId, child, grandchild]);
+    assert.equal(detail?.tree?.partial, false);
+    assert.equal(detail?.tree?.usage.reportedCostMicroUnits, 1);
+    assert.equal(detail?.tree?.usage.estimatedCostMicroUnits, 12);
+    assert.equal(detail?.tree?.usage.missingTokenReports, 1);
+    assert.equal(detail?.tree?.usage.inputTokens, 1);
+    assert.equal(detail?.tree?.usage.outputTokens, 0);
+    assert.equal(detail?.usage.reportedCostMicroUnits, 0);
+    assert.equal(detail?.tree?.usage.reservations, 3);
+  });
+
+  it('restricts feedback to owned terminal runs and updates without duplicating', async () => {
+    const rating = { rating: 'negative', reason: 'incorrect' } as const;
+    assert.equal(await inspector.saveFeedback('other', runId, rating), false);
+    assert.equal(await inspector.saveFeedback(userId, runId, rating), true);
+    assert.deepEqual((await inspector.inspect(userId, runId))?.feedback, rating);
+    assert.equal(await inspector.saveFeedback(userId, runId, { rating: 'positive' }), true);
+    assert.equal((await db('run_feedback')).length, 1);
+    assert.equal((await inspector.inspect(userId, runId))?.feedback?.reason, undefined);
+    await db('runs').where({ id: runId }).update({ status: 'running' });
+    assert.equal(await inspector.saveFeedback(userId, runId, rating), false);
+  });
+
+  it('merges the latest ten batches, sorts by event time and reports missing measurements', async () => {
+    for (let n = 0; n < 12; n++) {
+      await db('run_operation_batches').insert({
+        id: String(n), runId, createdAt: at(n), diagnostics: JSON.stringify({
+          operations: [{ kind: 'context', at: at(20 - n).toISOString(), status: 'completed' }],
+          context: { includedMemories: n }, truncated: false, warnings: ['repeated_tool'],
+        }),
+      });
+    }
+    const detail = await inspector.inspect(userId, runId);
+    assert.equal(detail?.diagnostics?.operations.length, 10);
+    assert.equal(detail?.diagnostics?.operations[0].at, at(9).toISOString());
+    assert.equal(detail?.diagnostics?.context?.includedMemories, 11);
+    assert.deepEqual(detail?.diagnostics?.warnings, ['repeated_tool']);
+    assert.equal(detail?.diagnostics?.truncated, true);
+  });
 
   it('keeps inaccessible and absent Runs indistinguishable', async () => {
     assert.equal(await inspector.inspect('other', runId), null);

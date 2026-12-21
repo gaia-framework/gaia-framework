@@ -1,3 +1,4 @@
+import { ServicesContext } from '../../../contexts/ServicesContext';
 import { AnswerHistoryProvider } from '../InteractiveAnswer/AnswerHistory';
 import React, { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
 import Message, { type MessageContentAnnotation } from './Message';
@@ -257,6 +258,7 @@ function messageContainerProps(
 }
 
 const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, beforeMessage, messageHeader, messageContentAnnotations, focusedMessageId, highlightFocusedMessage = true, runs = [], pendingRun, showSubagents = false, collapseLongUserMessages = false, activeRunId, subagentParentRuns = [], voiceRequests = [], onVoiceRequestsChanged, runFailures = [], onRetryRun, pendingApproval, showTypingIndicator = false, showReasoningText = true, showToolInvocations = true, showRunStatusAndDuration = true, onApprovalDecision, realtimeApprovalSession, onRefreshMediaUrl }) => {
+  const experience = React.useContext(ServicesContext)?.runChatService?.experience;
   const messageElements = useRef(new Map<string, HTMLDivElement>());
   const appliedMessageFocus = useRef<string | undefined>(undefined);
 
@@ -655,6 +657,14 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
             {statusRow}
             {prelude}
             <div {...containerProps} ref={element => {
+                if (element && parentRunId && message.role === 'assistant' && experience?.tracking(parentRunId)) {
+                  const text = message.content.some(item => item.type === 'text' && item.text.trim());
+                  if (text || hasVisibleMessageContent(message, showReasoningText, showToolInvocations))
+                    experience.visible(element, parentRunId, 'first_activity');
+                  if (text) experience.visible(element, parentRunId, 'first_text');
+                  if (!message.isStreaming && runs.some(run => run.id === parentRunId && run.status === 'completed'
+                    && run.resultMessageId === message.id)) experience.visible(element, parentRunId, 'final_render');
+                }
                 if (!message.id) return;
                 if (element) messageElements.current.set(message.id, element);
                 else messageElements.current.delete(message.id);

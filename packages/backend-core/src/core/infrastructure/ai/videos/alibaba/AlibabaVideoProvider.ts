@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
 import timers from 'node:timers/promises';
 import { ConfigService } from '@gaia-framework/config';
 import { inject, injectable } from 'inversify';
@@ -156,12 +157,13 @@ export class AlibabaVideoProvider implements VideoGenerationProvider {
             );
           }
 
-          const output = await this.media.fetch(result.video_url, {
+          const videoSource = result.video_url;
+          const output = await mediaStage('video', 'download', () => this.media.fetch(videoSource, {
             defaultMimeType: 'video/mp4',
             maximumBytes: ALIBABA_VIDEO_OUTPUT_BYTES,
             timeoutMs: 60_000,
             abortSignal: signal,
-          });
+          }));
           if (output.buffer.toString('ascii', 4, 8) !== 'ftyp')
             throw new Error('Expected an MP4 video.');
 

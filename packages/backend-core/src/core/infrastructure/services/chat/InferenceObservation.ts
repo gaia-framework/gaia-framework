@@ -1,3 +1,4 @@
+import { providerFailure } from '../telemetry/providerFailure.js';
 import type { ResponseStreamEvent } from 'openai/resources/responses/responses.js';
 import type { ChatCompletion } from '../../models/chat/completions/ChatCompletion.js';
 import { chatCompletionUsage, responseUsage } from './ProviderRequestUsage.js';
@@ -80,6 +81,7 @@ export function observeResponsesRequest<T extends { status?: string; usage?: unk
 ) {
   return observeInference(model, request, response => ({
     outcome: responsesOutcome(response.status),
+    failure: response.status === 'failed' ? providerFailure(response) : undefined,
     usage: responseUsage(response.usage),
   }), signal);
 }
@@ -101,10 +103,11 @@ export function observeResponsesStream(model: string, open: Open<ResponseStreamE
     if (event.type === 'response.completed' || event.type === 'response.failed' || event.type === 'response.incomplete') {
       result.outcome = responsesOutcome(event.type.slice('response.'.length));
       result.usage = responseUsage(event.response.usage);
+      if (event.type === 'response.failed') result.failure = providerFailure(event.response);
       // The consumer may await accounting and persistence before advancing the stream.
       attempt.finish(result);
     }
 
-    if (event.type === 'error') attempt.finish({ outcome: 'failed' });
+    if (event.type === 'error') attempt.finish({ outcome: 'failed', failure: providerFailure(event) });
   }, signal);
 }

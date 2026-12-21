@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../../shared/utils/diagnostics/MediaStages.js';
 import { inject, injectable, optional } from 'inversify';
 import { LoggerService } from '../../../../../domain/ports/services/LoggerService.js';
 import CoreTypes from '../../../../di/types.js';
@@ -96,9 +97,10 @@ export class VideosController {
   }
 
   private async notify(input: CreateSharedNotificationInput): Promise<boolean> {
-    if (!this.notifications) return false;
+    const notifications = this.notifications;
+    if (!notifications) return false;
     try {
-      await this.notifications.createNotification(input);
+      await mediaStage('video', 'notification', () => notifications.createNotification(input));
       return true;
     } catch {
       this.loggerService.warn('Could not deliver the video completion notification');

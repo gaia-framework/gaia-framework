@@ -4,6 +4,7 @@ import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { RunInspection } from '@gaia-framework/browser-sdk';
+import { ExecutionTree, RunRating, Waterfall } from './RunDiagnostics';
 import { RunInspectionTimeline } from './RunInspectionTimeline';
 import { approvalTiming, duration, elapsed } from './runInspectionTiming';
 
@@ -139,11 +140,15 @@ export function RunInspectionDetails({ data, inspectChild }: DetailProps) {
   return (
     <>
       <Summary data={data} />
+      <Waterfall data={data} />
+      <ExecutionTree tree={data.tree} inspectChild={inspectChild} />
       <RunInspectionTimeline data={data} inspectChild={inspectChild} />
       <details>
         <summary>Context and identifiers <ExpandMoreIcon /></summary>
         <Fields items={[
           ['History messages', context.historyMessages],
+          ...Object.entries(data.diagnostics?.context ?? {}).map(([name, count]): [string, number] =>
+            [label(name.replaceAll(/[A-Z]/g, c => ' ' + c.toLowerCase())), count]),
           ['Tools in snapshot', context.availableTools],
           ['Memory claims', context.memoryClaims],
           ['Context scope', context.scope && label(context.scope)],
@@ -160,6 +165,7 @@ export function RunInspectionDetails({ data, inspectChild }: DetailProps) {
           </>
         )}
       </details>
+      {data.feedbackEnabled && ['completed', 'failed', 'cancelled'].includes(data.status) && <RunRating key={[data.runId, data.feedback?.rating, data.feedback?.reason].join(':')} data={data} />}
     </>
   );
 }

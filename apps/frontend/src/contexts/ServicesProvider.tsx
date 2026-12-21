@@ -104,6 +104,10 @@ export const ServicesProvider: React.FC<ServicesProviderProps> = ({ children }) 
     libraryRenderService: new LibraryRenderService(sharedServices.mediaService),
     subagentsService: new SubagentsService(gaiaFrameworkClient, { endpoint, userId }),
   }), [gaiaFrameworkClient, endpoint, sharedServices, userId]);
+  React.useEffect(() => {
+    if (userId) return services.runChatService.experience?.connect();
+  }, [services, userId]);
+
   React.useEffect(() => () => services.libraryRenderService.dispose(), [services]);
 
   return (

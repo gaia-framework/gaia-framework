@@ -1,3 +1,4 @@
+import { RunExperience } from '../telemetry/RunExperience';
 import { chatAttachmentKind } from '../utils/chatAttachments';
 import {
   GaiaFrameworkClient,
@@ -122,7 +123,11 @@ export type RunProgress =
   | { runId: string; state: RunPause | 'responding' | 'researching' | 'tool' | 'working' | 'completed' | 'failed' | 'cancelled' };
 
 export class RunChatService {
-  constructor(private readonly client: GaiaFrameworkClient) {}
+  readonly experience: RunExperience;
+
+  constructor(private readonly client: GaiaFrameworkClient) {
+    this.experience = new RunExperience(client.runs);
+  }
 
   private readonly observers = new Set<(event: RunProgress) => void>();
   // An open Computer stream can park indefinitely, including while the
@@ -165,6 +170,10 @@ export class RunChatService {
     return this.client.runs.listRuns(conversationId, { limit: 200, signal });
   }
 
+  rateRun(runId: string, feedback: import('@gaia-framework/browser-sdk').RunFeedback, signal: AbortSignal) {
+    return this.client.runs.rateRun(runId, feedback, { signal });
+  }
+
   getRunInspection(runId: string, signal: AbortSignal) {
     return this.client.runs.getRunInspection(runId, { signal });
   }
@@ -198,22 +207,34 @@ export class RunChatService {
     };
   }
 
+  private async measureDecision(runId: string, decide: () => Promise<unknown>) {
+    const key = 'resume:' + runId;
+    this.experience.start(key, ['approval_resume']);
+    try {
+      await decide();
+    } catch (error) {
+      this.experience.forget(key);
+      throw error;
+    }
+  }
+
   async approveRunApproval(runId: string, approvalRequestId: string, options: CancelRunOptions = {}): Promise<void> {
-    await this.client.runs.approveRunApproval(runId, approvalRequestId, {
+    await this.measureDecision(runId, () => this.client.runs.approveRunApproval(runId, approvalRequestId, {
       ...(options.signal ? { signal: options.signal } : {}),
-    });
+    }));
   }
 
   async rejectRunApproval(runId: string, approvalRequestId: string, options: CancelRunOptions = {}): Promise<void> {
-    await this.client.runs.rejectRunApproval(runId, approvalRequestId, {
+    await this.measureDecision(runId, () => this.client.runs.rejectRunApproval(runId, approvalRequestId, {
       ...(options.signal ? { signal: options.signal } : {}),
-    });
+    }));
   }
 
   async recoverRun(runId: string, options: RecoverRunOptions = {}): Promise<RecoverRunResponse> {
     const snapshot = await this.client.runs.getRunRecovery(runId, {
       ...(options.signal ? { signal: options.signal } : {}),
     });
+    if (snapshot.pendingApproval) this.experience.approvalReceived(snapshot.pendingApproval.approvalRequestId);
     if (snapshot.status === 'completed' || snapshot.status === 'cancelled' || snapshot.status === 'failed')
       this.report({ runId: snapshot.runId, state: snapshot.status });
     const run: RunDto = {
@@ -284,6 +305,7 @@ export class RunChatService {
   ): Promise<RunChatStreamResponse> {
     // Only a continuous subscription may authorize this turn. A new listener
     // can still display local progress through the normal pending Run state.
+    const sentAt = performance.now();
     const recipients = new Set(this.observers);
     const run = await this.client.runs.createRun({
       conversationId,
@@ -303,6 +325,7 @@ export class RunChatService {
         : {}),
     });
 
+    this.experience.start(run.runId, ['first_activity', 'first_text', 'final_render'], sentAt);
     await handlers.onRunCreated?.(run.runId, conversationId, run.triggerMessageId);
     this.report({ runId: run.runId, conversationId, state: 'started', hasText: !!userMessage.trim(),
       ...(options.companion && { companion: options.companion }) }, recipients);
@@ -593,6 +616,8 @@ export class RunChatService {
     };
     return {
       onEvent: async (event, data, sequence) => {
+        if (event === 'message.delta' || event === 'run.completed' || event === 'tool_call' || event === 'message.completed')
+          this.experience.finish('resume:' + runId, 'approval_resume');
         if (event === 'run.waiting_for_budget' || event === 'run.recovery_required') {
           this.report({ runId, state: event === 'run.waiting_for_budget' ? 'waiting_for_budget' : 'waiting_for_recovery' });
         } else if (this.paused.has(runId) && (event.startsWith('message.') || event === 'tool_call' || event === 'approval.required')) {
@@ -681,6 +706,7 @@ export class RunChatService {
       },
       onApprovalRequired: async (approval, data, sequence) => {
         accumulator.lastSequence = sequence ?? accumulator.lastSequence;
+        this.experience.approvalReceived(approval.approvalRequestId);
         accumulator.pendingApproval = approval;
 
         await handlers.onApprovalRequired?.(approval, data, sequence);

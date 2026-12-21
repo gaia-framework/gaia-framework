@@ -8,6 +8,7 @@ import { consumeFreshGuiActivityClaim, freshWorkspaceCommandClaim, markWorkspace
 import { workspaceCommandId } from '../../../../../shared/utils/workspaceCommandIdentity.js';
 import { SubagentBudgetAdmissionSuspended } from '../../../../domain/errors/SubagentBudgetAdmissionSuspended.js';
 import { SubagentStateError } from '../../../../domain/models/subagents/Subagent.js';
+import { withinRun, type OperationBatch } from '../../../../../shared/utils/diagnostics/RunOperations.js';
 import { flushLatencyDiagnostics } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { expect, use } from "chai";
 import chaiAsPromised from 'chai-as-promised';
@@ -47,6 +48,19 @@ describe("DefaultToolExecutor", () => {
   });
 
   afterEach(() => sandbox.restore());
+
+  it('marks replays as observations without fabricating duration, counting calls or flagging loops', async () => {
+    const records: OperationBatch[] = [];
+    await withinRun(async () => {
+      for (let n = 0; n < 4; n++) executor.observeReplay('private-custom-tool', 'succeeded');
+    }, batch => records.push(batch));
+
+    expect(records[0].operations.slice(1).map(row => row.status)).to.deep.equal(Array(4).fill('replayed_succeeded'));
+    expect(records[0].operations[1]).not.to.have.property('durationMs');
+    expect(records[0].warnings).to.be.empty;
+    expect(JSON.stringify(records)).not.to.include('private-custom-tool');
+    sinon.assert.notCalled(functionToolExecutorStub.execute);
+  });
 
   it('mints one-use workspace custody only for a genuinely new pending claim across shell, file, Git and GUI actions', async () => {
     const examples = [

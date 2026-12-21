@@ -75,6 +75,7 @@ const CoreTypes = {
   UserConversationEventPublisher: Symbol.for('UserConversationEventPublisher'),
   RunsDao: Symbol.for('RunsDao'),
   RunWorkReader: Symbol.for('RunWorkReader'),
+  RunDiagnosticSink: Symbol.for('RunDiagnosticSink'),
   RunInspectionReader: Symbol.for('RunInspectionReader'),
   RunRepository: Symbol.for('RunRepository'),
   RunEventRepository: Symbol.for('RunEventRepository'),
