@@ -21,7 +21,8 @@ async function* observedEvents<T>(
       yield chunk;
     }
 
-    result.outcome ??= signal?.aborted ? 'cancelled' : 'incomplete';
+    if (!result.outcome && signal?.aborted) attempt.fail(signal.reason, signal, result.usage);
+    result.outcome ??= 'incomplete';
   } catch (error) {
     attempt.fail(error, signal, result.usage);
     throw error;

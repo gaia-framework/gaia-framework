@@ -126,8 +126,19 @@ export class InferenceTelemetry {
   }
 
   fail(error: unknown, signal?: AbortSignal | null, usage?: ModelRequestUsage): void {
-    const cancelled = signal?.aborted || (error instanceof Error &&
-      ['AbortError', 'APIUserAbortError', 'OperationCancelledError'].includes(error.name));
+    // Some SDKs turn a deadline into a generic AbortError. The signal retains the cause.
+    if (signal?.aborted) {
+      const failure = providerFailure(signal.reason);
+      if (failure.reason === 'provider_timeout') {
+        this.finish({ outcome: 'failed', usage, failure });
+      } else {
+        this.finish({ outcome: 'cancelled', usage });
+      }
+      return;
+    }
+
+    const cancelled = error instanceof Error &&
+      ['AbortError', 'APIUserAbortError', 'OperationCancelledError'].includes(error.name);
 
     this.finish({ outcome: cancelled ? 'cancelled' : 'failed', usage, failure: cancelled ? undefined : providerFailure(error) });
   }

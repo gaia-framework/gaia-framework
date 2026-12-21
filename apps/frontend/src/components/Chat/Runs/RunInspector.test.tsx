@@ -65,6 +65,10 @@ describe('Run inspector', () => {
     expect(service.rateRun).toHaveBeenCalledWith('private-run', {
       rating: 'negative', reason: 'wrong_tool',
     }, expect.any(AbortSignal));
+
+    await user.click(screen.getByRole('button', { name: 'No' }));
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wrong tool' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('loads on demand through the assistant menu, supports child navigation and restores focus', async () => {

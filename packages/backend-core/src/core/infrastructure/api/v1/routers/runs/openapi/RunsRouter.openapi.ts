@@ -317,8 +317,11 @@ export const runsContract: HttpApiContract = {
         operationId: 'getRunExperienceConfig', tags: ['Runs'], security: readSecurity,
         summary: 'Discover inspection availability and client sampling policy',
         responses: {
-          200: jsonResponse(z.object({ sampleRate: z.number(), inspectionEnabled: z.boolean() }),
-            'Sampling policy', { sampleRate: 0, inspectionEnabled: true }),
+          200: {
+            ...jsonResponse(z.object({ sampleRate: z.number().min(0).max(1), inspectionEnabled: z.boolean() }),
+              'Sampling policy', { sampleRate: 0, inspectionEnabled: true }),
+            headers: { 'Cache-Control': { schema: { type: 'string', const: 'private, no-store' } } },
+          },
           ...errorResponses(401, 403, 429, 500),
         },
       },
@@ -327,6 +330,7 @@ export const runsContract: HttpApiContract = {
       post: {
         operationId: 'recordRunExperience', tags: ['Runs'], security: writeSecurity,
         summary: 'Submit an opt-in batch of content-free client timings',
+        description: 'If sampling is disabled, valid batches are acknowledged and discarded.',
         requestBody: jsonBody(ExperienceSchema, { platform: 'web', samples: [{ stage: 'first_text', durationMs: 650 }] }),
         responses: {
           200: jsonResponse(z.object({ ok: z.boolean() }), 'Accepted', { ok: true }),

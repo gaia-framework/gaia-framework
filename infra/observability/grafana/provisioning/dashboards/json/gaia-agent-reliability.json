@@ -381,7 +381,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Worker error share · 1h",
-      "description": "Error exits divided by attempts. Missing samples are not imputed.",
+      "description": "Error exits divided by observed attempts. Zero means attempts with no recorded errors. Idle releases have no value.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -415,7 +415,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (release) (increase(run_release_attempt_ms_count{result=\"error\"}[1h])) / sum by (release) (increase(run_release_attempt_ms_count[1h]))",
+          "expr": "(sum by (release) (increase(run_release_attempt_ms_count{result=\"error\"}[1h])) or on (release) (0 * sum by (release) (increase(run_release_attempt_ms_count[1h])))) / (sum by (release) (increase(run_release_attempt_ms_count[1h])) > 0)",
           "legendFormat": "{{release}}",
           "refId": "A",
           "instant": false,

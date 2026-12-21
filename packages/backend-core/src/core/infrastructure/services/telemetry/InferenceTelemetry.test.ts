@@ -382,6 +382,21 @@ describe('Inference telemetry', () => {
     assert.equal(metric('gen_ai.client.inference.usage.reasoning.output_tokens')?.[0].value, 2);
   });
 
+  it('distinguishes deadlines from explicit cancellations even if the SDK masks the cause', async () => {
+    const deadline = AbortSignal.abort(new DOMException('sensitive', 'TimeoutError'));
+    const failure = new DOMException('sensitive', 'AbortError');
+    const request = () => Promise.reject(failure);
+
+    await assert.rejects(observeResponsesRequest('openai/gpt', request, deadline), error => error === failure);
+    await drain(await observeResponsesStream('openai/gpt', async () => chunks<ResponseStreamEvent>(), deadline));
+    await assert.rejects(observeResponsesRequest('openai/gpt', request, AbortSignal.abort()), error => error === failure);
+
+    const { spans, metric } = await captured();
+    assert.deepEqual(spans.map(span => span.attributes['gaia.outcome']), ['failed', 'failed', 'cancelled']);
+    assert.deepEqual(spans.map(span => span.attributes['gaia.failure.reason']), ['provider_timeout', 'provider_timeout', undefined]);
+    assert.equal(metric('gaia.model.failures')?.[0].value, 2);
+  });
+
   it('keeps aborts, unknown totals and explicit zero or known costs distinct', async () => {
     const failure = new DOMException('sensitive payload', 'AbortError');
     await assert.rejects(observeResponsesRequest('private/sensitive', () => Promise.reject(failure)), error => error === failure);

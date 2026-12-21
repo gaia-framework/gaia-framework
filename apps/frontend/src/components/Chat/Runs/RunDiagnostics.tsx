@@ -149,7 +149,10 @@ export function RunRating({ data }: Readonly<{ data: RunInspection }>) {
         <Button aria-pressed={rating?.rating === 'positive'} disabled={status === 'Saving…'}
           onClick={() => void submit({ rating: 'positive' })}>Yes</Button>
         <Button aria-pressed={rating?.rating === 'negative'} aria-expanded={choosing} disabled={status === 'Saving…'}
-          onClick={() => setChoosing(!choosing)}>No</Button>
+          onClick={() => {
+            setStatus('');
+            setChoosing(!choosing);
+          }}>No</Button>
         <small role="status">{status || (rating?.reason && reasons[rating.reason])}</small>
       </div>
       {choosing && <div>

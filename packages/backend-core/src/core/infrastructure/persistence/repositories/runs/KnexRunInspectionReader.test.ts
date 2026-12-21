@@ -87,6 +87,21 @@ describe('Owner-scoped Run inspection', () => {
     assert.equal(await inspector.saveFeedback(userId, runId, rating), false);
   });
 
+  it('keeps valid measurements when another diagnostic batch is malformed', async () => {
+    const operation = { kind: 'model', at: at(2).toISOString(), status: 'completed' };
+    await db('run_operation_batches').insert([
+      { id: 'invalid-json', runId, createdAt: at(0), diagnostics: '{' },
+      { id: 'invalid-shape', runId, createdAt: at(1), diagnostics: '{"operations":[null]}' },
+      { id: 'valid', runId, createdAt: at(2), diagnostics: JSON.stringify({
+        operations: [{ ...operation, prompt: 'private' }], truncated: false, warnings: [],
+      }) },
+    ]);
+
+    const detail = await inspector.inspect(userId, runId);
+    assert.deepEqual(detail?.diagnostics?.operations, [operation]);
+    assert.equal(detail?.diagnostics?.truncated, true);
+  });
+
   it('merges the latest ten batches, sorts by event time and reports missing measurements', async () => {
     for (let n = 0; n < 12; n++) {
       await db('run_operation_batches').insert({

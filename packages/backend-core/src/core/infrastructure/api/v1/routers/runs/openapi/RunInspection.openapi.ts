@@ -1,3 +1,4 @@
+import { RunDiagnosticsSchema } from '../../../../../models/runs/RunDiagnosticsSchema.js';
 import { z } from 'zod';
 import { DateTimeSchema } from '../../../openapi/coreSchemas.js';
 import { FeedbackSchema, RunInspectionIdSchema } from '../../../requests/runs/RunInspectionRequestSchema.js';
@@ -34,15 +35,7 @@ const totals = usage.extend({
 });
 
 export const RunInspectionSchema = z.object({
-  diagnostics: z.object({
-    operations: z.array(z.object({
-      kind: z.string(), at: DateTimeSchema, status: z.string(), durationMs: count.optional(),
-      name: z.string().optional(), provider: z.string().optional(), model: z.string().optional(),
-      inputTokens: count.optional(), outputTokens: count.optional(), reason: z.string().optional(),
-      httpStatus: count.optional(), waitMs: count.optional(), retries: count.optional(),
-    })),
-    context: z.record(z.string(), count).optional(), warnings: z.array(z.string()), truncated: z.boolean(),
-  }).optional(),
+  diagnostics: RunDiagnosticsSchema.optional(),
   tree: z.object({
     nodes: z.array(z.object({
       runId: RunInspectionIdSchema, parentRunId: RunInspectionIdSchema.optional(), status: z.string(),

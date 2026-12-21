@@ -58,6 +58,31 @@ describe('Local Run measurement', () => {
     disconnect();
   });
 
+  it('drops in-flight sends and pending renders across hidden intervals', async () => {
+    vi.useFakeTimers();
+    const experience = new RunExperience({
+      getRunExperienceConfig: async () => ({ sampleRate: 1, inspectionEnabled: true }),
+      recordRunExperience: vi.fn(),
+    });
+    const disconnect = experience.connect();
+    await Promise.resolve();
+    const sentAt = performance.now();
+    experience.start('rendering', ['final_render']);
+
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(5000);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    experience.start('late', ['first_text'], sentAt);
+    experience.start('visible', ['first_text']);
+    expect(experience.tracking('rendering')).toBe(false);
+    expect(experience.tracking('late')).toBe(false);
+    expect(experience.tracking('visible')).toBe(true);
+    disconnect();
+  });
+
   it('remains silent on old servers and ignores stale config responses', async () => {
     let first = true;
     const recordRunExperience = vi.fn();

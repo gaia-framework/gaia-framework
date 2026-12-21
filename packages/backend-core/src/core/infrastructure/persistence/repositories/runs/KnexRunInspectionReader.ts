@@ -3,7 +3,7 @@ import type { Knex } from 'knex';
 import type { InspectionRecords, RunInspectionReader } from '../../../../application/services/runs/RunInspectionReader.js';
 import type { ModelRequestUsage } from '../../../../domain/models/runs/ModelRequestUsage.js';
 import CoreTypes from '../../../di/types.js';
-
+import { RunDiagnosticsSchema } from '../../../models/runs/RunDiagnosticsSchema.js';
 import type { RunDiagnostics, RunFeedback } from '../../../../application/dtos/runs/RunInspectionDto.js';
 
 const limit = 100;
@@ -132,6 +132,16 @@ async function descendants(db: Knex, userId: string, runId: string) {
   return { descendants: nodes, partialTree: partialTree || parents.length > 0 || rows.length > 500 };
 }
 
+function readBatch(value: unknown): RunDiagnostics | undefined {
+  try {
+    const parsed = RunDiagnosticsSchema.safeParse(typeof value === 'string' ? JSON.parse(value) : value);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    // A damaged optional batch must not make the durable Run history unreadable.
+    return undefined;
+  }
+}
+
 async function diagnostics(db: Knex, runId: string): Promise<RunDiagnostics | undefined> {
   const rows = await db('run_operation_batches').where({ runId }).orderBy('createdAt', 'desc')
     .orderBy('id', 'desc').limit(11).select('diagnostics');
@@ -142,7 +152,12 @@ async function diagnostics(db: Knex, runId: string): Promise<RunDiagnostics | un
   const warnings = new Set<string>();
   let truncated = rows.length > 10;
   for (const row of rows.slice(0, 10).reverse()) {
-    const batch: RunDiagnostics = typeof row.diagnostics === 'string' ? JSON.parse(row.diagnostics) : row.diagnostics;
+    const batch = readBatch(row.diagnostics);
+    if (!batch) {
+      truncated = true;
+      continue;
+    }
+
     operations.push(...batch.operations);
     Object.assign(context, batch.context);
     for (const warning of batch.warnings) warnings.add(warning);

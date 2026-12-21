@@ -9,6 +9,7 @@ export class RunExperience {
   private readonly approvals = new Set<string>();
   private readonly samples: Batch['samples'] = [];
   private rate = 0;
+  private visibleSince = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private scope?: AbortController;
 
@@ -17,15 +18,17 @@ export class RunExperience {
   connect() {
     const scope = new AbortController();
     this.scope = scope;
+    this.visibleSince = performance.now();
     void this.load(scope.signal);
 
-    const hide = () => {
+    const visibilityChanged = () => {
       if (document.hidden) this.pending.clear();
+      else this.visibleSince = performance.now();
     };
-    document.addEventListener('visibilitychange', hide);
+    document.addEventListener('visibilitychange', visibilityChanged);
     return () => {
       scope.abort();
-      document.removeEventListener('visibilitychange', hide);
+      document.removeEventListener('visibilitychange', visibilityChanged);
       if (scope !== this.scope) return;
 
       clearTimeout(this.timer);
@@ -40,7 +43,8 @@ export class RunExperience {
   private async load(signal: AbortSignal) {
     try {
       const config = await this.transport.getRunExperienceConfig({ signal });
-      if (!signal.aborted && config.sampleRate >= 0 && config.sampleRate <= 1) this.rate = config.sampleRate;
+      const rate = config.sampleRate;
+      if (!signal.aborted && Number.isFinite(rate) && rate >= 0 && rate <= 1) this.rate = rate;
     } catch { /* Optional on older deployments. */ }
   }
 
@@ -66,7 +70,9 @@ export class RunExperience {
   }
 
   start(key: string, stages: Stage[], start = performance.now()) {
-    if (!this.rate || document.hidden || this.pending.has(key) || Math.random() >= this.rate) return;
+    // A Run ID can arrive after a tab switch or a new sign-in, well after the caller pressed Send.
+    if (!this.rate || document.hidden || start < this.visibleSince) return;
+    if (this.pending.has(key) || Math.random() >= this.rate) return;
     if (this.pending.size >= 64) this.pending.delete(this.pending.keys().next().value!);
     this.pending.set(key, { start, pending: new Set(stages) });
   }
