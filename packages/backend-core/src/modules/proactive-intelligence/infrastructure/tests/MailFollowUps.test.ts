@@ -116,7 +116,7 @@ async function setup(db: Knex) {
     res.status(error instanceof AppError ? error.statusCode : 500).json({ error: error.message });
   });
   let outage = false;
-  const messages = [original];
+  const messages: (Omit<typeof original, 'labelIds'> & { labelIds?: string[] })[] = [original];
   const reads: string[] = [];
   const inbox = {
     calls: [] as URL[],
@@ -510,6 +510,27 @@ describe('Mail follow-ups with HTTP, controlled Gmail, Insights worker and SQLit
     assert.equal((await api.list(owner, {})).items.length, 0);
     await request(app).delete(path + '/items/' + watch.body.id).expect(200, { cancelled: true });
     await request(app).get(path).expect(200, { items: [] });
+  });
+
+  it('tracks replies in Gmail threads containing messages without labels', async () => {
+    const { app, input, enable, tick, messages } = await setup(db);
+    await enable();
+    const { labelIds: _labels, ...archived } = reply;
+    messages.unshift({ ...archived, id: 'old', internalDate: String(start - 2 * day) });
+    await request(app).post(path).send(input).expect(200);
+    assert.equal(await tick(), 'due');
+    messages.push(archived);
+    assert.equal(await tick(), 'reply');
+  });
+
+  it('still requires the Gmail sent label on the original message', async () => {
+    const { app, input, enable, tick, messages } = await setup(db);
+    await enable();
+    await request(app).post(path).send(input).expect(200);
+    const { labelIds: _labels, ...unlabeled } = original;
+    messages[0] = unlabeled;
+    messages.push(reply);
+    assert.equal(await tick(), 'check');
   });
 
   it('stops for manual review on automatic replies and expires without another provider request', async () => {

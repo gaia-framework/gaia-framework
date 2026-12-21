@@ -302,7 +302,8 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       const ids = input.ids ?? [];
       patch({ ids: ids.includes(entry.id) ? ids.filter(id => id !== entry.id) : [...ids, entry.id] });
     } else if (mail) {
-      patch({ resourceId: entry.id, version: entry.version, title: entry.title, recipientSources: undefined });
+      // resolveRecipients keeps only the proofs for addresses still on the reply.
+      patch({ resourceId: entry.id, version: entry.version, title: entry.title });
       setRecipients({ to: entry.email ?? '', cc: '', bcc: '' });
     } else {
       if (kind === 'contact') setExtras(entry.otherEmails?.join(', ') ?? '');

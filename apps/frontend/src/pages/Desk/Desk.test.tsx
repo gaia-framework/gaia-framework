@@ -359,6 +359,31 @@ describe('Personal desk', () => {
     }));
   });
 
+  it.each([
+    mailbox,
+    { provider: 'microsoft' as const, id: 'work', label: 'Outlook', permissions: ['outlook.read', 'outlook.drafts'] },
+  ])('keeps only the matching linked contact when picking a $provider reply', async account => {
+    const submit = vi.fn();
+    const sender = { provider: 'local' as const, id: 'ada', version: 'v2', email: 'ada@EXAMPLE.org' };
+    const hidden = { ...sender, id: 'private', email: 'hidden@example.org' };
+    const value = { ...item.input, provider: account.provider, providerAccountId: account.id,
+      to: [sender.email], bcc: [hidden.email], recipientSources: [sender, hidden] };
+    api.searchDesk.mockResolvedValueOnce({ entries: inbox });
+    render(<DeskForm value={value} items={[]} accounts={[account]} contacts={[]}
+      pending={false} submit={submit} cancel={vi.fn()} />);
+    fireEvent.click(screen.getByText('Search'));
+    fireEvent.click(await screen.findByText('Read copy'));
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      resourceId: 'read', to: [sender.email], cc: [], bcc: [], recipientSources: [sender],
+    }));
+    fireEvent.click(screen.getByText('Legacy copy'));
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      resourceId: 'legacy', to: ['alex@example.org'], cc: [], bcc: [], recipientSources: undefined,
+    }));
+  });
+
   it('keeps the original Gmail sender first when refreshing a contact proof', () => {
     const submit = vi.fn();
     const value = { ...item.input, provider: mailbox.provider, providerAccountId: mailbox.id,

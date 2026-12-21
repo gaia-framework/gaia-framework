@@ -15,7 +15,7 @@ interface Event {
 
 interface Gmail {
   id: string;
-  labelIds: string[];
+  labelIds?: string[];
   threadId: string;
   internalDate: string;
   payload?: { headers?: Header[] };
@@ -44,10 +44,11 @@ function googleEvent(row: Gmail, thread: string): Event {
   const raw = single(headers, 'from') ?? '';
   const bracketed = /^[^<>,;@]*<([^<>]+)>$/u.exec(raw);
   const from = z.email().safeParse(bracketed?.[1] ?? raw).data;
+  const labels = row.labelIds ?? [];
 
   return {
     id: row.id, from, headers, received: Number(row.internalDate),
-    sent: row.labelIds.includes('SENT'), draft: row.labelIds.includes('DRAFT'),
+    sent: labels.includes('SENT'), draft: labels.includes('DRAFT'),
   };
 }
 
