@@ -22,6 +22,7 @@ import { getSavedMessageMetadata, getRecoverySnapshotMetadata, reconcileSavedMes
 const SSE_MAX_RECOVERY_ATTEMPTS = 3;
 const SSE_RECOVERY_DELAYS_MS = [750, 1500];
 const POLLING_INTERVAL_MS = 2000;
+const INACTIVE_RUN_DETAILS = new Set(['waiting_for_approval', 'waiting_for_budget', 'waiting_for_recovery', 'cancelling']);
 const RESULT_LOOKUP_DELAYS_MS = [200, 400, 800, 1200, 2000];
 
 export type RunChatMessageContent = MessageContentItem;
@@ -238,7 +239,7 @@ export class RunChatService {
       this.experience.completed(snapshot.runId, snapshot.resultMessageId);
     } else if (snapshot.pendingApproval) {
       this.experience.approvalReceived(snapshot.pendingApproval.approvalRequestId, snapshot.runId);
-    } else if (snapshot.status === 'running' && snapshot.statusDetail !== 'waiting_for_approval') {
+    } else if (snapshot.status === 'running' && !INACTIVE_RUN_DETAILS.has(snapshot.statusDetail ?? '')) {
       this.experience.resumed(snapshot.runId);
     }
   }

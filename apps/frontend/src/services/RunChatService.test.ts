@@ -857,6 +857,10 @@ describe('RunChatService', () => {
     const recordRunExperience = vi.fn().mockResolvedValue(undefined);
     const getRunRecovery = vi.fn()
       .mockResolvedValueOnce(pending('first'))
+      .mockResolvedValueOnce({ runId: 'run', status: 'running', statusDetail: 'waiting_for_approval' })
+      .mockResolvedValueOnce({ runId: 'run', status: 'running', statusDetail: 'waiting_for_budget' })
+      .mockResolvedValueOnce({ runId: 'run', status: 'running', statusDetail: 'waiting_for_recovery' })
+      .mockResolvedValueOnce({ runId: 'run', status: 'running', statusDetail: 'cancelling' })
       .mockResolvedValueOnce(pending('second'))
       .mockResolvedValueOnce({ runId: 'run', status: 'running' })
       .mockResolvedValueOnce({ runId: 'run', status: 'completed', resultMessageId: 'result' });
@@ -872,8 +876,10 @@ describe('RunChatService', () => {
       await Promise.resolve();
       service.experience.start('run', ['final_render']);
       await service.approveRunApproval('run', 'first');
-      vi.advanceTimersByTime(10);
-      await service.recoverRun('run');
+      for (let i = 0; i < 5; i++) {
+        vi.advanceTimersByTime(2);
+        await service.recoverRun('run');
+      }
       vi.advanceTimersByTime(32);
       await service.recoverRun('run');
 
